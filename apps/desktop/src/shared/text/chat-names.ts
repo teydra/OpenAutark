@@ -1,14 +1,18 @@
-// Display helpers for chats: derived titles, list previews, @mention parsing, and (B-050 K2) the
-// title each viewer sees (displayTitle: a two-member room is named after the other member).
+// Display helpers for chats: the one text shortening (cut, excerpt), derived titles, list previews, @mention parsing,
+// and (B-050 K2) the title each viewer sees (displayTitle: a two-member room is named after the other member).
 // Owns: pure string rules shared by runtime (stored previews/titles) and UI (rendering).
 // Never: imports outside src/shared; never invents names (falls back to member names only).
 
 import { foldText } from './normalize.ts';
 
+/** Cuts to `max` characters, ending in "…" (no space before it) when the text was longer. */
+export function cut(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 1)).trimEnd()}…` : text;
+}
+
 /** Collapses whitespace and cuts to `max` characters (with an ellipsis when cut). */
 export function excerpt(text: string, max = 80): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? flat.slice(0, Math.max(1, max - 1)).trimEnd() + '…' : flat;
+  return cut(text.replace(/\s+/g, ' ').trim(), max);
 }
 
 /**

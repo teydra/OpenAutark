@@ -11,6 +11,8 @@
 // Owns: that wording. Never: shows a stored file by its id where its name is known (`names`), or a secret – a secret
 // field reaches here only as its secret:// handle (secrets/capture.ts).
 
+import { cut } from '../text/chat-names.ts';
+
 /** A widget as stored on a to-do or parsed from a ```ui block (catalog block or mini-app widget). */
 export type AnswerWidget = { type?: unknown; [prop: string]: unknown } | undefined;
 
@@ -23,7 +25,6 @@ const APP_DATA_CAP = 1500;
 const VALUE_CAP = 500;
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, Math.max(1, max - 1)).trimEnd()}…` : text);
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).map((item) => (typeof item === 'number' ? String(item) : str(item))).filter(Boolean);
 
 /** "I can't do this: <reason>" – the person's words when they decline a to-do. */

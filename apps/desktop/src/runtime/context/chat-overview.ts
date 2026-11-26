@@ -9,6 +9,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { dueText, profileZone } from './time.ts';
 
@@ -16,12 +17,6 @@ export const MAX_CHATS = 40;
 export const PREVIEW_CHARS = 100;
 /** Unseen lines counted per chat (beyond: "N+ new"). */
 const MAX_COUNTED = 50;
-
-/** One preview line: whitespace folded, cut at `max` characters with "…". */
-export function oneLine(text: string, max = PREVIEW_CHARS): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
-}
 
 type Services = Pick<RuntimeServices, 'chats' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'people' | 'clock'>>;
 
@@ -36,7 +31,7 @@ export function newsMark(services: Services, chat: ConversationSummary, agentId:
   const now = services.clock?.now() ?? Date.now();
   const count = lines.length >= MAX_COUNTED ? `${MAX_COUNTED}+` : String(lines.length);
   const author = memberName(services, newest.authorId) ?? 'someone';
-  return ` · ${count} new · newest ${author} ${dueText(newest.createdAt, zone, now)}: "${oneLine(newest.body) || '(no text)'}"`;
+  return ` · ${count} new · newest ${author} ${dueText(newest.createdAt, zone, now)}: "${excerpt(newest.body, PREVIEW_CHARS) || '(no text)'}"`;
 }
 
 /** " · Gerd reads here" for the people in the chat – the owner, a person of the organisation ('' for a room of agents). */
@@ -47,7 +42,7 @@ export function readerMark(services: Services, chat: Pick<ConversationSummary, '
 
 /** The stable line of one chat for `agentId`. */
 export function overviewLine(services: Services, chat: ConversationSummary, agentId: string): string {
-  const title = oneLine(chatTitleFor(services, chat.id, agentId) || 'Untitled chat', 80);
+  const title = excerpt(chatTitleFor(services, chat.id, agentId) || 'Untitled chat', 80);
   return `${chat.id} · ${title}${readerMark(services, chat)}${chat.archivedAt !== undefined ? ' · archived' : ''}`;
 }
 
