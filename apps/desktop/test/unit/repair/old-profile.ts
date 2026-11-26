@@ -11,11 +11,11 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
-import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { BASELINE, migrate } from '../../../src/runtime/db/migrate.ts';
 
-/** Schema 103 (db/migrate.ts OLDEST_SCHEMA): the oldest data this version updates – a profile from 0.3.9 (16.11.) on. */
-export const OLD_SCHEMA = 103;
-export const OLD_VERSION = '0.3.6';
+/** Schema 113 (db/migrate.ts BASELINE): the oldest data this version updates – a profile from 0.3.18 on. */
+export const OLD_SCHEMA = BASELINE;
+export const OLD_VERSION = '0.3.18';
 const T = Date.UTC(2026, 8, 30, 10);
 
 /** 1×1 PNG. */
@@ -51,13 +51,13 @@ export function writeOldProfile(dataDir: string): void {
   const attachment = JSON.stringify([{ fileId: IMAGE_ID, name: 'flyer.png', mime: 'image/png', size: IMAGE.length }]);
   db.run(`INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, body, created_at) VALUES ('ms_1', ?, 1, 'human', 'human', 'Please make the launch flyer.', ?)`, [f.chatId, T + 1]);
   db.run(`INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, body, attachments, task_id, created_at) VALUES ('ms_2', ?, 2, ?, 'agent', 'Here is the flyer.', ?, ?, ?)`, [f.chatId, f.managerId, attachment, f.taskId, T + 2]);
-  db.run(`INSERT INTO tasks (id, conversation_id, message_id, title, notes, status, assignee_kind, assignee_id, created_by, done_when, mode, result, created_at, updated_at, completed_at)
-          VALUES (?, ?, 'ms_1', 'Make the launch flyer', 'A4, our colours.', 'done', 'agent', ?, 'human', 'A PNG in the chat', 'general', ?, ?, ?, ?)`,
+  db.run(`INSERT INTO tasks (id, conversation_id, message_id, kind, title, notes, status, assignee_kind, assignee_id, created_by, done_when, result, created_at, updated_at, completed_at)
+          VALUES (?, ?, 'ms_1', 'quest', 'Make the launch flyer', 'A4, our colours.', 'done', 'agent', ?, 'human', 'A PNG in the chat', ?, ?, ?, ?)`,
   [f.taskId, f.chatId, f.managerId, JSON.stringify({ summary: 'Flyer made.', evidence: [`file:${IMAGE_ID}`] }), T, T + 2, T + 2]);
   db.run(`INSERT INTO tasks (id, conversation_id, parent_id, title, status, assignee_kind, assignee_id, created_by, created_at, updated_at, completed_at)
           VALUES (?, ?, ?, 'Pick the colours', 'done', 'agent', ?, 'human', ?, ?, ?)`, [f.stepId, f.chatId, f.taskId, f.managerId, T, T + 1, T + 1]);
-  db.run(`INSERT INTO tasks (id, conversation_id, title, status, assignee_kind, assignee_id, created_by, human_reason, created_at, updated_at)
-          VALUES (?, ?, 'Sign the print order', 'open', 'human', 'human', ?, 'signature', ?, ?)`, [f.todoId, f.chatId, f.managerId, T + 3, T + 3]);
+  db.run(`INSERT INTO tasks (id, conversation_id, title, status, assignee_kind, assignee_id, created_by, created_at, updated_at)
+          VALUES (?, ?, 'Sign the print order', 'open', 'human', 'human', ?, ?, ?)`, [f.todoId, f.chatId, f.managerId, T + 3, T + 3]);
   db.run(`INSERT INTO files (id, name, mime, size, created_at, width, height, refs) VALUES (?, 'flyer.png', 'image/png', ?, ?, 1, 1, 1)`, [IMAGE_ID, IMAGE.length, T + 2]);
   db.run(`INSERT INTO media (file_id, conversation_id, kind, mime, name, width, height, description, tags, described_by, described_at, created_at, updated_at)
           VALUES (?, ?, 'image', 'image/png', 'flyer.png', 1, 1, 'Launch flyer, final', '["launch","flyer"]', 'human', ?, ?, ?)`, [IMAGE_ID, f.chatId, T + 3, T + 2, T + 3]);
