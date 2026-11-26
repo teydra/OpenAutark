@@ -276,7 +276,6 @@ export interface Scheduler {
   update(id: string, patch: Partial<Pick<Schedule, 'conversationId' | 'title' | 'spec' | 'payload' | 'active'>>, by?: string): Schedule;
   remove(id: string): void;
   list(filter?: { conversationId?: string; ownerId?: string; taskId?: string }): Schedule[];
-  runNow(id: string): void;
   /** Re-arm the single timer (called after changes, resume, clock jumps). */
   arm(): void;
   /** Next fire time for a spec (pure; used by UI previews and validation). */

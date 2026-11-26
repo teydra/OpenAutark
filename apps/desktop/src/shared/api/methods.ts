@@ -164,6 +164,8 @@ export interface Methods {
   /** CTX5: forget permanently – every version of the item and its search rows. Owner only; `confirm` must be true. */
   'knowledge.forget': { params: { id: string; confirm: true }; result: { ok: true; ids: string[] } };
   'skills.list': { params: { every?: boolean } | void; result: SkillInfo[] }; // every: one row per copy, not per name (Settings › Skills & memory)
+  /** One copy's text by its SkillInfo.id – Settings › Skills where no file tab opens SKILL.md (the phone); read-only. */
+  'skills.open': { params: { id: string }; result: { info: SkillInfo; body: string } };
   /** `modes` (CTX4): modes whose skill index lists the skill ([] = every mode); absent keeps the current ones. */
   'skills.save': { params: { name: string; description: string; body: string; ownerAgentId?: string; modes?: string[] }; result: SkillInfo };
   'skills.delete': { params: { name: string }; result: { ok: true } };

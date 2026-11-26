@@ -12,7 +12,7 @@
 //                  global setPolicy with costMode writes it there; migration 55 moved stored ones) and
 //                  never a pin (01.11.2026: the default model is the Work use, Settings.routing.work – a
 //                  global setPolicy with a pin writes it there)
-// Owns: validation of ModelPolicy input (B-083: `pinBy` kept, name ≤ 80 characters), get/set per scope, the PolicyApi
+// Owns: validation of ModelPolicy input (B-083: `pinBy` kept, name ≤ 80 characters), set per scope, the PolicyApi
 // factory for RPC, chatChoice and `effectivePolicy` (global defaults → agent; the default model is the Work use, router.ts).
 // Never: routes (router.ts does), lets a chat scope store bounds (only pin/effort live there) or lets the chat choice route.
 
@@ -27,7 +27,6 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
 import { setNextRoute } from '../agents/next-route.ts';
 import { normalizeEffort } from '../models/efforts.ts';
-import { chosenFor, isProviderChoice } from '../../shared/model/models-uses.ts';
 
 export interface PolicyScope {
   agentId?: string;
@@ -172,26 +171,6 @@ export function lineChoice(services: RuntimeServices, line: Pick<Message, 'conve
 /** `lineChoice` of the person's newest line in a chat – for a turn that has no line of its own in hand. */
 export function newestLineChoice(services: RuntimeServices, conversationId: string | undefined, agentId: string): LineChoice {
   try { return lineChoice(services, newestPersonLine(services, conversationId), agentId); } catch { return {}; }
-}
-
-export function getPolicy(services: RuntimeServices, scope: PolicyScope): ModelPolicy | null {
-  const target = resolveScope(services, scope);
-  if (target.kind === 'global') {
-    const stored = defaultPolicy(services) ?? {};
-    const work = chosenFor(services.settings.get().routing, 'work');
-    const policy: ModelPolicy = { ...stored, ...(work && !isProviderChoice(work) ? { pin: work } : {}) };
-    return isEmpty(policy) ? null : policy;
-  }
-  if (target.kind === 'agent') {
-    const agent = services.org.get(target.agentId);
-    if (!agent) throw new WorkforceError('not_found', 'This agent does not exist.');
-    return isEmpty(agent.modelPolicy) ? null : { ...agent.modelPolicy };
-  }
-  const choice = chatChoice(services, target.conversationId, target.agentId);
-  const policy: ModelPolicy = {};
-  if (choice.pin) policy.pin = choice.pin;
-  if (choice.effort) policy.effort = choice.effort;
-  return isEmpty(policy) ? null : policy;
 }
 
 /**

@@ -1,14 +1,16 @@
 // RPC handlers: knowledge (the paged list – skill agent-duplicate reads an agent's notes with it – and forget; memory
-// is files, written with the memory tools and the file tab), skills (list/save/delete) and modes (list; CTX8:
+// is files, written with the memory tools and the file tab), skills (list/open/save/delete) and modes (list; CTX8:
 // save/delete the person's own modes).
 // Owns: param checks and the knowledge list cursor (a numeric offset as string).
 // Never: business logic – it delegates to the knowledge, skill and mode services.
-// Tiers: the knowledge list, skill reads and modes with 'chat'; skills.save with 'manage'; skills.delete, modes.save and
+// Tiers: the knowledge list, skills.list and modes with 'chat'; skills.open (one copy's text by id) with 'settings' on a
+// secure transport; skills.save with 'manage'; skills.delete, modes.save and
 // modes.delete (CTX8; the mode library validates the fields) with 'manage' on a secure transport – Settings › Skills &
 // memory on the owner's own phone (16.11.2026), whose pane edits the same folders; knowledge.forget (permanent, needs
 // confirm: true) stays owner-only.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { fingerprint, mentions } from '../../privacy/mentions.ts';
 import { forgetOnMyPcs } from '../../devices/sync/ledger-forget.ts';
 import '../../contracts/ledger.ts';
@@ -22,6 +24,7 @@ import { LIMITS, MODE_CATEGORIES, MODE_QUALIFIED_TIERS, MODE_TIERS, MODE_WORKSPA
 const CHAT = { capability: 'chat' } as const;
 const MANAGE = { capability: 'manage' } as const;
 const SECURE_MANAGE = { capability: 'manage', secure: true } as const;
+const SECURE_SETTINGS = { capability: 'settings', secure: true } as const;
 const SCOPES: readonly KnowledgeScope[] = ['global', 'space', 'agent', 'conversation', 'website', 'app', 'mode', 'reference']; // mode: scopeId = mode key (CTX3)
 const KINDS: readonly KnowledgeKind[] = ['fact', 'preference', 'experience', 'procedure', 'plan', 'note', 'reference'];
 const PAGE = 50;
@@ -75,6 +78,14 @@ export function register(table: HandlerTable): void {
 
   // ---------------------------------------------------------------- skills & modes
   table.add('skills.list', (params, ctx) => (input(params).every === true ? ctx.services.skills.every?.() : undefined) ?? ctx.services.skills.list(), CHAT);
+  table.add('skills.open', (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['id']);
+    const skillId = text(o, 'id', { max: 64 });
+    if (!/^[a-f0-9]{64}$/.test(skillId)) bad('id', 'a skill id');
+    if (!ctx.services.skills.open) throw new WorkforceError('unavailable', 'This runtime has no skill library on disk.');
+    return ctx.services.skills.open(skillId);
+  }, SECURE_SETTINGS);
   table.add('skills.save', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name', 'description', 'body', 'ownerAgentId', 'modes']);

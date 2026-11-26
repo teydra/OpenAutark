@@ -1,7 +1,8 @@
 // F-51 local team pattern library, read-only: built-in patterns (resources/patterns/*.md, read once) and the patterns a
 // person saved or imported earlier (rows in team_patterns – the Team › Patterns page that wrote them is gone, round
 // Schlank 26.11.2026). Agents read the library through patterns.find / patterns.load (tools.ts) and build a team with
-// their own hiring tools. A pattern's text is scrubbed of secrets, never trusted as an instruction and grants nothing.
+// their own hiring tools. A pattern's text is never trusted as an instruction and grants nothing (a stored row was
+// scrubbed of secrets when it was saved; the built-ins are the app's own files).
 // Stored rows are parsed once per version (id + updated_at) and only the requested row is read for text – list,
 // patterns.find and patterns.load do not re-parse.
 // Owns: reading the library. Never: writes, fetches or removes patterns.
@@ -100,7 +101,7 @@ export class PatternLibrary {
 function summary(entry: Entry): PatternSummary {
   return {
     id: entry.id, name: entry.parsed.name, description: entry.parsed.description, version: entry.parsed.version, source: entry.source,
-    ...(entry.provenance ? { provenance: entry.provenance } : {}), tags: entry.parsed.tags, agentCount: entry.parsed.roles.length,
+    ...(entry.provenance ? { provenance: entry.provenance } : {}), tags: entry.parsed.tags, agentCount: entry.parsed.roles,
     optional: entry.parsed.optional, updatedAt: entry.updatedAt,
   };
 }

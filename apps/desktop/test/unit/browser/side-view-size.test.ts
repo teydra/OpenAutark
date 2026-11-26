@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RENEW_MS, SideViews, sideCaller, sidePullOf } from '../../../src/runtime/browser/side-view.ts';
 import { PULL_GRACE_MS, type PullTimers } from '../../../src/runtime/browser/view-pull.ts';
-import { SIDE_VIEW_MAX, SIDE_VIEW_MIN, clampView, refusesView, sameView, type SideViewSize } from '../../../src/shared/model/side-view.ts';
+import { SIDE_VIEW_MAX, SIDE_VIEW_MIN, clampView, sameView, type SideViewSize } from '../../../src/shared/model/side-view.ts';
 
 const A = 'web-aaaa';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -108,16 +108,4 @@ test('the caller whose box the page has stops watching: the box set last of thos
   assert.deepEqual(r.casts.at(-1), { tab: A, on: false }, 'the last watch ended: the cast goes off, without a renewal before');
   assert.equal(r.casts.length, 5);
   await tick();
-});
-
-test('an older PC\'s refusal of `view` reads as such (it is asked again without one); other refusals do not', () => {
-  const old = { code: 'bad_request', message: 'Invalid parameter "params.view": expected one of tab, after, maxBytes, waitMs, via.', data: { details: { param: 'params.view' } } };
-  assert.equal(refusesView(old), true, 'as the UI gets it (RpcError data)');
-  assert.equal(refusesView({ code: 'bad_request', message: old.message, details: { param: 'params.view' } }), true, 'as a WorkforceError');
-  assert.equal(refusesView({ code: 'bad_request', message: old.message }), true, 'without details: its message');
-  assert.equal(refusesView({ ...old, code: 'unavailable' }), false);
-  assert.equal(refusesView({ code: 'bad_request', message: 'Invalid parameter "params.view": …', data: { details: { param: 'tab' } } }), false, 'another param');
-  assert.equal(refusesView({ code: 'bad_request', message: 'Invalid parameter "view.width": expected a number.' }), false, 'a bad box is no old PC');
-  assert.equal(refusesView(undefined), false);
-  assert.equal(refusesView(new Error('x')), false);
 });

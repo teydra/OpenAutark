@@ -5,7 +5,7 @@
 // takeover step; the keyboard comes to the picture only with a click on it, and the pane's tab shortcuts stay the
 // app's), plus back / forward / reload and a new address (side.nav). B-081: every pull names this view's picture box
 // (`view`, a ResizeObserver; a changed box pulls at once), so the page takes this box's shape on its PC while it is
-// watched (a PC from before B-081 refuses the box once and is then asked without it); input goes on without waiting for each answer (REMOTE_IN_FLIGHT on their way, in order); the feed keeps the
+// watched; input goes on without waiting for each answer (REMOTE_IN_FLIGHT on their way, in order); the feed keeps the
 // last picture of the KEPT_FRAMES tabs shown last, so switching back never shows an empty field. On a touch screen a
 // tap clicks, a finger scrolls, Type opens the keyboard and Zoom shows the page at twice the size (browser-touch.ts,
 // BrowserKeys.tsx). B-081 T9 (the owner's 08.11.2026 wishes): two fingers pinch between 1 and 4 and one finger pans the
@@ -29,7 +29,7 @@
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PULL_DEFAULT_BYTES, type BrowserInput } from '../../shared/model/browser.ts';
-import { SIDE_WAIT_MS, clampView, refusesView, sameView, type SideDialog, type SideFrame, type SideNav, type SideViewSize, type SideViewState } from '../../shared/model/side-view.ts';
+import { SIDE_WAIT_MS, clampView, sameView, type SideDialog, type SideFrame, type SideNav, type SideViewSize, type SideViewState } from '../../shared/model/side-view.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -65,21 +65,10 @@ export interface RemoteWebTabProps { device: string; tab: string; url: string; t
 
 /** Each remote tab's picture box here (feed key → CSS px): every pull names it, so the page there takes this shape. */
 const boxes = new Map<string, SideViewSize>();
-/** PCs that refused `view` (a version before B-081): asked without it for the rest of this session. */
-const noView = new Set<string>();
-
-/** One pull; a PC that refuses the box is asked again without it (its picture then has its own size, as before). */
+/** One pull, naming this viewer's box once it is known. */
 function pullSide(key: string, after: { state?: number; frame?: number }) {
-  const target = remoteTarget(key);
-  const pc = target.device ?? '';
-  const ask = (view?: SideViewSize) => rpc.call('side.pull', { ...target, after, maxBytes: PULL_DEFAULT_BYTES, waitMs: SIDE_WAIT_MS, ...(view ? { view } : {}) });
-  const view = noView.has(pc) ? undefined : boxes.get(key);
-  if (!view) return ask();
-  return ask(view).catch((error: unknown) => {
-    if (!refusesView(error)) throw error;
-    noView.add(pc);
-    return ask();
-  });
+  const view = boxes.get(key);
+  return rpc.call('side.pull', { ...remoteTarget(key), after, maxBytes: PULL_DEFAULT_BYTES, waitMs: SIDE_WAIT_MS, ...(view ? { view } : {}) });
 }
 
 const feed = createBrowserFeed<SideViewState, SideFrame>({

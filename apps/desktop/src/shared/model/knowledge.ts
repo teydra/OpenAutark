@@ -82,7 +82,7 @@ export interface KnowledgeHit {
 
 /** A skill in the agentskills.io format (SKILL.md with name + description front matter). */
 export interface SkillInfo {
-  /** Concrete library copy, not its name. Present in the settings catalog. */
+  /** Concrete library copy, not its name: the key of skills.open. Set by the skill library on every copy it finds. */
   id?: string;
   readOnly?: boolean;
   name: string; // lowercase-hyphen, matches folder

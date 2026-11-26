@@ -33,7 +33,7 @@ export const PERSON_ONLY: ReadonlySet<string> = new Set([
 
 /** Method names (the part after the family) that only read or show. */
 const READS: ReadonlySet<string> = new Set([
-  'list', 'get', 'read', 'search', 'state', 'status', 'info', 'thread', 'members', 'preview', 'sources', 'catalog',
+  'list', 'get', 'read', 'search', 'state', 'status', 'info', 'thread', 'members', 'preview', 'sources',
   'topics', 'requests', 'apps', 'uses', 'meta', 'items', 'positions', 'position', 'activity', 'log',
   'runs', 'core', 'templates', 'org', 'groups', 'folder', 'fillChoices', 'diagnostics', 'resources', 'root',
   'restartReadiness', 'restoreStatus', 'localModels', 'methods', 'pcs', 'audit', 'chats', 'pushConfig', 'pull',

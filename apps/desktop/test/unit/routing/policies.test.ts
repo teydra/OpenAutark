@@ -1,4 +1,4 @@
-// Model policies: get/set round trips for the global, agent and chat+agent scopes, validation (B-083: pinBy),
+// Model policies: set and read back for the global, agent and chat+agent scopes, validation (B-083: pinBy),
 // the chat suggestion (B-083: modelHints, temperature), the PolicyApi factory, and keyword category inference (RT8:
 // cutting, podcasts, subtitles; B-080: a tie names no kind; B-083 D6: a medium word is one hint).
 
@@ -6,44 +6,42 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, setup } from '../models/harness.ts';
 import { clearNextModel, pendingRoute } from '../../../src/runtime/agents/next-route.ts';
-import { chatChoice, cleanPolicy, createPolicyApi, effectivePolicy, getPolicy, setPolicy } from '../../../src/runtime/routing/policies.ts';
+import { chatChoice, cleanPolicy, createPolicyApi, defaultPolicy, effectivePolicy, setPolicy } from '../../../src/runtime/routing/policies.ts';
 import { defaultEffortFor, inferCategory, resolveCategory } from '../../../src/runtime/routing/categories.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
 const isBadRequest = (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request';
 
-test('global default policy: set, get, clear', () => {
+test('global default policy: set, read, clear', () => {
   const h = setup();
-  assert.equal(getPolicy(h.services, {}), null);
+  assert.equal(defaultPolicy(h.services), undefined);
   setPolicy(h.services, {}, { costMode: 'economy', ceilingTier: 'strong', effort: 'low' });
   // 23.10.2026: one global cost mode – the default policy's goes to Settings.routing.costMode.
-  assert.deepEqual(getPolicy(h.services, {}), { ceilingTier: 'strong', effort: 'low' });
+  assert.deepEqual(defaultPolicy(h.services), { ceilingTier: 'strong', effort: 'low' });
   assert.equal(h.settings.get().routing.costMode, 'economy');
   setPolicy(h.services, {}, {});
-  assert.equal(getPolicy(h.services, {}), null);
+  assert.equal(defaultPolicy(h.services), undefined);
   // 01.11.2026: one default model – a global pin is the Work use (settings.json routing.work).
   setPolicy(h.services, {}, { pin: 'claude:claude-opus-5-5' });
   assert.equal(h.settings.get().routing.work, 'claude:claude-opus-5-5');
-  assert.deepEqual(getPolicy(h.services, {}), { pin: 'claude:claude-opus-5-5' });
+  assert.equal(defaultPolicy(h.services), undefined);
 });
 
 test('an older stored global pin is no part of the global policy: reading it writes nothing, the Work use decides', () => {
   const h = setup();
   h.settings.update({ routing: { work: 'auto' } });
   h.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)', ['routing', 'default_policy', JSON.stringify({ pin: 'codex:gpt-6.1-sol', effort: 'low' }), 1]);
-  assert.deepEqual(getPolicy(h.services, {}), { effort: 'low' });
+  assert.deepEqual(defaultPolicy(h.services), { effort: 'low' });
   assert.equal(h.settings.get().routing.work, 'auto');
 });
 
 test('agent policy goes through org.update and comes back normalized', () => {
   const h = setup();
   h.agents.set('ag_1', agent('ag_1'));
-  assert.equal(getPolicy(h.services, { agentId: 'ag_1' }), null);
   setPolicy(h.services, { agentId: 'ag_1' }, { pin: 'claude:claude-opus-5-5', effort: 'X-High' as never, floorTier: 'strong', prefer: ['a', 'a', 'b'] });
-  assert.deepEqual(getPolicy(h.services, { agentId: 'ag_1' }), { pin: 'claude:claude-opus-5-5', effort: 'xhigh', floorTier: 'strong', prefer: ['a', 'b'] });
-  assert.deepEqual(h.agents.get('ag_1')!.modelPolicy.pin, 'claude:claude-opus-5-5');
+  assert.deepEqual(h.agents.get('ag_1')!.modelPolicy, { pin: 'claude:claude-opus-5-5', effort: 'xhigh', floorTier: 'strong', prefer: ['a', 'b'] });
   setPolicy(h.services, { agentId: 'ag_1' }, { pin: 'auto' });
-  assert.equal(getPolicy(h.services, { agentId: 'ag_1' }), null);
+  assert.deepEqual(h.agents.get('ag_1')!.modelPolicy, {});
   assert.throws(() => setPolicy(h.services, { agentId: 'ag_missing' }, {}), (error: unknown) => error instanceof WorkforceError && error.code === 'not_found');
 });
 
@@ -87,7 +85,7 @@ test('B-083: cleanPolicy keeps who set the start model (pinBy), clipped; a malfo
   for (const pinBy of [{ name: '', at: 1 }, { name: 'A' }, { name: 'A', at: Number.NaN }, 'A', ['A', 1]]) assert.equal(cleanPolicy({ pinBy }).pinBy, undefined);
   const h = setup();
   setPolicy(h.services, {}, { effort: 'low', pinBy: { name: 'A', at: 1 } });
-  assert.deepEqual(getPolicy(h.services, {}), { effort: 'low' }, 'no pinBy at the global scope');
+  assert.deepEqual(defaultPolicy(h.services), { effort: 'low' }, 'no pinBy at the global scope');
 });
 
 test('B-083: the chat suggestion – modelHints over an older models entry, effort and temperature; auto = none', () => {
@@ -112,20 +110,19 @@ test('chat + agent scope stores only the composer choice and keeps other agents'
   assert.deepEqual(settings.models, { ag_2: 'codex:gpt-6.1-sol', ag_1: 'claude:claude-opus-5-5' });
   assert.deepEqual(settings.efforts, { ag_2: 'high', ag_1: 'max' });
   assert.equal(settings.mode, 'video');
-  assert.deepEqual(getPolicy(h.services, { agentId: 'ag_1', conversationId: 'ch_1' }), { pin: 'claude:claude-opus-5-5', effort: 'max' });
+  assert.deepEqual(chatChoice(h.services, 'ch_1', 'ag_1'), { pin: 'claude:claude-opus-5-5', effort: 'max' });
 
   setPolicy(h.services, { agentId: 'ag_1', conversationId: 'ch_1' }, { pin: 'auto' });
   assert.deepEqual(h.conversations.get('ch_1')!.settings.models, { ag_2: 'codex:gpt-6.1-sol' });
   assert.deepEqual(h.conversations.get('ch_1')!.settings.efforts, { ag_2: 'high' });
-  assert.equal(getPolicy(h.services, { agentId: 'ag_1', conversationId: 'ch_1' }), null);
+  assert.deepEqual(chatChoice(h.services, 'ch_1', 'ag_1'), { pin: undefined, effort: undefined });
 
   // A group needs the agent named; a 1:1 chat resolves its only agent.
-  assert.throws(() => getPolicy(h.services, { conversationId: 'ch_1' }), isBadRequest);
+  assert.throws(() => setPolicy(h.services, { conversationId: 'ch_1' }, { effort: 'low' }), isBadRequest);
   h.addChat('ch_2', ['ag_1']);
   const api = createPolicyApi(() => h.services);
   api.set({ conversationId: 'ch_2' }, { effort: 'low' });
-  assert.deepEqual(getPolicy(h.services, { conversationId: 'ch_2' }), { effort: 'low' });
-  assert.deepEqual(getPolicy(h.services, { agentId: 'ag_1', conversationId: 'ch_2' }), { effort: 'low' });
+  assert.deepEqual(chatChoice(h.services, 'ch_2', 'ag_1'), { pin: undefined, effort: 'low' });
 });
 
 test('effective policy: the agent pin (the default model is the Work use); agent bounds override defaults', () => {
