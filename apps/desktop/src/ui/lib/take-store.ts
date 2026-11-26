@@ -3,8 +3,8 @@
 // pieces, oldest first, once the link is back; each one uploaded leaves the store and is reported (composer/voice.ts
 // swaps its chip for the uploaded file). In a draft a held piece is an audio chip whose fileId is HELD_PREFIX + key
 // (no file id: the runtime never stores it in a draft) and whose type is the piece's own (a WAV, or Ogg Opus for a
-// compact piece). A chat line sent with a held chip takes the piece out (take) into its own entry (chat/pending-sends.ts),
-// which uploads it before the line goes.
+// compact piece). A chat line sent with a held chip takes the piece (take) into its own entry (chat/pending-sends.ts),
+// which uploads it before the line goes, and drops it here once that entry is kept.
 // Owns: the held pieces and their object URLs. Never: hears, keeps a piece after it was uploaded or deleted, or holds
 // anything but dictation audio.
 
@@ -60,10 +60,14 @@ export class TakeStore {
     return view(entry);
   }
 
-  /** A held piece's audio, taken out of the store: a sent chat line carries it on in its own outbox entry. */
+  /**
+   * A held piece's audio for a sent chat line, which carries it on in its own outbox entry: from here on no flush uploads
+   * it and no list shows it; the line drops it once its entry is kept (a page that ends in between still has the piece).
+   */
   async take(key: string): Promise<{ blob: Blob; name: string } | undefined> {
-    const entry = this.dropped.has(key) ? undefined : await this.box.get(key);
-    await this.drop(key);
+    if (this.dropped.has(key)) return undefined;
+    this.dropped.add(key);
+    const entry = await this.box.get(key);
     return entry && { blob: entry.blob, name: entry.name };
   }
 

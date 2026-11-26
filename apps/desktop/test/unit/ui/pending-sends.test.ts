@@ -3,7 +3,7 @@
 // answers, under a message id the page made; the stored message (that id) takes its place once, whether its event
 // comes before or after the answer; a line no PC answered waits and goes again with the same id at the next connect,
 // oldest first; only a refusal gives its text back to the field (beside newer text); a held dictation piece goes into
-// the line and is uploaded before it.
+// the line and is uploaded before it; the event settles a line whose answer was lost; Send again tries now.
 // Owns: these assertions. Never: a real runtime (rpc.call, rpc.on and rpc.onOpen are fakes).
 
 import { test } from 'node:test';
@@ -127,10 +127,14 @@ test('waiting lines go in their order, and a newer line waits behind them', asyn
 test('a refusal gives the line back: into an empty field as typed, beside newer text otherwise', async () => {
   messagesFor('ch_no').value = [];
   answer = async () => { throw new RpcError({ code: 'bad_request', message: 'refused' }); };
+  const { dictatedDrafts, markDictated } = await import('../../../src/ui/chat/composer/draft-speech.ts');
   updateDraft('ch_no', { text: 'first note', replyTo: 'msg_quoted0000001' });
+  markDictated('ch_no');
   assert.equal(await send('ch_no'), false);
   assert.deepEqual(shown('ch_no'), [], 'the line left the outbox');
   assert.deepEqual([draftFor('ch_no').peek().text, draftFor('ch_no').peek().replyTo], ['first note', 'msg_quoted0000001']);
+  assert.ok(calls.at(-1)!.speech, 'it went out as dictated');
+  assert.equal(dictatedDrafts.value.has('ch_no'), true, 'and is dictated text again in the field: the next Send says so too');
   updateDraft('ch_no', { text: 'second' });
   const sending = send('ch_no');
   updateDraft('ch_no', { text: 'typed meanwhile' });
@@ -159,4 +163,49 @@ test('a held dictation piece goes into the line, is uploaded before it, and leav
   assert.equal(await send('ch_held'), true);
   assert.deepEqual((calls.at(-1)!.attachments as Array<{ fileId: string }>).map((file) => file.fileId), ['f'.repeat(64)]);
   assert.deepEqual(await takeStore.list(), [], 'the line carried it');
+});
+
+test('the stored message\'s event settles a line whose answer was lost, and a key the PC saved is said once', async () => {
+  const { toasts } = await import('../../../src/ui/lib/toasts.ts');
+  const saved = () => toasts.peek().filter((toast) => toast.title === 'Saved 1 key in Secrets').length;
+  messagesFor('ch_event').value = [];
+  let fail!: (error: unknown) => void;
+  answer = () => new Promise((_resolve, reject) => { fail = reject; });
+  updateDraft('ch_event', { text: 'the token abc' });
+  const sending = send('ch_event');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const message = stored('ch_event', String(calls.at(-1)!.clientId), 'the token secret://sec_1');
+  for (const fn of created) fn(message);
+  putMessage(message);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  fail(lost());
+  assert.equal(await sending, true, 'the line is on the PC: its event said so');
+  assert.deepEqual(shown('ch_event'), ['the token secret://sec_1']);
+  assert.equal(saved(), 1);
+
+  let release!: (value: unknown) => void;
+  answer = () => new Promise((resolve) => { release = resolve; });
+  updateDraft('ch_event', { text: 'another xyz' });
+  const second = send('ch_event');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const other = stored('ch_event', String(calls.at(-1)!.clientId), 'another secret://sec_2');
+  for (const fn of created) fn(other);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  release(other);
+  assert.equal(await second, true);
+  assert.equal(saved(), 2, 'one notice per line, though its event and its answer both came');
+});
+
+test('Send again gives the waiting line now, with the same id', async () => {
+  const { resendPending } = await import('../../../src/ui/chat/pending-sends.ts');
+  messagesFor('ch_again').value = [];
+  answer = async () => { throw lost(); };
+  updateDraft('ch_again', { text: 'once more' });
+  await send('ch_again');
+  const line = pendingSends.peek().find((item) => item.conversationId === 'ch_again')!;
+  assert.equal(line.state, 'waiting');
+  answer = echo('ch_again');
+  assert.equal(await resendPending(line.id), true);
+  assert.equal(calls.at(-1)!.clientId, line.id);
+  assert.deepEqual(shown('ch_again'), ['once more']);
 });

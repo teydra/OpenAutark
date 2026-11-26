@@ -37,7 +37,7 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const id = send.id ?? newId('msg');
   const saved = draftFor(conversationId).peek();
   const body = send.body.trim();
-  const spoken = takeDraftSpeech(conversationId);
+  const speech = takeDraftSpeech(conversationId);
   const marks = marksFor(saved.text, saved.marks, body);
   const params: ParamsOf<'messages.send'> = {
     conversationId, body,
@@ -46,13 +46,13 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
     mentions: send.mentions(body),
     priority: level === 'important' ? 'important' : 'normal', ...(level === 'silent' ? { silent: true } : {}),
     clientId: id, replyTo: saved.replyTo,
-    ...(spoken.speech ? { speech: spoken.speech } : {}),
+    ...(speech ? { speech } : {}),
     ...(marks ? { marks } : {}),
   };
   const empty = emptyDraft(conversationId);
   return queueLine({
     id, conversationId, at: Date.now(), params,
     draft: { text: saved.text, secrets: saved.secrets, level: saved.level, replyTo: saved.replyTo, marks: saved.marks },
-    ...(spoken.speech ? { dictated: true as const } : {}),
+    ...(speech ? { dictated: true as const } : {}),
   }, () => { if (draftFor(conversationId).peek() === empty) clearDraft(conversationId); });
 }
