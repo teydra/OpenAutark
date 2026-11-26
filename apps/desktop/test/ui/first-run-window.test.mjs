@@ -110,7 +110,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.deepEqual((await settings()).onboarding, { completed: false, step: 'tour' }, 'the choice first (its step id is still tour)');
   const agentsBefore = (await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).length;
 
-  // The layer in Home's place, inside the frame.
+  // The layer in the Tasks page's place, inside the frame.
   const layer = page.locator('.first-run-view');
   await layer.waitFor({ timeout: 20_000 });
   assert.ok(await page.locator('.sidebar').isVisible(), 'the frame stays');

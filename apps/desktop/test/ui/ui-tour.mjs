@@ -31,7 +31,7 @@ await size(1280, 820);
 
 const info = await runtimeInfo(profile);
 const rpc = await connect(info.port, info.token, 'cli');
-await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer on Home
+await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer
 await rpc.call('events.subscribe', { topics: ['chats', 'tasks', 'org'] });
 const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
 const video = await rpc.call('agents.create', { template: 'video-editor', name: 'Mia', managerId: manager.id });

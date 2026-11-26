@@ -49,7 +49,7 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
-  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer on Home (first-run-window covers it)
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer (first-run-window covers it)
   await rpc.call('events.subscribe', { topics: ['chats', 'tasks'] });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   assert.ok(manager, 'seed Manager exists');

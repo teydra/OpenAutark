@@ -59,7 +59,7 @@ they no longer make "No other model account can run the team", a stale sign-out 
 in again creates nothing, and the work closes once the account is signed in again, also while it is at its limit. The
 app's own to-dos show "from Autark".
 
-**A sign-in to-do for the person although other accounts run.** Shows as: "Sign in to … again" on the person's My day,
+**A sign-in to-do for the person although other accounts run.** Shows as: "Sign in to … again" on the person's Tasks page,
 "No other model account can run the team". I check: app.status for the account and the others; the to-do's notes. I fix
 it: if the account is signed in, I close the to-do; if not, I sign it in myself (accounts.sign_in) and tell the person
 only what only they can do.
