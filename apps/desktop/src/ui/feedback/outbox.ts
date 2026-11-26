@@ -1,6 +1,5 @@
 // The page's feedback outbox (feedback 16.11.2026, F15/F22: nothing written on a phone may be lost to a reload, a crash,
-// a company switch or a dead connection). Two things live in this page's IndexedDB (pwa/idb.ts's store; memory where
-// IndexedDB is blocked – then only until the page closes):
+// a company switch or a dead connection). Two things live in the page's one outbox (lib/outbox.ts):
 // - the draft (draft.ts) under 'feedback-draft', kept DRAFT_SAVE_MS after each change and restored on the next start;
 // - each report the person sent, under 'feedback:<clientId>', written BEFORE any upload or call. deliver() uploads its
 //   images (owner 21.11.2026: several, `images`; an older build's entry has one `image` – entryImages), calls feedback.create with the clientId (the runtime answers the same clientId with the report
@@ -29,8 +28,7 @@ import type { FeedbackContext } from '../../shared/model/feedback-delivery.ts';
 import { errorText, RpcError, rpc } from '../lib/rpc.ts';
 import { uploadRef } from '../lib/files.ts';
 import { pushToast } from '../lib/toasts.ts';
-import type { KeyValue } from '../lib/take-store.ts';
-import { idbDelete, idbGet, idbSet, idbSweep } from '../pwa/idb.ts';
+import { Outbox, pageStorage, type KeyValue } from '../lib/outbox.ts';
 import { dataUrlToBlob } from './bridge.ts';
 import { builtInReceiver, sendDirect } from './direct.ts';
 import { bridge } from '../lib/platform.ts';
@@ -161,33 +159,29 @@ export function newClientId(now: number = Date.now()): string {
 
 export class FeedbackOutbox {
   private readonly deps: OutboxDeps;
-  private readonly memory = new Map<string, OutboxEntry>();
+  private readonly box: Outbox<OutboxEntry>;
   private readonly busy = new Set<string>();
   private flushing: Promise<void> | null = null;
-  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(deps: OutboxDeps) {
     this.deps = deps;
+    this.box = new Outbox({ prefix: ENTRY_PREFIX, key: (entry) => entry.clientId, at: (entry) => entry.at, valid: validEntry }, deps.kv);
   }
 
   /** Keeps an entry (memory at once, storage when it can) – before anything goes out. */
   put(entry: OutboxEntry): Promise<void> {
-    this.memory.set(entry.clientId, entry);
-    return this.serial(() => this.deps.kv?.set(ENTRY_PREFIX + entry.clientId, entry));
+    return this.box.put(entry);
   }
 
   /** The entries waiting, oldest first; those older than OUTBOX_MAX_AGE_MS are deleted. */
   async pending(): Promise<OutboxEntry[]> {
-    const all = new Map(this.memory);
-    const stored = await this.serial(() => this.deps.kv?.values(ENTRY_PREFIX)) ?? [];
-    for (const value of stored) if (validEntry(value) && !all.has(value.clientId)) all.set(value.clientId, value);
     const now = this.deps.now();
     const live: OutboxEntry[] = [];
-    for (const entry of all.values()) {
+    for (const entry of await this.box.list()) {
       if (now - entry.at > OUTBOX_MAX_AGE_MS) await this.remove(entry.clientId);
       else live.push(entry);
     }
-    return live.sort((a, b) => a.at - b.at);
+    return live;
   }
 
   /** Uploads and files one entry (see the header); never two deliveries of the same entry at once. */
@@ -258,19 +252,18 @@ export class FeedbackOutbox {
     return entry;
   }
 
-  async remove(clientId: string): Promise<void> {
-    this.memory.delete(clientId);
-    await this.serial(() => this.deps.kv?.remove(ENTRY_PREFIX + clientId));
+  remove(clientId: string): Promise<void> {
+    return this.box.remove(clientId);
   }
 
   // ---------------------------------------------------------------- the kept draft
 
   saveDraft(draft: FeedbackDraft): Promise<void> {
-    return this.serial(() => (isEmptyDraft(draft) ? this.deps.kv?.remove(DRAFT_KEY) : this.deps.kv?.set(DRAFT_KEY, { at: this.deps.now(), draft })));
+    return this.box.run((kv) => (isEmptyDraft(draft) ? kv.remove(DRAFT_KEY) : kv.set(DRAFT_KEY, { at: this.deps.now(), draft })));
   }
 
   async loadDraft(): Promise<FeedbackDraft | undefined> {
-    const value = await this.serial(() => this.deps.kv?.get(DRAFT_KEY)) as { at?: unknown; draft?: Partial<FeedbackDraft> } | undefined;
+    const value = await this.box.run((kv) => kv.get(DRAFT_KEY)) as { at?: unknown; draft?: Partial<FeedbackDraft> } | undefined;
     const draft = value?.draft;
     if (!draft || typeof value.at !== 'number' || this.deps.now() - value.at > OUTBOX_MAX_AGE_MS || typeof draft.text !== 'string') return undefined;
     const { audio: _recordings, withAudio: _box, painted: _flat, ...words } = draft as Partial<FeedbackDraft> & { audio?: unknown; withAudio?: unknown; painted?: unknown }; // an older draft's recordings stay behind
@@ -316,13 +309,6 @@ export class FeedbackOutbox {
     for (const image of images) imageFileIds.push(await this.deps.upload(dataUrlToBlob(image), REPORT_IMAGE_NAME)); // one after another: the phone's link is narrow
     return { imageFileIds };
   }
-
-  /** Storage calls one after another; storage trouble keeps nothing there and never fails a report. */
-  private serial<T>(task: () => Promise<T> | T | undefined): Promise<T | undefined> {
-    const run = this.queue.then(task, task).then((value) => value, () => undefined);
-    this.queue = run;
-    return run;
-  }
 }
 
 /** What the runtime adds to a window's own send – undefined when it is not there or not quick (the report never waits for it). */
@@ -338,23 +324,11 @@ export async function runtimeContext(text: string, call: (text: string) => Promi
   }
 }
 
-/** This page's IndexedDB as the store underneath. */
-const pageStorage: KeyValue = {
-  get: (key) => idbGet(key),
-  set: (key, value) => idbSet(key, value),
-  remove: (key) => idbDelete(key),
-  values: async (prefix) => {
-    const out: unknown[] = [];
-    await idbSweep(prefix, (value) => { out.push(value); return false; }); // a read: nothing is deleted
-    return out;
-  },
-};
-
 const online = (): boolean => rpc.status.peek() === 'open';
 
 /** This page's outbox. */
 export const feedbackOutbox = new FeedbackOutbox({
-  kv: typeof indexedDB === 'undefined' ? null : pageStorage,
+  kv: pageStorage,
   create: (params) => rpc.call('feedback.create', params),
   send: (id) => rpc.call('feedback.send', { id }),
   // Every page sends itself (owner 24.11.2026); the window asks its runtime for its part, quickly and only while the link is open.

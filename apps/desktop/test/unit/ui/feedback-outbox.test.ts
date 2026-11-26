@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RpcError } from '../../../src/ui/lib/rpc.ts';
-import type { KeyValue } from '../../../src/ui/lib/take-store.ts';
+import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 import type { FeedbackReport } from '../../../src/shared/model/system.ts';
 import { EMPTY_DRAFT } from '../../../src/ui/feedback/draft.ts';
 import { FeedbackOutbox, OUTBOX_MAX_AGE_MS, WORDLESS_TEXT, draftOf, entryImages, newClientId, penMarks } from '../../../src/ui/feedback/outbox.ts';

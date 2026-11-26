@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HELD_PREFIX, TakeStore, heldAttachment, heldKey, type KeyValue } from '../../../src/ui/lib/take-store.ts';
+import { HELD_PREFIX, TakeStore, heldAttachment, heldKey } from '../../../src/ui/lib/take-store.ts';
+import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 
 function fakeStorage(fail = false): KeyValue & { data: Map<string, unknown> } {
