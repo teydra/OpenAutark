@@ -32,8 +32,9 @@ The port changes per start, so I read the file each time.
   external, system), `kind` (text, answer, status, task …), `state` (`final` once finished), `silent`, `body`,
   `attachments [{fileId, name, mime, size}]`, `mentions`, `replyTo`, `createdAt`; on `/events` also `author {id, kind, name}`.
   A bridge forwards finals of kind text or answer; the rest is the chat talking to itself.
-- `<data>/chats/<title>-<id8>/` is a readable copy: `chat.json` and `messages/YYYY-MM.jsonl`. `chats/README.md` has the
-  fields and how to merge two folders of a chat. Reading is the point of it; the database stays the original.
+- Chats as files: `chats.export` (`conversationIds`, `dir?`; `wf export <chat…> [--dir <folder>]`) writes each chat fresh
+  from the database as `<title>-<id8>/` with `chat.json` and `messages/YYYY-MM.jsonl`, its files as `files/<sha256>`.
+  The database is the one place chats live; I read and search them with my chat tools.
 
 ## A way in from outside: the connector token
 `wf call chats.connectExternal '{"conversationId":"…","name":"Signal"}'` answers a `token` once. It reaches one chat only:

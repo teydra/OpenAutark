@@ -52,7 +52,6 @@ import { SecretFiles } from '../secrets/files.ts'; // B-044: <data>/secrets/<id>
 import '../contracts/open-fs.ts'; // B-044: s.prompts, s.rootMaps
 import { PromptTemplates } from '../context/templates.ts';
 import { RootMaps } from '../root/readme.ts';
-import { createChatMirror } from './chat-files.ts'; // B-050 K8: <data>/chats
 import { systemMdValues } from '../org/hire.ts';
 import { standardName, type StandardKind } from '../org/standard.ts';
 import { ModeLibrary } from '../modes/service.ts';
@@ -314,7 +313,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: dialPeer, load: () => deviceLoad(dispatcher.activity().length, s.security.current()) });
   s.devices = mesh;
   mesh.register(RELAY_METHOD, (params, from) => receiveNotification(s, notifications, params, from));
-  createChatMirror(s); // B-050 K8 (a): the derived chat folders <data>/chats (chat-files/mirror.ts; after the mesh: chat.json names this PC); stop step 'chat mirror'
 
   const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate() });
   s.dispatcher = dispatcher;

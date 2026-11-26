@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import { otherPcsOf, SECURITY_DIR, SECURITY_LABELS, siteListed, siteOf, webDomainsOf, type ApprovalPlace, type SecuritySettings, type SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { AGENT_CORE_DIR } from '../../shared/model/agent-core.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
-import { ROOT_CHATS, ROOT_ENTRIES, ROOT_SECRETS } from '../root/layout.ts';
+import { ROOT_ENTRIES, ROOT_SECRETS } from '../root/layout.ts';
 
 /** On Windows only explicit Trust may use the privileged route. This is not an action grant. */
 export const requiresDefaultWindowsDesktop = (mode: SecurityMode | undefined): boolean => mode !== 'trust';
@@ -112,8 +112,8 @@ function agentHome(places: Places, agentId: string): string | undefined {
   return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(agentId) && !agentId.includes('..') ? path.join(places.data, AGENT_CORE_DIR, agentId) : undefined;
 }
 
-/** The parts of <data> an agent reads as its own: the documented entries but secrets/, the chat folders, stored files, logs, exports. */
-const DATA_READS: readonly string[] = [...ROOT_ENTRIES.filter((name) => name !== ROOT_SECRETS), ROOT_CHATS, 'blobs', 'logs', 'exports'];
+/** The parts of <data> an agent reads as its own: the documented entries but secrets/, stored files, logs, exports. */
+const DATA_READS: readonly string[] = [...ROOT_ENTRIES.filter((name) => name !== ROOT_SECRETS), 'blobs', 'logs', 'exports'];
 
 /** The folders an agent works in freely in every mode: changed (write) and read. */
 export function ownFolders(places: Places, agentId: string): { read: string[]; write: string[] } {

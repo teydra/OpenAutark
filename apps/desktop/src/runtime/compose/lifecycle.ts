@@ -14,7 +14,6 @@ import { applyPendingRestore, restorePending } from '../portability/restore.ts';
 import type { Network } from './network.ts';
 import { stopCalls } from '../calls/wiring.ts';
 import { stopCalendar } from './calendar.ts';
-import { stopChatMirror } from './chat-files.ts';
 import type { Core } from './services.ts';
 
 /**
@@ -81,7 +80,6 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'processes', run: () => core.supervisor.killAll() },
     { name: 'data lifecycle', run: () => s.dataLifecycle?.stop() }, // no retention pass after this
     { name: 'data folder maps', run: () => s.rootMaps?.stop() }, // B-044: README.md / agents/README.md follow the team no longer
-    { name: 'chat mirror', run: () => stopChatMirror(s) }, // B-050 K8: pending chat folder writes finish; the backfill resumes at the next start
     { name: 'memory', run: () => core.knowledge?.stopMemory?.() }, // <data>/memory leaves the data folder watcher
     { name: 'vectors', run: () => s.vectors?.stop?.() }, // no more background embedding; the local model's worker ends
     { name: 'secret files', run: () => s.secretFiles?.stop() }, // B-044: <data>/secrets leaves the data folder watcher

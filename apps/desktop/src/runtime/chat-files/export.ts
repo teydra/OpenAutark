@@ -1,17 +1,24 @@
 // chats.export (B-050 K8 b): the chosen chats as chat folders (format.ts) written fresh from the
-// database – not copied from the mirror – plus every file their messages attach as files/<sha256>,
-// into `dir` or <data>/exports/chats-<time>/. Owner only (a folder of this PC); the people's own chats
-// are refused like everywhere else for the owner.
-// Owns: the export folder and its counts. Never: writes the database or the mirror.
+// database, plus every file their messages attach as files/<sha256>, into `dir` or
+// <data>/exports/chats-<time>/. A month is read PAGE messages at a time; an earlier export of the same
+// chat in that folder is overwritten whole (its months without messages go). The agents' change notices
+// ("Message #12 was edited", shared/model/message-changes.ts isAgentNotice) are left out: they tell the agents'
+// sessions on this PC what changed, and every view of the person leaves them out too (B-050 live test, 28.10.).
+// Owner only (a folder of this PC); the people's own chats are refused like everywhere else for the owner.
+// Owns: the export folder, its writes and its counts. Never: writes the database.
 
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
+import { isAgentNotice } from '../../shared/model/message-changes.ts';
+import { toMessage } from '../chat/message-repo.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { notFound } from '../rpc/params.ts';
-import { chatFile, chatFileText, chatFolderName, FILES_DIR } from './format.ts';
-import { memberNamer } from './names.ts';
-import { shardSource, writeAllMonths, writeChatJson } from './write.ts';
+import { CHAT_JSON, chatFile, chatFileText, chatFolderName, FILES_DIR, isMonthFile, messageLine, monthBounds, MESSAGES_DIR } from './format.ts';
+import { memberNamer, type NameOf } from './names.ts';
+
+/** Messages read from the database at once while a month is written. */
+const PAGE = 500;
 
 export interface ChatExport {
   dir: string;
@@ -21,6 +28,8 @@ export interface ChatExport {
 }
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'files' | 'clock' | 'paths'> & Partial<Pick<RuntimeServices, 'devices' | 'secrets' | 'settings' | 'org' | 'people'>>;
+
+interface Lines { s: Services; nameOf: NameOf; redact: (text: string) => string }
 
 /** A new folder under <data>/exports named after the time (a suffix when taken). */
 async function defaultDir(s: Services): Promise<string> {
@@ -33,24 +42,59 @@ async function defaultDir(s: Services): Promise<string> {
   throw new WorkforceError('conflict', 'Too many exports in this minute. Try again shortly.');
 }
 
+/** One month of the chat (finished, failed and stopped messages by seq); a month without lines has no file. */
+async function writeMonth(src: Lines, folder: string, chatId: string, month: string, files: Set<string>): Promise<number> {
+  const [from, to] = monthBounds(month);
+  const file = path.join(folder, MESSAGES_DIR, `${month}.jsonl`);
+  const handle = await open(file, 'w');
+  let lines = 0;
+  try {
+    for (let after = -1; ;) {
+      const page = src.s.db.all<Record<string, unknown>>(
+        `SELECT * FROM messages WHERE conversation_id = ? AND state != 'streaming' AND created_at >= ? AND created_at < ? AND seq > ? ORDER BY seq LIMIT ${PAGE}`,
+        [chatId, from, to, after],
+      ).map(toMessage);
+      if (!page.length) break;
+      const kept = page.filter((message) => !isAgentNotice(message)); // agents' change notices: see the header
+      if (kept.length) await handle.write(`${kept.map((message) => JSON.stringify(messageLine(message, src.nameOf, src.redact))).join('\n')}\n`);
+      for (const message of kept) for (const attachment of message.attachments) files.add(attachment.fileId);
+      lines += kept.length;
+      after = page[page.length - 1].seq;
+      if (page.length < PAGE) break;
+    }
+  } finally {
+    await handle.close();
+  }
+  if (!lines) await rm(file, { force: true });
+  return lines;
+}
+
+/** chat.json and every month of the chat; month files of an earlier export that are no longer wanted go. */
+async function writeChat(src: Lines, folder: string, chatId: string, text: string, files: Set<string>): Promise<number> {
+  const dir = path.join(folder, MESSAGES_DIR);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(folder, CHAT_JSON), text);
+  const months = src.s.db.all<{ month: string }>(
+    `SELECT DISTINCT strftime('%Y-%m', created_at / 1000, 'unixepoch') AS month FROM messages WHERE conversation_id = ? AND state != 'streaming' ORDER BY month`,
+    [chatId],
+  ).map((row) => row.month).filter((month) => /^\d{4}-\d{2}$/.test(month));
+  let lines = 0;
+  for (const month of months) lines += await writeMonth(src, folder, chatId, month, files);
+  const wanted = new Set(months.map((month) => `${month}.jsonl`));
+  for (const name of await readdir(dir)) if (isMonthFile(name) && !wanted.has(name)) await rm(path.join(dir, name), { force: true });
+  return lines;
+}
+
 export async function exportChats(s: Services, input: { conversationIds: readonly string[]; dir?: string }): Promise<ChatExport> {
-  const chats = input.conversationIds.map((id) => {
-    const chat = s.chats.get(id) ?? notFound('Chat', { conversationId: id });
-    return chat;
-  });
+  const chats = input.conversationIds.map((id) => s.chats.get(id) ?? notFound('Chat', { conversationId: id }));
   const dir = input.dir ?? await defaultDir(s);
   await mkdir(dir, { recursive: true });
-  const src = shardSource(s);
-  const nameOf = src.nameOf;
+  const src: Lines = { s, nameOf: memberNamer(s), redact: (text) => { try { return s.secrets?.redact(text) ?? text; } catch { return text; } } };
   const fileIds = new Set<string>();
   let messages = 0;
   for (const chat of chats) {
-    const file = chatFile(s, chat, nameOf);
-    const folder = path.join(dir, chatFolderName(file));
-    await writeChatJson(folder, chatFileText(file));
-    const written = await writeAllMonths(src, folder, chat.id);
-    messages += written.lines;
-    for (const id of written.files) fileIds.add(id);
+    const file = chatFile(s, chat, src.nameOf);
+    messages += await writeChat(src, path.join(dir, chatFolderName(file)), chat.id, chatFileText(file), fileIds);
   }
   let files = 0;
   for (const id of fileIds) {

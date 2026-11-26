@@ -1,6 +1,6 @@
 // The commands of the wf terminal client (C7): call, chats, read, send (B-050 K4: --important or
 // --silent), todos, tasks, agents here; the streaming ones (watch, events, send --wait) in stream.ts;
-// export and import of chat folders (B-050 K8) in chat-files.ts; the team's feedback mailbox (B-055:
+// the export of chat folders (B-050 K8) in chat-files.ts; the team's feedback mailbox (B-055:
 // feedback setup | receive | status; 16.11.2026: list | show | mark) in feedback.ts. Every command goes through the
 // runtime's normal RPC with owner scope – the same methods and checks as the desktop window;
 // nothing here skips a runtime rule.

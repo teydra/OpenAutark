@@ -4,12 +4,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { isAgentNotice } from '../../../src/shared/model/message-changes.ts';
-import { ChatMirror } from '../../../src/runtime/chat-files/mirror.ts';
 import { idSuffix } from '../../../src/runtime/chat-files/format.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { agent } from '../chat/harness.ts';
@@ -34,13 +33,6 @@ async function source() {
   return { f, chat, file, sent, owner: new TestClient(f.server, OWNER) };
 }
 
-/** The target PC: another Ada (other id, same name), no Anna. */
-function target() {
-  const f = rpcFixture({ table: createHandlerTable() });
-  f.org.add(agent('ag_ada_here', 'Ada'));
-  return { f, owner: new TestClient(f.server, OWNER) };
-}
-
 test('export: chat folders with chat.json, month files and files/<sha256>; owner only', async (t) => {
   const src = await source();
   t.after(src.f.cleanup);
@@ -63,24 +55,31 @@ test('export: chat folders with chat.json, month files and files/<sha256>; owner
   assert.equal((await src.owner.request('chats.export', { conversationIds: ['ch_nothere00000'] })).error?.code, 'not_found');
 });
 
-test('the agents\' change notices stay on this PC: neither the mirror nor an export writes them (live test 28.10.)', async (t) => {
+test('the agents\' change notices stay on this PC: an export leaves them out (live test 28.10.)', async (t) => {
   const src = await source();
   t.after(src.f.cleanup);
-  const root = path.join(src.f.paths.data, 'chats');
-  const mirror = new ChatMirror({ services: () => src.f.services, root, flushMs: 5 });
-  mirror.start();
-  t.after(() => mirror.stop());
   src.f.chats.edit(src.sent[0].id, 'Numbers attached (v2)', HUMAN_ID);
-  await mirror.settled();
   const all = src.f.chats.messages(src.chat.id, { limit: 500 });
   assert.equal(all.filter(isAgentNotice).length, 1, 'the notice exists for the agents here');
-  const mirrored = readFileSync(path.join(root, `launch-${idSuffix(src.chat.id)}`, 'messages', '2026-10.jsonl'), 'utf8');
-  assert.equal(/was (edited|deleted)/.test(mirrored), false, 'the mirror leaves it out');
-  assert.ok(mirrored.includes('Numbers attached (v2)'), 'the edit itself is written');
   const dir = path.join(src.f.paths.data, 'out-notices');
   const result = await src.owner.call<{ messages: number }>('chats.export', { conversationIds: [src.chat.id], dir });
   assert.equal(result.messages, all.length - 1);
   const exported = readFileSync(path.join(dir, `launch-${idSuffix(src.chat.id)}`, 'messages', '2026-10.jsonl'), 'utf8');
   assert.equal(/was (edited|deleted)/.test(exported), false, 'the export leaves them out');
+  assert.ok(exported.includes('Numbers attached (v2)'), 'the edit itself is written');
+});
+
+test('an export into a folder with an earlier export of the chat writes it whole again', async (t) => {
+  const src = await source();
+  t.after(src.f.cleanup);
+  const dir = path.join(src.f.paths.data, 'out-again');
+  const months = path.join(dir, `launch-${idSuffix(src.chat.id)}`, 'messages');
+  mkdirSync(months, { recursive: true });
+  writeFileSync(path.join(months, '2026-10.jsonl'), '{"id":"old"}\n');
+  writeFileSync(path.join(months, '2020-01.jsonl'), '{"id":"gone"}\n');
+  writeFileSync(path.join(months, 'notes.txt'), 'mine');
+  await src.owner.call('chats.export', { conversationIds: [src.chat.id], dir });
+  assert.deepEqual(readdirSync(months).sort(), ['2026-10.jsonl', 'notes.txt']);
+  assert.equal(readFileSync(path.join(months, '2026-10.jsonl'), 'utf8').includes('"old"'), false);
 });
 
