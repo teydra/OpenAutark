@@ -13,7 +13,9 @@
 // that dropped it) or only renders other names comes back quietly. Only the agent's home PC writes it, so two PCs on
 // different versions never take turns; 25.11.2026: a wake a PC on an older release raises about it is dropped on arrival
 // (devices/sync/rows.ts wakeHere). The text is SYSTEM.md's (org.instructions): an edit there – here, on disk or from a
-// linked PC – is checked like an edit in the app ('agentCore.changed').
+// linked PC – is checked like an edit in the app ('agentCore.changed'). An agent without a usable SYSTEM.md on disk
+// (removed, a linked PC's still on its way, a file too large or not text) gets no comment: a file holding only the comment
+// would be the newer one for the file sync and replace the real text on every linked PC, or push the person's file aside.
 // Owns: the comment's form, which standard an agent has, keeping it current, the swap and that note. Never: changes the
 // agent's own text above the comment except the swap of an untouched standard part.
 
@@ -27,10 +29,11 @@ import { saveOutputNotes } from '../media/outputs.ts';
 import { CHANGED_MAX, changedLines } from '../agents/volatile-delta.ts';
 import { systemMdValues } from './hire.ts';
 import { ownHowIWork } from './system-parts.ts';
+import '../contracts/agent-core.ts';
 
 export type StandardKind = 'manager' | 'agent';
 export interface Standard { kind: StandardKind; rev: string; text: string }
-type Deps = Pick<RuntimeServices, 'db' | 'org' | 'clock' | 'settings' | 'log'> & Partial<Pick<RuntimeServices, 'prompts'>>;
+type Deps = Pick<RuntimeServices, 'db' | 'org' | 'clock' | 'settings' | 'log'> & Partial<Pick<RuntimeServices, 'prompts' | 'agentCore'>>;
 
 /** Templates whose hires lead an area from the start. */
 export const LEAD_TEMPLATES: ReadonlySet<string> = new Set(['manager', 'head']);
@@ -94,6 +97,7 @@ const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim(
 /** Brings the standard comment of `agent` up to date; returns what happened. */
 export function syncStandard(s: Deps, agent: Agent): 'same' | 'quiet' | 'swapped' | 'noted' {
   if (agent.archivedAt !== undefined || !s.prompts || homeElsewhere(s, agent.id)) return 'same';
+  if (s.agentCore?.inUse(agent.id) === false) return 'same'; // no usable SYSTEM.md on disk: nothing to keep current (see the header)
   const standard = standardOf(s.prompts, standardKind(leads(s.org, agent)), systemMdValues(s.settings.get()));
   if (!standard.text) return 'same'; // a broken install: no standard to keep
   const current = s.org.instructions(agent.id);

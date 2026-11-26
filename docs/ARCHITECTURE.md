@@ -762,6 +762,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the agent page (`agents.instructions`), an export, the tools – goes through `org.instructions` → `AgentCore.read` (one
   stat, the file read again only when it changed); an edit in the app writes the file before the row is saved, an edit
   on disk or a linked PC's file is simply the new text (`agentCore.changed`). Between PCs only the file travels (§8).
+  A SYSTEM.md removed while the app runs is written again from the text read last (deleting it never drops the
+  instructions; a removal the file sync brought travels back the same way); without a file on disk nothing writes one –
+  the standard comment (`org/standard.ts`) waits for it, since a comment-only file would be the newer one on every PC.
   The **home project** (`agent-core/home.ts`) is the folder its turns start in.
   `HUMAN.md` (`agent-core/human.ts`, owner 15.11.2026) holds the person's own lines to the agent – the person writes it
   (agent page "From you", `agents.setHuman`, or the file), the agent may change it, no standard or update rewrites it;
@@ -2013,7 +2016,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   changed here while its pull ran stays (the last look and putting the file in place are one synchronous step); what a
   'have' finds changed here and does not replace goes out at once, to its sender too; a look a pull overtook leaves the
   entry to the pull. An agent's `SYSTEM.md` is its instructions and travels only here (its agents row carries none; the
-  copy a PC on an older release still puts in the row is no change and is not written); `settings.json` (`settings.ts`) as one unit per top-level section (`settings/<section>`) – all
+  copy a PC on an older release still puts in the row is no change, is not written and never goes on to an employee's PC); `settings.json` (`settings.ts`) as one unit per top-level section (`settings/<section>`) – all
   but `devices`, `pwa`, `security` (since 21.11.2026 per PC, §7.6) and the window layout –, stamped only on a real change, with a baseline at 0 when the sync
   attaches (an older single `settings` stamp counts for every section); a winning section becomes a `settings.update`
   patch, so a text cleared on one PC is cleared on the others, but at the first link the joiner merges: an empty or

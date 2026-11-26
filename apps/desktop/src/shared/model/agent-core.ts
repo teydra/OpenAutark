@@ -79,7 +79,7 @@ export interface AgentCoreInfo {
   folder?: string;
   /** B-044: the home project; absent = not set. */
   home?: AgentHome;
-  /** False while SYSTEM.md cannot be used: the last good instructions stay in use (see notice). */
+  /** False while SYSTEM.md cannot be used: the text read last stays in use while the app runs (see notice). */
   inUse: boolean;
   notice?: AgentCoreNotice;
   /** The agent's Main Skills, alphabetical (also ones waiting for review: `disabled`); `path` is '' outside the owner scope. */

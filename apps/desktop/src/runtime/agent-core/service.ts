@@ -8,8 +8,13 @@
 //   - an edit on disk (an editor, a script, a linked PC's file through devices/sync/files.ts) is simply the new text;
 //     the data folder watcher (watch.ts → runtime/root/watcher.ts, the owner of <data>/agents) tells
 //     'agentCore.changed', so the agent page and the standard comment (org/standard.ts) follow;
-//   - a missing, too large, non-UTF-8, unreadable or linked SYSTEM.md leaves the text read last while the app runs in
-//     use with a quiet notice (store.ts); after a restart there is none until the file is usable again;
+//   - a too large, non-UTF-8, unreadable or linked SYSTEM.md leaves the text read last while the app runs in use with a
+//     quiet notice (store.ts); one that was removed is written again from that text when the watcher hands the removal
+//     over (putBack: deleting the file never drops the instructions – a removal the file sync brought from a linked PC
+//     neither, the file travels back there). Without a text read in this run (removed or a problem file while the app
+//     was closed, a linked PC's file still on its way) there are none until the file is usable, and nothing writes one
+//     for it: the standard comment (org/standard.ts asks inUse) is kept only in a SYSTEM.md in use – a file holding the
+//     comment alone would be the newer one and replace the real text on every linked PC, or push a problem file aside;
 //   - an id that cannot name a folder has no instructions (no app id is one).
 // Main Skills (<folder>/skills) belong to the skill library (skills/service.ts mainRoots); a change on disk
 // invalidates it, then 'skills.changed' tells every listener. A watcher an error stopped is armed again on the next use
@@ -108,7 +113,10 @@ export class AgentCore {
       this.store.setNotice(agentId, undefined);
       return read.text;
     }
-    this.store.setNotice(agentId, read.kind === 'missing' ? 'missing' : read.problem);
+    // Missing is named only where the agent has (or had in this run) a folder of its own: a linked PC's agent whose files
+    // are still on their way, or a company's agent on an employee's PC (no file goes there), lacks nothing here.
+    const own = () => state.text !== undefined || this.store.knownManifest(agentId) !== undefined;
+    this.store.setNotice(agentId, read.kind !== 'missing' ? read.problem : own() ? 'missing' : undefined);
     return state.text ?? '';
   }
 
@@ -131,10 +139,16 @@ export class AgentCore {
     this.deps.bus.emit('agentCore.changed', { agentId });
   }
 
-  /** OrgService hook after a hire: the new agent's folder with its first SYSTEM.md (a failure is a notice). */
+  /** Whether SYSTEM.md is in use: on disk and readable (false: removed, a linked PC's still on its way, or a problem file). */
+  inUse(agentId: string): boolean {
+    return isCoreFolderName(agentId) && this.store.safeCheck(agentId).kind === 'ok';
+  }
+
+  /** OrgService hook after a hire: the new agent's folder with its first SYSTEM.md (a failure is a notice; the text stays in use while the app runs). */
   created(agent: Agent, instructions: string): void {
     if (!isCoreFolderName(agent.id)) return;
-    if (this.store.writeFolder(agent, systemText(instructions))) this.store.state(agent.id).text = canonical(instructions);
+    this.store.state(agent.id).text = canonical(instructions);
+    this.store.writeFolder(agent, systemText(instructions));
   }
 
   /** HUMAN.md's text for the prompt ('' without one). */
@@ -177,7 +191,7 @@ export class AgentCore {
       agentId,
       ...(withFolder ? { folder: agentFolder(this.deps.dataDir, agentId) } : {}),
       ...(home ? { home: withFolder ? home : { ...home, path: '' } } : {}),
-      inUse: this.store.safeCheck(agentId).kind === 'ok',
+      inUse: this.inUse(agentId),
       ...notice,
       human: readHuman(this.deps.dataDir, agentId),
       mainSkills,
@@ -212,10 +226,22 @@ export class AgentCore {
     if (this.offWatch) this.deps.root?.ensure();
   }
 
+  /**
+   * An agent's SYSTEM.md was removed while the app holds its text: written again (with agent.json), so deleting the file –
+   * here, or on a linked PC whose removal the file sync brought – never drops the instructions.
+   */
+  private putBack(agentId: string): void {
+    const text = this.store.state(agentId).text;
+    if (text === undefined || this.store.safeCheck(agentId).kind !== 'missing') return;
+    const agent = this.deps.org().get(agentId);
+    if (agent && this.store.writeFolder(agent, systemText(text))) this.deps.log.info('SYSTEM.md was removed and is written again', { agentId });
+  }
+
   private changed(agentId: string, change: CoreChange): void {
     const ids = agentId === '*' ? this.deps.org().list({ includeArchived: true }).map((agent) => agent.id) : [agentId];
     for (const id of ids) {
       if (change.system || change.all) {
+        this.putBack(id);
         this.read(id); // its notice as the file is now
         this.deps.bus.emit('agentCore.changed', { agentId: id }); // SYSTEM.md edited on disk: the page and the standard follow
       }
