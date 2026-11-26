@@ -3,7 +3,8 @@
 // behind in one step, then the migrations above it. Data below the baseline (written before 0.3.18) is refused with the
 // release that updates it and where to get it (olderData): that release carries the old chain and the one-time
 // conversions of the rounds up to 0.3.18 – the data updates there first and then here. db/upgrade.ts refuses it before
-// anything is copied or changed; migrate() refuses it too, since no step of its list fits.
+// anything is copied or changed; migrate() refuses it too, since no step of its list fits. Data still in the folder of
+// the product's old name gets the release that moves it (olderFolder), before an empty database here would bar that move.
 // An entry is SQL, or a `run(db)` step for one that must read the schema first.
 // `foreignKeysOff` (B-054): a table rebuild runs with foreign keys OFF – the pragma is a no-op inside a transaction, so it
 // is set before it – and must leave no new foreign_key_check row.
@@ -34,12 +35,23 @@ export interface Migration {
 export const BASELINE = 113;
 /** The release that updates data from any older schema (it carries the chain 001–114 and the one-time conversions up to 0.3.18). */
 export const OLD_CHAIN_RELEASE = '0.3.20';
-/** Where that release is (the releases the updater reads, main/updates/release.ts RELEASE_URL). */
-export const OLD_CHAIN_URL = `https://github.com/teydra/OpenAutark/releases/tag/v${OLD_CHAIN_RELEASE}`;
+/** Where a release is (the releases the updater reads, main/updates/release.ts RELEASE_URL). */
+const releaseUrl = (version: string): string => `https://github.com/teydra/OpenAutark/releases/tag/v${version}`;
+export const OLD_CHAIN_URL = releaseUrl(OLD_CHAIN_RELEASE);
 
 /** Why data below the baseline is not updated here, and what updates it. */
 export function olderData(schema: number): string {
   return `This data is from an older Autark (schema ${schema}). Install Autark ${OLD_CHAIN_RELEASE} first (${OLD_CHAIN_URL}) and start it once – it updates the data – then this version opens it.`;
+}
+
+/** The data folder of the product's old name. Releases up to 0.3.17 moved it to "Autark" once – only while "Autark" held no database yet. */
+export const OLD_FOLDER = 'Proactive Agent Workforce';
+/** The release named for that move (0.3.18 to 0.3.20 name it too); the data it leaves is what OLD_CHAIN_RELEASE updates. */
+const FOLDER_RELEASE = '0.3.14';
+
+/** Why a data folder that never moved from the old name is not opened here (db/upgrade.ts), and what moves it. */
+export function olderFolder(): string {
+  return `Your data is still in the folder of the old name "${OLD_FOLDER}". Install Autark ${FOLDER_RELEASE} first (${releaseUrl(FOLDER_RELEASE)}) and start it once – it moves the data – then Autark ${OLD_CHAIN_RELEASE} the same way; then this version opens it.`;
 }
 
 const MIGRATIONS: Migration[] = [

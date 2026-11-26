@@ -7,7 +7,9 @@
 // copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
 // Pruning keeps the newest KEEP_BACKUPS copies and always the newest clean (not partial) one – the
 // real rollback point a released version can open. Data older than this version updates (migrate.ts BASELINE) is
-// refused before any copy, with the release that updates it and where to get it (olderData).
+// refused before any copy, with the release that updates it and where to get it (olderData); so is a first start in "Autark"
+// while the folder of the old name still holds the data (it never moved – olderFolder): no empty database is made here,
+// because the release that moves that folder leaves it where it is once "Autark" holds a database.
 // Every failure closes the database and throws
 // an UpgradeError whose stage the start guard (repair/journal.ts) turns into the repair screen.
 // Owns: the pre-migration copies, their manifests and pruning, the failure stages.
@@ -21,7 +23,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
 import type { Logger } from '../contracts.ts';
 import { Db } from './database.ts';
-import { BASELINE, migrate, olderData, SCHEMA_VERSION } from './migrate.ts';
+import { BASELINE, migrate, OLD_FOLDER, olderData, olderFolder, SCHEMA_VERSION } from './migrate.ts';
 
 export type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';
 
@@ -95,6 +97,7 @@ function defaultFree(dir: string): number | undefined {
  * Throws UpgradeError (database closed) when the start must not go on.
  */
 export function openDatabase(options: OpenOptions): Db {
+  if (unmoved(options)) throw new UpgradeError('migration_failed', olderFolder());
   probe(options.file);
   let db: Db | undefined;
   let from: number;
@@ -150,6 +153,12 @@ export function upgradePending(file: string): boolean {
   } finally {
     try { raw?.close(); } catch { /* closed */ }
   }
+}
+
+/** No data here yet, this is the "Autark" folder and the folder of the old name beside it still holds a database. */
+function unmoved(options: Pick<OpenOptions, 'file' | 'dataDir'>): boolean {
+  return !existsSync(options.file) && path.basename(path.resolve(options.dataDir)) === 'Autark'
+    && existsSync(path.join(path.dirname(path.resolve(options.dataDir)), OLD_FOLDER, path.basename(options.file)));
 }
 
 /**

@@ -1,7 +1,8 @@
 // The baseline (db/migrations/113-baseline.ts, round Schlank 26.11.2026): it is pinned to the schema the old chain
 // 001–113 left behind (the fingerprint was proved once against that chain, with every table's columns, keys, indexes and
 // rows); a new database takes it and every migration above it once; data below it (written before 0.3.18) is refused by
-// the start path without a copy, and by migrate() too – with the release that updates it and where to get it; the
+// the start path without a copy, and by migrate() too – with the release that updates it and where to get it; so is a
+// first start in "Autark" while the old name's folder still holds the data (no empty database is made there); the
 // streaming rows' index serves its reads; the split tables keep their keys; a table rebuild step (foreignKeysOff, through
 // migrate()'s `more` since no listed step is one) that leaves a broken reference rolls back and turns foreign keys on again.
 // Owns: these checks. Never: the steps above 113 (their own tests).
@@ -9,11 +10,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
-import { BASELINE, migrate, OLD_CHAIN_RELEASE, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
+import { BASELINE, migrate, OLD_CHAIN_RELEASE, OLD_FOLDER, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
 import { isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 
 const T = 1_700_000_000_000;
@@ -80,6 +81,33 @@ test('data from before 0.3.18 (below the baseline) is refused with the release t
   assert.equal(upgradePending(ok), BASELINE < SCHEMA_VERSION, 'data from 0.3.18 on updates');
   const opened = openDatabase({ file: ok, dataDir: dir, version: '0.3.21' });
   try { assert.equal(storedSchema(opened), SCHEMA_VERSION); } finally { opened.close(); }
+});
+
+test('a first start in "Autark" while the old name\'s folder still holds the data is refused with the release that moves it, without an empty database; a moved one opens', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-unmoved-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const data = path.join(dir, 'Autark');
+  for (const folder of [data, path.join(dir, OLD_FOLDER), path.join(dir, 'Test profile')]) mkdirSync(folder);
+  const old = new Db(path.join(dir, OLD_FOLDER, 'workforce.db'));
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '55');`);
+  old.close();
+  const file = path.join(data, 'workforce.db');
+  assert.throws(() => openDatabase({ file, dataDir: data, version: '0.3.21' }), (error: unknown) => {
+    assert.ok(isUpgradeError(error) && error.stage === 'migration_failed');
+    assert.ok(error.message.includes(`"${OLD_FOLDER}"`));
+    assert.ok(error.message.includes('Install Autark 0.3.14 first (https://github.com/teydra/OpenAutark/releases/tag/v0.3.14)'), 'the release that moves the folder');
+    assert.ok(error.message.includes(`then Autark ${OLD_CHAIN_RELEASE} the same way`), 'and the one that updates what it leaves');
+    assert.ok(error.message.length <= 300, 'whole on the repair screen (repair/journal.ts keeps 300 characters)');
+    return true;
+  });
+  assert.equal(existsSync(file), false, 'no empty database: the release that moves the folder leaves it once "Autark" holds one');
+  const other = path.join(dir, 'Test profile');
+  openDatabase({ file: path.join(other, 'workforce.db'), dataDir: other, version: '0.3.21' }).close(); // another folder: a fresh start
+  const moved = new Db(file);
+  migrate(moved, { until: BASELINE });
+  moved.close();
+  const opened = openDatabase({ file, dataDir: data, version: '0.3.21' });
+  try { assert.equal(storedSchema(opened), SCHEMA_VERSION, 'the folder has data now: it opens'); } finally { opened.close(); }
 });
 
 test('the streaming rows\' index serves the live-row and reconcile reads', () => {
