@@ -1,27 +1,24 @@
 // Repository for tasks (quests, to-dos – the person's included) and `tasks_fts`.
-// Owns: row ↔ model mapping (a row an older PC sends is read with its due_at / estimate_min, bridge/quests-2011.ts),
-// list queries, the reads of the watcher (the person's rings at
+// Owns: row ↔ model mapping, list queries, the reads of the watcher (the person's rings at
 // `at`) and of the morning pass, the FTS index. A task's chat changes only at insert or through chat deletion. A save
-// without files (an older PC's row) keeps the stored ones; a save of an older PC's row keeps the stored kind.
+// without files (an older PC's row) keeps the stored ones.
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
 import { json, toJson, type Db } from '../db/database.ts';
-import { nul, opt } from '../store/rows.ts';
+import { nul, opt, optNumber } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { isPaused, type Task, type TaskFilter, type TaskLedger, type TaskResult } from '../../shared/model/tasks.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import { readableTasksSql } from '../people/access.ts';
-import { isOlder, markOlder, olderPiece, questsRead } from '../bridge/quests-2011.ts';
 
 type Row = Record<string, unknown>;
 
 export function toTask(row: Row): Task {
-  const read = questsRead(row); // bridge 0.3.x: at ?? due_at, minutes ?? estimate_min
   const task: Task = {
     id: String(row.id),
-    kind: read.kind,
+    kind: row.kind === 'quest' ? 'quest' : 'todo',
     title: String(row.title),
     notes: String(row.notes),
     status: String(row.status) as Task['status'],
@@ -41,8 +38,8 @@ export function toTask(row: Row): Task {
   set('messageId', opt<string>(row.message_id));
   set('parentId', opt<string>(row.parent_id));
   set('assigneeId', opt<string>(row.assignee_id));
-  set('at', read.at);
-  set('minutes', read.minutes);
+  set('at', optNumber(row.at));
+  set('minutes', optNumber(row.minutes));
   set('doneWhen', opt<string>(row.done_when));
   set('widget', row.widget === null ? undefined : json<UiBlock | undefined>(row.widget, undefined));
   set('waitingOn', row.waiting_on === null ? undefined : json<Task['waitingOn']>(row.waiting_on, undefined));
@@ -54,7 +51,7 @@ export function toTask(row: Row): Task {
   if (after.length) task.dependsOn = after; // [] = absent (compact rows)
   const files = json<Attachment[]>(row.files, []);
   if (Array.isArray(files) && files.length) task.files = files; // [] or no column = absent
-  return read.older ? markOlder(task) : task;
+  return task;
 }
 
 /** The stored origin (source_label falls back to the source). */
@@ -99,7 +96,6 @@ export class TaskRepo {
         nul(clientId), t.createdAt, t.updatedAt, nul(t.completedAt), nul(t.assignedBy), t.private ? 1 : 0,
         ...ownValues(t), toJson(t.dependsOn ?? []), toJson(t.files ?? [])],
     );
-    olderPiece(this.db, t); // bridge 0.3.x
     this.index(t);
   }
 
@@ -110,20 +106,20 @@ export class TaskRepo {
    */
   save(t: Task, expectedRev: number): boolean {
     const changes = this.db.run(
-      `UPDATE tasks SET message_id = ?, parent_id = ?, kind = COALESCE(?, kind), title = ?, notes = ?, status = ?, assignee_kind = ?, assignee_id = ?,
+      `UPDATE tasks SET message_id = ?, parent_id = ?, kind = ?, title = ?, notes = ?, status = ?, assignee_kind = ?, assignee_id = ?,
          priority = ?, "at" = ?, minutes = ?, done_when = ?, widget = ?, waiting_on = ?, result = ?, ledger = ?,
          sort = ?, rev = ?, updated_at = ?, completed_at = ?, assigned_by = ?, private = ?, depends_on = ?,
          files = COALESCE(?, files),
          space_id = CASE WHEN conversation_id IS NULL THEN COALESCE(?, space_id) END,
          source = COALESCE(?, source), source_label = CASE WHEN ? IS NULL THEN source_label ELSE ? END
        WHERE id = ? AND rev = ?`,
-      [nul(t.messageId), nul(t.parentId), isOlder(t) ? null : t.kind, t.title, t.notes, t.status, t.assigneeKind, nul(t.assigneeId),
+      [nul(t.messageId), nul(t.parentId), t.kind, t.title, t.notes, t.status, t.assigneeKind, nul(t.assigneeId),
         t.priority, nul(t.at), nul(t.minutes), nul(t.doneWhen), t.widget ? toJson(t.widget) : null,
         t.waitingOn ? toJson(t.waitingOn) : null, t.result ? toJson(t.result) : null, toJson(t.ledger), t.sort, t.rev,
         t.updatedAt, nul(t.completedAt), nul(t.assignedBy), t.private ? 1 : 0, toJson(t.dependsOn ?? []), t.files?.length ? toJson(t.files) : null, nul(t.spaceId),
         nul(t.origin?.source), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined), t.id, expectedRev],
     ).changes;
-    if (changes) { olderPiece(this.db, t); this.index(t); }
+    if (changes) this.index(t);
     return changes > 0;
   }
 

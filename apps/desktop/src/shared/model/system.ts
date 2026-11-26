@@ -13,7 +13,6 @@ export interface Profile {
   timezone: string; // IANA, default OS zone
   /** B-078 (D17): the AI's own note on how the person wants to be spoken to (≤ 600 characters; the stable prompt's "My environment"). */
   notes?: string;
-  // 19.11.2026: pcAccess and forEveryAgent became the section `security` and its topic files (bridge/sicher-1119.ts).
 }
 
 /** B-078 (D13): the public skill library (runtime/knowledge, track T3). */
