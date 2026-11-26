@@ -7,8 +7,7 @@
 //   HUMAN.md        (owner 15.11.2026) the person's lines to this agent, last in its system prompt; the person writes
 //                   it on the agent page or as a file, and the agent may change it too (owner 16.11.2026: "die dürfen
 //                   alles in unserem System") – no standard or update ever rewrites it
-// Shapes for agents.core / agents.saveMainSkill / agents.setHome and the 'agentCore.changed' event, the limits and the
-// old "I'm not a robot" line the bridges recognise.
+// Shapes for agents.core / agents.saveMainSkill / agents.setHome and the 'agentCore.changed' event and the limits.
 // Owns: these shapes and constants. Never: behaviour (runtime/agent-core).
 
 import type { SkillInfo } from './knowledge.ts';
@@ -21,17 +20,6 @@ export const CORE_MANIFEST = 'agent.json';
 export const HUMAN_FILE = 'HUMAN.md';
 /** The longest HUMAN.md the prompt and the agent page take (a longer one is cut in the prompt). */
 export const MAX_HUMAN_MD = 4_000;
-
-/**
- * Owner 15./16.11.2026: the "I'm not a robot" line by the app's language (German, else English) – until 0.3.9 each new
- * HUMAN.md started with it, until 19.11.2026 the old text for every agent did
- * (bridge/sicher-1119.ts drops it there: the topic file security/<mode>/captcha.md carries it now).
- */
-export function humanDefault(language: string | undefined): string {
-  return language?.trim().toLowerCase().startsWith('de')
-    ? '„Ich bin kein Roboter“-Prüfungen (CAPTCHAs) löse ich nicht.'
-    : 'I don\'t solve "I\'m not a robot" checks (CAPTCHAs).';
-}
 export const MAIN_SKILLS_DIR = 'skills';
 /** Larger files are not read at all (MAX_SYSTEM_MD characters are at most four bytes each in UTF-8). */
 export const SYSTEM_MAX_BYTES = 4 * MAX_SYSTEM_MD;

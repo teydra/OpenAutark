@@ -12,7 +12,6 @@
 // Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd;
 // Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
 // Plan readings stay current through its AccountMonitor (monitor.ts), whose serial queue runs every check.
-// 01.11.2026: older 'decision' and model data accounts are moved to normal connections at the start (legacy.ts).
 // B-051: adding a Codex/Claude Code plan installs its missing CLI first (install.ts; a failed install creates
 // nothing); add()/login({ page }) hand back the sign-in page the CLI printed (sign-in.ts, never stored); a plan
 // that cannot run agents (Claude Free, cli.ts planBlocked) is 'error' even from a background check.

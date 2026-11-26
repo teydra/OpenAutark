@@ -1,7 +1,7 @@
 // What a read of <data>/settings.json applies: the file holds every setting (schema.ts writes it whole); a key it
 // lacks or sets to null means its default. Each section is checked on its own against the last good settings, so
 // one invalid section never costs the others. An older file that held only the values differing from the defaults
-// reads the same way – the next write makes it whole. Also the one-time move of the old database rows into the file.
+// reads the same way – the next write makes it whole.
 // Owns: these rules and the notice text. Never: reads or writes files, emits events (service.ts).
 
 import { isDeepStrictEqual } from 'node:util';

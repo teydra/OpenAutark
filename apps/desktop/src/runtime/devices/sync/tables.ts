@@ -37,7 +37,6 @@ import { firesHere, selfId } from './home.ts';
 import { keepNewerStandard } from '../../org/standard.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
-import { olderRow, olderSchedule } from '../../bridge/quests-2011.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 
@@ -222,14 +221,13 @@ const approvalClient = (row: Wire): string | undefined => (typeof row.client_id 
 const tasks: Table = {
   name: 'tasks', soft: ['updated_at', 'client_id'], // client_id: no change on its own (a PC before this one never sends it)
   view: (row) => { if (!approvalClient(row)) delete row.client_id; return row; }, // every other client id stays here
-  write: (sent, { s }) => {
+  write: (row, { s }) => {
     const repo = new TaskRepo(s.db);
-    const row = olderRow(s.db, sent); // bridge 0.3.x: an older PC's row (its time, its piece's quest)
     const chat = row.conversation_id && !exists(s.db, 'conversations', row.conversation_id);
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
-    if (current) repo.save(task, current.rev); else repo.insert(task, approvalClient(sent));
+    if (current) repo.save(task, current.rev); else repo.insert(task, approvalClient(row));
     return Boolean(chat || parent);
   },
   drop: (id, { s }) => {
@@ -265,9 +263,7 @@ export function placeSchedules(s: RuntimeServices, ownerId?: string): void {
 const schedules: Table = {
   name: 'schedules', skip: ['next_at', 'last_at', 'runs', 'lease'],
   // One PC fires a schedule; every other PC keeps its copy without a due time (placeSchedules).
-  write: (sent, { s }, existed) => {
-    const row = olderSchedule(s, sent); // bridge 0.3.x: an older PC's routine or timer, as migration 110 makes it
-    if (!row) return;
+  write: (row, { s }, existed) => {
     const spec = existed ? s.db.get<{ spec: string }>('SELECT spec FROM schedules WHERE id = ?', [sqlValue(row.id)])?.spec : undefined;
     upsert(s.db, 'schedules', row);
     if (!row.active || spec !== row.spec) s.db.run('UPDATE schedules SET next_at = NULL WHERE id = ?', [sqlValue(row.id)]);

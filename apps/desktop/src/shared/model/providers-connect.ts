@@ -1,8 +1,7 @@
 // How a connection is added – the one small form (provider → key or URL → Test): the API providers the form lists
 // (each with its own provider id, or an OpenAI-compatible address named for it – DeepInfra, Mistral, Kimi, Qwen –,
-// plus "Other" for any URL and protocol) and the local servers. Shared by the form (ui/settings/endpoint.ts), the
-// comment above settings.json's providers (provider-entries.ts) and the runtime's one-time move of older accounts
-// (runtime/accounts/legacy.ts).
+// plus "Other" for any URL and protocol) and the local servers. Shared by the form (ui/settings/endpoint.ts) and the
+// comment above settings.json's providers (provider-entries.ts).
 // Owns: this table and which service an address or an account belongs to. Never: reachability (accounts.test),
 // keys, or I/O.
 

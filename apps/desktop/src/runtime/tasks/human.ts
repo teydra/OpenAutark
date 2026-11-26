@@ -8,7 +8,7 @@
 // tasks/answer-files.ts, tasks/answer-receipt.ts; the person's decline {declined, reason} drops the to-do instead –
 // tasks/decline.ts, never a mini-app's own data),
 // widget switching ("Show as…"; mini-apps keep theirs; a typed line is tasks/quick.ts), "Later" (F03: the
-// to-do's `at` moves – it rings then; no receipt, nobody woken; a snooze answer of older widgets is routed here) and repeating timers
+// to-do's `at` moves – it rings then; no receipt, nobody woken) and repeating timers
 // (Done posts a receipt and the to-do's `at` moves to its next time; the author hears only the first Done; "Stop repeating"
 // ends it); every widget goes through tasks/timers.ts (validated when an agent wrote it, a timer's time is the to-do's `at`). B-054: a to-do needs no chat – one typed into the
 // list is chat-free, and an answer to a chat-free to-do is stored on its row (no receipt; the author's wake has
@@ -42,7 +42,7 @@ import { releaseAppFiles } from './app-files.ts';
 import { evidenceFor, postAnswer } from './answer-receipt.ts';
 import { blockTodo } from './block-todo.ts';
 import { declineFrom, declineTodo } from './decline.ts';
-import { nextRepeat, prepareWidget, repeatOf, snoozeUntil } from './timers.ts';
+import { nextRepeat, prepareWidget, repeatOf } from './timers.ts';
 import { isAskBlock, titleForBlock, widgetOfType } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { askTarget } from '../people/ask-target.ts';
@@ -135,9 +135,6 @@ export class HumanTodos {
     if (task?.status === 'done' && task.result?.answer !== undefined) return this.t.views([task])[0]; // double answer
     const approval = task ? approvalIdOf(s.db, task.id) : undefined; // a security request: its answer goes to the service, no chat line
     if (task && approval) return this.answerApproval(task, approval, approvalAnswer(input.answer, declineFrom(input, task) !== undefined));
-    // A snooze answer (older widgets) snoozes the to-do instead of finishing it.
-    const snooze = task?.widget?.type === 'timer' ? snoozeUntil(input.answer, s.clock.now()) : undefined;
-    if (task && snooze !== undefined) return this.snooze(task.id, snooze);
     const messageId = input.messageId ?? task?.messageId;
     const message = messageId ? s.chats.message(messageId) : undefined;
     const conversationId = task?.conversationId ?? message?.conversationId; // B-054: none for a chat-free to-do

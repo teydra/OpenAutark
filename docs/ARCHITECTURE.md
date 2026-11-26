@@ -452,8 +452,8 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
 * **One "when"**: `at` (epoch ms) + `minutes` on a to-do – the person's time: drawn on their calendar, it rings and
   pushes them then. A day without a time is `at` at local midnight without `minutes` (`shared/model/day-settings.ts
   isDayOnly`; it rings at that day's work start, `ringAt`). **Agent work has no time – in code**: `at` on a to-do whose
-  owner is or becomes an agent or "team" is refused (`tools/builtin/tasks-util.ts AGENT_TIME`), migration 110 and the
-  bridge for older PCs (`bridge/quests-2011.ts`) carry no agent's old due date over, Send to… an agent puts the person's
+  owner is or becomes an agent or "team" is refused (`tools/builtin/tasks-util.ts AGENT_TIME`), migration 110
+  carries no agent's old due date over, Send to… an agent puts the person's
   time into its notes, and task lines an agent reads print no time on agent work (`VERGESSEN.md` in
   `.local/quests-20261119`: 62 % of agent tasks carried a date a median 41 h ahead, finished in 0.6 h).
 * **Read rule**: every agent reads every task. **"Only me"** (`private` on the row) means the person does this one:
@@ -509,8 +509,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   **the person's ring**: a to-do whose `at` is reached pushes once (kv `tasks/ringsTo`; on the CEO PC with the smallest
   id). **The morning pass** (`tasks/morning.ts`): at 07:00 profile time, once per agent and day (kv `tasks/morning:<id>`,
   a missed one a minute after the next start), an agent that owns open quests or holds open to-dos in them without an
-  active reminder gets ONE wake listing them, each as `questSnapshot`. A bridge wake (`bridge/quests-wake.ts`, once per
-  agent, only where migration 110 converted data) had every agent sort its old open work into quests.
+  active reminder gets ONE wake listing them, each as `questSnapshot`.
 * **Where handed work lands, and how loud** (KI-Runde 17.11.2026, B-092): a task carries an effort, never a model (a
   model is named where a context starts – `agents.split`, `agents.create`, `agents.update`, §6). Work handed from a chat
   the person is in to an agent who is not in it lands in the giver's 1:1 with the receiver; a task never adds anyone to
@@ -612,8 +611,7 @@ UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`
 post as if typed then, `post.ts`) and **reminder** (an agent's own first-person note at a time, once or repeating, about
 a quest or to-do – `taskId`; it wakes the agent with the note, and the turn reads the quest as it stands, §4.3). The
 reminder is an agent's only "look again later"; a repeat lives in its spec, a person's ring in the to-do's own `at` –
-`routine` (tasks per fire, "Post as task") and `timer` are gone (migration 110 and, for rows from older PCs,
-`bridge/quests-2011.ts oldSchedule` map them: an agent's routine → a repeating reminder, a person's → a repeating message,
+`routine` (tasks per fire, "Post as task") and `timer` are gone (migration 110 maps them: an agent's routine → a repeating reminder, a person's → a repeating message,
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
 exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`). Agents use `tasks.remind {text, at | repeat,
 about?, list?, cancel?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone);
@@ -765,9 +763,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   file until the other PC's file lands (B-087). The **home project** (`agent-core/home.ts`) is the folder its turns start in.
   `HUMAN.md` (`agent-core/human.ts`, owner 15.11.2026) holds the person's own lines to the agent – the person writes it
   (agent page "From you", `agents.setHuman`, or the file), the agent may change it, no standard or update rewrites it;
-  a hire starts without one (16.11.). Since 19.11.2026 there is no "For every agent" setting any more: its text moved
-  into the security topic files (bridge `sicher-1119`: the CAPTCHA default dropped, any other text appended to
-  `general.md` of both modes); `prompt-stable.ts` renders the section `security` ("## What <name> and I agreed", §7.6)
+  a hire starts without one (16.11.). Since 19.11.2026 there is no "For every agent" setting any more: its text is in
+  the security topic files (0.3.18 to 0.3.20 moved it there once: the CAPTCHA default dropped, any other text appended
+  to `general.md` of both modes); `prompt-stable.ts` renders the section `security` ("## What <name> and I agreed", §7.6)
   and then "## From <name>" (HUMAN.md) last.
 * **Home device**: `Agent.deviceId` – the PC its computer, browser and phone tools run on by default (§8). The agent's
   turns and data stay on the PC that hosts the org.
@@ -1632,13 +1630,10 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   (list, prior, feed): cached reads at the read price or a tenth of the input price, written tokens at the write price or the
   input price, the rest at the input price; one lookup `cachePrices` serves the fork weighing and the subconscious's effort
   cost. `Priors.adopt` merges per model and field, so the shipped read and write prices survive a website copy that lacks
-  them; the generator (`scripts/model-priors/generate.mts`) keeps our read price. **One-time repair** (`bridge/cost-1117.ts`,
-  from `runtime/main.ts`, once per company, kv-guarded, figures and mark in one transaction): every plan run with a cached
-  count gets its notional cost anew from its own tokens at today's prices (a model the catalog no longer holds from the stored
-  daily price list); a Claude plan run from before the cached count takes the difference to the previous Claude run of the same
-  agent, chat and split, bounded by the stored figure; paid charges (`cost_usd`, `cost_basis`) and spend are never touched.
-  Preview on a copy of company-2's runs: all plan runs about $13,380 → $2,660. Readers of the notional figure (`runs.notional_usd`
-  → split view, `shared/text/run-cost.ts`) show the repaired value; spend, budgets and the daily cap count only paid charges.
+  them; the generator (`scripts/model-priors/generate.mts`) keeps our read price. Plan runs priced before 17.11.2026 got
+  their notional cost anew from their own tokens once (up to 0.3.20; paid charges and spend untouched). Readers of the
+  notional figure (`runs.notional_usd` → split view, `shared/text/run-cost.ts`) show it; spend, budgets and the daily cap
+  count only paid charges.
 
 ## 7. Tools, connectors, skills, secrets
 
@@ -3062,11 +3057,11 @@ All paths below `code/apps/desktop/src` unless stated.
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `OLDEST_SCHEMA`, `upgrade.ts`, `migrations/091-baseline.ts` … `110-quests.ts`), `runtime/store/*` |
-| Bridges (one-time, named by release) | `runtime/bridge/*` (`cost-1117.ts`, `sicher-1119.ts`, `quests-2011.ts` rows from older PCs, `quests-wake.ts`) |
+| Bridges (one-time, named by release) | `runtime/bridge/*` (`secure-web-1125.ts`) |
 | Chats | `runtime/chat/*` (a run's row: `streaming.ts`, `live-row.ts`, `publish-message.ts`; `live.ts` with the other PCs' live state), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `list-order.ts`) |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*`, `ui/chat/TaskThread.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
-| Fold, boundary, session start (B-092) | `runtime/agents/context-fold.ts` (causes, hold, fold turn, `FOLD_NOTE`), `agents/compaction-policy.ts` (`FOLD_STEP`, `FOLD_IDLE`, `CACHE_COLD_MS`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `bridge/cost-1117.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
+| Fold, boundary, session start (B-092) | `runtime/agents/context-fold.ts` (causes, hold, fold turn, `FOLD_NOTE`), `agents/compaction-policy.ts` (`FOLD_STEP`, `FOLD_IDLE`, `CACHE_COLD_MS`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TodoDetail.tsx`, `QuestDetail.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer, `rpc-ceo.ts` the co-CEO's methods), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `PersonJoin.tsx` a person's device, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |

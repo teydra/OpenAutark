@@ -1,8 +1,7 @@
 // A person's timer, "Later" and repeating to-dos (F03; Quests round 20.11.2026: the ring is the to-do's own `at`, the
 // watcher pushes once when it comes – no schedule row rings): a timer's duration is its to-do's time; "Later" moves the
 // time (the to-do stays open, no receipt, nobody woken) and it rings again then; a daily timer's Done posts a receipt and
-// moves its time to the next day – its author hears only the first Done – and "Stop repeating" ends it; an older widget's
-// {event:'snoozed'} answer moves it too; a timer block posted again with its id moves the time, and "Later" or an answer on
+// moves its time to the next day – its author hears only the first Done – and "Stop repeating" ends it; a timer block posted again with its id moves the time, and "Later" or an answer on
 // the newer message reaches the same to-do; an ask block sent in a <chat> block is a to-do ("todo": false is not); a
 // To-do-only phone link may use "Later" and stop repeating; a day without a time rings at the start of work, not at
 // midnight; Repeat › Daily · Weekdays · Weekly makes a to-do repeat at its time; a timer's wall time (and a block's due
@@ -73,16 +72,6 @@ test('"Later": the time moves, the to-do stays open – no receipt, nobody woken
   h.at(start + 15 * M + 2000);
   assert.equal(h.rings('Take the bread out'), 2, 'it rings at its new time');
   assert.throws(() => h.tasks.snooze(todo.id, h.clock.now() + 1000), /at least a minute/);
-});
-
-test('an older widget\'s snooze answer moves the time instead of finishing', () => {
-  const h = setup();
-  const todo = h.timer({ duration: 'PT5M' });
-  const now = h.clock.now();
-  h.tasks.answer({ taskId: todo.id, answer: { event: 'snoozed', minutes: 15 }, by: HUMAN_ID });
-  const after = h.tasks.get(todo.id)!;
-  assert.deepEqual([after.status, after.at], ['open', now + 15 * M]);
-  assert.equal(h.receipts().length, 0);
 });
 
 test('a daily timer: Done posts a receipt and moves to the next day, its author hears only the first; Stop repeating ends it', () => {

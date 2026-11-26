@@ -26,11 +26,6 @@ import { AgentRepo } from './store/agents.ts'; // B-059 #21
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewPromptOverrides } from './context/prompt-updates.ts';
 import { startStandards } from './org/standard.ts';
-import { runCost1117 } from './bridge/cost-1117.ts';
-import { runSicher1119, runSicher1119Files } from './bridge/sicher-1119.ts';
-import { runQuestsWake } from './bridge/quests-wake.ts';
-import { runGeneral1121 } from './bridge/general-1121.ts';
-import { runEineId1122 } from './bridge/eine-id-1122.ts';
 import { runSecureWeb1125 } from './bridge/secure-web-1125.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
@@ -77,13 +72,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // A restore staged by system.restore replaces the data now – before createCore opens the
   // database; a v2 backup's skills go back into the workspace (MM8).
   await restoreAtStart(paths, log, options.host);
-  // 19.11.2026: profile.pcAccess/forEveryAgent → section security and its topic files, before the settings store reads the file (deleted with the bridge)
-  runSicher1119Files(paths.data, paths.resources, log);
 
   let port = 0;
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, baseUrl: () => `http://127.0.0.1:${port}` });
   const s = core.services;
-  runEineId1122(s); // 22.11.2026: a seat's own code becomes its My ID, before the network opens the IDs (deleted with the bridge)
   const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer });
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
@@ -112,11 +104,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // of its own (a later start without the flag still seeds an empty company).
   if (options.host.app.start !== 'join') s.org.ensureSeed();
   const offDirects = keepOwnerDirects(s);
-  runSicher1119(s); // 19.11.2026: the old whole/careful PC line in each SYSTEM.md becomes today's (deleted with the bridge)
-  runCost1117(s); // runs priced before 17.11.2026 get their notional cost from their own tokens, once (deleted with the bridge)
-  runQuestsWake(s); // 20.11.2026: each agent with open work sorts it into quests once (deleted with the bridge)
   runSecureWeb1125(s); // 25.11.2026: Secure mode's web 'yes' becomes 'chosen' once (deleted with the bridge)
-  runGeneral1121(s); // 21.11.2026: the 19.11. general text the sicher bridge copied into general.md goes; the person's lines stay (deleted with the bridge)
   reviewPromptOverrides(s); // an own prompt file follows the release while untouched; an edited one gets one review
   s.prompts?.invalidate();
   const offStandards = startStandards(s); // every SYSTEM.md keeps the team's standard as its last comment (owner 14.11.2026)
