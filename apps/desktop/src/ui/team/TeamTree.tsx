@@ -14,7 +14,8 @@
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
-import { runsOn, watchPcs } from './runs-on.ts';
+import { useDevices } from '../lib/devices.ts';
+import { runsOn } from './runs-on.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { agentName } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -44,7 +45,7 @@ export function AgentRow(props: { agent: Agent; depth: number; reports: number; 
   const { agent } = props;
   const active = agent.id === props.activeId;
   const toggle = props.toggle ?? null;
-  watchPcs();
+  useDevices();
   const where = runsOn(agent);
   const line = [agentLine(agent), where && !where.here ? `on ${where.name}` : ''].filter(Boolean).join(' · ');
   const menu = useContextMenu(() => agentMenu(agent));

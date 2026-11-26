@@ -16,7 +16,7 @@ import { agentMap } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { BrowserLive, setTakeover } from '../workspace/BrowserLive.tsx';
-import { browserSessions, refreshBrowserSessions, watchBrowserSessions } from '../workspace/BrowserTab.tsx';
+import { browserSessions, browserSessionsLoad, refreshBrowserSessions } from '../workspace/BrowserTab.tsx';
 import { browserTodoTarget, type BrowserTodoTarget } from './browser-todo.ts';
 
 /** To-dos whose agent browser this window took over (handed back quietly once the to-do is settled). */
@@ -27,9 +27,9 @@ const listedFor = new Set<string>();
 /** The browser "Open browser" opens for this to-do, if any (the owner, or a phone over HTTPS). */
 export function useBrowserTodo(task: TaskView): BrowserTodoTarget | undefined {
   const allowed = task.widget?.type === 'confirm' && can('browser.takeover');
+  browserSessionsLoad.use(allowed);
   useEffect(() => {
     if (!allowed) return;
-    watchBrowserSessions();
     if (!isOwner() && !listedFor.has(task.id)) { listedFor.add(task.id); refreshBrowserSessions(); }
   }, [allowed, task.id]);
   if (!allowed) return undefined;

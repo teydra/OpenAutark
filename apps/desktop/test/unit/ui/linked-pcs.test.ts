@@ -1,6 +1,7 @@
-// The person's other PCs for "Open on" and the Files cells (src/ui/workspace/linked-pcs.ts, B-081): only the linked CEO
-// PCs count (no phone, this PC, an employee's PC, the employer's PC, a revoked or pairing one); one devices.list, then the
-// device events keep the list and the names current, and a reconnect reads it again.
+// The person's other PCs for the Files cells (src/ui/workspace/linked-pcs.ts, B-081): only the linked CEO PCs count (no
+// phone, this PC, an employee's PC, the employer's PC, a revoked or pairing one); they and the team's PCs
+// (team/runs-on.ts) come from the one device list (src/ui/lib/devices.ts): one devices.list while views hold it, the
+// device events keep it current, a reconnect reads it again – and once no view holds it, nothing is read or followed.
 // Owns: these assertions only. Never: a real PC, a socket or a window.
 
 import { test } from 'node:test';
@@ -9,7 +10,9 @@ import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { isCeoPc, linkedPcs, pcName, rootPcs, watchLinkedPcs, withDevice } from '../../../src/ui/workspace/linked-pcs.ts';
+import { devices, holdDevices } from '../../../src/ui/lib/devices.ts';
+import { pcs } from '../../../src/ui/team/runs-on.ts';
+import { isCeoPc, linkedPcs, pcName, rootPcs } from '../../../src/ui/workspace/linked-pcs.ts';
 
 const pc = (id: string, extra: Partial<Device> = {}): Device => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
@@ -26,44 +29,45 @@ test('isCeoPc keeps the person\'s own other PCs only', () => {
   assert.equal(isCeoPc(pc('new', { status: 'pairing' })), false);
 });
 
-test('withDevice adds, replaces in place and takes out', () => {
-  const list = [pc('a'), pc('b')];
-  assert.deepEqual(withDevice(list, pc('c')).map((d) => d.id), ['a', 'b', 'c']);
-  assert.equal(withDevice(list, pc('a', { name: 'Tower' }))[0].name, 'Tower', 'same place');
-  assert.deepEqual(withDevice(list, pc('a', { status: 'revoked' })).map((d) => d.id), ['b']);
-  assert.deepEqual(withDevice(list, pc('x', { kind: 'phone' })).map((d) => d.id), ['a', 'b']);
-});
-
-test('watchLinkedPcs lists once, follows the device events and reads again after a reconnect', async () => {
+test('one device list while a view holds it: read once, followed, read again after a reconnect; let go, nothing more', async () => {
   const heard = new Map<string, (data: unknown) => void>();
-  const opened: Array<() => void> = [];
+  const opened = new Set<() => void>();
   let lists = 0;
   let answer: Device[] = [pc('tower', { name: 'Tower' }), pc('me', { self: true }), pc('phone', { kind: 'phone' })];
   Object.assign(rpc, {
     call: async (method: string) => { if (method === 'devices.list') { lists++; return answer; } throw new Error(method); },
-    on: (event: string, fn: (data: unknown) => void) => { heard.set(event, fn); return () => undefined; },
-    onOpen: (fn: () => void) => { opened.push(fn); return () => undefined; },
+    on: (event: string, fn: (data: unknown) => void) => { heard.set(event, fn); return () => { heard.delete(event); }; },
+    onOpen: (fn: () => void) => { opened.add(fn); return () => { opened.delete(fn); }; },
   });
   session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] } as unknown as SessionInfo;
-  watchLinkedPcs();
-  watchLinkedPcs();
+  const releaseTeam = holdDevices();
+  const releaseTab = holdDevices();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(lists, 1, 'idempotent');
+  assert.equal(lists, 1, 'two views, one devices.list');
+  assert.deepEqual(devices.value.map((d) => d.id), ['tower', 'me', 'phone']);
   assert.deepEqual(linkedPcs.value.map((d) => d.id), ['tower']);
+  assert.deepEqual(pcs.value.map((d) => d.id), ['tower', 'me'], 'the team PCs come from the same list');
   assert.equal(pcName('tower'), 'Tower');
   assert.equal(pcName('dev_unknown'), 'another PC');
 
   heard.get('device.upserted')!(pc('tower', { name: 'Tower', status: 'offline' }));
-  assert.equal(linkedPcs.value[0].status, 'offline');
+  assert.equal(linkedPcs.value[0].status, 'offline', 'replaced in place');
   heard.get('device.upserted')!(pc('laptop', { name: 'Laptop' }));
   assert.deepEqual(linkedPcs.value.map((d) => d.id), ['tower', 'laptop']);
-  heard.get('device.upserted')!(pc('tower', { name: 'Tower', status: 'revoked' }));
-  assert.deepEqual(linkedPcs.value.map((d) => d.id), ['laptop']);
+  heard.get('device.upserted')!(pc('laptop', { name: 'Laptop', status: 'revoked' }));
+  assert.deepEqual(linkedPcs.value.map((d) => d.id), ['tower'], 'a revoked PC is no linked PC');
 
   answer = [pc('tower', { name: 'Tower' })];
-  opened[0]();
+  for (const fn of opened) fn();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(lists, 2);
-  assert.deepEqual(linkedPcs.value.map((d) => d.id), ['tower']);
+  assert.equal(lists, 2, 'a reconnect while held reads it again, once');
   assert.deepEqual(rootPcs().map((d) => d.id), ['tower'], 'one Files cell per linked CEO PC');
+
+  releaseTeam();
+  releaseTeam(); // a second release changes nothing
+  assert.equal(opened.size, 1, 'still held by the other view');
+  releaseTab();
+  assert.equal(opened.size, 0, 'nobody holds it: no reload after a reconnect');
+  assert.equal(heard.size, 0, 'and no events followed');
+  assert.deepEqual(rootPcs().map((d) => d.id), ['tower'], 'the last list stays for the next view');
 });

@@ -276,12 +276,17 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
   clean('this browser');
 
   // 5. Offline: the snapshot holds the open item and a snoozed one (it waits under For you's "Later"), every loaded
-  //    asset is cached; stop the PC, reload.
+  //    asset is cached; stop the PC, reload. Round Schlank 26.11.2026: the copy is written when the page is put away or
+  //    left or the connection goes, no longer while it is in use – so each look leaves the page first (pagehide).
   const nap = await owner.call('tasks.create', { title: 'Water the plants', to: 'me' });
   await owner.call('todos.snooze', { id: nap.id, minutes: 60 });
   await page.evaluate(() => { location.hash = '#/tasks'; });
   await item(note).waitFor({ timeout: 15_000 });
-  await until(async () => { const ids = await snapshotIds(page); return ids.includes(note.id) && ids.includes(nap.id) && !ids.includes(choice.id); }, 'the offline snapshot of the For-you list');
+  await until(async () => {
+    await page.evaluate(() => { window.dispatchEvent(new Event('pagehide')); });
+    const ids = await snapshotIds(page);
+    return ids.includes(note.id) && ids.includes(nap.id) && !ids.includes(choice.id);
+  }, 'the offline snapshot of the For-you list');
   let missing = [];
   await until(async () => { missing = await uncachedAssets(page); return missing.length === 0; }, () => `the service worker to cache ${missing.join(', ')}`);
   online = false;

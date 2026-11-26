@@ -1,8 +1,8 @@
 // This device's copy of the last data (src/ui/pwa/offline-cache.ts, Sicher-Runde 19.11.2026 D1/D2): its shape is checked
 // on reading (another version or a broken value is not used), a start without the PC shows it – the session too, so the
 // phone keeps its tabs and controls – marked by `cachedAt` until a live load replaces it, a live load that came first is
-// never covered by it, and it is written only from live data (never the copy back), at most once per gap, and dropped
-// for a removed phone (4403).
+// never covered by it, and it is written only from live data (never the copy back), when the page is hidden or left or
+// the connection goes and something changed, and dropped for a removed phone (4403).
 // Owns: these assertions only. Never: a real IndexedDB, socket or phone.
 
 import { test } from 'node:test';
@@ -81,37 +81,59 @@ test('a live load that came first is never covered by the copy', () => {
   } finally { reset(); }
 });
 
-test('written only from live data, at most once per gap with what is there then; never the copy back; dropped when removed', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('written from live data only when the page is hidden or left or the connection goes, once per change; never the copy back; dropped when removed', () => {
   reset();
+  const page = { document: Object.assign(new EventTarget(), { visibilityState: 'visible' }), window: new EventTarget() };
+  const before = { document: (globalThis as Record<string, unknown>).document, window: (globalThis as Record<string, unknown>).window };
+  Object.assign(globalThis, page);
+  const hide = () => { page.document.visibilityState = 'hidden'; page.document.dispatchEvent(new Event('visibilitychange')); };
   const written: OfflineCopy[] = [];
   let forgot = 0;
-  const stop = watchOfflineCopy({ write: async (copy) => { written.push(copy); }, forget: async () => { forgot++; }, gapMs: 4_000, now: () => 42 });
+  const stop = watchOfflineCopy({ write: async (copy) => { written.push(copy); }, forget: async () => { forgot++; }, now: () => 42 });
   try {
     applyCopy(readCopy(stored())!); // the copy shown at start
     rpc.status.value = 'open';
-    t.mock.timers.tick(10_000);
+    hide();
     assert.equal(written.length, 0, 'the copy itself is never written back');
 
     cachedAt.value = null; // the live load replaced it
     todos.value = [task('ta_live')];
     todos.value = [task('ta_live'), task('ta_second')];
-    t.mock.timers.tick(3_999);
-    assert.equal(written.length, 0);
-    t.mock.timers.tick(1);
-    assert.equal(written.length, 1, 'one write for a burst of changes');
+    assert.equal(written.length, 0, 'nothing is written while the page is in use');
+    hide();
+    assert.equal(written.length, 1, 'one write for all changes, when the page goes to the background');
     assert.deepEqual(written[0].todos.map((entry) => entry.id), ['ta_live', 'ta_second']);
     assert.equal(written[0].at, 42);
     assert.equal(written[0].session?.kind, 'device');
+    page.window.dispatchEvent(new Event('pagehide'));
+    assert.equal(written.length, 1, 'nothing changed since: no second write');
+    todos.value = [task('ta_third')];
+    page.window.dispatchEvent(new Event('pagehide'));
+    assert.equal(written.length, 2, 'leaving the page writes a change too');
 
     rpc.status.value = 'closed';
     todos.value = [];
-    t.mock.timers.tick(10_000);
-    assert.equal(written.length, 1, 'nothing is written while the connection is down');
+    hide();
+    assert.equal(written.length, 2, 'nothing is written while the connection is down');
 
-    rpc.refused.value = 4403;
+    rpc.status.value = 'open'; // the PC is back …
+    todos.value = [task('ta_fourth')];
+    rpc.status.value = 'closed'; // … and goes offline while the page shows
+    assert.equal(written.length, 3, 'the connection went: what the PC last sent is written at once');
+    assert.deepEqual(written[2].todos.map((entry) => entry.id), ['ta_fourth']);
+    todos.value = [];
+    hide();
+    assert.equal(written.length, 3, 'the page put away without the PC writes nothing over it');
+
+    rpc.status.value = 'open';
+    todos.value = [task('ta_fifth')];
+    rpc.refused.value = 4403; // the PC removed this phone: its socket closes with that code
+    rpc.status.value = 'closed';
     assert.equal(forgot, 1, 'a removed phone keeps no copy');
-  } finally { stop(); reset(); }
+    rpc.status.value = 'open'; // a refused socket opens before the PC closes it again
+    hide();
+    assert.equal(written.length, 3, 'and none is written for it again');
+  } finally { stop(); Object.assign(globalThis, before); reset(); }
 });
 
 test('currentCopy holds what the signals hold', () => {

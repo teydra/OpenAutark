@@ -12,7 +12,7 @@
 // tunnel would leave it 'connecting' for minutes). When the phone/browser page comes back (visible,
 // pageshow, online, a push, the Android app's `resume`, the iPhone shell's new channel – autarkResume),
 // checkAlive connects a socket that is not open at once (replacing an attempt older than 8 s, whose timer a sleeping phone froze)
-// and gives an open one 3 s to answer `session.info`, else replaces it as half-open. refresh()
+// and gives an open one 3 s to answer a ping (events.subscribe of no topic), else replaces it as half-open. refresh()
 // (pull-down) does the same and reloads everything once a live socket answers. A call made while not open waits up to
 // 8 s for the connection (rpc-queue.ts; the desktop window's before its runtime first answered: until it does), then
 // rejects 'unavailable' with NOT_SENT – none of it went out (D6, 19.11.).
@@ -247,7 +247,8 @@ function watchRuntime(): void {
 
 /**
  * Phone/browser (the desktop port reports its own end): a socket that is not open connects now
- * (a connect attempt older than 8 s is replaced); an open one answers `session.info` within 3 s, or
+ * (a connect attempt older than 8 s is replaced); an open one answers a ping within 3 s (events.subscribe of no
+ * topic: every session may call it and the answer is a few bytes – session.info lists every method), or
  * it is half-open (events stopped, calls hang) and is replaced at once. Runs on visible, pageshow,
  * online, a push (pwa/install.ts), the Android app's `resume` and the iPhone shell's new channel (autarkResume).
  */
@@ -261,7 +262,7 @@ export function checkAlive(): void {
 function probe(): void {
   probing = true;
   const dead = setTimeout(reconnectNow, 3_000); // every close rejects the probe first, which clears this
-  void call('session.info').then(() => { if (reloadOnAnswer) emitLocal('rpc.open'); }, () => undefined)
+  void call('events.subscribe', { topics: [] }).then(() => { if (reloadOnAnswer) emitLocal('rpc.open'); }, () => undefined)
     .finally(() => { clearTimeout(dead); probing = false; reloadOnAnswer = false; });
 }
 

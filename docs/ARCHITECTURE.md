@@ -2169,7 +2169,8 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   `webpush-crypto.ts`; the service
   worker is `ui/pwa/sw.ts`. **Back on screen at once** (B-077, `ui/lib/rpc.ts` `checkAlive`): when the page becomes
   visible, is shown again (`pageshow`), the network returns or a push arrives (`wf.wake` from the service worker), a
-  closed socket reconnects at once and an open one is asked `session.info`; no answer within 3 s ends it as dead and a
+  closed socket reconnects at once and an open one is sent a ping (`events.subscribe` of no topic, a few bytes –
+  `session.info` lists every method); no answer within 3 s ends it as dead and a
   new one opens – its `onOpen` reloads chats, tasks and the open chat (a socket a sleeping phone kept "open" stopped all
   events until the OS noticed). The desktop window's port is untouched. The Android app calls it when its link is back,
   the iPhone web app's shell when its channel to a PC opens again (`autarkResume`, B-087). A phone's notification

@@ -3,7 +3,7 @@
 // one marked and still choosable, the tab's own PC ticked), a person without a PC only under Share with; the entry sent
 // for a website, a path, an agent's browser and a chat's notes; a path tab on my own PC keeps the same path in place;
 // Share with ticks from pane.share's answer; nothing where this connection has no pane.targets; one pane.targets, again
-// on device/person events and a reconnect, no burst.
+// on device/person events and a reconnect while a menu shows, no burst, nothing once none shows.
 // Owns: these assertions only. Never: a real PC, a socket or a window.
 
 import { test } from 'node:test';
@@ -14,7 +14,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import type { MenuSection } from '../../../src/ui/lib/ui.tsx';
 import { openPanel, tabsOf } from '../../../src/ui/workspace/pages.ts';
-import { paneTargets, watchPaneTargets } from '../../../src/ui/workspace/pane-targets.ts';
+import { paneTargets, paneTargetsLoad } from '../../../src/ui/workspace/pane-targets.ts';
 import { openOnSections, originOf, paneEntry, sharesOf, readShares, shareWithSection } from '../../../src/ui/workspace/share-tab.ts';
 
 const SPACE = 'global';
@@ -25,12 +25,12 @@ const people: PanePerson[] = [
 ];
 const calls: Array<{ method: string; params: unknown }> = [];
 const heard = new Map<string, (data: unknown) => void>();
-const opened: Array<() => void> = [];
+const opened = new Set<() => void>();
 let answer: (method: string, params: unknown) => unknown = () => ({ ok: true });
 Object.assign(rpc, {
   call: async (method: string, params?: unknown) => { calls.push({ method, params }); return answer(method, params); },
-  on: (event: string, fn: (data: unknown) => void) => { heard.set(event, fn); return () => undefined; },
-  onOpen: (fn: () => void) => { opened.push(fn); return () => undefined; },
+  on: (event: string, fn: (data: unknown) => void) => { heard.set(event, fn); return () => { heard.delete(event); }; },
+  onOpen: (fn: () => void) => { opened.add(fn); return () => { opened.delete(fn); }; },
 });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const rows = (sections: MenuSection[]) => sections.map((section) => [section.title, section.items.map((item) => [item.label, item.hint, item.checked])]);
@@ -39,17 +39,18 @@ const asOwner = () => { session.value = { kind: 'owner', allowedMethods: [], cap
 
 test('without pane.targets (a person\'s device): no call and no rows', () => {
   session.value = { kind: 'device', secure: true, allowedMethods: [], capabilities: [] } as unknown as SessionInfo;
-  watchPaneTargets();
+  paneTargetsLoad.hold()();
   assert.equal(calls.length, 0);
+  assert.equal(heard.size + opened.size, 0, 'nothing followed');
   assert.deepEqual(openOnSections({ id: 'web-1', url: 'https://a.example/' }, people, SPACE), []);
   assert.deepEqual(shareWithSection({ id: 'web-1', url: 'https://a.example/' }, people, []), []);
 });
 
-test('pane.targets once, again on device and person events and a reconnect; a burst asks once more, not per event', async () => {
+test('pane.targets once, again on device and person events and a reconnect while a menu shows; a burst asks once more, not per event; nothing once no menu shows', async () => {
   asOwner();
   answer = (method) => (method === 'pane.targets' ? people : { ok: true });
-  watchPaneTargets();
-  watchPaneTargets();
+  const releaseGlobal = paneTargetsLoad.hold();
+  const releaseChat = paneTargetsLoad.hold();
   await settle();
   assert.equal(calls.filter((call) => call.method === 'pane.targets').length, 1);
   assert.deepEqual(paneTargets.value, people);
@@ -59,9 +60,13 @@ test('pane.targets once, again on device and person events and a reconnect; a bu
   heard.get('person.upserted')!({});
   await settle(); await settle();
   assert.equal(calls.filter((call) => call.method === 'pane.targets').length, 3, 'the first event asks, the burst behind it once more');
-  opened[0]!();
+  for (const fn of opened) fn();
   await settle();
   assert.equal(calls.filter((call) => call.method === 'pane.targets').length, 4);
+  releaseGlobal();
+  releaseChat();
+  assert.equal(heard.size + opened.size, 0, 'no menu shows: no event or reconnect asks again');
+  assert.deepEqual(paneTargets.value, people, 'the last answer stays for the next menu');
 });
 
 test('the entry each kind sends: a website with its address, a path with its PC, an agent\'s browser, a chat\'s notes; a blank tab none', () => {
