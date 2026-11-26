@@ -61,7 +61,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { TAKE_MAX_AGE_MS, TAKE_MAX_BYTES, TODO_SNAPSHOT_KEY, dropTake, idbSet, loadTake, saveTake, sweepTakes } = await import('../../../src/ui/pwa/idb.ts');
+const { TAKE_MAX_AGE_MS, TAKE_MAX_BYTES, dropTake, idbSet, loadTake, saveTake, sweepTakes } = await import('../../../src/ui/pwa/idb.ts');
 const { endUnsaved, leftMidTake, recordTake, unsentTake } = await import('../../../src/ui/blocks/ui/recorder.ts');
 
 const take = (text: string, at = Date.now()) => ({ blob: new Blob([text], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 3, at });
@@ -107,12 +107,12 @@ test('a saved take comes back for "Resume unsent recording" until it is dropped'
 });
 
 test('takes older than a week are swept; other entries stay', async () => {
-  await idbSet(TODO_SNAPSHOT_KEY, { at: 0, items: [] });
+  await idbSet('other', { at: 0, items: [] });
   data.set('take:old', take('old', Date.now() - TAKE_MAX_AGE_MS - 1000));
   await saveTake('task_2', take('fresh'));
   assert.ok(!data.has('take:old'), 'the week-old take is gone');
   assert.ok(data.has('take:task_2'));
-  assert.ok(data.has(TODO_SNAPSHOT_KEY), 'the offline snapshot is not a take');
+  assert.ok(data.has('other'), 'another entry is not a take');
   data.set('take:old2', take('old', Date.now() - TAKE_MAX_AGE_MS - 1000));
   assert.equal(await loadTake('old2'), undefined, 'a stale take is never offered');
   await dropTake('task_2');
@@ -140,12 +140,12 @@ test('a take above the size cap is not copied and leaves no older take behind', 
 });
 
 test('sweepTakes removes week-old takes whose widget never mounts again', async () => {
-  await idbSet(TODO_SNAPSHOT_KEY, { at: 0, items: [] });
+  await idbSet('other', { at: 0, items: [] });
   data.set('take:answered-elsewhere', take('old', Date.now() - TAKE_MAX_AGE_MS - 1000));
   data.set('take:fresh', take('fresh'));
   await sweepTakes();
   assert.ok(!data.has('take:answered-elsewhere'));
-  assert.ok(data.has('take:fresh') && data.has(TODO_SNAPSHOT_KEY));
+  assert.ok(data.has('take:fresh') && data.has('other'));
   await dropTake('fresh');
 });
 

@@ -34,7 +34,6 @@ export const CHROME_HINT = "chrome (browser.open): the person's own Chrome (or E
 const SIDE_HINT = "chat: this chat's area above its messages – I put this chat's work there, so everyone here finds it and works along; global: the person's own pane, theirs across all chats; a login the person makes in one of these tabs holds in both; own: my own browser, with the logins I made in it";
 /** The places of the environment's "Browser, where:" line – with the person's own Chrome where computer.* is offered too. */
 export const whereHint = (chrome: boolean): string => (chrome ? `${SIDE_HINT}; ${CHROME_HINT}` : `${SIDE_HINT}.`);
-export const WHERE_HINT = whereHint(true);
 /** The tools offering this also bring the environment's "Browser, where:" line, so the hint is said once there. */
 export const WHERE_PROP = { type: 'string', enum: ['own', 'chat', 'global'], description: "own (my browser profile), chat (this chat's area) or global (the person's pane); default where I worked last here." };
 export const NO_CHAT = "This run has no chat, so there is no chat area: where: 'own' is my own browser, 'global' the person's pane.";

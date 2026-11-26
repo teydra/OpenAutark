@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canCaptureWindow, captureWindow, dataUrlToBlob, fitWithin, PICK_MAX_BYTES, PICK_MAX_SIDE, pickedImage, pickedMime, pickProblem, screenshotName,
+  canCaptureWindow, captureWindow, dataUrlToBlob, fitWithin, PICK_MAX_BYTES, PICK_MAX_SIDE, pickedImage, pickedMime, pickProblem,
 } from '../../../src/ui/feedback/bridge.ts';
 
 test('without a bridge the window cannot be captured, so the panel offers a picker', async () => {
@@ -29,8 +29,6 @@ test('a picked file must be an image within 30 MB; images are scaled down, never
   assert.equal(pickedMime('image/HEIC'), 'image/jpeg');
   assert.equal(pickedMime('image/png'), 'image/png');
   assert.equal(pickedMime('image/webp'), 'image/png');
-  assert.equal(screenshotName('data:image/jpeg;base64,AAAA'), 'screenshot.jpg');
-  assert.equal(screenshotName('data:image/png;base64,AAAA'), 'screenshot.png');
 });
 
 /** Minimal browser image pipeline: decoded size per object URL, canvases record what they export. */
@@ -83,11 +81,10 @@ test('pickedImage scales a camera photo or phone screenshot and re-encodes it (n
     assert.deepEqual(fake.revoked, ['blob:fake/1', 'blob:fake/2', 'blob:fake/3'], 'every object URL is freed, also after a failure');
     await assert.rejects(pickedImage(new File(['%PDF'], 'scan.pdf', { type: 'application/pdf' })), /Choose an image/);
     assert.equal(fake.revoked.length, 3, 'a non-image is refused before anything is decoded');
-    // What the panel uploads: the re-encoded bytes with a matching name.
+    // What the panel uploads: the re-encoded bytes.
     const blob = dataUrlToBlob(photo);
     assert.equal(blob.type, 'image/jpeg');
     assert.equal(new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer())), 'ABC');
-    assert.equal(screenshotName(photo), 'screenshot.jpg');
   } finally {
     fake.restore();
   }

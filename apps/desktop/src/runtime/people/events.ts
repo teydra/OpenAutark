@@ -187,8 +187,3 @@ function splitChat(s: ChatsAndSplits, splitId: string): string | undefined | nul
 function activityChat(s: ChatsAndSplits, entry: AgentActivity): string | undefined | null {
   return entry.conversationId || !entry.split ? entry.conversationId : splitChat(s, entry.split.id);
 }
-
-/** The owner's own to-do (assigned to the human without a person id): the owner always sees it. */
-export function ownersOwnTodo(task: Pick<TaskView, 'assigneeKind' | 'assigneeId'>): boolean {
-  return task.assigneeKind === 'human' && (task.assigneeId === undefined || task.assigneeId === 'human');
-}

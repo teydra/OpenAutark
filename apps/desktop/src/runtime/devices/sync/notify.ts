@@ -26,11 +26,6 @@ const URGENT = new Set(['important', 'todo', 'blocker']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log' | 'host' | 'clock'>;
 
-/** The phones of my other PCs that this PC pushes to itself (held through the roster). */
-export function phonesHere(s: Pick<RuntimeServices, 'db' | 'clock'>): number {
-  try { return ownerHeld(s.db, heldSubs(s.db), s.clock.now()).length; } catch { return 0; }
-}
-
 /** The pushed payload as pwa/push.ts builds it, so the service worker treats both alike. */
 function payloadOf(pushed: Pushed): Record<string, unknown> {
   return {

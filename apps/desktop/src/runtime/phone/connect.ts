@@ -42,12 +42,6 @@ export function parseCode(value: string): string {
   return code;
 }
 
-/** True for a phone adb reaches over Wi-Fi (host:port or an mDNS serial), false for USB/emulators. */
-export function isWireless(serial: string): boolean {
-  if (MDNS_SERIAL.test(serial)) return true;
-  try { parseAddress(serial); return true; } catch { return false; }
-}
-
 /** Parses `adb mdns services`: "<name>\t_adb-tls-pairing._tcp\t192.168.1.20:41235" per line. */
 export function parseMdns(output: string): NearbyPhone[] {
   const out: NearbyPhone[] = [];

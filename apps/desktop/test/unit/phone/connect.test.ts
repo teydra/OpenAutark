@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdbPhone, sdkCandidates, type ExecResult } from '../../../src/runtime/phone/adb.ts';
-import { isWireless, notConnected, parseAddress, parseCode, parseMdns, pairThenConnect } from '../../../src/runtime/phone/connect.ts';
+import { notConnected, parseAddress, parseCode, parseMdns, pairThenConnect } from '../../../src/runtime/phone/connect.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MDNS, fakeAdb, out } from './fakes.ts';
@@ -22,10 +22,6 @@ test('host:port and the pairing code are validated before adb runs', () => {
   assert.equal(parseCode('482 916'), '482916');
   assert.equal(parseCode('482-916'), '482916');
   for (const bad of ['', '12345', '1234567', 'abcdef', '12345a']) assert.throws(() => parseCode(bad), /6 digits/, bad);
-  assert.equal(isWireless('192.168.1.20:37099'), true);
-  assert.equal(isWireless('adb-R58N123-AbCdEf._adb-tls-connect._tcp'), true);
-  assert.equal(isWireless('R58N999'), false);
-  assert.equal(isWireless('emulator-5554'), false);
 });
 
 test('adb mdns services: pairing and connect services, deduplicated; junk and other services skipped', () => {

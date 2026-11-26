@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileRef } from '../../../src/shared/model/system.ts';
-import { CHUNK_BYTES, INLINE_MAX_BYTES, MAX_FILE_BYTES, toAttachment, uploadBlob, uploadRef } from '../../../src/ui/lib/files.ts';
+import { CHUNK_BYTES, MAX_FILE_BYTES, toAttachment, uploadBlob, uploadRef } from '../../../src/ui/lib/files.ts';
 import type { UploadRpc } from '../../../src/ui/lib/files.ts';
 
 const MB = 1024 * 1024;
@@ -47,7 +47,7 @@ test('uploadRef: above 4 MB the file is chunked, every frame below the /ws limit
   const { via, calls } = fakeRpc();
   const size = 9 * MB + 123;
   const file = await uploadRef(new Blob([new Uint8Array(size)]), 'video.mp4', via);
-  assert.equal(INLINE_MAX_BYTES, 4 * MB);
+  assert.equal(CHUNK_BYTES, 4 * MB);
   assert.deepEqual(calls.map((call) => call.method), ['files.uploadChunk', 'files.uploadChunk', 'files.uploadChunk']);
   assert.deepEqual(calls.map((call) => call.params.index), [0, 1, 2]);
   assert.deepEqual(calls.map((call) => call.params.final), [false, false, true]);
@@ -61,7 +61,7 @@ test('uploadRef: above 4 MB the file is chunked, every frame below the /ws limit
 
 test('uploadRef: exactly 4 MB still goes inline; more than 20 MB is refused before any call', async () => {
   const inline = fakeRpc();
-  await uploadRef(new Blob([new Uint8Array(INLINE_MAX_BYTES)]), 'edge.bin', inline.via);
+  await uploadRef(new Blob([new Uint8Array(CHUNK_BYTES)]), 'edge.bin', inline.via);
   assert.deepEqual(inline.calls.map((call) => call.method), ['files.upload']);
   assert.ok(frameSize(inline.calls[0].params) < WS_FRAME_LIMIT);
 

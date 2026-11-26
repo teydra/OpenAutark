@@ -86,12 +86,6 @@ function coalesceId(agentId: string, key: string): string {
   return `wk_c${hashKey(`${agentId}\u0000${key}`)}`;
 }
 
-/** B-059: the row id a claimed wake has again once released – its coalesce id (an unclaimed id is its own). */
-export function releasedId(id: string): string {
-  const cut = id.indexOf(CLAIMED);
-  return cut > 0 ? id.slice(0, cut) : id;
-}
-
 export class WakeQueueImpl implements WakeQueue {
   private readonly db: Db;
   private readonly clock: Clock;

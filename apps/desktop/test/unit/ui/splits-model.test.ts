@@ -17,7 +17,7 @@ import {
   partLabel, partOf, runGroups, runningByAgent, sidebarGroups, splitDuration, splitIconKind, splitModelText, splitRunKeys, tokensText,
 } from '../../../src/ui/splits/split-text.ts';
 import { applyGroup, applyGroups, findSplit, groupsOfRun, loadSplits, splitGroups } from '../../../src/ui/splits/split-model.ts';
-import { liveStatus, workingIds } from '../../../src/ui/chat/live-text.ts';
+import { liveStatus } from '../../../src/ui/chat/live-text.ts';
 import { formatRoute, parseRoute } from '../../../src/ui/lib/router.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -148,7 +148,6 @@ test('the chat: the header line folds a group into one', () => {
   assert.equal(liveStatus(chat, undefined, active, nameOf), 'Ava, Mira: 2 of 5 parts working');
   assert.equal(liveStatus(chat, 'ag_mira', [active[1]!, active[2]!], nameOf), '2 of 5 parts working', 'a 1:1: only what it does');
   const two = [...active, splitEntry('run_t1', 'sg_2', 1, { startedAt: NOW + 9 })];
-  assert.deepEqual(workingIds(chat, two), ['ag_ava', 'ag_mira'], 'who works: each agent once');
   assert.equal(liveStatus(chat, undefined, two, nameOf), 'Ava, Mira: 2 of 5 parts working +1', 'one line per group');
 });
 

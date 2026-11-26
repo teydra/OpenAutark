@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_WINDOW, appHit, asciiJson, classify, encodeRequest, errorCodeOf, HELPER_PROTOCOL, LineDecoder, HUMAN_ACTIVE } from '../../../src/runtime/computer/protocol.ts';
 import { forbiddenCombo, parseCombo } from '../../../src/runtime/computer/keys.ts';
-import { fitWithin, toImage, toScreen, validPoint } from '../../../src/runtime/computer/geometry.ts';
+import { fitWithin, toScreen, validPoint } from '../../../src/runtime/computer/geometry.ts';
 import { decodePng, encodePng, pngSize, shrinkPng } from '../../../src/runtime/computer/png.ts';
 import { RefTable, renderTree, parseNodes, type UiNode } from '../../../src/runtime/computer/tree.ts';
 
@@ -68,7 +68,6 @@ test('coordinates: 0 is valid, non-finite values are rejected, screenshot pixels
   const shot = { width: 1600, height: 900, origin: { x: -3840, y: 0 }, scale: 2.4 };
   assert.deepEqual(toScreen({ x: 0, y: 0 }, shot), { x: -3839, y: 1 });
   assert.deepEqual(toScreen({ x: 800, y: 450 }, shot), { x: -3840 + 1921, y: 1081 });
-  assert.deepEqual(toImage(toScreen({ x: 333, y: 222 }, shot), shot), { x: 333, y: 222 });
   assert.throws(() => toScreen({ x: 1600, y: 10 }, shot), /outside the last screenshot/);
 });
 

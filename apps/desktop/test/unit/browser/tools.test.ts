@@ -13,12 +13,14 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
 import { browserShowTools } from '../../../src/runtime/browser/show-tool.ts';
-import { Places, WHERE_HINT } from '../../../src/runtime/browser/place.ts';
+import { Places, whereHint } from '../../../src/runtime/browser/place.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import type { SideBrowserCall, SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
 import { cleanupB055, scriptBrowser, textOf, toolCtx } from './b055-fakes.ts';
 
 after(cleanupB055);
+
+const WHERE_HINT = whereHint(true);
 
 const tool = (tools: ToolDef[], name: string) => tools.find((entry) => entry.name === name)!;
 const sideAnswer = async (call: SideBrowserCall): Promise<SideBrowserResult> => ({ ok: true, tab: call.tab ?? 'web-a1', url: 'https://person.test/', title: 'Person', text: '- button "Go" [ref=s5]', done: call.steps?.length });

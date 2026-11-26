@@ -1,31 +1,20 @@
 // Pure rules behind the task center UI (Work, 17:37 / 20:19 – shared/model/task-center.ts): the
 // optional recipients of a quick task (an agent – a manager counts as one –, a manager's branch, a
 // team, in the owner's composer an active person – F-52 –, and "Me": every part goes to the Tasks page –
-// B-041) and their labels, the short progress/blocker line of a task row (what waits, the agent's live
-// note, the next step or its latest own report line – never invented thinking), the open questions of
-// a task the person can answer in its detail, whether a task message in a chat is the task itself or
-// only a reference to it.
+// B-041) and their labels, and whether a task message in a chat is the task itself or only a reference to it.
 // Owns: these rules (unit-tested in test/unit/ui/task-center-model.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in, so tests run in Node.
 
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import type { Task, TaskView } from '../../shared/model/tasks.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { plainPreview } from '../lib/format.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
-import { waitingLine } from './waiting.ts';
-import { ownerOf } from './work-model.ts';
 
 /** Where the person's own items go: the line a route, a recipient and an intake part show. */
 export const TO_TASKS = `→ ${DESTINATIONS.tasks}`;
-
-/** The person's own work (For you on the Tasks page): theirs without an id or with their own – a colleague's carries 'per_…' (F-52). */
-export function isMine(task: Pick<Task, 'assigneeKind' | 'assigneeId'>): boolean {
-  return ownerOf(task).kind === 'human'; // Work's owner rule
-}
 
 // ------------------------------------------------------------------ recipients
 
@@ -116,56 +105,6 @@ export function targetLabel(target: QuickTaskTarget | undefined, list: readonly 
 
 export function sameTarget(a: QuickTaskTarget | undefined, b: QuickTaskTarget | undefined): boolean {
   return a === b || (!!a && !!b && a.kind === b.kind && fold(a.id) === fold(b.id));
-}
-
-// ------------------------------------------------------------------ progress line
-
-type NameOf = (agentId: string) => string;
-
-/** No owner yet (an older PC's row the watcher still has to give an owner). */
-export function isUnassigned(task: Pick<Task, 'assigneeKind' | 'status' | 'parentId'>): boolean {
-  return !task.parentId && task.assigneeKind === 'team' && (task.status === 'open' || task.status === 'waiting');
-}
-
-/** The agent's latest own report line (tasks.update fact), without the verifier's notes. */
-function latestReport(task: Pick<Task, 'ledger'>): string | undefined {
-  const facts = task.ledger?.facts ?? [];
-  for (let index = facts.length - 1; index >= 0; index--) {
-    if (!/^Verifier:/i.test(facts[index])) return facts[index];
-  }
-  return undefined;
-}
-
-/**
- * The short readable line of a task row: what it waits on or why it is blocked, the owner's live
- * note while a turn runs, the next open step, else the
- * owner's latest report line. Null when there is nothing true to say.
- */
-export function progressLine(task: Pick<TaskView, 'assigneeKind' | 'assigneeId' | 'status' | 'waitingOn' | 'steps' | 'ledger' | 'running' | 'result' | 'parentId'>, context: { note?: string; nameOf: NameOf }): string | null {
-  if (task.status === 'done' || task.status === 'dropped') return task.result?.summary ? plainPreview(task.result.summary, 90) : null;
-  const waiting = waitingLine(task, context.nameOf);
-  if (waiting) return waiting;
-  if (task.running && context.note?.trim()) return plainPreview(context.note, 90);
-  const next = task.steps?.slice().sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt)
-    .find((step) => step.status !== 'done' && step.status !== 'dropped');
-  if (next) return `Next: ${plainPreview(next.title, 80)}`;
-  const line = task.ledger?.plan?.find((item) => !item.startsWith('✓'));
-  if (line) return `Next: ${plainPreview(line, 80)}`;
-  const report = latestReport(task);
-  return report ? plainPreview(report, 90) : null;
-}
-
-// ------------------------------------------------------------------ questions for the person
-
-/**
- * Open questions of a task the person answers right in its detail: its unfinished human steps
- * with a catalog widget (a choice, a form, a confirm …). Mini-app to-dos stay on the For-you list
- * (their sandboxed frame lives there).
- */
-export function openQuestions<T extends Pick<Task, 'assigneeKind' | 'status' | 'widget' | 'sort' | 'createdAt'>>(steps: readonly T[]): T[] {
-  // A mini-app to-do's widget is stored as a UiBlock with type 'app' (shared/model/tasks.ts).
-  return steps.filter((step) => step.assigneeKind === 'human' && step.status !== 'done' && step.status !== 'dropped'
-    && !!step.widget && String(step.widget.type) !== 'app').sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt);
 }
 
 // ------------------------------------------------------------------ task messages

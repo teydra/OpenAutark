@@ -22,6 +22,3 @@ export function adapterFor(provider: ProviderId): MediaAdapter | undefined {
   if (NO_MEDIA.has(provider)) return undefined;
   return OWN[provider] ?? openaiAdapter;
 }
-
-/** Every adapter once (listings, the abilities overview). */
-export const MEDIA_ADAPTERS: readonly MediaAdapter[] = [openaiAdapter, geminiAdapter, elevenlabsAdapter, falAdapter];

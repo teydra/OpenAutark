@@ -121,11 +121,6 @@ export function firstUse(db: Db, fileId: string, settingsFile?: string): { kind:
   return undefined;
 }
 
-/** True when anything uses the file (see the header). */
-export function isReferenced(db: Db, fileId: string, settingsFile?: string): boolean {
-  return firstUse(db, fileId, settingsFile) !== undefined;
-}
-
 /** The ids not in the clean-up queue yet: one already queued keeps its due time (a hold another entry set). */
 export function unqueuedIds(db: Db, ids: readonly string[]): string[] {
   return ids.filter((id) => db.get('SELECT 1 AS hit FROM kv WHERE ns = ? AND key = ?', [RECLAIM_NS, id]) === undefined);

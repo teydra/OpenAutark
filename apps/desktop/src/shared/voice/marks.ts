@@ -71,12 +71,6 @@ export function hasMarks(text: string): boolean {
   return text.includes(MARK_OPEN) || text.includes(DICTATION_OPEN);
 }
 
-/** A dictated part for a draft that already holds text: wrapped in the dictation tags. */
-export function wrapDictation(text: string): string {
-  const words = text.trim();
-  return words ? `${DICTATION_OPEN}${words}${DICTATION_CLOSE}` : '';
-}
-
 const INLINE = /⟦\?([^⟧]*)⟧|⟦Diktat⟧|⟦\/Diktat⟧/g;
 
 /** An inline text (⟦?…⟧ marks, ⟦Diktat⟧ tags) as plain text with its spans; an unreadable place ("…") leaves no span. */

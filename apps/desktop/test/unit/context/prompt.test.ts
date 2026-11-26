@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { fixture, model, route, RESOURCES, VIDEO_MODE } from './fixture.ts';
 import { blockLine, blockPrompt } from '../../../src/shared/blocks/prompt.ts';
 import { cleanTemplate, loadTemplates, renderTemplate } from '../../../src/runtime/context/templates.ts';
-import { PINNED_CAP } from '../../../src/runtime/context/prompt-volatile.ts';
+import { ALWAYS_CHARS } from '../../../src/runtime/knowledge/always.ts';
 import { ownHowIWork } from '../../../src/runtime/org/system-parts.ts';
 import type { SkillInfo } from '../../../src/shared/model/knowledge.ts';
 
@@ -141,7 +141,7 @@ test('pinned in the live part: whole bodies within the cap, every pinned title s
   const end = volatile.indexOf('\n\n', start);
   const lines = volatile.slice(start, end < 0 ? undefined : end).split('\n').slice(1);
   const whole = lines.filter((line) => line.includes('x'.repeat(1000)));
-  assert.ok(whole.length >= 3 && whole.join('\n').length <= PINNED_CAP, `whole bodies ${whole.length}: ${whole.join('\n').length} chars`);
+  assert.ok(whole.length >= 3 && whole.join('\n').length <= ALWAYS_CHARS, `whole bodies ${whole.length}: ${whole.join('\n').length} chars`);
   for (let i = 0; i < 6; i++) assert.ok(lines.some((line) => line.startsWith(`- Pinned ${i}`)), `no pinned title is missing: Pinned ${i}`);
 });
 

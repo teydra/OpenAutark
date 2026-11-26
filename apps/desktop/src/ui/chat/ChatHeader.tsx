@@ -71,7 +71,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
 }
 
 /** The chat header's data: title cell, the chat's own cells and (desktop) the open panel's name and X. */
-export function useChatHeader(chat: ConversationSummary): HeaderProps {
+function useChatHeader(chat: ConversationSummary): HeaderProps {
   const panel = chatPanel.value;
   const call = useCallCell(chat);
   const title = <ChatTitle chat={chat} />;

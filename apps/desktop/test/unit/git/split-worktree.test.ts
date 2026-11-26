@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { saveRecord, splitRecordOf } from '../../../src/runtime/git/records.ts';
-import { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree, splitWorktreeCwd } from '../../../src/runtime/git/split-worktree.ts';
+import { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree } from '../../../src/runtime/git/split-worktree.ts';
 import { agentIdentity, commitWork } from '../../../src/runtime/git/worktree-ops.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import type { Split, SplitGroup, SplitStatus } from '../../../src/shared/model/splits.ts';
@@ -53,7 +53,6 @@ test('two parts open their own worktrees in parallel from the parent\'s branch; 
     assert.match(rec.rel, /^\.worktrees\/site-[0-9a-f]{6}\/split-fix-the-header-100001$/);
     assert.deepEqual([rec.base, rec.state, rec.split?.groupId], ['main', 'active', 'sg_1']);
     assert.deepEqual(await openSplitWorktree(f.services, g, one), w1, 'opening again returns the open one');
-    assert.equal(splitWorktreeCwd(f.services, one.id), w1.cwd);
 
     writeFileSync(path.join(w1.cwd, 'a.txt'), 'A\n');
     writeFileSync(path.join(w2.cwd, 'b.txt'), 'B\n');
@@ -63,7 +62,6 @@ test('two parts open their own worktrees in parallel from the parent\'s branch; 
     assert.deepEqual(await finishSplitWorktree(f.services, d2), { stat: '1 file +1 −1' });
     assert.ok(!existsSync(w1.cwd) && !existsSync(w2.cwd), 'folders removed');
     assert.ok(f.hasBranch(w1.branch) && f.hasBranch(w2.branch), 'branches kept');
-    assert.equal(splitWorktreeCwd(f.services, one.id), undefined);
     assert.equal(git(f.site, ['log', '-1', '--format=%B', w1.branch], f.env).trim(), `Split #1 of 2: Fix the header\n\nAutark-Split: ${one.id}`);
     assert.match(git(f.site, ['log', '-1', '--format=%an <%ae>', w1.branch], f.env), /^Ada \(Autark\) <ag_ada@agents\.autark\.invalid>/);
 

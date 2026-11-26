@@ -18,7 +18,6 @@ import type { PeerInfo } from '../devices/pair-proof.ts';
 import { stable } from '../../shared/text/stable-json.ts';
 import type { JoinRole } from '../../shared/model/remote.ts';
 
-export const REMOTE_PROTOCOL = 1;
 export const NONCE_BYTES = 16;
 
 export interface Ephemeral { privateKey: KeyObject; pub: Buffer }

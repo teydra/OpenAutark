@@ -119,8 +119,3 @@ export function readIcs(text: string, from: number, to: number, zone: string): {
   const occurrences = [...out.values()].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt).slice(0, ICS_LIMITS.occurrences);
   return { ...(calendar.name ? { name: calendar.name } : {}), occurrences };
 }
-
-/** The occurrences of `text` overlapping [from, to). */
-export function parseIcs(text: string, from: number, to: number, zone = 'UTC'): IcsOccurrence[] {
-  return readIcs(text, from, to, zone).occurrences;
-}

@@ -1,6 +1,6 @@
 // Text normalization for full-text search (German-aware) and keyword matching.
 // Owns: folding text to a canonical search form (ä→ae, ö→oe, ü→ue, ß→ss, other diacritics
-// stripped, lowercase) and building safe FTS5 MATCH expressions from free text.
+// stripped, lowercase) and the search tokens of free text.
 // Never: stores anything. Note: src/shared/text had no exported normalizer when this module was
 // written, so the folding lives here; move it to shared/text if the UI ever needs the same rule.
 //
@@ -35,15 +35,4 @@ const STOPWORDS = new Set([
 export function searchTokens(text: string): string[] {
   const tokens = foldText(text).split(/[^\p{L}\p{N}]+/u).filter(token => token.length >= 2 && !STOPWORDS.has(token));
   return [...new Set(tokens)];
-}
-
-/**
- * Builds an FTS5 MATCH expression: every token quoted (no operator injection) with prefix
- * match, joined by OR so partial overlap still ranks (bm25 orders the results).
- * Returns undefined when the text has no searchable token.
- */
-export function ftsQuery(text: string, options: { maxTokens?: number } = {}): string | undefined {
-  const tokens = searchTokens(text).slice(0, options.maxTokens ?? 16);
-  if (tokens.length === 0) return undefined;
-  return tokens.map(token => `"${token.replace(/"/g, '')}"*`).join(' OR ');
 }

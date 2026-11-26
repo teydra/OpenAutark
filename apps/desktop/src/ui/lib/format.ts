@@ -77,11 +77,6 @@ export function relativeDay(ms: number, now = Date.now()): string {
   return relFmt.format(Math.round((startOfDay(ms) - startOfDay(now)) / DAY), 'day');
 }
 
-/** Compact reset date under a quota: "20.10." */
-export function shortDate(ms: number): string {
-  return dateFmt.format(ms);
-}
-
 /** "30 Oct" – a day without its time, the month as a word (the reset dates' style) */
 export function dayMonth(ms: number): string {
   return dayMonthFmt.format(ms);

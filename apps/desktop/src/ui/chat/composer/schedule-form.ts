@@ -43,7 +43,7 @@ export interface ScheduleForm {
 
 export type ScheduleResult = { spec: ScheduleSpec; at?: number } | { error: string; soft?: boolean };
 
-export const ALL_DAYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
+const ALL_DAYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
 
 const two = (value: number): string => String(value).padStart(2, '0');
 /** 'HH:MM' of minutes after local midnight. */

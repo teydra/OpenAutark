@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import {
-  base32Decode, base32Encode, findSetupKeys, has2faContext, hotp, looksLikeSetupKey, parseTotp, readTotp, seedPattern, seedVariants, serializeTotp,
+  base32Decode, findSetupKeys, has2faContext, hotp, looksLikeSetupKey, parseTotp, readTotp, seedPattern, seedVariants, serializeTotp,
   toOtpauth, totpCode,
 } from '../../../src/runtime/secrets/totp.ts';
 
@@ -32,8 +32,7 @@ test('RFC 6238 Appendix B: 8-digit codes for SHA1, SHA256 and SHA512', () => {
   assert.equal(totpCode(sha1, 59_000).remainingMs, 1000, 'one second left in the window');
 });
 
-test('base32 round trip; the stored form and the otpauth link keep every parameter', () => {
-  assert.equal(base32Encode(RFC_KEY), 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+test('base32 decodes any grouping; the stored form and the otpauth link keep every parameter', () => {
   assert.deepEqual(base32Decode('gezd-gnbv gy3t qojq gezd gnbv gy3t qojq===='), RFC_KEY);
   const params = parseTotp('otpauth://totp/Shop:ada?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256&digits=7&period=45&issuer=Shop');
   assert.equal(serializeTotp(params), '{"k":"JBSWY3DPEHPK3PXP","a":"SHA256","d":7,"p":45}');

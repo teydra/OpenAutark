@@ -32,12 +32,9 @@ import { ITEM_COLUMNS, chainIds, correctRow, deleteRows, expireRow, getRow, inse
 import { normalScopeId } from './scope-id.ts';
 import type { MemoryVectors } from './search.ts';
 import { TreeWords } from './tree-words.ts';
-import { ALWAYS_CHARS } from './always.ts';
 
 export type { MemoryVectors };
 
-/** The prompt's one cap of the always set (knowledge/always.ts ALWAYS_CHARS), applied to the rendered lines there. */
-export const PINNED_CHAR_CAP = ALWAYS_CHARS;
 /** Pinned files read for a prompt at most, over all places (more never fit the one cap, even as description lines). */
 const PINNED_READ = 200;
 

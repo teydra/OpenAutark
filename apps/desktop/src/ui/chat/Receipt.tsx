@@ -12,9 +12,6 @@ const WORDS: Record<Receipt | 'sending' | 'transcribing' | 'failed', string> = {
   delivered: 'Delivered – it reached the agent\'s PC',
 };
 
-/** The words for a state (the ticks' title, a screen reader's label). */
-export const receiptWords = (state: keyof typeof WORDS): string => WORDS[state];
-
 export function ReceiptMark(props: { state: Receipt | 'sending' | 'transcribing' | 'failed' }) {
   const { state } = props;
   const title = WORDS[state];

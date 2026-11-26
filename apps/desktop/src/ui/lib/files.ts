@@ -18,11 +18,8 @@ import { isPersonSession } from './people.ts';
 import { rpc } from './rpc.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
-export const MAX_FILES = 20; // per message
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
 export const CHUNK_BYTES = 4 * 1024 * 1024;
-/** Files up to this size go in one files.upload frame; anything larger is chunked. */
-export const INLINE_MAX_BYTES = CHUNK_BYTES;
 
 type UploadMethod = 'files.upload' | 'files.uploadChunk';
 /** The RPC surface uploads need (rpc by default, a fake in tests). */

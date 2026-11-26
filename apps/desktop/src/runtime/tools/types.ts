@@ -44,8 +44,6 @@ export const CHAT_ID_PROPERTY: JsonSchema = Object.freeze({ type: 'string', desc
 export const SEQ_PROPERTY: JsonSchema = Object.freeze({ type: 'integer', minimum: 1, description: "The message's number as chat.read shows it, or messageId." });
 /** A stored file (media/): its 64-character hash, or a media: reference. */
 export const FILE_ID_PROPERTY: JsonSchema = Object.freeze({ type: 'string', minLength: 64, maxLength: 1000, description: 'The 64-character name at the end of the file\'s "stored at" path.' });
-/** A task by its id; the task tools that take it default to this turn's task. */
-export const TASK_ID_PROPERTY: JsonSchema = Object.freeze({ type: 'string', description: "Default this turn's task." });
 /** A time as the task tools read it (tools/builtin/util.ts parseWhen – words through the app's one finder, shared/text/when.ts). */
 export const WHEN_PROPERTY: JsonSchema = Object.freeze({
   type: 'string',

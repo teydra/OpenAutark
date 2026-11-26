@@ -8,13 +8,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { composerControls } from '../../../src/ui/chat/composer/controls.ts';
-import { workAction } from '../../../src/ui/shell/work-stop.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import { FULL_ACCESS } from '../../../src/runtime/pwa/tokens.ts';
 import type { MethodName } from '../../../src/shared/api/methods.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import type { WorkStopState } from '../../../src/shared/model/work-stop.ts';
 
 test('the composer only sends: an empty draft cannot be sent; a take that records or is transcribed can (FCMWNZ0H)', () => {
   assert.deepEqual(composerControls({ hasContent: false, dictating: false, transcribing: false }), { primary: 'send-disabled' });
@@ -30,10 +28,9 @@ const mayFor = (scope: ClientScope) => {
 };
 const OWNER = mayFor({ kind: 'owner' });
 const FULL_PHONE = mayFor({ kind: 'device', deviceId: 'dev_ipad', capabilities: [...FULL_ACCESS], secure: false });
-const state = (patch: Partial<WorkStopState> = {}): WorkStopState => ({ stopped: false, at: 1, ...patch });
 
 test('emergency stop: Stop and Resume for the owner and every paired device', () => {
-  assert.equal(workAction(state(), FULL_PHONE), 'stop', 'every paired device may brake');
-  assert.equal(workAction(state({ stopped: true }), FULL_PHONE), 'resume');
-  assert.equal(workAction(null, OWNER), 'stop');
+  assert.ok(FULL_PHONE('work.stop'), 'every paired device may brake');
+  assert.ok(FULL_PHONE('work.resume'));
+  assert.ok(OWNER('work.stop') && OWNER('work.resume'));
 });

@@ -149,8 +149,3 @@ export function pcEntry(html: string): HostedUi | undefined {
   const js = /<script\s+type=["']module["']\s+src=["']([^"'/:][^"':]*)["']/i.exec(html)?.[1] ?? 'main.js';
   return { css, js };
 }
-
-/** The PCs phone.pcs (or storage) lists, in order; rows that do not hold together are skipped. */
-export function pcsOf(value: unknown): PhonePc[] {
-  return Array.isArray(value) ? value.filter(validPc).slice(0, 16).map((pc) => ({ deviceId: String(pc.deviceId ?? ''), name: pc.name, fingerprint: pc.fingerprint, publicKey: pc.publicKey })) : [];
-}
