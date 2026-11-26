@@ -18,6 +18,16 @@ import { memoryDb, RESOURCES } from '../store/helpers.ts';
 
 const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
 
+/** The role lines an agent reads in a pattern: each "## <name>" section's leading template / reportsTo / companionOf. */
+function rolesOf(text: string): Array<{ name: string; template?: string; reportsTo?: string; companionOf?: string }> {
+  return text.split(/^##\s+(.+)$/m).flatMap((part, index, parts) => {
+    if (index % 2 === 0) return [];
+    const lines = (parts[index + 1] ?? '').split(/\r?\n/);
+    const field = (key: RegExp) => lines.map((line) => key.exec(line.trim())?.[1]?.trim()).find(Boolean);
+    return [{ name: part.trim(), template: field(/^template:\s*(.+)$/i), reportsTo: field(/^reports ?to:\s*(.+)$/i), companionOf: field(/^companion ?of:\s*(.+)$/i) }];
+  });
+}
+
 function fixture() {
   const db = memoryDb();
   const s = { db, log: new MemoryLogger() } as unknown as RuntimeServices;
@@ -47,7 +57,7 @@ test('what a built-in pattern names exists: its templates in this app, its repor
   try {
     const templates = new Set(loadTemplates(path.join(RESOURCES, 'agents')).map((template) => template.key));
     for (const entry of f.library.list()) {
-      const { roles } = parsePattern(f.library.text(entry.id).text); // the text patterns.load hands to an agent
+      const roles = rolesOf(f.library.text(entry.id).text); // the text patterns.load hands to an agent
       const names = new Set(roles.map((role) => role.name.toLowerCase()));
       assert.equal(roles.length, entry.agentCount);
       for (const role of roles) {
@@ -55,7 +65,7 @@ test('what a built-in pattern names exists: its templates in this app, its repor
         for (const other of [role.reportsTo, role.companionOf]) assert.ok(!other || names.has(other.toLowerCase()), `${entry.id}: ${role.name} points at ${other}`);
       }
     }
-    assert.equal(parsePattern(f.library.text('builtin:ceo-assistant').text).roles[0].template, 'ceo-assistant');
+    assert.equal(rolesOf(f.library.text('builtin:ceo-assistant').text)[0].template, 'ceo-assistant');
   } finally { f.cleanup(); }
 });
 
@@ -73,13 +83,11 @@ test('a pattern stored earlier is listed with its provenance and loaded; pattern
   } finally { f.cleanup(); }
 });
 
-test('a text without front matter or roles is not a pattern; secrets and rights lines are dropped', () => {
+test('a text without front matter or roles is not a pattern; a pattern is listed by its summary and role count', () => {
   assert.throws(() => parsePattern('# Hello'), /front matter/);
   assert.throws(() => parsePattern('---\nname: x\n---\nno roles'), /at least one/);
-  const parsed = parsePattern('---\nname: Pair\ntoken: sk-live-abcdefghijklmnop1234\n---\n## Editor\nbudget: 900\nCheck every draft.\n');
-  assert.match(parsed.dropped.join('\n'), /"token"/);
-  assert.match(parsed.dropped.join('\n'), /Editor: "budget"/);
-  assert.ok(parsed.secretsRemoved >= 1, 'the key value is scrubbed');
+  const parsed = parsePattern('---\nname: Pair\ntags: [writing, review]\noptional: yes\n---\nNotes.\n## Writer\nDrafts.\n### Not a role\n## Editor\nChecks every draft.\n');
+  assert.deepEqual(parsed, { name: 'Pair', description: '', version: '1', tags: ['writing', 'review'], optional: true, roles: 2 });
 });
 
 test('patterns.find and patterns.load are read-only manager tools that mark the text as a reference', async () => {
