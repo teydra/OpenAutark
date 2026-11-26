@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { PeerHandler } from '../../../src/runtime/devices/rpc-peer.ts';
-import { SIDE_METHODS, registerSideView, slotOf } from '../../../src/runtime/devices/side-view.ts';
+import { registerSideView, slotOf } from '../../../src/runtime/devices/side-view.ts';
 import { addShare } from '../../../src/runtime/pane/shares.ts';
 import { sideViewOf } from '../../../src/runtime/browser/side-view.ts';
 import type { HostOps } from '../../../src/shared/api/host-bridge.ts';
@@ -49,7 +49,7 @@ function rig() {
 
 test('every link reaches the four view methods; a tab shared with nobody answers only the CEO\'s own PCs', async () => {
   const r = rig();
-  assert.deepEqual([...r.handlers.keys()].sort(), [...SIDE_METHODS].sort());
+  assert.deepEqual([...r.handlers.keys()].sort(), ['side.input', 'side.nav', 'side.open', 'side.pull', 'side.pullPart']);
   for (const method of ['side.pull', 'side.pullPart', 'side.input', 'side.nav']) assert.deepEqual(r.kinds.get(method), ['ceo', 'employer', 'employee'], method);
   assert.equal(r.kinds.get('side.open'), undefined, 'side.open keeps the default links (and checks for a CEO PC itself)');
   for (const from of ['dev_emp', 'dev_boss', 'dev_gone', 'dev_unknown', 'dev_self']) {

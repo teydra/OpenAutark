@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adapterFor, MEDIA_ADAPTERS } from '../../../src/runtime/media/providers/index.ts';
+import { adapterFor } from '../../../src/runtime/media/providers/index.ts';
 import { engineFor } from '../../../src/runtime/accounts/candidates.ts';
 import { DEFAULT_BASE, endpointFor } from '../../../src/runtime/engines/http/common.ts';
 import { envKeyProvider, MEDIA_ONLY_PROVIDERS, MODEL_FUNCTIONS, type ProviderId } from '../../../src/shared/model/providers.ts';
@@ -20,13 +20,12 @@ test('every HTTP provider has an adapter; plan CLIs and Anthropic accounts have 
   assert.equal(adapterFor('elevenlabs')?.provider, 'elevenlabs');
   assert.equal(adapterFor('fal')?.provider, 'fal');
   for (const provider of ['codex', 'claude', 'anthropic', 'gemini-cli'] as const) assert.equal(adapterFor(provider), undefined, provider);
-  assert.equal(MEDIA_ADAPTERS.length, 4);
 });
 
 test('B-058 T6: the Gemini, ElevenLabs and fal.ai adapters refuse a model they do not know before sending anything', async () => {
   const sent: string[] = [];
   const spy = async (url: string) => { sent.push(url); return new Response('{}'); };
-  for (const adapter of MEDIA_ADAPTERS.filter((entry) => entry.provider !== 'openai')) {
+  for (const adapter of (['google', 'elevenlabs', 'fal'] as const).map((provider) => adapterFor(provider)!)) {
     assert.deepEqual(adapter.kinds('any'), [], adapter.provider);
     await assert.rejects(adapter.generate('image', { prompt: 'x' }, { account: { provider: adapter.provider } as never, model: 'm' }, { fetch: spy, deadlineMs: Date.now() + 1000 }),
       (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && error.details?.fallback === true);

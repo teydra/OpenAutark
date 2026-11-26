@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ChatOutbox, chatBlocks, notMemberNote } from '../../../src/runtime/agents/chat-out.ts';
-import { chatOverview, overviewLine, oneLine } from '../../../src/runtime/context/chat-overview.ts';
+import { chatOverview, overviewLine } from '../../../src/runtime/context/chat-overview.ts';
+import { excerpt } from '../../../src/shared/text/chat-names.ts';
 import { lineLabel } from '../../../src/runtime/context/render.ts';
 import { renderContext } from '../../../src/runtime/context/delta.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -99,7 +100,7 @@ test('"## My chats": a stable line per chat; unseen lines of others get one news
   const marked = chatOverview(h.services, 'ag_tom').split('\n').find((line) => line.startsWith(h.mine.id))!;
   assert.match(marked, / · 1 new · newest \S+ \w{3} \d+ \w{3} \d\d:\d\d: "Bitte prüfen: x+…"$/, marked);
   assert.equal(chatOverview(h.services, 'ag_tom', h.mine.id), before, 'the chat whose lines come in this input: no mark');
-  assert.equal(oneLine('a\n b   c'), 'a b c');
+  assert.equal(excerpt('a\n b   c'), 'a b c');
   const [message] = h.chats.messages(h.mine.id, { limit: 1 });
   assert.match(lineLabel(renderContext(h.services, 'ag_tom'), message), new RegExp(`^\\[${h.mine.id} "Rechnungen" · CEO · \\d\\d:\\d\\d #${message.seq}\\]$`));
 });

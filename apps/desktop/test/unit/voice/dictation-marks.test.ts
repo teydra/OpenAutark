@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatMark, hasMarks, LISTENER_MARK_RULES, MARKS_LEGEND, markUncertainWords, plainText, spansFromInline, wrapDictation } from '../../../src/shared/voice/marks.ts';
+import { formatMark, hasMarks, LISTENER_MARK_RULES, MARKS_LEGEND, markUncertainWords, plainText, spansFromInline } from '../../../src/shared/voice/marks.ts';
 import { dictationPrompt } from '../../../src/runtime/voice/listen-transcribe.ts';
 
 test('formatMark/spansFromInline: one mark round-trips; empty trailing fields are dropped; an old "as heard" field is read, never written', () => {
@@ -17,11 +17,10 @@ test('formatMark/spansFromInline: one mark round-trips; empty trailing fields ar
 });
 
 test('plainText: the readings without marks and tags; hasMarks sees both', () => {
-  const text = `${wrapDictation('Das ist ⟦?Autark|80%|Autarc 10%⟧')} getippt ⟦?…|0%||blabla⟧.`;
+  const text = '⟦Diktat⟧Das ist ⟦?Autark|80%|Autarc 10%⟧⟦/Diktat⟧ getippt ⟦?…|0%||blabla⟧.';
   assert.equal(plainText(text), 'Das ist Autark getippt .');
   assert.ok(hasMarks(text));
   assert.ok(!hasMarks('nur Text'));
-  assert.equal(wrapDictation('  '), '');
 });
 
 test('markUncertainWords: only words under the threshold are marked, punctuation and unknown words skipped', () => {

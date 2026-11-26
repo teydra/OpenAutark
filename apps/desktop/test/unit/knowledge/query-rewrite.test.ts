@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { expandQuery, idTokens } from '../../../src/runtime/knowledge/query-rewrite.ts';
 import { stem } from '../../../src/shared/text/normalize.ts';
-import { ftsQuery } from '../../../src/runtime/knowledge/normalize.ts';
+import { searchTokens } from '../../../src/runtime/knowledge/normalize.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
@@ -22,7 +22,7 @@ test('stems, ID tokens and the expansion keep every token of the old query', () 
   assert.deepEqual(idTokens('Where is INV-2024-0042 and run_8f3k2? Order 1234567, not v2'), ['INV-2024-0042', 'run_8f3k2', '1234567']);
   const expanded = expandQuery('Rechnungen INV-2024-0042');
   assert.ok(expanded.match!.startsWith('"inv 2024 0042" OR '), expanded.match);
-  for (const part of ftsQuery('Rechnungen INV-2024-0042')!.split(' OR ')) assert.ok(expanded.match!.includes(part), `keeps ${part}`);
+  for (const part of searchTokens('Rechnungen INV-2024-0042').map((token) => `"${token}"*`)) assert.ok(expanded.match!.includes(part), `keeps ${part}`);
   assert.ok(expanded.added.includes('rechnung'));
   assert.ok(!expanded.added.includes('invoice'), 'the ID part "inv"* already finds invoice');
   assert.deepEqual(expandQuery('Rechnungen').added, ['rechnung', 'invoice']);

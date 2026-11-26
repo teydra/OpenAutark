@@ -1,6 +1,5 @@
-// Repositories for the generic key/value tables: `kv` (namespaced JSON values) and `meta`
-// (app-level markers such as schema version and one-time import flags).
-// Owns: SQL for kv/meta. Never: interprets values (callers own their namespaces).
+// Repository for the generic key/value table `kv` (namespaced JSON values).
+// Owns: SQL for kv. Never: interprets values (callers own their namespaces).
 
 import { json, toJson, type Db } from '../db/database.ts';
 
@@ -35,18 +34,5 @@ export class KvRepo {
   /** Removes every key of `ns` that starts with `prefix`; how many went. */
   deletePrefix(ns: string, prefix: string): number {
     return this.db.run('DELETE FROM kv WHERE ns = ? AND substr(key, 1, ?) = ?', [ns, prefix.length, prefix]).changes;
-  }
-}
-
-export class MetaRepo {
-  private readonly db: Db;
-  constructor(db: Db) { this.db = db; }
-
-  get(key: string): string | undefined {
-    return this.db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', [key])?.value;
-  }
-
-  set(key: string, value: string): void {
-    this.db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
   }
 }

@@ -14,7 +14,7 @@ import { OUTBOX, type FeedbackPayload, type OutboxEntry } from '../../../src/run
 import { generateReceiverKeys, openReport, sealReport } from '../../../src/runtime/feedback/seal.ts';
 import { register as registerApp } from '../../../src/runtime/rpc/handlers/app.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { isReferenced } from '../../../src/runtime/files/references.ts';
+import { firstUse } from '../../../src/runtime/files/references.ts';
 import { FeedbackRepo } from '../../../src/runtime/store/feedback.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { FeedbackReport } from '../../../src/shared/model/system.ts';
@@ -158,7 +158,7 @@ test('owner 20.11.2026: a dictated report goes as its words – `dictated`, neve
   assert.equal(older.dictated, true);
   assert.equal('audioFileIds' in older, false);
   assert.equal('audioFileIds' in older.context, false);
-  assert.equal(isReferenced(env.s.db, TAKE), false, 'an older report\'s recording is not held');
+  assert.equal(firstUse(env.s.db, TAKE), undefined, 'an older report\'s recording is not held');
 });
 
 test('RPC feedback.create: kind optional, the new params checked and passed on as the person\'s', async () => {

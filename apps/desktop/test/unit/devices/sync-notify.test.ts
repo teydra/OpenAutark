@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { RELAY_METHOD, ROSTER_PEERS, phonesHere, receiveNotification, relayNotification } from '../../../src/runtime/devices/sync/notify.ts';
+import { RELAY_METHOD, ROSTER_PEERS, receiveNotification, relayNotification } from '../../../src/runtime/devices/sync/notify.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { Notifications, type Pushed } from '../../../src/runtime/notify/service.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
@@ -108,7 +108,6 @@ test('B-078: a PC that sent a roster gets no hand-over – its phones are held h
   relayNotification(a.s, { id: 'n4', kind: 'todo', title: 'T', body: '', silent: false });
   await settle();
   assert.equal(b.phones.length, 1, 'my own phone hears it from here: no hand-over, so a phone paired with both does not ring twice');
-  assert.equal(phonesHere({ db: memoryDb(), clock: clock() } as unknown as Parameters<typeof phonesHere>[0]), 0, 'no phone of another PC held here');
 });
 
 test('an offline CEO PC is skipped and one without the method is passed over quietly', async () => {

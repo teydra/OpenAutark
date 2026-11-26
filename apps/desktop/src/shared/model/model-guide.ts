@@ -3,8 +3,8 @@
 // budgets, pins and policy bounds stay where they are (routing/policies.ts).
 //   choice Settings.routing.costMode, stored 'best' | 'balanced' | 'economy', shown Best | Balanced |
 //          Cheaper (B-044, 25.10.: "einfach nur Balanced oder halt nur das Beste oder ein bisschen
-//          weniger"). The router's weights follow it (routing/score.ts) and every agent reads it as one
-//          "Model preference" line (context/prompt-volatile.ts) – one switch for both.
+//          weniger"). The router's weights follow it (routing/score.ts) and every agent reads it as the
+//          "model preference" in models.list (routing/model-list.ts) – one switch for both.
 //   hint   ConversationSettings.modelHints[agentId]: picked in the composer ("suggest this model").
 //          Lifetime: it stays with that agent in that chat until the person picks Auto, another
 //          model or "Always use this model" (= a hard pin, ConversationSettings.models); it is never
@@ -28,12 +28,6 @@ export type ModelChoice = 'best' | 'balanced' | 'economy';
 /** Best | Balanced | Cheaper, in this order (Settings › Models › Model choice). */
 export const MODEL_CHOICES: readonly ModelChoice[] = ['best', 'balanced', 'economy'];
 export const MODEL_CHOICE_LABELS: Readonly<Record<ModelChoice, string>> = { best: 'Best', balanced: 'Balanced', economy: 'Cheaper' };
-/** What the choice asks of an agent, one clause for its "Model preference" line. */
-export const MODEL_CHOICE_TEXT: Readonly<Record<ModelChoice, string>> = {
-  best: 'the person prefers the strongest model for each step',
-  balanced: 'the person wants good results at a fair price',
-  economy: 'the person prefers the cheapest model that does each step well',
-};
 
 /** A stored model hint: a catalog-style id – no whitespace or control characters (it reaches prompts and chat lines). */
 export const HINT_ID = /^[\w.:/@+~=,-]{1,200}$/;

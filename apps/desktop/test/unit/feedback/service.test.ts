@@ -20,7 +20,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { FeedbackReport } from '../../../src/shared/model/system.ts';
 import { FEEDBACK_IMAGES_MAX, FEEDBACK_SEALED_LIMIT, SCREENSHOT_DROPPED } from '../../../src/shared/model/feedback-delivery.ts';
 import { FeedbackRepo } from '../../../src/runtime/store/feedback.ts';
-import { isReferenced } from '../../../src/runtime/files/references.ts';
+import { firstUse } from '../../../src/runtime/files/references.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { API_KEY, PROJECT, fakeMailbox, feedbackEnv, type Env } from './fakes.ts';
 
@@ -188,11 +188,11 @@ test('a row stored by an older build reads as its one image (the annotated one f
   assert.deepEqual(repo.get('fb_new')?.imageFileIds, ['b'.repeat(64), 'a'.repeat(64)]);
   assert.deepEqual({ ...env.s.db.get<Record<string, unknown>>('SELECT screenshot_file_id AS s, annotation_file_id AS a FROM feedback WHERE id = ?', ['fb_new']) }, { s: null, a: null });
   env.s.db.run('DELETE FROM feedback WHERE id IN (?, ?)', ['fb_old', 'fb_shot']);
-  for (const id of ['a'.repeat(64), 'b'.repeat(64)]) assert.equal(isReferenced(env.s.db, id), true, "the blob clean-up keeps a report's images");
-  assert.equal(isReferenced(env.s.db, 'c'.repeat(64)), false);
+  for (const id of ['a'.repeat(64), 'b'.repeat(64)]) assert.ok(firstUse(env.s.db, id), "the blob clean-up keeps a report's images");
+  assert.equal(firstUse(env.s.db, 'c'.repeat(64)), undefined);
   env.s.db.run('DELETE FROM feedback');
   env.s.db.run("INSERT INTO feedback (id, kind, text, author, screenshot_file_id, context, status, created_at) VALUES ('fb_col', '', 't', 'human', ?, '{}', 'local', 1)", ['d'.repeat(64)]);
-  assert.equal(isReferenced(env.s.db, 'd'.repeat(64)), true, "an older row's column still counts");
+  assert.ok(firstUse(env.s.db, 'd'.repeat(64)), "an older row's column still counts");
 });
 
 test('a pending text-only envelope made by an older build is not sent again as a complete report', async () => {

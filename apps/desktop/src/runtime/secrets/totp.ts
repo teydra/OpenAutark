@@ -72,19 +72,6 @@ export function base32Decode(input: string): Buffer {
   return Buffer.from(bytes);
 }
 
-/** RFC 4648 base32 without padding. */
-export function base32Encode(data: Uint8Array): string {
-  let out = '';
-  let bits = 0;
-  let value = 0;
-  for (const byte of data) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) { out += ALPHABET[(value >>> (bits - 5)) & 31]; bits -= 5; }
-  }
-  return bits > 0 ? out + ALPHABET[(value << (5 - bits)) & 31] : out;
-}
-
 function paramsOf(base32: string, algorithm: string | null, digits: string | null, period: string | null): TotpParams {
   const alg = (algorithm ?? 'SHA1').toUpperCase().replace('-', '') as TotpAlgorithm;
   if (!ALGORITHMS.includes(alg)) refuse(TOTP_ALGORITHM);
@@ -167,8 +154,6 @@ export function seedPattern(params: Pick<TotpParams, 'base32'>): RegExp {
 // ------------------------------------------------------------------ setup keys on a page
 
 const CONTEXT = /authenticator|two[- ]?factor|\b2fa\b|2-step|two-step|\bmfa\b|\btotp\b|setup key|secret key|enter\b[^.\n]{0,30}\b(?:key|secret)\b[^.\n]{0,20}\bmanually|manually enter\b[^.\n]{0,30}\b(?:key|secret)\b|can['’]?t scan|cannot scan/i;
-/** The 2FA words that name a setup page for sure (the screenshot refusal pairs them with scan / QR code). */
-export const STRONG_2FA = /authenticator|two[- ]?factor|\b2fa\b|2-step|two-step|\bmfa\b|\btotp\b|setup key|secret key/i;
 const OTPAUTH = /otpauth:\/\/[^\s"'<>`)\]]+/gi;
 /** 4+ groups of 4 in one case (one or two separators between), a shorter last group allowed (a 26-character key ends in "yz"). */
 const groupedRun = (chars: string) => `${chars}{4}(?:${SEPARATOR}{1,2}${chars}{4}){3,31}(?:${SEPARATOR}{1,2}${chars}{1,3})?`;

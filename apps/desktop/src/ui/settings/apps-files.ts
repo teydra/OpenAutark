@@ -58,11 +58,6 @@ export function freeKey(name: string, entries: Json): string {
   for (let n = 2; ; n += 1) if (!Object.hasOwn(entries, `${name} ${n}`)) return `${name} ${n}`;
 }
 
-/** Throws when the file is broken (the error names it), before anything is stored for it. */
-export function checkFile(file: ConnectorFile, text: string): void {
-  parsed(file, text);
-}
-
 /** The file with each server added under a free name. */
 export function withEntries(file: ConnectorFile, text: string, servers: readonly PastedServer[]): string {
   const { root, entries } = parsed(file, text);

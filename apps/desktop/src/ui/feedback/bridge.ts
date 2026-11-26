@@ -71,11 +71,6 @@ export function pickedMime(type: string): 'image/jpeg' | 'image/png' {
   return /^image\/(jpe?g|heic|heif)$/i.test(type) ? 'image/jpeg' : 'image/png';
 }
 
-/** File name for an uploaded screenshot data URL. */
-export function screenshotName(dataUrl: string, base = 'screenshot'): string {
-  return `${base}.${/^data:image\/jpeg[;,]/i.test(dataUrl) ? 'jpg' : 'png'}`;
-}
-
 /** A picked image as a scaled data URL (re-encoded: no metadata). Throws with a readable message. */
 export async function pickedImage(file: File): Promise<string> {
   const problem = pickProblem(file);

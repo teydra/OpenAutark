@@ -15,7 +15,7 @@ import type { FileHandle } from 'node:fs/promises';
 import type { RuntimeServices } from '../contracts.ts';
 import { AUDIO_DECODE_LIMITS } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { encodeWav, parseWav, pcm16Samples, resample } from '../../shared/voice/wav.ts';
+import { parseWav, pcm16Samples, resample } from '../../shared/voice/wav.ts';
 import { localFormat } from '../voice/local/hear.ts';
 
 /** What pcmOf needs: the blob store and the host (its media analyzer, when it has one). */
@@ -87,12 +87,6 @@ export async function pcmOf(s: HearServices, fileId: string, opts: { startMs?: n
     throw new WorkforceError('unavailable', format === 'host' ? 'Only WAV recordings can be heard here; this format needs the desktop app.' : `This file type (${ref.mime || 'unknown'}) cannot be heard.`);
   }
   return hostPcm(s, fileId, ref.mime, startMs, maxMs);
-}
-
-/** pcmOf's span as a 16 kHz mono PCM16 WAV file's bytes (for a transcription service or a listening model). */
-export async function wavOf(s: HearServices, fileId: string, opts: { startMs?: number; maxMs?: number } = {}): Promise<Omit<HeardPcm, 'samples' | 'sampleRate'> & { wav: Uint8Array }> {
-  const heard = await pcmOf(s, fileId, opts);
-  return { wav: encodeWav(heard.samples, RATE), durationMs: heard.durationMs, startMs: heard.startMs, partial: heard.partial };
 }
 
 /** A span as mono floats at the file's own rate, with the whole file's frames and where the span ends. */

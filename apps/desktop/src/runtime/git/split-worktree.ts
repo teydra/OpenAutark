@@ -159,12 +159,6 @@ function samePlace(worktree: string, top: string, cwd: string): string {
   return folderExists(dir) ? dir : worktree;
 }
 
-/** The top folder of a split's worktree while it is open, else undefined. */
-export function splitWorktreeCwd(s: Pick<RuntimeServices, 'db'>, splitId: string): string | undefined {
-  const rec = splitRecordOf(s.db, splitId);
-  return rec?.state === 'active' && folderExists(rec.path) ? rec.path : undefined;
-}
-
 /** The stat line of a split's branch: 'no changes', else files and lines. */
 export const splitStat = (rec: Pick<WorktreeRecord, 'stat'>): string => (rec.stat.files === 0 && rec.stat.ahead === 0 ? 'no changes' : statText(rec.stat));
 

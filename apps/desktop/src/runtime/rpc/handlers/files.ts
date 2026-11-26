@@ -71,12 +71,6 @@ function extensionOf(name: string): string {
   return /\.([A-Za-z0-9_-]{1,32})$/.exec(base)?.[1]?.toLowerCase() ?? '';
 }
 
-/** F-52 (people/uploads.ts): a name the OS would run as a program – the same list files.open refuses. */
-export function runsCode(name: string): boolean {
-  const base = name.split(/[\\/]/).pop() ?? '';
-  return [extensionOf(base), extensionOf(base.split(':')[0])].some((extension) => EXECUTABLE.has(extension));
-}
-
 /** Refuses executables; also checks the part before an NTFS stream suffix ("run.bat::$DATA"). */
 function refuseExecutable(name: string, reveal: boolean): void {
   if (reveal) return;

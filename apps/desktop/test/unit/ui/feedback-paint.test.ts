@@ -12,7 +12,7 @@ import {
   drawMarks, EXPORT_MAX_SIDE, EXPORT_MIME, EXPORT_QUALITY, PAINT_COLOR, PEN_PX, penWidth, REPORT_IMAGE_NAME,
 } from '../../../src/ui/feedback/paint.ts';
 import type { PaintContext, PaintMark } from '../../../src/ui/feedback/paint.ts';
-import { fitWithin, screenshotName } from '../../../src/ui/feedback/bridge.ts';
+import { fitWithin } from '../../../src/ui/feedback/bridge.ts';
 import {
   addMark, addPhotos, appendDraftText, clearDraft, draftImages, EMPTY_DRAFT, feedbackDraft, isEmptyDraft, joinText, photoRoom, removePhoto,
   shotFits, stageImage, undoMark, updateDraft,
@@ -69,7 +69,6 @@ test('every report image starts as one JPEG at quality 0.85 within 1600 px', () 
   assert.equal(REPORT_IMAGE_NAME, 'screenshot.jpg');
   assert.deepEqual(fitWithin(2880, 1800, EXPORT_MAX_SIDE), { width: 1600, height: 1000 }, 'a 1.5× window shot is scaled down');
   assert.deepEqual(fitWithin(1280, 820, EXPORT_MAX_SIDE), { width: 1280, height: 820 }, 'never up');
-  assert.equal(screenshotName('data:image/jpeg;base64,x'), 'screenshot.jpg');
   assert.equal(imageBudget(1), FEEDBACK_IMAGE_BUDGET, 'one image: the whole budget');
   assert.equal(imageBudget(3), 200_000, 'several share it');
   assert.equal(imageBudget(0), FEEDBACK_IMAGE_BUDGET);

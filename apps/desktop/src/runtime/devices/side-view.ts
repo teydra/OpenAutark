@@ -25,7 +25,6 @@ import type { LinkKind } from './mesh.ts';
 import type { PeerHandler } from './rpc-peer.ts';
 import { isCeoPc } from './sync/home.ts';
 
-export const SIDE_METHODS = ['side.pull', 'side.pullPart', 'side.input', 'side.nav', 'side.open'] as const;
 /** Who reaches a tab's view on the mesh: every link; what each one sees is the share check's (pane/shares.ts reach). */
 export const PANE_LINKS: readonly LinkKind[] = ['ceo', 'employer', 'employee'];
 const VIA = /^[A-Za-z0-9_.:@-]{1,128}$/;

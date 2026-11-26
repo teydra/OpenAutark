@@ -96,9 +96,6 @@ export const USE_ABOUT: Readonly<Record<ModelUse, string>> = {
   embeddings: 'Searches files and memory by meaning with the model chosen here – without one, finding goes by words',
 };
 
-/** The uses as stored (settings.json routing.<use>). */
-export type ModelUses = Record<ModelUse, string>;
-
 /** The settings change one value of a use makes (routing.<use>, for speech and voice also the voice keys; a local model not on this PC yet: its download). */
 export interface UseWrite {
   routing?: Partial<RoutingSettings>;

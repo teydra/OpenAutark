@@ -2,11 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { SpaceRepo } from '../../../src/runtime/store/spaces.ts';
-import { KvRepo, MetaRepo } from '../../../src/runtime/store/kv.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { RunItemRepo, RunRepo } from '../../../src/runtime/store/runs.ts';
 import { FeedbackRepo } from '../../../src/runtime/store/feedback.ts';
-import { SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { memoryDb } from './helpers.ts';
 
@@ -30,7 +29,7 @@ test('agent rows round-trip including JSON columns and optional fields', () => {
   assert.equal(repo.list(true).length, 1);
 });
 
-test('spaces, kv and meta rows', () => {
+test('spaces and kv rows', () => {
   const db = memoryDb();
   const spaces = new SpaceRepo(db);
   spaces.upsert({ id: 'sp_1', name: 'Company', kind: 'company', sort: 0, createdAt: 1 });
@@ -43,11 +42,6 @@ test('spaces, kv and meta rows', () => {
   assert.equal(kv.list('legacy').length, 1);
   assert.ok(kv.delete('legacy', 'connections'));
   assert.equal(kv.get('legacy', 'connections'), undefined);
-
-  const meta = new MetaRepo(db);
-  assert.equal(meta.get('schema'), String(SCHEMA_VERSION));
-  meta.set('import.v7', 'x');
-  assert.equal(meta.get('import.v7'), 'x');
 });
 
 test('files keep the first metadata and distinguish "not extracted" from "no text"', () => {

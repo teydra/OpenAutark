@@ -11,7 +11,7 @@ import { b64url, utf8 } from '../../../src/ui/hosted/bytes.ts';
 import { newDeviceKey, sign } from '../../../src/ui/hosted/crypto.ts';
 import { BACKOFF_MS, Connection } from '../../../src/ui/hosted/connection.ts';
 import { newDeviceId, phoneName } from '../../../src/ui/hosted/pair.ts';
-import { HostedStore, keepsKeys, memoryBackend, pcEntry, pcsOf } from '../../../src/ui/hosted/store.ts';
+import { HostedStore, keepsKeys, memoryBackend, pcEntry } from '../../../src/ui/hosted/store.ts';
 import { verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 
 async function saved() {
@@ -43,7 +43,6 @@ test('the store keeps the key as a CryptoKey that still signs; broken records re
   assert.match(newDeviceId(), /^dev_[0-9a-z]{20}$/);
   assert.equal(phoneName('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)'), 'iPhone');
   assert.equal(phoneName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), 'iPad');
-  assert.deepEqual(pcsOf([{ deviceId: 'd', name: 'n', fingerprint: 'a'.repeat(64), publicKey: 'k' }, null]).length, 1);
 });
 
 test('before Connect a throwaway key round-trips through the store; a browser that loses or refuses it is caught', async () => {

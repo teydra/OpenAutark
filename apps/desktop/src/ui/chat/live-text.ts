@@ -64,11 +64,6 @@ const here = (chat: Chat, entries: ReadonlyArray<LiveEntry>): LiveEntry[] => {
   }
   return out;
 };
-/** Who works in this chat in the live line's order: its activity entries, then agents the chat's summary marks
- *  working without one (C3 fix: one source for who works). */
-export function workingIds(chat: Chat, entries: ReadonlyArray<LiveEntry>): string[] {
-  return [...new Set([...here(chat, entries).map((entry) => entry.agentId), ...chat.working])];
-}
 /** "Ava, Mira +1" */
 const names = (ids: readonly string[], nameOf: NameOf) => {
   const list = ids.map((id) => nameOf(id) ?? 'Agent');

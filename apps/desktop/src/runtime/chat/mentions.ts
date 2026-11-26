@@ -19,7 +19,7 @@ export function isPersonMention(id: string): boolean {
 }
 
 /** Names that always mean the human, besides the profile name. */
-export const HUMAN_ALIASES: readonly string[] = ['CEO', 'Human', 'You'];
+const HUMAN_ALIASES: readonly string[] = ['CEO', 'Human', 'You'];
 
 /** The human's mention names: the trimmed profile name (when set) first, then the fixed aliases. */
 export function humanAliases(settings: Pick<SettingsService, 'get'> | undefined): string[] {

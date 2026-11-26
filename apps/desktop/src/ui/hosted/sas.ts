@@ -19,8 +19,6 @@ export async function lpHash(...parts: Array<string | Uint8Array>): Promise<Byte
   return sha256(concat(...chunks));
 }
 
-export interface PeerInfo { id: string; name: string; role: string; pub: string; addresses: string[] }
-
 export const commitment = async (ephA: Uint8Array, ephB: Uint8Array, na: Uint8Array): Promise<string> =>
   b64url(await lpHash('wf-remote-v1 commit', ephA, ephB, na));
 

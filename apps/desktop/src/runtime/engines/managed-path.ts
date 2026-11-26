@@ -37,7 +37,6 @@ const CODEX_VERIFIED: readonly string[] = [
 const TAIL_BYTES = 64 * 1024;
 const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 
-export type ManagedEngine = 'claude' | 'codex';
 export interface ManagedKey { engine: string; account: string; ref: string }
 export interface Measured { bytes: number; tail: string }
 interface Row { state: string; device_id: string; masker_version: number; cli_version: string | null; transcript: string | null; transcript_bytes: number | null; tail_sha256: string | null }

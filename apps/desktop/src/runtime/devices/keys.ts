@@ -68,11 +68,6 @@ export function fingerprintOf(publicRaw: Uint8Array): string {
   return createHash('sha256').update(publicRaw).digest('hex');
 }
 
-/** "abcd ef01 …" – 16 groups of 4 hex chars, shown as a 4×4 block in the UI. */
-export function formatFingerprint(fingerprint: string): string {
-  return (fingerprint.match(/.{1,4}/g) ?? []).slice(0, 16).join(' ');
-}
-
 export function sha256(data: Uint8Array | string): Buffer {
   return createHash('sha256').update(data).digest();
 }

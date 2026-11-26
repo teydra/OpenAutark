@@ -47,21 +47,6 @@ export function validPoint(x: unknown, y: unknown, names: [string, string] = ['x
   return { x: Math.round(finite(x, names[0])), y: Math.round(finite(y, names[1])) };
 }
 
-/** Checks that a point lies inside a rectangle (e.g. the virtual screen). */
-export function insideRect(point: Point, rect: Rect): boolean {
-  return point.x >= rect.x && point.y >= rect.y && point.x < rect.x + rect.width && point.y < rect.y + rect.height;
-}
-
-/** Bounding rectangle of several rectangles (the virtual desktop of all screens). */
-export function union(rects: Rect[]): Rect | undefined {
-  if (!rects.length) return undefined;
-  const left = Math.min(...rects.map((r) => r.x));
-  const top = Math.min(...rects.map((r) => r.y));
-  const right = Math.max(...rects.map((r) => r.x + r.width));
-  const bottom = Math.max(...rects.map((r) => r.y + r.height));
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
-
 /** Screenshot pixel → physical screen pixel. */
 export function toScreen(point: Point, shot: ShotGeometry): Point {
   if (point.x < 0 || point.y < 0 || point.x >= shot.width || point.y >= shot.height) {
@@ -71,17 +56,4 @@ export function toScreen(point: Point, shot: ShotGeometry): Point {
     x: Math.round(shot.origin.x + (point.x + 0.5) * shot.scale - 0.5),
     y: Math.round(shot.origin.y + (point.y + 0.5) * shot.scale - 0.5),
   };
-}
-
-/** Physical screen pixel → screenshot pixel (for marking elements on a screenshot). */
-export function toImage(point: Point, shot: ShotGeometry): Point {
-  return {
-    x: Math.round((point.x - shot.origin.x + 0.5) / shot.scale - 0.5),
-    y: Math.round((point.y - shot.origin.y + 0.5) / shot.scale - 0.5),
-  };
-}
-
-/** Centre of a rectangle given as [x, y, width, height]. */
-export function centre(rect: [number, number, number, number]): Point {
-  return { x: Math.round(rect[0] + rect[2] / 2), y: Math.round(rect[1] + rect[3] / 2) };
 }

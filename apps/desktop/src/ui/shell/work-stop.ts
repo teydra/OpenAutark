@@ -7,7 +7,6 @@
 // does, agents/work-stop.ts) or calls a method without the capability (session.can).
 
 import { signal } from '@preact/signals';
-import type { MethodName } from '../../shared/api/methods.ts';
 import type { WorkStopState } from '../../shared/model/work-stop.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -45,10 +44,4 @@ export async function stopAllWork(): Promise<void> {
 
 export async function resumeAllWork(): Promise<void> {
   try { take(await rpc.call('work.resume')); } catch (error) { toastError(error, 'Agent work was not resumed'); }
-}
-
-/** The palette's brake entry: Stop while work may run, Resume while stopped (null when this connection may do neither). */
-export function workAction(state: WorkStopState | null, may: (method: MethodName) => boolean = can): 'stop' | 'resume' | null {
-  if (state?.stopped) return may('work.resume') ? 'resume' : null;
-  return may('work.stop') ? 'stop' : null;
 }

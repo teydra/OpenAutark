@@ -8,8 +8,9 @@ import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
-import { KnowledgeStore, PINNED_CHAR_CAP } from '../../../src/runtime/knowledge/service.ts';
-import { foldText, ftsQuery } from '../../../src/runtime/knowledge/normalize.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
+import { ALWAYS_CHARS } from '../../../src/runtime/knowledge/always.ts';
+import { foldText, searchTokens } from '../../../src/runtime/knowledge/normalize.ts';
 
 function setup() {
   const db = new Db(':memory:');
@@ -28,8 +29,8 @@ function setup() {
 
 test('foldText folds German umlauts and diacritics', () => {
   assert.equal(foldText('Größe MÜLLER Straße Café'), 'groesse mueller strasse cafe');
-  assert.equal(ftsQuery('Die Größe der Datei?'), '"groesse"* OR "datei"*');
-  assert.equal(ftsQuery('ja und'), undefined);
+  assert.deepEqual(searchTokens('Die Größe der Datei?'), ['groesse', 'datei'], 'a search goes by the folded words without the stopwords');
+  assert.deepEqual(searchTokens('ja und'), []);
 });
 
 test('FTS matches across umlaut spellings', async () => {
@@ -114,7 +115,7 @@ test('pinned is visible-only and deterministic; a huge note is kept (the one cap
   const { store } = setup();
   store.save({ title: 'User name', body: 'The user is called Alex.', scope: 'global', pinned: true, createdBy: 'human' });
   store.save({ title: 'Other agent pin', body: 'secret plan', scope: 'agent', scopeId: 'ag_b', pinned: true, createdBy: 'human' });
-  store.save({ title: 'Huge', body: 'x'.repeat(PINNED_CHAR_CAP), scope: 'agent', scopeId: 'ag_a', pinned: true, createdBy: 'human' });
+  store.save({ title: 'Huge', body: 'x'.repeat(ALWAYS_CHARS), scope: 'agent', scopeId: 'ag_a', pinned: true, createdBy: 'human' });
   store.save({ title: 'Own pin', body: 'Prefers short answers.', scope: 'agent', scopeId: 'ag_a', pinned: true, createdBy: 'human' });
   const pins = store.pinned('ag_a');
   assert.equal(pins[0].title, 'User name');

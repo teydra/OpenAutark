@@ -1,5 +1,5 @@
 // Data lifecycle (LIFECYCLE, 23.10.2026): how long derived data is kept (the Settings section `lifecycle`, joined by
-// module augmentation), the result of a retention pass and the copies outside the database a restore leaves behind.
+// module augmentation) and the result of a retention pass.
 // Owns: these shapes and retentionOf. Never: reads, validates or stores anything (runtime/privacy/*).
 
 /** Kept derived data; 0 = keep until deleted by hand. */
@@ -16,16 +16,6 @@ export const MAX_RETENTION_DAYS = 3650;
 /** Settings › lifecycle (absent in settings stored before it – read with the defaults). */
 export interface LifecycleSettings {
   retention?: Partial<RetentionSettings>;
-}
-
-/** A copy this app cannot remove (or only by a separate step), named honestly. */
-export interface RemainingCopy {
-  kind: 'message' | 'provider' | 'backup' | 'export' | 'device' | 'file' | 'trace';
-  label: string;
-  detail: string;
-  /** A folder of this PC (backups, exports) – owner only. */
-  path?: string;
-  at?: number;
 }
 
 export interface RetentionResult {

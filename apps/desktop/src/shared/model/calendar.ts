@@ -10,13 +10,10 @@ import type { Task } from './tasks.ts';
 
 /** 'todo' = a to-do with a time, read from its task (never stored). */
 export type CalendarEventKind = 'event' | 'todo';
-export const CALENDAR_EVENT_KINDS: readonly CalendarEventKind[] = ['event', 'todo'];
 /** Who placed it: 'person' = pinned (an agent never moves it), an agent, a source sync. */
 export type CalendarSetBy = 'person' | 'agent' | 'sync';
-export const CALENDAR_SET_BY: readonly CalendarSetBy[] = ['person', 'agent', 'sync'];
 /** 'done' = a finished to-do, kept at the time it was done (the logbook). */
 export type CalendarEventState = 'planned' | 'done';
-export const CALENDAR_EVENT_STATES: readonly CalendarEventState[] = ['planned', 'done'];
 
 export interface CalendarEvent {
   id: string;
@@ -48,7 +45,6 @@ export const LOCAL_SOURCE_ID = 'local';
 export const DEFAULT_MINUTES = 30;
 
 export type CalendarSourceKind = 'ics' | 'google';
-export const CALENDAR_SOURCE_KINDS: readonly CalendarSourceKind[] = ['ics', 'google'];
 export type CalendarSourceStatus = 'ok' | 'error' | 'reconnect' | 'syncing';
 
 export interface CalendarSource {

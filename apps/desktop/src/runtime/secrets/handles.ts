@@ -184,8 +184,3 @@ export async function typedText(ctx: ToolContext, text: string): Promise<{ text:
   const resolved = await resolveMasked(ctx, { text });
   return { text: resolved.values.text, mask: resolved.mask };
 }
-
-/** `values` with every handle replaced by its value (a sink that returns nothing the agent reads – e.g. an app sign-in). */
-export async function resolveHandles(ctx: ToolContext, values: Record<string, string>, host?: string): Promise<Record<string, string>> {
-  return (await resolveMasked(ctx, values, host)).values;
-}

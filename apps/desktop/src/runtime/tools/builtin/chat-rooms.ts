@@ -21,7 +21,7 @@ import { namedMembers, scopeRefusal } from './chat-joins.ts';
 import { defineTool, internal, memberIds, viewTitle } from './util.ts';
 import type { ToolContext } from '../types.ts';
 
-export const MEMBERS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 30 };
+const MEMBERS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 30 };
 
 /** The chat's id with the title the agent sees. */
 function answer(ctx: ToolContext, chatId: string): ReturnType<typeof json> {

@@ -12,7 +12,7 @@ import { PAUSED_REASON } from '../../../src/shared/model/tasks.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
-import { buildVolatile } from '../../../src/runtime/context/prompt-volatile.ts';
+import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const DAY = 24 * 3600_000;
@@ -57,7 +57,7 @@ test('tasks.add for a colleague: they hear it at once, it goes into the quest of
   assert.equal(wake?.reason, 'task');
   assert.match(wake?.note ?? '', /^Ida gave me "Login-Bug nachstellen"\./);
   assert.equal(h.tasks.get(mine.id)!.status, 'open', 'giving a to-do holds my own work back in nothing');
-  const live = buildVolatile(h.services as RuntimeServices, { agent: h.org.get('ag_ida')!, route: {} as never });
+  const live = volatileSections(h.services as RuntimeServices, { agent: h.org.get('ag_ida')!, route: {} as never }).map((section) => section.text).join('\n\n');
   assert.match(live, new RegExp(`## My quests\\n- Montagstest · ${mine.id} · Jonas 1 · no next note`));
 });
 

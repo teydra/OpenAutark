@@ -1,9 +1,8 @@
 // The shapes BrowserService answers with: a tab's state as the agent reads it, the state after steps with its change
-// list (diff.ts), act and batch outcomes, the mark taken before steps and tab infos.
+// list (diff.ts), batch outcomes, the mark taken before steps and tab infos.
 // Owns: these shapes. Never: behaviour.
 
-import type { BrowserAction, PageLike } from './page.ts';
-import type { PointerMove } from './motion.ts';
+import type { PageLike } from './page.ts';
 import type { SnapshotChanges } from './diff.ts';
 import type { StepRun } from './batch.ts';
 
@@ -24,12 +23,6 @@ export interface Reviewed extends PageState {
   changes: SnapshotChanges;
   /** The steps opened this tab (or closed theirs): the state is of another tab than the one acted on. */
   newTab?: true;
-}
-
-export interface ActOutcome extends Reviewed {
-  action: BrowserAction;
-  /** Where the page's mouse went for a pointer action, on tab `tab`. */
-  point?: PointerMove & { tab: string };
 }
 
 export interface BatchOutcome extends Reviewed, StepRun { total: number }

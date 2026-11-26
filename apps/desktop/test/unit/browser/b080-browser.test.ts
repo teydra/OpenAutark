@@ -14,7 +14,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
 import { isChallengeAnswer, isHumanCheck } from '../../../src/runtime/browser/human-check.ts';
-import { CHROME_HINT, pageText, WHERE_HINT, whereHint } from '../../../src/runtime/browser/place.ts';
+import { CHROME_HINT, pageText, whereHint } from '../../../src/runtime/browser/place.ts';
 import { SIDE_CSS } from '../../../src/runtime/browser/side.ts';
 import type { ChannelEnv } from '../../../src/runtime/browser/channel.ts';
 import type { ComputerCaller } from '../../../src/runtime/computer/lease.ts';
@@ -207,8 +207,7 @@ test('human checks: German Cloudflare pages and its challenge header count, a fo
 });
 
 test("the where line names the person's own Chrome only beside computer.*, which works in its window", () => {
-  assert.equal(whereHint(true), WHERE_HINT);
-  assert.ok(WHERE_HINT.endsWith(`; ${CHROME_HINT}`));
+  assert.ok(whereHint(true).endsWith(`; ${CHROME_HINT}`));
   assert.ok(whereHint(false).endsWith('own: my own browser, with the logins I made in it.'));
   assert.doesNotMatch(whereHint(false), /Chrome|computer\./);
 });

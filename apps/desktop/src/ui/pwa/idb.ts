@@ -1,7 +1,7 @@
 // Tiny IndexedDB key/value store shared by the PWA page, the desktop window and the service worker.
-// Owns: the 'workforce-pwa' database with one 'kv' object store: offline snapshots and (F07) the
-// record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older
-// than TAKE_MAX_AGE_MS).
+// Owns: the 'workforce-pwa' database with one 'kv' object store – the offline copy (offline-cache.ts), the feedback
+// outbox and the dictation takes keep their own keys in it – and (F07) the record widget's unsent takes
+// ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than TAKE_MAX_AGE_MS).
 // Never: stores tokens or secrets (the device token lives in localStorage 'wf.token' only), or
 // keeps a take after it was sent, retaken or discarded.
 
@@ -66,9 +66,6 @@ export function idbSweep(prefix: string, drop: (value: unknown) => boolean): Pro
     };
   });
 }
-
-/** Key of the last "For you" list snapshot ({ at, items: TaskView[] }). */
-export const TODO_SNAPSHOT_KEY = 'todos';
 
 // ------------------------------------------------------------------ unsent takes (F07)
 

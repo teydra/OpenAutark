@@ -49,7 +49,7 @@ export async function openInPane(services: Pick<HandlerContext['services'], 'hos
 }
 
 /** A colleague's device names its person to the PC the tab runs on, which checks what is shared with them (pane/shares.ts). */
-export const forOf = (ctx: HandlerContext): { for?: string } => (ctx.scope.kind === 'person' ? { for: ctx.scope.personId } : {});
+const forOf = (ctx: HandlerContext): { for?: string } => (ctx.scope.kind === 'person' ? { for: ctx.scope.personId } : {});
 
 /** The caller here: the owner, or the device's own id (an owner's phone or a person's device). */
 const callerOf = (ctx: HandlerContext): string => (ctx.scope.kind === 'device' || ctx.scope.kind === 'person' ? ctx.scope.deviceId : OWNER_CALLER);

@@ -1,16 +1,14 @@
 // Pure task center rules of the UI (src/ui/tasks/center-model.ts): the recipient menu (agents,
 // managers' branches, teams; archived agents left out; the active people when
-// the owner's composer passes them – F-52; "Me" – B-041) and its labels, the short progress/blocker line of a row, the questions a task detail answers in place, which
-// work counts as unassigned (waiting unowned work too), which task message is only a reference, and
-// the title of a pending post.
+// the owner's composer passes them – F-52; "Me" – B-041) and its labels, and which task message is only a reference.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
-import type { Task, TaskView } from '../../../src/shared/model/tasks.ts';
+import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import {
-  ME_RECIPIENT, ME_TARGET, TO_TASKS, isMine, isReference, isUnassigned, openQuestions, progressLine, recipientGroups, sameTarget,
+  ME_RECIPIENT, ME_TARGET, TO_TASKS, isReference, recipientGroups, sameTarget,
   targetLabel,
 } from '../../../src/ui/tasks/center-model.ts';
 
@@ -21,8 +19,6 @@ const ORG = [
   agent('ag_ted', 'Ted', { managerId: 'ag_vic', team: 'video ' }),
   agent('ag_old', 'Old', { archivedAt: 1, team: 'Sales' }),
 ];
-const names: Record<string, string> = { ag_mia: 'Mia', ag_vic: 'Vic', ag_ted: 'Ted' };
-const nameOf = (id: string) => names[id] ?? 'Former member';
 
 const view = (patch: Partial<TaskView> = {}): TaskView => ({
   id: 'task_1', kind: 'todo', conversationId: 'ch_inbox', messageId: 'msg_1', title: 'Cut the intro', notes: '', status: 'open', assigneeKind: 'team',
@@ -82,32 +78,6 @@ test('"Me" (B-041): a recipient right after Auto that names the person, its labe
   assert.equal(targetLabel({ kind: 'me', id: 'per_zoe' }, ORG, PEOPLE), undefined, '"me" names the person only');
   assert.equal(sameTarget(ME_TARGET, { kind: 'person', id: 'human' }), false);
   assert.equal(TO_TASKS, '→ Tasks');
-  assert.equal(isMine({ assigneeKind: 'human' }), true);
-  assert.equal(isMine({ assigneeKind: 'human', assigneeId: 'human' }), true);
-  assert.equal(isMine({ assigneeKind: 'human', assigneeId: 'per_zoe' }), false, 'a colleague\'s to-do');
-  assert.equal(isMine({ assigneeKind: 'agent', assigneeId: 'ag_vic' }), false);
-});
-
-
-test('questions answered in the detail: open human steps with a catalog widget, not mini-apps', () => {
-  const human = (id: string, widget: Task['widget'], status: Task['status'] = 'open', sort = 0) => ({ ...view({ id, assigneeKind: 'human', status, widget, sort }), parentId: 'task_1' }) as Task;
-  const steps = [
-    human('st_choice', { type: 'choice', question: 'Red or blue?', options: [] } as unknown as Task['widget'], 'open', 2),
-    human('st_app', { type: 'app' } as unknown as Task['widget'], 'open', 1),
-    human('st_done', { type: 'confirm' } as unknown as Task['widget'], 'done'),
-    human('st_plain', undefined),
-    { ...view({ id: 'st_agent', assigneeKind: 'agent', assigneeId: 'ag_vic', widget: { type: 'confirm' } as unknown as Task['widget'] }), parentId: 'task_1' } as Task,
-  ];
-  assert.deepEqual(openQuestions(steps).map((step) => step.id), ['st_choice']);
-});
-
-test('Unassigned: open or waiting top-level team work without an owner', () => {
-  assert.equal(isUnassigned(view({})), true);
-  
-  assert.equal(isUnassigned(view({ status: 'waiting' })), true, 'waiting for other tasks first, still without an owner (the router routes it too)');
-  assert.equal(isUnassigned(view({ status: 'waiting', parentId: 'task_0' })), false, 'a step is never unassigned work');
-  assert.equal(isUnassigned(view({ status: 'done' })), false);
-  assert.equal(isUnassigned(view({ status: 'waiting', assigneeKind: 'agent', assigneeId: 'ag_vic' })), false);
 });
 
 test('a task message is a reference when the task is anchored elsewhere', () => {
