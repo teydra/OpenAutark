@@ -19,7 +19,7 @@ import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decli
 import { POST_PRIORITIES, rewordPost } from '../../schedules/post.ts';
 import { PREVIEW_MAX, previewTimes } from '../../schedules/preview.ts';
 import {
-  bad, capJson, id, ids, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optStrings, optText, text,
+  bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optStrings, optText, text,
 } from '../params.ts';
 import type { Obj } from '../params.ts';
 import { scopeHas, secureScope, type HandlerContext, type HandlerTable } from '../table.ts';

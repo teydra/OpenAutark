@@ -1,11 +1,11 @@
 // RPC contract part: providers and routing – accounts (detect, add, log in/out, install, Codex
-// resets, an endpoint test before adding), usage, the model catalog and policies, routing previews and the
-// efforts a model offers. Handlers: runtime/rpc/handlers/providers.ts.
+// resets, an endpoint test before adding), usage, the model catalog and policies, and routing previews.
+// Handlers: runtime/rpc/handlers/providers.ts.
 // Merged into Methods by module augmentation (split from methods.ts by area, 23.10.).
 // Owns: these method and event shapes. Never: behaviour.
 
 import type { UseNow } from '../model/models-uses.ts';
-import type { Account, DetectionReport, Effort, ModelInfo, ModelPolicy, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
+import type { Account, DetectionReport, ModelInfo, ModelPolicy, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
 
 /** B-044: the answer of a Codex reset redemption (the app server's ConsumeAccountRateLimitResetCreditOutcome). */
 export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed';

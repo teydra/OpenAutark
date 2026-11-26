@@ -1,11 +1,13 @@
 // F-51 team pattern library (patterns/library.ts, format.ts, tools.ts), read-only since round Schlank 26.11.2026:
-// every built-in pattern parses; a pattern saved or imported earlier (a team_patterns row) is still listed and loaded;
+// every built-in pattern parses and names only agent templates this app has (an agent hires from it with agents.create);
+// a pattern saved or imported earlier (a team_patterns row) is still listed and loaded;
 // patterns.find and patterns.load mark a pattern as a reference that cannot close its frame from inside.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { loadTemplates } from '../../../src/runtime/org/templates.ts';
 import { parsePattern } from '../../../src/runtime/patterns/format.ts';
 import { PatternLibrary } from '../../../src/runtime/patterns/library.ts';
 import { patternTools } from '../../../src/runtime/patterns/tools.ts';
@@ -37,6 +39,23 @@ test('every built-in pattern parses; the CEO assistant pattern is optional', () 
     assert.ok(list.every((entry) => !('start' in entry)), 'B-059: no start flag left on a pattern summary');
     assert.equal(list.find((entry) => entry.id === 'builtin:ceo-assistant')?.optional, true);
     assert.throws(() => f.library.text('builtin:nope'), /does not exist/);
+  } finally { f.cleanup(); }
+});
+
+test('what a built-in pattern names exists: its templates in this app, its reporting and companion lines among its own roles', () => {
+  const f = fixture();
+  try {
+    const templates = new Set(loadTemplates(path.join(RESOURCES, 'agents')).map((template) => template.key));
+    for (const entry of f.library.list()) {
+      const { roles } = parsePattern(f.library.text(entry.id).text); // the text patterns.load hands to an agent
+      const names = new Set(roles.map((role) => role.name.toLowerCase()));
+      assert.equal(roles.length, entry.agentCount);
+      for (const role of roles) {
+        assert.ok(!role.template || templates.has(role.template), `${entry.id}: ${role.name} names the template ${role.template}`);
+        for (const other of [role.reportsTo, role.companionOf]) assert.ok(!other || names.has(other.toLowerCase()), `${entry.id}: ${role.name} points at ${other}`);
+      }
+    }
+    assert.equal(parsePattern(f.library.text('builtin:ceo-assistant').text).roles[0].template, 'ceo-assistant');
   } finally { f.cleanup(); }
 });
 

@@ -38,14 +38,13 @@ function setup() {
   const project = path.join(f.temp.dir, 'projects', 'site'); // outside the workspace
   mkdirSync(path.join(project, '.agents', 'skills', 'deploy'), { recursive: true });
   writeFileSync(path.join(project, '.agents', 'skills', 'deploy', 'SKILL.md'), skillMd('deploy', 'Deploy the site to staging.'));
-  const opened: string[] = [];
   const services = {
     org: f.org, agentCore: f.core, paths: f.paths, db: f.db, clock: f.time, skills: f.skills, tasks: { get: () => undefined },
     devices: { self: () => ({ id: 'dev_self' }) }, modes: { list: () => [] },
-    tools: { specsFor: () => [{ name: 'agents.update' }, { name: 'skills.save' }] }, host: { openPath: async (dir: string) => { opened.push(dir); } },
+    tools: { specsFor: () => [{ name: 'agents.update' }, { name: 'skills.save' }] },
   } as unknown as RuntimeServices;
   const manifest = (id = writer.id) => JSON.parse(readFileSync(path.join(f.data, 'agents', id, 'agent.json'), 'utf8')) as { name: string; home?: string };
-  return { f, writer, other, project, services, manifest, opened };
+  return { f, writer, other, project, services, manifest };
 }
 
 test('setHome keeps the home in agent.json: a rename keeps it, a disk edit is read, clear removes it', () => {
