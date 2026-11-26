@@ -209,13 +209,19 @@ export class AccountMonitor {
     return usageSummaries(this.deps.accounts.list(), now, working ? STALE_MS : QUIET_MS + STALE_MS, working ? RESERVE_MS + STALE_MS : QUIET_MS + STALE_MS);
   }
 
-  /** Emits usage.updated with the current summaries when they say something new (also used by the account service). */
-  publish(): void {
+  /**
+   * Emits usage.updated with the current summaries when they say something new, and returns them (also used by the
+   * account service). usage.list answers with it: what one window is told, every window holds – a reading gone stale
+   * while its read is on the way is sent, so the read's result is new again and follows.
+   */
+  publish(): UsageSummary[] {
     const list = this.summaries();
     const key = sentKey(list);
-    if (key === this.published) return;
-    this.published = key;
-    this.deps.bus.emit('usage.updated', list);
+    if (key !== this.published) {
+      this.published = key;
+      this.deps.bus.emit('usage.updated', list);
+    }
+    return list;
   }
 
   private watched(account: Account): boolean {

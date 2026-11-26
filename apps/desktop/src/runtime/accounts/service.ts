@@ -413,7 +413,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   async usage(refresh = false): Promise<UsageSummary[]> {
     if (refresh) await this.monitor.refreshAll();
     else this.monitor.activity(true);
-    return this.monitor.summaries();
+    return this.monitor.publish(); // sent too when it is new: no window holds an answer the others never got
   }
 
   /** In-process only (HTTP engines, model data): the vault's key, or the environment variable's value at this moment. */
