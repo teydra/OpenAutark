@@ -97,9 +97,6 @@ export interface CalendarAddInput {
   clientId?: string;
 }
 
-/** B-059: one sleep of the PC (suspend → resume, epoch ms; runtime/day/keep-awake.ts). */
-export interface SleepSpan { from: number; to: number }
-
 // ---------------------------------------------------------------- B-078 (D20): a person's calendar on their page
 
 /** One entry of a person's calendar as their page shows it (titles masked where they are private there). */

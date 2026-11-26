@@ -3,39 +3,20 @@
 // morning. Release when nothing is left, at planAt, or after 10 h at most (once per night). The active-turn
 // lease is independent (agents/dispatch-live.ts); this hold covers gaps between turns. The screen may turn off.
 // Event-driven: the wake queue's changes, 'agent.activity', settings changes and resume; one re-armable timeout
-// (people/due-timer.ts) for the next edge – the night's start, or the hold's end. A lid closed anyway still
-// sleeps: B-059 records it – a 'suspend' in the night window while agent work ran or waited, and the 'resume'
-// after it, become one span in kv day/slept (the last SLEPT_MAX, none older than 36 h), which the briefing
-// (day/briefing.ts sleptSince) says plainly: "PC slept 23:10–06:40 – night work paused". A lock is no sleep.
-// Owns: that one hold and the sleep record. Never: polls, holds outside the night window or longer than 10 h.
+// (people/due-timer.ts) for the next edge – the night's start, or the hold's end. A lid closed anyway still sleeps.
+// Owns: that one hold. Never: polls, holds outside the night window or longer than 10 h.
 
 import type { RuntimeServices } from '../contracts.ts';
-import type { SleepSpan } from '../../shared/model/calendar.ts';
 import { clockMinutes, daySettingsOf } from '../../shared/model/day-settings.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
-import { KvRepo } from '../store/kv.ts';
-import { dayZone, daySettings } from './clock.ts';
+import { dayZone } from './clock.ts';
 
-export type KeepAwakeDeps = Pick<RuntimeServices, 'bus' | 'clock' | 'settings' | 'host' | 'wakes'> & Partial<Pick<RuntimeServices, 'log' | 'dispatcher' | 'db'>>;
+export type KeepAwakeDeps = Pick<RuntimeServices, 'bus' | 'clock' | 'settings' | 'host' | 'wakes'> & Partial<Pick<RuntimeServices, 'log' | 'dispatcher'>>;
 
 export const KEEP_AWAKE_REASON = 'Agents are working tonight';
 export const MAX_HOLD_MS = 10 * 60 * 60_000;
-/** B-059: kv day/slept – the PC's sleeps while night work waited (SleepSpan[], oldest first). */
-export const SLEPT_KV = { ns: 'day', key: 'slept' } as const;
-const SLEPT_MAX = 8;
-const SLEPT_KEEP_MS = 36 * 60 * 60_000;
-
-/** The recorded sleeps that ended at or after `since` (oldest first); [] without a record. */
-export function sleptSince(db: RuntimeServices['db'], since: number): SleepSpan[] {
-  try {
-    const spans = new KvRepo(db).get<SleepSpan[]>(SLEPT_KV.ns, SLEPT_KV.key);
-    return Array.isArray(spans) ? spans.filter((span) => typeof span?.from === 'number' && typeof span.to === 'number' && span.to >= since) : [];
-  } catch {
-    return [];
-  }
-}
 
 /** The night window around `now` ([workEnd, next planAt) in the zone), or undefined during the day. */
 export function nightOf(now: number, tz: string, workEnd: string, planAt: string): { from: number; to: number } | undefined {
@@ -59,8 +40,6 @@ export class KeepAwake {
   /** After a hold reached its end: no new one before this (the night is spent). */
   private spentUntil?: number;
   private turns = 0;
-  /** B-059: when the PC went to sleep while night work ran or waited (cleared at resume). */
-  private sleptAt?: number;
 
   constructor(s: KeepAwakeDeps, options: { timers?: Timers } = {}) {
     this.s = s;
@@ -79,8 +58,6 @@ export class KeepAwake {
       this.s.bus.on('settings.updated', () => this.check()),
       // Re-armed from the wall clock (a timer armed before sleep runs late by the sleep time, even for the same edge).
       this.s.host.onPower((event) => {
-        if (event === 'suspend') this.fellAsleep();
-        if (event === 'resume') this.wokeUp();
         if (event === 'resume' || event === 'unlock') { this.timer.stop(); this.check(); }
       }),
     ];
@@ -116,29 +93,6 @@ export class KeepAwake {
       return this.s.wakes.dueAgents(now).length > 0 || (this.s.wakes.nextDueAfter(now) ?? Infinity) < before;
     } catch {
       return false;
-    }
-  }
-
-  /** B-059: a 'suspend' in the night window while agent work ran or waited is remembered until the resume. */
-  private fellAsleep(): void {
-    const now = this.s.clock.now();
-    const settings = daySettings(this.s);
-    const night = nightOf(now, dayZone(this.s), settings.workEnd, settings.planAt);
-    if (night && (this.holding || this.turns > 0 || this.queued(now, night.to))) this.sleptAt = now;
-  }
-
-  /** B-059: the resume after such a sleep stores its span (kv day/slept). */
-  private wokeUp(): void {
-    const from = this.sleptAt;
-    this.sleptAt = undefined;
-    const db = this.s.db;
-    if (from === undefined || !db) return;
-    const now = this.s.clock.now();
-    try {
-      const spans = sleptSince(db, now - SLEPT_KEEP_MS).concat({ from, to: now }).slice(-SLEPT_MAX);
-      new KvRepo(db).set(SLEPT_KV.ns, SLEPT_KV.key, spans, now);
-    } catch (error) {
-      this.s.log?.warn('keepAwake: the sleep was not recorded', { error: String(error) });
     }
   }
 
