@@ -226,7 +226,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .message-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .important-marker { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .message-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); }
-.message-failure.state-stopped { color: var(--muted); }
+.message-failure.state-stopped, .message-failure.state-waiting { color: var(--muted); }
 .message-failure .text-button { padding: 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
 .message-failure .text-button:hover { color: var(--text); }
 .message.human:has(.message-failure) .message-failure { justify-content: flex-end; }
@@ -241,7 +241,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .pending-line .pending-text.muted { color: var(--muted); }
 .pending-line .pending-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .pending-line .pending-file { display: inline-flex; align-items: center; gap: 4px; }
-.pending-line.state-failed .message-content { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent); }
 .pending-note { color: var(--muted); }
 
 /* streaming caret: the author avatar carries the working ring while the reply streams */

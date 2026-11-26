@@ -23,6 +23,7 @@ import { restoreOfflineCopy } from './pwa/offline-cache.ts';
 import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
+import { startChatOutbox } from './chat/pending-sends.ts';
 import { App } from './App.tsx';
 
 /** Keeps the browser/OS chrome color (PWA title bar, Android task switcher) on the theme. */
@@ -70,6 +71,7 @@ async function boot(): Promise<void> {
   applyThemeCss();
   rememberLastChat();
   startDesktopBridge(); // updates, notification clicks, pre-restart flush, restart readiness
+  startChatOutbox(); // lines a reload left on this device show again and go to the PC (chat/pending-sends.ts)
   rpc.start();
 }
 

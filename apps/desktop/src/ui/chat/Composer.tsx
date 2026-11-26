@@ -173,7 +173,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
   };
 
   // The whole draft goes out – files, secrets, reply – also at another level (composer/send.ts).
-  const sendAs = (body: string, sentLevel: MessageLevel, clientId?: string) => sendDraft({ conversationId: chat.id, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(clientId ? { clientId } : {}) });
+  const sendAs = (body: string, sentLevel: MessageLevel, id?: string) => sendDraft({ conversationId: chat.id, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(id ? { id } : {}) });
 
   /** `sentLevel`: the Plus menu's "Send as important" / "Send silently" (no slash command then). */
   const send = async (sentLevel?: MessageLevel) => {
@@ -182,9 +182,9 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
     setSending(true); // also while a dictation is transcribed first (a second tap sends nothing twice)
     // Owner 24.11.2026 (task_ec8e4ztn): a Send while the take is still heard shows the line at once – the typed text and
     // the words heard so far (PendingMessages.tsx) – instead of an empty chat until the last piece is transcribed.
-    const early = dictating.peek() === chat.id || transcribing.peek().has(chat.id) ? newId('req') : undefined;
+    const early = dictating.peek() === chat.id || transcribing.peek().has(chat.id) ? newId('msg') : undefined;
     if (early) addPending({
-      clientId: early, conversationId: chat.id, body: draft.peek().text.trim(), attachments: draft.peek().attachments,
+      id: early, conversationId: chat.id, body: draft.peek().text.trim(), attachments: draft.peek().attachments,
       state: 'transcribing', preview: dictationPreview(chat.id),
     });
     let ownsPreparation = true;
@@ -196,7 +196,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
       fieldRef.current?.focus();
     };
     const dispatch = (body: string, level: MessageLevel) => {
-      // sendDraft stages its pending row and clears the composer synchronously. The next draft
+      // sendDraft shows its line and clears the composer synchronously (the chat outbox holds the line). The next draft
       // can send now; this request's eventual completion must not unlock a newer preparation.
       const pending = sendAs(body, level, early);
       releasePreparation();
@@ -223,7 +223,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
       }
       await dispatch(body, sentLevel ?? draft.value.level);
     } finally {
-      if (early && pendingSends.peek().some((line) => line.clientId === early && line.state === 'transcribing')) removePending(early); // nothing went out
+      if (early && pendingSends.peek().some((line) => line.id === early && line.state === 'transcribing')) removePending(early); // nothing went out
       releasePreparation();
     }
   };

@@ -1,19 +1,19 @@
 // The composer's one send path (src/ui/chat/composer/send.ts) with the level commands (composer/slash.ts,
 // B-050 K4): Send and "/silent text" or "/important text" send the whole draft – its files, secret
 // handles and reply – at their level, and the draft is fresh afterwards, so nothing goes out a second time
-// with the next message; a failed send gives the draft back as it was typed. silent: true only for Silent.
+// with the next message; a send the PC refuses gives the draft back as it was typed. silent: true only for Silent.
 // Owns: these assertions only. Never: a real runtime (rpc.call is a fake) or rendering.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Attachment, ConversationSummary, MessageLevel } from '../../../src/shared/model/chat.ts';
-import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
 
 const sent: Array<Record<string, unknown>> = [];
 let fail = false;
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
   if (method !== 'messages.send') return { ok: true };
-  if (fail) throw new Error('offline');
+  if (fail) throw new RpcError({ code: 'bad_request', message: 'refused' });
   sent.push(params);
   return { id: 'msg_1' };
 };
@@ -73,7 +73,7 @@ test('"/important text" goes out important with the draft; Send uses the draft\'
   assert.equal(draftFor('ch_level').peek().level, 'normal', 'back to normal once sent');
 });
 
-test('a failed send gives the draft back as typed – the command, its file, secret and reply', async () => {
+test('a refused send gives the draft back as typed – the command, its file, secret and reply', async () => {
   sent.length = 0;
   fail = true;
   fill('ch_fail', '/silent see attached');
@@ -84,7 +84,7 @@ test('a failed send gives the draft back as typed – the command, its file, sec
     { text: '/silent see attached', attachments: [FILE], secrets: ['sec_1'], replyTo: 'msg_0' });
 });
 
-test('B-082: the hidden marks go out beside the plain body (only when there are some) and come back with a failed send', async () => {
+test('B-082: the hidden marks go out beside the plain body (only when there are some) and come back with a refused send', async () => {
   sent.length = 0;
   const text = 'ask Kodex now';
   const marks = { uncertain: [{ start: 4, end: 9, pct: 55, alts: [{ t: 'Codex', pct: 40 }] }], dictated: [{ start: 4, end: 13 }] };

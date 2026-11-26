@@ -1,5 +1,5 @@
 // Keys in a message's text on screen (owner 16.11.2026: "Willst du das sehen wirklich?", "einfach markieren";
-// src/ui/chat/message-keys.ts, MessageItem.tsx, MessageActions.tsx, composer/send.ts): a key shows masked until the
+// src/ui/chat/message-keys.ts, MessageItem.tsx, MessageActions.tsx, pending-sends.ts): a key shows masked until the
 // person asks to see it, with one line under the text (Show/Hide in one fixed cell, Save as secret); Save as secret and a
 // marked piece call secrets.fromMessage; a send whose message comes back with new handles says so once.
 // Owns: these assertions. Never: renders (the components are read as text).
@@ -70,6 +70,6 @@ test('the message shows the masked text and the line; the menu offers Save as se
   assert.match(item, /keys\.length > 0 && !editing && <KeysLine/);
   assert.match(item, /class="text-button message-keys-show"/, 'Show and Hide share one fixed cell');
   assert.match(read('src/ui/chat/MessageActions.tsx'), /markedSecret\(message, selected\)[\s\S]{0,120}'Save as secret'/);
-  assert.match(read('src/ui/chat/composer/send.ts'), /noteSavedKeys\(body, sent\?\.body \?\? body\)/);
+  assert.match(read('src/ui/chat/pending-sends.ts'), /noteSavedKeys\(line\.params\.body, message\.body\)/);
   assert.match(read('src/ui/styles/chat.css'), /\.message-keys \.message-keys-show \{ min-width: 34px;/);
 });

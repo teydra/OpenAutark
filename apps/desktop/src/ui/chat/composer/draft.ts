@@ -4,7 +4,7 @@
 // went down with the connection is written again (the draft as it is then) once rpc reconnects –
 // an attached take the runtime's blob clean-up waits for must reach the drafts table. C6: the
 // message a draft replies to (`replyTo`, set with setReply) is kept in memory only, too – through
-// edits and an emptied field, until the reply is sent or cancelled; a failed send gives it back.
+// edits and an emptied field, until the reply is sent or cancelled; a refused send gives it back (chat/pending-sends.ts).
 // B-054: a key starting with 'local:' (the quick composer's tasks/quick-post.ts QUICK_DRAFT_KEY) is no chat, so
 // its draft is kept in memory only and never sent to ui.saveDraft.
 // B-082: a draft starts with its saved files (ui.state draftFiles: a kept take survives a reload) and holds the hidden
@@ -15,7 +15,6 @@
 import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
-import { findKeys } from '../../../shared/secrets/token-patterns.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import * as store from '../../lib/store.ts';
@@ -119,14 +118,8 @@ export function clearDraft(conversationId: string): void {
   persist(conversationId);
 }
 
-/** Clears the field now, but keeps the saved draft until the send is acknowledged. */
-export function stageDraftSend(conversationId: string): Draft {
-  // Keep ordinary text for recovery without forcing a just-pasted key into the draft store.
-  if (!findKeys(draftFor(conversationId).peek().text).length) flushDraft(conversationId);
-  return emptyDraft(conversationId);
-}
-
-function emptyDraft(conversationId: string): Draft {
+/** Empties the field now (a Send: the chat outbox holds the line); the saved draft stays until clearDraft. */
+export function emptyDraft(conversationId: string): Draft {
   beforeLoad.delete(conversationId);
   const empty: Draft = { text: '', attachments: [], level: 'normal' };
   draftFor(conversationId).value = empty;
