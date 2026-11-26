@@ -164,7 +164,7 @@ test("a CEO reads and changes the company's work – never the owner's own to-do
 });
 
 test('a CEO hires, edits and archives agents and sees them whole; a person manager is set right after the hire', async (t) => {
-  const { r, anna, ceo } = await withCeo();
+  const { r, anna, ben, ceo } = await withCeo();
   t.after(() => r.cleanup());
   const hires: Array<Record<string, unknown>> = [];
   const archived: Array<[string, unknown]> = [];
@@ -182,6 +182,12 @@ test('a CEO hires, edits and archives agents and sees them whole; a person manag
   assert.ok(listed.some((entry) => entry.id === 'ag_research') && listed.every((entry) => !('instructions' in entry)), 'every agent; no list carries a SYSTEM.md');
   assert.match((await ceo.call<{ text: string }>('agents.instructions', { id: 'ag_research' })).text, /Quietly/, 'its setup to edit');
   assert.equal((await ceo.call<{ text: string }>('agents.instructions', { id: 'ag_secret' })).text, '', "the owner's private space's agent without its SYSTEM.md");
+  // A SYSTEM.md edited elsewhere: her open agent page hears it and reads the text again; a member's hears nothing.
+  for (const client of [ceo, ben.client]) await client.call('events.subscribe', { topics: ['system'] });
+  r.bus.emit('agentCore.changed', { agentId: 'ag_research' });
+  await settle();
+  assert.deepEqual(ceo.events('agentCore.changed').map((frame) => frame.data), [{ agentId: 'ag_research' }]);
+  assert.equal(ben.client.events('agentCore.changed').length, 0);
   assert.equal((await ceo.call<unknown[]>('agents.templates')).length, 1);
   const hired = await ceo.call<Agent>('agents.create', { name: 'Nova', managerId: 'human' });
   assert.equal(hires[0].createdBy, anna.person.id, 'hired by her');

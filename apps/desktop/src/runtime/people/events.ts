@@ -4,7 +4,7 @@
 // time on), 'tasks' (tasks they may read) and 'org' (the agents they see as colleagues, the people directory,
 // activity of those agents, their spaces) – each payload seen from the person's perspective (perspective.ts).
 // 18.11.2026: from 'system' only tabs.changed, as the tabs shared with them (rpc-pane.ts sharedPane; 21.11.2026 with their
-// own space 'person:<id>' as their global pane).
+// own space 'person:<id>' as their global pane) – and for a CEO agentCore.changed (an agent id: its page reads SYSTEM.md again).
 // Also the rights key of a person's connection
 // (personRights): changed rights close it (rpc/server.ts).
 // F13: a CEO's device hears every company chat it reads (access.ts chatAccess) and their tasks (readsTask), and gets
@@ -85,7 +85,8 @@ export function personMayReceive(s: Services, scope: PersonScope, topic: Topic, 
     if (event !== 'task.upserted') return false;
     return readsTask(s.db, self, data as TaskView);
   }
-  if (topic === 'system') return event === 'tabs.changed';
+  // A CEO's agent page reads SYSTEM.md again when it changed (agents.instructions – the agent itself no longer brings it).
+  if (topic === 'system') return event === 'tabs.changed' || (event === 'agentCore.changed' && isCeo(s.db, self));
   if (topic === 'org') {
     if (!ORG_EVENTS.has(event)) return false;
     if (event !== 'agent.upserted' && event !== 'space.upserted') return true; // ids only, the directory, activity (filtered in personView)

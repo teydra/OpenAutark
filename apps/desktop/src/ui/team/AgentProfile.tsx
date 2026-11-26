@@ -57,10 +57,13 @@ function RunsOnPick(props: { agent: Agent; where: RunsOn; readOnly?: boolean }) 
 /**
  * The agent's instructions – its SYSTEM.md, which no agent list carries: read when the page shows (agents.instructions),
  * after every reconnect and when its folder changed ('agentCore.changed': an edit here, on disk or from a linked PC).
+ * undefined until the first answer – the editor waits for it, since a draft that started empty would save over the file;
+ * '' at once for a session that may not read them.
  */
-function useInstructions(agentId: string): [string, (text: string) => void] {
-  const [text, setText] = useState('');
-  useEffect(() => { setText(''); }, [agentId]);
+function useInstructions(agentId: string): [string | undefined, (text: string) => void] {
+  const unread = () => (can('agents.instructions') ? undefined : '');
+  const [text, setText] = useState<string | undefined>(unread);
+  useEffect(() => { setText(unread()); }, [agentId]);
   useLoad(() => {
     if (!can('agents.instructions')) return;
     let alive = true;
@@ -74,7 +77,8 @@ function useInstructions(agentId: string): [string, (text: string) => void] {
 
 export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   const { agent } = props;
-  const [instructions, setInstructions] = useInstructions(agent.id);
+  const [read, setInstructions] = useInstructions(agent.id);
+  const instructions = read ?? '';
   const [editing, setEditing] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const live = liveByAgent.value.get(agent.id);
@@ -105,10 +109,10 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
             {live && <span class="muted"> · {relative(live.startedAt)}</span>}
           </p>
         </div>
-        {!props.readOnly && !editing && <Button variant="ghost" onClick={() => setEditing(true)}>Edit</Button>}
+        {!props.readOnly && !editing && <Button variant="ghost" disabled={read === undefined} onClick={() => setEditing(true)}>Edit</Button>}
       </div>
 
-      {editing && <AgentEditor agent={agent} instructions={instructions} onDone={(saved) => { if (saved !== undefined) setInstructions(saved); setEditing(false); }} />}
+      {editing && read !== undefined && <AgentEditor agent={agent} instructions={read} onDone={(saved) => { if (saved !== undefined) setInstructions(saved); setEditing(false); }} />}
 
       <dl class="agent-facts">
         <div>
