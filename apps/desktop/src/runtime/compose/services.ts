@@ -159,7 +159,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.rootWatcher = new RootWatcher({ root: paths.data, clock, log });
   s.rootWatcher.start();
 
-  // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the one-time move of old rows.
+  // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
   const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
   s.settings = settings;
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest

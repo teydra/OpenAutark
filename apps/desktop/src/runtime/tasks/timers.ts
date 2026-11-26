@@ -5,8 +5,7 @@
 //    to-dos, "Show as…", the verifier's review to-do) are kept as they are. A timer's duration ("PT10M") becomes an
 //    absolute `at` from the creation time (the duration stays for display), a wall time is read in the person's zone
 //    (tools/builtin/util.ts parseWhen), and that time is the to-do's `at`;
-//  * nextRepeat: a repeating timer (repeat daily | weekdays | weekly) ticked off – its next time at the same clock time;
-//  * snoozeUntil: a legacy snooze answer ({event:'snoozed', minutes?|until?}) → when.
+//  * nextRepeat: a repeating timer (repeat daily | weekdays | weekly) ticked off – its next time at the same clock time.
 // Owns: those rules. Never: arms agent tasks, or creates a schedule for a to-do.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -62,14 +61,4 @@ export function nextRepeat(repeat: 'daily' | 'weekdays' | 'weekly', at: number, 
     next = date.getTime();
   }
   return next;
-}
-
-/** A legacy snooze answer ({event:'snoozed', minutes?|until?}) → when; undefined for other answers. */
-export function snoozeUntil(answer: unknown, now: number): number | undefined {
-  const value = answer && typeof answer === 'object' ? answer as Record<string, unknown> : undefined;
-  if (value?.event !== 'snoozed') return undefined;
-  if (typeof value.until === 'number' && Number.isFinite(value.until)) return value.until;
-  if (typeof value.until === 'string' && Number.isFinite(Date.parse(value.until))) return Date.parse(value.until);
-  const minutes = typeof value.minutes === 'number' && value.minutes > 0 ? Math.min(value.minutes, 7 * 24 * 60) : 10;
-  return now + minutes * 60_000;
 }

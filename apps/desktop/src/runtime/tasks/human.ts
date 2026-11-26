@@ -42,7 +42,7 @@ import { releaseAppFiles } from './app-files.ts';
 import { evidenceFor, postAnswer } from './answer-receipt.ts';
 import { blockTodo } from './block-todo.ts';
 import { declineFrom, declineTodo } from './decline.ts';
-import { nextRepeat, prepareWidget, repeatOf, snoozeUntil } from './timers.ts';
+import { nextRepeat, prepareWidget, repeatOf } from './timers.ts';
 import { isAskBlock, titleForBlock, widgetOfType } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { askTarget } from '../people/ask-target.ts';
@@ -135,9 +135,6 @@ export class HumanTodos {
     if (task?.status === 'done' && task.result?.answer !== undefined) return this.t.views([task])[0]; // double answer
     const approval = task ? approvalIdOf(s.db, task.id) : undefined; // a security request: its answer goes to the service, no chat line
     if (task && approval) return this.answerApproval(task, approval, approvalAnswer(input.answer, declineFrom(input, task) !== undefined));
-    // A snooze answer (older widgets) snoozes the to-do instead of finishing it.
-    const snooze = task?.widget?.type === 'timer' ? snoozeUntil(input.answer, s.clock.now()) : undefined;
-    if (task && snooze !== undefined) return this.snooze(task.id, snooze);
     const messageId = input.messageId ?? task?.messageId;
     const message = messageId ? s.chats.message(messageId) : undefined;
     const conversationId = task?.conversationId ?? message?.conversationId; // B-054: none for a chat-free to-do
