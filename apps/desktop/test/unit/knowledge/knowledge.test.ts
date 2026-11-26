@@ -10,7 +10,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { ALWAYS_CHARS } from '../../../src/runtime/knowledge/always.ts';
-import { foldText } from '../../../src/runtime/knowledge/normalize.ts';
+import { foldText, searchTokens } from '../../../src/runtime/knowledge/normalize.ts';
 
 function setup() {
   const db = new Db(':memory:');
@@ -29,6 +29,8 @@ function setup() {
 
 test('foldText folds German umlauts and diacritics', () => {
   assert.equal(foldText('Größe MÜLLER Straße Café'), 'groesse mueller strasse cafe');
+  assert.deepEqual(searchTokens('Die Größe der Datei?'), ['groesse', 'datei'], 'a search goes by the folded words without the stopwords');
+  assert.deepEqual(searchTokens('ja und'), []);
 });
 
 test('FTS matches across umlaut spellings', async () => {

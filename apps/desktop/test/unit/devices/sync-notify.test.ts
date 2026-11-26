@@ -107,7 +107,8 @@ test('B-078: a PC that sent a roster gets no hand-over – its phones are held h
   a.s.db.run(`INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES ('ps_own', NULL, 'https://fcm.googleapis.com/fcm/send/1', '{}', 1)`);
   relayNotification(a.s, { id: 'n4', kind: 'todo', title: 'T', body: '', silent: false });
   await settle();
-  assert.equal(b.phones.length, 1, 'my own phone hears it from here: no hand-over, so a phone paired with both does not ring twice');});
+  assert.equal(b.phones.length, 1, 'my own phone hears it from here: no hand-over, so a phone paired with both does not ring twice');
+});
 
 test('an offline CEO PC is skipped and one without the method is passed over quietly', async () => {
   const net = new Net();

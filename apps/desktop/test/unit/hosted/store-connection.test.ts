@@ -42,7 +42,8 @@ test('the store keeps the key as a CryptoKey that still signs; broken records re
   assert.equal(backend.data.size, 0);
   assert.match(newDeviceId(), /^dev_[0-9a-z]{20}$/);
   assert.equal(phoneName('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)'), 'iPhone');
-  assert.equal(phoneName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), 'iPad');});
+  assert.equal(phoneName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), 'iPad');
+});
 
 test('before Connect a throwaway key round-trips through the store; a browser that loses or refuses it is caught', async () => {
   const backend = memoryBackend();
