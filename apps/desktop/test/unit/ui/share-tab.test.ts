@@ -33,9 +33,9 @@ test('a person\'s device: shared websites replace the shared ones it had, its ow
   const shared = { id: 'remote:pc:web-1', panel: 'remote', device: 'pc', tab: 'web-1', url: 'https://one.example/' };
   const gone = { id: 'remote:pc:web-0', panel: 'remote', device: 'pc', tab: 'web-0', url: 'https://old.example/' };
   const notes = { id: 'notes:a', panel: 'notes', conversationId: 'a' };
-  const next = withShared({ global: { shown: 'day', tabs: [{ id: 'day', panel: 'day' }] }, 'chat:a': { shown: gone.id, tabs: [gone, notes] }, 'chat:b': { tabs: [gone] } }, { 'chat:a': { shown: shared.id, tabs: [shared] } });
+  const next = withShared({ global: { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }] }, 'chat:a': { shown: gone.id, tabs: [gone, notes] }, 'chat:b': { tabs: [gone] } }, { 'chat:a': { shown: shared.id, tabs: [shared] } });
   assert.deepEqual(next, {
-    global: { shown: 'day', tabs: [{ id: 'day', panel: 'day' }] },
+    global: { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }] },
     'chat:a': { tabs: [shared, notes] },
   });
 });

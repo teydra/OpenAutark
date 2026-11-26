@@ -8,9 +8,8 @@
 //           data when the body is a nav or a settings page (its search replaces the palette search), and `ownHeader` when the
 //           body draws its own top row with Back as its lead (a chat, an agent, a person, Add person) – one top row.
 // A chat route on a connection that may not read chats (To-do-only phone) shows the Tasks page (shell/gates.ts).
-// Quests round 20.11.2026: one Tasks page (tasks/TasksPage.tsx) instead of My day and Work – the default route 'home'
-// and 'tasks' show it in the same zones with the same key, so going between them changes nothing on screen; while the
-// first run is open its place shows the first-run layer (onboarding/FirstRun.tsx).
+// The Tasks page (tasks/TasksPage.tsx) is the default route; while the first run is open its place shows the
+// first-run layer (onboarding/FirstRun.tsx).
 // On a phone a to-do's or quest's detail (#/tasks/<id>) is a pushed screen whose own top row has its close.
 // Owns: route → view mapping, the phone's title and push rule. Never: layout chrome, header markup or view content.
 
@@ -63,8 +62,8 @@ export interface PhoneView {
   pushed: boolean;
   /** The top row's title ('' when the body's own heading names it). */
   title: string;
-  /** The frame's row has Back to Home (the settings list) or to all settings (a page); pushed screens draw their own row with Back. */
-  back: 'home' | 'settings' | null;
+  /** The frame's row has Back to the Tasks page (the settings list) or to all settings (a page); pushed screens draw their own row with Back. */
+  back: 'tasks' | 'settings' | null;
   /** The body's header data – a nav's (Chats) or the Tasks page's: its search takes the place of the palette search. */
   header?: HeaderSource;
   /** The body draws its own top row (every pushed screen – ownsTopRow): the frame draws none. */
@@ -85,7 +84,6 @@ function sideView(current: Route): DesktopViews['side'] {
   switch (current.view) {
     case 'team': return { key: 'team', body: h(TeamNav, null), header: teamNavHeader };
     case 'settings': return { key: 'settings', body: h(SettingsNav, null), header: settingsNavHeader };
-    case 'home': // the Tasks page everywhere: one side column, the quests
     case 'tasks': return { key: 'tasks', body: h(QuestNav, null), header: questNavHeader };
     default: return { key: 'chats', body: h(ChatList, null), header: chatListHeader };
   }
@@ -109,12 +107,12 @@ function mainView(current: Route): ZoneView {
     case 'chats': return { key: 'chats', body: h('div', { class: 'main-empty' }), header: EMPTY_CHATS };
     case 'team': return teamBody(current);
     case 'settings': return { key: 'settings', body: h(Settings, null) };
-    default: return homeBody();
+    default: return tasksBody();
   }
 }
 
-/** Home and the Tasks page: the first-run layer while it is open, else the page. */
-function homeBody(): ZoneView {
+/** The Tasks page: the first-run layer while it is open, else the page. */
+function tasksBody(): ZoneView {
   return firstRunActive() ? { key: 'first-run', body: h(FirstRun, null) } : { key: 'tasks', body: h(TasksPage, null) };
 }
 
@@ -126,7 +124,7 @@ export function desktopViews(current: Route): DesktopViews {
 /** The top row's title of a tab: the destination's name, Settings for the settings list. */
 export function tabTitle(current: Route): string {
   if (current.view === 'settings') return 'Settings';
-  if ((current.view === 'home' || current.view === 'tasks') && firstRunActive()) return FIRST_RUN_TITLE; // the computer's header says the same
+  if (current.view === 'tasks' && firstRunActive()) return FIRST_RUN_TITLE; // the computer's header says the same
   const key: NavKey = current.view === 'chat' ? 'chats' : current.view;
   return DESTINATIONS[key];
 }
@@ -153,18 +151,18 @@ export function phoneView(current: Route): PhoneView {
       return { ...chat, pushed, title: pushed ? '' : tabTitle({ view: 'tasks' }), back: null, ownHeader: ownsTopRow(current) };
     }
     case 'chats': return { key: 'chats', body: h(ChatList, null), pushed, title: tabTitle(current), back: null, header: chatListHeader, ownHeader: false };
-    case 'tasks': return { key: 'tasks', body: h(TasksPage, null), pushed, title: tabTitle(current), back: null, header: () => ({ title: '', search: searchState() }), ownHeader: ownsTopRow(current) }; // its search in the top row
+    case 'tasks': {
+      const page = tasksBody();
+      if (page.key !== 'tasks') return { key: page.key, body: page.body, pushed, title: tabTitle(current), back: null, ownHeader: false }; // the first run
+      return { ...page, pushed, title: tabTitle(current), back: null, header: () => ({ title: '', search: searchState() }), ownHeader: ownsTopRow(current) }; // its search in the top row
+    }
     case 'settings': return current.section
       ? { key: 'settings', body: h(Settings, null), pushed, title: settingsSectionTitle(current.section), back: 'settings', header: settingsNavHeader, ownHeader: false } // F20: the settings search, not the palette
-      : { key: 'settings-list', body: h(SettingsNav, null), pushed, title: tabTitle(current), back: 'home', header: settingsNavHeader, ownHeader: false };
+      : { key: 'settings-list', body: h(SettingsNav, null), pushed, title: tabTitle(current), back: 'tasks', header: settingsNavHeader, ownHeader: false };
     case 'team': {
       if (!pushed) return { key: 'team', body: h('div', { class: 'team-view' }, h('div', { class: 'team-scroll' }, h(TeamNav, null))), pushed, title: tabTitle(current), back: null, ownHeader: false };
       const page = teamBody(current);
       return { ...page, pushed, title: pushed ? '' : tabTitle(current), back: null, ownHeader: ownsTopRow(current) };
-    }
-    default: {
-      const page = mainView(current);
-      return { key: page.key, body: page.body, pushed, title: tabTitle(current), back: null, ownHeader: false };
     }
   }
 }

@@ -8,7 +8,7 @@
 //             account.removed too for 'settings' on a secure transport (the phone app's tunnel, as accounts.* itself);
 //             'runs:<agentId>' with 'manage' (run.upserted, run.item, split.upserted); from 'system'
 //             update.state and theme.updated (theme.get is open to every device) and notify (without 'chat' only the
-//             My-day kinds 'todo' / 'blocker'); feedback.upserted, knowledge.upserted, knowledge.removed and
+//             For-you kinds 'todo' / 'blocker'); feedback.upserted, knowledge.upserted, knowledge.removed and
 //             modes.changed with 'chat'; settings.updated with 'settings' or 'permissions'. computer.activity and
 //             work.state (the stops of computer use and agent work) reach every device with 'todo';
 //             browser.sessions (agent ids only) devices with 'todo' on a secure transport. tabs.changed and
@@ -48,7 +48,7 @@ const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers'
 const DEVICE_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['update.state', 'theme.updated']);
 /** Events from the 'system' topic for chat-capable devices (feedback/knowledge lists and modes.list are 'chat'). */
 const CHAT_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['feedback.upserted', 'knowledge.upserted', 'knowledge.removed', 'modes.changed']);
-/** Notification kinds a device without 'chat' may receive (the My-day list's own kinds). */
+/** Notification kinds a device without 'chat' may receive (the For-you list's own kinds). */
 const FOR_YOU_NOTIFY: ReadonlySet<string> = new Set(['todo', 'blocker']);
 /** Events from the 'providers' topic a chat-capable phone/browser may receive (never account.*). */
 const DEVICE_PROVIDER_EVENTS: ReadonlySet<string> = new Set(['usage.updated', 'models.updated']);

@@ -14,7 +14,7 @@
 // largest page todos.list gives (TODO_LIMIT; the default of 50 silently cut longer lists).
 // Chats are loaded with includeHidden (archived ones never come): one list holds the main chats,
 // the agent-only "Team activity" rooms and the app-owned system chats, which the views sort with
-// shared/text/chat-sections.ts – so team rooms survive a reload and Home links to them.
+// shared/text/chat-sections.ts – so team rooms survive a reload.
 // Owns: which snapshots exist, their kind, and how a refused, skipped or failed one is treated.
 // Never: writes store signals (store.loadAll applies the result), retries, or reaches the
 // transport itself – `call` is injected (rpc.call in the app, a fake in unit tests).

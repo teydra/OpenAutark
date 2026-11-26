@@ -37,7 +37,7 @@ export interface EventMap {
   'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
   'schedule.upserted': Schedule;
   'schedule.removed': { id: string };
-  /** B-041 My day (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
+  /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices). */
   'calendar.removed': { id: string; ownerId: string; taskId?: string };

@@ -3,7 +3,7 @@
 // (security/rpc-guard.ts) ask here. Open → on at once; closed for good → my refusal; a closed switch → an approval request
 // the person answers (once, always this setting, always this place, decline) – the call waits for it up to WAIT_MS and
 // otherwise ends with a text that says the request stays and that the answer wakes me. Each request is also the person's
-// to-do with a choice (tasks/approval-todo.ts), so it shows in My day and is pushed to their phone; answering it ends here.
+// to-do with a choice (tasks/approval-todo.ts), so it shows on the Tasks page and is pushed to their phone; answering it ends here.
 // 'setting' and 'place' change settings.json's `security` section through SettingsService.update (the person's path).
 // FX2 (19.11.): "once" goes to one call of the asking agent only (approvals.ts); a request without chat/task takes them
 // from its run (an engine's own tool), so the late answer wakes the agent where it was working; folders handed to the

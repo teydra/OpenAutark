@@ -10,7 +10,7 @@ import path from 'node:path';
 import { watchRemovedChats, withoutChatSpace } from '../../../src/runtime/root/side-tabs.ts';
 
 const DOC = { version: 2, spaces: {
-  global: { shown: 'day', tabs: [{ id: 'day', panel: 'day' }] },
+  global: { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }] },
   'chat:ch_1': { shown: 'web-a', tabs: [{ id: 'web-a', url: 'https://a.example/' }, { id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }] },
   'chat:ch_2': { tabs: [{ id: 'web-b', url: 'https://b.example/' }] },
 } };

@@ -1,8 +1,7 @@
-// B-041 My day wiring (src/runtime/compose/calendar.ts, compose/lifecycle.ts): createCalendar puts the calendar,
-// the connected sources, the estimates and the day service on RuntimeServices and starts their listeners and
-// timers – the check-off listener (calendar/task-link.ts), the sources' start sync and power triggers, the day
-// service's focus listener, the morning run and keep-awake; stopCalendar takes every one of them back (no live
-// subscription, no armed timer), and the lifecycle stops My day right after the realtime calls, before the engines.
+// B-041 calendar wiring (src/runtime/compose/calendar.ts, compose/lifecycle.ts): createCalendar puts the calendar and
+// the connected sources on RuntimeServices and starts their listeners and timers – the sources' start sync and power
+// triggers and keep-awake; stopCalendar takes every one of them back (no live subscription, no armed timer), and the
+// lifecycle stops the calendar right after the realtime calls, before the engines.
 // Owns: these assertions only. Never: real engines or network.
 
 import { test } from 'node:test';
@@ -41,7 +40,7 @@ function trackTimers() {
   return { armed: () => armed.size, restore: () => { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; } };
 }
 
-test('createCalendar starts every My day part; stopCalendar leaves no listener and no armed timer behind', (t) => {
+test('createCalendar starts every calendar part; stopCalendar leaves no listener and no armed timer behind', (t) => {
   const f = rpcFixture();
   const timers = trackTimers();
   t.after(() => { timers.restore(); stopCalendar(f.services); f.cleanup(); });
@@ -60,10 +59,10 @@ test('createCalendar starts every My day part; stopCalendar leaves no listener a
   stopCalendar(s); // twice is harmless
 });
 
-test('the lifecycle stops My day right after the realtime calls, before the engines', () => {
+test('the lifecycle stops the calendar right after the realtime calls, before the engines', () => {
   const services = new Proxy({}, { get: () => ({}) });
   const steps = stopSteps({ services } as unknown as Core, new Proxy({}, { get: () => undefined }) as unknown as Network);
   const names = steps.map((step) => step.name);
-  assert.equal(names[names.indexOf('calls') + 1], 'my day', names.join(', '));
-  assert.ok(names.indexOf('my day') < names.indexOf('engines'), names.join(', '));
+  assert.equal(names[names.indexOf('calls') + 1], 'calendar', names.join(', '));
+  assert.ok(names.indexOf('calendar') < names.indexOf('engines'), names.join(', '));
 });

@@ -1,5 +1,5 @@
 // Which agent is "the Manager" and which chat is a manager's own chat with the person – one rule
-// for the window (the first-run layer and Home's setup line, ui/onboarding) and the runtime (the
+// for the window (the first-run layer and "Set up team again", ui/onboarding) and the runtime (the
 // start text, runtime/onboarding/service.ts; where a manager's bundled report of finished work goes,
 // runtime/org/reports.ts). B-050 K1: the owner's default 1:1 with the Manager (settings.direct with
 // that pair, runtime/chat/direct.ts – also after the Manager's reports joined it) is that chat when it exists.

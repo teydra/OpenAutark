@@ -1,4 +1,4 @@
-// Electron window check of the Tasks page (Quests round 20.11.2026: one page instead of My day and Work) with the demo
+// Electron window check of the Tasks page with the demo
 // engine in an isolated profile:
 //   * #/tasks (and the default route): the head – ‹ › before the day, Day | Week –, the quest column in the sidebar
 //     ("Quests" with + – the day's title size), the input line, "For you", "Done today (0)", "At work" closed, the

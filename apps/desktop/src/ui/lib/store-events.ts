@@ -38,15 +38,14 @@ function rememberNotice(id: string): void {
 }
 
 /** The person is where a toast's Open leads (shell/StatusLine.tsx) or sees what it is about: its chat, or the Tasks page
- *  (#/tasks or Home – an older #/day link parses to #/tasks) for a to-do outside a chat and – 17.11.2026, a second line
+ *  (#/tasks) for a to-do outside a chat and – 17.11.2026, a second line
  *  over the page said the list's rows again – for any to-do its For-you list shows. The route and the list default to
  *  the store's. */
 export function atToastTarget(
   item: { conversationId?: string; taskId?: string }, at: Route = route.peek(), list: ReadonlyArray<Pick<TaskView, 'id'>> = todos.peek(),
 ): boolean {
   if (at.view === 'chat') return item.conversationId === at.id;
-  const onTasks = at.view === 'home' || at.view === 'tasks';
-  return onTasks && item.taskId !== undefined && (!item.conversationId || list.some((task) => task.id === item.taskId));
+  return at.view === 'tasks' && item.taskId !== undefined && (!item.conversationId || list.some((task) => task.id === item.taskId));
 }
 
 /**

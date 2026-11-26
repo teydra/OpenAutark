@@ -1,4 +1,4 @@
-// calendar.* (B-041 My day, shared/api/methods-calendar.ts): the owner's calendar rows for the window and phones
+// calendar.* (B-041, the Tasks page's calendar, shared/api/methods-calendar.ts): the owner's calendar rows for the window and phones
 // holding 'todo' (list, add, move, remove – a To-do-only phone plans its day), the connected calendars for
 // 'settings' (read) and 'settings' on a secure transport (add, change, remove, sync, Google – the owner's own phone
 // reaches every setting, 16.11.2026; Google's consent then opens in this PC's pane, side.open). Everything delegates to services.calendar /

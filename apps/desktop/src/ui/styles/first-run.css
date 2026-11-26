@@ -1,5 +1,5 @@
-/* The first-run layer (onboarding/FirstRun.tsx: B-085 the choice card, then its two cards: AI, About you). The layer is Home's place in
-   the main zone: the same airy column as Home, one card at a time. Nothing moves: the card's status line and
+/* The first-run layer (onboarding/FirstRun.tsx: B-085 the choice card, then its two cards: AI, About you). The layer takes the Tasks page's place in
+   the main zone: one airy column, one card at a time. Nothing moves: the card's status line and
    every async hint are reserved one-line slots and busy buttons keep their box (base.css). One card build and one card height for every
    step: the title with its rule, the body from the top, the status line on the body's foot and the action row
    at the card's foot, so Continue, Back and Start sit at the same place on every step. On the phone the card

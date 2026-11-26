@@ -31,7 +31,7 @@ await size(1280, 820);
 
 const info = await runtimeInfo(profile);
 const rpc = await connect(info.port, info.token, 'cli');
-await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer on Home
+await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer
 await rpc.call('events.subscribe', { topics: ['chats', 'tasks', 'org'] });
 const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
 const video = await rpc.call('agents.create', { template: 'video-editor', name: 'Mia', managerId: manager.id });
@@ -65,7 +65,7 @@ const go = async (hash, name, wait = 900) => {
 const theme = async (scheme) => { await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(300); };
 
 await theme('light');
-await go('#/home', '01-home-light');
+await go('#/tasks', '01-home-light');
 await go(`#/chat/${group.id}`, '02-group-chat-light', 1500);
 await page.evaluate(() => { document.querySelector('.message-scroller')?.scrollTo(0, 0); });
 await page.waitForTimeout(500);
@@ -74,25 +74,25 @@ await page.evaluate(() => { const el = document.querySelector('.message-scroller
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(shots, '03b-group-chat-middle-light.png') });
 await go(`#/chat/${firstChat.id}`, '04-manager-chat-light', 1500);
-await go('#/tasks', '05-tasks-light'); // Quests 20.11.2026: one Tasks page (My day and Work before)
+await go('#/tasks', '05-tasks-light');
 await go('#/team', '07-team-light');
 await go(`#/team/${video.id}`, '08-agent-light');
 for (const section of ['general', 'models', 'permissions', 'devices', 'customize', 'about']) await go(`#/settings/${section}`, `09-settings-${section}-light`); // B-044: no Agents section
-await go('#/home', '10-home-light-again');
+await go('#/tasks', '10-home-light-again');
 await page.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K');
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(shots, '11-palette-light.png') });
 await page.keyboard.press('Escape');
 
 await theme('dark');
-await go('#/home', '20-home-dark');
+await go('#/tasks', '20-home-dark');
 await go(`#/chat/${group.id}`, '21-group-chat-dark', 1500);
 await go('#/tasks', '22-tasks-dark');
 await go('#/settings/permissions', '23-settings-permissions-dark');
 
 await theme('light');
 await size(420, 860);
-await go('#/home', '30-phone-home', 1200);
+await go('#/tasks', '30-phone-home', 1200);
 await go(`#/chat/${group.id}`, '31-phone-chat', 1500);
 await go('#/tasks', '32-phone-tasks', 1200);
 await size(640, 480);
@@ -140,7 +140,7 @@ if (await page.locator('.agent-budget-bar').count() < 2) problems.push('budgets:
 
 // Catch-up (C4): 40 new messages while the chat is closed (the agent's 40 <chat to> blocks – agents/chat-out.ts; an
 // answer that addresses chats posts nothing else) → "New messages" divider with the digest, the list opens at it, "↓ N new" below.
-await page.evaluate(() => { location.hash = '#/home'; });
+await page.evaluate(() => { location.hash = '#/tasks'; });
 const catchUpChat = await rpc.call('chats.create', { title: 'Weekly review', agentIds: [manager.id] });
 await rpc.call('events.subscribe', { topics: [`chat:${catchUpChat.id}`] });
 await say(catchUpChat.id, `Post the review notes\n${Array.from({ length: 40 }, (_, i) => `<chat to="${catchUpChat.id}">Review note ${i + 1}</chat>`).join('\n')}`);

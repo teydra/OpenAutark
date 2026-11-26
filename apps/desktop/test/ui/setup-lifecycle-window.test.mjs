@@ -3,10 +3,10 @@
 //   * the first-run layer goes card by card (AI → About you) and each card writes its step; "Back" goes to the card
 //     before; another window moving the step on is followed;
 //   * About you's Start creates nobody, completes the onboarding and opens the Manager's first chat with the app's
-//     start text as the person's line, once (the spotlight tour over it is skipped); My day shows no setup line;
+//     start text as the person's line, once (the spotlight tour over it is skipped); the Tasks page shows no setup line;
 //   * Team's Add menu offers "Start setup again" (its confirm's Cancel changes nothing); the command palette's
 //     "Set up team again" asks the same confirm, then resets onboarding (step 'ai', not completed) and shows the layer
-//     on Home from its first card;
+//     on the Tasks page from its first card;
 //   * screenshots light, dark and phone width; no horizontal scroll; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -98,8 +98,8 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await spotlight.getByRole('button', { name: 'Skip' }).click();
   await spotlight.waitFor({ state: 'detached', timeout: 5_000 });
 
-  // Home (My day): no "is setting up your team with you" line.
-  await go('#/home');
+  // The Tasks page: no "is setting up your team with you" line.
+  await go('#/tasks');
   await page.locator('.main-slot .tasks-page').waitFor({ timeout: 15_000 });
   await page.waitForTimeout(500);
   assert.equal(await page.locator('[data-notice="setup"]').count(), 0, 'no setup line');
@@ -122,7 +122,7 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
   await ask.waitFor({ state: 'hidden', timeout: 5_000 });
   assert.deepEqual(await onboarding(), { completed: true, step: 'done' }, 'Cancel changes nothing');
-  // The palette's "Set up team again" is the same confirmed flow: it brings the layer back on Home.
+  // The palette's "Set up team again" is the same confirmed flow: it brings the layer back on the Tasks page.
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K');
   const palette = page.locator('.palette-input');
   await palette.waitFor({ timeout: 10_000 });
@@ -131,7 +131,7 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await ask.waitFor({ timeout: 5_000 });
   await ask.getByRole('button', { name: 'Start setup', exact: true }).click();
   await page.locator('.first-run-view').waitFor({ timeout: 20_000 });
-  assert.match(await page.evaluate(() => location.hash), /^#\/(home)?$/, 'on Home');
+  assert.match(await page.evaluate(() => location.hash), /^#\/(tasks)?$/, 'on the Tasks page');
   assert.equal(await step(), 'Step 1 of 2');
   assert.deepEqual(await onboarding(), { completed: false, step: 'ai' });
   await shot('lifecycle-04-again-light');

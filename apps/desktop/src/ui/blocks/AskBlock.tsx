@@ -1,4 +1,4 @@
-// The calm shell around every ask widget (chat, "For you", Home, PWA): optional title and a
+// The calm shell around every ask widget (chat, "For you", PWA): optional title and a
 // collapsed "why", the widget, and – once answered – a one-line receipt instead of the widget: in the
 // chat what the block asked (the person's own line below carries what they picked, B-076), in lists the answer.
 // Owns: submit flow (busy, error toast, receipt), the answered state per block, Snooze only

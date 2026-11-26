@@ -100,13 +100,13 @@ test('spaces: a tab lives in one, panels and the shown tab go in the file, MAX_T
   assert.equal(tabs.spaceOf('web-b'), 'chat:ch_1');
   assert.equal(tabs.byOf('web-b'), 'ag_ada');
   assert.equal(tabs.sizeOf('chat:ch_1'), 1);
-  tabs.setLayout({ global: { shown: 'day', tabs: [{ id: 'day', panel: 'day' }, { id: 'web-a' }] }, 'chat:ch_1': { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }] } });
+  tabs.setLayout({ global: { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }, { id: 'web-a' }] }, 'chat:ch_1': { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }] } });
   tabs.save(new Map([['web-a', 'https://a.example/'], ['web-b', 'https://b.example/x?token=1']]));
   assert.deepEqual(JSON.parse(files.text!), { version: 2, spaces: {
-    global: { shown: 'day', tabs: [{ id: 'day', panel: 'day' }, { id: 'web-a', url: 'https://a.example/' }] },
+    global: { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }, { id: 'web-a', url: 'https://a.example/' }] },
     'chat:ch_1': { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }, { id: 'web-b', url: 'https://b.example/x', by: 'ag_ada' }] },
   } }, 'a website the window does not list yet stays, at its space\'s end');
-  assert.equal(tabs.shownOf('global'), 'day');
+  assert.equal(tabs.shownOf('global'), 'tasks');
 
   const back = new PersonalTabs({ file: 'side-tabs.json', files });
   assert.deepEqual(back.ids(), ['web-a', 'web-b']);
@@ -167,7 +167,7 @@ test('a change from outside is taken over: new tabs wait as entries, gone ones c
   tabs.shown('web-gone');
   tabs.save(new Map([['web-live', 'https://live.example/'], ['web-gone', 'https://gone.example/']]));
   assert.equal(tabs.reload(), undefined, 'our own write is nothing new');
-  files.text = JSON.stringify({ version: 2, spaces: { global: { tabs: [{ id: 'web-live', url: 'https://live.example/next' }, { id: 'day', panel: 'day' }] }, 'chat:c': { shown: 'web-new', tabs: [{ id: 'web-new', url: 'https://new.example/' }] } } });
+  files.text = JSON.stringify({ version: 2, spaces: { global: { tabs: [{ id: 'web-live', url: 'https://live.example/next' }, { id: 'tasks', panel: 'tasks' }] }, 'chat:c': { shown: 'web-new', tabs: [{ id: 'web-new', url: 'https://new.example/' }] } } });
   assert.deepEqual(tabs.reload(), { closed: ['web-gone'], navigate: [{ id: 'web-live', url: 'https://live.example/next' }] });
   assert.equal(tabs.restoredUrl('web-new'), 'https://new.example/');
   assert.equal(tabs.spaceOf('web-new'), 'chat:c');

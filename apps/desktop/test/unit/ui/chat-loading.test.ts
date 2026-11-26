@@ -86,5 +86,5 @@ test('loadAll (reconnect): a deleted open hidden chat is dropped; closed hidden 
   const calls = stubMethods({ ...SNAPSHOT, 'chats.list': () => [summary('ch_listed')] });
   await loadAll();
   assert.equal(calls.includes('chats.get'), false);
-  route.value = { view: 'home' };
+  route.value = { view: 'tasks' };
 });

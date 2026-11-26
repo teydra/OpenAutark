@@ -9,14 +9,14 @@ import { DUE_PREFIX, toastNotification, toasts } from '../../../src/ui/lib/toast
 
 const due = (title: string, taskId: string) => toastNotification({ kind: 'todo', title: `${DUE_PREFIX}${title}`, body: 'Notes', taskId, conversationId: 'ch_1' });
 
-test('one due toast: replaced by the next, grouped with the newest titles, Open to My day, gone after 6 s', (t) => {
+test('one due toast: replaced by the next, grouped with the newest titles, Open to the Tasks page, gone after 6 s', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   toasts.value = [];
   due('Call the bank', 'ta_1');
   assert.equal(toasts.value.length, 1);
   assert.equal(toasts.value[0].title, 'Due: Call the bank');
   assert.equal(toasts.value[0].body, 'Notes');
-  assert.equal(toasts.value[0].conversationId, undefined, 'no chat: Open goes to My day');
+  assert.equal(toasts.value[0].conversationId, undefined, 'no chat: Open goes to the Tasks page');
   assert.equal(toasts.value[0].taskId, 'ta_1');
   t.mock.timers.tick(4_000);
   due('Send the invoice', 'ta_2');

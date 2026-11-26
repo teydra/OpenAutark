@@ -1,7 +1,7 @@
-// Connected calendars (B-041 track G, the My day concept §5, contract §4 CalendarSources): the
+// Connected calendars (B-041 track G, concept §5, contract §4 CalendarSources): the
 // calendar_sources rows (sources/repo.ts; a vault id instead of an ICS address or a refresh token), syncing them into
 // calendar_events (sources/apply.ts) for the window −7 … +60 days – ICS links read only (sources/ics.ts), Google both
-// ways (sources/google.ts reads, sources/google-mirror.ts writes My day's own rows from the one writing PC) – and
+// ways (sources/google.ts reads, sources/google-mirror.ts writes the calendar's own rows from the one writing PC) – and
 // 'calendar.sources' events (owner only) whenever a source, its status or its rows change. Sync triggers are events
 // only: shortly after start (the one timer of this module), host.onPower resume/unlock, before every plan (the day
 // service), the Sync button and the UI regaining focus (calendar.sync). A source synced in the last 30 s is not read

@@ -8,8 +8,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOTICE_ONLY_MS, dismissToast, dismissToastsWhere, pushToast, toastNotification, toastStartNotice, toasts } from '../../../src/ui/lib/toasts.ts';
 import { atToastTarget } from '../../../src/ui/lib/store-events.ts';
-import { parseRoute } from '../../../src/ui/lib/router.ts';
-import type { Route } from '../../../src/ui/lib/router.ts';
 
 const titles = () => toasts.value.map((toast) => toast.title);
 
@@ -86,11 +84,11 @@ test('feedback F09/F10: important notices go by themselves after a while, with o
   assert.deepEqual(titles(), ['Confirm the login'], 'both important notices went, the to-do stays');
 });
 
-test('store-events: a toast is seen already where its Open leads – its chat, or the Tasks page (#/tasks, Home, an older #/day link) for a to-do outside a chat or on the For-you list', () => {
+test('store-events: a toast is seen already where its Open leads – its chat, or the Tasks page (#/tasks) for a to-do outside a chat or on the For-you list', () => {
   const todo = { taskId: 'task_1' };
   assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'chat', id: 'ch_a' }, []), true);
   assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'chat', id: 'ch_b' }, []), false);
-  for (const at of [{ view: 'home' }, { view: 'tasks' }, parseRoute('#/day')] as Route[]) assert.equal(atToastTarget(todo, at, []), true, at.view);
+  assert.equal(atToastTarget(todo, { view: 'tasks' }, []), true);
   assert.equal(atToastTarget(todo, { view: 'team' }, []), false);
   assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, []), false, 'a chat\'s to-do not on the list is seen in its chat');
   assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, [{ id: 'task_1' }]), true, 'its row on For you');

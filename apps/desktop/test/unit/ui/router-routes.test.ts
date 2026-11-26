@@ -1,7 +1,6 @@
-// The routes of the hash router (src/ui/lib/router.ts) – Quests 20.11.2026: the Tasks page (#/tasks, a to-do or quest
-// open in its detail as #/tasks/<id>, the calendar's day as ?date=, "AI at work" narrowed by ?owner=), My day's older
-// links opening it, a person's page and a split – parsed and formatted both ways, unknown or broken parts falling back
-// to the plain view.
+// The routes of the hash router (src/ui/lib/router.ts): the Tasks page (#/tasks, the default; a to-do or quest open in
+// its detail as #/tasks/<id>, the calendar's day as ?date=, "AI at work" narrowed by ?owner=), a person's page and a
+// split – parsed and formatted both ways, unknown or broken parts falling back to the plain view.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,17 +9,9 @@ import type { Route } from '../../../src/ui/lib/router.ts';
 
 const TASK = 'task_0123456789ab';
 
-test('retired Activity and Work links open Tasks without changing an agent’s Work page', () => {
-  for (const link of ['#/activity', '#/work']) assert.equal(formatRoute(parseRoute(link)), '#/tasks');
+test('any other address opens the Tasks page; an agent’s Work page stays its own', () => {
+  for (const link of ['', '#/', '#/home', '#/day/2026-10-24', '#/work', '#/nothing']) assert.deepEqual(parseRoute(link), { view: 'tasks' }, link);
   assert.equal(formatRoute(parseRoute('#/team/ag_1/work')), '#/team/ag_1/work');
-});
-
-test('an older #/day link (My day before) opens the Tasks page – on its day when the date is real; it is no route of its own', () => {
-  assert.deepEqual(parseRoute('#/day'), { view: 'tasks' });
-  assert.deepEqual(parseRoute('#/day/2026-10-24'), { view: 'tasks', date: '2026-10-24' });
-  assert.deepEqual(parseRoute('#/day/2026-02-30'), { view: 'tasks' }, 'a day that does not exist');
-  assert.deepEqual(parseRoute('#/day/tomorrow'), { view: 'tasks' });
-  assert.equal(formatRoute(parseRoute('#/day/2026-10-24')), '#/tasks?date=2026-10-24');
 });
 
 test('#/tasks/<id>: the open to-do or quest; an older ?task= opens it too; an old Work filter is no task', () => {
@@ -75,7 +66,7 @@ test('every page opens itself, an older name the page that holds its rows, an un
 
 test('every new route survives a round trip', () => {
   const routes: Route[] = [
-    { view: 'home' }, { view: 'tasks' }, { view: 'tasks', date: '2027-01-01' },
+    { view: 'tasks' }, { view: 'tasks', date: '2027-01-01' },
     { view: 'tasks', task: TASK }, { view: 'tasks', task: TASK, date: '2027-01-01', owner: 'a b&c' },
     { view: 'team', personId: 'per_x y' }, { view: 'team', agentId: 'ag_1' }, { view: 'team', agentId: 'ag_1', splitId: 'sp_1' },
   ];

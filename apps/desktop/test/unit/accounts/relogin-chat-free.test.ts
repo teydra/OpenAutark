@@ -1,7 +1,7 @@
 // B-054 (owner 29.10.2026 "To-dos gehören ja nicht zum Chat"): the sign-in work of accounts/relogin.ts needs no chat.
 // The Manager's task "Sign in to <account> again" is chat-free (origin system "Account signed out"): no hidden
 // "Account sign-in" work chat and no 1:1 is used or created, and the Manager is woken on the task. The person's
-// fallback to-do is chat-free on My day too, and both still close themselves when the account works again.
+// fallback to-do is chat-free on the Tasks page too, and both still close themselves when the account works again.
 // Owns: these assertions only. Never: a real CLI or the network.
 
 import { test } from 'node:test';

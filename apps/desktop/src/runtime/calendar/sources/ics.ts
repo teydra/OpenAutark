@@ -1,4 +1,4 @@
-// Read-only calendars by ICS address (B-041 track G, the My day concept §5 – "Kalender per ICS-Link
+// Read-only calendars by ICS address (B-041 track G, concept §5 – "Kalender per ICS-Link
 // … nur lesen, inklusive Serienterminen"): the address (http/https, webcal read as https, no credentials in it) is
 // fetched with a timeout and a size cap; the VEVENTs (ics-parse.ts) become the occurrences overlapping the asked
 // window – recurring series expanded there only (rrule.ts), EXDATEs left out, RECURRENCE-ID overrides in place of

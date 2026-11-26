@@ -64,10 +64,10 @@ test('Catch-up: 40 new messages show the divider and "↓ N new"', { timeout: 60
   const toDivider = () => page.evaluate(() => document.querySelector('.unread-block')?.scrollIntoView({ block: 'start' }));
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
-  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer on Home (first-run-window covers it)
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // B-044: past the first-run layer (first-run-window covers it)
 
-  // The chat is closed while everything happens (Home is open), so nothing is marked read.
-  await page.evaluate(() => { location.hash = '#/home'; });
+  // The chat is closed while everything happens (the Tasks page is open), so nothing is marked read.
+  await page.evaluate(() => { location.hash = '#/tasks'; });
   await page.locator('.main-slot .tasks-page').waitFor({ timeout: 15_000 });
 
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');

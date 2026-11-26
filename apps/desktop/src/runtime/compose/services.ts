@@ -85,7 +85,7 @@ import { DispatcherImpl } from '../agents/dispatcher.ts';
 import { TurnMemoryGate } from '../agents/dispatch-memory.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
-import { createCalendar } from './calendar.ts'; // B-041 My day: calendar, sources, estimates, day service, morning run
+import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
 import { createSplits } from './splits.ts'; // B-057: an agent split into parallel workers (services.splits)
 import { Mcp } from '../mcp/hub.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
@@ -325,7 +325,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   bindWorkStop(s, workStop);
   workStop.restore();
   createCalls(s); // realtime voice and the call talker in chats (stop: compose/lifecycle.ts 'calls')
-  createCalendar(s); // B-041 My day (compose/calendar.ts; stopCalendar at shutdown)
+  createCalendar(s); // B-041 the calendar (compose/calendar.ts; stopCalendar at shutdown)
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskWatcher) s.ownership.start();

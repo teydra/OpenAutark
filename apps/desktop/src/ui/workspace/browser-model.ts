@@ -48,6 +48,7 @@ export function appTabId(tab: AppTab): string {
   return 'screen';
 }
 
+/** Panels the Tasks tab replaced. side-tabs.json keeps the old name until the person next changes a tab (only a changed layout is written back). */
 const isRetiredTaskPanel = (kind: unknown): boolean => kind === 'activity' || kind === 'day' || kind === 'work';
 
 /** A retired panel's selection follows its tab to Tasks, not to the last unrelated tab. */

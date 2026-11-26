@@ -1,4 +1,4 @@
-// Google Calendar as a two-way source (B-041 track G, the My day concept §5): consent in the system
+// Google Calendar as a two-way source (B-041 track G, concept §5): consent in the system
 // browser on the loopback listener (apps/oauth/loopback.ts) with narrow scopes – calendar.events.readonly (read the person's events; this build
 // reads the main calendar) and calendar.app.created (an own "Workforce" calendar the app writes to-do blocks into;
 // google-mirror.ts). calendar.events.owned would also allow writing events into the main calendar; it is not asked

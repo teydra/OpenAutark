@@ -86,7 +86,7 @@ test('B-054: a typed line (tasks.quickCreate) makes a chat-free to-do; no hidden
   const { task: todo } = await f.owner.call<QuickTaskResult>('tasks.quickCreate', { text: 'Sign the contract' });
   assert.equal(todo.conversationId, undefined);
   assert.equal(f.chats.list({ includeHidden: true }).length, before, 'no stand-in chat');
-  assert.ok((await f.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === todo.id), 'on My day');
+  assert.ok((await f.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === todo.id), 'on For you');
 });
 
 test('todos.changeWidget switches the widget; tasks.delete removes a task', async (t) => {

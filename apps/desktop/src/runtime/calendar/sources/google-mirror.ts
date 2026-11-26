@@ -1,4 +1,4 @@
-// My day's own rows mirrored into Google (B-041 track G, contract §5.6 "Sources mirror via onLocalChange"): the
+// The calendar's own rows mirrored into Google (B-041 track G, contract §5.6 "Sources mirror via onLocalChange"): the
 // to-do blocks and events made in the app go into the person's "Workforce" calendar (created on first use, again
 // when the person deleted it). Every local change (CalendarService.onLocalChange) queues its row id; one worker
 // writes the row as it is then (gone or no longer a local row → its mirror is deleted), one call at a time. A sync

@@ -34,10 +34,10 @@ test('a space to and from side-tabs.json: websites by id, panels with what they 
 
 test('restoring a selected retired panel opens one Tasks tab, not an unrelated tab later in the list', async () => {
   const { pages } = await pane();
-  for (const panel of ['activity', 'day', 'work']) {
-    pages.acceptLayout({ global: { shown: panel, tabs: [{ id: panel, panel }, { id: 'tasks', panel: 'tasks' }, { id: 'web-a' }] } });
-    assert.deepEqual(pages.tabsOf('global').map((tab) => tab.id), ['tasks', 'web-a']);
-    assert.equal(pages.shownEntry('global')?.kind, 'tasks');
+  for (const panel of ['activity', 'day', 'work']) { // side-tabs.json of a PC that last changed its tabs before the Tasks page
+    pages.acceptLayout({ global: { shown: panel, tabs: [{ id: panel, panel }, { id: 'web-a' }] } });
+    assert.deepEqual(pages.tabsOf('global').map((tab) => tab.id), ['tasks', 'web-a'], panel);
+    assert.equal(pages.shownEntry('global')?.kind, 'tasks', panel);
   }
   pages.acceptLayout({});
 });
@@ -78,6 +78,7 @@ test('panels are tabs: Tasks once, one tab per agent\'s browser; only well-forme
   ]).map((tab) => tab.id), ['tasks', 'agent:ag_1']);
   assert.deepEqual(appTabsOf([{ id: 'activity', kind: 'activity' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }, { id: 'work', kind: 'work' }]),
     [{ id: 'tasks', kind: 'tasks' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }], 'retired panels are one Tasks tab where the first stood');
+  assert.deepEqual(appTabsOf([{ id: 'day', kind: 'day' }, { id: 'nothing', kind: 'nothing' }]), [{ id: 'tasks', kind: 'tasks' }], 'a stored My day tab alone is the Tasks tab; an unknown panel goes');
   const [info] = tabInfos([{ id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }], [], () => 'Ada\'s browser');
   assert.equal(info.agentId, 'ag_1', 'its avatar on the tab');
   assert.equal(tabName(info), 'Ada\'s browser');

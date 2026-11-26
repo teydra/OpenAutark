@@ -1,7 +1,7 @@
 // Feedback 16.11.2026 (F15, F22): on the phone the feedback cell was only on the tab roots. Every row a body draws itself
 // (a chat, an agent, its Work page, a person) end with the one cell (src/ui/feedback/cell.tsx; a placeholder of the same
-// box where feedback is not allowed, so the row never shifts); 19.11.2026: the "only My day" screen is gone – the frame stays
-// with its row while the PC is away. The team inbox's lines (src/ui/feedback/inbox-text.ts) say where a report was written.
+// box where feedback is not allowed, so the row never shifts); the frame stays with its row while the PC is
+// away. The team inbox's lines (src/ui/feedback/inbox-text.ts) say where a report was written.
 // Owns: these assertions (source checks for the .tsx rows). Never: renders a view.
 
 import { test } from 'node:test';

@@ -1,13 +1,12 @@
 // Hash router for the single shell. Views:
-//   #/home · #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] · #/chats · #/chat/<id>
+//   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id>
 //   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
 //     holds those rows, see settingsPage)
-// Quests 20.11.2026: one Tasks page instead of My day and Work – `task` is the to-do or quest open in its detail (a
-// task id in the path; an older ?task= still opens it), `date` the calendar's day (none: today), `owner` narrows "AI at
-// work" to one agent (an agent's "All tasks"). An older '#/day[/<date>]' link (My day before – a push, a bookmark) opens
-// the page on that day; it is no route of its own. 'home' (the default) is the page.
+// The Tasks page: `task` is the to-do or quest open in its detail (a task id in the path; an older ?task= still opens
+// it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's "All tasks"). Any
+// other address opens the Tasks page.
 // 'chats' is the phone list view; on desktop it shows the last chat or the empty main slot. F11 16.11.2026: an agent's
 // `work` page – what it does now, its active tasks and its log. An in-app `<a href="#/…">` navigates through routeLink.
 // '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest).
@@ -22,7 +21,6 @@ import { isLocalDate } from '../../shared/model/calendar.ts';
 import { isTaskThread } from '../../shared/model/chat.ts';
 
 export type Route =
-  | { view: 'home' }
   | { view: 'chats' }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
@@ -66,9 +64,6 @@ export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
   switch (parts[0]) {
-    case 'activity':
-    case 'work': return { view: 'tasks' }; // retired top-level pages, not an agent's /team/<id>/work
-    case 'day': return tasksRoute(isLocalDate(parts[1]) ? parts[1] : undefined); // My day before: the page on that day
     case 'chat': return parts[1] ? chatRoute(parts[1]) : { view: 'chats' };
     case 'chats': return { view: 'chats' };
     case 'tasks': {
@@ -86,7 +81,7 @@ export function parseRoute(hash: string): Route {
     case 'settings':
       if (parts[1] === 'agents') return { view: 'team' }; // B-044: Settings › Agents went; its agents are on Team
       return settingsRoute(parts[1]);
-    default: return { view: 'home' };
+    default: return { view: 'tasks' };
   }
 }
 
@@ -114,10 +109,10 @@ function tasksRoute(date: string | undefined): Extract<Route, { view: 'tasks' }>
   return date ? { view: 'tasks', date } : { view: 'tasks' };
 }
 
-export const route = signal<Route>(typeof location === 'undefined' ? { view: 'home' } : parseRoute(location.hash));
+export const route = signal<Route>(typeof location === 'undefined' ? { view: 'tasks' } : parseRoute(location.hash));
 
 /** Last non-settings route, so closing Settings returns where the user was. */
-let lastWorkRoute: Route = route.value.view === 'settings' ? { view: 'home' } : route.value;
+let lastWorkRoute: Route = route.value.view === 'settings' ? { view: 'tasks' } : route.value;
 
 /** Where chat `id` opens: the chat – or, for a task's own thread (its id is the task's), the task. */
 export function chatRoute(id: string): Route {
@@ -145,7 +140,7 @@ export function routeLink(next: Route): { href: string; onClick: (event: Event) 
 }
 
 export function closeSettings(): void {
-  navigate(lastWorkRoute.view === 'settings' ? { view: 'home' } : lastWorkRoute);
+  navigate(lastWorkRoute.view === 'settings' ? { view: 'tasks' } : lastWorkRoute);
 }
 
 export function toggleSettings(): void {
@@ -155,7 +150,7 @@ export function toggleSettings(): void {
 
 export function back(): void {
   if (history.length > 1) history.back();
-  else navigate({ view: 'home' });
+  else navigate({ view: 'tasks' });
 }
 
 /** Owner 18.11.2026 (the floating to-do button): the chat whose call starts once its header shows (CallHeader.tsx). */
@@ -177,7 +172,6 @@ export function startRouter(): void {
 
 /** Convenience helpers used across the app. */
 export const go = {
-  home: () => navigate({ view: 'home' }),
   chat: (id: string) => navigate({ view: 'chat', id }),
   agent: (agentId: string) => navigate({ view: 'team', agentId }),
   /** B-057: a split's page under its agent. */

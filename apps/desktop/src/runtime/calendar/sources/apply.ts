@@ -1,4 +1,4 @@
-// A connected calendar's rows in My day (B-041 track G): the occurrences a sync read become calendar_events rows of
+// A connected calendar's rows on the Tasks page's calendar (B-041 track G): the occurrences a sync read become calendar_events rows of
 // that source (kind 'event', setBy 'sync', readOnly, owned by the source's member, keyed by the unique
 // (source_id, external_id)) – inserted, changed only when something differs, removed when they vanished – in one
 // transaction, then announced as 'calendar.upserted' / 'calendar.removed' (only for a shown source: a hidden one's

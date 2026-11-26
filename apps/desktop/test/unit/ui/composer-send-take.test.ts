@@ -100,7 +100,7 @@ test('the × while recording throws the take away; nothing is waited for', async
   assert.equal(draftFor(chat).peek().text, '');
 });
 
-test(`review: My day's Add while the toast's "Transcribe again" is heard waits for those words; the field does not get them too`, async () => {
+test(`review: the Tasks page's Add while the toast's "Transcribe again" is heard waits for those words; the field does not get them too`, async () => {
   const field = 'day:input';
   const got: string[] = [];
   const kept = { fileId: 'c'.repeat(64), name: 'take.webm', mime: 'audio/webm', size: 1 };

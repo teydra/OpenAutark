@@ -61,7 +61,7 @@ test('the update entry shows in narrow windows, in the rail on error and in Sett
   // ---------------------------------------------------------------- 640×480: compact item
   await size(640, 480);
   await page.locator('.mobile-shell').waitFor({ timeout: 15_000 });
-  await page.evaluate(() => { location.hash = '#/home'; });
+  await page.evaluate(() => { location.hash = '#/tasks'; });
   const compact = page.locator('.mobile-top .update-control.compact .update-button');
   assert.equal(await compact.count(), 0, 'development state: no update item');
 

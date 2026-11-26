@@ -27,9 +27,9 @@ async function update(chat: ConversationSummary, patch: Patch, failTitle = 'Coul
   try { await rpc.call('chats.update', { id: chat.id, ...patch }); } catch (error) { toastError(error, failTitle); }
 }
 
-/** Leaves the open chat for Home when it is the one that went away. */
+/** Leaves the open chat for the Tasks page when it is the one that went away. */
 function away(id: string): void {
-  if (activeConversationId.peek() === id) navigate({ view: 'home' });
+  if (activeConversationId.peek() === id) navigate({ view: 'tasks' });
 }
 
 async function rename(chat: ConversationSummary): Promise<void> {

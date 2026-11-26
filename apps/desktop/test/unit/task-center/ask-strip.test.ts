@@ -28,7 +28,7 @@ test('only open, important asks anchored to a chat message are strip asks', () =
   assert.equal(isStripAsk(todo({ conversationId: undefined })), false, 'a chat-free to-do');
   assert.equal(isStripAsk(todo({ status: 'done' })), false);
   assert.equal(isStripAsk(todo({ assigneeKind: 'agent' })), false);
-  assert.equal(isStripAsk(todo({ widget: { type: 'app' } as unknown as TaskView['widget'] })), false, 'a mini-app lives on My day');
+  assert.equal(isStripAsk(todo({ widget: { type: 'app' } as unknown as TaskView['widget'] })), false, 'a mini-app lives on the Tasks page');
 });
 
 test('this chat\'s newest important ask first, else the newest of any chat', () => {

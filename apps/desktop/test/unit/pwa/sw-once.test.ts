@@ -47,12 +47,12 @@ const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 test('the same notification from a second PC (same tag, same id) does not show or ring again', async () => {
   const sw = worker();
-  const payload = { kind: 'todo', title: 'Approve the invoice', body: '€120', url: '/#/day', tag: 'todo:task_9', id: 'n-1' };
+  const payload = { kind: 'todo', title: 'Approve the invoice', body: '€120', url: '/#/tasks', tag: 'todo:task_9', id: 'n-1' };
   await sw.send(payload);
   await sw.send(payload);
   assert.equal(sw.tray.length, 1, 'shown once');
   assert.equal(sw.tray[0].closed, false, 'the first one stays');
-  assert.deepEqual(plain(sw.tray[0].options.data), { url: '/#/day', id: 'n-1' });
+  assert.deepEqual(plain(sw.tray[0].options.data), { url: '/#/tasks', id: 'n-1' });
 
   await sw.send({ ...payload, title: 'The timer rang', id: 'n-2' }); // a newer notice for the same to-do still replaces and rings
   assert.deepEqual(sw.tray.map((n) => [n.title, n.closed]), [['Approve the invoice', true], ['The timer rang', false]]);
