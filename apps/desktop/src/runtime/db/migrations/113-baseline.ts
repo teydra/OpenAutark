@@ -1,7 +1,11 @@
-// Migration 91, the baseline (Quests round 20.11.2026): the schema a new install had after the chain 001–091 of
-// 0.3.2 … 0.3.15 – every table, index and FTS5 table, in sqlite_master's own words (FTS5 makes its shadow tables
-// itself). test/unit/db/baseline.test.ts pins it. Data below db/migrate.ts OLDEST_SCHEMA is not updated here (olderData).
-// Never edited: a schema change is a new migration above the highest number.
+// Migration 113, the baseline (round Schlank 26.11.2026): the schema a new install had after the chain 001–113 of
+// 0.3.2 … 0.3.18 – every table, index, trigger and FTS5 table in sqlite_master's own words and in its order (FTS5 and
+// AUTOINCREMENT make their own tables), plus the one row of context_seq. test/unit/db/baseline.test.ts pins it. Data
+// written before 0.3.18 is not updated here (db/migrate.ts olderData).
+// Kept although nothing reads them, so that a new and an updated database have one shape (dropping them is a step of
+// its own): the table settings; agents.budget, variant, based_on; secrets and secret_groups agents, domains;
+// knowledge.embedding, embedding_profile.
+// Owns: that schema. Never: edited – a schema change is a new migration above the highest number.
 
 export const sql = /* sql */ `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -18,7 +22,7 @@ CREATE TABLE agents (
   model_policy TEXT NOT NULL DEFAULT '{}', permissions TEXT NOT NULL DEFAULT '{}', budget TEXT NOT NULL DEFAULT '{}',
   device_id TEXT, status TEXT NOT NULL DEFAULT 'idle', status_note TEXT, template TEXT,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER
-, based_on TEXT, voice TEXT, variant TEXT, person_manager_id TEXT) STRICT;
+, based_on TEXT, voice TEXT, variant TEXT, person_manager_id TEXT, homes TEXT NOT NULL DEFAULT '[]') STRICT;
 CREATE INDEX agents_manager ON agents(manager_id);
 CREATE TABLE conversations (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, title_named INTEGER NOT NULL DEFAULT 0, space_id TEXT,
@@ -60,7 +64,7 @@ CREATE INDEX schedules_due ON schedules(active, next_at);
 CREATE TABLE wakes (
   id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, conversation_id TEXT, task_id TEXT, reason TEXT NOT NULL,
   note TEXT, due_at INTEGER NOT NULL, created_at INTEGER NOT NULL, claimed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0
-, source TEXT, source_label TEXT) STRICT;
+, source TEXT, source_label TEXT, mail_origin TEXT) STRICT;
 CREATE INDEX wakes_due ON wakes(claimed_at, due_at);
 CREATE INDEX wakes_agent ON wakes(agent_id);
 CREATE TABLE runs (
@@ -68,7 +72,7 @@ CREATE TABLE runs (
   engine TEXT, model TEXT, effort TEXT, account_id TEXT, device_id TEXT, status TEXT NOT NULL,
   started_at INTEGER, ended_at INTEGER, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL,
   error TEXT, summary TEXT, route TEXT
-, cost_basis TEXT, notional_usd REAL, source TEXT, source_label TEXT, split_id TEXT) STRICT;
+, cost_basis TEXT, notional_usd REAL, source TEXT, source_label TEXT, split_id TEXT, mail_origin TEXT, cached_tokens INTEGER, model_calls INTEGER, cache_write_tokens INTEGER) STRICT;
 CREATE INDEX runs_agent ON runs(agent_id, started_at);
 CREATE INDEX runs_status ON runs(status);
 CREATE TABLE run_items (
@@ -80,7 +84,7 @@ CREATE UNIQUE INDEX run_items_idem ON run_items(idem_key) WHERE idem_key IS NOT 
 CREATE TABLE engine_sessions (
   agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, engine TEXT NOT NULL, account_id TEXT,
   session_ref TEXT NOT NULL, cursor_seq INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0,
-  context_tokens INTEGER, model TEXT, updated_at INTEGER NOT NULL, context_window INTEGER, prompt_key TEXT, mode TEXT,
+  context_tokens INTEGER, model TEXT, updated_at INTEGER NOT NULL, context_window INTEGER, prompt_key TEXT, mode TEXT, cost_total REAL, cost_ref TEXT, folded_at INTEGER, compacted_at INTEGER,
   PRIMARY KEY (agent_id, conversation_id, engine)
 ) STRICT;
 CREATE TABLE knowledge (
@@ -97,7 +101,7 @@ CREATE TABLE accounts (
   secret_id TEXT, state TEXT NOT NULL DEFAULT 'unknown', plan TEXT, email TEXT, limits TEXT, cooling_until INTEGER,
   priority INTEGER NOT NULL DEFAULT 0, rotation INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1,
   detected INTEGER NOT NULL DEFAULT 0, device_id TEXT, created_at INTEGER NOT NULL, checked_at INTEGER
-, env_var TEXT) STRICT;
+, env_var TEXT, credits INTEGER NOT NULL DEFAULT 0, extra_usage INTEGER NOT NULL DEFAULT 0, this_pc_only INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE TABLE models (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, name TEXT NOT NULL, engine TEXT NOT NULL,
   efforts TEXT NOT NULL DEFAULT '[]', default_effort TEXT, caps TEXT NOT NULL DEFAULT '{}', scores TEXT,
@@ -112,7 +116,7 @@ CREATE INDEX spend_agent ON spend(agent_id, created_at);
 CREATE TABLE secrets (
   id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL, cipher BLOB, hint TEXT, agents TEXT NOT NULL DEFAULT '[]',
   domains TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, last_used_at INTEGER
-, group_id TEXT REFERENCES secret_groups(id) ON DELETE CASCADE, field TEXT, created_by TEXT, path TEXT NOT NULL DEFAULT '/', description TEXT NOT NULL DEFAULT '', conversation_id TEXT, source TEXT, route TEXT, tags TEXT NOT NULL DEFAULT '[]') STRICT;
+, group_id TEXT REFERENCES secret_groups(id) ON DELETE CASCADE, field TEXT, created_by TEXT, path TEXT NOT NULL DEFAULT '/', description TEXT NOT NULL DEFAULT '', conversation_id TEXT, source TEXT, route TEXT, tags TEXT NOT NULL DEFAULT '[]', uses INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE TABLE devices (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, role TEXT NOT NULL, fingerprint TEXT NOT NULL,
   public_key TEXT, addresses TEXT NOT NULL DEFAULT '[]', caps TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'offline',
@@ -140,7 +144,7 @@ CREATE TABLE media (
   width INTEGER, height INTEGER, duration_ms INTEGER, pages INTEGER,
   description TEXT, tags TEXT, described_by TEXT, described_at INTEGER,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-, colors TEXT, peak_db REAL, rms_db REAL, silent INTEGER, loudness_partial INTEGER, measured_at INTEGER) STRICT;
+, colors TEXT, peak_db REAL, rms_db REAL, silent INTEGER, loudness_partial INTEGER, measured_at INTEGER, preview_file_id TEXT, preview_state TEXT) STRICT;
 CREATE INDEX media_conversation ON media(conversation_id, created_at);
 CREATE INDEX media_kind ON media(kind, created_at);
 CREATE VIRTUAL TABLE media_fts USING fts5(file_id UNINDEXED, name, description, tags, tokenize = 'unicode61 remove_diacritics 2');
@@ -156,7 +160,7 @@ CREATE TABLE secret_groups (
   id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL, description TEXT,
   agents TEXT NOT NULL DEFAULT '[]', domains TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, last_used_at INTEGER,
   created_by TEXT
-, source TEXT, route TEXT, tags TEXT NOT NULL DEFAULT '[]') STRICT;
+, source TEXT, route TEXT, tags TEXT NOT NULL DEFAULT '[]', uses INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE UNIQUE INDEX secrets_group_field ON secrets(group_id, field) WHERE group_id IS NOT NULL;
 CREATE TABLE people (
   id TEXT PRIMARY KEY,
@@ -253,41 +257,6 @@ CREATE TABLE calendar_sources (
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX calendar_sources_owner ON calendar_sources(owner_id);
-CREATE TABLE task_estimates (
-  owner_id TEXT NOT NULL,
-  key_hash TEXT NOT NULL,
-  category TEXT,
-  minutes INTEGER NOT NULL,
-  samples INTEGER NOT NULL DEFAULT 0,
-  person_set INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (owner_id, key_hash)
-) STRICT;
-CREATE TABLE day_briefings (
-  owner_id TEXT NOT NULL,
-  date TEXT NOT NULL,
-  data TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  PRIMARY KEY (owner_id, date)
-) STRICT;
-CREATE TABLE "tasks" (
-  id TEXT PRIMARY KEY, conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
-  message_id TEXT, parent_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
-  title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
-  assignee_kind TEXT NOT NULL DEFAULT 'team', assignee_id TEXT, created_by TEXT NOT NULL,
-  priority INTEGER NOT NULL DEFAULT 0, due_at INTEGER, depends_on TEXT NOT NULL DEFAULT '[]',
-  goal TEXT, done_when TEXT, mode TEXT, widget TEXT, human_reason TEXT, waiting_on TEXT, result TEXT,
-  ledger TEXT NOT NULL DEFAULT '{}', attempts INTEGER NOT NULL DEFAULT 0, sort REAL NOT NULL DEFAULT 0,
-  rev INTEGER NOT NULL DEFAULT 0, client_id TEXT,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, started_at INTEGER, completed_at INTEGER,
-  assigned_by TEXT,
-  estimate_min INTEGER, estimate_source TEXT, spent_ms INTEGER, timer_started_at INTEGER, "window" TEXT, prep TEXT,
-  private INTEGER NOT NULL DEFAULT 0,
-  space_id TEXT, source TEXT, source_label TEXT
-) STRICT;
-CREATE INDEX tasks_assignee ON tasks(assignee_id, status);
-CREATE INDEX tasks_board ON tasks(status, assignee_kind, due_at);
-CREATE INDEX tasks_conversation ON tasks(conversation_id, parent_id);
 CREATE INDEX runs_task ON runs(task_id, started_at);
 CREATE INDEX runs_source ON runs(agent_id, source, started_at);
 CREATE TABLE split_groups (
@@ -295,7 +264,7 @@ CREATE TABLE split_groups (
   parent_run_id TEXT NOT NULL, conversation_id TEXT, task_id TEXT, source TEXT, source_label TEXT, thread TEXT NOT NULL,
   mode_key TEXT, cwd TEXT, goal TEXT NOT NULL, ultra INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending',
   created_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER, gathered_at INTEGER
-) STRICT;
+, parent_session TEXT) STRICT;
 CREATE INDEX split_groups_agent ON split_groups(agent_id, created_at);
 CREATE INDEX split_groups_parent ON split_groups(parent_run_id);
 CREATE INDEX split_groups_thread ON split_groups(agent_id, thread, status);
@@ -304,7 +273,7 @@ CREATE TABLE splits (
   agent_id TEXT NOT NULL, idx INTEGER NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, returns TEXT,
   context TEXT NOT NULL DEFAULT 'fork', model TEXT, effort TEXT, "after" TEXT NOT NULL DEFAULT '[]', worktree INTEGER NOT NULL DEFAULT 0,
   fork TEXT, branch TEXT, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, error TEXT,
-  created_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER, UNIQUE (group_id, idx)
+  created_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER, temperature REAL, chat TEXT, gathered_at INTEGER, UNIQUE (group_id, idx)
 ) STRICT;
 CREATE INDEX splits_agent_status ON splits(agent_id, status);
 CREATE INDEX runs_split ON runs(split_id) WHERE split_id IS NOT NULL;
@@ -352,10 +321,40 @@ CREATE TABLE context_items (
   marked_at INTEGER,
   bytes INTEGER NOT NULL DEFAULT 0,
   pruned_at INTEGER
-) STRICT;
+, pc TEXT, changed INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE UNIQUE INDEX context_items_id ON context_items(agent_id, conversation_id, item_id);
 CREATE UNIQUE INDEX context_items_order ON context_items(agent_id, conversation_id, "order");
 CREATE INDEX context_items_ref ON context_items(agent_id, conversation_id, ref) WHERE ref IS NOT NULL;
 CREATE INDEX context_items_chat ON context_items(conversation_id);
 CREATE INDEX messages_streaming ON messages(conversation_id) WHERE state = 'streaming';
+CREATE INDEX media_preview_file ON media(preview_file_id) WHERE preview_file_id IS NOT NULL;
+CREATE TABLE "tasks" (
+  id TEXT PRIMARY KEY, conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  message_id TEXT, parent_id TEXT REFERENCES tasks(id) ON DELETE CASCADE, kind TEXT NOT NULL DEFAULT 'todo',
+  title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
+  assignee_kind TEXT NOT NULL DEFAULT 'team', assignee_id TEXT, created_by TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 0, "at" INTEGER, minutes INTEGER, depends_on TEXT NOT NULL DEFAULT '[]',
+  done_when TEXT, widget TEXT, waiting_on TEXT, result TEXT,
+  ledger TEXT NOT NULL DEFAULT '{}', sort REAL NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 0, client_id TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER, assigned_by TEXT,
+  private INTEGER NOT NULL DEFAULT 0, space_id TEXT, source TEXT, source_label TEXT, files TEXT NOT NULL DEFAULT '[]'
+) STRICT;
+CREATE INDEX tasks_assignee ON tasks(assignee_id, status);
+CREATE INDEX tasks_conversation ON tasks(conversation_id, parent_id);
+CREATE INDEX tasks_board ON tasks(status, assignee_kind, "at");
+CREATE INDEX tasks_at ON tasks("at") WHERE "at" IS NOT NULL;
+CREATE INDEX tasks_parent ON tasks(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX context_items_changed ON context_items(changed);
+CREATE TABLE context_seq (n INTEGER NOT NULL) STRICT;
+INSERT INTO context_seq (n) VALUES (0);
+CREATE TRIGGER context_items_changed_insert AFTER INSERT ON context_items BEGIN
+  UPDATE context_seq SET n = n + 1;
+  UPDATE context_items SET changed = (SELECT n FROM context_seq)
+  WHERE agent_id = NEW.agent_id AND conversation_id = NEW.conversation_id AND item_id = NEW.item_id;
+END;
+CREATE TRIGGER context_items_changed_update AFTER UPDATE ON context_items WHEN NEW.changed = OLD.changed BEGIN
+  UPDATE context_seq SET n = n + 1;
+  UPDATE context_items SET changed = (SELECT n FROM context_seq)
+  WHERE agent_id = NEW.agent_id AND conversation_id = NEW.conversation_id AND item_id = NEW.item_id;
+END;
 `;

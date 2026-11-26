@@ -60,8 +60,8 @@ tells the AI.
   `host-services.ts` (notifications with their sound, §4.2),
   `updates/*` (electron-updater state machine; on macOS, where Squirrel.Mac refuses an ad-hoc signed app, an own
   self-update `updates/mac-self-update.ts`), `keyring-name.ts` (a data folder moved from the old name keeps that name
-  for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
-  in the old folder gets the 0.3.14 advice, §3 Database), `launcher*.ts` ("Start with Windows" = keep agents running:
+  for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release, 0.3.14),
+  `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two
@@ -208,22 +208,16 @@ vector_chunks (the vectors, §5.3), context_items (the transcript's items, §5.5
 people, media (+FTS), files, bridges, split_groups and splits, calendar_events and calendar_sources, spend, kv.
 A message's `meta` carries the values every device renders (B-075): `live` while a run's row streams, `ms` and `lines`
 on its finished answer (§4.2), `call` on a call's own row and on each line said in it (§9).
-Migrations (Quests-Runde 20.11.2026, `db/migrate.ts`): the list starts at the **baseline** `091-baseline.ts` – the
-schema the old chain 001–091 left (the old chain against the baseline gave the same `sqlite_master` and rows at 91, 100
-and 109; its fingerprint is pinned in `test/unit/db/baseline.test.ts`) in one step for a new database –, then `092…110`,
-only ever appended. Data below `OLDEST_SCHEMA` (103, Autark 0.3.9) is refused before anything is copied or changed
-(`db/upgrade.ts`; the repair screen shows `olderData`: "Install Autark 0.3.14 first … then this version opens it", with
-the release link `OLD_CHAIN_URL`) – the one-time conversions of 13.11. and the login move of 16.11. live in that bridge
-release, not here; a first start in "Autark" while the old name's folder still holds the data gets the same advice
-(`olderFolder`). Kept notes: `103` the use count `uses` on `secrets` and `secret_groups` (§7.4); B-092: `107`
-`runs.cache_write_tokens`, `108` the Claude session's kept running total `engine_sessions.cost_total`/`cost_ref`, `109`
-`engine_sessions.folded_at` and `compacted_at` (the fold, §5.1; carried over only when the same session ref is saved
-again at the same generation) and `context_items.tokens` ×3/2 (rows counted before at 3 characters per token); `110`
-the quests (§4.3: `tasks` rebuilt with `kind`, `at`, `minutes`; a task with pieces became a quest and its pieces, flattened,
-its to-dos; `due_at` became `at` only on the person's work – an agent's or team row's old date is dropped –; the
-calendar's to-do blocks became their tasks' `at`/`minutes`; routine and timer schedules became reminders, messages or a
-to-do's `at`; `day_briefings` and `task_estimates` dropped; kv `quests/converted` marks a profile it converted).
-Before migrating older data one pre-update copy is made (`VACUUM INTO`). Repositories live next to their service
+Migrations (round Schlank 26.11.2026, `db/migrate.ts`): the list starts at the **baseline** `113-baseline.ts` – the
+schema the old chain 001–113 left (the old chain against the baseline gave the same `sqlite_master`, column, key and
+index lists and rows at 113 and, with `114`, at 114; its fingerprint is pinned in `test/unit/db/baseline.test.ts`) in
+one step for a new database –, then `114…`, only ever appended. Data below the baseline (written before Autark 0.3.18)
+is refused before anything is copied or changed (`db/upgrade.ts`; the repair screen shows `olderData`: "Install Autark
+0.3.20 first … then this version opens it", with the release link `OLD_CHAIN_URL`) – the old chain and the one-time
+conversions up to 0.3.18 live in that release, not here. The baseline keeps the table `settings` and the columns
+`agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
+`embedding_profile` that nothing reads, so a new and an updated database have one shape; dropping them is a step of
+its own. Before migrating older data one pre-update copy is made (`VACUUM INTO`). Repositories live next to their service
 (`tasks/repo.ts`, `chat/*-repo.ts`, …) or in `runtime/store`.
 
 **Backup and restore** (`portability/backup.ts`, `restore.ts`): a backup is a copy of the data folder – the
@@ -3057,7 +3051,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts` incl. `/ui-hashes.json`), `runtime/pwa/*` (`pair-code.ts` the 6-digit code, `urls.ts`), `ui/pwa/*`, `ui/hosted/*` (`ui-hashes.ts` the file check), `shared/model/ui-hashes.ts` |
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
-| Database | `runtime/db/*` (`migrate.ts` with `OLDEST_SCHEMA`, `upgrade.ts`, `migrations/091-baseline.ts` … `110-quests.ts`), `runtime/store/*` |
+| Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
 | Bridges (one-time, named by release) | `runtime/bridge/*` (`secure-web-1125.ts`) |
 | Chats | `runtime/chat/*` (a run's row: `streaming.ts`, `live-row.ts`, `publish-message.ts`; `live.ts` with the other PCs' live state), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `list-order.ts`) |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*`, `ui/chat/TaskThread.tsx`, `ui/chat/KeptLine.tsx` |

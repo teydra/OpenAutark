@@ -2,7 +2,7 @@
 // app/runtime-cli.mjs, demo engine, a temp data folder):
 //  1. A profile at the oldest schema this version updates (test/unit/repair/old-profile.ts OLD_SCHEMA: org with a manager and a video specialist,
 //     a chat with an attachment, a finished task with its step, a human to-do, a described and
-//     tagged image, a disabled CLI account and a local API account, old version 0.3.6) starts on this version: the
+//     tagged image, a disabled CLI account and a local API account, old version 0.3.18) starts on this version: the
 //     runtime takes one pre-update copy, migrates, and serves every one of those over RPC as the app reads them;
 //     repair.state says it is not in repair mode and lists the copy; the start notice says it was updated. (Quests round
 //     20.11.2026: the fixture's old knowledge row is no longer moved into the memory tree – knowledge/memory-migrate.ts
