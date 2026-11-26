@@ -1631,7 +1631,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   input price, the rest at the input price; one lookup `cachePrices` serves the fork weighing and the subconscious's effort
   cost. `Priors.adopt` merges per model and field, so the shipped read and write prices survive a website copy that lacks
   them; the generator (`scripts/model-priors/generate.mts`) keeps our read price. Plan runs priced before 17.11.2026 got
-  their notional cost anew from their own tokens once (0.3.15 to 0.3.20; paid charges and spend untouched). Readers of the
+  their notional cost anew from their own tokens once (up to 0.3.20; paid charges and spend untouched). Readers of the
   notional figure (`runs.notional_usd` → split view, `shared/text/run-cost.ts`) show it; spend, budgets and the daily cap
   count only paid charges.
 
