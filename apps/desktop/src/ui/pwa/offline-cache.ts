@@ -5,7 +5,8 @@
 // brought back at the next start before the PC answers, so a cold start without the PC opens the whole app with its last
 // data; `cachedAt` (lib/store.ts) marks it and the status line says "as of 14:02" (shell/connection-line.ts) until a
 // live load replaces it. Written only from live data (loaded, not from the copy, the connection open), once when the
-// page goes to the background (Android may end the process there) and only when something it keeps changed since the
+// page goes to the background (Android may end the process there) and once when the connection goes (a phone put away
+// after its PC went offline hides with nothing live to write), and only when something it keeps changed since the
 // last write – agents' activity changes on every step, so it is never written while the page is in use. A phone the
 // PC removed (4403) drops its copy.
 // Owns: the copy's shape, its check on reading, applying it to the signals and keeping it current. Never: holds tokens or
@@ -137,16 +138,18 @@ export interface WatchOptions {
 
 /**
  * Keeps the stored copy current: the live data's changes are gathered and written once when the page is hidden or
- * left; the copy is dropped when this phone was removed (4403). Returns the stop.
+ * left or the connection goes; the copy is dropped when this phone was removed (4403). Returns the stop.
  */
 export function watchOfflineCopy(options: WatchOptions = {}): () => void {
   const write = options.write ?? ((copy) => idbSet(OFFLINE_KEY, copy));
   const forget = options.forget ?? (() => idbDelete(OFFLINE_KEY));
   const now = options.now ?? Date.now;
   let changed = false;
-  const live = () => loaded.peek() && cachedAt.peek() === null && rpc.status.peek() === 'open';
-  const flush = () => {
-    if (!changed || !live()) return;
+  /** What shows was loaded from the PC, not from the copy, and the PC has not removed this phone. */
+  const fromPc = () => loaded.peek() && cachedAt.peek() === null && rpc.refused.peek() !== 4403;
+  /** One write of what changed while the connection was open. */
+  const save = () => {
+    if (!changed || !fromPc()) return;
     changed = false;
     void write(currentCopy(now())).catch(() => { changed = true; });
   };
@@ -154,15 +157,16 @@ export function watchOfflineCopy(options: WatchOptions = {}): () => void {
     void [session.value, settings.value, systemInfo.value, conversations.value, agents.value, archivedAgents.value, todos.value,
       tasks.value, activity.value, accounts.value, drafts.value, secretDrafts.value, draftFiles.value, calendarWindow.value,
       loaded.value, cachedAt.value, rpc.status.value];
-    if (live()) changed = true;
+    if (fromPc() && rpc.status.peek() === 'open') changed = true;
+    else save(); // the connection went: the PC's last data is kept now – a phone put away after that has nothing new to write
   });
   const stopRemoved = effect(() => { if (rpc.refused.value === 4403) void forget().catch(() => undefined); });
-  const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
+  const hidden = () => { if (document.visibilityState === 'hidden') save(); };
   const page = typeof document !== 'undefined' && typeof window !== 'undefined';
-  if (page) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', flush); }
+  if (page) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', save); }
   return () => {
     stopData();
     stopRemoved();
-    if (page) { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', flush); }
+    if (page) { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', save); }
   };
 }
