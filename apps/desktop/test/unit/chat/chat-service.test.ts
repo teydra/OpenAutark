@@ -97,6 +97,19 @@ test('send: a message id that names another chat\'s or author\'s message is refu
   assert.equal(h.chats.messages(chat.id).length, 1);
 });
 
+test('send: a line stored before one id (0.3.20: a random id, the key in client_id) is still recognised when its sender repeats it', () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  const old = h.chats.send({ conversationId: chat.id, body: 'from the connector', authorId: 'human' });
+  h.db.run('UPDATE messages SET client_id = ? WHERE id = ?', ['discord-77', old.id]);
+  const created = h.of('message.created').length;
+  const again = h.chats.send({ conversationId: chat.id, body: 'from the connector', authorId: 'human', clientId: 'discord-77' });
+  assert.equal(again.id, old.id, 'the stored line, not a second one');
+  assert.equal(h.of('message.created').length, created);
+  assert.equal(h.chats.messages(chat.id).length, 1);
+  assert.equal(h.wakeRows().length, 1, 'nobody is woken a second time');
+});
+
 test('send: non-member agents cannot post; human joins agent-only rooms when writing', () => {
   const h = setup();
   const room = h.chats.create({ title: 'Team', agentIds: ['ag_tom', 'ag_lea'], createdBy: 'ag_tom', humans: false });

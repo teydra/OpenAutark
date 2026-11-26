@@ -172,7 +172,7 @@ export class ChatServiceImpl implements ChatService {
     const conversation = this.require(input.conversationId);
     const now = this.s.clock.now();
     const id = messageIdFor(conversation.id, input.clientId, now);
-    const existing = input.clientId ? this.msgs.get(id) : undefined;
+    const existing = input.clientId ? this.msgs.sent(conversation.id, input.clientId) : undefined;
     if (existing) { // the same line given again – here or, after the sync, on another PC: the same result, no new events
       if (existing.conversationId === conversation.id && existing.authorId === input.authorId) return existing;
       throw new WorkforceError('conflict', 'This message id names another message.', { details: { conversationId: conversation.id } });
