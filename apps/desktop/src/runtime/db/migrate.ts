@@ -20,7 +20,7 @@ import { sql as managedPaths } from './migrations/114-managed-paths.ts';
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
  * number above the highest one used so far (114 now).
  */
-interface Migration {
+export interface Migration {
   version: number;
   name: string;
   sql?: string;
@@ -49,8 +49,11 @@ const MIGRATIONS: Migration[] = [
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
-/** `until` (tests): stop after that version, to build the schema an older app left behind (the baseline at least). */
-export function migrate(db: Db, options: { until?: number } = {}): { from: number; to: number } {
+/**
+ * `until` (tests): stop after that version, to build the schema an older app left behind (the baseline at least).
+ * `more` (tests): steps after the list – the runner's `run` and `foreignKeysOff` paths have no listed step right now.
+ */
+export function migrate(db: Db, options: { until?: number; more?: Migration[] } = {}): { from: number; to: number } {
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;');
   const row = db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`);
   const from = row ? Number(row.value) : 0;
@@ -58,7 +61,7 @@ export function migrate(db: Db, options: { until?: number } = {}): { from: numbe
     throw new Error(`Database schema ${from} is newer than this app (${SCHEMA_VERSION}). Update the app.`);
   }
   if (from > 0 && from < BASELINE) throw new Error(olderData(from));
-  for (const migration of MIGRATIONS) {
+  for (const migration of options.more ? [...MIGRATIONS, ...options.more] : MIGRATIONS) {
     if (migration.version <= from) continue;
     if (options.until !== undefined && migration.version > options.until) break;
     if (migration.foreignKeysOff) withForeignKeysOff(db, () => apply(db, migration));

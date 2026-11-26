@@ -73,6 +73,20 @@ test('runs and run items; idempotency key is unique', () => {
   assert.equal(items.get('ri_1')?.effectStatus, 'unknown');
 });
 
+test('a run keeps its cached tokens, cache writes, model calls and where its effort came from, also over a later save of the read run', () => {
+  const runs = new RunRepo(memoryDb());
+  runs.save({ id: 'run_1', agentId: 'ag_tom', trigger: 'message', status: 'running' });
+  const fresh = runs.get('run_1')!;
+  assert.deepEqual([fresh.cachedTokens, fresh.cacheWriteTokens, fresh.modelCalls], [undefined, undefined, undefined], 'no report: none stored');
+  runs.save({ ...fresh, status: 'done', inputTokens: 1_009_000, cachedTokens: 900_000, cacheWriteTokens: 100_000, outputTokens: 640, modelCalls: 7,
+    route: { reason: 'test', by: 'rules', category: 'chat', effortBy: 'agent' } });
+  const read = runs.get('run_1')!;
+  assert.deepEqual([read.inputTokens, read.cachedTokens, read.cacheWriteTokens, read.outputTokens, read.modelCalls], [1_009_000, 900_000, 100_000, 640, 7]);
+  assert.equal(read.route?.effortBy, 'agent');
+  runs.save(read); // the journal's finish saves the merged run: the values stay
+  assert.deepEqual(runs.get('run_1'), read);
+});
+
 test('feedback rows', () => {
   const db = memoryDb();
   const feedback = new FeedbackRepo(db);

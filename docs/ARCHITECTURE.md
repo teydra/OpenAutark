@@ -852,7 +852,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   hires on "set everything up", but still reads it as setting up the work basis, not as the company's own work.
 * **Prompt updates**: an agent's SYSTEM.md follows its standard through the standard comment (`org/standard.ts`, §5);
   there is no one-time upgrader of older heads any more (Quests-Runde 20.11.2026) – data from before 0.3.9 updates
-  through 0.3.14 first (§3 Database). Global overrides in `prompts/` (`context/prompt-updates.ts`, kv `prompt-defaults`): untouched copies
+  through 0.3.14 first, then 0.3.20 (§3 Database). Global overrides in `prompts/` (`context/prompt-updates.ts`, kv `prompt-defaults`): untouched copies
   follow a shipped revision, custom versions get one durable review request for the team's reviewer (its manager, else
   the top agent, on the PC it runs on). Full reference texts live in `prompts/updates/<name>-<sha256>.md`; no custom
   prompt is automatically overwritten. A review can adopt, adapt or keep the current text.
@@ -1476,7 +1476,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   Remove drops only the row; a sign-out marks the home for every company, a working check clears the mark. Two plans of
   one e-mail stay apart by the login's own identity (`cli-homes.ts` `whoseLogin`: Codex `account_id`, Claude Code's
   `organizationUuid`). The move of older homes into the logins folder was the bridge release's (data from before 0.3.9
-  updates through 0.3.14, §3 Database; its bridge `logins-1611` is gone since the Quests-Runde); a home that did not move
+  updates through 0.3.14, then 0.3.20, §3 Database; its bridge `logins-1611` is gone since the Quests-Runde); a home that did not move
   still works where it is (`system/paths.ts homeRoots`). The 0.3.8 handoff between companies is gone (§12).
   B-083 plan credits: an Anthropic or OpenAI API key whose organisation holds the monthly API credits a plan includes
   (Claude Max/Ultra, ChatGPT Pro/Business) carries `Account.credits` (migration 095; the account row's "Plan credits"

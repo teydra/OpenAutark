@@ -11,6 +11,7 @@
 //  3. Data saved by a newer app is refused: the runtime does not start, says why, and the data
 //     stays untouched (the desktop app shows the repair screen for it – unit-tested in
 //     test/unit/repair/*; the headless runtime has no window).
+//  4. Data from before 0.3.18 (below the baseline) is refused the same way, with the release that updates it (0.3.20).
 // Run: npm run build && node --test test/e2e/runtime-upgrade.test.mjs
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -116,16 +117,16 @@ test('data saved by a newer app: the runtime refuses to start, says why, and lea
   assert.equal(schemaOf(dataDir), 9999, 'nothing migrated');
 });
 
-test('data from before the 13.11. rebuild: the runtime refuses to start, names the release that updates it and where it is, and leaves the data as it is', { timeout: 120_000 }, async (t) => {
+test('data from before 0.3.18 (schema 109, what 0.3.14 to 0.3.17 left): the runtime refuses to start, names the release that updates it and where it is, and leaves the data as it is', { timeout: 120_000 }, async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-older-'));
   t.after(() => rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   writeOldProfile(dataDir);
   const db = new DatabaseSync(path.join(dataDir, 'workforce.db'));
-  db.prepare(`UPDATE meta SET value = '101' WHERE key = 'schema'`).run();
+  db.prepare(`UPDATE meta SET value = '109' WHERE key = 'schema'`).run();
   db.close();
   const run = spawnSync(process.execPath, [path.join(root, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(root, 'resources'), '--ui', path.join(root, 'app', 'ui'), '--port', '0', '--fake'], { cwd: root, encoding: 'utf8', timeout: 60_000 });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /older Autark \(schema 101\)\. Install Autark 0\.3\.14 first \(https:\/\/github\.com\/teydra\/OpenAutark\/releases\/tag\/v0\.3\.14\)/);
-  assert.equal(schemaOf(dataDir), 101, 'nothing migrated');
+  assert.match(run.stderr, /older Autark \(schema 109\)\. Install Autark 0\.3\.20 first \(https:\/\/github\.com\/teydra\/OpenAutark\/releases\/tag\/v0\.3\.20\)/);
+  assert.equal(schemaOf(dataDir), 109, 'nothing migrated');
   assert.equal(readdirSync(dataDir).includes('backups') && readdirSync(path.join(dataDir, 'backups')).includes('pre-upgrade') ? readdirSync(path.join(dataDir, 'backups', 'pre-upgrade')).length : 0, 0, 'no pre-update copy');
 });

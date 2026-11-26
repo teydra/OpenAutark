@@ -2,7 +2,8 @@
 // 001–113 left behind (the fingerprint was proved once against that chain, with every table's columns, keys, indexes and
 // rows); a new database takes it and every migration above it once; data below it (written before 0.3.18) is refused by
 // the start path without a copy, and by migrate() too – with the release that updates it and where to get it; the
-// streaming rows' index serves its reads; the split tables keep their keys.
+// streaming rows' index serves its reads; the split tables keep their keys; a table rebuild step (foreignKeysOff, through
+// migrate()'s `more` since no listed step is one) that leaves a broken reference rolls back and turns foreign keys on again.
 // Owns: these checks. Never: the steps above 113 (their own tests).
 
 import { test } from 'node:test';
@@ -12,7 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
-import { BASELINE, migrate, OLD_CHAIN_RELEASE, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
+import { BASELINE, migrate, OLD_CHAIN_RELEASE, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
 import { isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 
 const T = 1_700_000_000_000;
@@ -105,4 +106,26 @@ test('the split tables are STRICT, keyed and linked: idx unique per group, a gro
   db.run(`DELETE FROM agents WHERE id = 'ag_ava'`);
   assert.equal(db.all('SELECT id FROM split_groups').length, 0);
   assert.equal(db.all('SELECT id FROM splits').length, 0);
+});
+
+test('a table rebuild step (foreignKeysOff) that leaves a broken reference rolls back and turns foreign keys on again; a clean one commits', () => {
+  const db = new Db(':memory:');
+  migrate(db);
+  const fk = () => Number(db.get<{ foreign_keys: number }>('PRAGMA foreign_keys')?.foreign_keys);
+  db.run(`INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES ('ag_ava', 'Ava', '{}', 'human', 0, 0)`);
+  db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, created_at) VALUES ('sg_1', 'ag_ava', 'rn_1', 'cv_1', 'Goal', ?)`, [T]);
+  db.exec('PRAGMA foreign_keys = OFF'); // a dangling row the profile already had: it blocks no later step
+  db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, created_at) VALUES ('sg_old', 'ag_gone', 'rn_0', 'cv_0', 'Old', ?)`, [T]);
+  db.exec('PRAGMA foreign_keys = ON');
+  // With foreign keys on, deleting the agent would take its group along (ON DELETE CASCADE); off, the group stays and dangles.
+  const step = (run: (target: Db) => void): Migration => ({ version: SCHEMA_VERSION + 1, name: 'rebuild', foreignKeysOff: true, run });
+  assert.throws(() => migrate(db, { more: [step((target) => target.run(`DELETE FROM agents WHERE id = 'ag_ava'`))] }),
+    new RegExp(`Migration ${SCHEMA_VERSION + 1} left 1 broken references \\(first: split_groups#`));
+  assert.equal(fk(), 1, 'on again after the failure');
+  assert.equal(schema(db), SCHEMA_VERSION, 'rolled back: the version stays');
+  assert.equal(db.all(`SELECT id FROM agents WHERE id = 'ag_ava'`).length, 1, 'rolled back: the row is still there');
+  migrate(db, { more: [step((target) => { target.run(`DELETE FROM split_groups WHERE id = 'sg_1'`); target.run(`DELETE FROM agents WHERE id = 'ag_ava'`); })] });
+  assert.equal(schema(db), SCHEMA_VERSION + 1, 'a step that adds no broken reference commits');
+  assert.equal(fk(), 1);
+  assert.deepEqual(db.all<{ id: string }>('SELECT id FROM split_groups').map((row) => row.id), ['sg_old']);
 });
