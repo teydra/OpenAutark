@@ -251,7 +251,6 @@ export function startSync(input: SyncInput): Sync {
     run(device.id);
     measure(device.id);
   });
-  const offRemoved = s.bus.on('device.removed', ({ id }) => live?.linkDown(id));
   refresh();
-  return { stop: () => { off(); offRemoved(); online.clear(); beat.stop(); unwatch?.(); detach?.(); detach = undefined; bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
+  return { stop: () => { off(); online.clear(); beat.stop(); unwatch?.(); detach?.(); detach = undefined; bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
 }

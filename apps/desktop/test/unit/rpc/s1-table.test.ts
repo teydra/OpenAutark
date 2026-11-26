@@ -78,7 +78,7 @@ test('device scope rules follow the capability matrix', () => {
     'messages.retry', 'messages.schedule', 'blocks.appHtml', 'blocks.sandboxUrl', 'agents.get', 'agents.activity',
     // DEV2: the chat tier also renames/pins/archives, changes members, edits own messages and reads org/knowledge/skills/modes.
     'chats.update', 'chats.archive', 'chats.members', 'messages.edit', 'messages.delete', 'spaces.list', 'agents.org', 'agents.templates',
-    'knowledge.search', 'knowledge.list', 'knowledge.save', 'knowledge.expire', 'knowledge.history', 'skills.list', 'skills.get', 'modes.list',
+    'knowledge.list', 'skills.list', 'modes.list',
     'runs.items' /* C5 */]) {
     assert.ok(may(method, chat), `${method} for 'chat'`);
   }
@@ -86,15 +86,15 @@ test('device scope rules follow the capability matrix', () => {
     assert.ok(!may(method, chat), `${method} not for 'chat'`);
   }
   const tasks = device(['todo', 'tasks']);
-  for (const method of ['tasks.list', 'tasks.get', 'tasks.create', 'tasks.update', 'tasks.give', 'tasks.reorder', 'tasks.delete', 'tasks.share', 'schedules.list']) {
+  for (const method of ['tasks.list', 'tasks.get', 'tasks.create', 'tasks.update', 'tasks.give', 'tasks.delete', 'schedules.list']) {
     assert.ok(may(method, tasks), `${method} for 'tasks'`);
   }
-  for (const method of ['schedules.update', 'schedules.delete', 'schedules.runNow', 'runs.items', 'runs.cancel', 'agents.update', 'spaces.save', 'system.resources']) {
+  for (const method of ['schedules.update', 'schedules.delete', 'runs.items', 'runs.cancel', 'agents.update', 'spaces.save', 'system.resources']) {
     assert.ok(!may(method, tasks), `${method} not for 'tasks'`);
   }
   assert.ok(may('settings.update', device(['settings'])));
   const manage = device(['manage']);
-  for (const method of ['schedules.update', 'schedules.delete', 'schedules.runNow', 'runs.cancel', 'agents.runs', 'agents.create', 'agents.update',
+  for (const method of ['schedules.update', 'schedules.delete', 'runs.cancel', 'agents.runs', 'agents.create', 'agents.update',
     'agents.archive', 'spaces.save', 'spaces.archive', 'skills.save', 'skills.delete' /* W2-PH: the owner's secure phone */]) {
     assert.ok(may(method, manage), `${method} for 'manage'`);
   }

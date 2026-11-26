@@ -89,33 +89,24 @@ test('B-054: a typed line (tasks.quickCreate) makes a chat-free to-do; no hidden
   assert.ok((await f.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === todo.id), 'on My day');
 });
 
-test('todos.changeWidget and tasks.reorder keep other tasks in place', async (t) => {
+test('todos.changeWidget switches the widget; tasks.delete removes a task', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const { task: todo } = await f.owner.call<QuickTaskResult>('tasks.quickCreate', { text: 'Record the intro' });
   const switched = await f.owner.call<TaskView>('todos.changeWidget', { id: todo.id, type: 'confirm' });
   assert.equal(switched.widget?.type, 'confirm');
-  const a = f.tasks.create({ conversationId: f.chat.id, title: 'A', createdBy: 'human' });
-  f.clock.advance(10);
   const b = f.tasks.create({ conversationId: f.chat.id, title: 'B', createdBy: 'human' });
-  f.clock.advance(10);
-  const c = f.tasks.create({ conversationId: f.chat.id, title: 'C', createdBy: 'human' });
-  await f.owner.call('tasks.reorder', { ids: [c.id, a.id] });
-  const sorts = new Map(f.tasks.list({ conversationId: f.chat.id }).map((task) => [task.id, task.sort]));
-  assert.ok(sorts.get(c.id)! < sorts.get(b.id)! && sorts.get(b.id)! < sorts.get(a.id)!, 'c takes a’s slot, a takes c’s slot, b stays');
   await f.owner.call('tasks.delete', { id: b.id });
   assert.equal(f.tasks.get(b.id), undefined);
 });
 
-test('schedules: list for devices, update/runNow/delete owner-only', async (t) => {
+test('schedules: list for devices, update/delete owner-only', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const schedule = f.scheduler.create({ ownerId: 'human', conversationId: f.chat.id, kind: 'message', title: 'Weekly recap', spec: { cron: '0 9 * * 1' }, payload: { body: 'Recap please' } });
   assert.equal((await f.phone.call<unknown[]>('schedules.list', { conversationId: f.chat.id })).length, 1);
   assert.equal((await f.phone.request('schedules.update', { id: schedule.id, active: false })).error?.code, 'forbidden');
   assert.equal((await f.owner.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: false })).active, false);
-  await f.owner.call('schedules.runNow', { id: schedule.id });
-  assert.ok(f.chats.messages(f.chat.id).some((message) => message.body === 'Recap please' && message.meta.via === 'schedule'));
   await f.owner.call('schedules.delete', { id: schedule.id });
   assert.equal((await f.owner.request('schedules.delete', { id: schedule.id })).error?.code, 'not_found');
 });
@@ -160,24 +151,22 @@ test('runs.cancel stops the run by id when the dispatcher can (never another tur
   assert.deepEqual(f.dispatcher.interrupts, [], 'no agent-wide interrupt');
 });
 
-test('knowledge: human saves are trusted user items; list pages with a numeric cursor', async (t) => {
+test('knowledge: list pages with a numeric cursor', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  (f.services as { knowledge: unknown }).knowledge = new KnowledgeStore({ db: f.db, clock: f.clock, bus: f.bus });
+  const store = new KnowledgeStore({ db: f.db, clock: f.clock, bus: f.bus });
+  (f.services as { knowledge: unknown }).knowledge = store;
   for (let i = 0; i < 3; i++) {
     f.clock.advance(1);
-    await f.owner.call('knowledge.save', { title: `Fact ${i}`, body: `Body ${i}`, scope: 'global', kind: 'fact' });
+    store.save({ title: `Fact ${i}`, body: `Body ${i}`, scope: 'global', kind: 'fact', createdBy: 'human' });
   }
   const page1 = await f.owner.call<{ items: KnowledgeItem[]; next?: string }>('knowledge.list', { limit: 2 });
   assert.equal(page1.items.length, 2);
   assert.equal(page1.items[0].createdBy, 'human');
-  assert.deepEqual(page1.items[0].source, { kind: 'user', trusted: true });
   assert.equal(page1.next, '2');
   const page2 = await f.owner.call<{ items: KnowledgeItem[]; next?: string }>('knowledge.list', { limit: 2, cursor: page1.next });
   assert.equal(page2.items.length, 1);
   assert.equal(page2.next, undefined);
-  await f.owner.call('knowledge.expire', { id: page2.items[0].id, reason: 'outdated' });
-  assert.equal((await f.owner.call<{ items: unknown[] }>('knowledge.list', {})).items.length, 2);
   assert.equal((await f.owner.request('knowledge.list', { cursor: 'abc' })).error?.code, 'bad_request');
   assert.equal((await f.todo.request('knowledge.list', {})).error?.code, 'forbidden', 'knowledge needs the chat capability');
   assert.equal((await f.phone.request('knowledge.list', {})).error, undefined, 'a chat device may read knowledge (DEV2 tiers)');

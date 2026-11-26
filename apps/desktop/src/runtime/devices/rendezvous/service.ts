@@ -130,7 +130,6 @@ export class Meeting {
       watchCode(this.deps.identity.fingerprint, () => this.syncPeers()),
       bus.on('settings.updated', () => { this.syncPeers(); this.configure(); }),
       bus.on('device.upserted', () => this.syncPeers()),
-      bus.on('device.removed', () => this.syncPeers()),
       this.deps.phones?.onChange?.(() => this.changed()) ?? (() => undefined),
     );
     this.syncPeers();

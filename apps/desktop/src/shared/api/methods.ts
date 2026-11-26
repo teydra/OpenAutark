@@ -12,7 +12,7 @@
 import type { Agent, AgentTemplate, OrgNode, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
 import type { CreateTaskInput, Schedule, ScheduleSpec, Task, TaskFilter, TaskStatus, TaskView, TodoRepeat } from '../model/tasks.ts';
-import type { KnowledgeHit, KnowledgeItem, KnowledgeKind, KnowledgeQuery, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
+import type { KnowledgeItem, KnowledgeKind, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { FileRef, ResourceState, Settings, SettingsPatch, SystemInfo } from '../model/system.ts';
 import type { Topic } from './protocol.ts';
@@ -138,7 +138,6 @@ export interface Methods {
   /** Ends a task: done (default; a to-do with a widget is answered) or dropped. */
   'tasks.undo': { params: { id: string; changeId?: string }; result: TaskView }; // 17.11.2026: takes back the latest logged change of a task within 24 hours (the person's "Undo"; tasks/changes.ts)
   'tasks.finish': { params: { id: string; status?: 'done' | 'dropped'; answer?: unknown; note?: string; clientId?: string }; result: TaskView };
-  'tasks.reorder': { params: { ids: string[] }; result: { ok: true } };
   'tasks.delete': { params: { id: string }; result: { ok: true } };
   /** Human to-dos: open tasks assigned to the human, across all chats. */
   'todos.list': { params: { limit?: number } | void; result: TaskView[] };
@@ -156,23 +155,15 @@ export interface Methods {
   /** T11: `body`/`priority`/`mentions` reword a scheduled message (an agent's too) – `body` alone an agent's reminder note; `conversationId` moves a message to another chat (owner 21.11.2026). */
   'schedules.update': { params: { id: string; conversationId?: string; active?: boolean; spec?: ScheduleSpec; title?: string; body?: string; priority?: 'normal' | 'important' | 'silent'; mentions?: string[] }; result: Schedule };
   'schedules.delete': { params: { id: string }; result: { ok: true } };
-  'schedules.runNow': { params: { id: string }; result: { ok: true } };
   /** T11: the next fire times of a spec (default 3, at most 10; `runs` already made count against maxRuns). Read-only. */
   'schedules.preview': { params: { spec: ScheduleSpec; count?: number; runs?: number }; result: { times: number[] } };
 
   // ----------------------------------------------------------------- knowledge, skills, modes
-  'knowledge.search': { params: KnowledgeQuery; result: KnowledgeHit[] };
   /** `kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than"); the first page names the kinds stored at all (`kinds`). */
   'knowledge.list': { params: { scope?: string; scopeId?: string; kind?: string; kinds?: string[]; pinned?: boolean; cursor?: string; limit?: number; before?: number }; result: Page<KnowledgeItem> & { kinds?: KnowledgeKind[] } };
-  'knowledge.save': { params: Partial<KnowledgeItem> & { title: string; body: string; scope: KnowledgeItem['scope'] }; result: KnowledgeItem };
-  'knowledge.expire': { params: { id: string; reason?: string }; result: { ok: true } };
-  'knowledge.history': { params: { id: string }; result: KnowledgeItem[] };
-  /** CTX5: pin/unpin the current version in place (no new version); 'chat' tier like knowledge.save. */
-  'knowledge.pin': { params: { id: string; pinned: boolean }; result: KnowledgeItem };
   /** CTX5: forget permanently – every version of the item and its search rows. Owner only; `confirm` must be true. */
   'knowledge.forget': { params: { id: string; confirm: true }; result: { ok: true; ids: string[] } };
   'skills.list': { params: { every?: boolean } | void; result: SkillInfo[] }; // every: one row per copy, not per name (Settings › Skills & memory)
-  'skills.get': { params: { name: string }; result: { info: SkillInfo; body: string } };
   /** `modes` (CTX4): modes whose skill index lists the skill ([] = every mode); absent keeps the current ones. */
   'skills.save': { params: { name: string; description: string; body: string; ownerAgentId?: string; modes?: string[] }; result: SkillInfo };
   'skills.delete': { params: { name: string }; result: { ok: true } };
@@ -180,8 +171,6 @@ export interface Methods {
   /** CTX8, owner only: save a mode of your own (left-out fields keep the mode's or `from`'s values) / delete it (`restored`: the built-in is back). */
   'modes.save': { params: ModeSaveInput; result: ModeSaveResult };
   'modes.delete': { params: { key: string }; result: { ok: true; restored: boolean } };
-  /** B-044, owner only: opens <data>/modes (the own modes as files) in this PC's file manager. */
-  'modes.openFolder': { params: void; result: { ok: true } };
 
   // ----------------------------------------------------------------- files
   'files.upload': { params: { name: string; mime?: string; dataBase64: string }; result: FileRef };

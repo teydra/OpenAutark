@@ -1,6 +1,6 @@
 // The person's other PCs a file, folder or media tab can be opened on (B-081): the linked CEO PCs – the ones whose
 // files.path answers this PC (devices/sync/paths.ts) – with their names and whether they are online. One devices.list
-// on first need and after a reconnect, then 'device.upserted' / 'device.removed' keep it current; no polling. The
+// on first need and after a reconnect, then 'device.upserted' keeps it current (a removed PC arrives as revoked); no polling. The
 // three-dots menu's "Open on" and the new-tab page's Files cells read it.
 // Owns: that list, a PC's name for a path tab, and asking a PC for its data folder. Never: opens a tab or draws anything.
 
@@ -34,7 +34,6 @@ export function watchLinkedPcs(): void {
   if (watched || !can('devices.list')) return;
   watched = true;
   rpc.on('device.upserted', (device) => { linkedPcs.value = withDevice(linkedPcs.peek(), device); });
-  rpc.on('device.removed', ({ id }) => { linkedPcs.value = linkedPcs.peek().filter((entry) => entry.id !== id); });
   rpc.onOpen(refresh);
   refresh();
 }

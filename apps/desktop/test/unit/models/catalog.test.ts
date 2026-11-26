@@ -1,5 +1,5 @@
 // Model catalog: refresh from several providers, priors merge, coalescing/throttle, account
-// events, recent() and specialist models.
+// events and specialist models.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -118,21 +118,6 @@ test('two accounts of one provider share a model row', async () => {
   assert.deepEqual(h.catalog.get('claude:claude-opus-5-5')!.accounts.sort(), ['acc_c1', 'acc_c2']);
 });
 
-
-test('recent() returns the most used catalog models of finished runs in the last 30 days', async () => {
-  const h = await standardSetup();
-  let n = 0;
-  const run = (agentId: string, model: string, status: string, startedAt: number) => h.db.run(
-    'INSERT INTO runs (id, agent_id, trigger, model, status, started_at) VALUES (?, ?, ?, ?, ?, ?)', [`run_${++n}`, agentId, 'message', model, status, startedAt]);
-  for (let i = 0; i < 3; i++) run('ag_a', 'claude:claude-opus-5-5', 'done', T0 - i * 1000);
-  for (let i = 0; i < 2; i++) run('ag_b', 'codex:gpt-6.1-sol', 'done', T0 - i * 1000);
-  run('ag_a', 'codex:gpt-6-luna', 'done', T0);
-  run('ag_a', 'codex:gpt-6-luna', 'failed', T0); // not finished
-  for (let i = 0; i < 5; i++) run('ag_a', 'claude:claude-haiku-5-5', 'done', T0 - 40 * 24 * 60 * 60_000); // too old
-  run('ag_a', 'gone:model', 'done', T0); // no longer in the catalog
-  assert.deepEqual(h.catalog.recent(), ['claude:claude-opus-5-5', 'codex:gpt-6.1-sol', 'codex:gpt-6-luna']);
-  assert.deepEqual(h.catalog.recent('ag_b'), ['codex:gpt-6.1-sol']);
-});
 
 test('decision and embedding models are specialists: −1 ("never") for every other category', () => {
   const nimble = buildModel({ provider: 'ollama', engine: 'compatible', listed: { model: 'nimble:9b', name: 'nimble:9b', efforts: [] }, priors: Priors.parse({ models: [{ match: 'nimble*', strengths: { decision: 0.9 } }] }) });

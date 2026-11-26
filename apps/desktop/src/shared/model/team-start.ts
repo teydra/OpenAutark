@@ -1,39 +1,10 @@
-// F-51 start paths: the shapes of a team proposal (from a pattern or an imported agent system) and the local
-// pattern library – shared by runtime (runtime/importers, runtime/patterns, org/team-proposal.ts) and UI. B-059: no start flag – the first run
-// picks no team (B-047 D7).
-// Owns: plain-data shapes, limits and labels. Never: parsing, validation or creation (runtime).
-
-import type { Agent } from './org.ts';
-
-/** A task definition an imported system kept with an agent (CrewAI tasks.yaml): stored as a procedure note. */
-export interface ProposedTask { title: string; body: string }
-
-/** One agent of a proposal – edited by the person before anything is created. */
-export interface ProposedAgent {
-  /** Stable within its proposal ("a1", "f0-a2"); `reportsTo` names another key. */
-  key: string;
-  name: string;
-  role: string;
-  instructions: string;
-  /** A mode key of this app ('general' when nothing fits). */
-  mode: string;
-  /** An agent template of this app, when one is meant (its instructions are already in `instructions`). */
-  template?: string;
-  /** Skill names of this app only. */
-  skills: string[];
-  /** Key of the proposed agent this one reports to; absent = the root (the chosen manager, or the person). */
-  reportsTo?: string;
-  /** Key of the proposed agent whose work this one accompanies as companion (counter-role, runtime/companions). */
-  companionOf?: string;
-  /** Imported task definitions, stored as the agent's own procedure notes. */
-  tasks?: ProposedTask[];
-  /** false = shown but not created (the person may tick it). */
-  include: boolean;
-}
+// F-51: the shapes of the local team pattern library (runtime/patterns) – what patterns.find lists. B-059: no start
+// flag – the first run picks no team (B-047 D7).
+// Owns: plain-data shapes and limits. Never: parsing or reading (runtime).
 
 export type PatternSource = 'builtin' | 'saved' | 'imported';
 
-/** Where an imported or saved pattern came from (shown with it; a URL can be checked again on request). */
+/** Where an imported or saved pattern came from (shown with it). */
 export interface PatternProvenance {
   kind: 'url' | 'file' | 'org';
   /** The https URL or the file name (never a local path). */
@@ -58,20 +29,4 @@ export interface PatternSummary {
   updatedAt: number;
 }
 
-/** What a pattern kept and what it left out – never values of secrets. */
-export interface CompatibilityReport {
-  mapped: string[];
-  dropped: string[];
-}
-
-/** A pattern with its editable proposal and the notes for the manager. */
-export interface TeamPattern extends PatternSummary {
-  guide: string;
-  agents: ProposedAgent[];
-  report: CompatibilityReport;
-}
-
-export interface CreatedTeam { agents: Agent[] }
-
-export const MAX_PROPOSAL_AGENTS = 30;
 export const PATTERN_MAX_CHARS = 200_000;

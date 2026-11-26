@@ -70,7 +70,7 @@ test('events per tier: provider usage/models and feedback/knowledge for chat, ru
   assert.ok(mayReceive(device(['permissions'], true), 'system', 'settings.updated'));
   assert.ok(!mayReceive(device(['permissions'], false), 'system', 'settings.updated'));
   // B-084 (D6): Settings › Devices on the phone – the device events for 'settings' on a secure transport only
-  for (const event of ['device.upserted', 'device.removed', 'remote.updated', 'relay.updated'] as const) {
+  for (const event of ['device.upserted', 'remote.updated', 'relay.updated'] as const) {
     assert.ok(mayReceive(device(FULL), 'system', event), event);
     assert.ok(!mayReceive(device(FULL, false), 'system', event), `${event}: not over plain LAN http`);
     assert.ok(!mayReceive(device(['todo', 'chat', 'tasks', 'manage', 'permissions']), 'system', event), `${event}: needs settings`);
@@ -122,7 +122,7 @@ test('a revoked device loses its live connections at once; other devices and the
   await settle();
   assert.equal(phone.raw.closed, true);
   assert.equal(other.raw.closed, false);
-  f.bus.emit('device.removed', { id: 'dev_phone_b' });
+  f.bus.emit('device.upserted', { id: 'dev_phone_b', status: 'online', revokedAt: 2 } as never); // revokedAt alone also ends it
   await settle();
   assert.equal(other.raw.closed, true);
   assert.ok((await owner.call<{ kind: string }>('session.info')).kind === 'owner', 'owner connections stay');

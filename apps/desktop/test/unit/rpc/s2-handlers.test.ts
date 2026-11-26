@@ -55,7 +55,6 @@ function setup() {
     catalog: {
       list: record('catalog.list', [{ id: 'codex:gpt-6.1-sol' }]),
       get: (id: string) => (id === 'claude:claude-opus-5-5' ? { id, efforts: ['low', 'high', 'max'] } : undefined),
-      recent: record('catalog.recent', ['codex:gpt-6.1-sol']),
     },
     org: { get: (id: string) => (id === agent.id ? agent : undefined) },
     modes: { get: (key: string) => ({ key }) },
@@ -74,8 +73,7 @@ function setup() {
   } as unknown as RuntimeServices;
   const extras = {
     catalogRefresh: recordAsync('extras.catalogRefresh', { models: 42, fetchedAt: 5 }),
-    catalogStatus: record('extras.catalogStatus', { models: 42, available: 40, refreshedAt: 5 }),
-    policies: { get: record('policies.get', null), set: record('policies.set') },
+    policies: { set: record('policies.set') },
     mesh: { rename: record('mesh.rename', { id: 'dev_laptop000001' }), revoke: record('mesh.revoke') },
     pwa: {
       state: recordAsync('pwa.state', { enabled: true }),
@@ -122,8 +120,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.loginCode', // B-091: the Claude page's code from the phone (handler: rpc/phone-access.test.ts)
     'accounts.setupCredits', // 23.11.2026: "Let the AI set it up" for a plan's API credits (accounts/api-credits.test.ts)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
-    'usage.list', 'models.list', 'models.recent', 'models.getPolicy', 'models.setPolicy', 'routing.preview', 'catalog.refresh', 'efforts.forModel',
-    'catalog.status',
+    'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
     'accounts.useReset', 'accounts.test', // B-044 (owner)
     'accounts.try', // B-051 (owner): one tiny real turn on one account (handler: accounts/try-rpc.test.ts)
     'models.uses', 'models.setUse', // what each use resolves to now (models/uses.test.ts) – the owner and the secure phone, like accounts.*
@@ -131,12 +128,12 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.list', 'secrets.save', 'secrets.delete', 'secrets.capture',
     'secrets.fromMessage', // 16.11.2026: a key or a marked piece of a message into the catalog (secrets/text-capture.test.ts)
     'secrets.groups', 'secrets.saveGroup', 'secrets.deleteGroup', // X05
-    'secrets.folder', 'secrets.openFolder', // B-044 (SECRETS): the metadata files' state; open <data>/secrets (owner)
+    'secrets.folder', // B-044 (SECRETS): the metadata files' state
     'secrets.import', // 29.10.2026: a password export into the catalog
     'secrets.export', // B-075 (owner 04.11.2026): the chosen entries into one CSV file
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.bye', 'devices.wake', // 19.11.2026: the goodbye (main) and Wake
-    'pwa.state', 'pwa.enable', 'pwa.link', 'pwa.revoke', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'pwa.exchange', 'computer.preview',
+    'pwa.state', 'pwa.enable', 'pwa.link', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'pwa.exchange', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
     'feedback.create', 'feedback.list', 'feedback.send', 'feedback.dismiss', 'feedback.status', 'feedback.context',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
@@ -156,9 +153,8 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'pwa.pushSubscribe': 'any', 'pwa.pushConfig': 'any', 'pwa.pushUnsubscribe': 'any', 'pwa.exchange': 'any',
     'theme.get': { person: true, base: 'any' }, // also an employee's device
     // DEV2 tiers
-    'usage.list': CHAT, 'models.list': CHAT, 'models.recent': CHAT, 'models.getPolicy': CHAT, 'efforts.forModel': CHAT,
+    'usage.list': CHAT, 'models.list': CHAT,
     'models.setPolicy': MANAGE, 'routing.preview': MANAGE,
-    'catalog.status': CHAT,
     'spend.list': PERMISSIONS, 'secrets.list': PERMISSIONS, 'secrets.save': PERMISSIONS, 'secrets.folder': PERMISSIONS,
     'secrets.groups': PERMISSIONS, 'secrets.saveGroup': PERMISSIONS, 'secrets.delete': PERMISSIONS, 'secrets.deleteGroup': PERMISSIONS,
     'secrets.import': PERMISSIONS, // 29.10.2026: creates only, like a phone's saveGroup
@@ -257,20 +253,15 @@ test('B-044 accounts.useReset and accounts.test: the owner and the secure phone 
   await rejectsCode(call('accounts.test', { provider: 'openai' }, FULL_LAN), 'forbidden');
 });
 
-test('models, policies, routing preview and efforts', async () => {
+test('models, policies and routing preview', async () => {
   const { call, named, calls } = setup();
   await call('models.list', { refresh: true });
   assert.deepEqual(calls.slice(-2).map((entry) => entry[0]), ['extras.catalogRefresh', 'catalog.list']);
-  assert.deepEqual(await call('catalog.refresh'), { ok: true, models: 42, fetchedAt: 5, refreshedAt: 5 });
-  assert.deepEqual(await call('catalog.status', undefined, BROWSER), { models: 42, available: 40, refreshedAt: 5 });
-  assert.deepEqual(await call('efforts.forModel', { modelId: 'claude:claude-opus-5-5' }), ['low', 'high', 'max']);
-  assert.deepEqual(await call('efforts.forModel', { modelId: 'openrouter:anthropic/unknown' }), []);
 
   await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'] } });
   assert.deepEqual(named('policies.set')[0], ['policies.set', { agentId: 'ag_01jab3k9z7mx2c4q' }, { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'], pinBy: { name: 'Stanislaus', at: 1_000 } }]);
   await rejectsCode(call('models.setPolicy', { policy: { floorTier: 'frontier', ceilingTier: 'small' } }), 'bad_request');
   await rejectsCode(call('models.setPolicy', { policy: { effort: 'turbo' } }), 'bad_request');
-  assert.equal(await call('models.getPolicy'), null);
 
   await call('routing.preview', { agentId: 'ag_01jab3k9z7mx2c4q', text: 'cut the intro video' });
   const first = named('router.route')[0][1] as { mode: { key: string }; text: string };
@@ -400,16 +391,13 @@ test('DEV2: chat devices read usage and models without refreshing; manage refres
   await call('models.list', { refresh: true }, BROWSER);
   assert.deepEqual(named('accounts.usage')[0], ['accounts.usage', false]);
   assert.equal(named('extras.catalogRefresh').length, 0);
-  assert.deepEqual(await call('models.recent', undefined, BROWSER), ['codex:gpt-6.1-sol']);
-  assert.equal(await call('models.getPolicy', { agentId: 'ag_01jab3k9z7mx2c4q' }, BROWSER), null);
-  assert.deepEqual(await call('efforts.forModel', { modelId: 'claude:claude-opus-5-5' }, BROWSER), ['low', 'high', 'max']);
   await rejectsCode(call('models.setPolicy', { policy: { effort: 'high' } }, BROWSER), 'forbidden');
   await rejectsCode(call('routing.preview', { agentId: 'ag_01jab3k9z7mx2c4q' }, BROWSER), 'forbidden');
   await call('usage.list', { refresh: true }, FULL_LAN);
   assert.deepEqual(named('accounts.usage')[1], ['accounts.usage', true]);
   await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { effort: 'high' } }, FULL_LAN);
   assert.equal(named('policies.set').length, 1);
-  for (const method of ['catalog.refresh', 'pwa.state']) await rejectsCode(call(method, undefined, FULL_SECURE), 'forbidden');
+  await rejectsCode(call('pwa.state', undefined, FULL_SECURE), 'forbidden');
   await rejectsCode(call('devices.list', undefined, FULL_LAN), 'forbidden'); // B-084: secure phone yes, plain LAN no
   for (const method of ['accounts.list', 'accounts.install']) await rejectsCode(call(method, method === 'accounts.install' ? { provider: 'codex' } : undefined, FULL_LAN), 'forbidden');
 });

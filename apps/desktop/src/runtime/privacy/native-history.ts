@@ -23,13 +23,6 @@ export interface NativeHistoryDeps {
   accountsRoots: readonly string[];
 }
 
-export interface ProviderHistoryState {
-  /** Always zero: Codex threads are no longer deleted after a Forget (the shape stays for the method). */
-  codex: { deleted: number; waiting: number; failed: number };
-  /** Claude Code accounts whose history the person can delete (this app's isolated homes on this PC). */
-  claude: Array<{ accountId: string; label: string; sessions: number; running: boolean }>;
-}
-
 export interface PurgeResult { accountId: string; label: string; purged: boolean; renewed: number; message?: string }
 
 const inside = (child: string, parent: string) => {
@@ -42,16 +35,6 @@ export class NativeHistory {
 
   constructor(deps: NativeHistoryDeps) {
     this.d = deps;
-  }
-
-  /** The Claude Code accounts the person may clear. */
-  state(): ProviderHistoryState {
-    const claude = this.purgeable().map((account) => ({
-      accountId: account.id, label: account.label,
-      sessions: Number(this.d.db.get<{ n: number }>(`SELECT count(*) AS n FROM engine_sessions WHERE engine = 'claude' AND account_id = ?`, [account.id])?.n ?? 0),
-      running: this.running(account.id),
-    }));
-    return { codex: { deleted: 0, waiting: 0, failed: 0 }, claude };
   }
 
   /** Deletes every Claude Code history of one isolated account home of this app (the person's explicit action). */

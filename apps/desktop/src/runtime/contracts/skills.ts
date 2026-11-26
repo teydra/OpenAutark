@@ -37,7 +37,6 @@ declare module './models.ts' {
     catalog?(): SkillInfo[];
     open?(id: string): SkillDocument;
     edit?(id: string, revision: string, body: string): SkillDocument;
-    create?(name: string, description: string): SkillDocument;
     /** Addition (CTX4): `modes` replaces the skill's modes ([] = every mode); absent keeps them. */
     save(input: SkillSaveInput): SkillInfo;
     /**

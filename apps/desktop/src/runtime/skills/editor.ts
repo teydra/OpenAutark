@@ -60,8 +60,3 @@ export function editSkill(entry: EditableSkill, revision: string, body: string):
   // Older clients may still send drafts: never claim they were saved.
   throw new WorkforceError('unavailable', SKILL_EDITOR_WRITE_UNAVAILABLE);
 }
-
-export function createSkill(_base: string, _name: string, _description: string): never {
-  // No blank skill that this new editor cannot then save. Legacy skills.save stays unchanged.
-  throw new WorkforceError('unavailable', SKILL_EDITOR_WRITE_UNAVAILABLE);
-}

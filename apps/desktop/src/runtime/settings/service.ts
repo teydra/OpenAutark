@@ -3,7 +3,7 @@
 // schema.ts), and settings.schema.json beside it. The person, an agent or a script edits the file with any editor;
 // the data folder watcher hands the edit over (fromDisk) and it applies like an update (a missing key or null: the
 // default). Each section is checked on its own: one that is not valid is not applied – its last good value stays,
-// the file keeps it as written with the reason above it – and a quiet notice names it ('settings.notice'; held() lists
+// the file keeps it as written with the reason above it – and a quiet notice names it (notice(), read by system.info; held() lists
 // such sections, so a writer of one key can leave a section alone that an update would replace); a key no
 // section knows is left out. After every read and change the file is written again when its text differs from the
 // whole, current one (comments never stale; an older file holding only the values that differ from the defaults
@@ -16,7 +16,7 @@
 // mode's three Ask switches and the Secure lists kept ready in it are the person's too). REVIEW-2 9: the section last applied
 // is also kept in the database (kv 'settings.security'), so the first read after a start puts back an edit made while the
 // app was closed; with no record yet (the first start of this version, a new company) the file's section is taken.
-// Owns: these rules and the 'settings.updated' / 'settings.notice' events. Never: secret values (only ids such as
+// Owns: these rules and the 'settings.updated' event. Never: secret values (only ids such as
 // calendar.googleSecretId), a partial write of an invalid result, or polling.
 
 import { KvRepo } from '../store/kv.ts';
@@ -266,12 +266,11 @@ export class SettingsStore implements SettingsService {
     }
   }
 
-  /** The notice for the problems now (and `whole`: the file cannot be used at all); told only when it changes. */
+  /** The notice for the problems now (and `whole`: the file cannot be used at all); logged only when it changes. */
   private setNotice(whole: string | undefined): void {
     const text = whole || this.problems.length ? noticeText(this.problems, whole) : undefined;
     if (text === this.noticeText) return;
     this.noticeText = text;
     if (text) this.deps.log?.warn('settings.json not fully applied', { detail: text });
-    this.deps.bus.emit('settings.notice', text ? { text } : {});
   }
 }

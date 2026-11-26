@@ -3,8 +3,8 @@
 // (no deviceId), another PC of the person's own, or – on an employee's PC – a PC of the company they work for. With no
 // other PC linked there is nothing to say, so nothing shows. The agent page names it ("Runs on", with a move to another
 // own PC – the runtime's 'Works on', agents.update deviceId), the team list names it for an agent that is not here, and
-// the live bar names the PC whose run it shows. Every PC row comes from devices.list once, then 'device.upserted' /
-// 'device.removed' keep it current; no polling.
+// the live bar names the PC whose run it shows. Every PC row comes from devices.list once, then 'device.upserted' keeps
+// it current (a removed PC arrives as revoked); no polling.
 // Owns: that PC list, the rule and its words. Never: moves an agent itself or draws anything.
 
 import { signal } from '@preact/signals';
@@ -28,7 +28,6 @@ export function watchPcs(): void {
     const rest = pcs.peek().filter((entry) => entry.id !== device.id);
     pcs.value = isPc(device) ? [...rest, device] : rest;
   });
-  rpc.on('device.removed', ({ id }) => { pcs.value = pcs.peek().filter((entry) => entry.id !== id); });
   rpc.onOpen(refresh);
   refresh();
 }

@@ -755,8 +755,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   hire the copy with `agents.create`, copy `SYSTEM.md` and `skills/` with the terminal (not `agent.json`), adapt the
   name, carry over model pin, effort, voice, team and home with `agents.update`, optionally copy memory notes, tell the
   person. The team menu's "Duplicate…" (shown only when `can('agents.create')`) opens the Manager's 1:1 with "Duplicate
-  <name>" in the composer (`duplicateRequest` in `team/set-up-with-ai.ts`). Export writes one redacted JSON file. Team patterns (`patterns/*`, `resources/patterns`) let a manager create a
-  whole team (`patterns.find/load`, `org/team-proposal.ts`); importing an agent system from elsewhere is the skill
+  <name>" in the composer (`duplicateRequest` in `team/set-up-with-ai.ts`). Export writes one redacted JSON file. Team patterns (`patterns/*`, `resources/patterns`) are example teams a
+  manager reads (`patterns.find/load`) and hires from with `agents.create`; importing an agent system from elsewhere is the skill
   `import-agent-system` (the AI reads CrewAI, Claude subagents, AGENTS.md or role lists and calls `agents.create`).
 * **The agent's folder** (`agent-core/*`): `<data>/agents/<id>/SYSTEM.md` is the one source of its instructions (the
   database column caches the last good text), `skills/` its Main Skills, `agent.json` its label and home project.
@@ -2155,7 +2155,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   backup and restore, provider histories and the feedback inbox; `manage` for `system.root`, `chats.export`,
   `skills.delete`, `modes.*`, local command servers and the mailbox; `permissions` for `secrets.export`). Owner-only stay
   `feedback.setup`, `knowledge.forget` and what opens a window on the PC's own screen (`files.open`/`openPath`,
-  `secrets.openFolder`, `modes.openFolder`, `agents.openHome`, `system.install`, `computer.preview`). A
+  `system.install`, `computer.preview`). A
   sign-in whose answer returns to the PC's own 127.0.0.1 address (Google Calendar, an app's MCP OAuth, a browser plan
   sign-in) opens in the PC's side pane – `side.open {url}` → `{ok, tab}` (`manage` + secure, host op `sideBrowser`
   'open', `PANE_MISSING` without a pane) – and the phone shows that tab in its pane sheet (`ui/workspace/phone-tabs.ts`

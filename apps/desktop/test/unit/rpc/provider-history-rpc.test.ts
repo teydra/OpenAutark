@@ -1,4 +1,4 @@
-// Provider histories (rpc/handlers/provider-history.ts): listing and purging a provider's history is the owner's – on the
+// Provider histories (rpc/handlers/provider-history.ts): purging a provider's history is the owner's – on the
 // PC and (16.11.2026) from the owner's phone with 'settings' on a secure transport; a purge needs confirm: true and reaches
 // the privacy service.
 
@@ -11,7 +11,7 @@ import { OWNER, PHONE, TestClient, rpcFixture } from './s1-helpers.ts';
 test("provider histories are the owner's and the owner's secure settings phone's", () => {
   const table = new HandlerTable();
   history(table);
-  for (const method of ['privacy.providerHistories', 'privacy.purgeProviderHistory']) assert.deepEqual(table.get(method)?.scope, { capability: 'settings', secure: true }, method);
+  assert.deepEqual(table.get('privacy.purgeProviderHistory')?.scope, { capability: 'settings', secure: true });
 });
 
 test('a purge needs confirm and reaches the privacy service', async () => {
@@ -22,12 +22,11 @@ test('a purge needs confirm and reaches the privacy service', async () => {
     const owner = new TestClient(f.server, OWNER);
     const calls: unknown[][] = [];
     f.services.privacy = {
-      providerHistories: () => ({ codex: { deleted: 0, waiting: 0, failed: 0 }, claude: [] }),
       purgeProviderHistory: async (id: string) => { calls.push(['purge', id]); return { accountId: id, label: 'L', purged: true, renewed: 0 }; },
     } as never;
     await assert.rejects(owner.call('privacy.purgeProviderHistory', { accountId: 'acc_1' }), /confirm/);
     await owner.call('privacy.purgeProviderHistory', { accountId: 'acc_1', confirm: true });
     assert.deepEqual(calls.at(-1), ['purge', 'acc_1']);
-    await assert.rejects(new TestClient(f.server, PHONE).call('privacy.providerHistories'));
+    await assert.rejects(new TestClient(f.server, PHONE).call('privacy.purgeProviderHistory', { accountId: 'acc_1', confirm: true }));
   } finally { f.cleanup(); }
 });

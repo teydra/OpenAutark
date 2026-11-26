@@ -28,8 +28,6 @@ declare module '../contracts/models.ts' {
     save(input: ModeSaveInput): ModeSaveResult;
     /** Addition (CTX8): deletes a user mode; `restored` when a built-in mode of that key is back. Built-ins stay. */
     remove(key: string): { restored: boolean };
-    /** Addition (B-044), optional so simple fakes stay valid: <data>/modes, created when missing; undefined while user modes are off. */
-    folder?(): string | undefined;
   }
 }
 
@@ -131,13 +129,6 @@ export class ModeLibrary implements ModeService {
     const restored = this.load().modes.get(key)?.source === 'builtin';
     this.options.onChange?.(key);
     return { restored };
-  }
-
-  /** B-044: the folder of the own modes (Settings › Modes › Open folder; a file there is a mode) – created when missing. */
-  folder(): string | undefined {
-    if (!this.userDir) return undefined;
-    mkdirSync(this.userDir, { recursive: true });
-    return this.userDir;
   }
 
   private roots(): Array<{ dir: string; source: 'builtin' | 'user' }> {

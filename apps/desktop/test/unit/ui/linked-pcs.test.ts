@@ -57,7 +57,7 @@ test('watchLinkedPcs lists once, follows the device events and reads again after
   assert.equal(linkedPcs.value[0].status, 'offline');
   heard.get('device.upserted')!(pc('laptop', { name: 'Laptop' }));
   assert.deepEqual(linkedPcs.value.map((d) => d.id), ['tower', 'laptop']);
-  heard.get('device.removed')!({ id: 'tower' });
+  heard.get('device.upserted')!(pc('tower', { name: 'Tower', status: 'revoked' }));
   assert.deepEqual(linkedPcs.value.map((d) => d.id), ['laptop']);
 
   answer = [pc('tower', { name: 'Tower' })];

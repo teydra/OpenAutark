@@ -1,6 +1,5 @@
-// RPC handlers (wave 2; B-044: the Claude Code account rows of Settings › Models): privacy.providerHistories
-// and privacy.purgeProviderHistory (confirm: true) – they name and clear this PC's provider account folders through the
-// provider's CLI: the owner and, 16.11.2026, the owner's own phone with 'settings' on a secure transport (Settings › Models
+// RPC handler (wave 2; B-044: the Claude Code account rows of Settings › Models): privacy.purgeProviderHistory
+// (confirm: true) – it clears one of this PC's provider account folders through the provider's CLI: the owner and, 16.11.2026, the owner's own phone with 'settings' on a secure transport (Settings › Models
 // on the phone, like accounts.*).
 // Owns: param checks. Never: business logic (privacy/native-history.ts via privacy/service.ts).
 
@@ -19,10 +18,6 @@ function privacy(services: RuntimeServices) {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('privacy.providerHistories', (params, ctx) => {
-    onlyKeys(input(params ?? {}), []);
-    return privacy(ctx.services).providerHistories();
-  }, SECURE_SETTINGS);
   table.add('privacy.purgeProviderHistory', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['accountId', 'confirm']);

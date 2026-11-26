@@ -7,7 +7,7 @@
 // as remote.*) – Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
-// Everything else (pwa.state/enable/link/revoke, computer.preview) is owner-only.
+// Everything else (pwa.state/enable/link, computer.preview) is owner-only; a phone or browser is removed with devices.revoke.
 // Never: implements mesh/PWA behaviour.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -99,10 +99,6 @@ export function register(table: HandlerTable): void {
     const route = optText(o, 'route', { max: 210 });
     if (route !== undefined && !isPhoneRoute(route)) bad('route', 'an app route such as #/home or #/chat/<id>');
     return ctx.extras.pwa.link({ name: optText(o, 'name', { max: 60 }), ...(route ? { route } : {}) });
-  });
-  table.add('pwa.revoke', async (params, ctx) => {
-    await ctx.extras.pwa.revoke(id(input(params), 'deviceId'));
-    return { ok: true };
   });
   table.add('pwa.pushSubscribe', (params, ctx) => {
     const o = input(params);

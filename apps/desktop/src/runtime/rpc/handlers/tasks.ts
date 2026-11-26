@@ -2,10 +2,10 @@
 // tasks.create (to: an agent, 'human', a colleague, 'team' – Autark picks – or 'me'; kind 'quest' or a to-do in a quest),
 // tasks.update (fields, its time, its quest, the plan, status 'open' to resume or reopen), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
 // *answer*: stored, the person's line posted, its author woken). A task without a chat is chat-free (the origin is
-// runtime-written). tasks.share ("Share to chat…") lives in handlers/task-links.ts.
+// runtime-written).
 // Owns: param checks and scope rules. Never: business logic – it delegates to the task service and the scheduler. A
-// device without the 'tasks' capability may only finish the person's to-dos, not agents' work. Changing, deleting or
-// running schedules needs 'manage'.
+// device without the 'tasks' capability may only finish the person's to-dos, not agents' work. Changing or deleting
+// schedules needs 'manage'.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -17,7 +17,6 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decline.ts';
 import { POST_PRIORITIES, rewordPost } from '../../schedules/post.ts';
-import { registerTaskLinks } from './task-links.ts';
 import { PREVIEW_MAX, previewTimes } from '../../schedules/preview.ts';
 import {
   bad, capJson, id, ids, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optStrings, optText, text,
@@ -129,18 +128,6 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   }, HUMAN_ID);
 }
 
-/** Reorders within the slots the tasks already occupy, so other tasks keep their places. */
-function reorder(params: unknown, ctx: HandlerContext): { ok: true } {
-  const order = ids(input(params), 'ids', 500);
-  const tasks = order.map((taskId) => taskOrThrow(ctx.services, taskId));
-  const slots = tasks.map((task) => task.sort).sort((a, b) => a - b);
-  for (let i = 1; i < slots.length; i++) if (slots[i] <= slots[i - 1]) slots[i] = slots[i - 1] + 0.001;
-  tasks.forEach((task, index) => {
-    if (task.sort !== slots[index]) ctx.services.tasks.update(task.id, { sort: slots[index] }, HUMAN_ID);
-  });
-  return { ok: true };
-}
-
 /** Settings › Scheduled (owner 21.11.2026): a scheduled message moves to another chat – one its author is in. */
 function movedTo(services: RuntimeServices, schedule: Schedule, conversationId: string): string {
   if (schedule.kind !== 'message') throw new WorkforceError('bad_request', 'Only a scheduled message moves to another chat.', { details: { scheduleId: schedule.id } });
@@ -175,13 +162,10 @@ export function register(table: HandlerTable): void {
     return ctx.services.tasks.undo(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, optText(o, 'changeId', { max: 40 }));
   }, TODO);
   table.add('tasks.finish', (params, ctx) => finish(params, ctx), TODO);
-  table.add('tasks.reorder', (params, ctx) => reorder(params, ctx), TASKS);
   table.add('tasks.delete', (params, ctx) => {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };
   }, TASKS);
-
-  registerTaskLinks(table, taskOrThrow); // B-054: tasks.share
 
   // ---------------------------------------------------------------- human to-dos
   table.add('todos.list', (params, ctx) => ctx.services.tasks.todos(optNum(input(params), 'limit', { min: 1, max: 200 }) ?? 50), TODO);
@@ -257,10 +241,6 @@ export function register(table: HandlerTable): void {
     const scheduleId = id(input(params));
     ctx.services.scheduler.get(scheduleId) ?? notFound('Schedule', { scheduleId });
     ctx.services.scheduler.remove(scheduleId);
-    return { ok: true };
-  }, MANAGE);
-  table.add('schedules.runNow', (params, ctx) => {
-    ctx.services.scheduler.runNow(id(input(params)));
     return { ok: true };
   }, MANAGE);
 }

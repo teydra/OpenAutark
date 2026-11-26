@@ -1,6 +1,6 @@
 // Claude Code model listing edge cases against the scripted CLI (claude-fixture.ts) – no real
 // binary, no network: the 1M variant's bracket-free catalog id passes the RPC model-id checks
-// (models.setPolicy pin/prefer/avoid, efforts.forModel) and runs as `--model <id>[1m]`; a probe
+// (models.setPolicy pin/prefer/avoid) and runs as `--model <id>[1m]`; a probe
 // that does not answer keeps the last good list, is retried after a minute and, with
 // no list yet, throws so the catalog keeps its previous listing.
 
@@ -55,7 +55,6 @@ test('claude models: the 1M variant has a bracket-free catalog id the RPC accept
   const { call, set } = rpc(ids);
   for (const id of ids) {
     await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { pin: id, prefer: [id], avoid: [id] } });
-    assert.deepEqual(await call('efforts.forModel', { modelId: id }), ['low', 'high'], id);
   }
   assert.deepEqual(set.at(2), [{ agentId: 'ag_01jab3k9z7mx2c4q' }, { pin: 'claude:claude-sonnet-5-5-1m', prefer: ['claude:claude-sonnet-5-5-1m'], avoid: ['claude:claude-sonnet-5-5-1m'] }]);
 

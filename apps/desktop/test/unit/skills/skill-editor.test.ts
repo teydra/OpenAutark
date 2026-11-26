@@ -1,7 +1,7 @@
 // Real synthetic files only: the new writer is unavailable, not falsely marked safe.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
@@ -78,15 +78,11 @@ test('deleted, recreated and renamed targets conflict without recreating', t => 
   assert.ok(readFileSync(path.join(doc.info.path + '-moved', 'SKILL.md')).equals(raw));
 });
 
-test('new create fails closed with no directories, legacy save remains usable', t => {
+test('skills.save writes a new skill (the editor only edits copies)', t => {
   const f = fixture(t);
-  assert.throws(() => f.skills.create('new', 'purpose'), code('unavailable'));
   assert.deepEqual(readdirSync(f.root), []);
   const legacy = f.skills.save({ name: 'desktop', description: 'purpose', body: '# Existing desktop API' });
   assert.match(readFileSync(path.join(legacy.path, 'SKILL.md'), 'utf8'), /Existing desktop API/);
-  const original = readFileSync(path.join(legacy.path, 'SKILL.md'));
-  assert.throws(() => f.skills.create('desktop', 'overwrite'), code('conflict'));
-  assert.ok(readFileSync(path.join(legacy.path, 'SKILL.md')).equals(original));
 });
 
 test('junction copies cannot read or overwrite an outside original', t => {
@@ -95,8 +91,6 @@ test('junction copies cannot read or overwrite an outside original', t => {
   const link = path.join(f.workspace, 'skills/redirect'); symlinkSync(path.dirname(outside), link, 'junction');
   assert.equal(f.skills.catalog().length, 0);
   assert.throws(() => f.skills.open(skillId(path.join(link, 'SKILL.md'))), code('conflict'));
-  rmSync(link); rmdirSync(path.join(f.workspace, 'skills')); symlinkSync(f.root, path.join(f.workspace, 'skills'), 'junction');
-  assert.throws(() => f.skills.create('new', 'purpose'), code('unavailable'));
   assert.equal(readFileSync(outside, 'utf8'), '---\nname: outside\n---\nPrivate');
 });
 

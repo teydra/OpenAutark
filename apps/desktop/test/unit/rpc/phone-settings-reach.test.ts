@@ -47,7 +47,7 @@ const OPENED: Record<string, typeof SETTINGS> = {
   'system.backup': SETTINGS, 'system.restore': SETTINGS, 'system.restoreStatus': SETTINGS, 'system.restartRuntime': SETTINGS,
   'system.root': MANAGE, 'chats.export': MANAGE,
   // Settings › Models (a Claude Code account's stored sessions)
-  'privacy.providerHistories': SETTINGS, 'privacy.purgeProviderHistory': SETTINGS,
+  'privacy.purgeProviderHistory': SETTINGS,
   // Settings › Feedback › Inbox
   'feedback.inboxList': SETTINGS, 'feedback.inboxFetch': SETTINGS, 'feedback.inboxRemove': SETTINGS, 'feedback.inboxMark': SETTINGS,
   'feedback.inboxImage': SETTINGS,
@@ -61,7 +61,7 @@ const OPENED: Record<string, typeof SETTINGS> = {
 /** People of the organisation keep their own variants of these (their own calendars, people/rpc-calendar.ts). */
 const PERSON_VARIANTS = new Set(['calendar.addIcs', 'calendar.removeSource']);
 /** What opens a window on the PC's own screen stays with the PC (the phone opens the same file in its pane, files.readPath). */
-const PC_SCREEN = ['files.open', 'files.openPath', 'secrets.openFolder', 'modes.openFolder', 'agents.openHome', 'system.install', 'computer.preview'];
+const PC_SCREEN = ['files.open', 'files.openPath', 'system.install', 'computer.preview'];
 /** Methods the Settings pages name that stay off the phone, and why (each one's page says what happens instead). */
 const PAGE_EXCEPTIONS: Record<string, string> = {
   'files.openPath': "the PC's file manager; on the phone the same folder opens in the pane (open-file.ts openPathHere)",

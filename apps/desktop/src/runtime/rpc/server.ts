@@ -248,7 +248,7 @@ export class RpcServer {
 
   private forward(event: EventName, data: unknown): void {
     if (event === 'run.upserted') this.rememberRun(data as Run);
-    if (event === 'device.upserted' || event === 'device.removed') this.dropRevoked(event, data);
+    if (event === 'device.upserted') this.dropRevoked(data as Device);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (!this.clients.size) return;
     let topic: Topic;
@@ -349,9 +349,8 @@ export class RpcServer {
   }
 
   /** A revoked or removed phone/browser loses its live connections immediately, not at the next reconnect. */
-  private dropRevoked(event: EventName, data: unknown): void {
-    const device = data as Partial<Device> | undefined;
-    if (!device?.id || (event === 'device.upserted' && device.status !== 'revoked' && !device.revokedAt)) return;
+  private dropRevoked(device: Partial<Device> | undefined): void {
+    if (!device?.id || (device.status !== 'revoked' && !device.revokedAt)) return;
     for (const client of [...this.clients]) if (client.scope.kind === 'device' && client.scope.deviceId === device.id) this.drop(client);
   }
 

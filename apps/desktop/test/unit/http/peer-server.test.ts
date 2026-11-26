@@ -179,7 +179,7 @@ test('device and settings events open, move and close it; mode off never opens',
 
     f.config.mode = 'lan';
     f.setLinked(false);
-    f.bus.emit('device.removed', { id: 'dev_other00000001' });
+    f.bus.emit('device.upserted', { id: 'dev_other00000001', status: 'revoked', revokedAt: 1 } as never);
     await f.server.update();
     assert.equal(f.server.state().status, 'closed');
   } finally {

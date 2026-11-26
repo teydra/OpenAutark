@@ -27,7 +27,6 @@ import { register as remote } from './remote.ts'; // connect PCs by Remote ID or
 import { register as relay } from './relay.ts'; // the meeting server's state (devices/rendezvous)
 import { register as taskCenter } from './task-center.ts'; // quick tasks and "Send to…"
 import { register as references } from './references.ts'; // "Remember why…" (references.remember)
-import { register as teamStart } from './team-start.ts'; // F-51: team patterns
 import { register as calls } from './calls.ts'; // realtime voice sessions
 import { register as repair } from './repair.ts'; // 23.10.: repair screen after a broken upgrade or a crash loop (also served by repair/server.ts)
 import { register as people } from './people.ts'; // F-52: people of the organisation (owner admin, joining, person variants)
@@ -56,7 +55,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, skillEditor, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, teamStart, calls, repair, people, providerHistory, notes, agentCore, calendar, day, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, securityApprovals, voicePlan, rpcMethods, session];
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, skillEditor, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, repair, people, providerHistory, notes, agentCore, calendar, day, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, securityApprovals, voicePlan, rpcMethods, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

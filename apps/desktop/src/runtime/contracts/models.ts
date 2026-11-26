@@ -67,7 +67,6 @@ export interface ModelCatalog {
   list(): ModelInfo[];
   get(id: string): ModelInfo | undefined;
   refresh(options?: { force?: boolean }): Promise<void>;
-  recent(agentId?: string): string[];
 }
 
 export interface RouteRequest {

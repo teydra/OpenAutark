@@ -168,7 +168,6 @@ export function createNetwork(options: NetworkOptions): Network {
       const status = core.catalog.status();
       return { models: status.models, fetchedAt: status.refreshedAt ?? s.clock.now() };
     },
-    catalogStatus: () => core.catalog.status(), // RT5: catalog sizes (models, available, last refresh)
     remote: devices.remote, // connecting PCs (Settings › Devices)
     relay: { state: () => devices.meeting.state() }, // the meeting server
   };

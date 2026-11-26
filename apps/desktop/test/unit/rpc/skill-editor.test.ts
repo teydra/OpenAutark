@@ -12,14 +12,13 @@ import { TestClient, rpcFixture } from './s1-helpers.ts';
 const methods: Record<string, unknown> = {
   'skills.catalog': undefined, 'skills.open': { id: 'a'.repeat(64) },
   'skills.edit': { id: 'a'.repeat(64), revision: 'b'.repeat(64), body: 'draft' },
-  'skills.create': { name: 'new', description: 'purpose' },
 };
 const code = (value: string) => (error: unknown) => (error as { code?: string }).code === value;
 
 test('unsafe transport, missing Settings, person, peer, external and agent are rejected before service effects', async t => {
   const f = rpcFixture({ table: createHandlerTable() }); t.after(f.cleanup);
   let calls = 0;
-  Object.assign(f.services, { skills: Object.fromEntries(['catalog', 'open', 'edit', 'create'].map(name => [name, () => { calls++; }])) });
+  Object.assign(f.services, { skills: Object.fromEntries(['catalog', 'open', 'edit'].map(name => [name, () => { calls++; }])) });
   const scopes: ClientScope[] = [
     { kind: 'device', deviceId: 'lan', capabilities: ['settings'], secure: false },
     { kind: 'device', deviceId: 'unknown', capabilities: ['settings'] },
@@ -36,7 +35,7 @@ test('unsafe transport, missing Settings, person, peer, external and agent are r
   assert.equal(calls, 0);
 });
 
-test('secure Settings-only phone reads; create/edit fail closed via real service with original unchanged', async t => {
+test('secure Settings-only phone reads; edit fails closed via real service with original unchanged', async t => {
   const f = rpcFixture({ table: createHandlerTable() }); t.after(f.cleanup);
   const skills = new SkillLibrary({ paths: f.paths, home: '', clock: f.clock });
   Object.assign(f.services, { skills });
@@ -44,7 +43,6 @@ test('secure Settings-only phone reads; create/edit fail closed via real service
   const info = skills.save({ name: 'phone-skill', description: 'synthetic fixture', body: '# Original' });
   const doc = await phone.call<SkillDocument>('skills.open', { id: skills.catalog().find(x => x.path === info.path)!.id });
   const before = readFileSync(path.join(info.path, 'SKILL.md'));
-  await assert.rejects(phone.call('skills.create', { name: 'new-phone-skill', description: 'on phone' }), code('unavailable'));
   const file = path.join(doc.info.path, 'SKILL.md');
   const body = '\n# Edited on phone\nOriginal bytes saved 🙂\n';
   await assert.rejects(phone.call('skills.edit', { id: doc.info.id, revision: doc.revision, body }), code('unavailable'));
@@ -75,6 +73,5 @@ test('editor rejects path/owner/frontmatter injection and wrong targets before w
     { id: doc.info.id, revision: '../outside', body: 'wrong' },
   ]) await assert.rejects(phone.call('skills.edit', params), code('bad_request'));
   await assert.rejects(phone.call('skills.edit', { id: '0'.repeat(64), revision: doc.revision, body: 'wrong' }), code('conflict'));
-  await assert.rejects(phone.call('skills.create', { name: 'safe', description: 'overwrite' }), code('conflict'));
   assert.ok(readFileSync(file).equals(before));
 });

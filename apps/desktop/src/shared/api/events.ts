@@ -65,10 +65,7 @@ export interface EventMap {
   'models.updated': ModelInfo[];
   // system
   'settings.updated': Settings;
-  /** B-044: the quiet notice of <data>/settings.json – a section was not used (text), or it went (no text); topic system, owner only. */
-  'settings.notice': { text?: string };
   'device.upserted': Device;
-  'device.removed': { id: string };
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup at this app's start ended (main/broker-setup.ts, forwarded from main);

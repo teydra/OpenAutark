@@ -1,7 +1,6 @@
 // Wave 3 review fixes: the agent core never overwrites an edit unseen and follows the folder over time.
 // - agents.update `base`: an editor draft that started before SYSTEM.md was changed on disk (and taken over) is
 //   a conflict; a role-only save leaves the file alone; a base that is current saves;
-// - agents.saveMainSkill `base`: a SKILL.md changed on disk while its editor was open is a conflict;
 // - a turn-time stat goes through the watcher's debounce: an emptied or briefly missing SYSTEM.md (an editor's save
 //   in progress) never reaches a prompt or the history before it settles;
 // - the data folder watcher an error stopped is armed again on the next use (not before REARM_MS) and checks the folders once;
@@ -54,22 +53,6 @@ test('a stale editor draft never overwrites SYSTEM.md changed on disk and taken 
     await call('agents.update', { id: writer.id, patch: { instructions: 'C.' }, base: { instructions: 'B from my editor.\r\n' } });
     assert.equal(read(f.file(writer.id)), 'C.\n');
     await assert.rejects(call('agents.update', { id: writer.id, patch: { instructions: 'D.' }, base: { instructions: 'C.', extra: 1 } }), code('bad_request'));
-  } finally { f.cleanup(); }
-});
-
-test('a Main Skill changed on disk while its editor was open is a conflict, never overwritten unseen', async () => {
-  const { f, writer, call } = setup();
-  try {
-    await call('agents.saveMainSkill', { agentId: writer.id, name: 'house-style', description: 'Our house style.', body: 'Short.' });
-    const file = path.join(f.data, 'agents', writer.id, 'skills', 'house-style', 'SKILL.md');
-    writeFileSync(file, skillMd('house-style', 'Our house style.', 'Shorter, from my editor.'));
-    f.library.invalidate();
-    const stale = { agentId: writer.id, name: 'house-style', description: 'Our house style.', body: 'Short. More.', base: { description: 'Our house style.', body: 'Short.' } };
-    await assert.rejects(call('agents.saveMainSkill', stale), code('conflict'));
-    assert.match(read(file), /Shorter, from my editor\./);
-    await call('agents.saveMainSkill', { ...stale, body: 'Shorter. More.', base: { description: 'Our house style.', body: 'Shorter, from my editor.' } });
-    assert.match(read(file), /Shorter\. More\./);
-    await assert.rejects(call('agents.saveMainSkill', { ...stale, modes: ['writing'] }), code('bad_request'), 'Main Skills have no modes');
   } finally { f.cleanup(); }
 });
 

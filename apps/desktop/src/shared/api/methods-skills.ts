@@ -19,6 +19,5 @@ declare module './methods.ts' {
     'skills.catalog': { params: void; result: SkillInfo[] };
     'skills.open': { params: { id: string }; result: SkillDocument };
     'skills.edit': { params: { id: string; revision: string; body: string }; result: SkillDocument };
-    'skills.create': { params: { name: string; description: string }; result: SkillDocument };
   }
 }

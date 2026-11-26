@@ -233,10 +233,9 @@ export function setPolicy(services: RuntimeServices, scope: PolicyScope, policy:
   services.chats.update(target.conversationId, { settings: { models, efforts, ...(modelHints ? { modelHints } : {}) } }, 'human');
 }
 
-/** RPC surface (`models.getPolicy` / `models.setPolicy`). */
+/** RPC surface (`models.setPolicy`). */
 export function createPolicyApi(services: () => RuntimeServices): PolicyApi {
   return {
-    get: (scope) => getPolicy(services(), scope ?? {}),
     set: (scope, policy, options) => setPolicy(services(), scope ?? {}, policy, options),
   };
 }

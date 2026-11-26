@@ -243,7 +243,6 @@ test('an invalid value keeps the last good one, stays in the file as written wit
   assert.equal(h.settings.get().preferences.theme, 'dark', 'the valid section applies');
   const notice = h.settings.notice()!;
   assert.match(notice, /^settings\.json: routing was not applied \(routing\.costMode: expected economy \| balanced \| best\)\./);
-  assert.deepEqual(h.of('settings.notice').at(-1), { text: notice });
   assert.equal(h.json().routing.costMode, 'cheapest', 'the text stays as written');
   assert.ok(h.text().includes('  // Models\n  // Not applied (routing.costMode: expected economy | balanced | best) – the last good values are used until this is fixed.\n  "routing": {'));
   assert.match(above(h.text(), 'costMode'), /^\/\/ How models are chosen/, 'its keys keep their comments');
@@ -253,7 +252,6 @@ test('an invalid value keeps the last good one, stays in the file as written wit
   h.edit(h.text().replace('"costMode": "cheapest"', '"costMode": "economy"'));
   assert.equal(h.settings.get().routing.costMode, 'economy');
   assert.equal(h.settings.notice(), undefined);
-  assert.deepEqual(h.of('settings.notice').at(-1), {});
   assert.doesNotMatch(h.text(), /Not applied/);
 });
 

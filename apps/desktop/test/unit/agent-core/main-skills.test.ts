@@ -3,7 +3,7 @@
 // - the agent's prompt lists them in their own section (never the full text) and its index and suggestions leave
 //   them out; other agents do not see them by default; skills.list names them; disabled ones are not listed;
 // - an agent file import with `main` lands in the Main Skills, waiting for review;
-// - RPC: agents.core ('chat'; the folder path only for the owner) and agents.saveMainSkill ('manage'); people reach neither.
+// - RPC: agents.core ('chat'; the folder path only for the owner); people do not reach it.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -92,22 +92,19 @@ test('a SKILL.md put into the folder by hand is a Main Skill; a folder of an unk
   } finally { f.cleanup(); }
 });
 
-test('RPC: agents.core (chat; folder only for the owner) and agents.saveMainSkill (manage); people reach neither', async () => {
+test('RPC: agents.core (chat; folder only for the owner); people do not reach it', async () => {
   const { f, writer, services } = setup();
   try {
     const table = new HandlerTable();
     register(table);
     const OWNER: ClientScope = { kind: 'owner' };
     const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_p', capabilities: ['todo', 'chat'] };
-    const MANAGER: ClientScope = { kind: 'device', deviceId: 'dev_m', capabilities: ['todo', 'chat', 'manage'] };
     const PERSON: ClientScope = { kind: 'person', personId: 'per_1', deviceId: 'dev_x', tokenId: 'tok_1' };
     const info = table.get('agents.core')!;
-    const save = table.get('agents.saveMainSkill')!;
-    assert.ok(allowedScope(info.scope, PHONE) && !allowedScope(save.scope, PHONE));
-    assert.ok(allowedScope(save.scope, MANAGER));
-    assert.ok(!allowedScope(info.scope, PERSON) && !allowedScope(save.scope, PERSON), 'default deny for people');
+    assert.ok(allowedScope(info.scope, PHONE));
+    assert.ok(!allowedScope(info.scope, PERSON), 'default deny for people');
     const ctx = (scope: ClientScope) => ({ scope, services, extras: {}, topics: new Set(), signal: new AbortController().signal }) as unknown as HandlerContext;
-    const saved = await save.handler({ agentId: writer.id, name: 'house-style', description: 'Our house style.', body: 'Short.' } as never, ctx(MANAGER)) as SkillInfo;
+    const saved: SkillInfo = f.skills.save({ name: 'house-style', description: 'Our house style.', body: 'Short.', ownerAgentId: writer.id, main: true });
     assert.equal(saved.main, true);
     const owner = await info.handler({ agentId: writer.id } as never, ctx(OWNER)) as AgentCoreInfo;
     assert.equal(owner.folder, path.join(f.data, 'agents', writer.id));
@@ -115,10 +112,7 @@ test('RPC: agents.core (chat; folder only for the owner) and agents.saveMainSkil
     assert.equal(owner.inUse, true);
     const phone = await info.handler({ agentId: writer.id } as never, ctx(PHONE)) as AgentCoreInfo;
     assert.equal(phone.folder, undefined);
-    await assert.rejects(async () => save.handler({ agentId: writer.id, name: 'Bad Name', description: 'd', body: 'b' } as never, ctx(OWNER)), code('bad_request'));
     await assert.rejects(async () => info.handler({ agentId: writer.id, extra: 1 } as never, ctx(OWNER)), code('bad_request'));
-    f.org.archive(writer.id);
-    await assert.rejects(async () => save.handler({ agentId: writer.id, name: 'later', description: 'd', body: 'b' } as never, ctx(OWNER)), code('conflict'));
     // Registered in the whole table.
     assert.ok(createHandlerTable().get('agents.core'));
   } finally { f.cleanup(); }
