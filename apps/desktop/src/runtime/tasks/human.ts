@@ -8,7 +8,7 @@
 // tasks/answer-files.ts, tasks/answer-receipt.ts; the person's decline {declined, reason} drops the to-do instead –
 // tasks/decline.ts, never a mini-app's own data),
 // widget switching ("Show as…"; mini-apps keep theirs; a typed line is tasks/quick.ts), "Later" (F03: the
-// to-do's `at` moves – it rings then; no receipt, nobody woken; a snooze answer of older widgets is routed here) and repeating timers
+// to-do's `at` moves – it rings then; no receipt, nobody woken) and repeating timers
 // (Done posts a receipt and the to-do's `at` moves to its next time; the author hears only the first Done; "Stop repeating"
 // ends it); every widget goes through tasks/timers.ts (validated when an agent wrote it, a timer's time is the to-do's `at`). B-054: a to-do needs no chat – one typed into the
 // list is chat-free, and an answer to a chat-free to-do is stored on its row (no receipt; the author's wake has

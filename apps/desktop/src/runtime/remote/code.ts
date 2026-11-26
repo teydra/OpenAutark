@@ -232,7 +232,7 @@ export class CodeTree {
     return true;
   }
 
-  /** Reads the tree again (a PC was removed, or a bridge moved it); tells the watchers when it changed. */
+  /** Reads the tree again (a PC was removed); tells the watchers when it changed. */
   refresh(): void {
     const before = this.cached;
     this.cached = undefined;

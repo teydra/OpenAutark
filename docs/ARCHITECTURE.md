@@ -509,8 +509,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   **the person's ring**: a to-do whose `at` is reached pushes once (kv `tasks/ringsTo`; on the CEO PC with the smallest
   id). **The morning pass** (`tasks/morning.ts`): at 07:00 profile time, once per agent and day (kv `tasks/morning:<id>`,
   a missed one a minute after the next start), an agent that owns open quests or holds open to-dos in them without an
-  active reminder gets ONE wake listing them, each as `questSnapshot`. A bridge wake (`bridge/quests-wake.ts`, once per
-  agent, only where migration 110 converted data) had every agent sort its old open work into quests.
+  active reminder gets ONE wake listing them, each as `questSnapshot`.
 * **Where handed work lands, and how loud** (KI-Runde 17.11.2026, B-092): a task carries an effort, never a model (a
   model is named where a context starts – `agents.split`, `agents.create`, `agents.update`, §6). Work handed from a chat
   the person is in to an agent who is not in it lands in the giver's 1:1 with the receiver; a task never adds anyone to
@@ -764,9 +763,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   file until the other PC's file lands (B-087). The **home project** (`agent-core/home.ts`) is the folder its turns start in.
   `HUMAN.md` (`agent-core/human.ts`, owner 15.11.2026) holds the person's own lines to the agent – the person writes it
   (agent page "From you", `agents.setHuman`, or the file), the agent may change it, no standard or update rewrites it;
-  a hire starts without one (16.11.). Since 19.11.2026 there is no "For every agent" setting any more: its text moved
-  into the security topic files (bridge `sicher-1119`: the CAPTCHA default dropped, any other text appended to
-  `general.md` of both modes); `prompt-stable.ts` renders the section `security` ("## What <name> and I agreed", §7.6)
+  a hire starts without one (16.11.). Since 19.11.2026 there is no "For every agent" setting any more: its text is in
+  the security topic files (0.3.18 to 0.3.20 moved it there once: the CAPTCHA default dropped, any other text appended
+  to `general.md` of both modes); `prompt-stable.ts` renders the section `security` ("## What <name> and I agreed", §7.6)
   and then "## From <name>" (HUMAN.md) last.
 * **Home device**: `Agent.deviceId` – the PC its computer, browser and phone tools run on by default (§8). The agent's
   turns and data stay on the PC that hosts the org.
@@ -1631,13 +1630,10 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   (list, prior, feed): cached reads at the read price or a tenth of the input price, written tokens at the write price or the
   input price, the rest at the input price; one lookup `cachePrices` serves the fork weighing and the subconscious's effort
   cost. `Priors.adopt` merges per model and field, so the shipped read and write prices survive a website copy that lacks
-  them; the generator (`scripts/model-priors/generate.mts`) keeps our read price. **One-time repair** (`bridge/cost-1117.ts`,
-  from `runtime/main.ts`, once per company, kv-guarded, figures and mark in one transaction): every plan run with a cached
-  count gets its notional cost anew from its own tokens at today's prices (a model the catalog no longer holds from the stored
-  daily price list); a Claude plan run from before the cached count takes the difference to the previous Claude run of the same
-  agent, chat and split, bounded by the stored figure; paid charges (`cost_usd`, `cost_basis`) and spend are never touched.
-  Preview on a copy of company-2's runs: all plan runs about $13,380 → $2,660. Readers of the notional figure (`runs.notional_usd`
-  → split view, `shared/text/run-cost.ts`) show the repaired value; spend, budgets and the daily cap count only paid charges.
+  them; the generator (`scripts/model-priors/generate.mts`) keeps our read price. Plan runs priced before 17.11.2026 got
+  their notional cost anew from their own tokens once (0.3.15 to 0.3.20; paid charges and spend untouched). Readers of the
+  notional figure (`runs.notional_usd` → split view, `shared/text/run-cost.ts`) show it; spend, budgets and the daily cap
+  count only paid charges.
 
 ## 7. Tools, connectors, skills, secrets
 

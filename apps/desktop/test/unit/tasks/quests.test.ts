@@ -4,7 +4,7 @@
 // closed quest opens again only with its quest; the last open to-do ending wakes the quest's agent owner once ("Every
 // to-do of … is done – it is done when …"), a person's quest gets nothing; moving a to-do into or out of a quest; the
 // morning pass (tasks/morning.ts); a quest open again brings back the to-dos its close ended, as they were, and tells
-// each agent owner once (R1.4). The 0.3.x bridge: test/unit/devices/sync-quests-bridge.test.ts.
+// each agent owner once (R1.4).
 // Owns: these assertions only. Never: real engines or timers.
 
 import { test } from 'node:test';
