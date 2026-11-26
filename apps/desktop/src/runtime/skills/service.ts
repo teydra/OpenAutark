@@ -17,11 +17,12 @@
 // reaches (alwaysFor). invalidate() makes the next read check the folders again. B-078: a description is optional – a skill
 // without one shows its heading and first sentence (shared/text/external.ts) until knowledge/describe.ts writes one.
 // B-085: save writes `derived-from` (skill-file.ts) and keeps it on a re-save.
-// Owns: discovery with an mtime-validated cache, routes, load, save (with the skill's modes and derived-from), import of an agent file's
-// skills, remove, the per-mode index. Never: puts skill bodies into the index (descriptions only; bodies load on
+// Owns: discovery with an mtime-validated cache, routes, load (by name, or one copy by its id), save (with the skill's modes and
+// derived-from), import of an agent file's skills, remove, the per-mode index. Never: puts skill bodies into the index (descriptions only; bodies load on
 // demand), treats a skill text as a permission, or writes into builtin/imported folders.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Clock, Logger, Paths, SkillImportInput, SkillSaveInput, SkillService } from '../contracts.ts';
@@ -30,12 +31,13 @@ import type { ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
 import { derivedFromOf, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillText } from './skill-file.ts';
-import { editSkill, isEditorFile, openSkill, skillId } from './editor.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const INDEX_CAP = 30; // skill descriptions per prompt (beyond: knowledge.find)
 const CACHE_MS = 3000;
+/** A concrete copy's id (SkillInfo.id): the hash of its SKILL.md path, so a client names a copy without sending a path. */
+const skillId = (file: string): string => createHash('sha256').update(path.resolve(file)).digest('hex');
 
 interface Root {
   dir: string;
@@ -95,25 +97,17 @@ export class SkillLibrary implements SkillService {
     }
   }
 
-  /** Settings always resolves a copy against fresh discovery, never a client path or a name route. */
-  catalog(): SkillInfo[] {
-    this.cache = undefined;
-    return this.entries().filter(entry => isEditorFile(entry.file)).map(entry => entry.info).sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  open(id: string) { return openSkill(this.editorEntry(id)); }
-
-  edit(id: string, revision: string, body: string) {
-    const result = editSkill(this.editorEntry(id), revision, body);
-    this.invalidate();
-    return { ...result, info: this.editorEntry(id).info };
-  }
-
-  private editorEntry(id: string): Entry {
+  /**
+   * One concrete copy by its id (Settings › Skills where no file tab opens it), read against fresh discovery – never a client
+   * path; a copy reached through a junction or link is not read for another device.
+   */
+  open(id: string): { info: SkillInfo; body: string } {
     this.cache = undefined;
     const entry = this.entries().find(entry => entry.info.id === id);
-    if (!entry) throw new WorkforceError('conflict', 'This skill is missing or its location changed. Keep your text and reopen it.');
-    return entry;
+    let direct = false;
+    try { direct = entry !== undefined && realpathSync(entry.file) === path.resolve(entry.file); } catch { direct = false; }
+    if (!entry || !direct) throw new WorkforceError('not_found', 'This skill is missing or its location changed.');
+    return { info: entry.info, body: parseFrontMatter(readFileSync(entry.file, 'utf8')).body };
   }
 
   save(input: SkillSaveInput): SkillInfo {

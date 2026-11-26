@@ -51,8 +51,8 @@ const LOADERS: Readonly<Record<Listed, { allowed: () => boolean; load: () => Pro
   },
   apps: { allowed: () => can('apps.list'), load: async () => appWords(await rpc.call('apps.list')) },
   skills: {
-    allowed: () => can('skills.list') || can('skills.catalog'),
-    load: async () => skillWords(await (can('skills.list') ? rpc.call('skills.list') : rpc.call('skills.catalog'))),
+    allowed: () => can('skills.list'),
+    load: async () => skillWords(await rpc.call('skills.list')),
   },
   devices: {
     allowed: () => can('devices.list'),
