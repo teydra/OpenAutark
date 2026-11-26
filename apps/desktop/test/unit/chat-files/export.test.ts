@@ -79,7 +79,32 @@ test('an export into a folder with an earlier export of the chat writes it whole
   writeFileSync(path.join(months, '2020-01.jsonl'), '{"id":"gone"}\n');
   writeFileSync(path.join(months, 'notes.txt'), 'mine');
   await src.owner.call('chats.export', { conversationIds: [src.chat.id], dir });
-  assert.deepEqual(readdirSync(months).sort(), ['2026-10.jsonl', 'notes.txt']);
+  assert.deepEqual(readdirSync(months).sort(), ['2026-10.jsonl', 'notes.txt'], 'no stale month, no temp file left');
   assert.equal(readFileSync(path.join(months, '2026-10.jsonl'), 'utf8').includes('"old"'), false);
+});
+
+test('each UTC month has its file, a month longer than one read is whole and in order, a deleted text is not in it; chat.json names the members', async (t) => {
+  const src = await source();
+  t.after(src.f.cleanup);
+  for (let i = 0; i < 520; i++) src.f.chats.send({ conversationId: src.chat.id, body: `line ${i}`, authorId: HUMAN_ID, authorKind: 'human' });
+  src.f.chats.removeMessage(src.sent[1].id, HUMAN_ID);
+  src.f.clock.set(Date.UTC(2026, 10, 2, 8));
+  const november = src.f.chats.send({ conversationId: src.chat.id, body: 'November', authorId: HUMAN_ID, authorKind: 'human' });
+  const dir = path.join(src.f.paths.data, 'out-months');
+  const result = await src.owner.call<{ messages: number }>('chats.export', { conversationIds: [src.chat.id], dir });
+  const folder = path.join(dir, `launch-${idSuffix(src.chat.id)}`);
+  const read = (month: string) => readFileSync(path.join(folder, 'messages', `${month}.jsonl`), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, any>);
+  const october = read('2026-10');
+  assert.deepEqual(readdirSync(path.join(folder, 'messages')).sort(), ['2026-10.jsonl', '2026-11.jsonl']);
+  assert.deepEqual(read('2026-11').map((line) => line.id), [november.id]);
+  assert.equal(result.messages, october.length + 1);
+  assert.deepEqual(october.filter((line) => /^line \d+$/.test(line.body)).map((line) => line.body), Array.from({ length: 520 }, (_, i) => `line ${i}`));
+  assert.equal(new Set(october.map((line) => line.id)).size, october.length, 'no line twice');
+  assert.deepEqual(october.map((line) => line.seq), october.map((line) => line.seq).sort((a, b) => a - b), 'by seq');
+  assert.equal(october.some((line) => line.body === 'Urgent: check'), false, 'the deleted message is not written');
+  assert.deepEqual(october.find((line) => line.id === src.sent[2].id)?.meta, { model: 'gpt-x' });
+  const file = JSON.parse(readFileSync(path.join(folder, 'chat.json'), 'utf8'));
+  assert.equal(file.format, 'workforce-chat');
+  assert.deepEqual(file.members.map((member: { id: string; name: string }) => [member.id, member.name]), [[HUMAN_ID, 'Owner'], [ANNA, 'Former colleague'], ['ag_ada', 'Ada']]);
 });
 

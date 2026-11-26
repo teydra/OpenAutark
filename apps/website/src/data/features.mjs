@@ -211,7 +211,7 @@ export const groups = [
       { id: 'backup', icon: 'archive', title: 'Backup and restore', status: 'available',
         text: 'A copy of the data folder, without provider logins. Secret values stay in it encrypted for this PC, and agents’ browser profiles with their logged-in sites are copied too. Restoring happens at the next start and keeps a copy of what it replaced.' },
       { id: 'export', icon: 'folder', title: 'Your chats as files', status: 'available',
-        text: 'A readable copy of every chat sits in the data folder, and Export writes a chat with its messages and files into a folder.' },
+        text: 'Export writes a chat with its messages and files into a folder you can read without the app. Settings › About does it for all chats at once.' },
       { id: 'repair', icon: 'refresh', title: 'A repair screen', status: 'available',
         text: 'If a start or an update fails repeatedly, the app opens a repair screen instead of leaving you with nothing.' },
       { id: 'updates', icon: 'refresh', title: 'Quiet updates', status: 'available',

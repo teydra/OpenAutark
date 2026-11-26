@@ -2,7 +2,7 @@
 
 How other programs read and write the chats of a running Workforce app: scripts, bots, and bridges to messengers such as WhatsApp or Signal that run outside the app. The app has no built-in WhatsApp adapter (decision of 23 Oct 2026). Such a bridge docks through this protocol instead.
 
-All calls go to the runtime's HTTP server: `http://127.0.0.1:<port>` on the same PC. With phone access on, the PC's https or tailnet address also works. The database is the original. Chat folders are a readable copy (see [Chat folders](#chat-folders)).
+All calls go to the runtime's HTTP server: `http://127.0.0.1:<port>` on the same PC. With phone access on, the PC's https or tailnet address also works. The database is the original. Chat folders are a readable copy that `chats.export` writes on demand (see [Chat folders](#chat-folders)).
 
 ## Tokens
 
@@ -114,7 +114,7 @@ files/<sha256>                         attached files
 - `format`, `v`, `id`
 - `title` (stored; empty for an unnamed 1:1), `titleNamed`, `displayTitle`
 - `createdBy`, `createdAt`, `archivedAt?`
-- `settings {direct?, hiddenFromList?}`
+- `settings {direct?, hiddenFromList?, parentId?, anchorId?}` (`parentId`: the chat it sits under; `anchorId`: the message a thread answers)
 - `members [{id, kind, name, role, joinedAt, leftAt?}]`
 - `origin {deviceId?}`
 
@@ -131,7 +131,7 @@ Each line in a month file holds these fields:
 - `meta? {model?, modelHint?, status?, imported?}` (`imported`: a line an earlier chat import brought to this PC)
 - `createdAt`, `editedAt?`
 
-The folder name ends with the last 8 characters of the chat id, so the same chat lands in the same folder after a rename.
+The folder name follows the chat's title and ends with the last 8 characters of the chat id. That ending stays when the title changes, so two folders of one chat are found by it (and by `id` in `chat.json`). Two folders of one chat, say from two PCs, join by message `id`: each line once, the later `editedAt` wins, ordered by `createdAt`, since every PC counts its own `seq`.
 
-**`chats.export {conversationIds, dir?}`** writes the chosen chats fresh from the database, with their files under `files/`, into `dir` or into `<data>/exports/chats-<time>/`. An earlier export of a chat in the same folder is written whole again. It returns `{dir, chats, messages, files}`. From the terminal: `wf export <chat…> [--dir <folder>]`.
+**`chats.export {conversationIds, dir?}`** writes the chosen chats fresh from the database, with their files under `files/`, into `dir` or into `<data>/exports/chats-<time>/`. An earlier export of a chat under the same title in that folder is replaced whole; each file is written beside its place and renamed over it. It returns `{dir, chats, messages, files}`. From the terminal: `wf export <chat…> [--dir <folder>]`.
 

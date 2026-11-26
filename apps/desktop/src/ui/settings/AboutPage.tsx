@@ -114,17 +114,26 @@ function BackupRows() {
   );
 }
 
-const MAX_EXPORT = 500; // chats.export takes at most 500 chats
+const MAX_EXPORT = 500; // chats.export takes at most 500 chats a call
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+type Exported = { dir: string; chats: number; messages: number; files: number };
 
-/** Every chat of the list as a folder with its messages and files (<data>/exports/chats-<time>). */
+/** Every chat of the list as a folder with its messages and files (<data>/exports/chats-<time>); more than MAX_EXPORT go call by call into the one folder. */
 function ChatExportRow() {
-  const [done, setDone] = useState<{ dir: string; chats: number; messages: number; files: number } | null>(null);
+  const [done, setDone] = useState<Exported | null>(null);
   const [busy, run] = useBusy();
-  const chats = conversations.value.filter((chat) => !chat.settings.system).map((chat) => chat.id).slice(0, MAX_EXPORT);
+  const chats = conversations.value.filter((chat) => !chat.settings.system).map((chat) => chat.id);
   const pickFolder = bridge?.files.pickFolder;
   const start = async (dir?: string) => {
-    const result = await run(() => rpc.call('chats.export', { conversationIds: chats, ...(dir ? { dir } : {}) }));
+    const result = await run(async () => {
+      let all: Exported | null = null;
+      for (let from = 0; from < chats.length; from += MAX_EXPORT) {
+        const to: string | undefined = all?.dir ?? dir;
+        const part: Exported = await rpc.call('chats.export', { conversationIds: chats.slice(from, from + MAX_EXPORT), ...(to ? { dir: to } : {}) });
+        all = all ? { dir: all.dir, chats: all.chats + part.chats, messages: all.messages + part.messages, files: all.files + part.files } : part;
+      }
+      return all;
+    });
     if (result) setDone(result);
   };
   const startTo = async () => {
