@@ -1731,12 +1731,11 @@ chat's area, one change at a time, variants as tabs, a call with `chat.call` whe
 browser, the ones that offer its browser tools; `web-dev-workflow` §4 offers it when a look comes down to taste) and
 work skills (video, web, research, writing, social, bookkeeping …).
 
-The person's Settings editor (`skills/editor.ts`, `rpc/handlers/skill-editor.ts`, `ui/settings/SkillEditor.tsx`)
-uses `skills.catalog/open/edit/create` for the owner and securely paired Settings devices. A copy's ID hashes its
-enumerated file path; no caller path is accepted. Editing replaces only the body and preserves the original frontmatter
-bytes; a revision over the full file and file identity detects intervening changes, deletion and relocation. Creation is
-exclusive, imported/shipped copies stay read-only, redirected locations are refused. Synchronous compare+rename is
-optimistic conflict detection, not OS compare-and-swap against external writers. The name-based agent API remains separate.
+Settings › Skills opens a skill's SKILL.md in the file tab on the PC. Where no file tab exists (the phone) a row shows
+that copy's text read-only (`ui/settings/SkillView.tsx`, `skills.open` with the copy's `SkillInfo.id`, a secure Settings
+device only). A copy's ID hashes its enumerated file path; no caller path is accepted, and a copy reached through a
+junction or link is not read for another device. Round Schlank 26.11.2026: the second editor surface beside it
+(`skills.catalog`/`skills.edit`), whose writes always refused, is gone.
 
 ### 7.4 The secrets catalog
 
@@ -2591,8 +2590,7 @@ Remote-PC", "auch am Handy"):
   (`cast-params.ts` `frameFits`). If the host shows the tab too: a press there (`SideTab.localPress` on a click's up or
   a key, not within 1 s of the watcher's own input) gives the page its own size back `GIVE_BACK_MS` (500 ms) later,
   never between down and up, and the end of the watcher's next press takes the box again. Agents' screenshots stay
-  `capturePage`, which then has the box's size. A
-  PC from before B-081 refuses `view` once and is then pulled without it (`refusesView`). **Input pipelined**: the
+  `capturePage`, which then has the box's size. **Input pipelined**: the
   remote view keeps up to 8 inputs on their way (`createInputSender` window, `REMOTE_IN_FLIGHT`; 1 elsewhere); moves and
   wheel turns merge while one is unanswered, presses and keys never, and the order holds because every hop is FIFO. A
   watcher's input passes this PC's Pin picker (`SideTab.holdPicking`). Remote tabs keep the last picture of the 6 shown
@@ -3084,7 +3082,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Rich answers | `shared/blocks/*`, `ui/blocks/*`, `ui/sandbox/wf.ts`, `ui/workspace/path-links.ts` (paths in messages) |
 | Updates, launcher, tray | `main/updates/*`, `main/updates-wiring.ts`, `main/launcher*.ts`, `main/tray.ts` |
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
-| Feedback mailbox and team inbox | `runtime/feedback/*` (`inbox.ts` the fetch and tombstones, `letter.ts` checks an opened letter), `runtime/wf-cli/feedback.ts` (`wf feedback list/show/mark`), `ui/feedback/FeedbackInbox.tsx`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}`; `code/services/feedback` is a retired prototype |
+| Feedback mailbox and team inbox | `runtime/feedback/*` (`inbox.ts` the fetch and tombstones, `letter.ts` checks an opened letter), `runtime/wf-cli/feedback.ts` (`wf feedback list/show/mark`), `ui/feedback/FeedbackInbox.tsx`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
 | Native release CI | Public binary repository workflows `release-from-compiled.yml` and `verify-mac-intel.yml`; inputs are a draft tag, compiled ZIP asset and SHA-256, never private TypeScript product sources; native evidence stays in the draft until publication |
 
@@ -3111,4 +3109,4 @@ real CLI logins are never detected or used. Typecheck runs in four projects (`ts
 The meeting server
 (`code/services/remote-relay`) has its own package, tests and `Dockerfile`; `node scripts/build.mjs --only meet` bundles
 it into the app as `app/meet.mjs`. Feedback uses Firestore directly; its runtime, UI and
-local mailbox fixture are tested under `apps/desktop/test`. `code/services/feedback` is not deployed or used.
+local mailbox fixture are tested under `apps/desktop/test`.
