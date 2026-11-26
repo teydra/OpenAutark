@@ -27,7 +27,7 @@ import { MediaLibrary } from './MediaLibrary.tsx';
 import { MediaView } from './MediaView.tsx';
 import { NotesView } from './NotesView.tsx';
 import { PageView } from './PageView.tsx';
-import { watchUserPages } from './user-pages.ts';
+import { userPagesLoad } from './user-pages.ts';
 import { watchBrowserKeys } from './pane-shortcuts.ts';
 import { ensureTab, hasPersonalBrowser, pagesListed, shownOf, tabsOf, watchPersonalBrowser } from './pages.ts';
 import { PaneMenu } from './PaneMenu.tsx';
@@ -67,8 +67,9 @@ function AppTabView(props: { entry: AppEntry }) {
 
 export function WorkspacePane(props: { space: string }) {
   const { space } = props;
+  userPagesLoad.use();
   useEffect(() => {
-    watchPersonalBrowser(); watchBrowserKeys(); watchUserPages();
+    watchPersonalBrowser(); watchBrowserKeys();
     return () => { if (fullView.peek() === space) fullView.value = null; }; // the surface closed: its full view ends with it
   }, [space]);
   const entries = tabsOf(space);

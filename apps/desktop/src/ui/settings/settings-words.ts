@@ -5,7 +5,8 @@
 // (the accounts' names, providers and plans, from the store) and Devices (names) – one lower-case text per page for
 // sections.ts searchSections, which the settings search (SettingsNav.tsx) and the palette's Settings group use.
 // Loaded the first time a search holds text (wantSettingsWords), then a list again on its own change event (one load at a
-// time, one more after it when events came meanwhile) and after a reconnect; never on a timer.
+// time, one more after it when events came meanwhile); after a reconnect they load again at the next search, not before
+// (nobody may search again); never on a timer.
 // Owns: those words and when they load. Never: loads a value (secrets.list and secrets.groups carry metadata only) or a list
 // this session may not call.
 
@@ -83,13 +84,16 @@ function refresh(page: Listed): void {
 }
 
 const PAGES = Object.keys(LOADERS) as Listed[];
-let started = false;
+let fresh = false;
+let following = false;
 
-/** The settings search holds text: the words load once and follow their lists' changes from then on. */
+/** The settings search holds text: the words load once per connection and follow their lists' changes from then on. */
 export function wantSettingsWords(): void {
-  if (started) return;
-  started = true;
+  if (fresh) return;
+  fresh = true;
   for (const page of PAGES) refresh(page);
+  if (following) return;
+  following = true;
   rpc.on('secrets.changed', () => refresh('secrets'));
   rpc.on('apps.changed', () => refresh('apps'));
   rpc.on('skills.changed', () => refresh('skills'));
@@ -99,5 +103,5 @@ export function wantSettingsWords(): void {
     setWords('devices', deviceWords(deviceNames.values()));
   });
   rpc.on('device.removed', ({ id }) => { if (deviceNames.delete(id)) setWords('devices', deviceWords(deviceNames.values())); });
-  rpc.onOpen(() => { for (const page of PAGES) refresh(page); });
+  rpc.onOpen(() => { fresh = false; }); // events may have been missed: the next search reads the lists again
 }

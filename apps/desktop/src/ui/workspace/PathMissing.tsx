@@ -5,11 +5,11 @@
 // which turns the tab into the editor (Ctrl+S makes the file). Plain rows of the new-tab page; nothing moves on a click.
 // Owns: that page. Never: reads paths itself or makes the file (file-doc.ts).
 
-import { useEffect } from 'preact/hooks';
 import type { PathEntry } from '../../shared/api/methods-files.ts';
 import { EmptyState } from '../lib/ui.tsx';
 import { openNear } from './file-tabs.ts';
-import { pcName, watchLinkedPcs } from './linked-pcs.ts';
+import { useDevices } from '../lib/devices.ts';
+import { pcName } from './linked-pcs.ts';
 import { Row } from './NewTabPage.tsx';
 import { useSpace } from './space.ts';
 
@@ -30,7 +30,7 @@ const hintOf = (entry: PathEntry): string => {
 export function PathMissing(props: { id: string; path: string; device?: string; near: readonly PathEntry[]; onCreate?: () => void }) {
   const { id, path, device, near, onCreate } = props;
   const space = useSpace();
-  useEffect(() => { if (device) watchLinkedPcs(); }, [device]); // the PC's name
+  useDevices(Boolean(device)); // the PC's name
   return (
     <>
       <EmptyState>{missingText(path, device)}</EmptyState>

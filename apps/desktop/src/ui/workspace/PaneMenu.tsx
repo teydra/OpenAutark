@@ -16,7 +16,7 @@ import { toastError } from '../lib/toasts.ts';
 import { IconButton, Menu, type MenuSection } from '../lib/ui.tsx';
 import { fullView, toggleFullView } from './full-view.ts';
 import { HistoryPopover } from './HistoryPopover.tsx';
-import { paneTargets, watchPaneTargets } from './pane-targets.ts';
+import { paneTargets, paneTargetsLoad } from './pane-targets.ts';
 import { browserPages, command, goTo, hasPersonalBrowser, historyAsk, openFind, openWebsite, reopenTab, shownEntry, tabsOf } from './pages.ts';
 import { markPage, markScreen } from './RegionDialog.tsx';
 import { sendPageToChat } from './send-page.ts';
@@ -51,7 +51,7 @@ export function PaneMenu(props: { id: string | undefined }) {
     handledHistory = asked.ask;
     showHistory();
   }, [asked]);
-  useEffect(() => { watchPaneTargets(); }, []); // the people and PCs are known before the menu opens, so it never grows while open
+  paneTargetsLoad.use(); // the people and PCs are known before the menu opens, so it never grows while open
   const tabs = tabInfosOf(space);
   const shownTab = tabs.find((tab) => tab.id === id);
   const kind = shownTab?.kind;

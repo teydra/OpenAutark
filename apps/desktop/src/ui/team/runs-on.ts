@@ -3,35 +3,19 @@
 // (no deviceId), another PC of the person's own, or – on an employee's PC – a PC of the company they work for. With no
 // other PC linked there is nothing to say, so nothing shows. The agent page names it ("Runs on", with a move to another
 // own PC – the runtime's 'Works on', agents.update deviceId), the team list names it for an agent that is not here, and
-// the live bar names the PC whose run it shows. Every PC row comes from devices.list once, then 'device.upserted' /
-// 'device.removed' keep it current; no polling.
-// Owns: that PC list, the rule and its words. Never: moves an agent itself or draws anything.
+// the live bar names the PC whose run it shows. The PCs come from the one device list those views hold (lib/devices.ts
+// useDevices).
+// Owns: which devices count as PCs, the rule and its words. Never: moves an agent itself, loads a list or draws anything.
 
-import { signal } from '@preact/signals';
+import { computed } from '@preact/signals';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
-
-/** Every PC this one knows (itself too), not removed or half-paired. */
-export const pcs = signal<Device[]>([]);
-let watched = false;
+import { devices } from '../lib/devices.ts';
 
 const isPc = (device: Device) => device.kind === 'pc' && device.status !== 'revoked' && device.status !== 'pairing';
 
-/** Starts keeping `pcs` current (idempotent; a device without devices.list – a phone – keeps it empty). */
-export function watchPcs(): void {
-  if (watched || !can('devices.list')) return;
-  watched = true;
-  const refresh = () => { rpc.call('devices.list').then((list) => { pcs.value = list.filter(isPc); }, () => undefined); };
-  rpc.on('device.upserted', (device) => {
-    const rest = pcs.peek().filter((entry) => entry.id !== device.id);
-    pcs.value = isPc(device) ? [...rest, device] : rest;
-  });
-  rpc.on('device.removed', ({ id }) => { pcs.value = pcs.peek().filter((entry) => entry.id !== id); });
-  rpc.onOpen(refresh);
-  refresh();
-}
+/** Every PC this one knows (itself too), not removed or half-paired. */
+export const pcs = computed<Device[]>(() => devices.value.filter(isPc));
 
 /** Where an agent runs: this PC, one of my own PCs, or a PC of the company I work for (an employer's PC). */
 export interface RunsOn {

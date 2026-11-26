@@ -19,7 +19,8 @@ import { fullDate, time } from '../lib/format.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, isOwner } from '../lib/session.ts';
 import { agentName, agents } from '../lib/store.ts';
-import { runsOn, watchPcs } from '../team/runs-on.ts';
+import { useDevices } from '../lib/devices.ts';
+import { runsOn } from '../team/runs-on.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Icon, IconButton, Menu, Spinner } from '../lib/ui.tsx';
 import { createBrowserFeed } from './browser-feed.ts';
@@ -78,7 +79,7 @@ export function useDocumentVisible(): boolean {
 function useBrowserView(target: BrowserTarget, watching: boolean): BrowserFeedView {
   const [view, setView] = useState<BrowserFeedView>({ state: null, frame: null, error: null });
   const key = target.agentId;
-  watchPcs();
+  useDevices();
   const away = elsewhere(key); // a move to or from another PC subscribes again, the other way
   useEffect(() => { setView({ state: null, frame: null, error: null }); }, [key]);
   useEffect(() => {

@@ -19,7 +19,8 @@ import { RunItemList, useRunItems } from '../team/run-items.tsx';
 import { SplitGroupRows } from '../splits/SplitRows.tsx';
 import { openTaskDetail } from '../tasks/jump.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
-import { pcLabel, watchPcs } from '../team/runs-on.ts';
+import { useDevices } from '../lib/devices.ts';
+import { pcLabel } from '../team/runs-on.ts';
 
 /** The newest steps the box draws ("+N earlier steps" above them opens the rest). */
 const WINDOW = 40;
@@ -27,7 +28,7 @@ const WINDOW = 40;
 export function LiveBarMore(props: { run: LiveRun; name: string }) {
   const { run, name } = props;
   const here = !run.deviceId;
-  watchPcs(); // 21.11.2026: the note names the PC the run is on
+  useDevices(); // 21.11.2026: the note names the PC the run is on
   const task = run.taskId && can('tasks.get') ? run.taskId : undefined;
   const { items, error } = useRunItems(run.runId, run.agentId, { enabled: here, live: true });
   const box = useRef<HTMLDivElement>(null);

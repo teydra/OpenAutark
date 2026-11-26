@@ -26,7 +26,8 @@ import { Markdown } from '../blocks/markdown.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
-import { moveTargets, runsOn, runsOnText, watchPcs, type RunsOn } from './runs-on.ts';
+import { useDevices } from '../lib/devices.ts';
+import { moveTargets, runsOn, runsOnText, type RunsOn } from './runs-on.ts';
 
 /**
  * 21.11.2026: the PC the agent runs on; an agent of mine (not a company's) can move to this PC or another own PC that
@@ -65,7 +66,7 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   const liveNote = live?.note || (agent.status !== 'idle' ? agent.statusNote : undefined);
   const note = liveNote && liveNote !== working ? liveNote : undefined;
   const longInstructions = agent.instructions.length > 280;
-  watchPcs();
+  useDevices();
   const where = runsOn(agent); // 21.11.2026: shown once this PC has another PC beside it
 
   return (
