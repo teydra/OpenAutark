@@ -104,10 +104,10 @@ export class SkillLibrary implements SkillService {
   open(id: string): { info: SkillInfo; body: string } {
     this.cache = undefined;
     const entry = this.entries().find(entry => entry.info.id === id);
-    let direct = false;
-    try { direct = entry !== undefined && realpathSync(entry.file) === path.resolve(entry.file); } catch { direct = false; }
-    if (!entry || !direct) throw new WorkforceError('not_found', 'This skill is missing or its location changed.');
-    return { info: entry.info, body: parseFrontMatter(readFileSync(entry.file, 'utf8')).body };
+    try {
+      if (entry && realpathSync(entry.file) === path.resolve(entry.file)) return { info: entry.info, body: parseFrontMatter(readFileSync(entry.file, 'utf8')).body };
+    } catch { /* removed since discovery: the same answer */ }
+    throw new WorkforceError('not_found', 'This skill is missing or its location changed.');
   }
 
   save(input: SkillSaveInput): SkillInfo {

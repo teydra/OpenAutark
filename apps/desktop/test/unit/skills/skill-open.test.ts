@@ -49,6 +49,16 @@ test('a junction copy is not read for another device', t => {
   assert.throws(() => f.skills.open(id), code('not_found'));
 });
 
+test('a copy whose skill folder lies behind a link is listed, and still not read for another device', t => {
+  const f = fixture(t), elsewhere = path.join(f.root, 'elsewhere');
+  f.put(elsewhere, 'linked', '---\nname: linked\n---\nPrivate');
+  mkdirSync(f.workspace, { recursive: true });
+  symlinkSync(elsewhere, path.join(f.workspace, 'skills'), 'junction'); // discovery follows a linked root (a linked copy folder it never lists)
+  const copy = f.skills.every().find((entry) => entry.name === 'linked');
+  assert.ok(copy?.id, 'discovery lists it');
+  assert.throws(() => f.skills.open(copy.id!), code('not_found'));
+});
+
 test('skills.open over RPC: a secure Settings device reads; every other scope and a path as id are refused', async t => {
   const f = rpcFixture({ table: createHandlerTable() }); t.after(f.cleanup);
   const skills = new SkillLibrary({ paths: f.paths, home: '', clock: f.clock });
