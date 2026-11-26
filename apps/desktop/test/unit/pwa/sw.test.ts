@@ -102,7 +102,7 @@ test('a newer notice with the same tag still alerts: renotify, and the old one i
   const closed: string[] = [];
   const open = [{ tag: 'todo:ta_3', close: () => { closed.push('todo:ta_3'); } }, { tag: 'chat:ch_7', close: () => { closed.push('chat:ch_7'); } }];
   const sw = worker([], { open });
-  await sw.dispatch('push', pushEvent({ kind: 'todo', title: 'Take the cake out', body: 'Timer', url: '/#/home', tag: 'todo:ta_3' }));
+  await sw.dispatch('push', pushEvent({ kind: 'todo', title: 'Take the cake out', body: 'Timer', url: '/#/tasks', tag: 'todo:ta_3' }));
   assert.equal(sw.shown[0].options.tag, 'todo:ta_3');
   assert.equal(sw.shown[0].options.renotify, true, 'the timer rings although the creation notice is still in the tray');
   assert.deepEqual(closed, ['todo:ta_3'], 'only the notice it replaces');
@@ -123,15 +123,15 @@ test('a push that is not JSON still shows its text; no url means the app\'s star
 
 test('a tap focuses the open app window and routes it in-app; without one it opens the app there', async () => {
   const notification = (url: string) => ({ notification: { data: { url }, close: () => undefined }, action: '' });
-  const open = worker([{ url: 'https://elsewhere.example/' }, { url: `${ORIGIN}/#/home` }]);
+  const open = worker([{ url: 'https://elsewhere.example/' }, { url: `${ORIGIN}/#/tasks` }]);
   await open.dispatch('notificationclick', notification('/#/chat/ch_7'));
-  assert.deepEqual(open.focused, [`${ORIGIN}/#/home`], 'only a window of this app');
+  assert.deepEqual(open.focused, [`${ORIGIN}/#/tasks`], 'only a window of this app');
   assert.deepEqual(plain(open.posted), [{ type: 'wf.navigate', url: `${ORIGIN}/#/chat/ch_7` }]);
   assert.deepEqual(open.opened, []);
 
   const closed = worker();
-  await closed.dispatch('notificationclick', notification('/#/home'));
-  assert.deepEqual(closed.opened, [`${ORIGIN}/#/home`]);
+  await closed.dispatch('notificationclick', notification('/#/tasks'));
+  assert.deepEqual(closed.opened, [`${ORIGIN}/#/tasks`]);
 });
 
 test('RPC and WebSocket requests are never answered by the worker; the old offline list endpoint is gone (19.11.2026)', async () => {

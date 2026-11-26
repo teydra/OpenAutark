@@ -113,7 +113,7 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   // ---- one fixed frame cell, the same place in every view, right of the workspace cell
   const first = (await rpc.call('chats.list'))[0];
   const places = [];
-  for (const where of ['#/home', '#/chats', `#/chat/${first.id}`, '#/tasks', '#/day', '#/team', '#/settings']) {
+  for (const where of ['#/tasks', '#/chats', `#/chat/${first.id}`, '#/team', '#/settings']) {
     await hash(where); await page.waitForTimeout(250); await settle();
     await button.waitFor();
     places.push({ where, box: await cell.boundingBox() });
@@ -134,7 +134,7 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   await page.keyboard.press('Escape');
 
   // ---- a click freezes the window: the shot over the whole window at 1:1, the dock at the bottom; nothing moves
-  await hash('#/home'); await page.waitForTimeout(250); await settle();
+  await hash('#/tasks'); await page.waitForTimeout(250); await settle();
   const neighbours = ['.frame-feedback-cell', '.frame-workspace-cell', '.main-slot .frame-header', '.main-slot .frame-header-title', '.rail', '.sidebar .frame-header'];
   await expectStable(page, neighbours, async () => { await open(() => button.click()); });
   const view = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));

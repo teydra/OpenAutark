@@ -1,5 +1,5 @@
 // The feedback cell of a header row (feedback 16.11.2026, F15/F22: on the phone the cell was only on the tab roots –
-// no feedback from a chat, an agent, a person, an agent's Work page or the "only My day" screen). One cell for every
+// no feedback from a chat, an agent, a person, or an agent's Work page). One cell for every
 // row: the FeedbackButton in a fixed 32 px slot, or – where this connection may not file feedback – an inert placeholder
 // of the same box, so the row never shifts. The phone's frame row (shell/MobileShell.tsx) ends with it before Profile;
 // every body that draws its own phone row appends phoneFeedbackCells() (on the computer the window frame has the cell).

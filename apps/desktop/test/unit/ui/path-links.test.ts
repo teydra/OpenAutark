@@ -59,7 +59,7 @@ test('the renderers: a path link or code span is a chip – data-path, the path 
   assert.equal(md('See `C:\\Users\\ann\\Workforce\\` now'),
     '<p>See <a data-path="C:\\Users\\ann\\Workforce\\" title="C:\\Users\\ann\\Workforce\\" data-folder=""><span data-dir="">C:\\Users\\ann\\</span>Workforce<span data-dir="">\\</span></a> now</p>\n',
     'a folder: its icon, its name without the closing separator');
-  assert.equal(md('[site](https://x.example/a) and [day](#/day)'), '<p><a href="https://x.example/a">site</a> and <a href="#/day">day</a></p>\n');
+  assert.equal(md('[site](https://x.example/a) and [tasks](#/tasks)'), '<p><a href="https://x.example/a">site</a> and <a href="#/tasks">tasks</a></p>\n');
   assert.equal(md('`/rpc` and `npm test` and `C:/x/*.md`'), '<p><code>/rpc</code> and <code>npm test</code> and <code>C:/x/*.md</code></p>\n');
   assert.equal(md('[rel](notes/a.md)'), '<p><a href="notes/a.md">rel</a></p>\n', 'a relative target keeps the default (the sanitizer drops its href)');
   assert.equal(marked.parseInline('`/srv/a/b.txt`') as string, '<a data-path="/srv/a/b.txt" title="/srv/a/b.txt"><span data-dir="">/srv/a/</span>b.txt</a>', 'inline strings too');

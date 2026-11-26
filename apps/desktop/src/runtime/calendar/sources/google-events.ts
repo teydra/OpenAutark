@@ -1,4 +1,4 @@
-// Google Calendar events ↔ My day's rows (B-041 track G): an event of the person's calendar becomes a read-only
+// Google Calendar events ↔ the calendar's rows (B-041 track G): an event of the person's calendar becomes a read-only
 // occurrence (all-day dates in the profile zone, timed ones by their RFC 3339 instant; cancelled ones, ones the
 // person declined and the app's own mirrors are none – they would show twice), and a local row (a to-do block or an
 // event made in the app) becomes the body of its mirror in the "Workforce" calendar: the to-do's title ("Only me" ones
@@ -65,7 +65,7 @@ function instant(time: GoogleTime | undefined, zone: string): { at: number; date
   return Number.isFinite(at) ? { at } : undefined;
 }
 
-/** The occurrence a Google event is in My day (undefined: cancelled, declined, a mirror of the app, or no readable time). */
+/** The occurrence a Google event is in the calendar (undefined: cancelled, declined, a mirror of the app, or no readable time). */
 export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence | undefined {
   if (!event.id || event.status === 'cancelled' || isMirror(event)) return undefined;
   if (event.attendees?.some((attendee) => attendee.self && attendee.responseStatus === 'declined')) return undefined;

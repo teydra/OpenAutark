@@ -1,4 +1,4 @@
-// Answering ask blocks from anywhere (chat, "For you" list, Home, PWA): where the answer goes,
+// Answering ask blocks from anywhere (chat, "For you" list, PWA): where the answer goes,
 // whether a block is already answered, and the one-line receipt text. An 'approve' answer is a plain
 // answer like any other ({approved, note?}) – nothing is binding. B-076: a click is the person's own line
 // (shared/blocks/answer-text.ts); an answered block in the chat shows what it asked, their line below what they picked.

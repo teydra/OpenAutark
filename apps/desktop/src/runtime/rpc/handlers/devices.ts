@@ -97,7 +97,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     onlyKeys(o, ['name', 'route']);
     const route = optText(o, 'route', { max: 210 });
-    if (route !== undefined && !isPhoneRoute(route)) bad('route', 'an app route such as #/home or #/chat/<id>');
+    if (route !== undefined && !isPhoneRoute(route)) bad('route', 'an app route such as #/tasks or #/chat/<id>');
     return ctx.extras.pwa.link({ name: optText(o, 'name', { max: 60 }), ...(route ? { route } : {}) });
   });
   table.add('pwa.revoke', async (params, ctx) => {

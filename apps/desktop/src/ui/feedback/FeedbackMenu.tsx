@@ -1,5 +1,4 @@
-// B-055 Q4: the feedback host, mounted once by the shell's overlays and by the "only My day" screen (App.tsx, the PC
-// unreachable). Feedback 16.11.2026 (F11, F13, F15): it draws the snapshot overlay (FeedbackOverlay.tsx – it replaced
+// B-055 Q4: the feedback host, mounted once by the shell's overlays. Feedback 16.11.2026 (F11, F13, F15): it draws the snapshot overlay (FeedbackOverlay.tsx – it replaced
 // the menu popover and "Paint over"), the privacy details and the team's inbox, and installs once per page what
 // feedback needs: the openings from anywhere (popover-state.ts watchFeedbackOpen: the snapshot first, then the overlay),
 // the feedback cell's slot every open dialog draws at the cell's spot (lib/dialog.tsx setDialogSlot – the cell could
@@ -28,7 +27,7 @@ const cellSlot = { place: cellSpot, render: () => <FeedbackButton slot iconSize=
 
 /** The Android app's crash report (the person tapped "Report"): into the draft once the kept one is back, then the form opens. */
 function takeCrashReport(message: Record<string, unknown>): void {
-  consumeNative('crash'); // taken once: a later host (the shell after "only My day") does not open it again
+  consumeNative('crash'); // taken once: a later mount of the host does not open it again
   const text = message.text;
   if (typeof text !== 'string' || !text.trim()) return;
   void startFeedbackOutbox().then(() => { attachCrashReport(text); openFeedback(); });

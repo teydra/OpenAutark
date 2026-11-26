@@ -32,13 +32,11 @@ test('a space to and from side-tabs.json: websites by id, panels with what they 
   assert.deepEqual(fromSideSpace({ tabs: [{ id: 'x', panel: 'unknown' }, { id: 'notes:other', panel: 'notes', conversationId: 'ch_1' }] }), [], 'a malformed panel is left out');
 });
 
-test('restoring a selected retired panel opens one Tasks tab, not an unrelated tab later in the list', async () => {
+test('restoring the selected retired Activity panel opens one Tasks tab, not an unrelated tab later in the list', async () => {
   const { pages } = await pane();
-  for (const panel of ['activity', 'day', 'work']) {
-    pages.acceptLayout({ global: { shown: panel, tabs: [{ id: panel, panel }, { id: 'tasks', panel: 'tasks' }, { id: 'web-a' }] } });
-    assert.deepEqual(pages.tabsOf('global').map((tab) => tab.id), ['tasks', 'web-a']);
-    assert.equal(pages.shownEntry('global')?.kind, 'tasks');
-  }
+  pages.acceptLayout({ global: { shown: 'activity', tabs: [{ id: 'activity', panel: 'activity' }, { id: 'tasks', panel: 'tasks' }, { id: 'web-a' }] } });
+  assert.deepEqual(pages.tabsOf('global').map((tab) => tab.id), ['tasks', 'web-a']);
+  assert.equal(pages.shownEntry('global')?.kind, 'tasks');
   pages.acceptLayout({});
 });
 
@@ -73,11 +71,11 @@ test('an app tab is named by its kind and what it shows; only well-formed stored
 test('panels are tabs: Tasks once, one tab per agent\'s browser; only well-formed ones come back (a retired tab opens as Tasks)', () => {
   assert.deepEqual([appTabId({ kind: 'tasks' }), appTabId({ kind: 'agent', agentId: 'ag_1' })], ['tasks', 'agent:ag_1']);
   assert.deepEqual(appTabsOf([
-    { id: 'tasks', kind: 'tasks' }, { id: 'day', kind: 'day' }, { id: 'work', kind: 'work' }, { id: 'activity', kind: 'activity' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' },
+    { id: 'tasks', kind: 'tasks' }, { id: 'day', kind: 'day' }, { id: 'activity', kind: 'activity' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' },
     { id: 'other', kind: 'tasks' }, { id: 'agent:x', kind: 'agent', agentId: 'ag_1' }, { id: 'agent:', kind: 'agent' },
   ]).map((tab) => tab.id), ['tasks', 'agent:ag_1']);
   assert.deepEqual(appTabsOf([{ id: 'activity', kind: 'activity' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }, { id: 'work', kind: 'work' }]),
-    [{ id: 'tasks', kind: 'tasks' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }], 'retired panels are one Tasks tab where the first stood');
+    [{ id: 'tasks', kind: 'tasks' }, { id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }], 'the retired Activity panel is the Tasks tab where it stood; an unknown panel goes');
   const [info] = tabInfos([{ id: 'agent:ag_1', kind: 'agent', agentId: 'ag_1' }], [], () => 'Ada\'s browser');
   assert.equal(info.agentId, 'ag_1', 'its avatar on the tab');
   assert.equal(tabName(info), 'Ada\'s browser');

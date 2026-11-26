@@ -385,7 +385,7 @@ export function flushFeedback(): Promise<void> {
 let restored: Promise<void> | null = null;
 
 /**
- * Installed once by the feedback menu's host (the shell and the "only My day" screen): restores a kept draft into an
+ * Installed once by the feedback menu's host (the shell): restores a kept draft into an
  * empty one, keeps the draft from then on, and flushes the waiting reports now and after every (re)connect. Resolves
  * once the kept draft is back (what joins the draft – a crash report – waits for it, so it is never written over).
  */

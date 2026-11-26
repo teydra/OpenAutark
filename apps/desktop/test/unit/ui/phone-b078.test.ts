@@ -24,11 +24,10 @@ test('Back closes layers first, then goes up, and is done on Tasks', () => {
   assert.deepEqual(nextBack({ view: 'team', agentId: 'ag_1' }, none), { view: 'team' });
   assert.deepEqual(nextBack({ view: 'tasks', task: 'tk_1' }, none), { view: 'tasks' });
   assert.deepEqual(nextBack({ view: 'settings', section: 'devices' }, none), { view: 'settings' });
-  assert.deepEqual(nextBack({ view: 'settings' }, none), { view: 'home' });
-  assert.deepEqual(nextBack({ view: 'chats' }, none), { view: 'home' });
-  assert.deepEqual(nextBack({ view: 'team' }, none), { view: 'home' });
-  assert.equal(nextBack({ view: 'home' }, none), false);
-  assert.equal(nextBack({ view: 'tasks' }, none), false, 'the Tasks page is the tab root, like Home');
+  assert.deepEqual(nextBack({ view: 'settings' }, none), { view: 'tasks' });
+  assert.deepEqual(nextBack({ view: 'chats' }, none), { view: 'tasks' });
+  assert.deepEqual(nextBack({ view: 'team' }, none), { view: 'tasks' });
+  assert.equal(nextBack({ view: 'tasks' }, none), false, 'the Tasks page is the tab root');
 });
 
 test('a swipe counts only away from the edges, clearly sideways and long enough', () => {

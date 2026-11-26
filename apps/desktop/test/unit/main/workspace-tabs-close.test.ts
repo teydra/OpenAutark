@@ -21,7 +21,7 @@ const remote = (tab: string, url = `https://${tab}.example/`): SideEntry => ({ i
 const idsIn = (spaces: SideSpaces | undefined) => Object.fromEntries(Object.entries(spaces ?? {}).map(([key, space]) => [key, space.tabs.map((tab) => tab.id)]));
 
 const START: SideSpaces = {
-  global: { shown: 'web-b', tabs: [{ id: 'web-a', url: 'https://a.example/' }, remote('web-x'), { id: 'web-b', url: 'https://b.example/' }, remote('web-y'), { id: 'day', panel: 'day' }] },
+  global: { shown: 'web-b', tabs: [{ id: 'web-a', url: 'https://a.example/' }, remote('web-x'), { id: 'web-b', url: 'https://b.example/' }, remote('web-y'), { id: 'tasks', panel: 'tasks' }] },
   'chat:c': { tabs: [remote('web-z')] },
 };
 
@@ -31,21 +31,21 @@ test('a closed id never comes back: a stale reload and a stale window layout lea
   tabs.closed('remote:dev_b:web-x'); // the strip's × on another PC's website, in the middle
   tabs.closed('web-a');
   tabs.closed('remote:dev_b:web-z');
-  assert.deepEqual(idsIn(tabs.layout()), { global: ['web-b', 'remote:dev_b:web-y', 'day'] }, 'gone at once; a space left empty goes');
+  assert.deepEqual(idsIn(tabs.layout()), { global: ['web-b', 'remote:dev_b:web-y', 'tasks'] }, 'gone at once; a space left empty goes');
 
   // A runtime write from a copy noted before the close arrived (or the phone, or an editor) still lists all three.
   files.text = file(START);
   assert.deepEqual(tabs.reload(), { closed: [], navigate: [] });
-  assert.deepEqual(idsIn(tabs.layout()), { global: ['web-b', 'remote:dev_b:web-y', 'day'] });
+  assert.deepEqual(idsIn(tabs.layout()), { global: ['web-b', 'remote:dev_b:web-y', 'tasks'] });
   assert.equal(tabs.restoredUrl('web-a'), undefined, 'no entry waits to load');
   assert.deepEqual(tabs.ids(), ['web-b']);
 
   // The window's layout built before it heard of the close lists them again: it orders, it never adds.
-  tabs.setLayout({ global: { shown: 'web-b', tabs: [{ id: 'day', panel: 'day' }, remote('web-x'), { id: 'web-a' }, remote('web-y'), { id: 'web-b' }] }, 'chat:c': { tabs: [remote('web-z')] } });
-  assert.deepEqual(idsIn(tabs.layout()), { global: ['day', 'remote:dev_b:web-y', 'web-b'] });
+  tabs.setLayout({ global: { shown: 'web-b', tabs: [{ id: 'tasks', panel: 'tasks' }, remote('web-x'), { id: 'web-a' }, remote('web-y'), { id: 'web-b' }] }, 'chat:c': { tabs: [remote('web-z')] } });
+  assert.deepEqual(idsIn(tabs.layout()), { global: ['tasks', 'remote:dev_b:web-y', 'web-b'] });
 
   tabs.save(new Map([['web-b', 'https://b.example/']]));
-  assert.deepEqual(idsIn(readSpaces(files.text)), { global: ['day', 'remote:dev_b:web-y', 'web-b'] }, 'the file is written without them');
+  assert.deepEqual(idsIn(readSpaces(files.text)), { global: ['tasks', 'remote:dev_b:web-y', 'web-b'] }, 'the file is written without them');
   files.text = file(START); // and once more from outside
   tabs.reload();
   assert.ok(!JSON.stringify(tabs.layout()).includes('web-x'));
@@ -55,9 +55,9 @@ test('setLayout orders remote panels as it orders websites: one the window leave
   const files = memoryFiles(file(START));
   const tabs = new PersonalTabs({ file: 'side-tabs.json', files });
   // A layout the window built before main's newest one arrived: it lacks web-y and lists an unknown remote panel.
-  tabs.setLayout({ global: { tabs: [{ id: 'web-b' }, remote('web-x', 'https://stale.example/'), remote('web-new'), { id: 'work', panel: 'work' }] } });
+  tabs.setLayout({ global: { tabs: [{ id: 'web-b' }, remote('web-x', 'https://stale.example/'), remote('web-new'), { id: 'screen', panel: 'screen' }] } });
   assert.deepEqual(idsIn(tabs.layout()), {
-    global: ['web-b', 'remote:dev_b:web-x', 'work', 'web-a', 'remote:dev_b:web-y'],
+    global: ['web-b', 'remote:dev_b:web-x', 'screen', 'web-a', 'remote:dev_b:web-y'],
     'chat:c': ['remote:dev_b:web-z'],
   }, 'nothing leaves without a close; day left the window, so it left the file');
   assert.equal(tabs.layout().global!.tabs[1]!.url, 'https://web-x.example/', "main's own entry, not the window's stale copy");
@@ -94,5 +94,5 @@ test('main remembers the last 100 closes, oldest dropped first', () => {
   tabs.closed('remote:dev_b:web-y'); // the 101st close
   files.text = file(START);
   tabs.reload();
-  assert.deepEqual(idsIn(tabs.layout()).global, ['web-a', 'remote:dev_b:web-x', 'web-b', 'day'], 'web-x fell out of the last 100, web-y did not');
+  assert.deepEqual(idsIn(tabs.layout()).global, ['web-a', 'remote:dev_b:web-x', 'web-b', 'tasks'], 'web-x fell out of the last 100, web-y did not');
 });

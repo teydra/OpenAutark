@@ -96,7 +96,7 @@ test('Settings › Devices: Remote ID, nearby PCs, a request with the same code,
     else { await row('Company ID').click({ button: 'right' }).catch(() => undefined); }
     const refresh = page.locator('.menu[aria-label="Context menu"]').getByRole('menuitem', { name: 'Refresh list' });
     if (await refresh.count()) await refresh.click(); else await page.keyboard.press('Escape');
-    if (!(await nearby.count())) { await page.evaluate(() => { location.hash = '#/day'; }); await page.waitForTimeout(300); await page.evaluate(() => { location.hash = '#/settings/devices'; }); await devices.waitFor(); }
+    if (!(await nearby.count())) { await page.evaluate(() => { location.hash = '#/tasks'; }); await page.waitForTimeout(300); await page.evaluate(() => { location.hash = '#/settings/devices'; }); await devices.waitFor(); }
   }
   await nearby.getByRole('button', { name: 'Connect' }).waitFor({ timeout: 20_000 });
 

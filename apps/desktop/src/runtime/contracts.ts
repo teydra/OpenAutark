@@ -39,7 +39,7 @@ import type { SecurityService } from './security/service.ts';
 export type * from './contracts/voice.ts';
 /** Addition (CTX4): skill modes on save and skills from agent files (augments contracts/models.ts). */
 export type * from './contracts/skills.ts';
-export type * from './contracts/calendar.ts'; // B-041 My day: calendar, sources, day, estimates (optional RuntimeServices members)
+export type * from './contracts/calendar.ts'; // B-041: the calendar and its sources (optional RuntimeServices members)
 export type * from './contracts/splits.ts'; // B-057: services.splits (SplitService), the dispatcher's split lanes
 export type * from './contracts/ledger.ts'; // services.ledger (the context ledger)
 

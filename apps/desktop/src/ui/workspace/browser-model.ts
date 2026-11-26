@@ -48,7 +48,7 @@ export function appTabId(tab: AppTab): string {
   return 'screen';
 }
 
-const isRetiredTaskPanel = (kind: unknown): boolean => kind === 'activity' || kind === 'day' || kind === 'work';
+const isRetiredTaskPanel = (kind: unknown): boolean => kind === 'activity';
 
 /** A retired panel's selection follows its tab to Tasks, not to the last unrelated tab. */
 export function restoredTabId(tabs: readonly TabEntry[], chosen: string): string {

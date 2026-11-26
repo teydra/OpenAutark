@@ -73,7 +73,7 @@ test('B-082 review: a held piece uploaded while its take still runs lands once, 
   assert.match(voice, /if \(!chip\) uploadedHeld\.set\(held\.key, attachment\);/, 'remembered for the take that is still finishing');
   assert.match(voice, /if \(!chip && \(dictating\.peek\(\) === held\.owner \|\| transcribing\.peek\(\)\.has\(held\.owner\)\)\) return;/, 'no second chip while the take runs');
   assert.match(voice, /\(result\.kept \?\? \[\]\)\.map\(uploadedChip\)\.filter\(/, 'dictateIntoDraft swaps in the upload and skips a chip already there');
-  assert.match(voice, /heldFields\.set\(heldKey\(attachment\.fileId\) as string, \{ onText, \.\.\.\(key \? \{ key \} : \{\}\) \}\)/, "My day's held piece still gives its words to the field");
+  assert.match(voice, /heldFields\.set\(heldKey\(attachment\.fileId\) as string, \{ onText, \.\.\.\(key \? \{ key \} : \{\}\) \}\)/, "the Tasks page's held piece still gives its words to the field");
   const chips = read('src/ui/chat/Attachments.tsx');
   assert.equal((chips.match(/<span class="icon-button small"><Spinner size=\{14\} label="Transcribing" \/><\/span>/g) ?? []).length, 2, 'the spinner takes the button\'s size: nothing moves on click');
   assert.match(chips, /useEffect\(\(\) => \(\) => \{ if \(playing\.peek\(\) === attachment\.fileId\) togglePlay/, 'a chip that goes stops its recording');

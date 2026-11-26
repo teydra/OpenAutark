@@ -8,7 +8,7 @@
 //   2FA code or another check only the person can pass becomes a prepared to-do;
 // - with no usable account left (nobody could run that task), no agent to give it to, or after MAX_PER_DAY
 //   tasks for the account within a day (a sign-in that keeps failing): a real, chat-free to-do for the person on
-//   My day ("Sign in in Settings › Models"), which the task lifecycle notifies once.
+//   the Tasks page ("Sign in in Settings › Models"), which the task lifecycle notifies once.
 // The work closes itself: an account.upserted that shows the account usable again completes the open task or
 // to-do as the system (verified by the account state); the account removed or switched off cancels it.
 // 0.3.20 (Konrad #830): a new account is on all the person's PCs, so a sign-out is found on one of them – both the task and the

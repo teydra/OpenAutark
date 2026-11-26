@@ -1,4 +1,4 @@
-// Home's "no AI" notice after the first run. In Home and chats a quota outage takes its place: one line
+// The Tasks page's "no AI" notice after the first run. On the Tasks page and in chats a quota outage takes its place: one line
 // with the next reset and a route to the existing account picker, never a dismissal or automatic adoption.
 // Owner 19.11.2026 (security modes; before: B-085's careful-access line): the Secure-mode notice beside it – after the
 // first run, while the company is in Secure mode (settings.json `security`) and this connection may write settings, a
@@ -30,8 +30,8 @@ export const SECURE_NOTICE_PRIORITY = 10;
 
 export interface AiNoticeInput {
   onboarding: Settings['onboarding'] | undefined;
-  /** The route is Home. */
-  home: boolean;
+  /** The route is the Tasks page. */
+  tasks: boolean;
   /** An open chat, where a quota hold otherwise only appears on each agent. */
   chat?: boolean;
   /** The snapshots are loaded (before that the account list is empty, not "nothing connected"). */
@@ -44,14 +44,14 @@ export interface AiNoticeInput {
 
 /** The band line while no model can answer after the first run, or null. */
 export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now()): Notice | null {
-  if ((!input.home && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
+  if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
   const reset = firstQuotaReset(input.accounts, now);
   if (reset !== undefined) return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
     text: 'Model accounts used up until ' + resetClock(reset, now),
     actions: [{ label: 'Use another account', run: connect }],
   };
-  if (!input.home || !noUsableModel(input.models, input.accounts)) return null;
+  if (!input.tasks || !noUsableModel(input.models, input.accounts)) return null;
   return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
     text: AI_NOTICE_TEXT,
@@ -106,7 +106,7 @@ export function registerAiNotice(): () => void {
       quotaTick.value;
       return aiNotice({
         onboarding: settings.value?.onboarding,
-        home: route.value.view === 'home',
+        tasks: route.value.view === 'tasks',
         chat: route.value.view === 'chat',
         loaded: loaded.value,
         readable: can('accounts.list'),

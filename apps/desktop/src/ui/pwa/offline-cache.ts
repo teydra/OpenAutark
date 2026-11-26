@@ -1,5 +1,5 @@
-// This device's copy of what the app last showed (Sicher-Runde 19.11.2026, D1/D2 – "am Handy nur My Day, keine Knöpfe,
-// wenn der PC keine Verbindung hat"): on a phone or in a browser the frame and everything store.loadAll loaded – the
+// This device's copy of what the app last showed (Sicher-Runde 19.11.2026, D1/D2 – the last data while the PC is out
+// of reach): on a phone or in a browser the frame and everything store.loadAll loaded – the
 // session, settings, chats list (not messages), agents, to-dos, the open tasks (quests with their to-dos), activity,
 // accounts, drafts, the PC's system info and the calendar window – is kept in IndexedDB (pwa/idb.ts, key OFFLINE_KEY) and
 // brought back at the next start before the PC answers, so a cold start without the PC opens the whole app with its last

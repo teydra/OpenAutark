@@ -24,7 +24,7 @@ const A = 'task_aaaaaaaa01';
 const B = 'task_bbbbbbbb02';
 
 // The router writes the hash in a window: a small history stand-in (entries, push, replace, back with its popstate).
-const entries: string[] = ['#/home'];
+const entries: string[] = ['#/tasks'];
 let at = 0;
 Object.assign(globalThis, {
   location: { get hash() { return entries[at]; } },
@@ -54,13 +54,13 @@ test('ordinary chats open; the Inbox and the To-do chat never do, even when they
 
 test('openTask: a task in the Inbox opens its detail on the Tasks page, not the hidden chat; Close shows the page', () => {
   conversations.value = [chat('ch_lea'), chat('ch_inbox', 'inbox')];
-  startAt('#/home');
+  startAt('#/tasks');
   openTask({ id: A, conversationId: 'ch_inbox', messageId: 'msg_1' });
   assert.equal(selected('main'), A);
   assert.equal(location.hash, `#/tasks/${A}`);
   assert.ok(!entries.some((hash) => hash.includes('ch_inbox')), 'never navigates to the Inbox');
   closeDetail('main');
-  assert.deepEqual([...entries], ['#/home', '#/tasks'], 'Close shows the page (not back to Home)');
+  assert.equal(location.hash, '#/tasks', 'Close shows the page');
   assert.equal(selected('main'), null);
 });
 

@@ -266,7 +266,7 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
   await until('the popup in the chat\'s tabs', async () => (await file()).spaces[`chat:${other.id}`].tabs.some((tab) => tab.url === `${address}/Popup`));
   await page.waitForTimeout(300);
   assert.equal(await page.locator(`${PANE} .browser-strip-tab`).count(), global.titles.length + 2, 'the global pane stays as it is');
-  assert.equal(await page.locator(`${AREA} .browser-strip-tab[data-tab="day"]`).count(), 0, 'the chat\'s area does not get the global panel');
+  assert.equal(await page.locator(`${AREA} .browser-strip-tab[data-tab="tasks"]`).count(), 0, 'the chat\'s area does not get the global panel');
 
   // ---- the window closes: the tab an agent just used stays alive on the hidden host, and works
   await agentDoes(group, lena, `[[tool:browser.eval {"tab":"${sharedTab.id}","expression":"window.kept = 41; document.title"}]]`);

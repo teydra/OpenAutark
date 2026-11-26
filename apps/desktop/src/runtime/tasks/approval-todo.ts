@@ -1,5 +1,5 @@
 // A security approval request as the person's to-do (Sicher-Runde 19.11.2026): a choice with "Allow once", "Always:
-// <switch>", "Always: <place>" (when the request names one) and "Decline", chat-free, so it stands in My day and is pushed
+// <switch>", "Always: <place>" (when the request names one) and "Decline", chat-free, so it stands on the Tasks page and is pushed
 // like every new to-do (tasks/give.ts tellGiven). Made by the app itself (SYSTEM_ID, FX1 19.11.2026: the asking agent is
 // named in the title, but the to-do is not its own to finish or drop) with the runtime's own widget; its client id
 // `apr:<request id>` is how an answer finds the request – an agent's own to-do can never carry it. Who may answer how:

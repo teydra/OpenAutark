@@ -1,6 +1,6 @@
 // B-055 Q4: the feedback cell's button (megaphone, tooltip "Feedback – Ctrl+Shift+F, hold to talk") – the same in every
 // view: the desktop frame's cell right before the caption controls (shell/WindowBar.tsx) and, on the phone, the last cell
-// of every row (cell.tsx: the frame's row before Profile, a chat's, an agent's, a person's, the "only My day" screen's).
+// of every row (cell.tsx: the frame's row before Profile, a chat's, an agent's, a person's).
 // Feedback 16.11.2026 (F11, F13, F15): a press is a snapshot. Pointer down freezes the window at once (popover-state.ts
 // pressSnapshot – before anything opens, so nothing of ours is in it); a short click opens the snapshot overlay
 // (FeedbackOverlay.tsx); a press held HOLD_MS or longer is talk (press.ts): dictation starts, a slim waveform pill shows

@@ -1,4 +1,4 @@
-// Test fixture for My day's runtime (src/runtime/day/*): the task-center harness (chats, tasks, wakes, a running
+// Test fixture for the day runtime (src/runtime/day/*): the task-center harness (chats, tasks, wakes, a running
 // task center) plus settings in the Berlin zone with the day defaults, an in-memory calendar that keeps the
 // CalendarService contract (one block per task, a person-set block is never moved by anyone else), the learned
 // estimates, an optional scripted split/briefing helper, a host that counts keep-awake holds, and the one intake of a

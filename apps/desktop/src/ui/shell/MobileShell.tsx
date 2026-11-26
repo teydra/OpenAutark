@@ -1,12 +1,12 @@
 // Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line
 // over the body's top, the body, the bottom tabs – all from shell/views.ts phoneView. Tabs in the rail's
-// order (the person's, rail-order.ts navOrder; by default Tasks – also the 'home' route, with the For-you badge – · Chats · Team); a chat, an agent or a person
+// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Team); a chat, an agent or a person
 // is pushed on top (Back, no tab bar) – and a to-do's or quest's detail on the Tasks page, which takes the
 // list's place (its Close leads back), and Settings (the list and a section,
 // Back in the frame's row) have no tab bar either: every screen with Back looks the same (C3 D-3). The top
 // row (lib/header.tsx, zone 'phone', class mobile-top) is drawn by the frame unless the body draws
 // its own with Back as its lead (a chat, an agent or a person – views.ts ownHeader):
-// Back where the settings list goes Home and a settings section to all settings, the title, and
+// Back where the settings list goes to Tasks and a settings section to all settings, the title, and
 // fixed cells – on tab roots the compact update item (UpdateButton; only with the desktop bridge), search
 // and the profile, which ends the row at the caption controls as the desktop header's last cell does. Search
 // is the body's own in-place search where the body is a nav that has one (Chats, Tasks, the settings list),
@@ -63,7 +63,7 @@ import type { PhoneView } from './views.ts';
 interface Tab { key: RailKey; icon: IconName; route: Route; match: (r: Route) => boolean }
 
 const TABS: Readonly<Record<RailKey, Tab>> = {
-  tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' || r.view === 'home' },
+  tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' },
   chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat' },
   team: { key: 'team', icon: 'users-three', route: { view: 'team' }, match: (r) => r.view === 'team' },
 };
@@ -84,7 +84,7 @@ function browserCell(): HeaderCell {
 function TopRow(props: { view: PhoneView }) {
   const { view } = props;
   const nav = view.header?.();
-  const lead = view.back === 'home' ? backCell(() => navigate({ view: 'home' }))
+  const lead = view.back === 'tasks' ? backCell(() => navigate({ view: 'tasks' }))
     : view.back === 'settings' ? { ...backCell(() => navigate({ view: 'settings' })), label: 'All settings' } : undefined;
   // the update slot first: it takes no room while empty (mobile.css), and when an update arrives it opens left of
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
@@ -119,7 +119,7 @@ export function MobileShell() {
   useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped) : undefined), []);
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
   // every screen with Back is pushed and has no tab bar: a task's detail (a detail page like the others) and the
-  // frame's rows with Back – the settings list (Back to Home) and a settings section (Back to all settings)
+  // frame's rows with Back – the settings list (Back to Tasks) and a settings section (Back to all settings)
   const pushed = view.pushed || view.back !== null || (current.view === 'tasks' && !!current.task);
   const badge = forYouCount.value;
   const tabs = navOrder.value.map((key) => TABS[key]);

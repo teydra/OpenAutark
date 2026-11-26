@@ -1,4 +1,4 @@
-// 17.11.2026 (Konrad #88/#117, "Mein Tag" Paket 2): the change log of a task and its undo. Every write of update(), finish() or give() that changes one of
+// 17.11.2026 (Konrad #88/#117): the change log of a task and its undo. Every write of update(), finish() or give() that changes one of
 // the fields a reader sees – status, the wait, the result, its time and length, its title, priority, owner, its quest – leaves one entry in the
 // task's ledger (`ledger.changes`: who, when, the values before and after, only the fields that changed). The ledger is a column of the task's own row, so the log
 // travels with it between PCs and the phone, and an undo on any of them is an ordinary write the row sync carries. An entry is undoable for 24 hours, until it is

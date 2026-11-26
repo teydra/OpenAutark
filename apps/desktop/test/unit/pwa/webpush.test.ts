@@ -76,19 +76,19 @@ test('push service encrypts per subscription and drops gone endpoints', async ()
   assert.equal(push.count(), 0);
 });
 
-test('pushTarget: a tap opens the chat, My day (to-dos, blockers) or Home; the tag replaces an older notice for the same to-do or chat', () => {
+test('pushTarget: a tap opens the chat or the Tasks page; the tag replaces an older notice for the same to-do or chat', () => {
   assert.deepEqual(pushTarget({ kind: 'todo', conversationId: 'ch_1', taskId: 'ta_9' }), { url: '/#/chat/ch_1', tag: 'todo:ta_9' });
   assert.deepEqual(pushTarget({ kind: 'reply', conversationId: 'ch_1' }), { url: '/#/chat/ch_1', tag: 'chat:ch_1' });
   assert.deepEqual(pushTarget({ kind: 'todo', taskId: 'ta_9' }), { url: '/#/tasks', tag: 'todo:ta_9' }); // Tasks
   assert.deepEqual(pushTarget({ kind: 'blocker' }), { url: '/#/tasks', tag: 'workforce:blocker' });
-  assert.deepEqual(pushTarget({ kind: 'important' }), { url: '/#/home', tag: 'workforce:important' });
+  assert.deepEqual(pushTarget({ kind: 'important' }), { url: '/#/tasks', tag: 'workforce:important' });
 });
 
 test('pushTarget (B-084): a notice\'s own app route wins; anything that is not a \'#/\' route is ignored', () => {
   assert.deepEqual(pushTarget({ kind: 'important', route: '#/settings/devices' }), { url: '/#/settings/devices', tag: 'workforce:important' });
   assert.deepEqual(pushTarget({ kind: 'reply', conversationId: 'ch_1', route: '#/settings/devices' }), { url: '/#/settings/devices', tag: 'chat:ch_1' });
   for (const route of ['', '#/', 'https://evil.example/#/x', '//evil.example', '#/a b', '#/x"y', 'javascript:alert(1)', `#/${'x'.repeat(201)}`]) {
-    assert.equal(pushTarget({ kind: 'important', route }).url, '/#/home', route);
+    assert.equal(pushTarget({ kind: 'important', route }).url, '/#/tasks', route);
   }
 });
 
@@ -133,7 +133,7 @@ test('the encrypted payload carries url and tag; unsubscribe removes only the ca
   assert.equal(push.unsubscribe('dev_phone'), 1);
 });
 
-test('pushTarget: a recipient without chat access is led to My day, never into the chat', () => {
+test('pushTarget: a recipient without chat access is led to the Tasks page, never into the chat', () => {
   assert.deepEqual(pushTarget({ kind: 'todo', conversationId: 'ch_1', taskId: 'ta_9' }, { chat: false }), { url: '/#/tasks', tag: 'todo:ta_9' });
   assert.deepEqual(pushTarget({ kind: 'todo', conversationId: 'ch_1', taskId: 'ta_9' }, { chat: true }), { url: '/#/chat/ch_1', tag: 'todo:ta_9' });
 });

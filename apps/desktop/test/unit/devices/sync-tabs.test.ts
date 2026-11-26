@@ -87,7 +87,7 @@ async function pair(spacesA: SideSpaces, spacesB?: SideSpaces) {
 
 const A_SPACES: SideSpaces = {
   global: { shown: 'web-a1', tabs: [
-    { id: 'web-a1', url: 'https://a.example/' }, { id: 'day', panel: 'day' },
+    { id: 'web-a1', url: 'https://a.example/' }, { id: 'tasks', panel: 'tasks' },
     { id: 'file:/x/notes.md', panel: 'file', path: '/x/notes.md' },
   ] },
 };
@@ -97,7 +97,7 @@ test('A\'s tabs arrive on B as panels of A, and go back to A\'s own form', async
   t.after(done);
   assert.deepEqual(read(b).global, { shown: 'remote:dev_a:web-a1', tabs: [
     { id: 'remote:dev_a:web-a1', panel: 'remote', device: 'dev_a', tab: 'web-a1', url: 'https://a.example/' },
-    { id: 'day', panel: 'day' },
+    { id: 'tasks', panel: 'tasks' },
     { id: 'file@dev_a:/x/notes.md', panel: 'file', path: '/x/notes.md', device: 'dev_a' },
   ] }, 'a website of A is a remote panel, A\'s file names A');
   assert.deepEqual(read(a).global, A_SPACES.global, 'A keeps its own form');
@@ -130,17 +130,17 @@ test('a change goes once; looking again without a change sends nothing', async (
 });
 
 test('closing A\'s website on B closes it on A – also when B\'s copy is older than A\'s last change', async (t) => {
-  const { a, b, net, done } = await pair({ global: { tabs: [{ id: 'web-a1', url: 'https://a.example/' }, { id: 'web-a2', url: 'https://b.example/' }, { id: 'day', panel: 'day' }] } });
+  const { a, b, net, done } = await pair({ global: { tabs: [{ id: 'web-a1', url: 'https://a.example/' }, { id: 'web-a2', url: 'https://b.example/' }, { id: 'tasks', panel: 'tasks' }] } });
   t.after(done);
   write(b, { global: { tabs: read(b).global!.tabs.filter((tab) => tab.id !== 'remote:dev_a:web-a1') } });
   b.clock.set(1_000_200);
   b.tabs.changed();
   await settle();
-  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['web-a2', 'day'], 'A closed its own tab');
+  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['web-a2', 'tasks'], 'A closed its own tab');
 
   // Apart for a moment: A changes later than B closes web-a2, so B's copy loses – its close still counts.
   net.up = false;
-  write(a, { global: { tabs: [...read(a).global!.tabs, { id: 'work', panel: 'work' }] } });
+  write(a, { global: { tabs: [...read(a).global!.tabs, { id: 'screen', panel: 'screen' }] } });
   a.clock.set(1_000_900);
   a.tabs.changed();
   write(b, { global: { tabs: read(b).global!.tabs.filter((tab) => tab.id !== 'remote:dev_a:web-a2') } });
@@ -150,8 +150,8 @@ test('closing A\'s website on B closes it on A – also when B\'s copy is older 
   await b.tabs.catchUp(a.id);
   await a.tabs.catchUp(b.id);
   await settle();
-  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['day', 'work'], 'an older copy that closed it still closes it, A\'s own change stays');
-  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['day', 'work'], 'and B gets A\'s change without the closed tab');
+  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['tasks', 'screen'], 'an older copy that closed it still closes it, A\'s own change stays');
+  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['tasks', 'screen'], 'and B gets A\'s change without the closed tab');
 });
 
 test('a newer copy that does not name A\'s own new website leaves it in place, and it travels back', async (t) => {
@@ -161,22 +161,22 @@ test('a newer copy that does not name A\'s own new website leaves it in place, a
   write(a, { global: { ...A_SPACES.global!, tabs: [...A_SPACES.global!.tabs, { id: 'web-a3', url: 'https://three.example/' }] } });
   a.clock.set(1_000_100);
   a.tabs.changed(); // B is offline: nothing arrives
-  write(b, { global: { tabs: [{ id: 'work', panel: 'work' }, ...read(b).global!.tabs] } });
+  write(b, { global: { tabs: [{ id: 'screen', panel: 'screen' }, ...read(b).global!.tabs] } });
   b.clock.set(1_000_900); // B's change is the later one
   b.tabs.changed();
   net.up = true;
   await b.tabs.catchUp(a.id);
   await a.tabs.catchUp(b.id);
   await settle();
-  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['work', 'web-a1', 'day', 'file:/x/notes.md', 'web-a3'], 'B\'s order, A\'s new tab at the end');
-  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['work', 'remote:dev_a:web-a1', 'day', 'file@dev_a:/x/notes.md', 'remote:dev_a:web-a3']);
+  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['screen', 'web-a1', 'tasks', 'file:/x/notes.md', 'web-a3'], 'B\'s order, A\'s new tab at the end');
+  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['screen', 'remote:dev_a:web-a1', 'tasks', 'file@dev_a:/x/notes.md', 'remote:dev_a:web-a3']);
 });
 
 test('a PC that joins keeps its own websites; one that was offline gets every space at the link-up', async (t) => {
-  const { a, b, done } = await pair(A_SPACES, { global: { tabs: [{ id: 'web-b1', url: 'https://bee.example/' }, { id: 'work', panel: 'work' }] }, 'chat:ch_1': { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }] } });
+  const { a, b, done } = await pair(A_SPACES, { global: { tabs: [{ id: 'web-b1', url: 'https://bee.example/' }, { id: 'screen', panel: 'screen' }] }, 'chat:ch_1': { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }] } });
   t.after(done);
-  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['remote:dev_a:web-a1', 'day', 'file@dev_a:/x/notes.md', 'web-b1'], 'B took A\'s pane and kept its own website');
-  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['web-a1', 'day', 'file:/x/notes.md', 'remote:dev_b:web-b1'], 'which reached A');
+  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['remote:dev_a:web-a1', 'tasks', 'file@dev_a:/x/notes.md', 'web-b1'], 'B took A\'s pane and kept its own website');
+  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['web-a1', 'tasks', 'file:/x/notes.md', 'remote:dev_b:web-b1'], 'which reached A');
   assert.deepEqual(read(a)['chat:ch_1'], { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }] }, 'a space only B had reached A');
 });
 
@@ -190,7 +190,7 @@ test('only the CEO\'s own PCs: an employee\'s PC is refused', async () => {
 });
 
 test('ids travel both ways: websites, paths with their PC, everything else as it is', () => {
-  for (const [id, shared] of [['web-x1', 'remote:me:web-x1'], ['file:C:\\a\\b.txt', 'file@me:C:\\a\\b.txt'], ['folder:/srv', 'folder@me:/srv'], ['media:/v/a.mp4', 'media@me:/v/a.mp4'], ['day', 'day'], [`media:${'a'.repeat(64)}`, `media:${'a'.repeat(64)}`], ['remote:other:web-y', 'remote:other:web-y'], ['file@other:/z', 'file@other:/z']] as const) {
+  for (const [id, shared] of [['web-x1', 'remote:me:web-x1'], ['file:C:\\a\\b.txt', 'file@me:C:\\a\\b.txt'], ['folder:/srv', 'folder@me:/srv'], ['media:/v/a.mp4', 'media@me:/v/a.mp4'], ['tasks', 'tasks'], [`media:${'a'.repeat(64)}`, `media:${'a'.repeat(64)}`], ['remote:other:web-y', 'remote:other:web-y'], ['file@other:/z', 'file@other:/z']] as const) {
     assert.equal(sharedId(id, 'me'), shared, id);
     assert.equal(localId(shared, 'me'), id, shared);
   }
@@ -223,8 +223,8 @@ test('the phone reads the PC\'s spaces with its websites as remote panels and wr
 
   // A stale phone copy that does not name a website the PC opened meanwhile leaves it.
   write(pc, { global: { tabs: [...read(pc).global!.tabs, { id: 'web-3', url: 'https://three.example/' }] } });
-  setPaneTabs(pc.s, { global: { tabs: [{ id: 'day', panel: 'day' }] } }, []);
-  assert.deepEqual(read(pc).global!.tabs.map((tab) => tab.id), ['day', 'web-1', 'web-new', 'web-3']);
+  setPaneTabs(pc.s, { global: { tabs: [{ id: 'tasks', panel: 'tasks' }] } }, []);
+  assert.deepEqual(read(pc).global!.tabs.map((tab) => tab.id), ['tasks', 'web-1', 'web-new', 'web-3']);
 });
 
 test('a PC that just joined: what its person changes before the other\'s pane came stays at 0, so the pane it joined wins', async (t) => {
@@ -233,11 +233,11 @@ test('a PC that just joined: what its person changes before the other\'s pane ca
   const b = makePc(net, 'dev_b', 1_000_000);
   link(a, b);
   write(a, A_SPACES);
-  write(b, { global: { tabs: [{ id: 'day', panel: 'day' }] } });
+  write(b, { global: { tabs: [{ id: 'tasks', panel: 'tasks' }] } });
   const offs = [a.tabs.attach(), b.tabs.attach()];
   t.after(() => { for (const off of offs) off(); for (const pc of [a, b]) rmSync(pc.dir, { recursive: true, force: true }); });
   // The link-up is still busy (a first one carries all of A's rows): B's person opens a tab meanwhile.
-  write(b, { global: { shown: 'work', tabs: [{ id: 'day', panel: 'day' }, { id: 'work', panel: 'work' }] } });
+  write(b, { global: { shown: 'screen', tabs: [{ id: 'tasks', panel: 'tasks' }, { id: 'screen', panel: 'screen' }] } });
   b.clock.set(1_000_500);
   b.tabs.changed();
   await settle();
@@ -246,47 +246,47 @@ test('a PC that just joined: what its person changes before the other\'s pane ca
   await b.tabs.catchUp(a.id);
   await settle();
   assert.deepEqual(read(a).global, A_SPACES.global, 'also after the link-up: A\'s file tab and shown tab are there');
-  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['remote:dev_a:web-a1', 'day', 'file@dev_a:/x/notes.md'], 'B took the pane it joined');
+  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['remote:dev_a:web-a1', 'tasks', 'file@dev_a:/x/notes.md'], 'B took the pane it joined');
 
   // Once A's pane is there, B's changes are B's own again.
-  write(b, { global: { tabs: [...read(b).global!.tabs, { id: 'work', panel: 'work' }] } });
+  write(b, { global: { tabs: [...read(b).global!.tabs, { id: 'screen', panel: 'screen' }] } });
   b.clock.set(1_000_900);
   b.tabs.changed();
   await settle();
-  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['web-a1', 'day', 'file:/x/notes.md', 'work']);
+  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['web-a1', 'tasks', 'file:/x/notes.md', 'screen']);
 });
 
 test('a website of A closed on B while apart stays closed when A\'s newer pane reaches B first', async (t) => {
-  const { a, b, net, done } = await pair({ global: { tabs: [{ id: 'web-a1', url: 'https://a.example/' }, { id: 'day', panel: 'day' }] } });
+  const { a, b, net, done } = await pair({ global: { tabs: [{ id: 'web-a1', url: 'https://a.example/' }, { id: 'tasks', panel: 'tasks' }] } });
   t.after(done);
   net.up = false;
   write(b, { global: { tabs: read(b).global!.tabs.filter((tab) => tab.id !== 'remote:dev_a:web-a1') } });
   b.clock.set(1_000_300);
   b.tabs.changed(); // A is offline: the close stays on B
-  write(a, { global: { tabs: [...read(a).global!.tabs, { id: 'work', panel: 'work' }] } });
+  write(a, { global: { tabs: [...read(a).global!.tabs, { id: 'screen', panel: 'screen' }] } });
   a.clock.set(1_000_900);
   a.tabs.changed();
   net.up = true;
   await a.tabs.catchUp(b.id); // A's newer copy arrives before B's link-up sent anything
   await b.tabs.catchUp(a.id);
   await settle();
-  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['day', 'work'], 'the closed tab does not come back on B');
-  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['day', 'work'], 'and A closed it');
+  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['tasks', 'screen'], 'the closed tab does not come back on B');
+  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['tasks', 'screen'], 'and A closed it');
 });
 
 test('a path too long to travel with its PC\'s name stays on its own PC, kept there by every copy', async (t) => {
   const long = `/x/${'d'.repeat(586)}.md`; // 'file:' + 592 fits main's 600 here; 'file@dev_a:' + 592 does not
-  const spaces: SideSpaces = { global: { shown: 'day', tabs: [{ id: 'web-a1', url: 'https://a.example/' }, { id: 'day', panel: 'day' }, { id: `file:${long}`, panel: 'file', path: long }] } };
+  const spaces: SideSpaces = { global: { shown: 'tasks', tabs: [{ id: 'web-a1', url: 'https://a.example/' }, { id: 'tasks', panel: 'tasks' }, { id: `file:${long}`, panel: 'file', path: long }] } };
   const { a, b, done } = await pair(spaces);
   t.after(done);
   assert.deepEqual(read(a).global, spaces.global, 'A keeps it after the link-up');
-  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['remote:dev_a:web-a1', 'day'], 'B never gets it');
+  assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['remote:dev_a:web-a1', 'tasks'], 'B never gets it');
   assert.equal(sharedSpace(spaces.global, 'dev_a').tabs.length, 2, 'it does not travel');
 
   const onB = read(b).global!.tabs;
-  write(b, { global: { shown: 'day', tabs: [onB[1]!, onB[0]!] } });
+  write(b, { global: { shown: 'tasks', tabs: [onB[1]!, onB[0]!] } });
   b.clock.set(1_000_500);
   b.tabs.changed();
   await settle();
-  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['day', 'web-a1', `file:${long}`], 'B\'s order, the long path kept at the end');
+  assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['tasks', 'web-a1', `file:${long}`], 'B\'s order, the long path kept at the end');
 });

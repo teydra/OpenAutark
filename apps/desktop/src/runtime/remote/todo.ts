@@ -1,4 +1,4 @@
-// Host decision to-dos: a request the person decides on a host-written to-do in My day – today the
+// Host decision to-dos: a request the person decides on a host-written to-do on the Tasks page – today the
 // joins of people's devices (people/join.ts: "Let <device> join as <person>?", Allow / Deny).
 // Only the person's answer decides (verification 'reported_by_human', which no agent can produce);
 // a to-do closed, removed or handed to an agent any other way comes back while the request is open

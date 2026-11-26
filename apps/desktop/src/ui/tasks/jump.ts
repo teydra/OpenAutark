@@ -89,7 +89,7 @@ export function openTaskDetail(taskId: string): void {
 }
 
 /**
- * Row click on an overview (Home, follow-up chips, a chat's task card): the original message in
+ * Row click on an overview (the Tasks page, follow-up chips, a chat's task card): the original message in
  * its chat; tasks without a chat or in chats the human cannot open (agent-only rooms) open the
  * detail.
  */

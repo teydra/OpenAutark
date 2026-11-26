@@ -649,10 +649,10 @@ rewords every scheduled message – an agent's too, still posted under its name 
 ### 4.7 The Tasks page and the calendar (Quests-Runde 20.11.2026)
 
 * **One page "Tasks"** instead of My day and Work (and their side-pane copies) – `ui/tasks/TasksPage.tsx`; routes
-  `#/tasks[/<taskId>][?date=…&owner=…]`, the default `home`, and an older `#/day[/<date>]` link (`ui/lib/router.ts`; a
+  `#/tasks[/<taskId>][?date=…&owner=…]`, also the default for any other address (`ui/lib/router.ts`; a
   chat route to a `task_…` id opens the task). One rail entry, one phone tab, one palette action and one side-pane tab
   "Tasks" (`ui/lib/vocab.ts`, `shell/Rail.tsx`, `shell/MobileShell.tsx`, `workspace/browser-model.ts` – a stored
-  'day'/'work' tab reads as 'tasks'). Desktop: the quest column in the sidebar (`QuestNav.tsx`: "Quests" + `+`, with you
+  'activity' tab reads as 'tasks'). Desktop: the quest column in the sidebar (`QuestNav.tsx`: "Quests" + `+`, with you
   · other · AI only, connected calendars on/off); the head ‹ › date · Day | Week · search (`task-search.ts`: a local stem
   match plus `tasks.list search`); the list – the input line, **For you** (the person's own open to-dos, `ForYou.tsx`,
   rows `TodoRow.tsx`), **Done today**, **At work** (agents', colleagues' and team work, one collapsed line, `AtWork.tsx`);

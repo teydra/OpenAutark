@@ -50,7 +50,7 @@ export interface StopStep {
 }
 
 /**
- * Stop order: the restart pause, the dispatcher (no new turns), the subconscious's calls in flight, then realtime calls and My day, sign-ins, timers,
+ * Stop order: the restart pause, the dispatcher (no new turns), the subconscious's calls in flight, then realtime calls and the calendar, sign-ins, timers,
  * watchers and bridges, the client-facing servers with the device connections (meeting server, LAN
  * answers) before the peer listener, the mesh, engines and child processes, the file owners of the data
  * folder before its watcher, and the database last.
@@ -62,7 +62,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'dispatcher', run: () => core.dispatcher.stop() },
     { name: 'subconscious', run: () => settleSubconscious(s) }, // v1 14.11.2026: its routing calls end before the engines stop
     { name: 'calls', run: () => stopCalls(s) }, // realtime sessions close
-    { name: 'my day', run: () => stopCalendar(s) }, // B-041: morning timer, keep-awake hold and calendar sync stop before the engines
+    { name: 'calendar', run: () => stopCalendar(s) }, // B-041: the keep-awake hold and calendar sync stop before the engines
     { name: 'account monitor', run: () => core.accountMonitor.stop() },
     { name: 'sign-ins', run: () => s.accounts.dispose?.() },
     { name: 'apps', run: () => s.apps?.stop() }, // connector sign-ins and the connectors watcher end, connections and servers close
