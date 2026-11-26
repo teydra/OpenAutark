@@ -34,8 +34,7 @@ import { register as people } from './people.ts'; // F-52: people of the organis
 import { register as providerHistory } from './provider-history.ts'; // wave 2: provider histories (Codex thread/delete, Claude Code purge)
 import { register as notes } from './notes.ts'; // a chat's shared notes
 import { register as agentCore } from './agent-core.ts'; // wave 3: an agent's SYSTEM.md state and Main Skills
-import { register as calendar } from './calendar.ts'; // B-041 My day: calendar rows, connected calendars
-import { register as day } from './day.ts'; // 0.3.16/0.3.17 clients only: day.add/plan/briefing/handedOff on today's primitives (compat)
+import { register as calendar } from './calendar.ts'; // B-041: the Tasks page's calendar rows, connected calendars
 import { register as chatFiles } from './chat-files.ts'; // B-050: chats.direct (default 1:1), chats.export
 import { register as connectedApps } from './connected-apps.ts'; // apps.list / apps.reconnect (connectors are files)
 import { register as feedbackInbox } from './feedback-inbox.ts'; // B-055: the team's feedback inbox and wf feedback setup (owner only)
@@ -56,7 +55,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, skillEditor, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, teamStart, calls, repair, people, providerHistory, notes, agentCore, calendar, day, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, securityApprovals, voicePlan, rpcMethods, session];
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, skillEditor, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, teamStart, calls, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, securityApprovals, voicePlan, rpcMethods, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

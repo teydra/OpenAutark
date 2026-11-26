@@ -44,7 +44,7 @@ const READS: ReadonlySet<string> = new Set([
 
 /** Families of the team's own work: open for an agent's `wf` in every mode (the tools of the same kind are, too). */
 const WORK: ReadonlySet<string> = new Set([
-  'chats', 'messages', 'tasks', 'todos', 'day', 'knowledge', 'notes', 'references', 'pages', 'events', 'session', 'rpc',
+  'chats', 'messages', 'tasks', 'todos', 'knowledge', 'notes', 'references', 'pages', 'events', 'session', 'rpc',
   'runs', 'splits', 'ui', 'tabs', 'pointers', 'blocks', 'voice', 'calls', 'work', 'usage', 'efforts', 'routing', 'abilities',
   'media', 'spend', 'calendar', 'schedules', 'spaces',
 ]);
