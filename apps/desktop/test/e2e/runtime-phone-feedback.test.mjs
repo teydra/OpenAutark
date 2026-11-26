@@ -50,18 +50,18 @@ test('a phone reports with a screenshot; the team PC fetches it from the mailbox
   assert.ok(info.capabilities.includes('chat'), 'a full phone link includes chat');
 
   let report;
-  await t.test('create with an image: the picked screenshot is uploaded and attached to the report', async () => {
+  await t.test('create with an image: the picked image is uploaded and attached to the report (imageFileIds)', async () => {
     const image = png();
     const file = await phone.call('files.upload', { name: 'screenshot.png', mime: 'image/png', dataBase64: image.toString('base64') });
     assert.match(file.id, /^[0-9a-f]{64}$/);
-    report = await phone.call('feedback.create', { kind: 'bug', text: 'The send button stays grey on my phone.', view: 'chat', screenshotFileId: file.id });
+    report = await phone.call('feedback.create', { kind: 'bug', text: 'The send button stays grey on my phone.', view: 'chat', imageFileIds: [file.id] });
     assert.equal(report.status, 'local');
     assert.equal(report.author, 'human', 'a client report is the person\'s');
-    assert.equal(report.screenshotFileId, file.id);
+    assert.deepEqual(report.imageFileIds, [file.id]);
     assert.equal(report.context.view, 'chat');
     const seen = await owner.waitFor('feedback.upserted', (item) => item.id === report.id);
-    assert.equal(seen.screenshotFileId, file.id, 'the PC sees the same report');
-    await assert.rejects(phone.call('feedback.create', { kind: 'bug', text: 'x', screenshotFileId: 'f'.repeat(64) }), /screenshot was not found/);
+    assert.deepEqual(seen.imageFileIds, [file.id], 'the PC sees the same report');
+    await assert.rejects(phone.call('feedback.create', { kind: 'bug', text: 'x', imageFileIds: ['f'.repeat(64)] }), /attached image was not found/);
   });
 
   await t.test('send seals the report with the picked image for the team; the mailbox holds ciphertext only', async () => {
@@ -91,7 +91,7 @@ test('a phone reports with a screenshot; the team PC fetches it from the mailbox
     assert.deepEqual(await phone.call('feedback.status'), { sending: true, receiving: false }, 'a phone never learns of the inbox');
     // 16.11.2026 (W2-PH): the owner's own phone with 'settings' on a secure transport (loopback here) reaches the inbox, too.
     assert.deepEqual(await phone.call('feedback.inboxList'), [], 'the owner\'s phone reads the (still empty) inbox');
-    const second = await phone.call('feedback.create', { kind: 'idea', text: 'Please add dark charts.', screenshotFileId: report.screenshotFileId });
+    const second = await phone.call('feedback.create', { kind: 'idea', text: 'Please add dark charts.', imageFileIds: report.imageFileIds });
     await phone.call('feedback.send', { id: second.id }); // sealed for the new team key
     const fetched = await owner.call('feedback.inboxFetch');
     assert.deepEqual(fetched, { added: 1, unreadable: 1, more: false, total: 1 }, 'the first letter was sealed for the fixture key');
@@ -100,8 +100,8 @@ test('a phone reports with a screenshot; the team PC fetches it from the mailbox
     assert.equal(items.length, 1);
     assert.equal(items[0].text, 'Please add dark charts.');
     assert.equal(items[0].kind, 'idea');
-    assert.deepEqual(items[0].screenshot, { mime: 'image/png', size: png().length });
-    assert.deepEqual(await owner.call('feedback.inboxScreenshot', { id: items[0].id }), { mime: 'image/png', dataBase64: png().toString('base64') });
+    assert.deepEqual(items[0].images, [{ mime: 'image/png', size: png().length }]);
+    assert.deepEqual(await owner.call('feedback.inboxImage', { id: items[0].id, index: 0 }), { mime: 'image/png', dataBase64: png().toString('base64') });
     const files = (await readdir(path.join(runtime.dataDir, 'feedback-inbox'))).sort();
     assert.deepEqual(files, [`${items[0].id}.json`, `${items[0].id}.png`, 'unreadable']);
     await owner.call('feedback.inboxRemove', { id: items[0].id });

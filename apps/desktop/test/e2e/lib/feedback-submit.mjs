@@ -102,7 +102,7 @@ export async function feedbackSubmitFixture() {
         let payload;
         try { payload = JSON.parse(openReport(privateKey, sealed).toString('utf8')); } catch { continue; }
         reports.push({ ...payload, docId: id, body: render(payload) });
-        if (payload.screenshot) images.push(payload.screenshot);
+        images.push(...(payload.images ?? [])); // the report's images in order (owner 21.11.2026: several per report)
       }
       return { reports, images };
     },
