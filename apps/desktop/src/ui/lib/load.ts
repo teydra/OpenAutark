@@ -12,9 +12,10 @@
 //    empty, another failure keeps what is shown.
 // So a paired phone boots with its For-you list whatever its access tier. The to-dos come with the
 // largest page todos.list gives (TODO_LIMIT; the default of 50 silently cut longer lists).
-// Chats are loaded with includeHidden (archived ones never come): one list holds the main chats,
-// the agent-only "Team activity" rooms and the app-owned system chats, which the views sort with
-// shared/text/chat-sections.ts – so team rooms survive a reload and Home links to them.
+// Chats are loaded with includeHidden (archived ones come too): one list holds the main chats,
+// the agent-only "Team activity" rooms, the archived chats and the app-owned system chats, which the
+// views sort with shared/text/chat-sections.ts and chat/archive.ts – so team rooms survive a reload
+// and Home links to them.
 // Owns: which snapshots exist, their kind, and how a refused, skipped or failed one is treated.
 // Never: writes store signals (store.loadAll applies the result), retries, or reaches the
 // transport itself – `call` is injected (rpc.call in the app, a fake in unit tests).
