@@ -19,7 +19,7 @@ import { ANDROID_APP_NOTIFY, pushHint } from '../../../src/ui/settings/connect-t
 
 const ADMIN = ['remote.state', 'remote.decide', 'remote.connect', 'remote.nearby', 'remote.cancel', 'remote.relay',
   'devices.list', 'devices.rename', 'devices.revoke', 'phone.pairLink', 'people.invite', 'people.closeInvite', 'voice.pullLocal'] as const;
-const EVENTS = ['remote.updated', 'relay.updated', 'device.upserted', 'device.removed'] as const;
+const EVENTS = ['remote.updated', 'relay.updated', 'device.upserted'] as const;
 
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', capabilities: [...FULL_ACCESS], secure: true };
 const LAN: ClientScope = { ...PHONE, secure: false };

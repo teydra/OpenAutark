@@ -35,7 +35,6 @@ test('Claude Code: purge only for this app\'s own homes, never during a running 
   const w = world({ claude }, [own, detected]);
   w.session('ag_a', 'claude', 'uuid-a', 'acc_own');
   w.session('ag_b', 'codex', 'thr_b', 'acc_own');
-  assert.deepEqual(w.history.state().claude, [{ accountId: 'acc_own', label: 'Claude · work', sessions: 1, running: false }]);
   await assert.rejects(w.history.purgeClaude('acc_mine'), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
   w.run('ag_a', 'running', 'acc_own');
   await assert.rejects(w.history.purgeClaude('acc_own'), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict');
@@ -46,12 +45,14 @@ test('Claude Code: purge only for this app\'s own homes, never during a running 
   assert.deepEqual(w.db.all<{ engine: string }>('SELECT engine FROM engine_sessions').map((row) => row.engine), ['codex'], 'only the Claude sessions of that account renew');
 });
 
-test('the app\'s own homes are those in this PC\'s logins folder and those that stayed in <data>/accounts (macOS, a move refused)', () => {
+test('the app\'s own homes are those in this PC\'s logins folder and those that stayed in <data>/accounts (macOS, a move refused)', async () => {
   const shared = account({ id: 'acc_shared', provider: 'claude', label: 'Claude · shared', home: path.join(LOGINS, 'claude', 'acc_shared') });
   const stayed = account({ id: 'acc_mac', provider: 'claude', label: 'Claude · mac', home: path.join(ROOT, 'claude', 'acc_mac') });
   const other = account({ id: 'acc_other', provider: 'claude', label: 'Claude · other', home: path.resolve('/elsewhere/claude/acc_other') });
   const w = world({ claude: {} }, [shared, stayed, other]);
-  assert.deepEqual(w.history.state().claude.map((item) => item.accountId), ['acc_shared', 'acc_mac']);
+  const code = (accountId: string) => w.history.purgeClaude(accountId).then(() => 'ok', (error: unknown) => (error as WorkforceError).code);
+  // An own home passes the home check and reaches the engine (this fake cannot purge); another folder is refused first.
+  assert.deepEqual([await code('acc_shared'), await code('acc_mac'), await code('acc_other')], ['unavailable', 'unavailable', 'bad_request']);
 });
 
 test('engine: Claude Code runs purge with the account home and reads its answer', async () => {

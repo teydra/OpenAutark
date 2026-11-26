@@ -33,19 +33,19 @@ export const PERSON_ONLY: ReadonlySet<string> = new Set([
 
 /** Method names (the part after the family) that only read or show. */
 const READS: ReadonlySet<string> = new Set([
-  'list', 'get', 'read', 'search', 'state', 'status', 'info', 'history', 'thread', 'members', 'preview', 'sources', 'catalog',
-  'topics', 'requests', 'apps', 'uses', 'recent', 'getPolicy', 'meta', 'items', 'positions', 'position', 'activity', 'log',
+  'list', 'get', 'read', 'search', 'state', 'status', 'info', 'thread', 'members', 'preview', 'sources', 'catalog',
+  'topics', 'requests', 'apps', 'uses', 'meta', 'items', 'positions', 'position', 'activity', 'log',
   'runs', 'core', 'templates', 'org', 'groups', 'folder', 'fillChoices', 'diagnostics', 'resources', 'root',
-  'restartReadiness', 'restoreStatus', 'localModels', 'forModel', 'methods', 'pcs', 'audit', 'chats', 'pushConfig', 'pull',
+  'restartReadiness', 'restoreStatus', 'localModels', 'methods', 'pcs', 'audit', 'chats', 'pushConfig', 'pull',
   'pullPart', 'subscribe', 'unsubscribe', 'awaitJoin', 'nearby', 'validateAdd', 'appHtml', 'file', 'sandboxUrl', 'live',
-  'realtimePull', 'providerHistories', 'openFolder', 'openHome', 'export', 'refresh', 'securityLog', 'detect', 'test',
+  'realtimePull', 'export', 'securityLog', 'detect', 'test',
   'inboxList', 'inboxFetch', 'inboxImage',
 ]);
 
 /** Families of the team's own work: open for an agent's `wf` in every mode (the tools of the same kind are, too). */
 const WORK: ReadonlySet<string> = new Set([
   'chats', 'messages', 'tasks', 'todos', 'day', 'knowledge', 'notes', 'references', 'pages', 'events', 'session', 'rpc',
-  'runs', 'splits', 'ui', 'tabs', 'pointers', 'blocks', 'voice', 'calls', 'work', 'usage', 'efforts', 'routing', 'abilities',
+  'runs', 'splits', 'ui', 'tabs', 'pointers', 'blocks', 'voice', 'calls', 'work', 'usage', 'routing', 'abilities',
   'media', 'spend', 'calendar', 'schedules', 'spaces',
 ]);
 
@@ -73,8 +73,8 @@ const PATH_WRITE: ReadonlySet<string> = new Set(['files.writePath']);
  * started there. From an agent's own `wf` (named) it is this company's setup. (companies.tool: rpc-guard.ts companyTool.)
  */
 const CROSS_COMPANY: ReadonlySet<string> = new Set(['companies.remove']);
-/** Methods on one agent: open when it is the calling agent itself (its own instructions, main skills, home). */
-const OWN_AGENT: ReadonlySet<string> = new Set(['agents.update', 'agents.saveMainSkill', 'agents.setHome']);
+/** Methods on one agent: open when it is the calling agent itself (its own instructions, home). */
+const OWN_AGENT: ReadonlySet<string> = new Set(['agents.update', 'agents.setHome']);
 
 const OPEN: MethodNeed = { kind: 'open' };
 

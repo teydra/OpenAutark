@@ -44,7 +44,7 @@ export interface PeerServerDeps {
   linked: () => boolean;
   /** True while this PC accepts connection requests (other PCs must reach it). */
   wanted?: () => boolean;
-  /** device.upserted / device.removed / settings.updated re-check whether the listener is needed. */
+  /** device.upserted / settings.updated re-check whether the listener is needed. */
   bus?: Pick<Bus, 'on'>;
   /** The port chosen when the configured one was taken (other PCs stored it at pairing). */
   remember?: { get(): number | undefined; set(port: number): void };
@@ -129,7 +129,7 @@ export class PeerServer {
     const bus = this.deps.bus;
     if (bus && !this.subscriptions.length) {
       const check = () => { void this.update(); };
-      this.subscriptions.push(bus.on('device.upserted', check), bus.on('device.removed', check), bus.on('settings.updated', check));
+      this.subscriptions.push(bus.on('device.upserted', check), bus.on('settings.updated', check));
     }
     return this.update();
   }

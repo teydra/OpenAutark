@@ -3,8 +3,8 @@
 // 'permissions' capability on a secure transport. Secure owner devices also edit/remove catalog
 // entries, including grouped fields; colleague sessions have no such variant. The plaintext export file stays
 // on the PC. Every secret is for every agent (no access lists); secrets.save carries the purpose (`description`);
-// secrets.folder (same tier) names the metadata files without a value and their quiet notices;
-// secrets.openFolder opens <data>/secrets on the PC (secrets/files.ts). Owner 04.11.2026: secrets.export (the 'permissions'
+// secrets.folder (same tier) names the metadata files without a value and their quiet notices (secrets/files.ts).
+// Owner 04.11.2026: secrets.export (the 'permissions'
 // tier like secrets.delete – 16.11.2026 from the owner's own phone too) writes the chosen entries with their values into one CSV file on this PC (secrets/export.ts) – only its path and
 // counts come back. B-078 (D20): secrets.fillChoices lists the catalog's logins for a page (its registrable domain
 // first, a suggestion only) and secrets.fillLogin hands one login's username and password to the owner's own desktop
@@ -12,8 +12,6 @@
 // Never: returns or logs secret values (only SecretInfo metadata leaves the runtime – the one exception is the
 // owner's own fill answer).
 
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { SecretInfo, SpendEntry } from '../../../shared/model/security.ts';
 import type { SecretGroup, SecretGroupFieldInput, SecretGroupKind } from '../../../shared/model/security.ts'; // X05
@@ -24,7 +22,6 @@ import { MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts
 import { exportSecrets } from '../../secrets/export.ts';
 import { heldByApp } from '../../secrets/units.ts';
 import { registerChatCapture } from '../../secrets/chat-capture.ts';
-import { ROOT_SECRETS } from '../../root/layout.ts';
 import '../../contracts/secret-files.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts';
@@ -139,12 +136,6 @@ export function register(table: HandlerTable): void {
   }, PERMISSIONS);
   // B-044: the metadata files without a value ("value missing") and the files' quiet notices.
   table.add('secrets.folder', (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }), PERMISSIONS);
-  table.add('secrets.openFolder', async (_params, ctx) => {
-    const folder = ctx.services.secretFiles?.folder ?? path.join(ctx.services.paths.data, ROOT_SECRETS);
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    await ctx.services.host.openPath(folder, false);
-    return { ok: true as const };
-  });
   table.add('secrets.delete', (params, ctx) => {
     ctx.services.secrets.remove(id(input(params)));
     return { ok: true };

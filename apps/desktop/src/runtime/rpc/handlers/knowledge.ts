@@ -1,21 +1,20 @@
-// RPC handlers: knowledge (search, paged list, save as the human, expire, history, pin, forget – delete is delete),
-// skills (list/get/save/delete) and modes (list; CTX8: save/delete the person's own modes).
+// RPC handlers: knowledge (the paged list – skill agent-duplicate reads an agent's notes with it – and forget; memory
+// is files, written with the memory tools and the file tab), skills (list/save/delete) and modes (list; CTX8:
+// save/delete the person's own modes).
 // Owns: param checks and the knowledge list cursor (a numeric offset as string).
-// Never: business logic – it delegates to the knowledge, skill and mode services. Items the
-// human saves are trusted user knowledge; agents' items keep their own source.
-// Tiers: knowledge, skill reads and modes with 'chat'; skills.save with 'manage'; skills.delete, modes.save and
+// Never: business logic – it delegates to the knowledge, skill and mode services.
+// Tiers: the knowledge list, skill reads and modes with 'chat'; skills.save with 'manage'; skills.delete, modes.save and
 // modes.delete (CTX8; the mode library validates the fields) with 'manage' on a secure transport – Settings › Skills &
 // memory on the owner's own phone (16.11.2026), whose pane edits the same folders; knowledge.forget (permanent, needs
 // confirm: true) stays owner-only.
 
-import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { fingerprint, mentions } from '../../privacy/mentions.ts';
 import { forgetOnMyPcs } from '../../devices/sync/ledger-forget.ts';
 import '../../contracts/ledger.ts';
-import type { KnowledgeItem, KnowledgeKind, KnowledgeListFilter, KnowledgeQuery, KnowledgeScope } from '../../../shared/model/knowledge.ts';
+import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
 import {
-  bad, id, input, notFound, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text,
+  bad, id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text,
 } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { LIMITS, MODE_CATEGORIES, MODE_QUALIFIED_TIERS, MODE_TIERS, MODE_WORKSPACES } from '../../modes/service.ts';
@@ -42,17 +41,6 @@ function skillName(o: Record<string, unknown>): string {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- knowledge
-  table.add('knowledge.search', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['text', 'agentId', 'conversationId', 'scopes', 'kinds', 'at', 'includeExpired', 'limit', 'before', 'rank']); // rank: older apps send it
-    const query: KnowledgeQuery = {
-      text: text(o, 'text', { max: 1000, multiline: true }), agentId: optId(o, 'agentId'), conversationId: optId(o, 'conversationId'),
-      scopes: listFilter(o.scopes, 'scopes', SCOPES) as KnowledgeScope[] | undefined, kinds: listFilter(o.kinds, 'kinds', KINDS) as KnowledgeKind[] | undefined,
-      at: optNum(o, 'at', { min: 0 }), includeExpired: optBool(o, 'includeExpired'), limit: optNum(o, 'limit', { min: 1, max: 100 }),
-      before: optNum(o, 'before', { min: 0 }),
-    };
-    return ctx.services.knowledge.search(query);
-  }, CHAT);
   table.add('knowledge.list', async (params, ctx) => {
     const o = input(params);
     const cursor = optText(o, 'cursor', { max: 12 });
@@ -71,50 +59,6 @@ export function register(table: HandlerTable): void {
     const kinds = offset === 0 ? await ctx.services.knowledge.kinds?.() : undefined;
     return { items, ...(rows.length > limit ? { next: String(offset + limit) } : {}), ...(kinds ? { kinds } : {}) };
   }, CHAT);
-  table.add('knowledge.save', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['id', 'scope', 'scopeId', 'kind', 'title', 'body', 'tags', 'confidence', 'pinned', 'validFrom', 'validTo']);
-    const item: Partial<KnowledgeItem> & { title: string; body: string; scope: KnowledgeScope; createdBy: string } = {
-      title: text(o, 'title', { max: 300 }), body: text(o, 'body', { max: 50_000, multiline: true }), scope: oneOf(o, 'scope', SCOPES),
-      createdBy: HUMAN_ID, source: { kind: 'user', trusted: true },
-    };
-    const itemId = optId(o, 'id');
-    if (itemId) item.id = itemId;
-    const scopeId = optText(o, 'scopeId', { max: 200, allowEmpty: true });
-    if (scopeId) item.scopeId = scopeId;
-    // A new mode item names an existing specialist mode (CTX3; general work shares through global); an edit keeps its place.
-    if (!itemId && item.scope === 'mode' && (!scopeId || scopeId === 'general' || ctx.services.modes.get(scopeId).key !== scopeId)) bad('scopeId', 'the key of a mode other than general');
-    const kind = optOneOf(o, 'kind', KINDS);
-    if (kind) item.kind = kind;
-    const tags = optStrings(o, 'tags', { maxItems: 30, max: 60 });
-    if (tags) item.tags = tags;
-    const confidence = optNum(o, 'confidence', { min: 0, max: 1, integer: false });
-    if (confidence !== undefined) item.confidence = confidence;
-    const pinned = optBool(o, 'pinned');
-    if (pinned !== undefined) item.pinned = pinned;
-    const validFrom = optNum(o, 'validFrom', { min: 0 });
-    if (validFrom !== undefined) item.validFrom = validFrom;
-    const validTo = optNum(o, 'validTo', { min: 0 });
-    if (validTo !== undefined) item.validTo = validTo;
-    return ctx.services.knowledge.save(item);
-  }, CHAT);
-  table.add('knowledge.expire', (params, ctx) => {
-    const o = input(params);
-    ctx.services.knowledge.expire(id(o), HUMAN_ID, optText(o, 'reason', { max: 500, multiline: true }));
-    return { ok: true };
-  }, CHAT);
-  table.add('knowledge.history', (params, ctx) => {
-    const itemId = id(input(params));
-    const chain = ctx.services.knowledge.history(itemId);
-    return chain.length ? chain : notFound('Knowledge item', { id: itemId });
-  }, CHAT);
-  table.add('knowledge.pin', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['id', 'pinned']);
-    const pinned = optBool(o, 'pinned');
-    if (pinned === undefined) bad('pinned', 'true or false');
-    return ctx.services.knowledge.pin(id(o), pinned, HUMAN_ID);
-  }, CHAT);
   // Owner only: deletes every version. Without confirm: true nothing happens.
   table.add('knowledge.forget', (params, ctx) => {
     const o = input(params);
@@ -131,10 +75,6 @@ export function register(table: HandlerTable): void {
 
   // ---------------------------------------------------------------- skills & modes
   table.add('skills.list', (params, ctx) => (input(params).every === true ? ctx.services.skills.every?.() : undefined) ?? ctx.services.skills.list(), CHAT);
-  table.add('skills.get', (params, ctx) => {
-    const name = skillName(input(params));
-    return ctx.services.skills.get(name) ?? notFound('Skill', { name });
-  }, CHAT);
   table.add('skills.save', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name', 'description', 'body', 'ownerAgentId', 'modes']);
@@ -171,12 +111,4 @@ export function register(table: HandlerTable): void {
     onlyKeys(o, ['key']);
     return { ok: true, ...ctx.services.modes.remove(text(o, 'key', { max: 64 })) };
   }, SECURE_MANAGE);
-  // B-044, owner only: Settings › Modes › Open folder – <data>/modes in this PC's file manager (a file there is a mode).
-  table.add('modes.openFolder', async (params, ctx) => {
-    onlyKeys(input(params ?? {}), []);
-    const folder = ctx.services.modes.folder?.();
-    if (!folder) throw new WorkforceError('unavailable', 'This runtime keeps no modes of its own.');
-    await ctx.services.host.openPath(folder, false);
-    return { ok: true as const };
-  });
 }

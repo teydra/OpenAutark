@@ -85,7 +85,7 @@ test('events: streams are skipped in human output, known events are summarised, 
   assert.match(formatEvent('task.upserted', task({ id: 't', title: 'Draft plan', status: 'done' }), name, AT) ?? '', /task\.upserted  Draft plan · done$/);
   assert.match(formatEvent('agent.activity', { active: [{ agentId: manager.id, note: 'thinking' }] }, name, AT) ?? '', /Manager: thinking$/);
   assert.match(formatEvent('notify', { kind: 'done', title: 'Done', body: 'Plan ready' }, name, AT) ?? '', /notify  Done: Plan ready$/);
-  assert.match(formatEvent('device.removed', { id: 'dev_1' }, name, AT) ?? '', /device\.removed  dev_1$/);
+  assert.match(formatEvent('account.removed', { id: 'acc_1' }, name, AT) ?? '', /account\.removed  acc_1$/);
   assert.match(formatEvent('usage.updated', [{ a: 1 }], name, AT) ?? '', /usage\.updated  \[\{"a":1\}\]$/);
 });
 

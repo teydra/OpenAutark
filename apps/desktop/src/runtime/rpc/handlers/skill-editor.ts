@@ -7,8 +7,8 @@ import type { HandlerTable, HandlerContext } from '../table.ts';
 const SETTINGS = { capability: 'settings', secure: true } as const;
 const service = (ctx: HandlerContext) => {
   const skills = ctx.services.skills;
-  if (!skills.catalog || !skills.open || !skills.edit || !skills.create) throw new WorkforceError('unavailable', 'This runtime has no skill editor.');
-  return skills as Required<Pick<typeof skills, 'catalog' | 'open' | 'edit' | 'create'>>;
+  if (!skills.catalog || !skills.open || !skills.edit) throw new WorkforceError('unavailable', 'This runtime has no skill editor.');
+  return skills as Required<Pick<typeof skills, 'catalog' | 'open' | 'edit'>>;
 };
 const key = (o: Record<string, unknown>, name: string) => {
   const value = text(o, name, { max: 64 });
@@ -27,9 +27,5 @@ export function register(table: HandlerTable): void {
   table.add('skills.edit', (params, ctx) => {
     const o = input(params); onlyKeys(o, ['id', 'revision', 'body']);
     return service(ctx).edit(key(o, 'id'), key(o, 'revision'), text(o, 'body', { max: 200_000, multiline: true, allowEmpty: true }));
-  }, SETTINGS);
-  table.add('skills.create', (params, ctx) => {
-    const o = input(params); onlyKeys(o, ['name', 'description']);
-    return service(ctx).create(text(o, 'name', { max: 64 }), text(o, 'description', { max: 1024 }));
   }, SETTINGS);
 }

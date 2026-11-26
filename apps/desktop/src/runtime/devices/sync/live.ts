@@ -13,8 +13,7 @@
 // only when it is the next number (an older one is in what it holds already); a gap, or a pulse whose `s` or hash is not
 // what it holds, makes its answer ask for the whole state (`w`), which goes at once. It announces a PC's runs only when
 // they changed, and drops them LIVE_TTL_MS after the last message from that PC – a
-// timer per PC, armed while it shows that PC's runs – and when the link goes (device.upserted not online,
-// device.removed). A PC on an older version (0.3.16) sends and expects the whole state {runs} and never repeats it: its
+// timer per PC, armed while it shows that PC's runs – and when the link goes (device.upserted not online). A PC on an older version (0.3.16) sends and expects the whole state {runs} and never repeats it: its
 // state stays until its next one or its link goes, it hears this PC's state in the answer as before, and it gets the
 // whole state on every change until it answers in this form (`v`) – the one branch for it.
 // What changes the live bar of a chat is announced there (ChatLive.setRemote) and on the bus as this PC's own activity

@@ -88,7 +88,8 @@ test('an agent\'s export file carries its knowledge without local paths', { time
 
   const manager = (await home.client.call('agents.list')).find((agent) => agent.template === 'manager');
   const writer = await home.client.call('agents.create', { template: 'writer', name: 'Rhea', managerId: manager.id });
-  await home.client.call('knowledge.save', { scope: 'agent', scopeId: writer.id, kind: 'preference', title: 'Tone', body: 'Short sentences, no jargon.' });
+  // Memory is files: the agent's own folder of <data>/memory (knowledge/memory-tree.ts folderOfScope).
+  await home.client.call('files.writePath', { path: path.join(home.dataDir, 'memory', 'agents', writer.id, 'tone.md'), text: 'Short sentences, no jargon.\n' });
 
   const file = await home.client.call('agents.export', { id: writer.id, includeKnowledge: true });
   const bytes = await home.client.call('files.read', { id: file.id });
@@ -222,6 +223,7 @@ test('skills move with a backup: the restore brings the workspace’s and the ag
   const voice = skills.find((skill) => skill.name === 'house-voice');
   assert.ok(voice, 'the workspace skill is back');
   assert.equal(voice.disabled, undefined, 'restored skills are the person’s own: enabled as before');
-  assert.equal(skills.find((skill) => skill.name === 'weekly-review')?.ownerAgentId, manager.id, 'the manager’s own skill is back');
-  assert.match((await second.client.call('skills.get', { name: 'weekly-review' })).body, /Check every team/);
+  const review = skills.find((skill) => skill.name === 'weekly-review');
+  assert.equal(review?.ownerAgentId, manager.id, 'the manager’s own skill is back');
+  assert.match((await second.client.call('files.readPath', { path: path.join(review.path, 'SKILL.md') })).text, /Check every team/);
 });

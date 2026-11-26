@@ -187,7 +187,6 @@ export class LoginSync {
         if (account.enabled && account.state === 'needs_login' && was !== undefined && was !== 'needs_login') this.ask(account);
       }),
       this.s.bus.on('account.removed', ({ id }) => { signedOut.clear(this.s.db, { id }); this.watchHomes(); }), // a home's mark stays: it is the login's
-      this.s.bus.on('device.removed', ({ id }) => this.refusals.forget(id)),
     ];
     this.watchHomes();
     try { for (const account of this.s.accounts.list()) this.states.set(account.id, account.state); } catch { /* the next change tells */ }

@@ -66,8 +66,7 @@ function useDevices() {
       const current = list.data ?? [];
       list.set(current.some((entry) => entry.id === device.id) ? current.map((entry) => (entry.id === device.id ? device : entry)) : [...current, device]);
     });
-    const offRemoved = rpc.on('device.removed', ({ id }) => list.set((list.data ?? []).filter((entry) => entry.id !== id)));
-    return () => { offUp(); offRemoved(); };
+    return offUp;
   }, [list.data]);
   const data = list.data ?? kept;
   // while no PC answers this page, nothing in the list is reachable from here (W)

@@ -8,7 +8,7 @@
 // - the prompt: "# My SYSTEM.md" (the file with one line on its folder) and "Home project" with the
 //   skills found there; agents.update sets the home;
 // - skills.save with main: true writes a versioned Main Skill into the agent folder (a taken name is refused);
-// - RPC agents.setHome and agents.openHome are owner-only; openHome opens exactly the usable home (B-044 review).
+// - RPC agents.setHome is owner-only.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -38,14 +38,13 @@ function setup() {
   const project = path.join(f.temp.dir, 'projects', 'site'); // outside the workspace
   mkdirSync(path.join(project, '.agents', 'skills', 'deploy'), { recursive: true });
   writeFileSync(path.join(project, '.agents', 'skills', 'deploy', 'SKILL.md'), skillMd('deploy', 'Deploy the site to staging.'));
-  const opened: string[] = [];
   const services = {
     org: f.org, agentCore: f.core, paths: f.paths, db: f.db, clock: f.time, skills: f.skills, tasks: { get: () => undefined },
     devices: { self: () => ({ id: 'dev_self' }) }, modes: { list: () => [] },
-    tools: { specsFor: () => [{ name: 'agents.update' }, { name: 'skills.save' }] }, host: { openPath: async (dir: string) => { opened.push(dir); } },
+    tools: { specsFor: () => [{ name: 'agents.update' }, { name: 'skills.save' }] },
   } as unknown as RuntimeServices;
   const manifest = (id = writer.id) => JSON.parse(readFileSync(path.join(f.data, 'agents', id, 'agent.json'), 'utf8')) as { name: string; home?: string };
-  return { f, writer, other, project, services, manifest, opened };
+  return { f, writer, other, project, services, manifest };
 }
 
 test('setHome keeps the home in agent.json: a rename keeps it, a disk edit is read, clear removes it', () => {
@@ -173,25 +172,5 @@ test('RPC agents.setHome: owner only; null clears', async () => {
     assert.equal(f.core.homes.stored(writer.id), undefined);
     await assert.rejects(async () => set.handler({ agentId: writer.id } as never, ctx), code('bad_request'));
     await assert.rejects(async () => set.handler({ agentId: writer.id, home: null, extra: 1 } as never, ctx), code('bad_request'));
-  } finally { f.cleanup(); }
-});
-
-test('RPC agents.openHome: owner only; opens the usable home outside the workspace, nothing without one', async () => {
-  const { f, writer, project, services, opened } = setup();
-  try {
-    const table = new HandlerTable();
-    register(table);
-    const open = table.get('agents.openHome')!;
-    const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_p', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
-    assert.ok(allowedScope(open.scope, { kind: 'owner' }) && !allowedScope(open.scope, PHONE));
-    const ctx = { scope: { kind: 'owner' }, services, extras: {}, topics: new Set(), signal: new AbortController().signal } as unknown as HandlerContext;
-    await assert.rejects(async () => open.handler({ agentId: writer.id } as never, ctx), code('not_found'), 'no home yet');
-    f.core.setHome(writer.id, project);
-    assert.deepEqual(await open.handler({ agentId: writer.id } as never, ctx), { ok: true });
-    assert.deepEqual(opened, [project], 'the folder files.openPath would refuse (outside the workspace and the data folder)');
-    rmSync(project, { recursive: true, force: true });
-    await assert.rejects(async () => open.handler({ agentId: writer.id } as never, ctx), code('not_found'), 'gone since its last check');
-    await assert.rejects(async () => open.handler({ agentId: writer.id, path: 'C:/x' } as never, ctx), code('bad_request'), 'no path of its own');
-    assert.equal(opened.length, 1);
   } finally { f.cleanup(); }
 });

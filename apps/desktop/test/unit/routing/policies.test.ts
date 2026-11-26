@@ -124,8 +124,8 @@ test('chat + agent scope stores only the composer choice and keeps other agents'
   h.addChat('ch_2', ['ag_1']);
   const api = createPolicyApi(() => h.services);
   api.set({ conversationId: 'ch_2' }, { effort: 'low' });
-  assert.deepEqual(api.get({ conversationId: 'ch_2' }), { effort: 'low' });
-  assert.deepEqual(api.get({ agentId: 'ag_1', conversationId: 'ch_2' }), { effort: 'low' });
+  assert.deepEqual(getPolicy(h.services, { conversationId: 'ch_2' }), { effort: 'low' });
+  assert.deepEqual(getPolicy(h.services, { agentId: 'ag_1', conversationId: 'ch_2' }), { effort: 'low' });
 });
 
 test('effective policy: the agent pin (the default model is the Work use); agent bounds override defaults', () => {

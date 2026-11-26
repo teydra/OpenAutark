@@ -7,7 +7,7 @@
 //   HUMAN.md        (owner 15.11.2026) the person's lines to this agent, last in its system prompt; the person writes
 //                   it on the agent page or as a file, and the agent may change it too (owner 16.11.2026: "die dürfen
 //                   alles in unserem System") – no standard or update ever rewrites it
-// Shapes for agents.core / agents.saveMainSkill / agents.setHome and the 'agentCore.changed' event and the limits.
+// Shapes for agents.core / agents.setHome and the 'agentCore.changed' event and the limits.
 // Owns: these shapes and constants. Never: behaviour (runtime/agent-core).
 
 import type { SkillInfo } from './knowledge.ts';
@@ -25,7 +25,7 @@ export const MAIN_SKILLS_DIR = 'skills';
 export const SYSTEM_MAX_BYTES = 4 * MAX_SYSTEM_MD;
 /** Main Skills listed in the agent's prompt (name + description); beyond, skills.list names them. */
 export const MAIN_SKILLS_IN_PROMPT = 40;
-/** A SKILL.md in the Main Skills folder larger than this is named as a problem (agents.saveMainSkill stays below it). */
+/** A SKILL.md in the Main Skills folder larger than this is named as a problem. */
 export const MAIN_SKILL_MAX_BYTES = 1024 * 1024;
 
 /**

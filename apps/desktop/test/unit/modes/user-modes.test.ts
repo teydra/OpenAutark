@@ -12,8 +12,7 @@
 //  - the cache: reads stay cached for 3 s, external edits show after that, save/remove at once;
 //  - the modes.save tool: any agent defines modes (no role gate), offered by the registry in modes whose tools
 //    match modes.*; modes.list reads them;
-//  - RPC modes.save / modes.delete are owner-only and delegate to the library; B-044: modes.openFolder (owner)
-//    creates and opens <data>/modes – nothing while user modes are off.
+//  - RPC modes.save / modes.delete are owner-only and delegate to the library.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -366,24 +365,5 @@ test("RPC modes.save and modes.delete are the owner's and the owner's secure man
     assert.deepEqual(await call('modes.delete', { key: 'cooking' }), { ok: true, restored: false });
     await assert.rejects(call('modes.delete', { key: 'web' }), /built-in/);
     await assert.rejects(call('modes.delete', { key: 'web', force: true }), /force/);
-  } finally { f.cleanup(); }
-});
-
-test('B-044: Open folder – modes.openFolder (owner) creates <data>/modes when missing and opens exactly it', async () => {
-  const f = rig();
-  try {
-    const table = new HandlerTable();
-    register(table);
-    assert.equal(table.get('modes.openFolder')?.scope, 'owner');
-    const opened: Array<[string, boolean | undefined]> = [];
-    const ctx = { services: { modes: f.modes, host: { openPath: async (target: string, reveal?: boolean) => { opened.push([target, reveal]); } } } } as unknown as HandlerContext;
-    const call = (params?: Record<string, unknown>) => Promise.resolve().then(() => table.get('modes.openFolder')!.handler(params as never, ctx));
-    assert.equal(existsSync(path.join(f.data, 'modes')), false);
-    assert.deepEqual(await call(), { ok: true });
-    assert.deepEqual(opened, [[path.join(f.data, 'modes'), false]]);
-    assert.equal(existsSync(path.join(f.data, 'modes')), true, 'created for the person to drop mode files into');
-    await assert.rejects(call({ path: 'C:/elsewhere' }), /path/);
-    const off = { services: { modes: f.library({ data: path.join(f.workspace, 'data') }), host: { openPath: async () => undefined } } } as unknown as HandlerContext;
-    await assert.rejects(Promise.resolve().then(() => table.get('modes.openFolder')!.handler(undefined as never, off)), /no modes of its own/, 'user modes off: nothing to open');
   } finally { f.cleanup(); }
 });

@@ -18,8 +18,6 @@ declare module '../api/methods.ts' {
     'secrets.export': { params: { ids?: string[] } | void; result: SecretExportSummary };
     /** B-044, 'permissions': the metadata files without a stored value ("value missing") and the files' quiet notices. */
     'secrets.folder': { params: void; result: SecretFolder };
-    /** B-044, PC only: opens <data>/secrets in the system's file manager (created when missing). */
-    'secrets.openFolder': { params: void; result: { ok: true } };
   }
 }
 

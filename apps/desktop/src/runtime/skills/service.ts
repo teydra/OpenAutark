@@ -30,7 +30,7 @@ import type { ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
 import { derivedFromOf, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillText } from './skill-file.ts';
-import { createSkill, editSkill, isEditorFile, openSkill, skillId } from './editor.ts';
+import { editSkill, isEditorFile, openSkill, skillId } from './editor.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -107,13 +107,6 @@ export class SkillLibrary implements SkillService {
     const result = editSkill(this.editorEntry(id), revision, body);
     this.invalidate();
     return { ...result, info: this.editorEntry(id).info };
-  }
-
-  create(name: string, description: string) {
-    if (this.catalog().some(info => info.name === name)) throw new WorkforceError('conflict', 'A skill with this name exists already. Choose another name.');
-    const id = createSkill(path.join(this.options.paths.workspace, 'skills'), name, description);
-    this.invalidate();
-    return this.open(id);
   }
 
   private editorEntry(id: string): Entry {

@@ -1,13 +1,11 @@
 // RPC handlers: provider accounts (list/detect/add/update/login/logout/remove/install), usage,
-// the model catalog (list/recent/refresh/status), model policies (agent, chat+agent, global),
-// routing previews (with the chat's return choice like a turn, agents/next-route.ts) and the
-// efforts a model supports.
+// the model catalog (models.list, `refresh` lists every account again), setting model policies (agent, chat+agent,
+// global) and routing previews (with the chat's return choice like a turn, agents/next-route.ts).
 // Owns: param checks and scope rules for these methods. B-078 ("alles vom Handy"): accounts.* are open to the owner's
 // phone with 'settings' on a secure transport (the app's loopback tunnel; a plain LAN browser stays without them) – plans,
 // API keys and sign-ins from the phone; a CLI sign-in a phone starts (other than Codex/Claude Code, B-091) opens its page as a tab in this PC's own browser pane
 // (global), which the phone mirrors and works in, so the provider's callback lands on this PC. Catalog refreshes stay
-// owner-only; phones with 'chat' read usage, models, recent models, efforts, policies and the
-// catalog status; 'manage' sets policies and previews routing – except the global cost mode and default model
+// owner-only; phones with 'chat' read usage and models; 'manage' sets policies and previews routing – except the global cost mode and default model
 // (Settings.routing.costMode and the Work use routing.work), which only the owner sets.
 // accounts.useReset (a Codex reset, after the person confirmed) and accounts.test (an API endpoint's or a
 // local server's models before adding it; the key is used for that call only) are owner only.
@@ -297,12 +295,6 @@ export function register(table: HandlerTable): void {
     onlyKeys(o, ['use', 'value']);
     return setUse(ctx.services, text(o, 'use', { max: 20 }), text(o, 'value', { max: 300 }), { pull: (id) => ctx.extras.voice.pullLocal(id) });
   }, ACCOUNTS); // the same keys settings.update's Models section writes
-  table.add('models.recent', (params, ctx) => ctx.services.catalog.recent(optId(input(params), 'agentId')), CHAT);
-  table.add('models.getPolicy', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['agentId', 'conversationId']);
-    return ctx.extras.policies.get(policyScope(o));
-  }, CHAT);
   table.add('models.setPolicy', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['agentId', 'conversationId', 'policy', 'now']);
@@ -348,11 +340,4 @@ export function register(table: HandlerTable): void {
       ...(previous ? { previous } : {}), ...(boundary ? { boundary: boundary.at } : {}),
     });
   }, MANAGE);
-  table.add('catalog.refresh', async (_params, ctx) => {
-    const result = await ctx.extras.catalogRefresh();
-    return { ok: true, models: result.models, fetchedAt: result.fetchedAt, refreshedAt: ctx.extras.catalogStatus().refreshedAt };
-  });
-  // Read-only – like models.list for 'chat' devices.
-  table.add('catalog.status', (_params, ctx) => ctx.extras.catalogStatus(), CHAT);
-  table.add('efforts.forModel', (params, ctx) => [...(ctx.services.catalog.get(modelId(input(params), 'modelId'))?.efforts ?? [])], CHAT);
 }

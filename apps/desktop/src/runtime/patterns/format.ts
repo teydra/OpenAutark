@@ -17,11 +17,10 @@
 //   role: Research lead
 //   Plans the questions …
 //
-// Owns: parsing and writing this format. Never: grants rights – permission, budget, tool or
+// Owns: parsing this format. Never: grants rights – permission, budget, tool or
 // credential lines are dropped and named in the report.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Agent } from '../../shared/model/org.ts';
 import { PATTERN_MAX_CHARS } from '../../shared/model/team-start.ts';
 import { isPermissionField, isSecretField, scrubSecrets } from '../importers/scrub.ts';
 import { asList, asText, frontMatter } from '../importers/yaml-lite.ts';
@@ -109,32 +108,4 @@ export function parsePattern(source: string): ParsedPattern {
     dropped,
     secretsRemoved: scrubbed.count,
   };
-}
-
-/** The scrubbed source to store (secrets never reach the database). */
-export function storedText(source: string): string {
-  return scrubSecrets(source).text;
-}
-
-const oneLine = (value: string) => value.replace(/[\r\n]+/g, ' ').trim();
-const line = (key: string, value: string | undefined) => (value ? `${key}: ${oneLine(value)}\n` : '');
-/** A front-matter scalar in double quotes (yaml-lite's scalar() reads \" and \\), so '#' or ':' stay text. */
-const quote = (value: string) => `"${oneLine(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-/** Instructions as a section body: their own "## " headings become "### " so they never start a new role. */
-const body = (text: string) => text.replace(/^##(?=\s)/gm, '###');
-
-/**
- * A pattern of agents of this org: role, mode, template, skills, reporting lines inside the set and
- * instructions – never ids, permissions, budgets, devices, accounts or knowledge. Round-trips
- * through parsePattern: quoted front matter, a role line in every section (so instructions that
- * start with "Word: …" stay instructions) and demoted "## " headings inside instructions.
- */
-export function patternFromAgents(input: { name: string; description: string; version: string; agents: readonly Agent[]; companionOf?: ReadonlyMap<string, string> }): string {
-  const names = new Map(input.agents.map((agent) => [agent.id, agent.name]));
-  const head = `---\nname: ${quote(input.name)}\ndescription: ${quote(input.description)}\nversion: ${quote(input.version)}\n---\n`;
-  const sections = input.agents.map((agent) => {
-    const reportsTo = agent.managerId ? names.get(agent.managerId) : undefined;
-    return `## ${oneLine(agent.name)}\n${line('template', agent.template)}${line('role', agent.role || agent.name)}${line('mode', agent.mode)}${line('reportsTo', reportsTo)}${line('companionOf', names.get(input.companionOf?.get(agent.id) ?? ''))}${line('skills', agent.skills.join(', '))}\n${body(scrubSecrets(agent.instructions).text.trim())}\n`;
-  });
-  return `${head}\n${sections.join('\n')}`;
 }

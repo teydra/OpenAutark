@@ -122,10 +122,7 @@ export class RequestMirror {
       deps.decide(readDecide(params, deps.knows));
       return { ok: true };
     }, CEO_ONLY);
-    this.offs = [
-      deps.bus.on('device.upserted', (device) => this.linkChanged(device)),
-      deps.bus.on('device.removed', ({ id }) => this.drop(id)),
-    ];
+    this.offs = [deps.bus.on('device.upserted', (device) => this.linkChanged(device))];
   }
 
   /** The requests waiting on my other PCs (expired ones left out). */

@@ -243,10 +243,9 @@ export class HttpServer {
     if (!bus) return;
     this.subscriptions.push(
       bus.on('device.upserted', (device) => { if (device.status === 'revoked') this.clients.closeDevice(device.id); }),
-      bus.on('device.removed', ({ id }) => { this.clients.closeDevice(id); }),
       bus.on('pwa.updated', (state) => { this.guard.setServed(state?.urls ?? []); }),
       bus.on('settings.updated', (settings) => {
-        // B-078 (D5): no phone switch – a device stays in while its accepted row exists (device.upserted/removed above).
+        // B-078 (D5): no phone switch – a device stays in while its accepted row exists (device.upserted above).
         if (settings?.pwa?.bind === 'tailscale') this.dropOffTailnetClients();
         try { if (this.deps.bind().host !== this.boundHost || !this.server) void this.rebind(); } catch { /* bind() unavailable */ }
       }),

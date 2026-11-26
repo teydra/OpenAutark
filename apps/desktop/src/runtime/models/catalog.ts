@@ -2,7 +2,7 @@
 // source, models/priors.ts), kept in the `models` table.
 // Owns: per-account engine listings (kv ns 'catalog', so rebuilds need no network), the refresh cycle (coalesced,
 // unforced at most every 10 min, account events -> debounced partial refresh of just that account; CLI engines list
-// one account at a time), the "recently used" list and the status (sizes, last refresh). B-058: media-only accounts
+// one account at a time) and the status (sizes, last refresh). B-058: media-only accounts
 // (ElevenLabs, fal.ai) list their curated models (catalog-media.ts). B-066: a connection of settings.json's providers names
 // its models "<id>:<model>" and what the file says joins its listing (catalog-named.ts); an older "<provider>:<model>" still finds them.
 // B-078 (D16): a started catalog's full refresh also asks for the daily keyless price list (price-feed.ts) – it prices only
@@ -39,7 +39,7 @@ export interface CatalogDeps {
   priceFeed?: false | FeedDeps['fetch'];
 }
 
-/** The `catalog.status` RPC result. */
+/** Catalog sizes and the last full refresh (models.list refresh reports them). */
 export interface CatalogStatus {
   models: number;
   available: number;
@@ -54,8 +54,6 @@ const RELIST_EVERY_MS = 30 * 60_000;
 const CLI_LIST_TIMEOUT_MS = 45_000; // CLI engines may have to start their server first
 const HTTP_LIST_TIMEOUT_MS = 15_000;
 const MAX_MODELS_PER_ACCOUNT = 500;
-const RECENT_WINDOW_MS = 30 * 24 * 60 * 60_000;
-const RECENT_LIMIT = 8;
 /** Engines that run a local CLI or agent process: each listing may start one, so they list one account at a time. */
 const CLI_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'claude', 'acp']);
 const isCli = (account: Account): boolean => CLI_ENGINES.has(engineFor(account.provider) ?? 'fake');
@@ -130,19 +128,6 @@ export class Catalog implements ModelCatalog {
   /** settings.json as far as the catalog reads it (a fake without settings: nothing named). */
   private named(): Pick<Settings, 'providers' | 'routing'> | Record<string, never> {
     try { return this.s.settings.get(); } catch { return {}; }
-  }
-
-  /** Most used model ids of finished runs in the last 30 days (top 8), only models still in the catalog. */
-  recent(agentId?: string): string[] {
-    const since = this.s.clock.now() - RECENT_WINDOW_MS;
-    const rows = this.s.db.all<{ model: string }>(
-      `SELECT model, COUNT(*) AS uses, MAX(started_at) AS last FROM runs
-       WHERE status = 'done' AND model IS NOT NULL AND started_at >= ? ${agentId ? 'AND agent_id = ?' : ''}
-       GROUP BY model ORDER BY uses DESC, last DESC LIMIT 50`,
-      agentId ? [since, agentId] : [since],
-    );
-    const known = this.load().byId;
-    return rows.map((row) => row.model).filter((id) => known.has(id)).slice(0, RECENT_LIMIT);
   }
 
   /** Sizes and the last full refresh. */

@@ -29,7 +29,7 @@ function refresh(): void {
 export function watchPaneTargets(): void {
   if (watched || !can('pane.targets')) return;
   watched = true;
-  for (const event of ['device.upserted', 'device.removed', 'person.upserted', 'person.removed'] as const) rpc.on(event, refresh);
+  for (const event of ['device.upserted', 'person.upserted', 'person.removed'] as const) rpc.on(event, refresh);
   rpc.onOpen(refresh);
   refresh();
 }

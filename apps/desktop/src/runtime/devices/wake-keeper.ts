@@ -52,7 +52,7 @@ export function keepWakeFile(deps: WakeKeeperDeps): () => void {
     }
   };
   const later = () => { if (pending === undefined) pending = timers.set(flush, WAKE_KEEP_DELAY_MS); };
-  const offs = [s.bus.on('device.upserted', later), s.bus.on('device.removed', later), s.bus.on('settings.updated', later)];
+  const offs = [s.bus.on('device.upserted', later), s.bus.on('settings.updated', later)];
   flush();
   return () => {
     for (const off of offs) off();

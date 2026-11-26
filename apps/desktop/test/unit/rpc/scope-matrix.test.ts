@@ -30,7 +30,6 @@ const PC_LOCAL: Record<string, string> = {
   'browser.subscribe': "live view of this PC's agent browsers (MP8)",
   'browser.unsubscribe': "live view of this PC's agent browsers (MP8)",
   'knowledge.forget': 'permanent deletion of knowledge – only the person on the PC (CTX5)',
-  'secrets.openFolder': 'opens the secrets folder of this PC (B-044)',
   'system.install': 'installs a build of Autark on this PC and restarts it (B-080)',
   'bridges.linkOwner': 'messenger bridges hold bot tokens (C9)',
   'bridges.unlinkOwner': 'messenger bridges hold bot tokens (C9)',
@@ -51,25 +50,19 @@ const PC_LOCAL: Record<string, string> = {
   'people.chats': 'people administration (F-52)',
   'people.join': 'tokenless join of a person’s device (F-52, rpc/tokenless.ts)',
   'people.awaitJoin': 'tokenless join of a person’s device (F-52, rpc/tokenless.ts)',
-  'catalog.refresh': 'provider and catalog fetches from this PC',
   'pwa.state': 'phone access administration',
   'pwa.enable': 'phone access administration',
   'pwa.link': 'phone access administration',
-  'pwa.revoke': 'phone access administration',
   'bridges.list': 'messenger bridges hold bot tokens',
   'bridges.connectTelegram': 'messenger bridges hold bot tokens',
   'bridges.disconnect': 'messenger bridges hold bot tokens',
   'chats.delete': 'destructive: desktop only',
-  'modes.openFolder': "opens the folder of the person's own modes in this PC's file manager (B-044)",
-  'patterns.import': 'fetches a team pattern from a link or reads a picked file – only the person on the PC (F-51)',
-  'patterns.refresh': 'fetches an imported team pattern again – only the person on the PC (F-51)',
   'repair.state': 'start problem and pre-update copies of this PC (repair screen)',
   'repair.retry': 'restarts this PC\'s runtime from the repair screen',
   'repair.restore': 'replaces this PC\'s database with a pre-update copy',
   'repair.diagnostics': 'writes a diagnostics file on this PC',
   // B-044 AGENT-HOME: an agent's home project is a folder of this PC.
   'agents.setHome': "an agent's home project is a folder of this PC (B-044)",
-  'agents.openHome': "opens an agent's home project folder in this PC's file manager (B-044)",
   // B-078 (D20): the owner sees a person's calendar on their page; Fill login types a login into this PC's own browser.
   'calendar.person': 'a person\'s calendar for the owner\'s person page, asked on their linked PC (B-078)',
   'secrets.fillChoices': 'the logins listed in this PC\'s own browser page menu (B-078)',
@@ -85,14 +78,14 @@ const PC_LOCAL: Record<string, string> = {
 };
 
 /** The spec's tier lists (DEV2). */
-const CHAT = ['chats.update', 'chats.members', 'chats.archive', 'chats.direct' /* B-050 */, 'messages.edit', 'messages.delete', 'models.list', 'models.recent', 'efforts.forModel',
-  'usage.list', 'modes.list', 'spaces.list', 'agents.templates', 'knowledge.search', 'knowledge.list', 'knowledge.history', 'knowledge.save',
-  'knowledge.expire', 'skills.list', 'skills.get', 'media.describe', 'feedback.create', 'feedback.list', 'feedback.send', 'feedback.dismiss',
+const CHAT = ['chats.update', 'chats.members', 'chats.archive', 'chats.direct' /* B-050 */, 'messages.edit', 'messages.delete', 'models.list',
+  'usage.list', 'modes.list', 'spaces.list', 'agents.templates', 'knowledge.list',
+  'skills.list', 'media.describe', 'feedback.create', 'feedback.list', 'feedback.send', 'feedback.dismiss',
   'voice.transcribe', 'voice.retranscribe' /* B-082: my own failed recording heard again */, 'runs.items' /* C5: chat devices read run details */,
   'voice.localModels', 'voice.speak' /* B-047 D14: a phone reads answers in the PC's local voice */,
   'splits.list', 'splits.get' /* B-057: an agent's splits, with the runs.items rule through the group's parent run */];
 const MANAGE = ['agents.create', 'agents.update', 'agents.archive', 'agents.export', 'spaces.save', 'spaces.archive',
-  'schedules.update', 'schedules.delete', 'schedules.runNow', 'models.setPolicy', 'routing.preview', 'skills.save', 'agents.runs', 'agents.log' /* the agent's activity log */, 'runs.cancel',
+  'schedules.update', 'schedules.delete', 'models.setPolicy', 'routing.preview', 'skills.save', 'agents.runs', 'agents.log' /* the agent's activity log */, 'runs.cancel',
   'splits.stop' /* B-057: the rights of runs.cancel */,
   // B-076: the phone's side pane is its PC's – its tabs and their view positions.
   'tabs.get', 'tabs.set', 'tabs.position', 'tabs.positions'];
@@ -108,7 +101,7 @@ const SETTINGS_SECURE = ['apps.reconnect', 'apps.setEnabled', 'apps.remove', 'ap
   'remote.relay', 'remote.nearby', 'phone.pairLink', 'people.invite', 'people.closeInvite', 'voice.pullLocal',
   /* 16.11.2026 ("vom Handy alles"): Settings › Calendar, About's backup, Models' provider histories and Feedback's inbox */
   'calendar.addIcs', 'calendar.updateSource', 'calendar.removeSource', 'calendar.sync', 'calendar.google', 'calendar.connectGoogle',
-  'system.backup', 'system.restore', 'system.restoreStatus', 'system.restartRuntime', 'privacy.providerHistories', 'privacy.purgeProviderHistory',
+  'system.backup', 'system.restore', 'system.restoreStatus', 'system.restartRuntime', 'privacy.purgeProviderHistory',
   'feedback.inboxList', 'feedback.inboxFetch', 'feedback.inboxRemove', 'feedback.inboxMark', 'feedback.inboxImage'];
 const PERMISSIONS = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.deleteGroup', 'spend.list',
   'secrets.groups', 'secrets.saveGroup' /* X05 */, 'secrets.folder' /* B-044 */, 'secrets.import' /* 29.10.2026 password import */,

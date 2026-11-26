@@ -11,7 +11,7 @@ import type { Db } from '../db/database.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { retentionOf, type RetentionResult } from '../../shared/model/lifecycle.ts';
 import { applyRetention, passDue } from './retention.ts';
-import type { NativeHistory, ProviderHistoryState, PurgeResult } from './native-history.ts';
+import type { NativeHistory, PurgeResult } from './native-history.ts';
 
 export interface PrivacyDeps {
   db: Db;
@@ -51,11 +51,6 @@ export class PrivacyService {
 
   stop(): void {
     for (const off of this.off.splice(0)) off();
-  }
-
-  /** The Claude Code accounts whose history the person may clear. */
-  providerHistories(): ProviderHistoryState {
-    return this.d.history?.state() ?? { codex: { deleted: 0, waiting: 0, failed: 0 }, claude: [] };
   }
 
   /** The person's "Delete histories" for one isolated Claude Code account (native-history.ts). */

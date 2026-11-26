@@ -12,7 +12,6 @@ import type { ModelPolicy } from '../../shared/model/providers.ts';
 import type { FeedbackKind, FeedbackReport, FeedbackVisibility, FileRef, ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
-import type { CatalogStatus } from '../models/catalog.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
 import type { Bridge, ConnectTelegramInput } from '../../shared/model/bridges.ts';
 import type { FeedbackContext, FeedbackHandled, FeedbackImageType, FeedbackInboxFetch, FeedbackInboxItem, FeedbackSetupResult, FeedbackStatus } from '../../shared/model/feedback-delivery.ts';
@@ -102,8 +101,6 @@ export interface VoiceApi {
 }
 
 export interface PolicyApi {
-  /** Stored policy at a scope: agent, chat+agent (sticky composer choice) or global default. */
-  get(scope: { agentId?: string; conversationId?: string }): ModelPolicy | null;
   /** `options.now`: an agent's new start model also runs its next turn at once (the agent page's "Now"), else from its next context. */
   set(scope: { agentId?: string; conversationId?: string }, policy: ModelPolicy, options?: { now?: boolean }): void;
 }
@@ -145,8 +142,6 @@ export interface RpcExtras {
   voice: VoiceApi;
   policies: PolicyApi;
   catalogRefresh(): Promise<{ models: number; fetchedAt?: number }>;
-  /** Catalog size, available models and the last full refresh. */
-  catalogStatus(): CatalogStatus;
 }
 
 /** Connecting PCs (Settings › Devices): runtime/remote/service.ts. */

@@ -98,6 +98,5 @@ export function wantSettingsWords(): void {
     deviceNames.set(device.id, device.name);
     setWords('devices', deviceWords(deviceNames.values()));
   });
-  rpc.on('device.removed', ({ id }) => { if (deviceNames.delete(id)) setWords('devices', deviceWords(deviceNames.values())); });
   rpc.onOpen(() => { for (const page of PAGES) refresh(page); });
 }

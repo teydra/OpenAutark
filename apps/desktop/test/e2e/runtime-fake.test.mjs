@@ -126,12 +126,6 @@ test('agent OS end-to-end over WebSocket RPC with the fake engine', { timeout: 3
     assert.ok(schedules.length >= 1, 'the reminder is listed');
   });
 
-  await t.test('knowledge round trip', async () => {
-    const item = await client.call('knowledge.save', { title: 'Brand color', body: 'Our brand color is teal.', scope: 'global', kind: 'fact' });
-    const hits = await client.call('knowledge.search', { text: 'brand color', limit: 3 });
-    assert.ok(hits.some((hit) => hit.item.id === item.id));
-  });
-
   await t.test('an own task gets a quiet turn of its own; its continuations stay bounded', { timeout: 150_000 }, async () => {
     const own = await client.call('chats.create', { title: 'Stickers', agentIds: [manager.id] });
     await client.call('events.subscribe', { topics: [`chat:${own.id}`, `runs:${manager.id}`] });

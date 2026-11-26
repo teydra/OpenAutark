@@ -13,7 +13,7 @@
 //             work.state (the stops of computer use and agent work) reach every device with 'todo';
 //             browser.sessions (agent ids only) devices with 'todo' on a secure transport. tabs.changed and
 //             tabs.position (B-076: the PC's side pane, which the phone shows too) devices with 'manage'. B-084 (D6):
-//             remote.updated, relay.updated, device.upserted and device.removed (Settings › Devices) devices with
+//             remote.updated, relay.updated and device.upserted (Settings › Devices) devices with
 //             'settings' on a secure transport (as remote.* / devices.* themselves); 16.11.2026 calendar.sources too
 //             (Settings › Calendar on the phone: calendar.addIcs … connectGoogle are 'settings' + secure). pwa.updated
 //             and 'browser:<agentId>' (the live view – devices pull frames with browser.pull) stay with the owner.
@@ -63,7 +63,7 @@ const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.reply',
 /** B-078: accounts on the phone (accounts.* is 'settings' on a secure transport, rpc/handlers/providers.ts). */
 const ACCOUNT_EVENTS: ReadonlySet<string> = new Set(['account.upserted', 'account.removed']);
 /** B-084 (D6): Settings › Devices on the phone (remote.* / devices.* are 'settings' on a secure transport); 16.11.2026 its Calendar page. */
-const DEVICE_ADMIN_EVENTS: ReadonlySet<string> = new Set(['remote.updated', 'relay.updated', 'device.upserted', 'device.removed', 'apps.changed', 'calendar.sources']);
+const DEVICE_ADMIN_EVENTS: ReadonlySet<string> = new Set(['remote.updated', 'relay.updated', 'device.upserted', 'apps.changed', 'calendar.sources']);
 
 /** True for a syntactically valid topic ('chats' … or 'chat:<id>' / 'runs:<agentId>' / 'browser:<agentId>'). */
 export function isTopic(value: unknown): value is Topic {

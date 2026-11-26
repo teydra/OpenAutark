@@ -53,7 +53,7 @@ test('pane.targets once, again on device and person events and a reconnect; a bu
   await settle();
   assert.equal(calls.filter((call) => call.method === 'pane.targets').length, 1);
   assert.deepEqual(paneTargets.value, people);
-  for (const event of ['device.upserted', 'device.removed', 'person.upserted', 'person.removed']) assert.ok(heard.has(event), event);
+  for (const event of ['device.upserted', 'person.upserted', 'person.removed']) assert.ok(heard.has(event), event);
   heard.get('device.upserted')!({});
   heard.get('device.upserted')!({});
   heard.get('person.upserted')!({});

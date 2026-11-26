@@ -1,11 +1,11 @@
 // RPC contract part: providers and routing – accounts (detect, add, log in/out, install, Codex
-// resets, an endpoint test before adding), usage, the model catalog and policies, routing previews and the
-// efforts a model offers. Handlers: runtime/rpc/handlers/providers.ts.
+// resets, an endpoint test before adding), usage, the model catalog and policies, and routing previews.
+// Handlers: runtime/rpc/handlers/providers.ts.
 // Merged into Methods by module augmentation (split from methods.ts by area, 23.10.).
 // Owns: these method and event shapes. Never: behaviour.
 
 import type { UseNow } from '../model/models-uses.ts';
-import type { Account, DetectionReport, Effort, ModelInfo, ModelPolicy, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
+import type { Account, DetectionReport, ModelInfo, ModelPolicy, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
 
 /** B-044: the answer of a Codex reset redemption (the app server's ConsumeAccountRateLimitResetCreditOutcome). */
 export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed';
@@ -23,14 +23,6 @@ export type AccountTry =
  * enters on the sign-in page (Codex); `paste`: the page shows a code the person hands back with accounts.loginCode (Claude).
  */
 export interface AwaySignIn { code?: string; paste?: true }
-
-/** Result of `catalog.status`: catalog size, available models and the last full refresh. */
-export interface ModelCatalogStatus {
-  models: number;
-  available: number;
-  /** Last full catalog refresh (model lists of every account). */
-  refreshedAt?: number;
-}
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -67,17 +59,9 @@ declare module '../api/methods.ts' {
     'models.uses': { params: void; result: UseNow[] };
     /** One use set to one of its choices (or another model id), as Settings' selects set it; answers models.uses again. */
     'models.setUse': { params: { use: string; value: string }; result: UseNow[] };
-    'models.recent': { params: { agentId?: string } | void; result: string[] };
-    /** The stored policy at one scope (no ids = global default for agents); null when none is set. */
-    'models.getPolicy': { params: { agentId?: string; conversationId?: string } | void; result: ModelPolicy | null };
     /** `now` (agent scope): the new start model also runs the agent's next turn at once – it reads its whole conversation again on it; else it applies from its next context. */
   'models.setPolicy': { params: { agentId?: string; conversationId?: string; policy: ModelPolicy; now?: boolean }; result: { ok: true } };
     /** RT5: like a turn, the chat's last done run is the previous choice (a chat's model choice is information for the AI, never a route); `ignorePin` = as on the agent page's "nothing chosen" option: without a chat the agent's own pin does not answer. It answers for the PC this connection is to, with that PC's accounts and limits – every PC routes with its own, so a turn that runs on another PC can pick another model. */
     'routing.preview': { params: { agentId: string; conversationId?: string; text?: string; mode?: string; ignorePin?: boolean }; result: RouteDecision };
-    'catalog.refresh': { params: void; result: { ok: true; models: number; fetchedAt?: number; refreshedAt?: number } };
-    'catalog.status': { params: void; result: ModelCatalogStatus };
-
-    // ----------------------------------------------------------------- effort helpers for the UI
-    'efforts.forModel': { params: { modelId: string }; result: Effort[] };
   }
 }

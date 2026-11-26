@@ -2,11 +2,11 @@
 //  - KnowledgeStore.forget deletes the memory file with every old version (any version's id names it), emits
 //    knowledge.removed {ids} and logs ids and count only;
 //  - save with the id of a forgotten item is refused (not_found) – an edit of a stale row never
-//    writes the forgotten text back (service and RPC);
+//    writes the forgotten text back;
 //  - pin() moves a file into its pinned/ subfolder (no new version; the id follows the path);
 //  - list() narrows to several kinds;
-//  - RPC knowledge.forget is owner-only and refused without confirm: true; knowledge.pin has
-//    the 'chat' tier like knowledge.save; knowledge.list takes `kinds`.
+//  - RPC knowledge.forget is owner-only and refused without confirm: true; knowledge.list has the 'chat' tier and
+//    takes `kinds`.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -127,7 +127,7 @@ test('list narrows to several kinds', async () => {
   assert.equal((await store.list({})).length, 4);
 });
 
-test('RPC: forget is owner-only and needs confirm: true; pin has the chat tier; list takes kinds', async () => {
+test('RPC: forget is owner-only and needs confirm: true; list has the chat tier and takes kinds', async () => {
   const { store, removed } = setup();
   const table = new HandlerTable();
   register(table);
@@ -138,8 +138,8 @@ test('RPC: forget is owner-only and needs confirm: true; pin has the chat tier; 
   const forgetRule = table.get('knowledge.forget')!.scope;
   assert.equal(allowedScope(forgetRule, { kind: 'owner' }), true);
   assert.equal(allowedScope(forgetRule, device(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'])), false, 'no device token may forget');
-  assert.equal(allowedScope(table.get('knowledge.pin')!.scope, device(['todo', 'chat'])), true);
-  assert.equal(allowedScope(table.get('knowledge.pin')!.scope, device(['todo'])), false);
+  assert.equal(allowedScope(table.get('knowledge.list')!.scope, device(['todo', 'chat'])), true);
+  assert.equal(allowedScope(table.get('knowledge.list')!.scope, device(['todo'])), false);
 
   const item = store.save({ title: 'Secret plan', body: 'Launch on Friday.', scope: 'global', kind: 'plan', createdBy: 'human' });
   await assert.rejects(call('knowledge.forget', { id: item.id }), /confirm/);
@@ -148,24 +148,20 @@ test('RPC: forget is owner-only and needs confirm: true; pin has the chat tier; 
   assert.ok(store.get(item.id), 'nothing was deleted by refused calls');
   assert.deepEqual(removed, []);
 
-  const pinned = await call('knowledge.pin', { id: item.id, pinned: true }) as KnowledgeItem;
+  const pinned = store.pin(item.id, true, 'human');
   assert.equal(pinned.pinned, true);
-  await assert.rejects(call('knowledge.pin', { id: pinned.id }), /pinned/);
   store.save({ title: 'A note', body: 'Body', scope: 'global', kind: 'note', createdBy: 'human' });
   const page = await call('knowledge.list', { kinds: ['plan'] }) as { items: KnowledgeItem[] };
   assert.deepEqual(page.items.map((entry) => entry.id), [pinned.id]);
   await assert.rejects(call('knowledge.list', { kinds: ['secret'] }), /kinds/);
 
   assert.deepEqual(await call('knowledge.forget', { id: pinned.id, confirm: true }), { ok: true, ids: [pinned.id] });
-  await assert.rejects(call('knowledge.history', { id: pinned.id }), /not found/i);
+  assert.deepEqual(store.history(pinned.id), []);
   await assert.rejects(call('knowledge.forget', { id: pinned.id, confirm: true }), /not found/i);
 });
 
-test('saving with the id of a forgotten item is refused and writes nothing back (service and RPC)', async () => {
+test('saving with the id of a forgotten item is refused and writes nothing back', async () => {
   const { bus, store } = setup();
-  const table = new HandlerTable();
-  register(table);
-  const ctx = { services: { knowledge: store } } as unknown as HandlerContext;
   const upserts: KnowledgeItem[] = [];
   bus.on('knowledge.upserted', (entry) => upserts.push(entry));
   const item = store.save({ title: 'Home address', body: 'Example Street 1, 2nd floor', scope: 'global', kind: 'fact', createdBy: 'human' });
@@ -173,7 +169,7 @@ test('saving with the id of a forgotten item is refused and writes nothing back 
   upserts.length = 0;
   // What a stale row's Edit sends (MemoryRow): the old id, scope and kind, the pre-filled text.
   const edit = { id: item.id, scope: 'global' as const, kind: 'fact' as const, title: item.title, body: 'Example Street 1, 2nd floor' };
-  await assert.rejects(Promise.resolve().then(() => table.get('knowledge.save')!.handler(edit as never, ctx)),
+  assert.throws(() => store.save({ ...edit, createdBy: 'human' }),
     (error: unknown) => (error as { code?: string }).code === 'not_found' && /forgotten or no longer exists/.test(String((error as Error).message)));
   assert.throws(() => store.save({ ...edit, createdBy: 'ag_a' }), /forgotten or no longer exists/);
   assert.equal(store.get(item.id), undefined, 'the forgotten item stays gone');
