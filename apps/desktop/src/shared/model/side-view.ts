@@ -7,7 +7,7 @@
 // size (caster.ts), so the picture fills the viewer's box whatever pane the page sits in on its PC. B-081 T9: the page
 // says each time a press of the viewer left a text field focused (`editing`, a stamp), so a phone opens its keyboard.
 // side.* are merged into Methods by module augmentation.
-// Owns: these shapes, their limits, the clamp of a view size and how an older PC's refusal of it reads. Never: behaviour
+// Owns: these shapes, their limits and the clamp of a view size. Never: behaviour
 // beyond those checks.
 
 import type { BrowserInput, BrowserNavigation } from './browser.ts';
@@ -34,15 +34,6 @@ export function clampView(width: number, height: number): SideViewSize {
 
 /** Both views name the same size (none is never the same). */
 export const sameView = (a?: SideViewSize, b?: SideViewSize): boolean => Boolean(a && b && a.width === b.width && a.height === b.height);
-
-/** A PC from before B-081 refuses side.pull's `view` key (bad_request on "params.view"): it is asked without one. */
-export function refusesView(error: unknown): boolean {
-  type Details = { details?: { param?: unknown } };
-  const e = error as (Details & { code?: unknown; message?: unknown; data?: Details }) | null | undefined; // RpcError or WorkforceError
-  if (e?.code !== 'bad_request') return false;
-  const param = e.data?.details?.param ?? e.details?.param;
-  return typeof param === 'string' ? param === 'params.view' : typeof e.message === 'string' && e.message.includes('"params.view"');
-}
 
 /** A dialog the page opened on its PC (alert, confirm, beforeunload …): the page waits until it is answered. */
 export interface SideDialog { type: string; message: string }
