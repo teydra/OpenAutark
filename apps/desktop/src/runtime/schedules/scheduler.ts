@@ -199,16 +199,6 @@ export class SchedulerImpl implements Scheduler {
     return schedule && this.shown(schedule);
   }
 
-  runNow(id: string): void {
-    const schedule = this.require(id);
-    const now = this.s.clock.now();
-    this.execute(schedule, now);
-    schedule.runs += 1;
-    schedule.lastAt = now;
-    this.repo.save(schedule);
-    this.s.bus.emit('schedule.upserted', this.shown(schedule));
-  }
-
   /**
    * Feedback F06 (16.11.2026): a schedule as it is read. One PC fires each (devices/sync/tables.ts placeSchedules), so on
    * every other PC an active schedule keeps no due time; read there, it carries the next time its spec gives – its

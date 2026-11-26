@@ -18,7 +18,7 @@
 // code the Claude page showed to that sign-in (never logged or echoed).
 // B-083: models.setPolicy for one agent (no chat) stores who set its start model – a changed pin `pinBy` = the person's
 // name (the profile name; devices are the owner's) and the time, an unchanged pin keeps its origin, no pin or 'auto'
-// none; a `pinBy` the caller sends (a getPolicy → setPolicy round trip) is ignored. accounts.update takes `credits` (an
+// none; a `pinBy` the caller sends (the stored policy sent back with one field edited) is ignored. accounts.update takes `credits` (an
 // API key holding a plan's monthly credits; the account service refuses it where no plan credits exist) and `extraUsage`.
 // 17.11.2026 (Konrad task_bgykyzcx): what makes a plan login usable or lets a plan spend – accounts.useFound, accounts.declineFound,
 // accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (which PCs get the login) – is the person's click:

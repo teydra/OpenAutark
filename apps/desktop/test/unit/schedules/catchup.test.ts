@@ -193,7 +193,7 @@ test('a broken stored schedule is deactivated; the timer and other schedules kee
   scheduler.stop();
 });
 
-test('create validates input; runNow fires at once without moving the plan', () => {
+test('create validates input', () => {
   const h = setup();
   assert.throws(() => h.scheduler.create({ ownerId: 'ag_tom', kind: 'message', title: 'x', spec: { at: NINE + H }, payload: {} }), /is posted in a chat: pass chatId/);
   assert.throws(() => h.scheduler.create({ ownerId: 'human', kind: 'reminder', title: 'x', spec: { at: NINE + H }, payload: {} }), /Reminders belong to agents/);
@@ -201,11 +201,4 @@ test('create validates input; runNow fires at once without moving the plan', () 
   const capped = new SchedulerImpl(h.services, { timers: h.timers, maxAgentSchedules: 1 });
   capped.create({ ownerId: 'ag_tom', kind: 'reminder', title: 'a', spec: { at: NINE + H }, payload: {} });
   assert.throws(() => capped.create({ ownerId: 'ag_tom', kind: 'reminder', title: 'b', spec: { at: NINE + H }, payload: {} }), /Too many active schedules/);
-  const weekly = h.message({ cron: '0 18 * * 1', tz: 'UTC' }, 'Weekly');
-  h.scheduler.runNow(weekly.id);
-  const after = h.scheduler.get(weekly.id)!;
-  assert.equal(h.posts().length, 1);
-  assert.equal(after.runs, 1);
-  assert.equal(after.nextAt, weekly.nextAt);
-  assert.throws(() => h.scheduler.runNow('sch_missing'), /Schedule not found/);
 });

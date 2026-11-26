@@ -10,6 +10,7 @@ import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
+import { fireSchedule } from '../../../src/runtime/schedules/fire.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
 const H = 3_600_000;
@@ -91,7 +92,7 @@ test('a note fires as a wake with its words and the work it is about', async (t)
   const { f, call } = setup(t);
   const quest = f.tasks.create({ kind: 'quest', title: 'Windows signing', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' });
   const note = out(await call({ text: 'Look at Certum.', at: '+1h', about: quest.id }));
-  f.scheduler.runNow(note.noteId);
+  fireSchedule(f.scheduler.get(note.noteId)!, f.clock.now(), f.services);
   const wake = f.services.wakes.list('ag_ava').find((item) => item.reason === 'schedule');
   assert.equal(wake?.note, 'Look at Certum.');
   assert.equal(wake?.taskId, quest.id);

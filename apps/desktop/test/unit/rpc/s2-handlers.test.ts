@@ -373,7 +373,7 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Stanislaus', at: 1_000 } }, 'a sent pinBy is ignored: the runtime writes its own');
   agent.modelPolicy = { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Manager', at: 5, self: true } };
   await call('models.setPolicy', { agentId: AGENT, policy: { ...agent.modelPolicy, effort: 'low' } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', effort: 'low', pinBy: { name: 'Manager', at: 5, self: true } }, 'getPolicy → one field edited → setPolicy keeps the stored origin');
+  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', effort: 'low', pinBy: { name: 'Manager', at: 5, self: true } }, 'the stored policy with one field edited keeps its origin');
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'auto' } });
   assert.deepEqual(stored()?.[1], { pin: 'auto' }, "'auto' is no start model: no origin");
   // 26.11.2026, the agent page's "Now": the same start model, also run by the next turn at once – only for an agent's start model
