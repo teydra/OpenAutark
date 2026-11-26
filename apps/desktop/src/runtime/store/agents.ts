@@ -2,7 +2,7 @@
 // Owns: SQL and row↔Agent mapping (JSON columns: avatar, skills, model_policy; the old `variant`, `budget` and
 // `based_on` columns stay in the table, unread and unwritten – a new row takes their defaults).
 // F-52: an agent's manager may be a person of the organisation – stored in person_manager_id
-// (migration 42; manager_id references agents), both read as Agent.managerId.
+// (manager_id references agents), both read as Agent.managerId.
 // F14: the list with archived agents leaves out those that left no trace (listWithArchived).
 // Umzug 21.11.2026: `homes` (migration 113, a JSON list of PC ids, default '[]') reads as Agent.homes – absent when empty.
 // Never: validation, org rules or events (org/service.ts).
@@ -10,7 +10,6 @@
 import { json, toJson, type Db, type Row } from '../db/database.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { compact, nul, opt, optNumber } from './rows.ts';
-import { WorkforceError } from '../../shared/errors.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 
@@ -52,14 +51,7 @@ function homesOf(value: unknown): string[] | undefined {
 
 export class AgentRepo {
   private readonly db: Db;
-  private personColumn = false;
   constructor(db: Db) { this.db = db; }
-
-  /** F-52: the person_manager_id column exists (migration 42, or compose/people.ts on a database that skipped it). */
-  private hasPersonColumn(): boolean {
-    if (!this.personColumn) this.personColumn = this.db.all<{ name: string }>('PRAGMA table_info(agents)').some((column) => column.name === 'person_manager_id');
-    return this.personColumn;
-  }
 
   list(includeArchived = false): Agent[] {
     const where = includeArchived ? '' : 'WHERE archived_at IS NULL';
@@ -100,13 +92,8 @@ export class AgentRepo {
     // 24.11.2026: 'human' is the owner as a person too (an employee's PC names its personal manager so); as an agent id it
     // would reference agents(id) and fail the foreign key.
     const toPerson = isPersonId(agent.managerId) || agent.managerId === HUMAN_ID;
-    if (toPerson || this.hasPersonColumn()) {
-      if (!this.hasPersonColumn()) throw new WorkforceError('unavailable', 'Restart the app to let agents report to people.');
-      this.saveRow({ ...agent, managerId: toPerson ? undefined : agent.managerId });
-      this.db.run('UPDATE agents SET person_manager_id = ? WHERE id = ?', [toPerson ? agent.managerId! : null, agent.id]);
-      return;
-    }
-    this.saveRow(agent);
+    this.saveRow({ ...agent, managerId: toPerson ? undefined : agent.managerId });
+    this.db.run('UPDATE agents SET person_manager_id = ? WHERE id = ?', [toPerson ? agent.managerId! : null, agent.id]);
   }
 
   private saveRow(agent: Agent): void {
