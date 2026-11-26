@@ -1,7 +1,6 @@
 // Wave 3: agent core folders travel like the rest of the data.
 // - a backup carries <data>/agents (SYSTEM.md, agent.json, Main Skills with every file) and a restore brings it back
-//   with the database, keeping the replaced folders in the fallback copy; the next start finds both in step;
-// - a backup made before (no agents/) restores every agent's instructions from its database: the start writes them;
+//   with the database, keeping the replaced folders in the fallback copy; the next start reads the restored SYSTEM.md;
 // - an agent file carries the folder's texts (SYSTEM.md, agent.json, Main Skills) without paths;
 // - a home folder belongs to its PC: restored on the same PC it stays; an agent file never carries it.
 // Owns: these assertions only.
@@ -27,7 +26,7 @@ function withCore(f: PortabilityFixture, org: Org = f.org) {
     mainRoots: () => mainSkillRoots(f.paths.data, (id) => org.get(id) !== undefined), mainDir: (id) => mainSkillsDir(f.paths.data, id),
   });
   Object.assign(f.s, { skills: library });
-  const core = new AgentCore({ dataDir: f.paths.data, org: () => org, skills: () => library, bus: recordingBus().bus, clock: f.time, log: new MemoryLogger(), defer: () => {} });
+  const core = new AgentCore({ dataDir: f.paths.data, org: () => org, skills: () => library, bus: recordingBus().bus, clock: f.time, log: new MemoryLogger() });
   org.setCoreFiles(core);
   Object.assign(f.s, { agentCore: core });
   core.start();
@@ -64,37 +63,13 @@ test('backup carries the agent folders; restore brings them back with the databa
     const fallback = readdirSync(f.paths.data).find((name) => name.startsWith('before-restore-'))!;
     assert.equal(text(f.paths.data, fallback, 'agents', agent.id, 'SYSTEM.md'), 'Changed later.\n', 'the replaced folder is kept');
 
-    // The next start: database and files agree, nothing to take over.
+    // The next start reads the restored SYSTEM.md.
     const db = new Db(path.join(f.paths.data, 'workforce.db'));
     migrate(db);
     const org = new Org({ db, bus: recordingBus().bus, clock: f.time, templatesDir: path.join(RESOURCES, 'agents') });
     const again = withCore(f, org);
-    assert.equal(org.get(agent.id)!.instructions, 'Backed up.');
+    assert.equal(org.instructions(agent.id), 'Backed up.');
     assert.equal(again.core.info(agent.id, false).notice, undefined);
-    again.core.stop();
-    db.close();
-  } finally { f.cleanup(); }
-});
-
-test('a backup without agent folders (made before) restores the instructions from its database', async () => {
-  const f = portabilityFixture({ fileDb: true });
-  try {
-    const { core } = withCore(f);
-    const agent = f.org.create({ name: 'Writer', instructions: 'From the old backup.', createdBy: 'human' });
-    const backup = await f.portability.backup();
-    rmSync(path.join(backup.path, 'agents'), { recursive: true, force: true });
-    f.org.update(agent.id, { instructions: 'Newer text.' });
-    await f.portability.restore(backup.path);
-    core.stop();
-    f.db.close();
-    assert.equal(applyPendingRestore(f.paths.data, new MemoryLogger(), { now: f.time.now(), workspace: f.paths.workspace }), true);
-    assert.ok(!existsSync(path.join(f.paths.data, 'agents')), 'the live folders went aside with the old database');
-    const db = new Db(path.join(f.paths.data, 'workforce.db'));
-    migrate(db);
-    const org = new Org({ db, bus: recordingBus().bus, clock: f.time, templatesDir: path.join(RESOURCES, 'agents') });
-    const again = withCore(f, org);
-    assert.equal(text(f.paths.data, 'agents', agent.id, 'SYSTEM.md'), 'From the old backup.\n');
-    assert.equal(again.core.info(agent.id, false).notice, undefined, 'written silently, like the first migration');
     again.core.stop();
     db.close();
   } finally { f.cleanup(); }

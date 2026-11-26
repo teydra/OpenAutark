@@ -20,9 +20,11 @@ function company() {
   const e = makePc(net, 'dev_e');
   a.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [LENA]);
   const now = a.h.clock.now();
-  const mira = agent('ag_mira', 'Mira', { instructions: 'Private setup of the company.', createdAt: now - 20_000, deviceId: 'dev_a' });
+  const mira = agent('ag_mira', 'Mira', { createdAt: now - 20_000, deviceId: 'dev_a' });
   const leo = agent('ag_leo', 'Leo', { createdAt: now - 20_000, managerId: LENA });
   for (const one of [mira, leo]) { new AgentRepo(a.h.db).save(one); a.h.org.add(one); }
+  // the old instructions column of a database from before SYSTEM.md was the one copy
+  a.h.db.run('UPDATE agents SET instructions = ? WHERE id = ?', ['Private setup of the company.', 'ag_mira']);
   return { net, a, e, now };
 }
 

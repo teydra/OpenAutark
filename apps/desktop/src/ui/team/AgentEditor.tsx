@@ -29,13 +29,14 @@ function Field(props: { id: string; label: string; hint?: string; children: Comp
 
 const text = (event: Event) => (event.currentTarget as HTMLInputElement | HTMLTextAreaElement).value;
 
-export function AgentEditor(props: { agent: Agent; onDone: () => void }) {
+/** `instructions`: its SYSTEM.md as the page read it; `onDone` gets the instructions it saved (undefined: none changed). */
+export function AgentEditor(props: { agent: Agent; instructions: string; onDone: (saved?: string) => void }) {
   const { agent } = props;
-  const [draft, setDraft] = useState<EditorDraft>(() => draftOf(agent));
+  const [draft, setDraft] = useState<EditorDraft>(() => draftOf(agent, props.instructions));
   const [busy, setBusy] = useState(false);
   const ids = useId();
   const set = <K extends keyof EditorDraft>(key: K, value: EditorDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
-  const patch = editorPatch(agent, draft);
+  const patch = editorPatch(agent, props.instructions, draft);
   const valid = draft.name.trim().length > 0;
 
   const save = async () => {
@@ -44,7 +45,7 @@ export function AgentEditor(props: { agent: Agent; onDone: () => void }) {
     setBusy(true);
     try {
       upsertById(agents, await rpc.call('agents.update', { id: agent.id, patch: patch as ParamsOf<'agents.update'>['patch'] }));
-      props.onDone();
+      props.onDone(patch.instructions);
     } catch (error) {
       toastError(error, 'Could not save');
     } finally {
@@ -68,7 +69,7 @@ export function AgentEditor(props: { agent: Agent; onDone: () => void }) {
           onInput={(event) => set('instructions', text(event))} />
       </Field>
       <div class="agent-editor-actions">
-        <Button variant="ghost" onClick={props.onDone}>Cancel</Button>
+        <Button variant="ghost" onClick={() => props.onDone()}>Cancel</Button>
         <Button variant="primary" type="submit" busy={busy} disabled={!valid || !hasChanges(patch)}>Save</Button>
       </div>
     </form>

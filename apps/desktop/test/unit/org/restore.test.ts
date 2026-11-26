@@ -99,9 +99,10 @@ test('a rename from the editor keeps the picked initials color; the letters foll
   org.ensureSeed();
   const ada = org.create({ name: 'Ada', createdBy: 'human' });
   const picked = ((ada.avatar.color ?? 0) + 2) % PALETTE_SIZE;
-  const colored = org.update(ada.id, editorPatch(ada, { ...draftOf(ada), avatar: { ...ada.avatar, color: picked } }) as Partial<Agent>);
+  const text = org.instructions(ada.id);
+  const colored = org.update(ada.id, editorPatch(ada, text, { ...draftOf(ada, text), avatar: { ...ada.avatar, color: picked } }) as Partial<Agent>);
   assert.deepEqual(colored.avatar, { kind: 'initials', value: 'A', color: picked });
-  const patch = editorPatch(colored, { ...draftOf(colored), name: 'Grace' });
+  const patch = editorPatch(colored, text, { ...draftOf(colored, text), name: 'Grace' });
   assert.deepEqual(patch, { name: 'Grace' }, 'the editor leaves the generated avatar out of a rename');
   assert.deepEqual(org.update(ada.id, patch).avatar, { kind: 'initials', value: 'G', color: picked }, 'the runtime keeps the color');
   const legacy = org.create({ name: 'Lin', createdBy: 'human' });
@@ -111,7 +112,7 @@ test('a rename from the editor keeps the picked initials color; the letters foll
 });
 
 test('restoredAgent is pure and never keeps itself as its manager', () => {
-  const agent = { id: 'ag_1', name: 'A', role: '', avatar: { kind: 'initials', value: 'A' }, instructions: '', mode: 'general', skills: [], modelPolicy: {}, status: 'paused', statusNote: 'x', managerId: 'ag_1', createdBy: 'human', createdAt: 1, updatedAt: 1, archivedAt: 2 } as Agent;
+  const agent = { id: 'ag_1', name: 'A', role: '', avatar: { kind: 'initials', value: 'A' }, mode: 'general', skills: [], modelPolicy: {}, status: 'paused', statusNote: 'x', managerId: 'ag_1', createdBy: 'human', createdAt: 1, updatedAt: 1, archivedAt: 2 } as Agent;
   const next = restoredAgent(agent, { manager: agent, name: 'A', now: 9 });
   assert.equal(next.managerId, undefined);
   assert.equal(next.status, 'idle');

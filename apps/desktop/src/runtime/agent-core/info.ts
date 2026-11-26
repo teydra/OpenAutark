@@ -12,12 +12,12 @@ import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import { discoverSkills } from '../skills/discover.ts';
 
 export const NOTICES: Record<AgentCoreProblem, string> = {
-  missing: 'SYSTEM.md was missing. It was written again from the last saved instructions.',
+  missing: 'SYSTEM.md is missing. The instructions read last stay in use until the app restarts; saving them writes the file again.',
   'too-large': `SYSTEM.md is longer than ${MAX_SYSTEM_MD.toLocaleString('en-US')} characters. The last good instructions stay in use.`,
   'not-text': 'SYSTEM.md is not UTF-8 text. The last good instructions stay in use.',
   unreadable: 'SYSTEM.md could not be read (or is a link instead of a file). The last good instructions stay in use.',
-  unwritable: 'SYSTEM.md could not be written. The instructions saved in the app stay in use.',
-  'no-folder': 'This agent\'s id cannot be used as a folder name, so it has no SYSTEM.md. Its instructions are kept in the app.',
+  unwritable: 'SYSTEM.md could not be written, so the edit was not saved. The instructions read last stay in use.',
+  'no-folder': 'This agent\'s id cannot be used as a folder name, so it has no SYSTEM.md and no instructions.',
 };
 
 /** The library as this check reads it (SkillLibrary). */

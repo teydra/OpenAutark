@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 
 function agent(id: string, patch: Partial<Agent> = {}): Agent {
   return {
-    id, name: patch.name ?? id.toUpperCase(), role: 'Role', avatar: { kind: 'initials', value: id.slice(0, 2) }, instructions: '', mode: 'general',
+    id, name: patch.name ?? id.toUpperCase(), role: 'Role', avatar: { kind: 'initials', value: id.slice(0, 2) }, mode: 'general',
     skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0,
     ...patch,
   };

@@ -32,7 +32,6 @@ export interface Agent {
   spaceId?: string;
   managerId?: string; // reports to; undefined = reports to the human
   team?: string; // free text team name, e.g. "Marketing"
-  instructions: string; // short persona/prompt addition written by user or manager
   mode: string; // default mode key (resources/modes)
   skills: string[]; // extra skill names beyond the mode's skills
   modelPolicy: ModelPolicy;
@@ -49,6 +48,12 @@ export interface Agent {
   updatedAt: number;
   archivedAt?: number;
 }
+
+/**
+ * An edit of an agent (agents.update): its fields, and `instructions` – the whole new text of its SYSTEM.md, the one
+ * place an agent's instructions live (runtime/agent-core; read with agents.instructions, never part of the Agent).
+ */
+export type AgentPatch = Partial<Agent> & { instructions?: string };
 
 /** Template used by managers to hire agents (resources/agents/<key>.md front matter). */
 export interface AgentTemplate {

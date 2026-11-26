@@ -17,9 +17,9 @@ import { coreFixture } from '../agent-core/fixture.ts';
 
 function world() {
   const f = coreFixture();
+  f.org.setCoreFiles(f.core);
   const writer = f.org.create({ name: 'Writer', instructions: 'Write.', createdBy: 'human' });
   const other = f.org.create({ name: 'Other', instructions: '', createdBy: 'human' });
-  f.org.setCoreFiles(f.core);
   f.core.start();
   const project = path.join(f.temp.dir, 'projects', 'site');
   mkdirSync(path.join(project, 'docs'), { recursive: true });

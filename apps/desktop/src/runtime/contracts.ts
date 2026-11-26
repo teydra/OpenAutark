@@ -9,7 +9,7 @@ import type { Db } from './db/database.ts';
 import type { Host } from './host.ts';
 import type { Engine, EngineFile } from './engines/types.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from './tools/types.ts';
-import type { Agent, AgentTemplate, OrgNode, Space } from '../shared/model/org.ts';
+import type { Agent, AgentPatch, AgentTemplate, OrgNode, Space } from '../shared/model/org.ts';
 import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../shared/model/chat.ts';
@@ -77,8 +77,11 @@ export interface OrgService {
   list(options?: { includeArchived?: boolean }): Agent[];
   get(id: string): Agent | undefined;
   require(id: string): Agent;
+  /** The agent's instructions: its SYSTEM.md now ('' without one) – the one place they live (agent-core). */
+  instructions(id: string): string;
   create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; createdBy: string }): Agent;
-  update(id: string, patch: Partial<Agent>): Agent;
+  /** `patch.instructions`: the whole new SYSTEM.md, written before the row is saved. */
+  update(id: string, patch: AgentPatch): Agent;
   archive(id: string): void;
   /** O6: an archived agent back – under its old manager while that one is active, else the person. */
   restore(id: string): Agent;

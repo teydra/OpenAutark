@@ -27,9 +27,9 @@ const writing = { key: 'writing', skills: [], name: 'Writing', description: '', 
 
 function setup() {
   const f = coreFixture();
+  f.org.setCoreFiles(f.core);
   const writer = f.org.create({ name: 'Writer', instructions: 'Write.', createdBy: 'human' });
   const other = f.org.create({ name: 'Other', instructions: '', createdBy: 'human' });
-  f.org.setCoreFiles(f.core);
   f.core.start();
   const services = { org: f.org, skills: f.skills, agentCore: f.core, modes: { get: () => writing }, db: f.db, clock: f.time } as unknown as RuntimeServices;
   return { f, writer, other, services };

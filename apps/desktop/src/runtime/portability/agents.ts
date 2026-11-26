@@ -11,7 +11,6 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { CORE_MANIFEST } from '../../shared/model/agent-core.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { agentFolder } from '../agent-core/layout.ts';
-import '../contracts/agent-core.ts';
 
 /** Text files of the agent folder an export carries (SYSTEM.md, agent.json, Main Skills), at most this big each. */
 const FILE_MAX = 256 * 1024;
@@ -55,13 +54,12 @@ function portableManifest(text: string): string {
 
 /** "Export": the agent, its folder's text files and (unless `includeKnowledge` is false) its own notes as one JSON file. */
 export async function exportAgentFile(s: RuntimeServices, id: string, includeKnowledge = true): Promise<FileRef> {
-  try { s.agentCore?.reconcile(id); } catch { /* an edit of SYSTEM.md the watcher has not handed over yet comes along */ }
   const agent = s.org.require(id);
   const redact = (text: string) => (s.secrets ? s.secrets.redact(text) : text);
   const files = Object.fromEntries(Object.entries(folderTexts(agentFolder(s.paths.data, id))).map(([rel, text]) => [rel, redact(rel === CORE_MANIFEST ? portableManifest(text) : text)]));
   const doc = {
     format: 'workforce-agent', version: 4, exportedAt: s.clock.now(),
-    agent: { name: agent.name, role: agent.role, mode: agent.mode, instructions: redact(agent.instructions), skills: agent.skills, modelPolicy: agent.modelPolicy, avatar: agent.avatar },
+    agent: { name: agent.name, role: agent.role, mode: agent.mode, instructions: redact(s.org.instructions(id)), skills: agent.skills, modelPolicy: agent.modelPolicy, avatar: agent.avatar },
     files,
     knowledge: includeKnowledge ? (await ownNotes(s, id)).map((note) => ({ kind: note.kind, title: redact(note.title), body: redact(note.body), tags: note.tags, pinned: note.pinned })) : [],
   };

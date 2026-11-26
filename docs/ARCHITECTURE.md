@@ -756,11 +756,13 @@ rewords every scheduled message – an agent's too, still posted under its name 
   <name>" in the composer (`duplicateRequest` in `team/set-up-with-ai.ts`). Export writes one redacted JSON file. Team patterns (`patterns/*`, `resources/patterns`) are example teams a
   manager reads (`patterns.find/load`) and hires from with `agents.create`; importing an agent system from elsewhere is the skill
   `import-agent-system` (the AI reads CrewAI, Claude subagents, AGENTS.md or role lists and calls `agents.create`).
-* **The agent's folder** (`agent-core/*`): `<data>/agents/<id>/SYSTEM.md` is the one source of its instructions (the
-  database column caches the last good text), `skills/` its Main Skills, `agent.json` its label and home project.
-  An edit applies at once. Between PCs the row and the file travel separately (§8). A SYSTEM.md that is still the app's
-  own last write is no change: when the row came first, the row stands, the prompt uses it and a save writes over the
-  file until the other PC's file lands (B-087). The **home project** (`agent-core/home.ts`) is the folder its turns start in.
+* **The agent's folder** (`agent-core/*`): `<data>/agents/<id>/SYSTEM.md` is the one place its instructions live
+  (Schlank 26.11.2026: no table, list, event or synced row carries a copy; the old `agents.instructions` column stays
+  unread and unwritten), `skills/` its Main Skills, `agent.json` its label and home project. Every reader – the prompt,
+  the agent page (`agents.instructions`), an export, the tools – goes through `org.instructions` → `AgentCore.read` (one
+  stat, the file read again only when it changed); an edit in the app writes the file before the row is saved, an edit
+  on disk or a linked PC's file is simply the new text (`agentCore.changed`). Between PCs only the file travels (§8).
+  The **home project** (`agent-core/home.ts`) is the folder its turns start in.
   `HUMAN.md` (`agent-core/human.ts`, owner 15.11.2026) holds the person's own lines to the agent – the person writes it
   (agent page "From you", `agents.setHuman`, or the file), the agent may change it, no standard or update rewrites it;
   a hire starts without one (16.11.). Since 19.11.2026 there is no "For every agent" setting any more: its text is in
@@ -2010,11 +2012,8 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   (`root/watcher.ts`). B-087: a failed pull is tried again after 2, 10 and 60 s while that PC stays linked; a file
   changed here while its pull ran stays (the last look and putting the file in place are one synchronous step); what a
   'have' finds changed here and does not replace goes out at once, to its sender too; a look a pull overtook leaves the
-  entry to the pull. An agent's `SYSTEM.md` also travels in its agents row: one that comes before its row is taken
-  over at once as an echo, stamped half a step after the last stamp, so the author's row still wins with its other
-  fields – unless the row here had already brought newer instructions, then the row stands; a rewrite with the same
-  bytes (a save back to what the file says) is a new version; files the agent core writes from its cache into a folder
-  that had none are dated before the agent existed, so a linked PC's real ones win; `settings.json` (`settings.ts`) as one unit per top-level section (`settings/<section>`) – all
+  entry to the pull. An agent's `SYSTEM.md` is its instructions and travels only here (its agents row carries none; the
+  copy a PC on an older release still puts in the row is no change and is not written); `settings.json` (`settings.ts`) as one unit per top-level section (`settings/<section>`) – all
   but `devices`, `pwa`, `security` (since 21.11.2026 per PC, §7.6) and the window layout –, stamped only on a real change, with a baseline at 0 when the sync
   attaches (an older single `settings` stamp counts for every section); a winning section becomes a `settings.update`
   patch, so a text cleared on one PC is cleared on the others, but at the first link the joiner merges: an empty or
@@ -2258,7 +2257,7 @@ source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) a
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
-source. A phone gets an agent's status changes without its SYSTEM.md (`rpc/scopes.ts deviceAgent`), and a new step note
+source. No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and a new step note
 is `agent.activity` only (`org/service.ts setStatus`) – before, that resent ~27 KB per step, ~1 GB a day to one phone.
 
 **Still to build** (the owner's device design, not done): an employee's phone attached to the employee's PC (owner

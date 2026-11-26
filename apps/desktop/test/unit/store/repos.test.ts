@@ -14,7 +14,7 @@ test('agent rows round-trip including JSON columns and optional fields', () => {
   const repo = new AgentRepo(db);
   const agent: Agent = {
     id: 'ag_1', name: 'Mara', role: 'Web developer', avatar: { kind: 'initials', value: 'M', color: 3 },
-    instructions: 'Build pages.', mode: 'web', skills: ['a', 'b'], modelPolicy: { effort: 'high' },
+    mode: 'web', skills: ['a', 'b'], modelPolicy: { effort: 'high' },
     status: 'idle', createdBy: 'human', createdAt: 1, updatedAt: 2,
   };
   repo.save(agent);

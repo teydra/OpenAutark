@@ -4,8 +4,7 @@
 // Incoming ids are mapped back (realId) before anything is checked or stored. Projections also drop
 // what a person never sees: the owner's drafts, a message's secret handles, chat settings beyond the shared ones, agents'
 // instructions and policies, other people's devices and scopes, the owner's
-// settings and this PC's data folder. F13: a CEO edits agents and manages members, so they see those whole (ids projected)
-// – but for the owner's own agents without their SYSTEM.md (the caller says which, people/access.ts ownersOwnAgent).
+// settings and this PC's data folder. F13: a CEO edits agents and manages members, so they see those whole (ids projected).
 // Owns: the id mapping and the per-type projections. Never: decides access (people/access.ts).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -126,13 +125,13 @@ export function viewTaskFor(s: Parameters<typeof chatTitleFor>[0], self: string,
 
 /**
  * An agent as a colleague sees it: identity, place in the org and live status – no setup; F13 a CEO (`ceo`) edits it, so
- * with its setup – without its SYSTEM.md when it is the owner's own (`ownersOwn`, people/access.ts ownersOwnAgent).
+ * with its setup. Its SYSTEM.md is never part of it (agents.instructions: people/rpc-ceo.ts).
  */
-export function viewAgent(self: string, agent: Agent, ceo = false, ownersOwn = false): Agent {
-  if (ceo) return { ...agent, ...(ownersOwn ? { instructions: '' } : {}), managerId: viewId(self, agent.managerId), createdBy: viewId(self, agent.createdBy) };
+export function viewAgent(self: string, agent: Agent, ceo = false): Agent {
+  if (ceo) return { ...agent, managerId: viewId(self, agent.managerId), createdBy: viewId(self, agent.createdBy) };
   return {
     id: agent.id, name: agent.name, role: agent.role, avatar: agent.avatar, spaceId: agent.spaceId, managerId: viewId(self, agent.managerId),
-    team: agent.team, instructions: '', mode: agent.mode, skills: [], modelPolicy: {} as Agent['modelPolicy'],
+    team: agent.team, mode: agent.mode, skills: [], modelPolicy: {} as Agent['modelPolicy'],
     status: agent.status, statusNote: agent.statusNote, createdBy: viewId(self, agent.createdBy),
     createdAt: agent.createdAt, updatedAt: agent.updatedAt, ...(agent.archivedAt !== undefined ? { archivedAt: agent.archivedAt } : {}),
   };

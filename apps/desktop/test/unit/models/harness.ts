@@ -54,7 +54,7 @@ export function account(id: string, provider: ProviderId, patch: Partial<Account
 
 export function agent(id: string, patch: Partial<Agent> = {}): Agent {
   return {
-    id, name: id, role: '', avatar: { kind: 'initials', value: id.slice(0, 2) }, instructions: '', mode: 'general', skills: [],
+    id, name: id, role: '', avatar: { kind: 'initials', value: id.slice(0, 2) }, mode: 'general', skills: [],
     modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: T0, updatedAt: T0, ...patch,
   };
 }

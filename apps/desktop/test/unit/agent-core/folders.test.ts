@@ -1,5 +1,5 @@
 // Wave 3 review fixes: the agent core folders stay consistent with the agents and the skill library.
-// - an id that cannot name a folder (an old import) keeps its instructions in the app: edits work, no folder, a notice;
+// - an id that cannot name a folder (an old import) has no SYSTEM.md and so no instructions: other edits work, a notice;
 // - a SYSTEM.md link is never followed (a notice, the last good text stays in use);
 // - agents.core names Main Skills that sit in the wrong folder (an own copy of a shared name hides nothing, B-066) and
 //   gives the skills' paths to the owner only.
@@ -21,16 +21,16 @@ function setup(hook = true) {
 
 const put = (dir: string, text: string) => { mkdirSync(dir, { recursive: true }); writeFileSync(path.join(dir, 'SKILL.md'), text); };
 
-test('an id that cannot name a folder keeps its instructions in the app', () => {
+test('an id that cannot name a folder has no SYSTEM.md: no instructions, other edits work, a notice', () => {
   const f = setup(false);
   try {
     const odd = f.org.create({ name: 'Odd', instructions: 'Old import.', createdBy: 'human' });
     f.db.run('UPDATE agents SET id = ? WHERE id = ?', ['agent one', odd.id]); // an id an older store may have kept
     f.org.setCoreFiles(f.core);
-    const counts = f.core.start();
-    assert.equal(counts.skipped, 1);
-    assert.equal(f.org.update('agent one', { instructions: 'Edited in the app.' }).instructions, 'Edited in the app.', 'the edit is not refused');
-    assert.equal(f.core.instructions(f.org.get('agent one')!), 'Edited in the app.');
+    assert.deepEqual(f.core.start(), { agents: 1, notices: 1 });
+    assert.equal(f.org.instructions('agent one'), '');
+    assert.throws(() => f.org.update('agent one', { instructions: 'Edited in the app.' }), /no agent folder/);
+    assert.equal(f.org.update('agent one', { role: 'Importer' }).role, 'Importer', 'other edits are not refused');
     const info = f.core.info('agent one', true);
     assert.equal(info.notice?.problem, 'no-folder');
     assert.deepEqual([info.inUse, info.folder, info.mainSkills], [false, undefined, []]);
@@ -47,10 +47,9 @@ test('a SYSTEM.md link is never followed', (t) => {
     writeFileSync(elsewhere, 'Text from another folder.');
     rmSync(f.file(writer.id));
     try { symlinkSync(elsewhere, f.file(writer.id), 'file'); } catch { t.skip('this system does not allow file links here'); return; }
-    assert.equal(f.core.instructions(f.org.get(writer.id)!), 'Mine.');
+    assert.equal(f.org.instructions(writer.id), 'Mine.', 'the text read last stays in use');
     const info = f.core.info(writer.id, false);
     assert.equal(info.notice?.problem, 'unreadable');
-    assert.equal(f.org.get(writer.id)!.instructions, 'Mine.');
     f.org.update(writer.id, { instructions: 'Saved in the app.' });
     assert.equal(readFileSync(elsewhere, 'utf8'), 'Text from another folder.', 'never written through the link');
     assert.equal(readFileSync(f.file(writer.id), 'utf8'), 'Saved in the app.\n');
@@ -62,10 +61,10 @@ test('other readers that act on the instructions read SYSTEM.md: a voice call\'s
   try {
     const writer = f.org.create({ name: 'Writer', instructions: 'Cached.', createdBy: 'human' });
     f.core.start();
-    writeFileSync(f.file(writer.id), 'From SYSTEM.md, not taken over yet.');
+    writeFileSync(f.file(writer.id), 'From SYSTEM.md, edited on disk.');
     const s = { org: f.org, agentCore: f.core, chats: { get: () => ({ title: 'Plan' }) }, settings: { get: () => ({}) } } as unknown as RuntimeServices;
     const brief = realtimeInstructions(s, writer.id, 'cv_1');
-    assert.ok(brief.includes('From SYSTEM.md, not taken over yet.') && !brief.includes('Cached.'), brief);
+    assert.ok(brief.includes('From SYSTEM.md, edited on disk.') && !brief.includes('Cached.'), brief);
   } finally { f.cleanup(); }
 });
 

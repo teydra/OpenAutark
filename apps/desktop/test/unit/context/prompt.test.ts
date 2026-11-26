@@ -60,7 +60,7 @@ test('stable prompt: every section present, in reading order, placeholders fille
 
 test('owner 14.11.: my SYSTEM.md is my whole standing text – its "# How I work" stands in it, no team text beside it, no comment reaches the model', () => {
   const f = setup();
-  const own = { ...f.vid, instructions: '# How I work\nMy own way of working.\n\n## My role\nVideo editor.\n\n<!-- Autark standard: agent · 0123abcd\nThe standard text.\n-->' };
+  const own = f.org.add({ ...f.vid, instructions: '# How I work\nMy own way of working.\n\n## My role\nVideo editor.\n\n<!-- Autark standard: agent · 0123abcd\nThe standard text.\n-->' });
   const { stable } = f.context.prompt({ agent: own, mode: VIDEO_MODE, route: route() });
   assert.ok(stable.includes('# My SYSTEM.md\nMy whole standing text'), stable.slice(0, 800));
   assert.ok(stable.indexOf('# How I work\nMy own way of working.\n\n## My role\nVideo editor.') > stable.indexOf('# My SYSTEM.md'));

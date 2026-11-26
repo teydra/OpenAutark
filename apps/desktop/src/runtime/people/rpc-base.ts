@@ -9,8 +9,8 @@
 // is bound to that device; pwa/person-push.ts sends a new message of their chats). Every call first checks that
 // the person's token and access still hold (PeopleService.caller).
 // F13: a CEO's session names their role, and their agents and people come whole – they edit agents and manage members
-// (rpc-ceo.ts); the people list then holds everyone, as the owner's does. The owner's own agents come without their
-// SYSTEM.md (access.ts ownersOwnAgent).
+// (rpc-ceo.ts); the people list then holds everyone, as the owner's does. No agent carries its SYSTEM.md (a CEO reads it
+// with agents.instructions – the owner's own agents' not: rpc-ceo.ts).
 // Owns: these person variants (table.addPerson). Never: runs the owner's handler for a person.
 
 import type { MethodName, SessionInfo } from '../../shared/api/methods.ts';
@@ -20,7 +20,7 @@ import type { Person } from '../../shared/model/people.ts';
 import { bad, id, input, onlyKeys, optBool, optText } from '../rpc/params.ts';
 import { isTopic } from '../rpc/scopes.ts';
 import { allowedScope, type HandlerContext, type HandlerTable } from '../rpc/table.ts';
-import { maySeeSpace, mayUseAgent, ownersOwnAgent, visibleAgents } from './access.ts';
+import { maySeeSpace, mayUseAgent, visibleAgents } from './access.ts';
 import { personActivity, personMaySubscribe } from './events.ts';
 import { personSettings, personSystemInfo, viewAgent, viewPerson } from './perspective.ts';
 
@@ -94,7 +94,7 @@ export function registerPersonBase(table: HandlerTable): void {
     const sees = visibleAgents(ctx.services.db, person); // their spaces' agents, those of their chats, their manager and reports
     const ceo = person.role === 'ceo';
     return ctx.services.org.list({ includeArchived: archived }).filter((agent) => sees({ ...agent, archivedAt: undefined }))
-      .map((agent) => viewAgent(person.id, agent, ceo, ceo && ownersOwnAgent(ctx.services.org, person.id, agent)));
+      .map((agent) => viewAgent(person.id, agent, ceo));
   });
   table.addPerson('agents.activity', (_params, ctx) => personActivity(ctx.services, caller(ctx).id, ctx.services.dispatcher.activity()));
   table.addPerson('spaces.list', (_params, ctx) => {

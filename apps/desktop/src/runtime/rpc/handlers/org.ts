@@ -14,7 +14,8 @@
 // agents.log (shared/api/methods-log.ts): the agent's activity log – its turns, oldest first, with every journaled item
 // (runs/log.ts); 'manage' like agents.runs, since it shows every run of the agent, whichever chat or task it worked for.
 // Wave 3: agents.update `base.instructions` = the text an editor started from; instructions changed meanwhile
-// (SYSTEM.md taken over, another edit) refuse the edit as a conflict (root/text-doc.ts staleBase).
+// (SYSTEM.md edited on disk, another edit) refuse the edit as a conflict (root/text-doc.ts staleBase). agents.instructions
+// reads them (SYSTEM.md; no agent list or event carries them).
 // Feedback F10/F21 (16.11.2026): agents.activity lists the runs of the person's other PCs too (deviceId set), and
 // runs.cancel of a run this PC does not have goes to the PC that runs it (devices/sync/live.ts cancelOn).
 // Feedback 20.11.2026 (2F66178A, "Could not stop Martin · Run not found." while the bar showed him working): a turn is
@@ -27,7 +28,7 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
-import type { Agent, Space } from '../../../shared/model/org.ts';
+import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import type { Run } from '../../../shared/model/runs.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
@@ -77,6 +78,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- agents
   table.add('agents.list', (params, ctx) => ctx.services.org.list({ includeArchived: optBool(input(params), 'includeArchived') ?? false }), TODO);
   table.add('agents.get', (params, ctx) => ctx.services.org.require(id(input(params))), CHAT);
+  table.add('agents.instructions', (params, ctx) => ({ text: ctx.services.org.instructions(ctx.services.org.require(id(input(params))).id) }), CHAT);
   table.add('agents.org', (_params, ctx) => ctx.services.org.tree(), CHAT);
   table.add('agents.templates', (_params, ctx) => ctx.services.org.templates(), CHAT);
   // 0.3.20 (Konrad #830): the person's new agent is at home on all of their own PCs (agents/own-homes.ts); existing ones stay as they are
@@ -184,12 +186,12 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   const base = o.base === undefined ? undefined : input(o.base);
   if (base) onlyKeys(base, ['instructions'], 'base');
   const baseText = base ? optText(base, 'instructions', { max: MAX_SYSTEM_MD, allowEmpty: true, multiline: true }) : undefined;
-  if (baseText !== undefined && typeof patch.instructions === 'string' && staleBase(ctx.services.org.require(agentId).instructions, baseText, patch.instructions)) {
+  if (baseText !== undefined && typeof patch.instructions === 'string' && staleBase(ctx.services.org.instructions(ctx.services.org.require(agentId).id), baseText, patch.instructions)) {
     throw new WorkforceError('conflict', 'The instructions changed while you were editing (in SYSTEM.md or another edit). Load the new text and save again.');
   }
   checkPlacement(ctx, patch, agentId);
   // Values are validated by the org service (names, avatars, policies, cycles).
-  return ctx.services.org.update(agentId, patch as Partial<Agent>, { by });
+  return ctx.services.org.update(agentId, patch as AgentPatch, { by });
 }
 
 /** agents.archive by `by`, with an optional successor. */

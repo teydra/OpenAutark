@@ -20,7 +20,7 @@ function columns(db: Db, table: string): string[] {
 
 function agentRow(extra: Partial<Agent> = {}): Agent {
   return {
-    id: 'ag_1', name: 'Writer', role: '', avatar: { kind: 'initials', value: 'WR', color: 0 }, instructions: '', mode: 'general',
+    id: 'ag_1', name: 'Writer', role: '', avatar: { kind: 'initials', value: 'WR', color: 0 }, mode: 'general',
     skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 1, updatedAt: 1, ...extra,
   };
 }

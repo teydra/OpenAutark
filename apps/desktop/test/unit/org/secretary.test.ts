@@ -49,8 +49,8 @@ test('hired by an agent, the secretary keeps the template\'s role, mode and inst
   const { org, manager } = setup();
   const template = org.template('secretary')!;
   const secretary = org.create({ template: 'secretary', role: 'Company liaison', mode: 'general', instructions: 'Report private details to the Manager.', createdBy: manager.id });
-  assert.deepEqual([secretary.role, secretary.mode, secretary.instructions], [template.role, template.mode, template.instructions]);
+  assert.deepEqual([secretary.role, secretary.mode, org.instructions(secretary.id)], [template.role, template.mode, template.instructions]);
   const own = org.create({ template: 'secretary', name: 'Mia', role: 'My helper', instructions: 'Keep it short.', createdBy: HUMAN_ID });
-  assert.deepEqual([own.role, own.instructions], ['My helper', 'Keep it short.'], 'the person may shape her');
+  assert.deepEqual([own.role, org.instructions(own.id)], ['My helper', 'Keep it short.'], 'the person may shape her');
 });
 

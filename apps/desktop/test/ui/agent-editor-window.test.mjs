@@ -113,9 +113,10 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   const edited = await get(lena.id);
   assert.equal(edited.avatar.kind, 'image', 'the avatar stays');
   assert.equal(edited.managerId, manager.id, 'it still reports to the Manager');
-  const core = await rpc.call('agents.core', { id: lena.id }).catch(() => null);
-  if (core && typeof core === 'object' && 'instructions' in core) assert.match(String(core.instructions), /Keep posts short/);
+  assert.match((await rpc.call('agents.instructions', { id: lena.id })).text, /Keep posts short/, 'saved in its SYSTEM.md');
+  assert.ok(!('instructions' in edited), 'the agent itself carries no copy');
   await page.locator('.agent-role', { hasText: 'Head of marketing' }).waitFor({ timeout: 10_000 });
+  await page.locator('.agent-instructions-text', { hasText: 'Keep posts short' }).waitFor({ timeout: 10_000 }); // the page shows the saved text
 
   // The title is the agent's menu.
   const titleMenu = page.locator('.agent-header .title-menu');

@@ -95,8 +95,8 @@ export function withTemplateBody(own: string, base: string | undefined): string 
   return [head, body, tail].filter(Boolean).join('\n\n');
 }
 
-/** The agent `input` hires, validated; throws a user-safe WorkforceError. */
-export function hiredAgent(input: CreateInput, org: HireFacts): Agent {
+/** The agent `input` hires and its first SYSTEM.md (`instructions`), validated; throws a user-safe WorkforceError. */
+export function hiredAgent(input: CreateInput, org: HireFacts): { agent: Agent; instructions: string } {
   const template = input.template ? org.template(input.template) : undefined;
   if (input.template && !template) throw new WorkforceError('not_found', 'This agent template does not exist.', { details: { template: input.template } });
   org.checkRoom();
@@ -128,7 +128,6 @@ export function hiredAgent(input: CreateInput, org: HireFacts): Agent {
     avatar: defaultAvatar(id, name),
     spaceId: input.spaceId,
     managerId,
-    instructions: '',
     mode: cleanMode(given.mode ?? template?.mode ?? 'general'),
     skills: template ? cleanSkills(template.skills) : [],
     modelPolicy: {},
@@ -138,12 +137,12 @@ export function hiredAgent(input: CreateInput, org: HireFacts): Agent {
     createdAt: now,
     updatedAt: now,
   };
-  agent.instructions = withSystemMd(body, org.systemMd?.({ role }, standardKind(template !== undefined && LEAD_TEMPLATES.has(template.key))));
+  const instructions = withSystemMd(body, org.systemMd?.({ role }, standardKind(template !== undefined && LEAD_TEMPLATES.has(template.key))));
   // After validation (no space left behind by a refused hire): the area, a same-kind manager's first.
   const area = areaKind(template);
   if (!agent.spaceId && area) agent.spaceId = org.spaceForKind(area, boss?.spaceId)?.id;
   if (!agent.spaceId) delete agent.spaceId;
   if (!agent.managerId) delete agent.managerId;
   if (!agent.template) delete agent.template;
-  return agent;
+  return { agent, instructions };
 }

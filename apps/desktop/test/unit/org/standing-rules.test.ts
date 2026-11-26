@@ -31,39 +31,40 @@ function setup(template: (values: Readonly<Record<string, string>>, kind: Standa
 test('owner 14.11.: a hire starts from the whole standard of its kind – How I work, its role with the template text, what it has here', () => {
   const org = setup();
   const manager = org.ensureSeed()!;
-  assert.match(manager.instructions, /^# How I work\nThis company is my own work – Ada,/, 'the standard\'s How I work on top');
-  assert.ok(manager.instructions.includes('\n## Leading\n'), 'the manager standard leads');
-  assert.ok(manager.instructions.includes(`## My role\nPersonal manager.\n${START}`), 'its role line, then the line about making it its own');
-  assert.match(manager.instructions, /\n\nI am the person's personal manager – their right hand/, 'the template text follows its role lines');
-  assert.match(manager.instructions, HAVE, 'what it has here closes the text');
-  assert.doesNotMatch(manager.instructions, /This is my SYSTEM\.md|\{\{|\}\}/, 'no preface, no placeholder');
+  assert.match(org.instructions(manager.id), /^# How I work\nThis company is my own work – Ada,/, 'the standard\'s How I work on top');
+  assert.ok(org.instructions(manager.id).includes('\n## Leading\n'), 'the manager standard leads');
+  assert.ok(org.instructions(manager.id).includes(`## My role\nPersonal manager.\n${START}`), 'its role line, then the line about making it its own');
+  assert.match(org.instructions(manager.id), /\n\nI am the person's personal manager – their right hand/, 'the template text follows its role lines');
+  assert.match(org.instructions(manager.id), HAVE, 'what it has here closes the text');
+  assert.doesNotMatch(org.instructions(manager.id), /This is my SYSTEM\.md|\{\{|\}\}/, 'no preface, no placeholder');
   const writer = org.create({ template: 'writer', name: 'Wes', createdBy: manager.id });
-  assert.ok(writer.instructions.startsWith('# How I work\n'));
-  assert.ok(!writer.instructions.includes('## Leading'), 'a writer leads no one: the agent standard');
-  assert.ok(writer.instructions.includes(`\n\n${org.template('writer')!.instructions.trim()}\n\n## What I have here`));
-  assert.doesNotMatch(writer.instructions, /report to (Ada|Manager)/, 'the name of its manager is not frozen into the text');
+  assert.ok(org.instructions(writer.id).startsWith('# How I work\n'));
+  assert.ok(!org.instructions(writer.id).includes('## Leading'), 'a writer leads no one: the agent standard');
+  assert.ok(org.instructions(writer.id).includes(`\n\n${org.template('writer')!.instructions.trim()}\n\n## What I have here`));
+  assert.doesNotMatch(org.instructions(writer.id), /report to (Ada|Manager)/, 'the name of its manager is not frozen into the text');
   const own = org.create({ name: 'Quill', role: 'Editor', instructions: 'Edit tight.', createdBy: HUMAN_ID });
-  assert.ok(own.instructions.includes(`## My role\nEditor.\n${START}`) && own.instructions.includes('\n\nEdit tight.\n\n## What I have here\n'));
-  assert.match(own.instructions, HAVE);
+  assert.ok(org.instructions(own.id).includes(`## My role\nEditor.\n${START}`) && org.instructions(own.id).includes('\n\nEdit tight.\n\n## What I have here\n'));
+  assert.match(org.instructions(own.id), HAVE);
 });
 
 test('an own what-I-have part, a whole own part and a whole SYSTEM.md are taken as they are', () => {
   const org = setup();
   const ownWhat = org.create({ name: 'Rio', role: 'Researcher', instructions: 'Find sources.\n\n## What I have here\n- Only the shared drive.', createdBy: HUMAN_ID });
-  assert.equal((ownWhat.instructions.match(/## What I have here/g) ?? []).length, 1, 'an own what-I-have part replaces the standard\'s');
-  assert.match(ownWhat.instructions, /- Only the shared drive\.$/);
+  assert.equal((org.instructions(ownWhat.id).match(/## What I have here/g) ?? []).length, 1, 'an own what-I-have part replaces the standard\'s');
+  assert.match(org.instructions(ownWhat.id), /- Only the shared drive\.$/);
   const whole = org.create({ name: 'Clara', role: 'Writer', instructions: '## My role\nI am Clara.', createdBy: HUMAN_ID });
-  assert.match(whole.instructions, /^# How I work\n[\s\S]*\n\n## My role\nI am Clara\.\n\n## What I have here\n/, 'one role heading, How I work above, what I have here below');
-  assert.equal((whole.instructions.match(/## My role/g) ?? []).length, 1);
+  assert.match(org.instructions(whole.id), /^# How I work\n[\s\S]*\n\n## My role\nI am Clara\.\n\n## What I have here\n/, 'one role heading, How I work above, what I have here below');
+  assert.equal((org.instructions(whole.id).match(/## My role/g) ?? []).length, 1);
   const mine = org.create({ name: 'Mo', role: 'Writer', instructions: '# How I work\nMy own way.\n\n## My role\nWriter.', createdBy: HUMAN_ID });
-  assert.equal(mine.instructions, '# How I work\nMy own way.\n\n## My role\nWriter.', 'an own How I work keeps the whole text');
-  const refined = org.update(ownWhat.id, { instructions: `${ownWhat.instructions}\n- Hosting renewals are settled (Ada, 05.11.).` }, { by: HUMAN_ID });
-  assert.match(refined.instructions, /Hosting renewals are settled/);
+  assert.equal(org.instructions(mine.id), '# How I work\nMy own way.\n\n## My role\nWriter.', 'an own How I work keeps the whole text');
+  const refined = org.update(ownWhat.id, { instructions: `${org.instructions(ownWhat.id)}\n- Hosting renewals are settled (Ada, 05.11.).` }, { by: HUMAN_ID });
+  assert.match(org.instructions(refined.id), /Hosting renewals are settled/);
 });
 
 test('without the standard a hire is unchanged; a text that would not fit beside it stays the person\'s', () => {
-  const bare = setup(() => undefined).create({ name: 'Bo', role: 'Helper', instructions: 'Help.', createdBy: HUMAN_ID });
-  assert.equal(bare.instructions, 'Help.');
+  const plain = setup(() => undefined);
+  const bare = plain.create({ name: 'Bo', role: 'Helper', instructions: 'Help.', createdBy: HUMAN_ID });
+  assert.equal(plain.instructions(bare.id), 'Help.');
   assert.equal(withSystemMd('Help.', ''), 'Help.');
   assert.equal(withSystemMd('Mine.', '## My role\nR.\n\n## What I have here\n- this PC'), '## My role\nR.\n\nMine.\n\n## What I have here\n- this PC', 'the own text sits between the role line and what I have here');
   assert.equal(withSystemMd('## My role\nMine.', '# How I work\nH.\n\n## My role\nR.\n\n## What I have here\n- this PC'), '# How I work\nH.\n\n## My role\nMine.\n\n## What I have here\n- this PC');

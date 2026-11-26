@@ -1,6 +1,6 @@
 // Fixture for the agent core tests (wave 3): a real Org on a migrated in-memory database, a real
 // SkillLibrary with the Main Skills roots in a temp data folder (no home roots), VersionedSkills, and
-// an AgentCore whose follow-ups are collected (runDeferred) instead of setImmediate. With a (fake) watch, a
+// an AgentCore (the tests wire it as the org's SYSTEM.md: org.setCoreFiles). With a (fake) watch, a
 // data folder watcher (runtime/root/watcher.ts, debounce 1 ms) on the temp data folder is started and given to it.
 // B-044: home projects are judged by the temp folders (`paths`) with a person's home of its own (`guard`).
 // Owns: fixtures only.
@@ -35,23 +35,15 @@ export function coreFixture(options: { watch?: WatchFn | false } = {}) {
     mainRoots: () => mainSkillRoots(data, (id) => org.get(id) !== undefined), mainDir: (id) => mainSkillsDir(data, id),
   });
   const skills = library;
-  const deferred: Array<() => void> = [];
   // recursive: the one tree watch on every system, so the fake sees one handle on <data> (root/watcher-folders.test.ts covers the other mode).
   const root = options.watch ? new RootWatcher({ root: data, clock: time, log, watch: options.watch, debounceMs: 1, recursive: true }) : undefined;
   root?.start();
-  const owned = new Map<string, string>(); // B-087: kept across restart() like compose's kv
-  const deps: AgentCoreDeps = {
-    dataDir: data, org: () => org, skills: () => library, bus: events.bus, clock: time, log,
-    ...(root ? { root } : {}), defer: (run) => { deferred.push(run); },
-    paths,
-    own: { get: (agentId) => owned.get(agentId), set: (agentId, sig) => { if (sig === undefined) owned.delete(agentId); else owned.set(agentId, sig); } },
-  };
+  const deps: AgentCoreDeps = { dataDir: data, org: () => org, skills: () => library, bus: events.bus, clock: time, log, ...(root ? { root } : {}), paths };
   const core = new AgentCore(deps);
   return {
-    temp, data, workspace, resources, paths, db, time, events, log, org, library, skills, core, deps, deferred, root,
+    temp, data, workspace, resources, paths, db, time, events, log, org, library, skills, core, deps, root,
     /** A second AgentCore on the same folders (a restart). */
     restart: () => new AgentCore(deps),
-    runDeferred: () => { while (deferred.length) deferred.shift()!(); },
     file: (agentId: string) => systemFile(data, agentId),
     cleanup: () => { core.stop(); root?.stop(); temp.cleanup(); },
   };

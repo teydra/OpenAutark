@@ -6,8 +6,9 @@
 // active, else the person – org/restore.ts), the seed Manager, org tree, management rights, live status, and the
 // avatar image file ids agents use (references for blob clean-up – org/avatar-files.ts). F14: the list with archived
 // agents leaves out those that never ran and are in no chat and no task (store/agents.ts listWithArchived).
-// Wave 3: the agent's SYSTEM.md (agent-core/service.ts) is written before an edit that changes the
-// instructions is saved, and a hire gets its folder (setCoreFiles; absent in tests = DB only).
+// An agent's instructions are its SYSTEM.md (agent-core/service.ts, setCoreFiles) and nothing else: instructions() reads
+// the file, an edit that brings them writes it before the row is saved (a refused write saves nothing), and a hire gets
+// its folder with its first text. Without the agent core (tests) the text is kept while the org runs.
 // Emits 'agent.upserted', 'agent.removed', 'agent.activity' ('space.upserted' via spaces.ts); a live status with only a new
 // step note is 'agent.activity' alone (18.11.2026), a changed status both.
 // FIXES-3b F3: an edit that changes the start model (ModelPolicy.pin) ends the agent's older model.set request for another
@@ -20,7 +21,8 @@ import type { Clock, OrgService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Agent, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
+import { MAX_SYSTEM_MD } from '../../shared/model/agent-core.ts';
+import type { Agent, AgentPatch, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { AgentRepo } from '../store/agents.ts';
 import { avatarFiles } from './avatar-files.ts';
@@ -69,18 +71,20 @@ export interface ArchiveOptions extends Partial<ChangeBy> {
 
 declare module '../contracts.ts' {
   interface OrgService {
-    update(id: string, patch: Partial<Agent>, by?: ChangeBy): Agent;
+    update(id: string, patch: AgentPatch, by?: ChangeBy): Agent;
     archive(id: string, options?: ArchiveOptions): void;
     restore(id: string, by?: ChangeBy): Agent;
   }
 }
 
-/** Wave 3: the agent core folder (agent-core/service.ts) as the org sees it. */
+/** The agent core folder (agent-core/service.ts) as the org sees it: SYSTEM.md, the agent's instructions. */
 export interface CoreFiles {
-  /** Before an edit is saved; throws to refuse it (SYSTEM.md not writable, changed outside meanwhile). */
-  beforeSave(before: Agent, next: Agent): void;
-  /** After a hire was saved (never throws). */
-  created(agent: Agent): void;
+  /** SYSTEM.md's text now ('' without one). */
+  read(agentId: string): string;
+  /** Writes SYSTEM.md before an edit is saved; throws to refuse the edit (it cannot be written). */
+  write(agentId: string, text: string): void;
+  /** After a hire was saved: its folder with its first SYSTEM.md (never throws). */
+  created(agent: Agent, instructions: string): void;
 }
 
 export class Org implements OrgService {
@@ -89,6 +93,8 @@ export class Org implements OrgService {
   private readonly spaceBook: Spaces;
   private templateCache: AgentTemplate[] | undefined;
   private coreFiles: CoreFiles | undefined;
+  /** The instructions while there is no agent core (tests). */
+  private readonly texts = new Map<string, string>();
 
   constructor(deps: OrgDeps) {
     this.deps = deps;
@@ -96,7 +102,7 @@ export class Org implements OrgService {
     this.spaceBook = new Spaces(deps);
   }
 
-  /** Wave 3: SYSTEM.md is the agents' instructions (compose/agent-core.ts). */
+  /** SYSTEM.md is the agents' instructions (compose/agent-core.ts). */
   setCoreFiles(files: CoreFiles | undefined): void {
     this.coreFiles = files;
   }
@@ -137,6 +143,10 @@ export class Org implements OrgService {
     return agent;
   }
 
+  instructions(id: string): string {
+    return this.coreFiles ? this.coreFiles.read(id) : this.texts.get(id) ?? '';
+  }
+
   templates(): AgentTemplate[] {
     this.templateCache ??= loadTemplates(this.deps.templatesDir);
     return this.templateCache.map((template) => structuredClone(template));
@@ -147,7 +157,7 @@ export class Org implements OrgService {
   }
 
   create(input: CreateInput): Agent {
-    const agent = hiredAgent(input, {
+    const { agent, instructions } = hiredAgent(input, {
       template: (key) => this.template(key),
       checkRoom: () => this.checkRoom(),
       requireActive: (agentId) => this.requireActive(agentId),
@@ -160,12 +170,12 @@ export class Org implements OrgService {
     });
     this.agents.save(agent);
     const saved = this.require(agent.id);
-    this.coreFiles?.created(saved);
+    if (this.coreFiles) this.coreFiles.created(saved, instructions); else this.texts.set(saved.id, instructions);
     this.deps.bus.emit('agent.upserted', saved);
     return saved;
   }
 
-  update(id: string, patch: Partial<Agent>, _by?: ChangeBy): Agent {
+  update(id: string, patch: AgentPatch, _by?: ChangeBy): Agent {
     return this.edit(this.require(id), patch);
   }
 
@@ -283,10 +293,11 @@ export class Org implements OrgService {
 
   // ---------------------------------------------------------------- helpers
 
-  /** Validates and saves an edit (org/patch.ts). */
-  private edit(agent: Agent, patch: Partial<Agent>): Agent {
+  /** Validates and saves an edit (org/patch.ts); its instructions go to SYSTEM.md first – a refused write saves nothing. */
+  private edit(agent: Agent, patch: AgentPatch): Agent {
     const id = agent.id;
-    const next = patchedAgent(agent, patch, {
+    const { instructions, ...fields } = patch;
+    const next = patchedAgent(agent, fields, {
       nameTaken: (name) => this.nameTaken(name, id),
       spaceExists: (spaceId) => this.spaceBook.get(spaceId) !== undefined,
       checkManager: (managerId) => {
@@ -304,7 +315,10 @@ export class Org implements OrgService {
       },
     });
     next.updatedAt = this.deps.clock.now();
-    this.coreFiles?.beforeSave(agent, next); // wave 3: SYSTEM.md first – a refused write saves nothing
+    if (Object.hasOwn(patch, 'instructions')) {
+      const text = cleanText(instructions ?? '', 'instructions', MAX_SYSTEM_MD);
+      if (this.coreFiles) this.coreFiles.write(id, text); else this.texts.set(id, text);
+    }
     this.agents.save(next);
     const saved = this.require(id);
     if (agent.modelPolicy?.pin !== saved.modelPolicy?.pin) startModelSet(this.deps.db, id, saved.modelPolicy?.pin); // F3: the newest choice of a model holds

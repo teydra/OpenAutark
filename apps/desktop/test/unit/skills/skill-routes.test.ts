@@ -21,7 +21,7 @@ function writeSkill(dir: string, name: string, description: string, extra = '') 
   writeFileSync(path.join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\nBody of ${description}.\n`);
 }
 
-const agent = (id: string): Agent => ({ id, name: id, role: '', avatar: { kind: 'initials', value: 'A' }, instructions: '', mode: 'general', skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0 });
+const agent = (id: string): Agent => ({ id, name: id, role: '', avatar: { kind: 'initials', value: 'A' }, mode: 'general', skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0 });
 
 /** top manages mid manages low; other stands apart. */
 function fixture() {

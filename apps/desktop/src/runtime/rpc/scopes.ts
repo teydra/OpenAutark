@@ -8,8 +8,8 @@
 //             account.removed too for 'settings' on a secure transport (the phone app's tunnel, as accounts.* itself);
 //             'runs:<agentId>' with 'manage' (run.upserted, run.item, split.upserted); from 'system'
 //             update.state and theme.updated (theme.get is open to every device) and notify (without 'chat' only the
-//             For-you kinds 'todo' / 'blocker'); feedback.upserted, knowledge.upserted, knowledge.removed and
-//             modes.changed with 'chat'; settings.updated with 'settings' or 'permissions'. computer.activity and
+//             For-you kinds 'todo' / 'blocker'); feedback.upserted, knowledge.upserted, knowledge.removed,
+//             modes.changed and agentCore.changed (an agent's SYSTEM.md or folder: its page reads it again) with 'chat'; settings.updated with 'settings' or 'permissions'. computer.activity and
 //             work.state (the stops of computer use and agent work) reach every device with 'todo';
 //             browser.sessions (agent ids only) devices with 'todo' on a secure transport. tabs.changed and
 //             tabs.position (B-076: the PC's side pane, which the phone shows too) devices with 'manage'. B-084 (D6):
@@ -29,25 +29,21 @@
 // 'phoneUse.reply' / 'phoneUse.attached' and the catch-up rhythm's 'sync.round' (devices/sync/service.ts – every 2 min per
 // linked PC, for runtime modules that follow the rhythm; Fest round 22.11.2026). B-078: 'phoneUse.request' (on 'system') reaches exactly the device it names –
 // not even the owner's window (it can carry text to type) – the phone's topic phoneUse:<deviceId> in effect.
-// 18.11.2026 (phone traffic): a device hears an agent.upserted whose only news is the status, step note or time without
-// the agent's instructions once that connection got them (`deviceAgent`) – they are its SYSTEM.md, ~27 KB a time.
 // Owns: topic syntax, the per-scope topic/event filter and per-scope event payloads (also the
 // external agent's chat view, `externalChat`).
 // Never: method permissions.
 
-import { createHash } from 'node:crypto';
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
-import type { Agent } from '../../shared/model/org.ts';
 import { isIdLike } from './params.ts';
 import { scopeHas } from './table.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
 /** Events from the 'system' topic every phone/browser may receive ('notify' is filtered by kind). */
 const DEVICE_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['update.state', 'theme.updated']);
-/** Events from the 'system' topic for chat-capable devices (feedback/knowledge lists and modes.list are 'chat'). */
-const CHAT_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['feedback.upserted', 'knowledge.upserted', 'knowledge.removed', 'modes.changed']);
+/** Events from the 'system' topic for chat-capable devices (feedback/knowledge lists, modes.list and agents.core/agents.instructions are 'chat'). */
+const CHAT_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['feedback.upserted', 'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'agentCore.changed']);
 /** Notification kinds a device without 'chat' may receive (the For-you list's own kinds). */
 const FOR_YOU_NOTIFY: ReadonlySet<string> = new Set(['todo', 'blocker']);
 /** Events from the 'providers' topic a chat-capable phone/browser may receive (never account.*). */
@@ -146,21 +142,6 @@ export function externalChat(chat: ConversationSummary): ConversationSummary {
     ...rest, settings: {}, pinned: false, unread: 0,
     members: chat.members.filter((member) => member.leftAt === undefined).map((member) => ({ ...member, readSeq: 0 })),
   };
-}
-
-/**
- * A device's agent.upserted (phone traffic, 18.11.2026): `sent` – agent id → what this connection last got of that agent
- * besides status, statusNote and updatedAt. When only those changed, the agent goes without `instructions` (the UI keeps
- * the ones it holds: ui/lib/store-events.ts); anything else, the first time on a connection and an archived agent go whole.
- */
-export function deviceAgent(sent: Map<string, string>, agent: Agent): Agent | Omit<Agent, 'instructions'> {
-  const { status: _status, statusNote: _note, updatedAt: _at, ...rest } = agent;
-  const key = createHash('sha256').update(JSON.stringify(rest)).digest('base64');
-  const same = sent.get(agent.id) === key;
-  sent.set(agent.id, key);
-  if (!same || agent.archivedAt !== undefined) return agent;
-  const { instructions: _instructions, ...slim } = agent;
-  return slim;
 }
 
 /** The payload `scope` receives for an event it may see (messages for an external agent). */

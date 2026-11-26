@@ -181,7 +181,7 @@ export class RowSync {
         this.send({ t: name, id, at: old.at, row }, undefined, true);
         return;
       }
-      const stamp: Stamp = { ...this.stamps.change(key, old, h, gone), ...(r === undefined ? {} : { r }) };
+      const stamp: Stamp = { ...this.stamps.next(old, h, gone), ...(r === undefined ? {} : { r }) };
       this.stamps.set(key, stamp);
       this.send({ t: name, id, at: stamp.at, ...(row ? { row } : { gone: true as const }) });
     } catch (error) {

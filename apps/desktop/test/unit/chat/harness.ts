@@ -20,9 +20,10 @@ import type { AgentActivity, Run, RunItem, WakeReason } from '../../../src/share
 import type { ActionCategory } from '../../../src/runtime/tools/types.ts';
 import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
 
-export function agent(id: string, name: string, extra: Partial<Agent> = {}): Agent {
+/** An agent; `instructions` (its SYSTEM.md) rides along for FakeOrg.add, which keeps it apart as the real org does. */
+export function agent(id: string, name: string, extra: Partial<Agent> & { instructions?: string } = {}): Agent & { instructions?: string } {
   return {
-    id, name, role: '', avatar: { kind: 'initials', value: name.slice(0, 2) }, instructions: '', mode: 'general', skills: [],
+    id, name, role: '', avatar: { kind: 'initials', value: name.slice(0, 2) }, mode: 'general', skills: [],
     modelPolicy: {} as Agent['modelPolicy'], status: 'idle',
     createdBy: 'human', createdAt: 0, updatedAt: 0, ...extra,
   };
@@ -30,8 +31,17 @@ export function agent(id: string, name: string, extra: Partial<Agent> = {}): Age
 
 export class FakeOrg {
   agents = new Map<string, Agent>();
-  add(a: Agent): Agent { this.agents.set(a.id, a); return a; }
+  /** Each agent's SYSTEM.md (OrgService.instructions). */
+  texts = new Map<string, string>();
+  add(a: Agent & { instructions?: string }): Agent {
+    if (!('instructions' in a)) { this.agents.set(a.id, a); return a; }
+    const { instructions, ...row } = a;
+    this.agents.set(row.id, row);
+    this.texts.set(row.id, instructions ?? '');
+    return row;
+  }
   get(id: string) { return this.agents.get(id); }
+  instructions(id: string) { return this.texts.get(id) ?? ''; }
   require(id: string) { const a = this.agents.get(id); if (!a) throw new Error('missing ' + id); return a; }
   list() { return [...this.agents.values()]; }
   managers(id: string): Agent[] {

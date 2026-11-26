@@ -2,14 +2,16 @@
 // manager and reports (each opens that agent – a person manager their page, B-041: no manager is the top –
 // "You" on the owner's PC, the CEO on a person's device; people-model.ts managerOf), the live status – what it
 // works on now (B-054: its task's title, else what started the run, the origin's label; the status label alone
-// says "Working") and its live note –, the instructions (rendered Markdown, the first lines until "Show more")
+// says "Working") and its live note –, the instructions (its SYSTEM.md read with agents.instructions; rendered Markdown,
+// the first lines until "Show more")
 // and "Edit", which opens the small editor (AgentEditor.tsx: avatar, name, role, instructions). 21.11.2026 (owner: "ein
 // klareres System, wo ein Agent läuft"): "Runs on" names its PC (runs-on.ts) and moves one of mine to another own PC.
 // The agent view passes `readOnly` for archived agents: then there is no Edit.
 // Owns: identity display and when the editor shows. Never: changes the model or schedules (own sections),
 // or shows invented status.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import '../../shared/model/agent-core.ts'; // the 'agentCore.changed' event (module augmentation)
 import type { Agent } from '../../shared/model/org.ts';
 import { AgentAvatar, Button, HumanAvatar } from '../lib/ui.tsx';
 import { agentMap, agentName, agents, tasks, todos, upsertById } from '../lib/store.ts';
@@ -26,6 +28,7 @@ import { Markdown } from '../blocks/markdown.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
+import { useLoad } from '../lib/use-load.ts';
 import { useDevices } from '../lib/devices.ts';
 import { moveTargets, runsOn, runsOnText, type RunsOn } from './runs-on.ts';
 
@@ -51,8 +54,27 @@ function RunsOnPick(props: { agent: Agent; where: RunsOn; readOnly?: boolean }) 
   );
 }
 
+/**
+ * The agent's instructions – its SYSTEM.md, which no agent list carries: read when the page shows (agents.instructions),
+ * after every reconnect and when its folder changed ('agentCore.changed': an edit here, on disk or from a linked PC).
+ */
+function useInstructions(agentId: string): [string, (text: string) => void] {
+  const [text, setText] = useState('');
+  useEffect(() => { setText(''); }, [agentId]);
+  useLoad(() => {
+    if (!can('agents.instructions')) return;
+    let alive = true;
+    const load = () => { rpc.call('agents.instructions', { id: agentId }).then((read) => { if (alive) setText(read.text); }).catch(() => undefined); };
+    load();
+    const off = rpc.on('agentCore.changed', (event) => { if (event.agentId === agentId) load(); });
+    return () => { alive = false; off(); };
+  }, [agentId]);
+  return [text, setText];
+}
+
 export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   const { agent } = props;
+  const [instructions, setInstructions] = useInstructions(agent.id);
   const [editing, setEditing] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const live = liveByAgent.value.get(agent.id);
@@ -65,7 +87,7 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   const working = live ? taskTitle ?? live.origin?.label : undefined;
   const liveNote = live?.note || (agent.status !== 'idle' ? agent.statusNote : undefined);
   const note = liveNote && liveNote !== working ? liveNote : undefined;
-  const longInstructions = agent.instructions.length > 280;
+  const longInstructions = instructions.length > 280;
   useDevices();
   const where = runsOn(agent); // 21.11.2026: shown once this PC has another PC beside it
 
@@ -86,7 +108,7 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
         {!props.readOnly && !editing && <Button variant="ghost" onClick={() => setEditing(true)}>Edit</Button>}
       </div>
 
-      {editing && <AgentEditor agent={agent} onDone={() => setEditing(false)} />}
+      {editing && <AgentEditor agent={agent} instructions={instructions} onDone={(saved) => { if (saved !== undefined) setInstructions(saved); setEditing(false); }} />}
 
       <dl class="agent-facts">
         <div>
@@ -119,10 +141,10 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
         )}
       </dl>
 
-      {!editing && agent.instructions && (
+      {!editing && instructions && (
         <div class="agent-instructions">
           <h3 class="agent-section-title">Instructions</h3>
-          <Markdown text={agent.instructions} class={`agent-instructions-text${longInstructions && !showAll ? ' clipped' : ''}`} />
+          <Markdown text={instructions} class={`agent-instructions-text${longInstructions && !showAll ? ' clipped' : ''}`} />
           {longInstructions && <button type="button" class="text-button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : 'Show more'}</button>}
         </div>
       )}

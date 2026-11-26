@@ -51,7 +51,7 @@ import type { StructuredRunner } from './types.ts';
 export function runtimeAgent(now: number, anyTier = false): Agent {
   const band = anyTier ? { costMode: 'economy' as const } : { costMode: 'economy' as const, ceilingTier: 'strong' as const };
   return {
-    id: SYSTEM_ID, name: 'Runtime', role: 'runtime helper', avatar: { kind: 'initials', value: 'R' }, instructions: '',
+    id: SYSTEM_ID, name: 'Runtime', role: 'runtime helper', avatar: { kind: 'initials', value: 'R' },
     mode: 'general', skills: [], modelPolicy: band,
     status: 'idle', createdBy: SYSTEM_ID, createdAt: now, updatedAt: now,
   };

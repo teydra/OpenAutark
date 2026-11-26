@@ -8,7 +8,7 @@
 // Also the rights key of a person's connection
 // (personRights): changed rights close it (rpc/server.ts).
 // F13: a CEO's device hears every company chat it reads (access.ts chatAccess) and their tasks (readsTask), and gets
-// agents (the owner's own without their SYSTEM.md, access.ts ownersOwnAgent) and people whole (perspective.ts); their
+// agents and people whole (perspective.ts – no agent carries its SYSTEM.md); their
 // role is part of the rights key.
 // The owner sees everything (nothing here filters the owner's events).
 // Owns: the person's topic/event filter, payload projection and rights key. Never: method permissions.
@@ -21,7 +21,7 @@ import type { Person } from '../../shared/model/people.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, ownersOwnAgent, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
+import { chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
 import { viewAgent, viewMessage, viewPerson, viewSummary, viewTaskFor } from './perspective.ts';
 import { sharedPane } from './rpc-pane.ts';
 import type { PaneTabs } from '../../shared/api/methods-tabs.ts';
@@ -121,10 +121,8 @@ export function personView(s: Services, scope: PersonScope, event: EventName, da
     }
     case 'task.upserted':
       return viewTaskFor(s, self, data as TaskView); // B-050 K2: its chat as the person sees it
-    case 'agent.upserted': {
-      const ceo = isCeo(s.db, self);
-      return viewAgent(self, data as Agent, ceo, ceo && (!s.org || ownersOwnAgent(s.org, self, data as Agent)));
-    }
+    case 'agent.upserted':
+      return viewAgent(self, data as Agent, isCeo(s.db, self));
     case 'person.upserted':
       return viewPerson(self, data as Person, isCeo(s.db, self));
     case 'tabs.changed':

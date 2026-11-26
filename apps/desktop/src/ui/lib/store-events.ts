@@ -9,7 +9,6 @@
 
 import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
-import type { Agent } from '../../shared/model/org.ts';
 import { rpc } from './rpc.ts';
 import {
   accounts, activeConversationId, activity, agents, archivedAgents, conversations, loadAll, messages, models, putMessage,
@@ -54,14 +53,6 @@ export function atToastTarget(
  */
 function isOpenTodo(task: TaskView): boolean {
   return onForYouList(task);
-}
-
-/** A phone hears an agent whose only news is its status without the instructions it already holds (runtime/rpc/scopes.ts
- *  deviceAgent, 18.11.2026): they stay as known. */
-export function withInstructions(event: Agent | Omit<Agent, 'instructions'>): Agent {
-  if ('instructions' in event && typeof event.instructions === 'string') return event as Agent;
-  const known = agents.peek().find((agent) => agent.id === event.id) ?? archivedAgents.peek().find((agent) => agent.id === event.id);
-  return { ...event, instructions: known?.instructions ?? '' };
 }
 
 /** setTimeout's longest reliable delay is ~24.8 days; the clock re-arms after a day at most. */
@@ -116,8 +107,7 @@ export function wireEvents(): void {
   wireDay(); // B-041: calendar.upserted/removed and the day clock
 
   // org
-  rpc.on('agent.upserted', (event) => {
-    const agent = withInstructions(event);
+  rpc.on('agent.upserted', (agent) => {
     upsertById(agents, agent);
     if (agent.archivedAt !== undefined) upsertById(archivedAgents, agent); else removeById(archivedAgents, agent.id);
   });
