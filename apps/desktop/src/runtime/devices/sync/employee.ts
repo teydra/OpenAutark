@@ -43,8 +43,9 @@ const IDS: Readonly<Record<string, readonly string[]>> = {
   agents: ['created_by', 'person_manager_id'], // 21.11.2026: on the person's PC their own personal manager is theirs ('human')
 };
 
-/** 21.11.2026: what an agent runs with – it stays on the company's PCs; the person's PC only names the agent (its SYSTEM.md is a file, which never goes to an employee's PC). */
-const SETUP = ['model_policy', 'permissions', 'budget'];
+/** 21.11.2026: what an agent runs with – it stays on the company's PCs; the person's PC only names the agent (its SYSTEM.md is a file, and none goes
+ *  there; `instructions`: the copy a PC of mine on an older release still puts in the row, which this PC passes on – rows.ts receive). */
+const SETUP = ['instructions', 'model_policy', 'permissions', 'budget'];
 
 /** A JSON column with `change` applied; the same text when nothing changed. */
 function mapJson(value: unknown, change: (parsed: unknown) => unknown): unknown {
