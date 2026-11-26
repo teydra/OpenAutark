@@ -10,7 +10,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 
-interface Frame { id?: number; method?: string }
+interface Frame { id?: number; method?: string; params?: { topics?: string[] } }
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -22,7 +22,7 @@ class FakeSocket {
   constructor() { FakeSocket.all.push(this); }
   send(data: string) { this.sent.push(JSON.parse(data) as Frame); }
   close() { this.closed = true; }
-  probes(): Frame[] { return this.sent.filter((frame) => frame.method === 'session.info'); }
+  probes(): Frame[] { return this.sent.filter((frame) => frame.method === 'events.subscribe' && frame.params?.topics?.length === 0); }
   answer(id: number | undefined) { this.onmessage?.({ data: JSON.stringify({ id, result: { kind: 'device', capabilities: [], secure: true, allowedMethods: [] } }) }); }
 }
 

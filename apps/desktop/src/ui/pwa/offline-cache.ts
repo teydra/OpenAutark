@@ -4,9 +4,10 @@
 // accounts, drafts, the PC's system info and the calendar window – is kept in IndexedDB (pwa/idb.ts, key OFFLINE_KEY) and
 // brought back at the next start before the PC answers, so a cold start without the PC opens the whole app with its last
 // data; `cachedAt` (lib/store.ts) marks it and the status line says "as of 14:02" (shell/connection-line.ts) until a
-// live load replaces it. Written only from live data (loaded, not from the copy, the connection open), at most every
-// WRITE_GAP_MS and at once when the page goes to the background (Android may end the process there). A phone the PC
-// removed (4403) drops its copy.
+// live load replaces it. Written only from live data (loaded, not from the copy, the connection open), once when the
+// page goes to the background (Android may end the process there) and only when something it keeps changed since the
+// last write – agents' activity changes on every step, so it is never written while the page is in use. A phone the
+// PC removed (4403) drops its copy.
 // Owns: the copy's shape, its check on reading, applying it to the signals and keeping it current. Never: holds tokens or
 // secret values (settings and accounts carry secret ids only), messages or files, writes while the shown data is the
 // copy itself, or runs in the desktop window (its runtime is local).
@@ -34,8 +35,6 @@ export const OFFLINE_KEY = 'offline';
 /** Bumped when the shape changes: an older copy is then not used (2: Quests round 20.11.2026 – tasks with kind/at,
  *  no briefing, no handed-off list). */
 export const OFFLINE_VERSION = 2;
-/** At most one write per this many ms while things change (agents' activity changes often). */
-export const WRITE_GAP_MS = 4_000;
 
 export interface OfflineCopy {
   v: typeof OFFLINE_VERSION;
@@ -133,30 +132,29 @@ export async function restoreOfflineCopy(read: () => Promise<unknown> = () => id
 export interface WatchOptions {
   write?: (copy: OfflineCopy) => Promise<void>;
   forget?: () => Promise<void>;
-  gapMs?: number;
   now?: () => number;
 }
 
 /**
- * Keeps the stored copy current: after a change of the live data, one write within `gapMs` (with what is there then),
- * at once when the page is hidden or left; the copy is dropped when this phone was removed (4403). Returns the stop.
+ * Keeps the stored copy current: the live data's changes are gathered and written once when the page is hidden or
+ * left; the copy is dropped when this phone was removed (4403). Returns the stop.
  */
 export function watchOfflineCopy(options: WatchOptions = {}): () => void {
   const write = options.write ?? ((copy) => idbSet(OFFLINE_KEY, copy));
   const forget = options.forget ?? (() => idbDelete(OFFLINE_KEY));
   const now = options.now ?? Date.now;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let changed = false;
   const live = () => loaded.peek() && cachedAt.peek() === null && rpc.status.peek() === 'open';
   const flush = () => {
-    if (timer) { clearTimeout(timer); timer = null; }
-    if (live()) void write(currentCopy(now())).catch(() => undefined);
+    if (!changed || !live()) return;
+    changed = false;
+    void write(currentCopy(now())).catch(() => { changed = true; });
   };
   const stopData = effect(() => {
     void [session.value, settings.value, systemInfo.value, conversations.value, agents.value, archivedAgents.value, todos.value,
       tasks.value, activity.value, accounts.value, drafts.value, secretDrafts.value, draftFiles.value, calendarWindow.value,
       loaded.value, cachedAt.value, rpc.status.value];
-    if (!live() || timer) return;
-    timer = setTimeout(flush, options.gapMs ?? WRITE_GAP_MS);
+    if (live()) changed = true;
   });
   const stopRemoved = effect(() => { if (rpc.refused.value === 4403) void forget().catch(() => undefined); });
   const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
@@ -165,8 +163,6 @@ export function watchOfflineCopy(options: WatchOptions = {}): () => void {
   return () => {
     stopData();
     stopRemoved();
-    if (timer) clearTimeout(timer);
-    timer = null;
     if (page) { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', flush); }
   };
 }

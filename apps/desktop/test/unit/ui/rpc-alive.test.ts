@@ -1,7 +1,7 @@
 // Socket liveness on return (lib/rpc.ts checkAlive): a phone back from the background can hold a
 // half-open WebSocket – events stop, calls hang. When the page comes back (visible, pageshow,
 // online, a push via pwa/install.ts), a socket that is not open connects at once; an open one only
-// probes `session.info`; no answer in 3 s closes it and connects again with the backoff reset;
+// sends a ping (events.subscribe of no topic – a few bytes, not session.info's method list); no answer in 3 s closes it and connects again with the backoff reset;
 // one probe at a time. The desktop port: rpc-alive-desktop.test.ts.
 // Owns: these assertions only. Never: a real socket, browser or runtime.
 
@@ -9,7 +9,7 @@ import { mock, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 
-interface Frame { id?: number; method?: string }
+interface Frame { id?: number; method?: string; params?: { topics?: string[] } }
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -22,7 +22,7 @@ class FakeSocket {
   constructor(url: string) { this.url = url; FakeSocket.all.push(this); }
   send(data: string) { this.sent.push(JSON.parse(data) as Frame); }
   close() { this.closed = true; }
-  probes(): Frame[] { return this.sent.filter((frame) => frame.method === 'session.info'); }
+  probes(): Frame[] { return this.sent.filter((frame) => frame.method === 'events.subscribe' && frame.params?.topics?.length === 0); }
   answer(id: number | undefined) { this.onmessage?.({ data: JSON.stringify({ id, result: { kind: 'device', capabilities: [], secure: true, allowedMethods: [] } }) }); }
 }
 

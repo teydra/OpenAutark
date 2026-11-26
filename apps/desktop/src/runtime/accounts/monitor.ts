@@ -90,7 +90,8 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
   });
 }
 
-const staleKey = (list: UsageSummary[]) => list.filter((entry) => entry.limits?.stale).map((entry) => entry.accountId).join(',');
+/** What the summaries say, without when they were read: a reading that changed nothing is not sent again. */
+const sentKey = (list: UsageSummary[]) => JSON.stringify(list, (key, value: unknown) => (key === 'readAt' ? undefined : value));
 
 export class AccountMonitor {
   private readonly deps: AccountMonitorDeps;
@@ -139,6 +140,7 @@ export class AccountMonitor {
       this.attempted.delete(id); this.failures.delete(id); this.arm();
     });
     this.off = () => { runOff(); accountOff(); removedOff(); };
+    this.published = sentKey(this.summaries()); // what usage.list answers now: only a change is sent
     for (const account of this.plans()) if (account.state !== 'needs_login') this.enqueue(account.id, true);
     this.arm();
   }
@@ -169,7 +171,7 @@ export class AccountMonitor {
       if (account.state === 'needs_login') continue; // sign-in, detection or the quota details check it
       if (now >= this.dueAt(account, working)) this.enqueue(account.id, true);
     }
-    if (!this.busy && staleKey(this.summaries()) !== this.published) this.publish();
+    if (!this.busy) this.publish();
     this.arm();
   }
 
@@ -207,10 +209,12 @@ export class AccountMonitor {
     return usageSummaries(this.deps.accounts.list(), now, working ? STALE_MS : QUIET_MS + STALE_MS, working ? RESERVE_MS + STALE_MS : QUIET_MS + STALE_MS);
   }
 
-  /** Emits usage.updated with the current summaries (also used by the account service). */
+  /** Emits usage.updated with the current summaries when they say something new (also used by the account service). */
   publish(): void {
     const list = this.summaries();
-    this.published = staleKey(list);
+    const key = sentKey(list);
+    if (key === this.published) return;
+    this.published = key;
     this.deps.bus.emit('usage.updated', list);
   }
 
