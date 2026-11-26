@@ -25,6 +25,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "agents.create": {"params":"{ name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string }"},
   "agents.export": {"params":"{ id: string; includeKnowledge?: boolean }","note":"an agent (+ optionally its knowledge) as a portable file in the blob store. Owner scope."},
   "agents.get": {"params":"{ id: string }"},
+  "agents.instructions": {"params":"{ id: string }","note":"The agent's instructions: its SYSTEM.md as it is now ('' without one) – the agent page reads them here, no list carries them."},
   "agents.list": {"params":"{ includeArchived?: boolean } | void"},
   "agents.log": {"params":"{ id: string; before?: number }","note":"An agent's activity log: the latest turns (`before`: those that started earlier), oldest first, with their items."},
   "agents.org": {"params":"void"},
@@ -33,7 +34,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "agents.setHome": {"params":"{ agentId: string; home: string | null }","note":"sets (an absolute folder) or clears (null / '') the agent's home project."},
   "agents.setHuman": {"params":"{ agentId: string; text: string }","note":"'manage': writes the agent's HUMAN.md – the person's own lines, last in its system prompt ('' empties it); returns its text."},
   "agents.templates": {"params":"void"},
-  "agents.update": {"params":"{ id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'instructions' | 'mode' | 'skills' | 'modelPolicy' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { managerId?: string | null }; base?: { instructions: string } }"},
+  "agents.update": {"params":"{ id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'mode' | 'skills' | 'modelPolicy' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { instructions?: string; managerId?: string | null }; base?: { instructions: string } }"},
   "apps.add": {"params":"{ entries: Array<{ name: string; entry: Record<string, unknown> }> }"},
   "apps.list": {"params":"void","note":"Every connector with its state (no tokens, no header or env values)."},
   "apps.reconnect": {"params":"{ id: string; name?: string; transport?: 'http' | 'stdio' | 'mail' }","note":"Connects again; an MCP server that needs a sign-in opens it in the system browser ('waiting')."},
@@ -303,7 +304,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
 };
 
 export const TYPE_DOCS: Record<string, string> = {
-  "Agent": "interface Agent { id: string; name: string; role: string; avatar: Avatar; spaceId?: string; managerId?: string; team?: string; instructions: string; mode: string; skills: string[]; modelPolicy: ModelPolicy; deviceId?: string; homes?: string[]; status: AgentStatus; statusNote?: string; template?: string; voice?: string; createdBy: string; createdAt: number; updatedAt: number; archivedAt?: number; }",
+  "Agent": "interface Agent { id: string; name: string; role: string; avatar: Avatar; spaceId?: string; managerId?: string; team?: string; mode: string; skills: string[]; modelPolicy: ModelPolicy; deviceId?: string; homes?: string[]; status: AgentStatus; statusNote?: string; template?: string; voice?: string; createdBy: string; createdAt: number; updatedAt: number; archivedAt?: number; }",
   "AgentStatus": "type AgentStatus = 'idle' | 'working' | 'waiting' | 'paused' | 'error'",
   "Allow": "type Allow = 'yes' | 'ask'",
   "AppScope": "type AppScope = 'yes' | 'chosen' | 'ask'",

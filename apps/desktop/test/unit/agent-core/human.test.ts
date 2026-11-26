@@ -48,7 +48,7 @@ test('an edit of the instructions and a new standard leave HUMAN.md as the perso
     assert.equal(syncStandard(s, f.org.require(wes.id)), 'quiet');
     standard = 'Standard two.';
     assert.equal(syncStandard(s, f.org.require(wes.id)), 'noted');
-    assert.match(f.org.require(wes.id).instructions, /Standard two\./);
+    assert.match(f.org.instructions(wes.id), /Standard two\./);
     assert.equal(readFileSync(humanFile(f.data, wes.id), 'utf8'), 'Mine, not the app\'s.\n');
   } finally { f.cleanup(); }
 });

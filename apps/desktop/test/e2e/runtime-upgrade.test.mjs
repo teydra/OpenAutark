@@ -47,7 +47,7 @@ test('an old profile upgrades over the real runtime: agents, chat, tasks, to-do,
     const vid = agents.find((agent) => agent.id === FIXTURE.videoId);
     assert.equal(mira?.name, 'Mira');
     assert.equal(mira?.mode, 'manager');
-    assert.match(mira?.instructions ?? '', /Keep the team small\./, 'her own text survives');
+    assert.match((await client.call('agents.instructions', { id: FIXTURE.managerId })).text, /Keep the team small\./, 'her own text (SYSTEM.md) survives');
     assert.equal(vid?.managerId, FIXTURE.managerId, 'the org survives');
     assert.equal(vid?.mode, 'video');
 

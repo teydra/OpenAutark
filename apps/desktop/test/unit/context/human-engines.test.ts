@@ -21,7 +21,6 @@ function setup(human: string) {
   Object.assign(f.services, {
     agentCore: {
       human: () => human,
-      instructions: (agent: { instructions: string }) => agent.instructions,
       mainSkills: () => [],
       folder: (id: string) => `/data/agents/${id}`,
     },

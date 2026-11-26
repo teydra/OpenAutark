@@ -4,7 +4,7 @@
 // This file only turns what the watcher hands over into the agent and the part of its folder that changed:
 // SYSTEM.md, its Main Skills, agent.json (B-044: its `home` – agent-core/home.ts), or the folder itself; an
 // unknown change (no file name, armed again, agents/ itself created or removed) hands over every agent ('*').
-// Owns: the path split and the registration. Never: reads files (service.ts reconciles), timers or a watch of its own.
+// Owns: the path split and the registration. Never: reads files (service.ts does), timers or a watch of its own.
 
 import { CORE_MANIFEST, HUMAN_FILE, MAIN_SKILLS_DIR, SYSTEM_FILE } from '../../shared/model/agent-core.ts';
 import { ROOT_AGENTS } from '../root/layout.ts';
@@ -37,9 +37,4 @@ export function watchCoreFolders(root: Pick<RootWatcher, 'register'>, onChange: 
     const hit = classify(event.parts.join('/'));
     if (hit) onChange(hit.agentId, hit.change);
   });
-}
-
-/** Queues a finding of the service (a turn-time stat) for one agent's SYSTEM.md into the watcher's debounce. */
-export function nudgeCore(root: Pick<RootWatcher, 'nudge'>, agentId: string): void {
-  root.nudge(ROOT_AGENTS, [agentId, SYSTEM_FILE]);
 }

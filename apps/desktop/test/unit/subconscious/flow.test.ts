@@ -253,7 +253,7 @@ test('v1: the agent\'s card follows the subconscious\'s own text in every step â
   Object.assign(t.f.services.knowledge as object, {
     memoryRead: (file: string) => (file === `agents/${t.f.vid.id}/thoughts.md` ? { path: file, title: 'Thoughts', text: '- 2026-11-01: invoices late again\n- 2026-11-02: Vic likes short cuts', updated: 0 } : undefined),
   });
-  const agent = { ...t.f.vid, instructions: '## My role\nIch schneide die Videos des Kanals.\n\n## What I have here\n- Alex 12.11.: Beim Schneiden gerne mit opus high.\n- Rechnungen gehen am 3. raus.' };
+  const agent = t.f.org.add({ ...t.f.vid, instructions: '## My role\nIch schneide die Videos des Kanals.\n\n## What I have here\n- Alex 12.11.: Beim Schneiden gerne mit opus high.\n- Rechnungen gehen am 3. raus.' });
   t.f.services.runs.start({ id: 'run_on', agentId: agent.id, conversationId: t.chat.id, trigger: 'message' });
   t.f.services.runs.finish('run_on', { status: 'done', engine: 'codex', model: 'codex:gpt-6.1-sol', effort: 'high', inputTokens: 84_000, modelCalls: 2 });
   const task = t.f.tasks.create({ conversationId: t.chat.id, title: 'Intro schneiden', assigneeId: agent.id, createdBy: 'human' });

@@ -7,9 +7,12 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import { avatarPaletteIndex } from '../../../src/shared/text/avatar-looks.ts';
 import { draftAvatar, draftOf, editorPatch, firstEmoji, hasChanges, previewLook, shownColor } from '../../../src/ui/team/editor-model.ts';
 
+/** The agent's SYSTEM.md as the agent page read it (agents.instructions). */
+const TEXT = 'Be brief.';
+
 function agent(id: string, patch: Partial<Agent> = {}): Agent {
   return {
-    id, name: patch.name ?? id.toUpperCase(), role: 'Role', avatar: { kind: 'initials', value: 'A', color: avatarPaletteIndex(id) }, instructions: 'Be brief.',
+    id, name: patch.name ?? id.toUpperCase(), role: 'Role', avatar: { kind: 'initials', value: 'A', color: avatarPaletteIndex(id) },
     mode: 'general', skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0,
     ...patch,
   };
@@ -17,25 +20,26 @@ function agent(id: string, patch: Partial<Agent> = {}): Agent {
 
 test('an untouched draft sends nothing; a rename alone keeps the generated avatar out of the patch', () => {
   const ada = agent('ag_ada', { name: 'Ada', avatar: { kind: 'initials', value: 'A', color: 2 }, managerId: 'ag_boss', team: 'Ops', voice: 'nova' });
-  const draft = draftOf(ada);
-  assert.deepEqual(editorPatch(ada, draft), {}, 'placement fields are not part of the editor');
-  assert.equal(hasChanges(editorPatch(ada, draft)), false);
-  const renamed = editorPatch(ada, { ...draft, name: '  Ada   Lovelace ', role: ' Analyst ' });
+  const draft = draftOf(ada, TEXT);
+  assert.deepEqual(editorPatch(ada, TEXT, draft), {}, 'placement fields are not part of the editor');
+  assert.equal(hasChanges(editorPatch(ada, TEXT, draft)), false);
+  const renamed = editorPatch(ada, TEXT, { ...draft, name: '  Ada   Lovelace ', role: ' Analyst ' });
   assert.deepEqual(renamed, { name: 'Ada Lovelace', role: 'Analyst' }, 'the runtime renews generated initials itself');
-  assert.deepEqual(editorPatch(ada, { ...draft, name: '   ' }), {}, 'an empty name is never sent');
+  assert.deepEqual(editorPatch(ada, TEXT, { ...draft, name: '   ' }), {}, 'an empty name is never sent');
+  assert.deepEqual(editorPatch(ada, TEXT, { ...draft, instructions: 'Be warm.' }), { instructions: 'Be warm.' }, 'changed instructions: the text it started from is the agent page\'s SYSTEM.md');
 });
 
 test('avatars: a new color, emoji and image each send the whole avatar; initials follow the new name', () => {
   const ada = agent('ag_ada', { name: 'Ada', avatar: { kind: 'initials', value: 'A', color: 2 } });
-  const draft = draftOf(ada);
-  assert.deepEqual(editorPatch(ada, { ...draft, name: 'Grace Hopper', avatar: { kind: 'initials', value: 'A', color: 4 } }), {
+  const draft = draftOf(ada, TEXT);
+  assert.deepEqual(editorPatch(ada, TEXT, { ...draft, name: 'Grace Hopper', avatar: { kind: 'initials', value: 'A', color: 4 } }), {
     name: 'Grace Hopper', avatar: { kind: 'initials', value: 'GH', color: 4 },
   });
-  assert.deepEqual(editorPatch(ada, { ...draft, avatar: { kind: 'emoji', value: ' 🎬 ', color: 2 } }).avatar, { kind: 'emoji', value: '🎬', color: 2 });
-  assert.deepEqual(editorPatch(ada, { ...draft, avatar: { kind: 'image', value: 'f'.repeat(64), color: 2 } }).avatar, { kind: 'image', value: 'f'.repeat(64) }, 'images carry no color');
+  assert.deepEqual(editorPatch(ada, TEXT, { ...draft, avatar: { kind: 'emoji', value: ' 🎬 ', color: 2 } }).avatar, { kind: 'emoji', value: '🎬', color: 2 });
+  assert.deepEqual(editorPatch(ada, TEXT, { ...draft, avatar: { kind: 'image', value: 'f'.repeat(64), color: 2 } }).avatar, { kind: 'image', value: 'f'.repeat(64) }, 'images carry no color');
   const emoji = agent('ag_emo', { avatar: { kind: 'emoji', value: '🎬', color: 1 } });
-  assert.deepEqual(editorPatch(emoji, draftOf(emoji)), {});
-  assert.deepEqual(editorPatch(emoji, { ...draftOf(emoji), avatar: { kind: 'initials', value: '', color: 1 } }).avatar, { kind: 'initials', value: 'AE', color: 1 }, 'letters of "AG_EMO"');
+  assert.deepEqual(editorPatch(emoji, TEXT, draftOf(emoji, TEXT)), {});
+  assert.deepEqual(editorPatch(emoji, TEXT, { ...draftOf(emoji, TEXT), avatar: { kind: 'initials', value: '', color: 1 } }).avatar, { kind: 'initials', value: 'AE', color: 1 }, 'letters of "AG_EMO"');
   assert.deepEqual(draftAvatar({ name: '', avatar: { kind: 'initials', value: '' } }, 'Mira'), { kind: 'initials', value: 'M' });
 });
 

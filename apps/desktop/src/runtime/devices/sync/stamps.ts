@@ -8,10 +8,7 @@
 // 'sync.sent'): per part – 'rows' (rows and secrets) and 'files' (settings and the file manifest) – the start of its
 // last complete run, so a file that keeps failing never makes the rows go again. A cursor holds both PCs' app versions
 // (`pair`, this one's and the other's caps.version); when either is another one, it answers undefined – the next
-// catch-up starts from zero once and brings what an older version dropped. A change that only takes over what a linked
-// PC changed (`echo`: a SYSTEM.md that came before its agents row, files.ts) is stamped half a step after the last stamp
-// – below any later change, which adds at least one –, so the row of the PC it came from still wins, also its other
-// fields (B-087).
+// catch-up starts from zero once and brings what an older version dropped.
 // Owns: these stamps, the cursors and the hash. Never: reads a synced row's content (only which keys have no stamp)
 // or writes one.
 
@@ -46,8 +43,6 @@ export class Stamps {
   private readonly kv: KvRepo;
   private readonly clock: Clock;
   private readonly version: string;
-  /** Units whose next change here is an echo (see the header); each is used once. */
-  readonly echo = new Set<string>();
 
   /** `version`: this PC's app version (host.app.version). */
   constructor(db: Db, clock: Clock, version = '') {
@@ -66,12 +61,6 @@ export class Stamps {
   /** The stamp of a change made here now (never older than the last one). */
   next(old: Stamp | undefined, h: string, gone?: boolean): Stamp {
     return { at: Math.max(this.clock.now(), (old?.at ?? 0) + 1), h, ...(gone ? { gone: true as const } : {}) };
-  }
-
-  /** The stamp of a change of `key` here: next(), or for an echo half a step after the last one. */
-  change(key: string, old: Stamp | undefined, h: string, gone?: boolean): Stamp {
-    if (!this.echo.delete(key)) return this.next(old, h, gone);
-    return { at: (old?.at ?? 0) + 0.5, h, ...(gone ? { gone: true as const } : {}) };
   }
 
   /** Keys under `prefix` stored after `after` (this PC's time), oldest first. */

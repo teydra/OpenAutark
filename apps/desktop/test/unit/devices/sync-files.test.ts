@@ -7,8 +7,8 @@
 // stored file's bytes come from a CEO PC when first needed (blobs.ts); B-080: its arrival is reported to that store's
 // listener (the media library probes it). 22.11.2026: a failed pull comes again with the next catch-up in rhythm (no try
 // of its own); a file that keeps failing holds the cursor only before its page; B-087: a file saved here while its pull ran stays and goes out, so does a change here
-// an older offer meets; a SYSTEM.md written again with the same bytes is a new version (no other file), and a pulled
-// one is taken over at once as an echo.
+// an older offer meets; the same bytes written again later are no new version (SYSTEM.md too: it is the one copy of an
+// agent's instructions, no row races it).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -398,23 +398,19 @@ test('B-087: a file saved here while its pull ran stays and goes out with the ne
   assert.equal(await read(a, 'agents/ag_1/agent.json'), '{"name":"Mara C"}');
 });
 
-test('B-087: a SYSTEM.md written again with the same bytes is a new version; a pulled one is taken over as an echo', async (t) => {
+test('the same bytes written again later are no new version – the real edit before it wins (SYSTEM.md like any file)', async (t) => {
   const { a, b, put, read } = await linkedPair(t);
   await put(b, 'agents/ag_1/SYSTEM.md', 'Write short.\n', OLD);
   await a.files.catchUp('dev_b', undefined); // nothing on A yet
   await b.files.catchUp('dev_a', undefined); // A takes B's
-  await put(a, 'agents/ag_1/SYSTEM.md', 'Write long.\n'); // a linked PC's newer edit, not offered yet
-  await put(b, 'agents/ag_1/SYSTEM.md', 'Write short.\n'); // B saves back to what its file says, later
-  const seen: Array<[string, boolean]> = [];
-  (a.s as { agentCore?: unknown }).agentCore = { rowAhead: () => false, arrived: (id: string) => { seen.push([id, a.stamps.echo.has(`agents/${id}`)]); } };
+  await put(a, 'agents/ag_1/SYSTEM.md', 'Write long.\n'); // A's real edit, not offered yet
+  await settle(20);
+  await put(b, 'agents/ag_1/SYSTEM.md', 'Write short.\n'); // B writes what its file says again, later
   await b.files.catchUp('dev_a', undefined);
   await a.files.catchUp('dev_b', undefined);
-  assert.equal(await read(b, 'agents/ag_1/SYSTEM.md'), 'Write short.\n', 'the later save back wins');
-  assert.equal(await read(a, 'agents/ag_1/SYSTEM.md'), 'Write short.\n');
-  assert.deepEqual(seen, [['ag_1', true]], 'the agent core took the pulled SYSTEM.md over at once, as an echo');
-  assert.equal(a.stamps.echo.size, 0);
+  await until(async () => await read(b, 'agents/ag_1/SYSTEM.md') === 'Write long.\n');
+  assert.equal(await read(a, 'agents/ag_1/SYSTEM.md'), 'Write long.\n');
 
-  // Any other file: the same bytes written again later are no new version – A's real edit before it wins.
   await put(a, 'agents/ag_1/agent.json', '{}');
   await a.files.catchUp('dev_b', undefined);
   assert.equal(await read(b, 'agents/ag_1/agent.json'), '{}');

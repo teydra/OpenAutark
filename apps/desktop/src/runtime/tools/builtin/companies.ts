@@ -79,7 +79,7 @@ export const companyTools: ToolDef[] = [list];
 /** The calling company's agent as this company's tools see it (it is not in this org). */
 function standIn(id: string, from: string, name?: string): ToolContext['agent'] {
   return {
-    id, name: `${name?.slice(0, 60) || 'Agent'} (${from})`, role: '', avatar: { kind: 'initials', value: 'AG' }, instructions: '', mode: 'general',
+    id, name: `${name?.slice(0, 60) || 'Agent'} (${from})`, role: '', avatar: { kind: 'initials', value: 'AG' }, mode: 'general',
     skills: [], modelPolicy: {}, status: 'working', createdBy: 'human', createdAt: 0, updatedAt: 0,
   } as unknown as ToolContext['agent'];
 }

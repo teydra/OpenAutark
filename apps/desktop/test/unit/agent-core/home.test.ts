@@ -31,9 +31,9 @@ const code = (expected: string) => (error: unknown) => error instanceof Workforc
 
 function setup() {
   const f = coreFixture();
+  f.org.setCoreFiles(f.core);
   const writer = f.org.create({ name: 'Writer', instructions: 'Write.', createdBy: 'human' });
   const other = f.org.create({ name: 'Other', instructions: '', createdBy: 'human' });
-  f.org.setCoreFiles(f.core);
   f.core.start();
   const project = path.join(f.temp.dir, 'projects', 'site'); // outside the workspace
   mkdirSync(path.join(project, '.agents', 'skills', 'deploy'), { recursive: true });

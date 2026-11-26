@@ -1,8 +1,7 @@
 // Wave 3 review fixes: the agent core never overwrites an edit unseen and follows the folder over time.
-// - agents.update `base`: an editor draft that started before SYSTEM.md was changed on disk (and taken over) is
-//   a conflict; a role-only save leaves the file alone; a base that is current saves;
-// - a turn-time stat goes through the watcher's debounce: an emptied or briefly missing SYSTEM.md (an editor's save
-//   in progress) never reaches a prompt or the history before it settles;
+// - agents.update `base`: an editor draft that started before SYSTEM.md was changed on disk is a conflict; a role-only
+//   save leaves the file alone; a base that is current saves; agents.instructions reads the file;
+// - a briefly missing SYSTEM.md (an editor's save in progress) keeps the text read last for a prompt in that moment;
 // - the data folder watcher an error stopped is armed again on the next use (not before REARM_MS) and checks the folders once;
 // - agent.json follows a rename after a restart; a Main Skill changed on disk is visible to the listeners at once.
 // Owns: these assertions only. Never: real timers beyond a debounce of 1 ms.
@@ -27,8 +26,8 @@ const OWNER: ClientScope = { kind: 'owner' };
 function setup() {
   const fake = fakeWatch();
   const f = coreFixture({ watch: fake.watch });
-  const writer = f.org.create({ name: 'Writer', instructions: 'A.', createdBy: 'human' });
   f.org.setCoreFiles(f.core);
+  const writer = f.org.create({ name: 'Writer', instructions: 'A.', createdBy: 'human' });
   f.core.start();
   const services = { org: f.org, skills: f.skills, agentCore: f.core, db: f.db, clock: f.time } as unknown as RuntimeServices;
   const table = new HandlerTable();
@@ -38,13 +37,11 @@ function setup() {
   return { f, fake, writer, call };
 }
 
-test('a stale editor draft never overwrites SYSTEM.md changed on disk and taken over meanwhile', async () => {
-  const { f, fake, writer, call } = setup();
+test('a stale editor draft never overwrites SYSTEM.md changed on disk meanwhile', async () => {
+  const { f, writer, call } = setup();
   try {
     writeFileSync(f.file(writer.id), 'B from my editor.');
-    fake.fire(`agents/${writer.id}/SYSTEM.md`);
-    f.core.flush();
-    assert.equal(f.org.get(writer.id)!.instructions, 'B from my editor.', 'taken over (the old conflict window is over)');
+    assert.deepEqual(await call('agents.instructions', { id: writer.id }), { text: 'B from my editor.' }, 'the agent page reads the file');
     await assert.rejects(call('agents.update', { id: writer.id, patch: { instructions: 'A. Edited.' }, base: { instructions: 'A.' } }), code('conflict'));
     assert.equal(read(f.file(writer.id)), 'B from my editor.', 'never overwritten unseen');
     await call('agents.update', { id: writer.id, patch: { role: 'Editor' }, base: { instructions: 'A.' } });
@@ -56,27 +53,18 @@ test('a stale editor draft never overwrites SYSTEM.md changed on disk and taken 
   } finally { f.cleanup(); }
 });
 
-test('an emptied or briefly missing SYSTEM.md (a save in progress) waits for the debounce', () => {
-  const { f, fake, writer } = setup();
+test('a briefly missing SYSTEM.md (an editor that deletes, then renames its temp file into place) keeps the text read last', () => {
+  const { f, writer } = setup();
   try {
-    writeFileSync(f.file(writer.id), '');
-    assert.equal(f.core.instructions(f.org.get(writer.id)!), 'A.', 'the prompt keeps the last good text');
     writeFileSync(f.file(writer.id), 'A. Saved.');
-    fake.fire(`agents/${writer.id}/SYSTEM.md`);
-    f.core.flush();
-    assert.equal(f.org.get(writer.id)!.instructions, 'A. Saved.');
-
-    rmSync(f.file(writer.id)); // an editor that deletes, then renames its temp file into place
-    assert.equal(f.core.instructions(f.org.get(writer.id)!), 'A. Saved.');
+    assert.equal(f.org.instructions(writer.id), 'A. Saved.');
+    rmSync(f.file(writer.id));
+    assert.equal(f.org.instructions(writer.id), 'A. Saved.', 'a prompt in that moment keeps the text read last');
     writeFileSync(f.file(writer.id), 'A. Renamed into place.');
-    f.core.flush();
-    assert.equal(f.org.get(writer.id)!.instructions, 'A. Renamed into place.');
-    assert.equal(f.core.info(writer.id, false).notice, undefined, 'no spurious "missing" notice');
-
-    writeFileSync(f.file(writer.id), ''); // the person really cleared it: taken over once it settled
-    f.core.instructions(f.org.get(writer.id)!);
-    f.core.flush();
-    assert.equal(f.org.get(writer.id)!.instructions, '');
+    assert.equal(f.org.instructions(writer.id), 'A. Renamed into place.');
+    assert.equal(f.core.info(writer.id, false).notice, undefined, 'no "missing" notice stays');
+    writeFileSync(f.file(writer.id), ''); // the person really cleared it
+    assert.equal(f.org.instructions(writer.id), '');
   } finally { f.cleanup(); }
 });
 
@@ -89,10 +77,10 @@ test('a watcher an error stopped is armed again on the next use and checks the f
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'SKILL.md'), skillMd('while-off', 'Written while nobody watched.'));
     const before = f.events.of('skills.changed').length;
-    f.core.instructions(f.org.get(writer.id)!);
+    f.org.instructions(writer.id);
     assert.equal(fake.targets.length, 1, 'not before REARM_MS');
     f.time.advance(REARM_MS + 1);
-    f.core.instructions(f.org.get(writer.id)!);
+    f.org.instructions(writer.id);
     assert.equal(fake.targets.length, 2, 'armed again');
     f.core.flush();
     assert.equal(f.events.of('skills.changed').length, before + 1, 'what changed meanwhile is told once');

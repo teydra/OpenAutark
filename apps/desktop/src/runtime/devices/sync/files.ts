@@ -15,10 +15,8 @@
 // (agent core, memory, theme …) takes it like an edit. A pull that failed leaves the catch-up incomplete: the cursor
 // moves only up to the page it was in, and the next one – at most REFRESH_MS later, with a rescan – offers it again. A file that changed
 // here while its pull ran stays (the pull is dropped). What a 'have' finds changed here and does not replace goes out
-// at once, to its sender too; a look that a pull overtook leaves the entry to the pull. B-087 for agents/<id>/SYSTEM.md,
-// whose text also travels in the agents row: one that came before its row is taken over at once as the echo of that
-// PC's change (stamps.ts) – unless the row here had already brought newer instructions, then the row stands –, and a
-// rewrite with the same bytes (a save back to what the file says) is a new version. settings.json travels here as op 'settings'
+// at once, to its sender too; a look that a pull overtook leaves the entry to the pull. An agent's SYSTEM.md is its
+// instructions and travels only here (Schlank 26.11.2026: no copy in the agents row). settings.json travels here as op 'settings'
 // (settings.ts), stored files' bytes as op 'blob' (blobs.ts).
 // Owns: the manifest, scans, pulls and which paths may be written. Never: writes outside these roots, follows a
 // link, or talks to a PC that is no 'ceo' link.
@@ -45,7 +43,6 @@ const NEVER: ReadonlySet<string> = new Set(['agents/README.md']);
 const NS = 'sync.files';
 const PAGE = 500;
 const MAX_FILES = 200_000;
-const SYSTEM_MD = /^agents\/([^/]+)\/SYSTEM\.md$/;
 
 interface Entry { sha: string; size: number; mtime: number; at: number }
 interface Have { rel: string; sha: string; at: number }
@@ -58,7 +55,6 @@ const errorText = (error: unknown) => String((error as Error)?.message ?? error)
 export class FileSync {
   private readonly s: RuntimeServices;
   private readonly kv: KvRepo;
-  private readonly stamps: Stamps;
   readonly settings: SettingsSync;
   private readonly roots = new Set<string>();
   private timer?: ReturnType<typeof setTimeout>;
@@ -68,7 +64,6 @@ export class FileSync {
   constructor(s: RuntimeServices, stamps: Stamps) {
     this.s = s;
     this.kv = new KvRepo(s.db);
-    this.stamps = stamps;
     this.settings = new SettingsSync(s, stamps, (message, except) => { void this.toCeo({ op: 'settings', ...message }, except); });
   }
 
@@ -153,8 +148,7 @@ export class FileSync {
     if (old?.sha && old.size === info.size && old.mtime === info.mtimeMs) return undefined;
     const sha = accepted ? createHash('sha256').update(accepted).digest('hex') : await hashFile(file);
     if (moved()) return this.check(rel);
-    const rewritten = old?.sha === sha && SYSTEM_MD.test(rel) && Math.floor(info.mtimeMs) > old.at; // a save back to what SYSTEM.md says
-    if (old?.sha === sha && !rewritten) { this.s.db.run('UPDATE kv SET value = ? WHERE ns = ? AND key = ?', [JSON.stringify({ ...old, size: info.size, mtime: info.mtimeMs }), NS, rel]); return undefined; }
+    if (old?.sha === sha) { this.s.db.run('UPDATE kv SET value = ? WHERE ns = ? AND key = ?', [JSON.stringify({ ...old, size: info.size, mtime: info.mtimeMs }), NS, rel]); return undefined; }
     const entry: Entry = { sha, size: info.size, mtime: info.mtimeMs, at: Math.max(Math.floor(info.mtimeMs), (old?.at ?? 0) + 1) };
     this.kv.set(NS, rel, entry, now);
     return { rel, sha, at: entry.at };
@@ -306,13 +300,10 @@ export class FileSync {
       if (this.kv.get<Entry>(NS, have.rel)?.sha === have.sha) { this.later(have.rel, have.at); await rm(temp, { force: true }); return undefined; }
       // From here on in one synchronous step: no save here can land between the last look and the file in place.
       if (this.changedHere(have.rel, file, mine)) throw new Error('it changed here meanwhile');
-      const agentId = SYSTEM_MD.exec(have.rel)?.[1];
-      const ahead = agentId !== undefined && this.s.agentCore?.rowAhead(agentId) === true;
       if (topicOfRel(have.rel)) securityTopics(this.s).acceptSynced(have.rel, readFileSync(temp, 'utf8')); // not put back as an edit (Secure mode)
       replaceWithSync(temp, file, this.move);
       const info = lstatSync(file);
       this.kv.set(NS, have.rel, { sha: have.sha, size: info.size, mtime: info.mtimeMs, at: have.at }, this.s.clock.now());
-      if (agentId) this.arrived(agentId, ahead);
       return true;
     } catch (error) {
       await rm(temp, { force: true }).catch(() => undefined);
@@ -328,17 +319,5 @@ export class FileSync {
     try { info = lstatSync(file); } catch { info = undefined; }
     if (!info?.isFile()) return Boolean(mine?.sha);
     return !mine?.sha || info.size !== mine.size || info.mtimeMs !== mine.mtime;
-  }
-
-  /**
-   * A SYSTEM.md in place now. `ahead`: the agents row here had already brought newer instructions than the app's own
-   * file – the row stands and the pulled file is the app's own. Else the agent core takes it over at once, and that
-   * change of the row is the echo of the change on the PC it came from (stamps.ts).
-   */
-  private arrived(agentId: string, ahead: boolean): void {
-    if (ahead) { this.s.agentCore?.arrived(agentId, true); return; }
-    const key = `agents/${agentId}`;
-    this.stamps.echo.add(key);
-    try { this.s.agentCore?.arrived(agentId); } finally { this.stamps.echo.delete(key); }
   }
 }

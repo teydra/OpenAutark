@@ -139,7 +139,7 @@ export async function runRemoteTool(services: RuntimeServices, params: unknown, 
 /** The calling PC's agent as this PC's tools see it (it is not in this PC's org). */
 function standIn(id: string, from: string, name?: string): ToolContext['agent'] {
   return {
-    id, name: name ? `${name} (${from})` : `Agent from ${from}`, role: '', avatar: { kind: 'initials', value: 'AG' }, instructions: '', mode: 'computer',
+    id, name: name ? `${name} (${from})` : `Agent from ${from}`, role: '', avatar: { kind: 'initials', value: 'AG' }, mode: 'computer',
     skills: [], modelPolicy: {}, status: 'working', createdBy: 'human', createdAt: 0, updatedAt: 0,
   } as unknown as ToolContext['agent'];
 }

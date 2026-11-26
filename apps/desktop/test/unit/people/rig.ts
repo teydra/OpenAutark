@@ -12,7 +12,7 @@ import { register as session } from '../../../src/runtime/rpc/handlers/session.t
 import { register as references } from '../../../src/runtime/rpc/handlers/references.ts'; // F-52: the owner's side of references (people's in people.ts)
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { HandlerModule } from '../../../src/runtime/rpc/table.ts';
-import type { Agent, Space } from '../../../src/shared/model/org.ts';
+import type { Agent, AgentPatch, Space } from '../../../src/shared/model/org.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import '../../../src/runtime/contracts/people.ts';
@@ -23,10 +23,12 @@ class Org extends FakeOrg {
     { id: 'sp_private', name: 'Private', kind: 'private', sort: 1, createdAt: 0 },
   ];
   spaces(): Space[] { return this.spaceList; }
-  update(id: string, patch: Partial<Agent>): Agent {
-    const next = { ...this.require(id), ...patch };
+  update(id: string, patch: AgentPatch): Agent {
+    const { instructions, ...fields } = patch;
+    const next = { ...this.require(id), ...fields };
     if (Object.hasOwn(patch, 'managerId') && patch.managerId === undefined) delete next.managerId;
     this.agents.set(id, next);
+    if (instructions !== undefined) this.texts.set(id, instructions);
     return next;
   }
 }

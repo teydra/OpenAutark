@@ -7,7 +7,7 @@ import type { AgentCore } from '../agent-core/service.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
-    /** Wave 3: SYSTEM.md and Main Skills per agent; missing = not wired (fakes) – prompts then use the agent row. */
+    /** Wave 3: the folder per agent (Main Skills, home, HUMAN.md); missing = not wired (fakes). Its SYSTEM.md is read through org.instructions. */
     agentCore?: AgentCore;
   }
 }

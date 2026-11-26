@@ -51,7 +51,7 @@ test('the comment: split and join round-trip, every copy goes, a "-->" inside ca
   const twice = `${text}\n\nMore of mine.\n\n${withStandard('', { ...standard, kind: 'manager', rev: 'ffffffff' })}`;
   assert.deepEqual(splitStandard(twice), { own: '# Mine\nText.\n\nMore of mine.', kind: 'manager', rev: 'ffffffff', held: '# How I work\nA -- > B' });
   assert.equal(withStandard(twice, standard), withStandard('# Mine\nText.\n\nMore of mine.', standard), 'one comment, the current one, at the end');
-  assert.equal(coreInstructions({}, { instructions: text } as never), '# Mine\nText.', 'no comment reaches the model');
+  assert.equal(coreInstructions({ org: { instructions: () => text } } as never, { id: 'ag_x' }), '# Mine\nText.', 'no comment reaches the model');
 });
 
 test('S2: a new standard wakes nobody – an untouched standard part is swapped by code, a differing one gets the changed lines once', () => {
@@ -59,24 +59,24 @@ test('S2: a new standard wakes nobody – an untouched standard part is swapped 
   const off = startStandards(s);
   const wes = org.create({ name: 'Wes', role: 'Writer', instructions: 'Write tight.', createdBy: HUMAN_ID });
   const ida = org.create({ name: 'Ida', role: 'Editor', instructions: 'Edit hard.', createdBy: HUMAN_ID });
-  const saved = org.require(wes.id).instructions;
+  const saved = org.instructions(wes.id);
   assert.match(saved, /\n\n<!-- Autark standard: agent · [0-9a-f]{8}\n[\s\S]*\n## What I have here\n[\s\S]*-->$/, 'the rendered standard as the last comment');
   assert.ok(saved.startsWith('# How I work\n') && splitStandard(saved).own.includes('Write tight.'));
   assert.equal(how(saved), commentHow(saved), 'a hire starts with the standard\'s own "# How I work"');
   assert.equal(syncStandard(s, org.require(wes.id)), 'same');
   // Ida made the standard part her own.
-  org.update(ida.id, { instructions: org.require(ida.id).instructions.replace('I own outcomes, not replies', 'I own outcomes, never just replies') }, { by: ida.id });
+  org.update(ida.id, { instructions: org.instructions(ida.id).replace('I own outcomes, not replies', 'I own outcomes, never just replies') }, { by: ida.id });
 
   texts['standard-agent'] = texts['standard-agent'].replace('I own outcomes, not replies', 'I own outcomes');
   assert.equal(syncStandard(s, org.require(wes.id)), 'swapped');
-  const swapped = org.require(wes.id).instructions;
+  const swapped = org.instructions(wes.id);
   assert.match(how(swapped), /I own outcomes: what I leave open/, 'the new standard part, by code');
   assert.ok(splitStandard(swapped).own.includes('Write tight.'), 'the rest of my own text stays');
   assert.equal(how(swapped), commentHow(swapped));
   assert.deepEqual(notes(wes.id), [], 'nothing to read for an untouched part');
 
   assert.equal(syncStandard(s, org.require(ida.id)), 'noted');
-  assert.match(how(org.require(ida.id).instructions), /I own outcomes, never just replies/, 'a text of my own stays as it is');
+  assert.match(how(org.instructions(ida.id)), /I own outcomes, never just replies/, 'a text of my own stays as it is');
   const [note] = notes(ida.id);
   assert.match(note, /^The team's standard for my SYSTEM\.md changed with this version of the app\. My own text differs from the standard it replaces/);
   assert.match(note, /\nwas: [^\n]*I own outcomes, not replies[^\n]*\nnow: [^\n]*I own outcomes: what I leave open/, 'the changed line, old and new');
@@ -92,20 +92,20 @@ test('S2: the kind follows whether the agent leads, not its mode; a report bring
   const off = startStandards(s);
   const ida = org.create({ name: 'Ida', role: 'Researcher', createdBy: HUMAN_ID });
   org.update(ida.id, { mode: 'manager' }, { by: HUMAN_ID });
-  assert.equal(splitStandard(org.require(ida.id).instructions).kind, 'agent', 'a mode alone leads no one');
+  assert.equal(splitStandard(org.instructions(ida.id)).kind, 'agent', 'a mode alone leads no one');
   const head = org.create({ name: 'Hal', template: 'head', createdBy: HUMAN_ID });
-  assert.equal(splitStandard(org.require(head.id).instructions).kind, 'manager', 'a head leads from the start');
+  assert.equal(splitStandard(org.instructions(head.id)).kind, 'manager', 'a head leads from the start');
   org.update(head.id, { mode: 'computer' }, { by: head.id });
-  assert.equal(splitStandard(org.require(head.id).instructions).kind, 'manager', 'a head who borrows a screen mode still leads');
+  assert.equal(splitStandard(org.instructions(head.id)).kind, 'manager', 'a head who borrows a screen mode still leads');
 
   org.create({ name: 'Bo', role: 'Helper', managerId: ida.id, createdBy: HUMAN_ID });
-  const lead = org.require(ida.id).instructions;
+  const lead = org.instructions(ida.id);
   assert.equal(splitStandard(lead).kind, 'manager', 'a report makes Ida one who leads');
   assert.ok(lead.slice(lead.lastIndexOf('<!--')).includes('## Leading'), 'the comment shows the manager standard');
   assert.ok(how(lead).includes('## Leading'), 'her untouched standard part became the manager one by code');
   assert.deepEqual(notes(ida.id), []);
   org.update(ida.id, { instructions: '# How I work\nMine now.\n\n## My role\nLead.' }, { by: ida.id });
-  const after = org.require(ida.id).instructions;
+  const after = org.instructions(ida.id);
   assert.ok(after.startsWith('# How I work\nMine now.\n\n## My role\nLead.\n\n<!-- Autark standard: manager · '), 'the comment is back below my text');
   off();
 });
@@ -116,11 +116,11 @@ test('S2 fix: only an active report makes a lead – an archived one brings the 
   const ida = org.create({ name: 'Ida', role: 'Researcher', createdBy: HUMAN_ID });
   const bo = org.create({ name: 'Bo', role: 'Helper', managerId: ida.id, createdBy: HUMAN_ID });
   assert.equal(leads(org, org.require(ida.id)), true);
-  assert.equal(splitStandard(org.require(ida.id).instructions).kind, 'manager');
+  assert.equal(splitStandard(org.instructions(ida.id)).kind, 'manager');
 
   org.archive(bo.id);
   assert.equal(leads(org, org.require(ida.id)), false, 'an archived report leads nobody');
-  const after = org.require(ida.id).instructions;
+  const after = org.instructions(ida.id);
   assert.equal(splitStandard(after).kind, 'agent', 'the standard of her kind again');
   assert.ok(!how(after).includes('## Leading'), 'and her untouched standard part with it');
   assert.deepEqual(notes(ida.id), [], 'an untouched part is swapped by code, so there is nothing to read');
@@ -133,11 +133,11 @@ test('S2 fix: a report that moves to another manager leaves the old one leading 
   const ida = org.create({ name: 'Ida', role: 'Researcher', createdBy: HUMAN_ID });
   const max = org.create({ name: 'Max', role: 'Analyst', createdBy: HUMAN_ID });
   const bo = org.create({ name: 'Bo', role: 'Helper', managerId: ida.id, createdBy: HUMAN_ID });
-  assert.equal(splitStandard(org.require(ida.id).instructions).kind, 'manager');
+  assert.equal(splitStandard(org.instructions(ida.id)).kind, 'manager');
 
   org.update(bo.id, { managerId: max.id }, { by: HUMAN_ID });
-  assert.equal(splitStandard(org.require(max.id).instructions).kind, 'manager', 'the new manager leads');
-  assert.equal(splitStandard(org.require(ida.id).instructions).kind, 'agent', 'the old one leads no one, without waiting for a restart');
+  assert.equal(splitStandard(org.instructions(max.id)).kind, 'manager', 'the new manager leads');
+  assert.equal(splitStandard(org.instructions(ida.id)).kind, 'agent', 'the old one leads no one, without waiting for a restart');
   off();
 });
 
@@ -146,14 +146,14 @@ test('S2 fix: an own standard part that differs from the held one only in whites
   const off = startStandards(s);
   const lena = org.create({ name: 'Lena', role: 'Writer', createdBy: HUMAN_ID });
   off(); // her own edit stays as it is: live (company-2) one paragraph of the standard stands split over two lines
-  const own = org.require(lena.id).instructions;
+  const own = org.instructions(lena.id);
   const split = own.replace('I own outcomes, not replies: what I leave open, nobody picks up.', 'I own outcomes, not replies:\nwhat I leave open, nobody picks up.');
   assert.notEqual(split, own, 'the paragraph is split in her file');
   org.update(lena.id, { instructions: split }, { by: lena.id });
 
   texts['standard-agent'] = texts['standard-agent'].replace('I own outcomes, not replies', 'I own outcomes');
   assert.equal(syncStandard(s, org.require(lena.id)), 'swapped');
-  assert.match(how(org.require(lena.id).instructions), /I own outcomes: what I leave open/, 'the new standard part, by code');
+  assert.match(how(org.instructions(lena.id)), /I own outcomes: what I leave open/, 'the new standard part, by code');
   assert.deepEqual(notes(lena.id), [], 'no was/now note for a text that reads the same');
 });
 
@@ -161,14 +161,14 @@ test('S2 fix: a change longer than the bound names my own file instead of its li
   const { s, org, notes } = setup();
   const off = startStandards(s);
   const ida = org.create({ name: 'Ida', role: 'Researcher', createdBy: HUMAN_ID });
-  org.update(ida.id, { instructions: org.require(ida.id).instructions.replace('I own outcomes, not replies', 'I own outcomes, never just replies') }, { by: ida.id });
+  org.update(ida.id, { instructions: org.instructions(ida.id).replace('I own outcomes, not replies', 'I own outcomes, never just replies') }, { by: ida.id });
   org.create({ name: 'Bo', role: 'Helper', managerId: ida.id, createdBy: HUMAN_ID }); // she leads now: the manager standard is a frame of its own
 
   const [note] = notes(ida.id);
   assert.match(note, /^The team's standard for my SYSTEM\.md is now the one for agents who lead people\. My own text differs/);
   assert.match(note, /More of it changed than reads as lines: the whole new standard stands as the comment at the end of my SYSTEM\.md\.$/);
   assert.ok(!note.includes('was: ') && !note.includes('now: '), 'past the bound the lines stay out');
-  assert.ok(org.require(ida.id).instructions.includes('## Leading'), 'and that comment holds the manager standard');
+  assert.ok(org.instructions(ida.id).includes('## Leading'), 'and that comment holds the manager standard');
   off();
 });
 
@@ -178,7 +178,7 @@ test('a new person name re-renders the comment (and an untouched standard part) 
   const bo = org.create({ name: 'Bo', role: 'Helper', createdBy: HUMAN_ID });
   settings.profile.name = 'Alexandra';
   assert.equal(syncStandard(s, org.require(bo.id)), 'quiet');
-  const text = org.require(bo.id).instructions;
+  const text = org.instructions(bo.id);
   assert.ok(text.slice(text.lastIndexOf('<!--')).includes('Alexandra'));
   assert.ok(how(text).includes('Alexandra') && !how(text).includes('Ada'), 'the untouched part follows the name');
   assert.deepEqual(notes(bo.id), []);

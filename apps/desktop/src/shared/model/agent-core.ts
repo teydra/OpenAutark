@@ -2,7 +2,8 @@
 // folder (outside the agent-writable workspace) with
 //   agent.json      a readable label (id, name, role) written by the app, plus (B-044) `home`: the agent's
 //                   home project – the ONE place it is stored, so a disk edit counts as the person's edit
-//   SYSTEM.md       the agent's instructions: the ONE text the runtime prompt and the agent editor use
+//   SYSTEM.md       the agent's instructions: the ONE place they live – the prompt, the agent page, exports and the
+//                   tools read and write this file (no table, list or event carries a copy)
 //   skills/<name>/SKILL.md  its Main Skills (agentskills.io front matter name + description, like every skill)
 //   HUMAN.md        (owner 15.11.2026) the person's lines to this agent, last in its system prompt; the person writes
 //                   it on the agent page or as a file, and the agent may change it too (owner 16.11.2026: "die dürfen
@@ -29,9 +30,9 @@ export const MAIN_SKILLS_IN_PROMPT = 40;
 export const MAIN_SKILL_MAX_BYTES = 1024 * 1024;
 
 /**
- * Why SYSTEM.md is not used as it is: missing (written again from the last good instructions),
- * too large, not UTF-8 text, unreadable (a link instead of a file too), the app could not write it,
- * or the agent's id cannot name a folder (an old imported id: its instructions stay in the app only).
+ * Why SYSTEM.md is not used as it is: missing, too large, not UTF-8 text, unreadable (a link instead of a file too) –
+ * the text read last while the app runs stays in use –, the app could not write it, or the agent's id cannot name a
+ * folder (an old imported id: it has no instructions).
  */
 export type AgentCoreProblem = 'missing' | 'too-large' | 'not-text' | 'unreadable' | 'unwritable' | 'no-folder';
 
@@ -78,7 +79,7 @@ export interface AgentCoreInfo {
   folder?: string;
   /** B-044: the home project; absent = not set. */
   home?: AgentHome;
-  /** False while SYSTEM.md cannot be used: the last good instructions stay in use (see notice). */
+  /** False while SYSTEM.md cannot be used: the text read last stays in use while the app runs (see notice). */
   inUse: boolean;
   notice?: AgentCoreNotice;
   /** The agent's Main Skills, alphabetical (also ones waiting for review: `disabled`); `path` is '' outside the owner scope. */
@@ -91,7 +92,8 @@ export interface AgentCoreInfo {
 
 declare module '../api/events.ts' {
   interface EventMap {
-    /** Wave 3: an agent's core folder changed state (a notice came or went, Main Skills changed on disk, B-044: its home project). Topic: system, owner. */
+    /** Wave 3: an agent's core folder changed state (its SYSTEM.md – an edit here or on disk –, a notice came or went, Main
+     *  Skills changed on disk, B-044: its home project). Topic: system – the owner and devices with 'chat'. */
     'agentCore.changed': { agentId: string };
   }
 }

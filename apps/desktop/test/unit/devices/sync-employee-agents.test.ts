@@ -2,6 +2,8 @@
 // company reaches an employee's PC – without its setup, with the person's own personal manager as theirs, once also over
 // a link that already has a cursor; the seat's untouched first-run Manager retires; a chat the person starts there with
 // a company agent goes to the company and the line is delivered there; an employer's agent never runs on the person's PC.
+// Schlank 26.11.2026: the instructions a PC of mine on an older release still puts in its agents row never go on to an
+// employee's PC with it.
 // Owns: these assertions only. Never: a real mesh.
 
 import { test } from 'node:test';
@@ -10,6 +12,7 @@ import { agent } from '../chat/harness.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { fromEmployer } from '../../../src/runtime/devices/sync/employee.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
+import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
@@ -20,9 +23,11 @@ function company() {
   const e = makePc(net, 'dev_e');
   a.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [LENA]);
   const now = a.h.clock.now();
-  const mira = agent('ag_mira', 'Mira', { instructions: 'Private setup of the company.', createdAt: now - 20_000, deviceId: 'dev_a' });
+  const mira = agent('ag_mira', 'Mira', { createdAt: now - 20_000, deviceId: 'dev_a' });
   const leo = agent('ag_leo', 'Leo', { createdAt: now - 20_000, managerId: LENA });
   for (const one of [mira, leo]) { new AgentRepo(a.h.db).save(one); a.h.org.add(one); }
+  // the old instructions column of a database from before SYSTEM.md was the one copy
+  a.h.db.run('UPDATE agents SET instructions = ? WHERE id = ?', ['Private setup of the company.', 'ag_mira']);
   return { net, a, e, now };
 }
 
@@ -96,4 +101,22 @@ test('a chat with one of her own agents stays on her PC', async () => {
   const chat = e.h.chats.create({ agentIds: ['ag_own'], createdBy: 'human' });
   await settle();
   assert.equal(a.h.chats.get(chat.id), undefined);
+});
+
+test('a row from a PC of mine on an older release still carries the instructions: it goes on to the employee\'s PC without them', async () => {
+  const { net, a, e } = company();
+  link(a, e, LENA);
+  link(a, makePc(net, 'dev_old')); // one of my own PCs, on a release whose agents rows carry the instructions
+  assert.ok(await a.sync.catchUp('dev_e', undefined));
+  await settle();
+  const mine = readRow(a.h.services, TABLE.get('agents')!, 'ag_mira', 'dev_a')!;
+  net.calls.length = 0;
+  await a.sync.receive({ items: [{ t: 'agents', id: 'ag_mira', at: a.h.clock.now() + 1_000, row: { ...mine, team: 'Docs', instructions: 'Private setup of the company.' } }] }, 'dev_old');
+  await settle();
+  const sent = net.calls.filter((call) => call.to === 'dev_e' && call.method === 'sync.rows')
+    .flatMap((call) => (call.params as { items?: Array<{ id: string; row?: Record<string, unknown> }> }).items ?? []).filter((item) => item.id === 'ag_mira');
+  assert.equal(sent.length, 1, 'the change itself goes on');
+  assert.equal(sent[0].row?.team, 'Docs');
+  assert.ok(!('instructions' in sent[0].row!), 'the company\'s instructions do not');
+  assert.equal(row(e, 'ag_mira')?.instructions, '');
 });

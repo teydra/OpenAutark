@@ -6,13 +6,14 @@
 // reassignment reach it) and sends back only her own lines and task changes, which the CEO's PC checks like a line
 // from her phone and delivers (anything else is left out quietly); the first link-up's history
 // wakes nobody; a joining PC retires its untouched first-run Manager; B-087: a waiting wake goes at its own PC's
-// link-up, and a catch-up whose link goes sends no further page; taking over a SYSTEM.md that came before its row is an
-// echo, so the row of the PC it came from still wins with its other fields.
+// link-up, and a catch-up whose link goes sends no further page; an agents row carries no instructions (its SYSTEM.md
+// travels as a file), and an older release's copy in one is no change.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
-import { placeSchedules } from '../../../src/runtime/devices/sync/tables.ts';
+import { compared, placeSchedules, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
+import { hashOf } from '../../../src/runtime/devices/sync/stamps.ts';
 import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
@@ -390,38 +391,25 @@ test('a PC that joins the company retires its own untouched first-run Manager on
   assert.equal(b.h.chats.get(direct.id), undefined, 'its empty chat went too');
 });
 
-test('B-087: taking over a SYSTEM.md that came before its row is an echo – the row of the PC it came from still wins, with its other fields', async () => {
+test('Schlank 26.11.2026: the agents row carries no instructions (SYSTEM.md travels as a file); an older release\'s copy in a row is no change and is not written', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b');
   link(a, b);
   const start = a.h.clock.now();
-  const mara = agent('ag_mara', 'Mara', { instructions: 'Write short.', createdAt: start });
+  const mara = agent('ag_mara', 'Mara', { createdAt: start });
   for (const pc of [a, b]) { new AgentRepo(pc.h.db).save(mara); pc.h.org.add(mara); }
+  a.h.db.run('UPDATE agents SET instructions = ? WHERE id = ?', ['Write short.', 'ag_mara']); // the old column of an older database
   assert.ok(await a.sync.catchUp('dev_b', undefined));
   await settle();
-  const edit = (pc: Pc, patch: Partial<typeof mara>) => {
-    const next = { ...new AgentRepo(pc.h.db).get('ag_mara')!, ...patch };
-    new AgentRepo(pc.h.db).save(next);
-    pc.h.bus.emit('agent.upserted', next);
-  };
+  const text = (pc: Pc) => pc.h.db.get<{ instructions: string }>('SELECT instructions FROM agents WHERE id = ?', ['ag_mara'])!.instructions;
+  assert.equal(text(b), '', 'the column never leaves');
 
-  net.up = false; // A's row does not get through; its SYSTEM.md does (the file sync)
-  a.h.clock.set(start + 1_000);
-  edit(a, { team: 'Docs', instructions: 'Write long.' });
-  b.h.clock.set(start + 2_000); // B takes the file over later by its clock
-  b.stamps.echo.add('agents/ag_mara');
-  edit(b, { instructions: 'Write long.' });
-  assert.ok(b.stamps.get('agents/ag_mara')!.at < start + 1_000, 'stamped just after its last stamp, not now');
-  assert.equal(b.stamps.echo.size, 0, 'used once');
-
-  net.up = true;
-  assert.ok(await b.sync.catchUp('dev_a', undefined));
-  assert.ok(await a.sync.catchUp('dev_b', undefined));
-  await settle();
-  for (const pc of [a, b]) {
-    const row = new AgentRepo(pc.h.db).get('ag_mara')!;
-    assert.equal(row.team, 'Docs', `${pc.id} keeps A's other field`);
-    assert.equal(row.instructions, 'Write long.');
-  }
+  const table = TABLE.get('agents')!;
+  const row = readRow(b.h.services, table, 'ag_mara', 'dev_b')!;
+  assert.ok(!('instructions' in row));
+  assert.equal(hashOf(compared(table, { ...row, instructions: 'Write long.' })), hashOf(compared(table, row)), 'a row from an older release that carries them is no change');
+  table.write!({ ...row, team: 'Docs', instructions: 'Write long.' }, { s: b.h.services, first: false }, true);
+  assert.equal(text(b), '', 'and its copy is not written');
+  assert.equal(new AgentRepo(b.h.db).get('ag_mara')!.team, 'Docs', 'its other fields are');
 });

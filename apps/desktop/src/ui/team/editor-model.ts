@@ -38,11 +38,12 @@ function cleanName(value: string): string {
   return value.trim().replace(/\s+/gu, ' ');
 }
 
-export function draftOf(agent: Agent): EditorDraft {
+/** The draft of `agent` with `instructions` – its SYSTEM.md as the page read it (agents.instructions). */
+export function draftOf(agent: Agent, instructions: string): EditorDraft {
   return {
     name: agent.name,
     role: agent.role,
-    instructions: agent.instructions,
+    instructions,
     avatar: { ...agent.avatar },
   };
 }
@@ -59,14 +60,14 @@ function sameAvatar(a: Avatar, b: Avatar): boolean {
   return a.kind === b.kind && a.value === b.value && (a.color ?? -1) === (b.color ?? -1);
 }
 
-/** Only what changed. A generated-initials avatar with the same color is left out on a rename: the runtime renews the letters itself and keeps the stored color. */
-export function editorPatch(agent: Agent, draft: EditorDraft): EditorPatch {
+/** Only what changed (`instructions`: the text the draft started from). A generated-initials avatar with the same color is left out on a rename: the runtime renews the letters itself and keeps the stored color. */
+export function editorPatch(agent: Agent, instructions: string, draft: EditorDraft): EditorPatch {
   const patch: EditorPatch = {};
   const name = cleanName(draft.name);
   if (name && name !== agent.name) patch.name = name;
   const role = draft.role.trim();
   if (role !== agent.role) patch.role = role;
-  if (draft.instructions !== agent.instructions) patch.instructions = draft.instructions;
+  if (draft.instructions !== instructions) patch.instructions = draft.instructions;
   const avatar = draftAvatar(draft, agent.name);
   const lettersOnly = agent.avatar.kind === 'initials' && avatar.kind === 'initials' && (avatar.color ?? -1) === (agent.avatar.color ?? -1);
   if (!lettersOnly && !sameAvatar(avatar, agent.avatar)) patch.avatar = avatar;

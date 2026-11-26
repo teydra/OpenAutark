@@ -41,7 +41,7 @@ const until = async (ready: () => boolean, what: string) => {
 };
 
 /** Fake services around a real database and clock: two connected work models on one Codex plan account and the runs the prompt's lines read. */
-function world(options: { runs?: Array<Partial<Run>>; models?: ModelInfo[]; agent?: Partial<Agent>; language?: string } = {}) {
+function world(options: { runs?: Array<Partial<Run>>; models?: ModelInfo[]; agent?: Partial<Agent> & { instructions?: string }; language?: string } = {}) {
   const h = harness();
   const ada = agent(ADA, 'Ada', { role: 'bookkeeper', ...options.agent });
   h.org.add(ada);

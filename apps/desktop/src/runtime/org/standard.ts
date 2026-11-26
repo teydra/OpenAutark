@@ -11,9 +11,11 @@
 // line naming its own file, once as a note with its next turn
 // (media/outputs.ts saveOutputNotes, the row agents/turn-finish.ts hands over). A comment that is missing (a hire, an edit
 // that dropped it) or only renders other names comes back quietly. Only the agent's home PC writes it, so two PCs on
-// different versions never take turns. 25.11.2026: nor does a row from a PC on an older release put its older comment over this
-// one (keepNewerStandard, called where a synced agents row is written – devices/sync/tables.ts), and a wake that PC raises
-// about it is dropped on arrival (devices/sync/rows.ts wakeHere).
+// different versions never take turns; 25.11.2026: a wake a PC on an older release raises about it is dropped on arrival
+// (devices/sync/rows.ts wakeHere). The text is SYSTEM.md's (org.instructions): an edit there – here, on disk or from a
+// linked PC – is checked like an edit in the app ('agentCore.changed'). An agent without a usable SYSTEM.md on disk
+// (removed, a linked PC's still on its way, a file too large or not text) gets no comment: a file holding only the comment
+// would be the newer one for the file sync and replace the real text on every linked PC, or push the person's file aside.
 // Owns: the comment's form, which standard an agent has, keeping it current, the swap and that note. Never: changes the
 // agent's own text above the comment except the swap of an untouched standard part.
 
@@ -27,10 +29,11 @@ import { saveOutputNotes } from '../media/outputs.ts';
 import { CHANGED_MAX, changedLines } from '../agents/volatile-delta.ts';
 import { systemMdValues } from './hire.ts';
 import { ownHowIWork } from './system-parts.ts';
+import '../contracts/agent-core.ts';
 
 export type StandardKind = 'manager' | 'agent';
 export interface Standard { kind: StandardKind; rev: string; text: string }
-type Deps = Pick<RuntimeServices, 'db' | 'org' | 'clock' | 'settings' | 'log'> & Partial<Pick<RuntimeServices, 'prompts'>>;
+type Deps = Pick<RuntimeServices, 'db' | 'org' | 'clock' | 'settings' | 'log'> & Partial<Pick<RuntimeServices, 'prompts' | 'agentCore'>>;
 
 /** Templates whose hires lead an area from the start. */
 export const LEAD_TEMPLATES: ReadonlySet<string> = new Set(['manager', 'head']);
@@ -88,49 +91,24 @@ export function standardNote(kind: StandardKind, before: StandardKind | undefine
   return `${lead} My own text differs from the standard it replaces, so it stays as it is; where a changed line fits my work, I bring my own text in line with it (skill system-prompt). ${body}`;
 }
 
-/**
- * The revisions (the `rev` of a comment) of every standard this app shipped before the one in force – the shipped files
- * standard-agent.md and standard-manager.md (git log of resources/prompts). A comment naming one of them is an older
- * standard; a hash alone cannot say which of two is newer, so whoever edits a shipped standard adds the revision it
- * replaces here (the test prints the current ones). 25.11.2026: ORENDA – a 0.3.9 PC wrote its own older standard back.
- */
-export const OLDER_REVS: ReadonlySet<string> = new Set([
-  'dbc85f70', '6e355391', '4625c7cb', '9f832c5f', // standard-agent.md: 0.3.6, 0.3.6+, 0.3.9, 0.3.10
-  'd899ddc2', '7d0c498a', 'be0d6424', '6463e3d3', // standard-manager.md: the same releases
-]);
-
-/**
- * `incoming` instructions of an agent from another PC, with this PC's comment kept when the incoming one only holds an
- * older standard (a PC on an older release keeps writing its own): never an older standard over a newer one. The text
- * above the comment is the incoming one, so a real edit arrives. Only on the PC that keeps the comment itself (not
- * the agent's home elsewhere), and only against a revision known to be older – an unknown one may be newer.
- */
-export function keepNewerStandard(s: Pick<RuntimeServices, 'org' | 'db'>, agentId: string, local: string, incoming: string): string {
-  const here = splitStandard(local);
-  const there = splitStandard(incoming);
-  if (!here.rev || !there.rev || !OLDER_REVS.has(there.rev) || OLDER_REVS.has(here.rev)) return incoming;
-  if (here.kind === there.kind && here.rev === there.rev) return incoming;
-  if (homeElsewhere(s, agentId)) return incoming;
-  const kept = [...local.matchAll(BLOCKS)].at(-1)?.[0].trim();
-  return kept ? `${there.own}\n\n${kept}` : incoming;
-}
-
 /** The same text: whitespace (a paragraph split over two lines) reads alike, so it counts as untouched. */
 const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
 /** Brings the standard comment of `agent` up to date; returns what happened. */
 export function syncStandard(s: Deps, agent: Agent): 'same' | 'quiet' | 'swapped' | 'noted' {
   if (agent.archivedAt !== undefined || !s.prompts || homeElsewhere(s, agent.id)) return 'same';
+  if (s.agentCore?.inUse(agent.id) === false) return 'same'; // no usable SYSTEM.md on disk: nothing to keep current (see the header)
   const standard = standardOf(s.prompts, standardKind(leads(s.org, agent)), systemMdValues(s.settings.get()));
   if (!standard.text) return 'same'; // a broken install: no standard to keep
-  const { own, kind, rev, held } = splitStandard(agent.instructions);
+  const current = s.org.instructions(agent.id);
+  const { own, kind, rev, held } = splitStandard(current);
   const fresh = !kind || (kind === standard.kind && rev === standard.rev); // missing, or only other names rendered
   const oldHow = held !== undefined ? ownHowIWork(held.replaceAll('-- >', '-->')).how : '';
   const mine = ownHowIWork(own);
   const swap = oldHow !== '' && sameText(mine.how, oldHow) ? ownHowIWork(standard.text).how : '';
   const text = swap ? [swap, mine.rest].filter(Boolean).join('\n\n') : own;
   const next = withStandard(text, standard);
-  if (next === agent.instructions) return 'same';
+  if (next === current) return 'same';
   s.org.update(agent.id, { instructions: next }, { by: HUMAN_ID, reason: swap ? 'The standard part of SYSTEM.md follows the new standard.' : 'The standard comment in SYSTEM.md is current again.' });
   if (swap || fresh) return swap && !fresh ? 'swapped' : 'quiet';
   const lines = held !== undefined ? changedLines(held, standard.text) : [];
@@ -151,7 +129,7 @@ export function warnKeepFailure(log: Deps['log'], agentId: string, error: unknow
 }
 
 /** At runtime start every agent's comment, then each agent the org announces (a hire, an edit, a new manager) and everyone
- *  whose kind that changed. */
+ *  whose kind that changed, and each agent whose SYSTEM.md changed. */
 export function startStandards(s: Deps & Pick<RuntimeServices, 'bus'>): () => void {
   const busy = new Set<string>(); // the update below announces the agent again
   const sync = (agent: Agent | undefined) => {
@@ -162,22 +140,24 @@ export function startStandards(s: Deps & Pick<RuntimeServices, 'bus'>): () => vo
     } finally { busy.delete(agent.id); }
   };
   for (const agent of s.org.list()) sync(agent);
-  return s.bus.on('agent.upserted', (agent: Agent) => {
+  const offFile = s.bus.on('agentCore.changed', ({ agentId }) => sync(s.org.get(agentId))); // SYSTEM.md changed (on disk too)
+  const offAgent = s.bus.on('agent.upserted', (agent: Agent) => {
     sync(agent);
     // Everyone whose comment now holds the other kind: the new manager of a report, one whose last report left or moved on.
     try {
       const all = s.org.list();
-      const org = { list: () => all }; // one read of the org for every check
+      const org = { list: () => all, instructions: (id: string) => s.org.instructions(id) }; // one read of the org for every check
       for (const other of all) if (other.id !== agent.id && kindChanged(org, other)) sync(other);
     } catch (error) {
       s.log.warn('standard kinds not re-checked', { agentId: agent.id, error: String((error as Error)?.message ?? error) });
     }
   });
+  return () => { offFile(); offAgent(); };
 }
 
 /** True when the kind in `agent`'s comment is no longer the kind it leads by. */
-function kindChanged(org: Pick<RuntimeServices['org'], 'list'>, agent: Agent): boolean {
+function kindChanged(org: Pick<RuntimeServices['org'], 'list' | 'instructions'>, agent: Agent): boolean {
   if (agent.archivedAt !== undefined) return false;
-  const { kind } = splitStandard(agent.instructions);
+  const { kind } = splitStandard(org.instructions(agent.id));
   return kind !== undefined && kind !== standardKind(leads(org, agent));
 }

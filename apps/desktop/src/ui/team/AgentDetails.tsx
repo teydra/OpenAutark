@@ -213,7 +213,7 @@ function FolderSection(props: { agent: Agent }) {
     const offCore = rpc.on('agentCore.changed', (event) => { if (event.agentId === agent.id) load(); });
     const offSkills = rpc.on('skills.changed', load);
     return () => { alive = false; offCore(); offSkills(); };
-  }, [agent.id, agent.instructions]);
+  }, [agent.id]);
   const main = info?.mainSkills ?? [];
   const own = agent.skills.filter((skill) => !main.some((entry) => entry.name === skill));
   if (!info && !own.length) return null;

@@ -26,7 +26,7 @@ test('seed: exactly one personal manager, no spaces, idempotent', () => {
   assert.equal(manager.template, 'manager');
   assert.equal(manager.mode, 'manager');
   assert.equal(manager.managerId, undefined);
-  assert.ok(manager.instructions.includes('personal manager – their right hand'));
+  assert.ok(org.instructions(manager.id).includes('personal manager – their right hand'));
   assert.equal(org.ensureSeed(), undefined);
   assert.equal(org.list().length, 1);
   assert.deepEqual(org.spaces(), []);

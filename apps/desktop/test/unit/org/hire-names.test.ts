@@ -44,10 +44,10 @@ test('agents.update: my instructions are my whole SYSTEM.md – written as I sen
     agentTools.find((tool) => tool.name === 'agents.update')!.run(args, { agent: manager, runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => undefined } as ToolContext);
   const text = '## My role\nChief of staff for Ada.\n\n## What I have here\n- Budget 50 EUR a month (Ada, 05.11.).';
   await update({ instructions: text });
-  assert.equal(org.require(manager.id).instructions, text);
+  assert.equal(org.instructions(manager.id), text);
   const mine = `# How I work\nMy own way.\n\n${text}`;
   await update({ instructions: mine });
-  assert.equal(org.require(manager.id).instructions, mine, 'an own How I work on top stays mine');
+  assert.equal(org.instructions(manager.id), mine, 'an own How I work on top stays mine');
 });
 
 test('agents.update (B-078): another agent\'s SYSTEM.md is theirs – instructions are left out with a chat hint, other fields still apply', async () => {
@@ -56,14 +56,15 @@ test('agents.update (B-078): another agent\'s SYSTEM.md is theirs – instructio
   const update = (args: Record<string, unknown>, as: Agent = manager): Promise<ToolOutput> =>
     agentTools.find((tool) => tool.name === 'agents.update')!.run(args, { agent: as, runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => undefined } as ToolContext);
   const mara = org.require(data(await create({ name: 'Mara', role: 'Researcher', instructions: 'Find sources.' })).agentId);
+  const before = org.instructions(mara.id);
   const only = await update({ agentId: mara.id, instructions: 'Something else.' });
   assert.equal(only.isError, true);
   assert.match(String(only.content.map((part) => ('text' in part ? part.text : '')).join('')), /Nothing written\. SYSTEM\.md is Mara's own – they write it themselves\. I tell Mara in a chat what I would change/);
-  assert.equal(org.require(mara.id).instructions, mara.instructions, 'her text stays');
+  assert.equal(org.instructions(mara.id), before, 'her text stays');
   const mixed = data(await update({ agentId: mara.id, instructions: 'Something else.', role: 'Research lead' }));
   assert.match(mixed.instructions, /^Left as it is\. SYSTEM\.md is Mara's own/);
   assert.equal(org.require(mara.id).role, 'Research lead', 'the other fields apply');
-  assert.equal(org.require(mara.id).instructions, mara.instructions);
+  assert.equal(org.instructions(mara.id), before);
 });
 
 test('the free first name is stable per seed and skips taken names', () => {
@@ -90,7 +91,7 @@ test('agents.create: a name given stands as given, a missing name becomes a firs
   assert.doesNotMatch(mara.system.text, /# How I work|<<|Still open|<!--/, 'no standard text and no slots in the result');
   assert.match(mara.system.next, /^Mara starts from the team's standard SYSTEM\.md with the "who you are" I gave under "## My role" \(above: that part\) and makes the file their own in their first turn \(skill system-prompt\)\. I start Mara now with the brief for it: a first line in our 1:1 \(chat\.direct\)/);
   assert.match(mara.system.next, /\(tasks\.add for Mara\)\. Then I read what they wrote/, 'the field tasks.add takes');
-  assert.match(org.get(mara.agentId)!.instructions, /^# How I work\n[\s\S]*\n\n## My role\nResearcher\./, 'the hire itself starts from the whole standard');
+  assert.match(org.instructions(mara.agentId), /^# How I work\n[\s\S]*\n\n## My role\nResearcher\./, 'the hire itself starts from the whole standard');
   const designer = org.get(team.results[2].agentId)!;
   assert.ok(FIRST_NAMES.includes(designer.name), `a free first name: ${designer.name}`);
   assert.equal(designer.role, 'Designer');
@@ -113,10 +114,10 @@ test('agents.create (B-078): a head stands beside me and reports to the person; 
   assert.equal(head.ok, true);
   assert.equal(org.get(head.agentId)!.managerId, undefined, 'reports to the person');
   assert.equal(org.get(head.agentId)!.mode, 'manager');
-  const text = org.get(head.agentId)!.instructions;
+  const text = org.instructions(head.agentId);
   assert.match(text, /## My role\nHead of programming\.\n[^\n]+\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\nI lead the software work\.\n\n## What I have here\n/, 'head.md stays, the creator\'s "who you are" below it');
   const own = data(await create({ template: 'head', name: 'Rosa', role: 'Head of design', instructions: '## My role\nHead of design.\n\nI lead the look.\n\n## What I have here\n- The Figma account.' }));
-  assert.match(org.get(own.agentId)!.instructions, /\n\n## My role\nHead of design\.\n\nI lead the look\.\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\n## What I have here\n- The Figma account\.$/, 'an own part with its headings keeps them; head.md goes into the role');
+  assert.match(org.instructions(own.agentId), /\n\n## My role\nHead of design\.\n\nI lead the look\.\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\n## What I have here\n- The Figma account\.$/, 'an own part with its headings keeps them; head.md goes into the role');
   const under = data(await create({ template: 'head', name: 'Quinn', role: 'Head of video', managerId: manager.id }));
   assert.equal(org.get(under.agentId)!.managerId, manager.id);
 });

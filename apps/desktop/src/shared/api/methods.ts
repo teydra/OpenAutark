@@ -75,10 +75,12 @@ export interface Methods {
   'spaces.archive': { params: { id: string }; result: { ok: true } };
   'agents.list': { params: { includeArchived?: boolean } | void; result: Agent[] };
   'agents.get': { params: { id: string }; result: Agent };
+  /** The agent's instructions: its SYSTEM.md as it is now ('' without one) – the agent page reads them here, no list carries them. */
+  'agents.instructions': { params: { id: string }; result: { text: string } };
   'agents.org': { params: void; result: OrgNode[] };
   'agents.templates': { params: void; result: AgentTemplate[] };
   'agents.create': { params: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string }; result: Agent };
-  'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'instructions' | 'mode' | 'skills' | 'modelPolicy' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { /** null: no manager (the top of the org). */ managerId?: string | null }; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };
+  'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'mode' | 'skills' | 'modelPolicy' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { /** The whole new SYSTEM.md. */ instructions?: string; /** null: no manager (the top of the org). */ managerId?: string | null }; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };
   'agents.archive': { params: { id: string }; result: { ok: true } };
   /** O6: brings an archived agent back (under its old manager while active, else the person). */
   'agents.restore': { params: { id: string }; result: Agent };

@@ -93,7 +93,8 @@ test('scopes: spaces limit the agents a person works with; start chats can be of
   assert.ok(after.allowedMethods.includes('chats.members') && after.allowedMethods.includes('messages.send'), 'the chats she is added to still work');
   const agents = await again.call<Agent[]>('agents.list');
   const research = agents.find((agent) => agent.id === 'ag_research')!;
-  assert.equal(research.instructions, '', 'no agent setup for people');
+  assert.ok(!('instructions' in research), 'no agent setup for people');
+  await assert.rejects(again.call('agents.instructions', { id: 'ag_research' }), 'nor its SYSTEM.md');
   assert.equal(research.managerId, 'ag_manager');
 });
 

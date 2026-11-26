@@ -34,6 +34,9 @@ export function writeOldProfile(dataDir: string): void {
   mkdirSync(blob, { recursive: true });
   writeFileSync(path.join(blob, IMAGE_ID), IMAGE);
   mkdirSync(path.join(dataDir, 'accounts', FIXTURE.codexId), { recursive: true });
+  // 0.3.9 kept Mira's instructions in her SYSTEM.md (and a copy in the row, which this version no longer reads)
+  mkdirSync(path.join(dataDir, 'agents', FIXTURE.managerId), { recursive: true });
+  writeFileSync(path.join(dataDir, 'agents', FIXTURE.managerId, 'SYSTEM.md'), 'Keep the team small.\n');
 
   const db = new Db(path.join(dataDir, 'workforce.db'));
   migrate(db, { until: OLD_SCHEMA });

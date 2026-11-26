@@ -113,7 +113,7 @@ const OWN_MAX = 2500;
  * live voice is – my own part of SYSTEM.md (from "## My role" on: my role and the way I speak) and how I address the
  * person, as a colleague in our chats does. The realtime brief and the talker (calls/talker.ts) share these lines.
  */
-export function voiceSelf(s: Pick<RuntimeServices, 'agentCore'> & Partial<Pick<RuntimeServices, 'prompts'>>, agent: Agent | undefined, person: string): string[] {
+export function voiceSelf(s: Pick<RuntimeServices, 'org'> & Partial<Pick<RuntimeServices, 'prompts'>>, agent: Agent | undefined, person: string): string[] {
   const whole = agent ? coreInstructions(s, agent).trim() : ''; // SYSTEM.md, as in the agent's prompt
   const own = ownHowIWork(whole).rest; // an own "# How I work" on top stays with my turns
   return [
@@ -123,7 +123,7 @@ export function voiceSelf(s: Pick<RuntimeServices, 'agentCore'> & Partial<Pick<R
 }
 
 /** How the realtime model speaks in this chat. */
-export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 'settings' | 'agentCore'> & Partial<Pick<RuntimeServices, 'prompts'>>, agentId: string, conversationId: string): string {
+export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 'settings'> & Partial<Pick<RuntimeServices, 'prompts'>>, agentId: string, conversationId: string): string {
   const agent = s.org.get(agentId);
   const name = agent?.name ?? 'the agent';
   let person = '';

@@ -18,7 +18,7 @@ function writeSkill(dir: string, name: string, front: string, body = 'Steps.') {
 }
 
 function agent(id: string, skills: string[] = []): Agent {
-  return { id, name: id, role: '', avatar: { kind: 'initials', value: 'A' }, instructions: '', mode: 'general', skills,
+  return { id, name: id, role: '', avatar: { kind: 'initials', value: 'A' }, mode: 'general', skills,
     modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0 };
 }
 

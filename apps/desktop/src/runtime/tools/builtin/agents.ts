@@ -24,7 +24,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import { failure, json } from '../types.ts';
 import { resolveDevice } from '../registry.ts';
-import type { Agent } from '../../../shared/model/org.ts';
+import type { Agent, AgentPatch } from '../../../shared/model/org.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { paletteIndex } from '../../org/avatar.ts';
 import { homeElsewhere, isCeoPc, liveHomes, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
@@ -128,7 +128,7 @@ const updateAgent = defineTool<UpdateArgs>({
     const targetId = args.agentId ?? ctx.agent.id;
     const target = ctx.services.org.get(targetId);
     if (!target) return failure('Agent not found.');
-    const patch: Partial<Agent> = {};
+    const patch: AgentPatch = {};
     const ranOn = turnsRunOn(ctx, targetId); // Umzug 21.11.2026: undefined = its turns run here
     if (args.device !== undefined) {
       if (ctx.split && targetId === ctx.agent.id) return failure(OWN_MOVE_IN_PART); // review L3: a part never moves (and so stops) itself

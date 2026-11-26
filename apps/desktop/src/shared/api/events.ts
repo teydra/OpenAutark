@@ -49,8 +49,8 @@ export interface EventMap {
   /** A skill was saved or deleted (skills are plain SKILL.md folders); topic 'system' (owner). */
   'skills.changed': { name?: string };
   // org
-  /** To a device (phone/browser) without `instructions` when only status, step note and time changed since that connection
-   *  got the agent (runtime/rpc/scopes.ts deviceAgent; the UI keeps the known ones). A new step note alone is no agent.upserted. */
+  /** The agent without its instructions (SYSTEM.md: agents.instructions; a change there is 'agentCore.changed'). A new step
+   *  note alone is no agent.upserted. */
   'agent.upserted': Agent;
   'agent.removed': { id: string };
   'agent.activity': { active: AgentActivity[] };

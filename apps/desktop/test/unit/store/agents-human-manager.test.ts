@@ -13,7 +13,7 @@ test("an agent whose manager is 'human' saves with foreign keys on: person_manag
   const db = memoryDb();
   assert.equal(Number(db.get<{ foreign_keys: number }>('PRAGMA foreign_keys')?.foreign_keys), 1, 'the check runs with foreign keys on');
   const repo = new AgentRepo(db);
-  const hired = agent('ag_orenda_test', 'Anna', { instructions: '', managerId: 'human', createdAt: 1, updatedAt: 1 });
+  const hired = agent('ag_orenda_test', 'Anna', { managerId: 'human', createdAt: 1, updatedAt: 1 });
 
   assert.doesNotThrow(() => repo.save(hired));
   const stored = db.get<{ manager_id: string | null; person_manager_id: string | null }>(
@@ -23,17 +23,17 @@ test("an agent whose manager is 'human' saves with foreign keys on: person_manag
   assert.equal(repo.get(hired.id)?.managerId, 'human', 'read back as the same manager');
 });
 
-test("a later save of that agent (rename, instructions) succeeds and keeps 'human' as its manager", () => {
+test("a later save of that agent (rename, role) succeeds and keeps 'human' as its manager", () => {
   const db = memoryDb();
   const repo = new AgentRepo(db);
   const hired = agent('ag_orenda_test2', 'Anna', { managerId: 'human', createdAt: 1, updatedAt: 1 });
   repo.save(hired);
 
-  const renamed = { ...repo.get(hired.id)!, name: 'Anna B.', instructions: '# Mine\nText.', updatedAt: 2 };
+  const renamed = { ...repo.get(hired.id)!, name: 'Anna B.', role: 'Bookkeeper', updatedAt: 2 };
   assert.doesNotThrow(() => repo.save(renamed));
   const back = repo.get(hired.id);
   assert.equal(back?.name, 'Anna B.');
-  assert.equal(back?.instructions, '# Mine\nText.');
+  assert.equal(back?.role, 'Bookkeeper');
   assert.equal(back?.managerId, 'human');
 });
 

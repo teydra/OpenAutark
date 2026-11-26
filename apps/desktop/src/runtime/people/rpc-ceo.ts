@@ -1,5 +1,6 @@
 // What a person with the role 'ceo' calls beyond a member (F13, owner 15.11.2026: "zwei CEOs … der auch praktisch über den
-// Agents, über den Managern steht"): the hire templates; hiring, editing, archiving and restoring agents with the owner's
+// Agents, über den Managern steht"): the hire templates; an agent's instructions (agents.instructions); hiring, editing,
+// archiving and restoring agents with the owner's
 // own checks (rpc/handlers/org.ts); adding, editing, inviting, revoking and removing the members of the organisation with
 // their devices, audit lines and chats as metadata (people/service.ts) – ids in their view (perspective.ts). The owner's
 // row, another CEO's and the role itself stay the owner's, and so do the setup, place and SYSTEM.md of his own agents
@@ -45,9 +46,9 @@ function peopleOf(ctx: HandlerContext): PeopleService {
 /** An agent's setup and place: the owner's own agents keep them as he set them (access.ts ownersOwnAgent). */
 const OWNERS_SETUP = ['instructions', 'mode', 'skills', 'managerId', 'spaceId', 'deviceId'];
 
-/** An agent as the CEO sees it: whole, the owner's own without their SYSTEM.md. */
-function seen(ctx: HandlerContext, ceo: Person, agent: Agent): Agent {
-  return viewAgent(ceo.id, agent, true, ownersOwnAgent(ctx.services.org, ceo.id, agent));
+/** An agent as the CEO sees it: whole (its SYSTEM.md is agents.instructions). */
+function seen(ceo: Person, agent: Agent): Agent {
+  return viewAgent(ceo.id, agent, true);
 }
 
 /** The member `viewIdOf` names (in the CEO's view) – never the owner or a CEO, themselves included. */
@@ -61,6 +62,11 @@ function memberOf(ctx: HandlerContext, ceo: Person, viewIdOf: string): Person {
 export function registerPersonCeo(table: HandlerTable, chatsOf: (services: RuntimeServices, personId: string) => PersonChat[]): void {
   // ---------------------------------------------------------------- agents
   table.addPerson('agents.templates', (_params, ctx) => { caller(ctx); return ctx.services.org.templates(); }, CEO);
+  table.addPerson('agents.instructions', (params, ctx) => {
+    const person = caller(ctx);
+    const agent = ctx.services.org.require(id(input(params)));
+    return { text: ownersOwnAgent(ctx.services.org, person.id, agent) ? '' : ctx.services.org.instructions(agent.id) }; // the owner's own: not his SYSTEM.md
+  }, CEO);
   table.addPerson('agents.create', (params, ctx) => {
     const person = caller(ctx);
     const hire = hireInput(params, person.id);
@@ -68,7 +74,7 @@ export function registerPersonCeo(table: HandlerTable, chatsOf: (services: Runti
     // A hire names an agent as manager (org/hire.ts); a person manager is set right after it, the owner is the top.
     const agent = ctx.services.org.create({ ...hire, managerId: managerId && !isHumanActor(managerId) ? managerId : undefined });
     const placed = managerId && isPersonId(managerId) ? ctx.services.org.update(agent.id, { managerId }, { by: person.id }) : agent;
-    return seen(ctx, person, placed);
+    return seen(person, placed);
   }, CEO);
   table.addPerson('agents.update', (params, ctx) => {
     const person = caller(ctx);
@@ -78,12 +84,12 @@ export function registerPersonCeo(table: HandlerTable, chatsOf: (services: Runti
       throw new WorkforceError('forbidden', 'This agent works for the owner personally – its instructions, mode, skills and place stay as he set them.', { details: { agentId: o.id } });
     }
     if (patch && typeof patch === 'object' && typeof (patch as Obj).managerId === 'string') (patch as Obj).managerId = realId(person.id, (patch as Obj).managerId as string);
-    return seen(ctx, person, updateAgent({ ...o, patch }, ctx, person.id));
+    return seen(person, updateAgent({ ...o, patch }, ctx, person.id));
   }, CEO);
   table.addPerson('agents.archive', (params, ctx) => archiveAgent(params, ctx, caller(ctx).id), CEO);
   table.addPerson('agents.restore', (params, ctx) => {
     const person = caller(ctx);
-    return seen(ctx, person, ctx.services.org.restore(id(input(params)), { by: person.id }));
+    return seen(person, ctx.services.org.restore(id(input(params)), { by: person.id }));
   }, CEO);
 
   // ---------------------------------------------------------------- members of the organisation
