@@ -29,6 +29,7 @@ import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
+import { MessageRepo } from '../chat/message-repo.ts';
 import { bad, id, input, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optText, text } from '../rpc/params.ts';
 import { externalChat, externalMessage, isTopic, maySubscribe } from '../rpc/scopes.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
@@ -161,8 +162,7 @@ function send(params: unknown, ctx: HandlerContext): Message {
   if (priority === 'important' && as) bad('priority', "'normal' for a sender behind the connector (only the connector itself posts important messages)");
   const clientId = optText(o, 'clientId', { max: 100 });
   const key = clientId ? `ext:${scope.tokenId}:${clientId}` : undefined;
-  const repeatedId = key ? s.db.get<{ id: string }>('SELECT id FROM messages WHERE conversation_id = ? AND client_id = ?', [scope.conversationId, key])?.id : undefined;
-  const repeated = repeatedId ? s.chats.message(repeatedId) : undefined;
+  const repeated = key ? new MessageRepo(s.db).sent(scope.conversationId, key) : undefined;
   if (repeated) return externalMessage(repeated); // the same answer again: no new sender, line or count
   checkRate(s, scope);
   const message = s.chats.send({

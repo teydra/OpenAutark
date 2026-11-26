@@ -6,15 +6,30 @@
 // also writes the time (a run's answer is dated when it arrives, chat/publish-message.ts – a synced row carries it to every
 // PC and the phone). emptyAnswered finds the
 // empty failed or platform-stopped rows of this PC's runs that their author answered later in the same chat (chat/lifecycle.ts).
+// Schlank 26.11.2026 (one id): a sender's clientId names the message itself (messageIdFor) – the same line given twice, to
+// this PC or to another one that syncs later, is one row with one id. The old client_id column is no longer written; it
+// is read only to recognise the repeat of a line an older version stored (sent).
 // Never: emits events or assigns seq on its own (the service reserves seq in its transaction).
 
+import { createHash } from 'node:crypto';
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import { nul, opt, optNumber } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { isId, newId } from '../../shared/ids.ts';
 import type { Attachment, Message, MessageMeta } from '../../shared/model/chat.ts';
 
 type Row = Record<string, unknown>;
+
+/**
+ * The id of a message sent with `clientId`: a page makes a message id itself (shared/ids.ts newId('msg')) and that is the
+ * id; any other sender's key (a bridge's, an app's, the phone apps' own) becomes one by its hash with the chat. Without a
+ * key the message gets a fresh id.
+ */
+export function messageIdFor(conversationId: string, clientId: string | undefined, now: number): string {
+  if (!clientId) return newId('msg', now);
+  if (isId(clientId, 'msg')) return clientId;
+  return `msg_${createHash('sha256').update(`${conversationId}\n${clientId}`).digest('hex').slice(0, 32)}`;
+}
 
 export function toMessage(row: Row): Message {
   const message: Message = {
@@ -37,7 +52,6 @@ export function toMessage(row: Row): Message {
   const runId = opt<string>(row.run_id);
   const taskId = opt<string>(row.task_id);
   const editedAt = optNumber(row.edited_at);
-  if (message.authorId === HUMAN_ID && typeof row.client_id === 'string' && row.client_id) message.clientId = row.client_id;
   if (replyTo) message.replyTo = replyTo;
   if (runId) message.runId = runId;
   if (taskId) message.taskId = taskId;
@@ -60,18 +74,25 @@ export class MessageRepo {
     return row ? toMessage(row) : undefined;
   }
 
-  byClientId(conversationId: string, clientId: string): Message | undefined {
+  /**
+   * The message a send with `clientId` made before: the row with its id (messageIdFor) – or, for a line stored by 0.3.20
+   * or older (a random id, the key in client_id), that row: a sender that repeats such a line across the update (a
+   * connector's resend, a phone's retry) still gets it back instead of a second line. Leaves with the client_id column.
+   */
+  sent(conversationId: string, clientId: string): Message | undefined {
+    const known = this.get(messageIdFor(conversationId, clientId, 0));
+    if (known) return known;
     const row = this.db.get<Row>('SELECT * FROM messages WHERE conversation_id = ? AND client_id = ?', [conversationId, clientId]);
     return row ? toMessage(row) : undefined;
   }
 
-  insert(m: Message, clientId?: string): void {
+  insert(m: Message): void {
     this.db.run(
       `INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, kind, body, attachments, mentions, priority,
-         reply_to, run_id, task_id, state, silent, meta, client_id, created_at, edited_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         reply_to, run_id, task_id, state, silent, meta, created_at, edited_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [m.id, m.conversationId, m.seq, m.authorId, m.authorKind, m.kind, m.body, toJson(m.attachments), toJson(m.mentions),
-        m.priority, nul(m.replyTo), nul(m.runId), nul(m.taskId), m.state, int(m.silent), toJson(m.meta), nul(clientId),
+        m.priority, nul(m.replyTo), nul(m.runId), nul(m.taskId), m.state, int(m.silent), toJson(m.meta),
         m.createdAt, nul(m.editedAt)],
     );
     this.index(m);

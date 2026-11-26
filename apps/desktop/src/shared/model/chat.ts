@@ -94,8 +94,6 @@ export interface Attachment {
 
 export interface Message {
   id: string;
-  /** Present on the originating PC's own sends; matches the composer request, not the message id. */
-  clientId?: string;
   conversationId: string;
   seq: number;
   authorId: string; // 'human', agent id, 'system'
@@ -151,7 +149,9 @@ export interface SendMessageInput {
   /** Suggested model for the addressed agent (a hint stored on the message as meta.modelHint and as the chat's model hint); 'auto' clears; pin: true pins it. */
   model?: string;
   effort?: string;
-  clientId?: string; // idempotency key from the client (double-send guard)
+  /** The sender's key for this line: a message id it made, or any key of its own (runtime/chat/message-repo.ts
+   *  messageIdFor). The same key again is the same message on every PC. */
+  clientId?: string;
 }
 
 // ------------------------------------------------------------------ spoken messages

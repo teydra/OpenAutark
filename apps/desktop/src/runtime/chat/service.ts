@@ -30,6 +30,8 @@
 // a silent line (a status line, an agent's quiet line) leaves the chat's last_message_at and updated_at alone, so it
 // moves no row in anyone's list – the list, the day's chat rank and the preview all go by the lines that draw someone.
 // An agent's quiet text that @mentions a person is a normal line (quietUnlessPerson, as a quiet run answer).
+// Schlank 26.11.2026: a send's clientId names the message (message-repo.ts messageIdFor); that id given again returns the
+// stored line when chat and author match (a page's outbox gives a line until a PC has it), any other match is a conflict.
 // Owns: every write to conversations/members/messages/drafts and the chat events.
 // Never: decides who gets woken (DeliveryService does, after commit), never copies message
 // text into other tables (tasks reference messages by id) and never removes a file itself.
@@ -49,7 +51,7 @@ import { childrenOf, keepThreadOf } from './children.ts';
 import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
 } from './lifecycle.ts';
-import { MessageRepo } from './message-repo.ts';
+import { MessageRepo, messageIdFor } from './message-repo.ts';
 import { deleteMessage, demoteMessage, editMessage } from './message-edits.ts';
 import { pickLead } from './lead.ts';
 import { changeMembers } from './members-change.ts';
@@ -168,11 +170,13 @@ export class ChatServiceImpl implements ChatService {
 
   send(input: SendInput): Message {
     const conversation = this.require(input.conversationId);
-    if (input.clientId) {
-      const existing = this.msgs.byClientId(conversation.id, input.clientId);
-      if (existing) return existing; // double-send guard: same result, no new events
-    }
     const now = this.s.clock.now();
+    const id = messageIdFor(conversation.id, input.clientId, now);
+    const existing = input.clientId ? this.msgs.sent(conversation.id, input.clientId) : undefined;
+    if (existing) { // the same line given again – here or, after the sync, on another PC: the same result, no new events
+      if (existing.conversationId === conversation.id && existing.authorId === input.authorId) return existing;
+      throw new WorkforceError('conflict', 'This message id names another message.', { details: { conversationId: conversation.id } });
+    }
     const authorKind = input.authorKind ?? (input.authorId === HUMAN_ID ? 'human' : input.authorId === SYSTEM_ID ? 'system' : 'agent');
     const members = this.convs.members(conversation.id);
     if (authorKind === 'agent' && !members.some(m => m.memberId === input.authorId)) {
@@ -187,12 +191,11 @@ export class ChatServiceImpl implements ChatService {
     const repliedAgent = authorKind === 'human' && !input.silent && (input.kind ?? 'text') === 'text' && replyTo?.authorKind === 'agent' && members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent');
     const mentions = !named.length && repliedAgent ? [replyTo!.authorId] : named; // a receipt (kind 'answer') quotes its ask, mentions no one
     const message: Message = {
-      id: newId('msg', now),
+      id,
       conversationId: conversation.id,
       seq: 0,
       authorId: input.authorId,
       authorKind,
-      ...(input.authorId === HUMAN_ID && input.clientId ? { clientId: input.clientId } : {}),
       kind: input.kind ?? 'text',
       body: input.body,
       attachments: input.attachments ?? [],
@@ -230,7 +233,7 @@ export class ChatServiceImpl implements ChatService {
         if (taken.changed) { conversation.settings = taken.settings; conversation.updatedAt = message.createdAt; chose = true; resetChip = true; }
       }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list
-      this.msgs.insert(message, input.clientId);
+      this.msgs.insert(message);
       // A human who writes has read the chat; an agent has only "seen" its own line when it
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);

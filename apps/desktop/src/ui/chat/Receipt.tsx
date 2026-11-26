@@ -1,18 +1,18 @@
 // The ticks of an own message (receipts.ts says which): a clock while it is on its way, one tick sent, two delivered,
-// or a failure described in words. Drawn inline so the theme colors them.
+// or a line no PC has yet, described in words. Drawn inline so the theme colors them.
 // Owns: the ticks' markup and words. Never: deciding the receipt (receipts.ts).
 
 import type { Receipt } from './receipts.ts';
 
-const WORDS: Record<Receipt | 'sending' | 'transcribing' | 'failed', string> = {
+const WORDS: Record<Receipt | 'sending' | 'transcribing' | 'waiting', string> = {
   transcribing: 'Transcribing…',
   sending: 'Sending…',
-  failed: 'Not sent',
+  waiting: 'Not on a PC yet',
   sent: 'Sent – stored on the PC',
   delivered: 'Delivered – it reached the agent\'s PC',
 };
 
-export function ReceiptMark(props: { state: Receipt | 'sending' | 'transcribing' | 'failed' }) {
+export function ReceiptMark(props: { state: Receipt | 'sending' | 'transcribing' | 'waiting' }) {
   const { state } = props;
   const title = WORDS[state];
   if (state === 'sending' || state === 'transcribing') {
@@ -22,7 +22,7 @@ export function ReceiptMark(props: { state: Receipt | 'sending' | 'transcribing'
       </span>
     );
   }
-  if (state === 'failed') return null; // the failed line says it in words (PendingMessages.tsx)
+  if (state === 'waiting') return null; // the waiting line says it in words (PendingMessages.tsx)
   const two = state !== 'sent';
   return (
     <span class={`receipt ${state}`} title={title} role="img" aria-label={title}>

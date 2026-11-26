@@ -364,6 +364,15 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   does not @mention – `chat/quiet-pickup.ts` lets the agent pick a person's quiet line up when idle). Agents write
   `<chat>` blocks (§4.1 "Output only where addressed"); an agent's quiet line is nobody's to pick up. There is no
   `chat.send` and no status line of an agent any more.
+* **One id for a line on its way** (Schlank 26.11.2026): a Send puts the line into the page's chat outbox first
+  (`ui/chat/pending-sends.ts` over the page's one outbox `ui/lib/outbox.ts`, IndexedDB – the feedback outbox and the
+  held dictation pieces use it too) under a message id the page makes; the chat shows it as sending, the field is free at
+  once, and the outbox gives it to the connected PC again after every reconnect, oldest first, until a PC has it. A
+  `messages.send` `clientId` names the message (`chat/message-repo.ts messageIdFor`: a message id is the id, any other
+  key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
+  id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored
+  by 0.3.20 or older (a random id, its key in `client_id`) is still recognised when its sender repeats it
+  (`MessageRepo.sent`); after a reload a saved draft that is a waiting line's own text leaves the field.
 * **What an agent reads** (13.11.2026, `context/render.ts` lineLabel): every chat line it receives – delta, fold,
   chat.read, chat.search, the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
   author "(quiet)", a system line without author); its volatile prompt has "## My chats" (`context/chat-overview.ts`:

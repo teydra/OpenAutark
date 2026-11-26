@@ -13,7 +13,7 @@ import { DirectFailed, letterOf, sealWeb } from '../../../src/ui/feedback/direct
 import { generateReceiverKeys, openReport } from '../../../src/runtime/feedback/seal.ts';
 import { CONTEXT_WAIT_MS, FeedbackOutbox, runtimeContext } from '../../../src/ui/feedback/outbox.ts';
 import type { OutboxEntry, Outcome } from '../../../src/ui/feedback/outbox.ts';
-import type { KeyValue } from '../../../src/ui/lib/take-store.ts';
+import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 
 const read = (file: string) => readFileSync(new URL(`../../../src/ui/feedback/${file}`, import.meta.url), 'utf8');
 

@@ -312,6 +312,8 @@ const accounts: Table = {
 // A streaming answer travels like any message (its live values in meta). One that ends here after other lines came –
 // or a silent one (a background run's live row, whose seq never took the chat's place) – moves to the end: a fresh seq
 // of this PC, as on the PC where it ran (chat/publish-message.ts), so no colleague's cursor here has passed it.
+// Schlank 26.11.2026 (one id): a line a phone gave to two PCs has the same id on both (chat/message-repo.ts messageIdFor),
+// so the second copy meets the first here as an update – one row. client_id stays behind: only older rows carry one.
 const messages: Table = {
   name: 'messages', skip: ['seq', 'client_id'],
   write: (row, ctx, existed) => {

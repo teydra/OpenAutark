@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from './harness.ts';
 import { chatTitleFor } from '../../../src/runtime/chat/titles.ts';
+import { messageIdFor } from '../../../src/runtime/chat/message-repo.ts';
 
 function setup() {
   const h = harness();
@@ -62,19 +63,51 @@ test('send: per-conversation monotonic seq, ordering across chats, events, previ
   assert.ok(h.of('message.created').length >= 13);
 });
 
-test('send: clientId double-send guard returns the same message without new events', () => {
+test('send: the same clientId again returns the same message without new events', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const first = h.chats.send({ conversationId: chat.id, body: 'once', authorId: 'human', clientId: 'c1' });
   const created = h.of('message.created').length;
   const again = h.chats.send({ conversationId: chat.id, body: 'once', authorId: 'human', clientId: 'c1' });
   assert.equal(again.id, first.id);
-  assert.equal(first.clientId, 'c1');
-  assert.equal(again.clientId, 'c1');
   assert.equal(h.of('message.created').length, created);
-  assert.equal(h.chats.messages(chat.id)[0].clientId, 'c1');
   assert.equal(h.chats.messages(chat.id).length, 1);
   assert.equal(h.wakeRows().length, 1);
+});
+
+test('send: one id – a page-made message id is the message id, any other key the same id on every PC', () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  const made = 'msg_0000000000abcdefgh';
+  assert.equal(h.chats.send({ conversationId: chat.id, body: 'from the phone', authorId: 'human', clientId: made }).id, made);
+  const keyed = h.chats.send({ conversationId: chat.id, body: 'from the bubble', authorId: 'human', clientId: 'bubble:c1' });
+  assert.match(keyed.id, /^msg_[0-9a-f]{32}$/);
+  assert.equal(messageIdFor(chat.id, 'bubble:c1', 0), keyed.id);
+  assert.notEqual(messageIdFor('ch_another', 'bubble:c1', 0), keyed.id, 'the key is the chat\'s');
+});
+
+test('send: a message id that names another chat\'s or author\'s message is refused, never handed back', () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  const second = h.chats.create({ title: 'Other', agentIds: ['ag_tom'], createdBy: 'human' });
+  const made = 'msg_0000000000zzzzzzzz';
+  h.chats.send({ conversationId: chat.id, body: 'mine', authorId: 'human', clientId: made });
+  assert.throws(() => h.chats.send({ conversationId: second.id, body: 'x', authorId: 'human', clientId: made }), /another message/);
+  assert.throws(() => h.chats.send({ conversationId: chat.id, body: 'x', authorId: 'ag_tom', clientId: made }), /another message/);
+  assert.equal(h.chats.messages(chat.id).length, 1);
+});
+
+test('send: a line stored before one id (0.3.20: a random id, the key in client_id) is still recognised when its sender repeats it', () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  const old = h.chats.send({ conversationId: chat.id, body: 'from the connector', authorId: 'human' });
+  h.db.run('UPDATE messages SET client_id = ? WHERE id = ?', ['discord-77', old.id]);
+  const created = h.of('message.created').length;
+  const again = h.chats.send({ conversationId: chat.id, body: 'from the connector', authorId: 'human', clientId: 'discord-77' });
+  assert.equal(again.id, old.id, 'the stored line, not a second one');
+  assert.equal(h.of('message.created').length, created);
+  assert.equal(h.chats.messages(chat.id).length, 1);
+  assert.equal(h.wakeRows().length, 1, 'nobody is woken a second time');
 });
 
 test('send: non-member agents cannot post; human joins agent-only rooms when writing', () => {

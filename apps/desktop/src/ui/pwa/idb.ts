@@ -1,8 +1,10 @@
 // Tiny IndexedDB key/value store shared by the PWA page, the desktop window and the service worker.
-// Owns: the 'workforce-pwa' database with one 'kv' object store – the offline copy (offline-cache.ts), the feedback
-// outbox and the dictation takes keep their own keys in it – and (F07) the record widget's unsent takes
-// ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than TAKE_MAX_AGE_MS).
-// Never: stores tokens or secrets (the device token lives in localStorage 'wf.token' only), or
+// Owns: the 'workforce-pwa' database with one 'kv' object store – the offline copy (offline-cache.ts) and the page's one
+// outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it – and
+// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
+// TAKE_MAX_AGE_MS).
+// Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
+// waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
 // keeps a take after it was sent, retaken or discarded.
 
 const DB_NAME = 'workforce-pwa';
