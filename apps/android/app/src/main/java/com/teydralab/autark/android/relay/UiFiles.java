@@ -1,8 +1,8 @@
 // Owns: the app's own interface on the company's origin (owner 27.11.2026: the phone carries its interface, nothing of
 // it comes from a PC) – which requests are the interface's (a GET or HEAD outside the PC's data paths, DATA) and their
 // answer from the APK's copy of apps/desktop/app/ui (assets/ui, build.ps1), at once and without a channel: the type by
-// extension (the table of shared/files/mime.ts), the page's content security policy on HTML (APP_CSP of
-// runtime/http/static.ts), no-cache for the shell and immutable for esbuild's content-hashed files, index.html for a
+// extension (the table of shared/files/mime.ts), the page's whole content security policy on HTML (APP_CSP, the app's
+// own: the PC serves no page), no-cache for the shell and immutable for esbuild's content-hashed files, index.html for a
 // navigation path without an extension, 404 for any other missing file. /sw.js is the one piece for what an older
 // version left on the phone: the PC-served page registered a service worker that keeps answering its cached interface;
 // this one deletes every cache, unregisters itself and loads the open pages once more (only when it found a cache).
@@ -23,9 +23,9 @@ public final class UiFiles {
     /** The interface's files by path below it ("index.html", "chunks/x-ABCDEFGH.js"); null when there is no such file. */
     public interface Source { byte[] read(String path) throws IOException; }
 
-    /** First path segments that are the PC's (runtime/http/server.ts and static.ts's /turn/): they go through a channel. */
+    /** First path segments that are the PC's (runtime/http/server.ts, /turn/ from runtime/http/turn.ts): they go through a channel. */
     static final Pattern DATA = Pattern.compile("^/(?:ws|rpc|events|mcp|files|sandbox|turn|peer|\\.well-known)(?:/|$)");
-    /** The page's policy, as the PC sent it for index.html (runtime/http/static.ts APP_CSP). */
+    /** The page's whole policy: what the PC once sent for index.html, now the app's own (test/relay/OwnUiTest checks it covers what the page reaches). */
     static final String APP_CSP = String.join("; ",
             "default-src 'self'",
             "script-src 'self' 'wasm-unsafe-eval'",
@@ -114,7 +114,7 @@ public final class UiFiles {
         return type == null ? "application/octet-stream" : type;
     }
 
-    /** runtime/http/static.ts cacheControlFor: shell files revalidate every time, content-hashed ones never change. */
+    /** Shell files revalidate every time, content-hashed ones never change. */
     static String cacheControl(String file) {
         if (file.equals("index.html") || file.equals("sw.js")) return "no-cache";
         return file.startsWith("chunks/") || HASHED.matcher(file).find() ? "public, max-age=31536000, immutable" : "no-cache";

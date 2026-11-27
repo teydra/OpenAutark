@@ -36,7 +36,7 @@ const READS: ReadonlySet<string> = new Set([
   'list', 'get', 'read', 'search', 'state', 'status', 'info', 'history', 'thread', 'members', 'preview', 'sources', 'catalog',
   'topics', 'requests', 'apps', 'uses', 'recent', 'getPolicy', 'meta', 'items', 'positions', 'position', 'activity', 'log',
   'runs', 'core', 'templates', 'org', 'groups', 'folder', 'fillChoices', 'diagnostics', 'resources', 'root',
-  'restartReadiness', 'restoreStatus', 'localModels', 'forModel', 'methods', 'pcs', 'audit', 'chats', 'pushConfig', 'pull',
+  'restartReadiness', 'restoreStatus', 'localModels', 'forModel', 'methods', 'pcs', 'audit', 'chats', 'pull',
   'pullPart', 'subscribe', 'unsubscribe', 'awaitJoin', 'nearby', 'validateAdd', 'appHtml', 'file', 'sandboxUrl', 'live',
   'realtimePull', 'providerHistories', 'openFolder', 'openHome', 'export', 'refresh', 'securityLog', 'detect', 'test',
   'inboxList', 'inboxFetch', 'inboxImage',

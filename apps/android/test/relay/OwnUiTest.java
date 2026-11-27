@@ -3,7 +3,7 @@
 // the old service worker's end (/sw.js) and missing or unsafe paths are answered at once and never ask for a channel;
 // the PC's data paths, sockets and POSTs do (and get the 503 of no PC); a forwarded request goes with Connection: close;
 // the gate still keeps other apps out; a taken company port is retried briefly and then reported, never swapped; the
-// page's policy is the one runtime/http/static.ts sends while that file is there.
+// page's policy is whole and covers what the page itself reaches.
 // Never: a WebView or a PC (a phone does that).
 package com.teydralab.autark.android.relay;
 
@@ -49,7 +49,7 @@ public final class OwnUiTest {
         }
         rules();
         takenPort(none);
-        sameCsp();
+        pageCsp();
         System.out.println(assertions + " own interface assertions passed.");
     }
 
@@ -112,17 +112,23 @@ public final class OwnUiTest {
         }
     }
 
-    /** UiFiles.APP_CSP is the policy runtime/http/static.ts sends for index.html (read from that file while it is there). */
-    private static void sameCsp() throws Exception {
-        Path statics = Paths.get(System.getProperty("autark.android"), "../desktop/src/runtime/http/static.ts");
-        if (!Files.exists(statics)) { System.out.println("static.ts is gone: APP_CSP is the app's own now."); return; }
-        String text = new String(Files.readAllBytes(statics), StandardCharsets.UTF_8);
-        int start = text.indexOf("export const APP_CSP = [");
-        String block = text.substring(start, text.indexOf("].join", start));
-        StringBuilder csp = new StringBuilder();
-        Matcher part = Pattern.compile("^\\s*(?:\"([^\"]*)\"|'([^']*)'),", Pattern.MULTILINE).matcher(block);
-        while (part.find()) csp.append(csp.length() == 0 ? "" : "; ").append(part.group(1) != null ? part.group(1) : part.group(2));
-        check(csp.toString().equals(UiFiles.APP_CSP), "the page's policy equals the PC's APP_CSP: " + csp);
+    /**
+     * UiFiles.APP_CSP is the page's whole policy (the app's own; the PC serves no page): same-origin by default, WebAssembly
+     * but never eval for the turn models, no plugins, no base, and a connection to the feedback mailbox the page itself
+     * posts to (its default origin read from apps/desktop/src/ui/feedback/direct.ts).
+     */
+    private static void pageCsp() throws Exception {
+        Map<String, String> directives = new HashMap<>();
+        for (String directive : UiFiles.APP_CSP.split("; ")) {
+            int space = directive.indexOf(' ');
+            directives.put(directive.substring(0, space), directive.substring(space + 1));
+        }
+        check("'self'".equals(directives.get("default-src")) && "'none'".equals(directives.get("object-src")) && "'none'".equals(directives.get("base-uri")), "the page's policy keeps everything same-origin, no plugins, no base: " + UiFiles.APP_CSP);
+        String script = directives.getOrDefault("script-src", "");
+        check(script.contains("'wasm-unsafe-eval'") && !script.contains("'unsafe-eval'") && !script.contains("'unsafe-inline'"), "scripts: the app's own files and WebAssembly, never eval or inline: " + script);
+        Path direct = Paths.get(System.getProperty("autark.android"), "../desktop/src/ui/feedback/direct.ts");
+        Matcher mailbox = Pattern.compile("receiver\\.endpoint \\?\\? '(https://[^']+)'").matcher(new String(Files.readAllBytes(direct), StandardCharsets.UTF_8));
+        check(mailbox.find() && directives.getOrDefault("connect-src", "").contains(mailbox.group(1)), "the page may reach the feedback mailbox it posts to");
     }
 
     private static final class Reply {

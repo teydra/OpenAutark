@@ -37,7 +37,7 @@ test('an accepted device: the person is active, their device holds a person toke
   assert.equal(info.kind, 'person');
   assert.equal(info.person.name, 'Anna Berg');
   assert.ok(info.allowedMethods.includes('messages.send'));
-  for (const method of ['people.save', 'people.invite', 'people.join', 'pwa.pushSubscribe', 'agents.update', 'tasks.delete', 'secrets.list', 'remote.state', 'files.uploadPath', 'pwa.state']) {
+  for (const method of ['people.save', 'people.invite', 'agents.update', 'tasks.delete', 'secrets.list', 'remote.state', 'files.uploadPath']) {
     assert.ok(!info.allowedMethods.includes(method), method);
   }
   assert.ok(!info.allowedMethods.includes('settings.update'), 'a person keeps no settings of their own on this PC');

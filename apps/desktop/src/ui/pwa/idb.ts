@@ -1,4 +1,4 @@
-// Tiny IndexedDB key/value store shared by the PWA page, the desktop window and the service worker.
+// Tiny IndexedDB key/value store shared by the phone page and the desktop window.
 // Owns: the 'workforce-pwa' database with one 'kv' object store: offline snapshots and (F07) the
 // record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older
 // than TAKE_MAX_AGE_MS).
