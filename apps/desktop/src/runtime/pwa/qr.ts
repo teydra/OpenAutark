@@ -1,4 +1,4 @@
-// QR codes as data URLs (pairing links for PCs, PWA links).
+// QR codes as data URLs (the phone's pair link, phone.pairLink).
 // Owns: the one place that loads the `qrcode` package (lazily, it is only needed while
 // a pairing dialog is open). Never: logs the encoded text (it contains one-time secrets).
 

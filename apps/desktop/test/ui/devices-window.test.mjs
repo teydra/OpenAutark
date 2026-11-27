@@ -160,16 +160,14 @@ test('Settings › Devices: Remote ID, nearby PCs, a request with the same code,
     t.diagnostic('no device row to rename');
   }
 
-  // The phone: Turn on lets phones in over the local network; the QR code shows in the same box.
+  // The phone: the QR code beside My ID (phone.pairLink – the phone app pairs by Remote ID; the PC serves no page).
   const phone = devices.locator('.remote-phone-row');
-  await phone.scrollIntoViewIfNeeded();
-  const turnOn = phone.getByRole('button', { name: 'Turn on' });
-  if (await turnOn.count()) await turnOn.click();
-  if ((await rpc.call('pwa.state')).urls.some((url) => !/localhost|127\.0\.0\.1/.test(url))) {
+  if (await phone.count()) {
+    await phone.scrollIntoViewIfNeeded();
     await phone.locator('img.remote-qr-code').waitFor({ timeout: 15_000 });
     await shot('devices-05-phone-qr-light');
   } else {
-    t.diagnostic('phones cannot reach this machine (no LAN address) – no QR expected');
+    t.diagnostic('no My ID yet – no phone QR expected');
   }
 
   // 640×480 and phone width: nothing scrolls sideways.

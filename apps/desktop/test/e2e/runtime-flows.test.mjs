@@ -1,7 +1,7 @@
 // End-to-end flows over the real headless runtime (demo engine, temp profile):
 //  1. Agents may do everything (Umbau Einfachheit): an agent's command runs at once – no approval to-do.
-//  2. Phone access: a pairing link is exchanged for a device token; the device sees the To-do
-//     list and, on a secure transport, the accounts (B-078), but not the PC's own pairing link; removing the device in Settings › Devices (devices.revoke) locks it out (B-078 D5: no Phone access switch).
+//  2. Phone access: an accepted phone's device token (lib/phone.mjs) sees the To-do
+//     list and, on a secure transport, the accounts (B-078), but not an owner-only method; removing the device in Settings › Devices (devices.revoke) locks it out (B-078 D5: no Phone access switch).
 //  2b. One tier: a paired phone manages agents, chats and appearance and answers a secret form field (PM6: the PC
 //     stores the value, the agent gets a handle).
 //  3. Restart: chats, tasks and agents survive a runtime restart on the same data dir.
@@ -10,20 +10,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MESSAGE_EVENTS, connect, startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone } from './lib/phone.mjs';
 
 const finalFrom = (chatId, agentId, pattern) => (message) =>
   message.conversationId === chatId && message.authorId === agentId && message.state === 'final' && pattern.test(message.body);
 
-/** Pairs a phone over the real HTTP pairing route; returns its token and device id. */
-async function pair(runtime, name) {
-  const link = await runtime.client.call('pwa.link', { name });
-  const secret = decodeURIComponent(new URL(link.url).hash.match(/pair=([^&]+)/)?.[1] ?? '');
-  const exchange = await fetch(`http://127.0.0.1:${runtime.port}/rpc`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret, name } }),
-  }).then((response) => response.json());
-  assert.ok(exchange.result?.token, `${name}: the secret is exchanged for a device token`);
-  return exchange.result;
+/** A phone accepted on the runtime as Accept in Settings › Devices does (lib/phone.mjs); its token and device id. */
+function pair(runtime, name) {
+  const pairing = pairTestPhone(runtime.dataDir, { name });
+  assert.ok(pairing.token, `${name}: the accepted phone has a device token`);
+  return pairing;
 }
 
 const refused = (promise) => assert.rejects(promise, (error) => error.code === 'forbidden');
@@ -54,16 +50,7 @@ test('phone access: device token sees the To-do list and accounts, not owner-onl
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const { client } = runtime;
-  await client.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
-  const link = await client.call('pwa.link', { name: 'Test phone' });
-  const secret = new URL(link.url).hash.match(/pair=([^&]+)/)?.[1];
-  assert.ok(secret, 'the link carries a one-time pairing secret in the fragment');
-
-  const exchange = await fetch(`http://127.0.0.1:${runtime.port}/rpc`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret: decodeURIComponent(secret), name: 'Test phone' } }),
-  }).then((response) => response.json());
-  assert.ok(exchange.result?.token, 'the secret is exchanged for a device token');
+  const exchange = { result: pair(runtime, 'Test phone') };
 
   await client.call('tasks.quickCreate', { text: 'Sign the delivery note' });
   const phone = await connect(runtime.port, exchange.result.token, 'pwa');
@@ -71,7 +58,7 @@ test('phone access: device token sees the To-do list and accounts, not owner-onl
   const todos = await phone.call('todos.list');
   assert.ok(todos.some((item) => item.title.includes('Sign the delivery note')), 'the phone sees the To-do list');
   assert.ok(Array.isArray(await phone.call('accounts.list')), 'B-078: accounts reach a phone on a secure transport (loopback)');
-  await refused(phone.call('pwa.link', { name: 'Another phone' }));
+  await refused(phone.call('computer.preview', {}));
 
   // Removing the device in Settings › Devices (the RPC that removes its row) locks it out immediately.
   await client.call('devices.revoke', { id: exchange.result.deviceId });
@@ -84,8 +71,7 @@ test('one tier: a paired phone manages agents and chats and answers a secret for
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const { client } = runtime;
-  await client.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
-  const pairing = await pair(runtime, 'Phone');
+  const pairing = pair(runtime, 'Phone');
   const full = await connect(runtime.port, pairing.token, 'pwa');
   t.after(() => full.close());
 
@@ -109,7 +95,7 @@ test('one tier: a paired phone manages agents and chats and answers a secret for
   assert.ok(Array.isArray((await full.call('knowledge.list', {})).items));
   assert.equal((await full.call('settings.update', { preferences: { theme: 'dark' } })).preferences.theme, 'dark');
   assert.ok(Array.isArray(await full.call('accounts.list')), 'B-078: accounts reach the phone on a secure transport');
-  await refused(full.call('pwa.link', { name: 'Another phone' }));
+  await refused(full.call('computer.preview', {}));
   await full.call('ui.saveDraft', { conversationId: chat.id, text: 'Half a thought' });
   assert.equal((await full.call('ui.state')).drafts[chat.id], 'Half a thought');
 
