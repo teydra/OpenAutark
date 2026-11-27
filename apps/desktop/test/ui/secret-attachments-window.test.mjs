@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, chromium } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from '../e2e/lib/phone.mjs';
 import { randomBytes } from 'node:crypto';
 
 const PERSON_TOKEN = randomBytes(24).toString('hex'); // FX1: a test profile hands main the person token (main/runtime-link.ts personTokenOf)
@@ -115,13 +116,15 @@ test('secret attachment: desktop capture, durable draft, send, four layouts and 
   }
   assert.equal((await rpc.call('secrets.list')).length, 3, 'leaving stores no value');
 
-  await rpc.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
-  const link = await rpc.call('pwa.link', { name: 'Secret test phone' });
+  // My phone, accepted as Accept does (test/e2e/lib/phone.mjs), with the interface the way the phone app carries it.
+  const { token } = pairTestPhone(profile, { name: 'Secret test phone' });
+  const phoneApp = await servePhone(info.port);
+  t.after(() => phoneApp.close());
   browser = await chromium.launch({ channel: process.env.WORKFORCE_PWA_CHANNEL || detectChannel(), headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const phone = await context.newPage();
   phone.on('pageerror', error => errors.push(error.message));
-  await phone.goto(`http://localhost:${info.port}/${new URL(link.url).hash}`); // localhost: a secure context, as over adb reverse
+  await phone.goto(`${phoneApp.url}/#token=${token}`); // 127.0.0.1: a secure context, as the phone app's own origin
   await phone.waitForSelector('.mobile-shell', { timeout: 30_000 });
   await phone.evaluate(id => { location.hash = `#/chat/${id}`; }, chat.id);
   await phone.locator('.composer').waitFor();

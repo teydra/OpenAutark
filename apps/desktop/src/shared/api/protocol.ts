@@ -84,9 +84,8 @@ export type ClientScope =
    */
   | { kind: 'owner'; main?: true; person?: true; agentId?: string }
   /**
-   * PWA / phone. `secure` is set by the transport: true for loopback (incl. the local
-   * `tailscale serve` https proxy) and tailnet peers that reached this PC's tailnet address;
-   * absent or false on plain LAN http.
+   * Phone. `secure` is set by the transport: true for loopback (a phone's stream entrance opens from there) and
+   * tailnet peers that reached this PC's tailnet address; absent or false on plain LAN http.
    */
   | { kind: 'device'; deviceId: string; capabilities: DeviceCapability[]; secure?: boolean }
   | { kind: 'peer'; deviceId: string } // linked PC runtime

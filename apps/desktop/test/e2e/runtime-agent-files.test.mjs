@@ -16,6 +16,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { MESSAGE_EVENTS, connect, startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone } from './lib/phone.mjs';
 
 /** A tiny valid PNG header (IHDR 4×3) – enough for type sniffing and the image size. */
 function png() {
@@ -33,17 +34,11 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const fromManager = (chatId, managerId, check) => (message) =>
   message.conversationId === chatId && message.authorId === managerId && message.state === 'final' && check(message);
 
-/** Pairs a phone over the real HTTP pairing route; returns its token and device id. */
+/** A phone accepted on the runtime as Accept in Settings › Devices does (lib/phone.mjs); its token and device id. */
 async function pair(runtime, name) {
-  await runtime.client.call('pwa.enable', { enabled: true, bind: 'lan' }); // pairing needs phone access on and an address a phone reaches (B-075)
-  const link = await runtime.client.call('pwa.link', { name });
-  const secret = decodeURIComponent(new URL(link.url).hash.match(/pair=([^&]+)/)?.[1] ?? '');
-  const exchange = await fetch(`http://127.0.0.1:${runtime.port}/rpc`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret, name } }),
-  }).then((response) => response.json());
-  assert.ok(exchange.result?.token, 'the secret is exchanged for a device token');
-  return exchange.result;
+  const pairing = pairTestPhone(runtime.dataDir, { name });
+  assert.ok(pairing.token, 'the accepted phone has a device token');
+  return pairing;
 }
 
 test('agent outputs: stored with a fileId, readable by a phone, listed under the chat', { timeout: 240_000 }, async (t) => {

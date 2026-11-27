@@ -419,7 +419,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
 * **Notes**: one shared Markdown text per chat (`notes/store.ts`, `chat_notes`), last write wins; agents use
   `chat.notes.read/append/write`, the person a Notes tab (§10).
 * **Notifications** (`notify/service.ts`): the one path for "the person should know"; per-chat level; pushes by
-  default for to-dos, blockers and important messages; web push to paired devices (§8). The desktop host
+  default for to-dos, blockers and important messages; the Android app shows them from its socket (§8). The desktop host
   (`main/host-services.ts`) plays a sound by default (`notifications.sound`): one per 3 s across all notifications, a
   beep while the window has focus (then no OS toast), else the OS notification's own sound; none for silent ones. In the
   window, toasts for to-dos and blockers stay (`ui/lib/toasts.ts`, ttl 0) until Open, Dismiss, the
@@ -2272,7 +2272,7 @@ is `agent.activity` only (`org/service.ts setStatus`) – before, that resent ~2
 **Still to build** (the owner's device design, not done): an employee's phone attached to the employee's PC (owner
 addendum, "only if simple").
 Not live-checked: the whole device area, the sync between two real PCs (live work, request mirror included), the direct
-phone path, the employee push and the HTTPS route via `tailscale serve`.
+phone path.
 
 ## 9. Voice, media, calls
 
