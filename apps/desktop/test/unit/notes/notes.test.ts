@@ -81,6 +81,15 @@ test('a change of the file another way is told; a removed chat\'s notes go; old 
   saveNotes(w.services, 'ch_1', 'Newer', 'human');
   moveOldNotes(services);
   assert.equal(getNotes(w.services, 'ch_1').text, 'Newer', 'a second start changes nothing');
+  w.db.run(`INSERT INTO chat_notes (conversation_id, text, version, updated_at, updated_by) VALUES ('ch_1', 'Older row', 5, ?, 'ag_a')`, [w.clock.now() - 500]);
+  moveOldNotes(services);
+  assert.equal(getNotes(w.services, 'ch_1').text, 'Newer', 'a row older than the file only goes');
+  w.clock.advance(1000);
+  w.db.run(`INSERT INTO chat_notes (conversation_id, text, version, updated_at, updated_by) VALUES ('ch_1', 'Edited on the older PC', 6, ?, 'human')`, [w.clock.now() - 100]);
+  moveOldNotes(services);
+  assert.equal(getNotes(w.services, 'ch_1').text, 'Edited on the older PC', 'a row newer than the file wins');
+  assert.ok(w.knowledge.history(notesPath('ch_1')).some((item) => item.body === 'Newer'), 'the file\'s text stays as an old version');
+  assert.equal(w.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM chat_notes')?.n, 0);
 
   w.updates.length = 0;
   tap!('memory', ['chats', 'ch_1', 'notes.md']);

@@ -25,14 +25,17 @@ export function followNotes(s: Services): () => void {
   return () => { offTap?.(); offRemoved(); };
 }
 
-/** Notes written before 27.11.2026 (the chat_notes table) into their file, once. Can go when every installed PC started a version with it. */
+/** Notes written before 27.11.2026 (the chat_notes table) into their file, once. A row newer than the file wins (a
+ * linked PC moved first and its file came, while this PC still wrote rows); the file's text stays as an old version.
+ * Can go when every installed PC started a version with it. */
 export function moveOldNotes(s: Services): void {
-  let rows: Array<{ conversation_id: string; text: string; updated_by: string }>;
-  try { rows = s.db.all('SELECT conversation_id, text, updated_by FROM chat_notes'); } catch { return; } // no table: nothing to move
+  let rows: Array<{ conversation_id: string; text: string; updated_at: number; updated_by: string }>;
+  try { rows = s.db.all('SELECT conversation_id, text, updated_at, updated_by FROM chat_notes'); } catch { return; } // no table: nothing to move
   for (const row of rows) {
     try {
       const id = String(row.conversation_id);
-      if (String(row.text).trim() && getNotes(s, id).version === 0) saveNotes(s, id, String(row.text), String(row.updated_by));
+      const file = getNotes(s, id).version;
+      if (String(row.text).trim() && (file === 0 || Number(row.updated_at) > file)) saveNotes(s, id, String(row.text), String(row.updated_by));
       s.db.run('DELETE FROM chat_notes WHERE conversation_id = ?', [id]);
     } catch (error) {
       s.log?.warn('notes: old notes not moved', { conversationId: row.conversation_id, error: String(error) });
