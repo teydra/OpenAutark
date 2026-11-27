@@ -89,12 +89,24 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
 });
 
-test('Android page: the Lite link under the big full-version button warns that Lite installs over the full version and removes phone control; the home button says "Get the Android app" (Mika on the S9, 27.11.2026)', () => {
+test('Android page: the Lite link under the big full-version button warns that Lite installs over the full version and removes phone control; the Chrome warning is named before the tap; the home button starts the APK in one tap (Mika on the S9, 27.11.2026)', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
   const alt = html.slice(html.indexOf('data-dl="android-lite"'), html.indexOf('</p>', html.indexOf('data-dl="android-lite"')));
   assert.ok(/Already using the full version\?/.test(alt) && /installs over the full version and removes phone control/.test(alt), 'warning sits in the line under the button');
+  assert.ok(html.indexOf('data-chrome-note') > html.indexOf('data-dl="android"') && /tap <em>Download anyway<\/em>/.test(html), 'Chrome warning named under the button');
   const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
-  assert.ok(js.includes(`os === 'android' ? 'Get the Android app'`), 'home button names the second step');
+  assert.ok(js.includes(`os === 'android' ? '?start' : ''`) && !js.includes('Get the Android app'), 'home button on Android goes to the page with ?start and says Download');
+  assert.ok(/os === 'android' && \$\('a\[data-dl="android"\]'\)/.test(js) && js.includes('history.replaceState'), '?start clicks the big button once, only on Android');
+});
+
+test('Windows, Mac and Linux pages: on a phone a hidden hint offers the link to open the page on the computer (Mika on the S9, 27.11.2026)', () => {
+  for (const id of ['windows', 'mac', 'linux']) {
+    const html = platformPages(rel).find((p) => p.slug === `download/${id}`).html;
+    assert.ok(/data-phone-hint hidden/.test(html) && html.includes(`data-copy="${site.url}/download/${id}/"`), id);
+  }
+  assert.ok(!platformPages(rel).find((p) => p.slug === 'download/android').html.includes('data-phone-hint'));
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  assert.ok(js.includes(`if (os === 'android' || os === 'iphone') $$('[data-phone-hint]')`));
 });
 
 test('iPhone page: the web app at /app/, Add to Home Screen, Remote ID and code, iOS 17, and the honest phone-use note', () => {

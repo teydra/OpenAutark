@@ -32,7 +32,7 @@ export const installSteps = {
     </ol>`,
   android: () => `
     <ol>
-      <li><strong>Download</strong> <code>${files.android}</code> on the phone. Chrome may ask whether to keep the file; keep it.</li>
+      <li><strong>Download</strong> <code>${files.android}</code> on the phone. Chrome warns that the file might be harmful, as it does for every APK from outside the Play Store: tap <em>Download anyway</em>.</li>
       <li><strong>Open it.</strong> The first time, Android asks to allow installs from your browser: choose <em>Settings</em>, turn on <em>Allow from this source</em>, go back and choose <em>Install</em>.</li>
       <li><strong>Connect it to your company.</strong> Open ${site.name} on the phone and type your PC’s <em>Remote ID</em> (on the PC: Settings → Devices), or scan the QR code shown there. Both screens show the same short code. Choose <em>Accept</em> on the PC.</li>
       <li><strong>Done.</strong> The phone now belongs to your company, not to one PC: the same chats, tasks and notifications as on every PC you linked. Read on one device, read everywhere.</li>

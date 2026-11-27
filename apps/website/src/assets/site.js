@@ -87,10 +87,19 @@
   // on the overview itself the button stays as it is.
   const unknown = REL && os === 'other' && document.body.dataset.page !== 'download';
   if ((mine && os !== 'windows') || unknown) $$('[data-dl-auto]').forEach((b) => {
-    b.href = unknown ? `${REL.base}download/` : `${REL.base}download/${os}/`; b.removeAttribute('rel');
-    const label = $('[data-dl-label]', b); if (label) label.textContent = unknown ? 'Download' : os === 'iphone' ? 'Autark on iPhone' : os === 'android' ? 'Get the Android app' : `Download for ${mine.os}`;
+    // Android: one tap starts the APK, and the Android page with its install steps opens at the same time (?start)
+    // (Mika at the S9, 27.11.2026: the second, identical button was one tap too many).
+    b.href = unknown ? `${REL.base}download/` : `${REL.base}download/${os}/${os === 'android' ? '?start' : ''}`; b.removeAttribute('rel');
+    const label = $('[data-dl-label]', b); if (label) label.textContent = unknown ? 'Download' : os === 'iphone' ? 'Autark on iPhone' : `Download for ${mine.os}`;
     $('[data-rel="windows-meta"]', b)?.remove();
     const ic = $('.ic', b); if (ic) ic.outerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
+  });
+
+  /* ── on a phone, the Windows, Mac and Linux pages say where the file belongs and offer the link to send over ── */
+  if (os === 'android' || os === 'iphone') $$('[data-phone-hint]').forEach((el) => { el.hidden = false; });
+  $$('[data-share]').forEach((b) => {
+    if (!navigator.share) { b.remove(); return; }
+    b.addEventListener('click', () => { navigator.share({ url: b.dataset.share, title: document.title }).catch(() => {}); });
   });
 
   /* ── anonymous download count (privacy page › This website) ──
@@ -113,6 +122,14 @@
       }).catch(() => { /* offline or blocked: no count, no harm */ });
     } catch { /* never in the way of the download */ }
   }, true);
+
+  /* ── /download/android/?start (the home button on an Android phone): start the APK once, the steps stay on screen.
+     Only on Android, only once: the address loses ?start, so a reload or a shared link on a PC downloads nothing. ── */
+  if (/[?&]start\b/.test(location.search)) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    const dl = os === 'android' && $('a[data-dl="android"]');
+    if (dl) setTimeout(() => dl.click(), 300);
+  }
 
   /* ── /pair/: show the Remote ID the PC's QR code carries (#<id>) ── */
   const pairId = $('[data-pair-id]');

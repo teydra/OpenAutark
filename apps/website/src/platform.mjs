@@ -57,7 +57,8 @@ const facts = {
 
 // Android: the big button is the full APK (phone control); Lite is a small link under it, with the warning that it
 // installs over the full version (same package) and removes phone control (Konrad and Mika, 27.11.2026).
-const androidLite = () => `<p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><a href="${site.url}/get/android-lite" data-dl="android-lite">Lite version without phone control</a> · <strong>Already using the full version?</strong> Do not take Lite: it installs over the full version and removes phone control.</p>`;
+// Chrome on Android always asks before it keeps an APK ("File might be harmful"); say so before the tap (Mika at the S9, 27.11.2026).
+const androidLite = () => `<p class="small plat-hero__alt" data-chrome-note style="flex-basis:100%;max-width:38em;margin:10px 0 0">Chrome will ask whether to keep the file: tap <em>Download anyway</em>. Every APK from outside the Play Store gets this question.</p><p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><a href="${site.url}/get/android-lite" data-dl="android-lite">Lite version without phone control</a> · <strong>Already using the full version?</strong> Do not take Lite: it installs over the full version and removes phone control.</p>`;
 
 function bigButton(p, rel) {
   if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
@@ -102,6 +103,7 @@ function platformPage(p, rel) {
     slug, rel, title: f.title, description, ld, trail: [['Download', 'download']],
     body: (root) => `
 ${pageHero({ root, crumb: p.os, trail: [['Download', 'download']], title: f.h1, lead: f.lead, actions: bigButton(p, rel) })}
+${['windows', 'mac', 'linux'].includes(p.id) ? `<aside class="wrap" aria-label="On your phone" data-phone-hint hidden><p class="callout"><span><strong>On your phone?</strong> This file runs on ${p.os}. Open this page there: <button class="btn btn--sm btn--ghost" type="button" data-share="${site.url}/${slug}/" style="margin-left:6px;vertical-align:middle">Share link</button> <button class="btn btn--sm btn--ghost" type="button" data-copy="${site.url}/${slug}/" style="vertical-align:middle">Copy link</button></span></p></aside>` : ''}
 ${p.id === 'windows' ? `<aside class="wrap" aria-label="Windows security notice"><p><strong>Windows security notice:</strong> This installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen or Edge may still warn once that the file is not commonly downloaded. Before you continue, verify the source and <a href="#verify">compare the SHA-256 with the release checksums</a>. A matching hash confirms the published file, not its safety. Do not disable Windows protection. If installation is blocked, stop and <a href="https://teydralab.com/kontakt">contact us</a>.</p></aside>` : ''}
 <section class="section section--tight">
   <div class="wrap">
