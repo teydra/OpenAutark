@@ -1499,7 +1499,9 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
   (`engines/http/common.ts`) – a new billing month refills it. No balance call exists.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
-  (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
+  (`resources/model-priors.json`, `models/priors.ts`) – the one score source. The one stored part is each account's listing
+  (kv `catalog/listing:<account>`, a cache of the engine's network listing); the merged list is held in memory only
+  (27.11.2026: the `models` table copy left). Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
   "Claude Code", "OpenRouter", "Ollama", else the service's or connection's name); pickers show it as the row's hint
   with the full id as its title (`ui/lib/model-name.ts` `pickerHints`), work cards and log lines after the model. B-083: the list order is `models/order.ts` `catalogOrder` – family and version parsed from the
@@ -2030,7 +2032,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   `compose/services.ts`), `context/attachments.ts` `prepare()` before a turn – awaits `needBlob()`, which pulls it by
   its sha256 from an online CEO PC (`sync.file` op `blob`) and checks the hash. `file-io.ts` puts a pulled file in place
   by renaming a temp file, and where Windows refuses the rename (EPERM, EBUSY, EACCES) copies over the target; a failed
-  pull leaves the link-up incomplete. Not carried: the `models` table (each PC's own catalog), read cursors, calendar
+  pull leaves the link-up incomplete. Not carried: the model catalog (each PC's own listings), read cursors, calendar
   and media rows, browser extensions. **Home device**: a NULL `device_id` means this PC; an agent's turns run only on its home PC
   (dispatcher gate, §4.1), its due wakes are handed there (through the CEO PCs when the home is not known directly),
   and each schedule fires on one PC (`placeSchedules`: where its agent runs – or where it would go on, below; the

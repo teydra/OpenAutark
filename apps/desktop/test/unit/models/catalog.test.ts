@@ -4,9 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { account, agent, mode, setup, standardSetup, T0 } from './harness.ts';
+import { account, agent, mode, setup, standardSetup, T0, TEST_PRIORS } from './harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
+import { Catalog } from '../../../src/runtime/models/catalog.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 
 test('refresh builds one row per provider model from two providers and merges priors', async () => {
   const h = await standardSetup();
@@ -32,9 +34,10 @@ test('refresh builds one row per provider model from two providers and merges pr
   assert.equal(luna.caps.vision, false); // engine says no image input
   assert.equal(luna.tier, 'small');
 
-  // Persisted: a new catalog instance reads the same rows without any network.
-  const rows = h.db.all<{ id: string }>('SELECT id FROM models ORDER BY id');
-  assert.equal(rows.length, 4);
+  // The stored listings are the one source: a new catalog instance builds the same list without any network.
+  const fresh = new Catalog({ services: () => h.services, priors: TEST_PRIORS });
+  assert.deepEqual(fresh.list(), h.catalog.list());
+  assert.equal(h.engine('claude').calls.length + h.engine('codex').calls.length, 2, 'no account listed again');
   assert.equal(h.of('models.updated').length, 1);
   assert.equal(h.of('models.updated')[0].length, 4);
 });
@@ -177,4 +180,18 @@ test('account events debounced before a full refresh are covered by it (first st
   assert.deepEqual(h.engine('codex').calls, ['acc_codex']);
   assert.ok(h.catalog.get('codex:gpt-6.1-sol')?.available);
   h.catalog.stop();
+});
+
+test('one-time step: a listing only the old models table holds moves into kv, the table is emptied, a second start changes nothing', () => {
+  const h = setup();
+  h.accounts.upsert(account('acc_codex', 'codex'), false);
+  h.db.run(`INSERT INTO models (id, provider, model, name, engine, efforts, default_effort, caps, tier, accounts, available, updated_at)
+    VALUES ('codex:gpt-6.1-sol', 'codex', 'gpt-6.1-sol', 'GPT-6.1 Sol', 'codex', '["medium"]', 'medium', '{"vision":true}', 'strong', '["acc_codex"]', 1, 1)`);
+  assert.ok(h.catalog.get('codex:gpt-6.1-sol')?.available, 'in the catalog without any listing call');
+  assert.deepEqual(h.engine('codex').calls, []);
+  const moved = new KvRepo(h.db).get<{ models: Array<{ model: string; vision?: boolean }> }>('catalog', 'listing:acc_codex');
+  assert.deepEqual(moved?.models.map((model) => [model.model, model.vision]), [['gpt-6.1-sol', true]]);
+  assert.equal(h.db.all('SELECT id FROM models').length, 0);
+  const again = new Catalog({ services: () => h.services, priors: TEST_PRIORS });
+  assert.deepEqual(again.list().map((model) => model.id), ['codex:gpt-6.1-sol']);
 });

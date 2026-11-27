@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { account, agent, mode, setup } from './harness.ts';
+import { account, agent, mode, setup, TEST_PRIORS } from './harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { buildModel, specialties } from '../../../src/runtime/models/catalog-merge.ts';
 import { Catalog } from '../../../src/runtime/models/catalog.ts';
@@ -104,12 +104,11 @@ test('prior overrides: a curated function makes a specialist; a prior naming the
   assert.deepEqual(buildModel({ provider: 'compatible', engine: 'compatible', listed: { model: 'speechcraft-chat-7b', name: 'x', efforts: [] }, priors: Priors.empty() }).functions, ['tts']);
 });
 
-test('a row stored before a model counted as a specialist is not chat-routable on read', async () => {
+test('a restart builds the catalog from the stored listings: a specialist stays not chat-routable', async () => {
   const h = await openaiSetup();
-  h.db.run(`UPDATE models SET strengths = '{}' WHERE id = 'openai:whisper-1'`);
-  const reread = new Catalog({ services: () => h.services, priors: Priors.empty() });
+  const reread = new Catalog({ services: () => h.services, priors: TEST_PRIORS });
   assert.equal(reread.get('openai:whisper-1')?.strengths.chat, -1);
-  assert.equal(reread.get('openai:gpt-6-luna')?.strengths.chat, 0.4, 'general rows stay as stored');
+  assert.equal(reread.get('openai:gpt-6-luna')?.strengths.chat, 0.4, 'general models keep their values');
 });
 
 test('functionStatus: the Settings choice while available, else the first specialist; off; chat pins ignored', async () => {

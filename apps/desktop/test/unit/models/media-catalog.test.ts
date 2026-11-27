@@ -62,21 +62,19 @@ test('ElevenLabs and fal.ai accounts: curated models in the catalog, found by th
   assert.equal(functionStatus(h.services, 'stt').choice, undefined);
   await assert.rejects(h.router.route({ agent: agent('ag_1'), mode: mode('chat') }), (error: unknown) => error instanceof WorkforceError);
 
-  // A restart reads the rows back: the functions stay (the table, not the name 'v2'), no engine was ever asked.
+  // A restart builds the catalog again: the functions stay (the curated table, not the name 'v2'), no engine was ever asked.
   const reread = new Catalog({ services: () => h.services, priors: Priors.empty() });
   assert.deepEqual(reread.get('fal:fal-ai/elevenlabs/sound-effects/v2')?.functions, ['sound']);
   assert.deepEqual(reread.get('fal:fal-ai/z-image/turbo')?.functions, ['image']);
   assert.deepEqual(reread.get('fal:fal-ai/z-image/turbo')?.strengths.chat, -1);
 });
 
-test('a removed media account drops its models; a stale stored row of a model no longer curated is not kept', async () => {
+test('a removed media account drops its models', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_fal', 'fal'), false);
   await h.catalog.refresh({ force: true });
-  h.db.run(`UPDATE models SET model = 'fal-ai/old-model', id = 'fal:fal-ai/old-model' WHERE id = 'fal:fal-ai/z-image/turbo'`);
   const fresh = new Catalog({ services: () => h.services, priors: Priors.empty() });
   fresh.rebuild();
-  assert.equal(fresh.get('fal:fal-ai/old-model'), undefined);
   assert.ok(fresh.get('fal:fal-ai/z-image/turbo'));
   h.accounts.remove('acc_fal');
   fresh.rebuild();

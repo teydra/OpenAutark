@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withNamedModels } from '../../../src/runtime/models/catalog-named.ts';
-import { buildModel, fromRow, toRowParams, type Listing, type ModelRow } from '../../../src/runtime/models/catalog-merge.ts';
+import { buildModel, type Listing } from '../../../src/runtime/models/catalog-merge.ts';
 import { embeddingChoice } from '../../../src/runtime/models/embeddings.ts';
 import { resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { servesUse } from '../../../src/shared/model/models-uses.ts';
@@ -66,14 +66,10 @@ test('a name that looks like something else: `uses` and the use decide', () => {
   assert.ok((pick('mine:text-embedding-for-chat').strengths.chat ?? 0) > -0.95);
 });
 
-test('a decision connection: its models serve decisions only, and what is said survives the table', () => {
+test('a decision connection: its models serve decisions only', () => {
   const list = catalog([account('typesafe', 'decision-api')], {}, { providers: { typesafe: { models: ['jev-latest'] } } });
   assert.equal(list[0].id, 'typesafe:jev-latest');
   assert.ok(servesUse(list[0], 'decision') && !servesUse(list[0], 'work'));
-  const params = toRowParams(list[0], 1);
-  const row = { id: params[0], provider: params[1], model: params[2], name: params[3], engine: params[4], efforts: params[5], default_effort: params[6], caps: params[7], scores: params[8], tier: params[9], strengths: params[10], accounts: params[11], available: params[12], updated_at: params[13] } as unknown as ModelRow;
-  const back = fromRow(row, priors);
-  assert.ok(servesUse(back, 'decision') && !servesUse(back, 'work'), 'a restart reads the same');
 });
 
 test('a plan or an account outside the file gets no free name: its stale choice stays "not available"', () => {

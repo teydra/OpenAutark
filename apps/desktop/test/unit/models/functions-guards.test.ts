@@ -72,8 +72,7 @@ test('router: old stored chat values do not make specialists routable', async ()
   assert.equal(decision.modelId, 'openai:gpt-6-luna');
   assert.deepEqual(decision.alternatives, []);
 
-  // A row that stored a chat value before FN1 is "never" on read.
-  h.db.run(`UPDATE models SET strengths = '{"chat":0.3,"cheap-chat":0.2}' WHERE id = 'openai:whisper-1'`);
+  // A restart builds the same from the stored listings: still "never".
   const reread = new Catalog({ services: () => h.services, priors: Priors.empty() });
   assert.equal(reread.get('openai:whisper-1')?.strengths.chat, -1);
   assert.equal(reread.get('openai:whisper-1')?.strengths['cheap-chat'], -1);

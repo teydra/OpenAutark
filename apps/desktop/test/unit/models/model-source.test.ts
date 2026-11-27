@@ -1,21 +1,14 @@
 // F05 (12.11.2026): every catalog model says where it runs (ModelInfo.source, runtime/models/catalog-merge.ts
 // sourceLabel) – a plan's or API's name for an account found or added by provider, a connection of settings.json by its
-// known service's name, else by its own id – and buildModel and fromRow agree, so a rebuild still compares equal.
+// known service's name, else by its own id.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Priors } from '../../../src/runtime/models/priors.ts';
-import { buildModel, fromRow, sourceLabel, toRowParams, type ModelRow } from '../../../src/runtime/models/catalog-merge.ts';
-import type { ModelInfo } from '../../../src/shared/model/providers.ts';
+import { buildModel, sourceLabel } from '../../../src/runtime/models/catalog-merge.ts';
 
 const priors = Priors.empty();
-
-function roundTrip(info: ModelInfo): ModelInfo {
-  const [id, provider, model, name, engine, efforts, default_effort, caps, scores, tier, strengths, accounts, available, updated_at] = toRowParams(info, 1);
-  const row = { id, provider, model, name, engine, efforts, default_effort, caps, scores, tier, strengths, accounts, available, updated_at } as ModelRow;
-  return fromRow(row, priors);
-}
 
 test('the source: a plan or API by its name, a named connection by its service or its id', () => {
   assert.equal(sourceLabel('codex', 'codex'), 'Codex');
@@ -26,7 +19,7 @@ test('the source: a plan or API by its name, a named connection by its service o
   assert.equal(sourceLabel('compatible', 'compatible'), 'Custom server');
 });
 
-test('buildModel sets it from the id\'s owner, fromRow reads the same back (a rebuild stays equal)', () => {
+test('buildModel sets it from the id\'s owner', () => {
   const codex = buildModel({ provider: 'codex', engine: 'codex', listed: { model: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', efforts: [] }, priors });
   assert.equal(codex.id, 'codex:gpt-6.1-terra');
   assert.equal(codex.source, 'Codex');
@@ -34,9 +27,5 @@ test('buildModel sets it from the id\'s owner, fromRow reads the same back (a re
   assert.equal(named.id, 'commandcode:gpt-6.1-terra');
   assert.equal(named.source, 'commandcode', 'the same name from another source reads apart');
   const local = buildModel({ provider: 'ollama', engine: 'compatible', listed: { model: 'qwen3:8b', name: 'qwen3:8b', efforts: [] }, priors });
-  for (const info of [codex, named, local]) {
-    const back = roundTrip({ ...info, accounts: ['acc_1'], available: true });
-    assert.equal(JSON.stringify(back), JSON.stringify({ ...info, accounts: ['acc_1'], available: true }), info.id);
-  }
-  assert.equal(roundTrip(local).source, 'Ollama', 'a model name with ":" keeps its owner');
+  assert.equal(local.source, 'Ollama', 'a model name with ":" keeps its owner');
 });

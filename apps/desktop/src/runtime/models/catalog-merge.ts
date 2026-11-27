@@ -1,5 +1,5 @@
 // Pure merge rules of the model catalog: one engine-listed model + curated priors (models/priors.ts,
-// resources/model-priors.json) -> one ModelInfo; plus the `models` table row mapping. The curated priors are the one
+// resources/model-priors.json) -> one ModelInfo; plus the one-time read of the old `models` table's rows. The curated priors are the one
 // score source: strengths per category, tier, relative cost, efforts and caps; B-078: smarts and the list price (curated,
 // else the daily keyless list of models/price-feed.ts, which the caller passes in).
 // Owns: tier/cost/effort/caps defaults, specialist detection (decision/embedding-only models and media function
@@ -8,7 +8,7 @@
 // providers, media/providers/models.ts, by their table, with its relative price), the listing fields kept (B-058:
 // whether a model hears audio - audioIn; models the app cannot use at all are dropped, UNUSABLE_NAME), the provider/name
 // order (B-083: the list order is models/order.ts catalogOrder) and the account fingerprint deciding listing re-fetches;
-// F05: each model's source as the person reads it (sourceLabel – the same in buildModel and fromRow).
+// F05: each model's source as the person reads it (sourceLabel).
 // Never: I/O, network or clock access (callers pass everything in).
 
 import { DECISION_PROVIDER, MODEL_FUNCTIONS, type Account, type EngineId, type ModelCaps, type ModelFunction, type ModelInfo, type ModelPrice, type ProviderId } from '../../shared/model/providers.ts';
@@ -17,7 +17,7 @@ import { connectService } from '../../shared/model/providers-connect.ts';
 import { PROVIDER_LABELS } from '../accounts/service-shape.ts';
 import type { EngineModel } from '../engines/types.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
-import { json, toJson } from '../db/database.ts';
+import { json } from '../db/database.ts';
 import { CATEGORIES, relCostOfPrices, type PriorEntry, type Priors } from './priors.ts';
 import { feedKey, type FeedPrices } from './price-feed.ts';
 import { clampEffort, normalizeEffort, normalizeEfforts } from './efforts.ts';
@@ -60,7 +60,6 @@ const FUNCTION_NAMES: ReadonlyArray<[ModelFunction, RegExp]> = [
 const UNUSABLE_NAME = /^orpheus[-_]|prompt-guard|llama-guard|safeguard|^lyria-realtime|^gemini-[\w.-]*transcribe/;
 const SMALL_NAME = /(mini|nano|flash-lite|lite$|haiku|luna|small|tiny)/;
 const TIER_COST: Record<Tier, number> = { local: 0, small: 0.05, strong: 0.3, frontier: 0.6 };
-const TIERS: ReadonlySet<string> = new Set(['local', 'small', 'strong', 'frontier']);
 
 function bare(model: string): string {
   return model.slice(model.lastIndexOf('/') + 1).toLowerCase();
@@ -100,9 +99,6 @@ export function sourceLabel(provider: ProviderId, owner: string): string {
   if (owner === provider) return PROVIDER_LABELS[provider] ?? provider;
   return connectService(owner)?.name ?? owner;
 }
-
-/** The owner part of a catalog id ("codex:gpt-6.1-sol" → "codex"; model names may hold ':' themselves, owners never). */
-const ownerOf = (id: string) => id.slice(0, Math.max(0, id.indexOf(':'))) || id;
 
 /** Prior for a provider model id; OpenRouter ids ("anthropic/claude-opus-5-5") also try the bare id; a newer version than any curated one takes its predecessor's. */
 export function priorFor(priors: Priors, model: string, id: string): PriorEntry | undefined {
@@ -189,7 +185,7 @@ export function priceFor(input: { local: boolean; prior?: PriorEntry; model: str
   return fed ? { inputPerM: fed.inputPerM, outputPerM: fed.outputPerM, source: 'feed' } : undefined;
 }
 
-/** smarts, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
+/** smarts, price and relCost of a model. */
 function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices }): Pick<ModelInfo, 'relCost' | 'smarts' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
@@ -243,53 +239,20 @@ export function buildModel(input: BuildInput): ModelInfo {
   return info;
 }
 
-// ------------------------------------------------------------------ models table
+// ------------------------------------------------------------------ the old models table (one-time read)
 
-export interface ModelRow {
-  id: string; provider: string; model: string; name: string; engine: string; efforts: string; default_effort: string | null;
-  caps: string; scores: string | null; tier: string; strengths: string; accounts: string; available: number; updated_at: number;
-}
+/** The columns of a row of the old `models` table that say what an account listed. */
+export interface OldModelRow { model: string; name: string; efforts: string; default_effort: string | null; caps: string; accounts: string }
 
-/**
- * Row -> ModelInfo; relCost and functions are derived (not stored) from the priors, tier and name. Rows stored before a
- * model counted as a specialist get its "never" strengths right away (the next rebuild stores them). Stored scores of
- * older versions (rating feeds) are not read.
- */
-export function fromRow(row: ModelRow, priors: Priors, feed?: FeedPrices): ModelInfo {
-  const provider = row.provider as ProviderId;
-  const tier = (TIERS.has(row.tier) ? row.tier : 'strong') as Tier;
-  const prior = priorFor(priors, row.model, `${provider}:${row.model}`);
-  const caps = json<ModelCaps>(row.caps, {});
-  const special = specialtiesOf(row.model, prior, provider, caps.uses);
-  const info: ModelInfo = {
-    id: row.id, provider, model: row.model, name: row.name, engine: row.engine as EngineId,
-    efforts: normalizeEfforts(json<unknown[]>(row.efforts, [])), defaultEffort: normalizeEffort(row.default_effort ?? undefined),
-    caps, tier,
-    ...valueFields({ provider, model: row.model, prior, tier, feed }),
-    strengths: neverOutside(fillNever(json<Record<string, number>>(row.strengths, {}), special), special),
-    available: row.available === 1, accounts: json<string[]>(row.accounts, []), functions: functionsOf(special),
-    source: sourceLabel(provider, ownerOf(row.id)),
-  };
-  if (!info.defaultEffort) delete info.defaultEffort;
-  if (!info.functions?.length) delete info.functions;
-  return info;
-}
-
-export function toRowParams(info: ModelInfo, now: number): Array<string | number | null> {
-  return [
-    info.id, info.provider, info.model, info.name, info.engine, toJson(info.efforts), info.defaultEffort ?? null, toJson(info.caps),
-    null, info.tier, toJson(info.strengths), toJson(info.accounts), info.available ? 1 : 0, now,
-  ];
-}
-
-/** Rebuilds per-account listings from stored rows (first start after an update, before any refresh). */
-export function listingsFromRows(rows: readonly ModelInfo[], at: number): Map<string, Listing> {
+/** The per-account listings an old `models` table holds (catalog.ts moves them into kv once; the table is no longer a source). */
+export function listingsOfOldRows(rows: readonly OldModelRow[], at: number): Map<string, Listing> {
   const out = new Map<string, Listing>();
-  for (const info of rows) {
-    for (const accountId of info.accounts) {
+  for (const row of rows) {
+    const caps = json<ModelCaps>(row.caps, {});
+    for (const accountId of json<string[]>(row.accounts, [])) {
       let listing = out.get(accountId);
       if (!listing) out.set(accountId, (listing = { models: [], at }));
-      listing.models.push({ model: info.model, name: info.name, efforts: info.efforts, defaultEffort: info.defaultEffort, vision: info.caps.vision, audioIn: info.caps.audioIn, contextTokens: info.caps.contextTokens });
+      listing.models.push({ model: row.model, name: row.name, efforts: normalizeEfforts(json<unknown[]>(row.efforts, [])), defaultEffort: normalizeEffort(row.default_effort ?? undefined), vision: caps.vision, audioIn: caps.audioIn, contextTokens: caps.contextTokens });
     }
   }
   return out;

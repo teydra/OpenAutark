@@ -1,6 +1,7 @@
 // The model catalog: every model the person's accounts can run, merged with the curated priors (the one score
-// source, models/priors.ts), kept in the `models` table.
-// Owns: per-account engine listings (kv ns 'catalog', so rebuilds need no network), the refresh cycle (coalesced,
+// source, models/priors.ts). Round Schlank 27.11.2026: the per-account listings in kv are the one stored source; the
+// merged list lives in memory only (computed from listings + accounts + priors at the first read and on every rebuild).
+// Owns: per-account engine listings (kv ns 'catalog' – a cache of the engines' network listings, so rebuilds need no network), the refresh cycle (coalesced,
 // unforced at most every 10 min, account events -> debounced partial refresh of just that account; CLI engines list
 // one account at a time) and the status (sizes, last refresh). B-058: media-only accounts
 // (ElevenLabs, fal.ai) list their curated models (catalog-media.ts). B-066: a connection of settings.json's providers names
@@ -22,10 +23,7 @@ import { withNamedModels } from './catalog-named.ts'; // B-066: what settings.js
 import { modelOwner } from '../../shared/model/provider-entries.ts';
 import { refreshFeed, storedFeed, type FeedDeps, type FeedPrices } from './price-feed.ts'; // B-078: prices the priors do not have
 import { refreshPriorsFeed } from './priors-feed.ts'; // 14.11.: the daily global model rating
-import {
-  buildModel, fingerprint, fromRow, isConnected, isListable, listingsFromRows, sanitizeListing, toRowParams,
-  type Listing, type ModelRow,
-} from './catalog-merge.ts';
+import { buildModel, fingerprint, isConnected, isListable, listingsOfOldRows, sanitizeListing, type Listing, type OldModelRow } from './catalog-merge.ts';
 import { catalogOrder } from './order.ts'; // B-083: newest version of each family on top, older versions below
 
 export interface CatalogDeps {
@@ -57,11 +55,6 @@ const MAX_MODELS_PER_ACCOUNT = 500;
 /** Engines that run a local CLI or agent process: each listing may start one, so they list one account at a time. */
 const CLI_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'claude', 'acp']);
 const isCli = (account: Account): boolean => CLI_ENGINES.has(engineFor(account.provider) ?? 'fake');
-const UPSERT = `INSERT INTO models (id, provider, model, name, engine, efforts, default_effort, caps, scores, tier, strengths, accounts, available, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, model = excluded.model, name = excluded.name, engine = excluded.engine,
-    efforts = excluded.efforts, default_effort = excluded.default_effort, caps = excluded.caps, scores = excluded.scores, tier = excluded.tier,
-    strengths = excluded.strengths, accounts = excluded.accounts, available = excluded.available, updated_at = excluded.updated_at`;
 
 /** Lookup by id; a connection that names itself is also found by the older "<provider>:<model>" (settings and chats may hold it). */
 function indexOf(list: readonly ModelInfo[]): Map<string, ModelInfo> {
@@ -118,8 +111,7 @@ export class Catalog implements ModelCatalog {
 
   private load(): { list: ModelInfo[]; byId: Map<string, ModelInfo> } {
     if (!this.cache) {
-      const feed = this.prices();
-      const list = catalogOrder(this.s.db.all<ModelRow>('SELECT * FROM models').map((row) => fromRow(row, this.deps.priors, feed)));
+      const list = this.merged();
       this.cache = { list, byId: indexOf(list) };
     }
     return this.cache;
@@ -258,11 +250,26 @@ export class Catalog implements ModelCatalog {
         if (!entry.key.startsWith('listing:') || !entry.value || !Array.isArray(entry.value.models)) continue;
         map.set(entry.key.slice('listing:'.length), entry.value);
       }
-      // Rows written before listings were persisted: recover them so a rebuild never drops models.
-      for (const [accountId, listing] of listingsFromRows(this.load().list, this.s.clock.now())) if (!map.has(accountId)) map.set(accountId, listing);
+      this.moveOldRows(map);
       this.listings = map;
     }
     return this.listings;
+  }
+
+  /**
+   * One-time step (round Schlank 27.11.2026): an account listing only the old `models` table still holds moves into kv, then
+   * the table is emptied, so a second start finds nothing. It can go with the bridge version that drops the table.
+   */
+  private moveOldRows(map: Map<string, Listing>): void {
+    let rows: OldModelRow[];
+    try { rows = this.s.db.all<OldModelRow>('SELECT model, name, efforts, default_effort, caps, accounts FROM models'); } catch { return; } // no table
+    if (!rows.length) return;
+    for (const [accountId, listing] of listingsOfOldRows(rows, this.s.clock.now())) {
+      if (map.has(accountId)) continue;
+      map.set(accountId, listing);
+      this.kv().set(NS, `listing:${accountId}`, listing, listing.at);
+    }
+    this.s.db.run('DELETE FROM models');
   }
 
   /** Engine of an account; in demo/test mode (a 'fake' engine is registered) it serves the 'compatible' accounts. */
@@ -280,8 +287,17 @@ export class Catalog implements ModelCatalog {
     this.kv().delete(NS, `listing:${accountId}`);
   }
 
-  /** Listings + accounts + priors -> `models` table (no network). Emits models.updated on change. */
+  /** Listings + accounts + priors -> the catalog (no network). Emits models.updated on change. */
   rebuild(): void {
+    const before = this.cache?.list;
+    const list = this.merged();
+    if (before && JSON.stringify(before) === JSON.stringify(list)) return;
+    this.cache = { list, byId: indexOf(list) };
+    this.s.bus.emit('models.updated', this.list());
+  }
+
+  /** The merged, ordered catalog of the current listings, accounts, settings.json and priors. */
+  private merged(): ModelInfo[] {
     const s = this.s;
     const accounts = new Map(s.accounts.list().map((account) => [account.id, account]));
     const now = s.clock.now();
@@ -303,16 +319,7 @@ export class Catalog implements ModelCatalog {
         if (isConnected(account)) info.available = true;
       }
     }
-    const before = this.load().list;
-    const list = catalogOrder([...next.values()]);
-    if (JSON.stringify(before) === JSON.stringify(list)) return;
-    s.db.tx(() => {
-      const keep = new Set(list.map((info) => info.id));
-      for (const old of before) if (!keep.has(old.id)) s.db.run('DELETE FROM models WHERE id = ?', [old.id]);
-      for (const info of list) s.db.run(UPSERT, toRowParams(info, now));
-    });
-    this.cache = { list, byId: indexOf(list) };
-    s.bus.emit('models.updated', this.list());
+    return catalogOrder([...next.values()]);
   }
 
   // ---------------------------------------------------------------- events
