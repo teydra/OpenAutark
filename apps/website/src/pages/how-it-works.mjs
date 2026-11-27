@@ -169,7 +169,7 @@ ${pageHero({
         ${h2('tools')}
         <p>An agent that cannot touch your tools is only a consultant. These ones can act:</p>
         <ul>
-          <li><strong>Computer use</strong>${st('computer')}: on Windows agents prefer UI Automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only. On macOS agents get screenshots but cannot control the computer. Basic for now.</li>
+          <li><strong>Computer use</strong>${st('computer')}: on Windows agents prefer UI Automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only. On macOS agents can also use mouse and keyboard once you allow Autark under System Settings › Privacy &amp; Security › Accessibility; until Autark has an Apple Developer ID, macOS asks for this permission again after every update. Basic for now.</li>
           <li><strong>Your Android phone</strong>${st('android')} over ADB.</li>
           <li><strong>Connected apps</strong>${st('apps')} through the <a href="https://modelcontextprotocol.io/" rel="noopener">Model Context Protocol</a>: one file, <code>connectors/mcp.json</code>, in the format other agent tools use. Agents find a server and write the entry. Settings › Apps${st('apps-page')} adds a catalog of 17 services such as Notion, Linear, GitHub and Zapier.</li>
           <li><strong>Any REST API</strong>${st('rest')}: no connector needed. An agent calls it with the key as an ID in the header, or writes a small script.</li>

@@ -35,7 +35,7 @@ export const faq = [
   { q: 'Can the AI change the app itself?',
     a: 'Yes, because the app is a set of open files: settings.json, skills, memory, connectors, theme.css and its prompts. Your agent edits them or calls the running app. It can add an AI provider, restyle the window or connect WhatsApp with a small script, without a connector being built for it first.' },
   { q: 'Which platforms are supported?',
-    a: `Windows, macOS and Linux get the same version. Windows is where it is developed and tested most. On macOS agents get screenshots but cannot control the computer${release.renamed ? '' : ', and updates are a manual download for now'}. On Linux computer control needs X11 for input, and the AppImage needs FUSE 2 and a system keyring.` },
+    a: `Windows, macOS and Linux get the same version. Windows is where it is developed and tested most. On macOS agents can also use mouse and keyboard once you allow Autark under System Settings › Privacy & Security › Accessibility; until Autark has an Apple Developer ID, macOS asks for this permission again after every update${release.renamed ? '' : ', and updates are a manual download for now'}. On Linux computer control needs X11 for input, and the AppImage needs FUSE 2 and a system keyring.` },
   { q: 'Why does Windows warn me about the installer?',
     a: 'The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen may still show “Windows protected your PC” once: choose "More info" and then "Run anyway". Smart App Control usually lets signed files through, but that is no promise. You can check the file against SHA256SUMS.txt from the same release.' },
   { q: 'Why does my Mac refuse to open it?',

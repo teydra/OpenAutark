@@ -133,7 +133,7 @@ export const groups = [
       { id: 'browser', icon: 'browser', title: 'An agent’s own browser', status: 'available',
         text: 'Each agent can work in its own off-screen Chrome or Edge profile, with a live view you can watch and take over.' },
       { id: 'computer', icon: 'pc', title: 'Computer use', status: 'available',
-        text: 'On Windows agents prefer real UI automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only. On macOS agents get screenshots but cannot control the computer.' },
+        text: 'On Windows agents prefer real UI automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only. On macOS agents can also use mouse and keyboard once you allow Autark under System Settings › Privacy & Security › Accessibility; until Autark has an Apple Developer ID, macOS asks for this permission again after every update.' },
       { id: 'android', icon: 'phone', title: 'Your Android phone', status: 'available',
         text: 'Over ADB, by wireless debugging or USB: read the screen, tap, swipe and type on your own phone.' },
       { id: 'apps', icon: 'plug', title: 'Connected apps', status: 'available',

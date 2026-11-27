@@ -24,7 +24,7 @@ const facts = {
     title: `Download ${site.name} for macOS`,
     h1: `${site.name} for <em>macOS.</em>`,
     lead: 'One universal app for Apple silicon and Intel. Free, no account. macOS wants a few extra clicks the first time, because the app has no Apple Developer ID yet.',
-    needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Agents see your screen through screenshots; controlling mouse and keyboard is not available on macOS.'],
+    needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Agents can also use mouse and keyboard once you allow Autark under System Settings › Privacy & Security › Accessibility. Until Autark has an Apple Developer ID, macOS asks for this permission again after every update.'],
     check: `shasum -a 256 ${files.macDmg}`,
     update: 'The app is built to replace itself at an update where macOS allows it; that path has not run on a real Mac yet, and otherwise the update icon leads to the download.',
   },

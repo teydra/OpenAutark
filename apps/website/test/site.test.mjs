@@ -280,6 +280,16 @@ test('download pages say the button downloads the file directly, as /get/* does 
   assert.ok(!pages['download/windows'].includes('which carries') && !pages['download/android'].includes('which carries'), 'Windows and Android name no carried build');
 });
 
+test('macOS: agents use mouse and keyboard after the Accessibility permission, asked again after every update until there is a Developer ID (Konrad via Juri and Felix, 27.11.2026, from 0.3.21)', async () => {
+  const { readdirSync } = await import('node:fs');
+  const files = [join(root, 'build.mjs'), join(root, 'src/platform.mjs')];
+  for (const d of ['src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs')) files.push(join(root, d, f));
+  for (const f of files) assert.ok(!/cannot control the computer|not available on macOS/.test(readFileSync(f, 'utf8')), `${f}: macOS computer control exists since 0.3.21`);
+  const mac = platformPages(rel).find((p) => p.slug === 'download/mac').html;
+  assert.ok(mac.includes('Privacy &amp; Security › Accessibility') || mac.includes('Privacy & Security › Accessibility'));
+  assert.ok(mac.includes('macOS asks for this permission again after every update'));
+});
+
 test('a build with network that cannot read SHA256SUMS.txt stops instead of shipping pages without SHA-256 (18.11. and 26.11.2026)', () => {
   const mock = "globalThis.fetch = async () => new Response('', { status: 404 });";
   const env = { ...process.env }; delete env.OFFLINE; delete env.ALLOW_NO_SHA256;
