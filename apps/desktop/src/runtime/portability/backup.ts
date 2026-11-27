@@ -6,7 +6,7 @@
 // profile entries (shared/model/electron-profile.ts: the desktop's data folder is its userData), logs, temp and engine folders, a removal mark,
 // runtime.json (the running runtime's port and owner token),
 // the agents' wf shim (bin/, the app writes it again), another company's workspace (<data>/workspace – like the first
-// company's, only its skills are carried), the chat mirror (written again from the database), the old overlay folder
+// company's, only its skills are carried), the old chat copy chats/ (written until 26.11.2026, the database holds the chats), the old overlay folder
 // custom/, earlier backups and restore leftovers, and at any depth the temp files of atomic writes and uploads (*.tmp,
 // *.part, blobs/tmp). A file renamed or deleted while the copy runs never fails the backup (copyEntry).
 // Where: by default <data>/backups/<stamp>/; a folder the person chooses must lie outside the data folder.

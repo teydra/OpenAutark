@@ -35,8 +35,6 @@ export const ROOT_PAGES = 'pages';
 
 /** The connectors (apps/connectors.ts): mcp.json, mail.json and the app's status.json. */
 export const ROOT_CONNECTORS = 'connectors';
-/** The derived chat folders (chat-files/mirror.ts) – documented in the README map, deliberately no ROOT_ENTRIES entry. */
-export const ROOT_CHATS = 'chats';
 
 /** Every documented entry, in the order the README map lists them. */
 export const ROOT_ENTRIES: readonly string[] = [ROOT_README, ROOT_SETTINGS, ROOT_AGENTS, ROOT_PROMPTS, ROOT_MODES, ROOT_SECRETS, ROOT_SECURITY, ROOT_CONNECTORS, ROOT_THEME, ROOT_PAGES, ROOT_SIDE_TABS, ROOT_BROWSER_HISTORY, ROOT_BROWSER_ZOOM];

@@ -143,7 +143,6 @@ its own company. The uninstaller removes the other companies' launcher tasks too
 | `modes/` | Own modes (`<key>.md`), replacing a shipped mode of the same key | `modes/service.ts` |
 | `secrets/` | The secrets catalog: one `<route>.md` per route listing entries (id, name, kind, tags, description) – never a value | `secrets/files.ts` |
 | `connectors/` | `mcp.json` (MCP servers, the usual `mcpServers` map), `mail.json` (mailboxes), `status.json` (written by the app) | `apps/connectors.ts`, `apps/service.ts` |
-| `chats/` | A readable mirror of the chats (`chat.json`, `messages/<yyyy>-<mm>.jsonl`); the database stays the original | `chat-files/mirror.ts` |
 | `side-tabs.json` | The browser tabs per space: `global` (the person's pane), `chat:<id>` (a chat's area), `agent:<id>` (an agent's own area, kept by that agent); the window follows an edit within a second (§10) | `root/side-tabs.ts`, `main/workspace-tabs.ts` |
 
 App-managed (never reported by the watcher): `workforce.db` (+ WAL), `blobs/ab/cd/<sha256>` (content-addressed
@@ -223,7 +222,7 @@ its own. Before migrating older data one pre-update copy is made (`VACUUM INTO`)
 (`tasks/repo.ts`, `chat/*-repo.ts`, …) or in `runtime/store`.
 
 **Backup and restore** (`portability/backup.ts`, `restore.ts`): a backup is a copy of the data folder – the
-database by `VACUUM INTO`, `settings.json`, `theme.css`, the data entries (not logins, logs, tmp, the chat mirror,
+database by `VACUUM INTO`, `settings.json`, `theme.css`, the data entries (not logins, logs, tmp, the old chat copy `chats/`,
 `bin/`, a company's `workspace/` or older backups), the workspace skills and the agents' own skills of the workspace
 (`<workspace>/agents/<slug>/skills` → `workspace-agent-skills/<slug>/`); never `runtime.json` (live port and owner
 token) or a removal mark. Restore is staged and put back at the next start; the replaced data moves

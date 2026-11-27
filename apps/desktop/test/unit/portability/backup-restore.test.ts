@@ -1,5 +1,5 @@
 // Portability (runtime/portability/*): backup = a copy of the data folder (database via VACUUM INTO, the other
-// entries – the memory tree too – as they are, the workspace's and its agents' skills; no CLI logins, logs, chat mirror or earlier backups); restore =
+// entries – the memory tree too – as they are, the workspace's and its agents' skills; no CLI logins, logs, old chat copy chats/ or earlier backups); restore =
 // staged, then put back at the next start with the replaced data moved aside; "Export" = one JSON file with the
 // agent, its folder's texts and its notes (secrets redacted).
 

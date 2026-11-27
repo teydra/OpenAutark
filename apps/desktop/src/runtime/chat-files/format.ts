@@ -2,10 +2,9 @@
 // `<slug>-<id8>` – the slug follows the chat's title (an unnamed 1:1: the other member's name), the
 // last 8 characters of the chat id keep the folder findable across renames – holding chat.json (who and what the chat is) and
 // messages/YYYY-MM.jsonl (one JSON line per finished message whose createdAt falls in that UTC month,
-// ordered by seq; each line starts with its id). Written by the mirror (<data>/chats, mirror.ts) and by
-// chats.export (export.ts).
+// ordered by seq; each line starts with its id). Written by chats.export (export.ts).
 // Owns: names, shapes and the message → line / chat → chat.json mapping (bodies through the vault's
-// redaction). Never: file access (write.ts) or database writes.
+// redaction). Never: file access (export.ts) or database writes.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { messageLevel, type Attachment, type Conversation, type Member, type MemberKind, type Message, type MessageKind, type MessageLevel, type ModelTag } from '../../shared/model/chat.ts';
@@ -61,15 +60,10 @@ export interface MessageLine {
   taskId?: string;
   /** Absent = 'final'. */
   state?: 'failed' | 'stopped';
-  /** importNote: the status line an import posted on its PC ("Imported N messages …"); another import skips it. */
-  meta?: { model?: string; modelHint?: ModelTag; status?: { type: string; text: string }; imported?: true; importNote?: true };
+  /** imported: a line an earlier chat import brought to this PC. */
+  meta?: { model?: string; modelHint?: ModelTag; status?: { type: string; text: string }; imported?: true };
   createdAt: number;
   editedAt?: number;
-}
-
-/** 'YYYY-MM' of a time (UTC). */
-export function monthOf(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 7);
 }
 
 /** [start, end) of a 'YYYY-MM' month in ms (UTC). */
@@ -160,18 +154,7 @@ export function messageLine(message: Message, nameOf: NameOf, redact: (text: str
   if (message.meta.modelHint) meta.modelHint = message.meta.modelHint;
   if (message.meta.status) meta.status = { type: message.meta.status.type, text: redact(message.meta.status.text) };
   if (message.meta.imported === true) meta.imported = true;
-  if (isImportNote(message)) meta.importNote = true;
   if (Object.keys(meta).length) line.meta = meta;
   if (message.editedAt !== undefined) line.editedAt = message.editedAt;
   return line;
-}
-
-/** The status line an earlier chats.import posted (a note with details.imported). */
-export function isImportNote(message: Pick<Message, 'kind' | 'authorKind' | 'meta'>): boolean {
-  return message.kind === 'status' && message.authorKind === 'system' && message.meta.status?.type === 'note' && typeof message.meta.status.details?.imported === 'number';
-}
-
-/** The text that finds a message's line in a shard. */
-export function lineNeedle(messageId: string): string {
-  return `{"id":${JSON.stringify(messageId)},`;
 }

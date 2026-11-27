@@ -1,5 +1,5 @@
-// The generated maps of the open data folder: <data>/README.md – every entry, what it is and what editing it does
-// (also the derived chats/ folder), the app-managed entries, the workspace and how any program or agent controls the
+// The generated maps of the open data folder: <data>/README.md – every entry, what it is and what editing it does,
+// the app-managed entries, the workspace and how any program or agent controls the
 // running app (wf call / POST /rpc with runtime.json), the other companies on this PC (B-072) – and <data>/agents/README.md – name → folder, role, reports
 // to. Written at start and again when the team changes ('agent.upserted' / 'agent.removed'; the person's name:
 // 'settings.updated' – gathered for GATHER_MS), only when the text changes, as the app's own writes.
@@ -11,7 +11,7 @@ import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { ROOT_AGENTS, ROOT_BROWSER_HISTORY, ROOT_BROWSER_ZOOM, ROOT_CHATS, ROOT_MODES, ROOT_PROMPTS, ROOT_README, ROOT_SECRETS, ROOT_SECURITY, ROOT_SETTINGS, ROOT_SIDE_TABS, ROOT_THEME, ROOT_CONNECTORS, ROOT_PAGES } from './layout.ts';
+import { ROOT_AGENTS, ROOT_BROWSER_HISTORY, ROOT_BROWSER_ZOOM, ROOT_MODES, ROOT_PROMPTS, ROOT_README, ROOT_SECRETS, ROOT_SECURITY, ROOT_SETTINGS, ROOT_SIDE_TABS, ROOT_THEME, ROOT_CONNECTORS, ROOT_PAGES } from './layout.ts';
 import { canonical, readText, writeAtomic, type OwnWrites } from './text-doc.ts';
 import { SETTINGS_SCHEMA_FILE } from '../settings/schema.ts';
 
@@ -41,7 +41,6 @@ export function rootReadme(paths: MapPaths): string {
     [ROOT_SIDE_TABS, 'The tabs of the global pane at the window\'s right (global, the person\'s own across chats) and of each chat\'s area above its messages (chat:<chat id>, shared by everyone in that chat – where that chat\'s pages, files and media go) and of each agent\'s own area on its agent page (agent:<agent id>, the agent keeps it): {"version":2,"spaces":{"global":{"shown":"<tab id>","tabs":[…]},"chat:<chat id>":{…}}}. A tab is a website {"id":"web-…","url":"…","by":"<agent id>"} or one of the app\'s panels {"id":"tasks","panel":"tasks"} (tasks, screen; notes and video with conversationId, agent with agentId, media with fileId or path – or neither: the media library, id media –, file and folder with path, page with name; the id is the panel with what it shows, as notes:<chat id>). With linked CEO PCs the areas are the same on all of them and on the phone: a website of another PC is {"id":"remote:<device>:<web id there>","panel":"remote","device":"<device id>","tab":"<web id there>","url":"…"}, and a file, folder or media tab of another PC carries "device" (id file@<device>:<path>); without device a tab is this PC\'s.', 'Add, remove, reorder or re-address a tab and save: the window follows within a second, and linked PCs too. browser.tabs lists them live.'],
     [ROOT_BROWSER_HISTORY, 'The pages the person opened in the app\'s browser tabs (the global pane and the chats\' areas), oldest first: {"version":1,"entries":[{"url":"…","title":"…","at":<ms>,"visits":<n>}]}. Up to 5,000 addresses, none with a token or a credential in it.', 'The app rewrites it while it runs and reads it at the next start. Clear history in the browser\'s menu empties it.'],
     [ROOT_BROWSER_ZOOM, 'The browser\'s zoom per site: {"version":1,"sites":{"<host name>":<percent>}}, one of Chrome\'s steps from 25 to 500; a site at 100 has no entry.', 'The app reads it at the next start.'],
-    [`${ROOT_CHATS}/`, 'A readable copy of the chats: one folder per chat with chat.json (title, members) and messages/<year>-<month>.jsonl (one line per message); chats/README.md explains the format.', 'Nothing – the database is the original and the app writes these files again.'],
   ];
   const cell = (text: string) => text.replace(/\|/g, '\\|');
   return [

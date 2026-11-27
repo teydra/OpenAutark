@@ -2,8 +2,8 @@
 // applyPendingRestore applies it at the next start, BEFORE the database is opened (compose/lifecycle.ts
 // restoreAtStart). Every entry the backup carries replaces the live one, which moves aside into
 // <data>/before-restore-<time>/ (nothing is deleted); settings.json, theme.css, agents/ and memory/ always move aside, so the
-// backup's own (or, without one, the defaults – an older backup's settings rows move into the file at the start) apply; the
-// chat mirror moves aside too (it is written again from the restored database), workspace-skills/ goes back to
+// backup's own (or, without one, the defaults – an older backup's settings rows move into the file at the start) apply;
+// workspace-skills/ goes back to
 // <workspace>/skills and workspace-agent-skills/<slug>/ to <workspace>/agents/<slug>/skills (the agents' skills folders
 // there move aside first). This PC's own identity and keys
 // are carried over from the database that was live (machine-bound.ts), so a restore on another PC keeps that
@@ -28,9 +28,9 @@ const RESULT_FILE = 'restore-result.json';
 const MARKER_FORMAT = 'workforce-restore';
 /**
  * Always moved aside: the database files, the settings, the look, the agent folders and the memory tree (the backup's copies
- * come back; a backup from before the folders gets them written from its database at the start) and the chat mirror.
+ * come back; a backup from before the folders gets them written from its database at the start).
  */
-const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'settings.json', 'theme.css', 'agents', 'memory', 'chats'];
+const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'settings.json', 'theme.css', 'agents', 'memory'];
 /** Backup entries that are not data-folder entries (the manifest, the workspace's and its agents' skills, a v2 backup's own skills
  *  layout) or never put back (another PC's runtime.key, in a backup made before it was left out; an export's readable secrets). */
 const NOT_DATA = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);

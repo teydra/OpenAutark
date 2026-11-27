@@ -74,7 +74,7 @@ export function isIdLike(value: unknown): value is string {
 /**
  * Member ids a client names (mentions, members to remove): an id, or an existing outside member's 'ext:' id –
  * a bridged contact ('ext:tg:<id>:<name> (Telegram)') or a connector's sender keeps its label, spaces and
- * all: one line of at most 160 characters (as chat-files/parse.ts isMemberId).
+ * all: one line of at most 160 characters.
  */
 export function optMemberIds(o: Obj, key: string, maxItems = 200): string[] | undefined {
   const value = o[key];

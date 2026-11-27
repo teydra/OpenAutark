@@ -2,7 +2,7 @@
 
 How other programs read and write the chats of a running Workforce app: scripts, bots, and bridges to messengers such as WhatsApp or Signal that run outside the app. The app has no built-in WhatsApp adapter (decision of 23 Oct 2026). Such a bridge docks through this protocol instead.
 
-All calls go to the runtime's HTTP server: `http://127.0.0.1:<port>` on the same PC. With phone access on, the PC's https or tailnet address also works. The database is the original. Chat folders are a readable copy (see [Chat folders](#chat-folders)).
+All calls go to the runtime's HTTP server: `http://127.0.0.1:<port>` on the same PC. With phone access on, the PC's https or tailnet address also works. The database is the original. Chat folders are a readable copy that `chats.export` writes on demand (see [Chat folders](#chat-folders)).
 
 ## Tokens
 
@@ -55,7 +55,7 @@ A topic the token may not hear stays silent. A connector token hears only `chat:
 | `messages.send` | `{conversationId, body, attachments?, mentions?, replyTo?, priority?, silent?, model?, pin?, clientId?}` | Owner, `chat` devices (as the owner), connector (see below) |
 | `files.upload` | `{name, dataBase64, mime?}`: returns `{id, …}` to use as `attachments: [{fileId}]` | Connector: ≤ 2 MB per file, 10 per minute, 20 MB per hour |
 | `events.subscribe` / `events.unsubscribe` | `{topics}` | Everyone, filtered as above |
-| `chats.export` / `chats.import` | See [Chat folders](#chat-folders) | Owner only |
+| `chats.export` | See [Chat folders](#chat-folders) | Owner only |
 
 `clientId` makes a send idempotent: the same id returns the same message. `model` is a recommendation stored as the message's model tag (`meta.modelHint`). `pin: true` pins it for the addressed agent.
 
@@ -101,12 +101,12 @@ For a connector, `runId` is left out, and `meta` keeps only a status line's `{ty
 
 ## Chat folders
 
-Format `workforce-chat`, version 1. The app keeps a derived copy of the chats the owner sees in `<data>/chats/`, written from the database. Two kinds of chats are left out: the chats of people of the organisation that the owner has not joined, and the app's own chats. The app rewrites this folder. Edit nothing there, and import instead: an edit is lost when the app next writes that file. A deleted chat folder comes back with the chat's next message or at the next start, a deleted month file with the next message of that month. Agents cannot read it with their file tools.
+Format `workforce-chat`, version 1. The database is the only place the app keeps chats; `chats.export` writes chosen chats from it as readable folders on demand. (A `<data>/chats/` folder on a PC from before 26.11.2026 is an old copy the app no longer writes or reads.)
 
 ```
 <slug>-<id8>/chat.json                 chat
 <slug>-<id8>/messages/YYYY-MM.jsonl    one message per line, by createdAt month (UTC), ordered by seq
-files/<sha256>                         attached files (exports only)
+files/<sha256>                         attached files
 ```
 
 `chat.json` holds these fields:
@@ -114,7 +114,7 @@ files/<sha256>                         attached files (exports only)
 - `format`, `v`, `id`
 - `title` (stored; empty for an unnamed 1:1), `titleNamed`, `displayTitle`
 - `createdBy`, `createdAt`, `archivedAt?`
-- `settings {direct?, hiddenFromList?}`
+- `settings {direct?, hiddenFromList?, parentId?, anchorId?}` (`parentId`: the chat it sits under; `anchorId`: the message a thread answers)
 - `members [{id, kind, name, role, joinedAt, leftAt?}]`
 - `origin {deviceId?}`
 
@@ -128,17 +128,10 @@ Each line in a month file holds these fields:
 - `body` (secrets redacted)
 - `attachments`, `mentions?`, `replyTo?`, `taskId?`
 - `state?` (`failed` or `stopped`; absent when final)
-- `meta? {model?, modelHint?, status?, imported?, importNote?}` (`importNote`: the status line an import posted on its PC)
+- `meta? {model?, modelHint?, status?, imported?}` (`imported`: a line an earlier chat import brought to this PC)
 - `createdAt`, `editedAt?`
 
-The folder keeps the last 8 characters of the chat id when the title changes.
+The folder name follows the chat's title and ends with the last 8 characters of the chat id. That ending stays when the title changes, so two folders of one chat are found by it (and by `id` in `chat.json`). Two folders of one chat, say from two PCs, join by message `id`: each line once, the later `editedAt` wins, ordered by `createdAt`, since every PC counts its own `seq`.
 
-**`chats.export {conversationIds, dir?}`** writes the chosen chats fresh from the database, with their files under `files/`, into `dir` or into `<data>/exports/chats-<time>/`. It returns `{dir, chats, messages, files}`. From the terminal: `wf export <chat…> [--dir <folder>]`.
+**`chats.export {conversationIds, dir?}`** writes the chosen chats fresh from the database, with their files under `files/`, into `dir` or into `<data>/exports/chats-<time>/`. An earlier export of a chat under the same title in that folder is replaced whole; each file is written beside its place and renamed over it. It returns `{dir, chats, messages, files}`. From the terminal: `wf export <chat…> [--dir <folder>]`.
 
-**`chats.import {path}`** takes an absolute path: a folder of chat folders, or one chat folder. It returns `{chats, created, messages, skipped, refused, missingFiles}`. From the terminal: `wf import <folder>`. The import only adds:
-
-- An unknown chat is created with its id. Members map by id: the owner, plus agents and people this PC knows; `ext:` members stay as they are. Next, an agent is matched by its name. Anyone else becomes a departed placeholder `ext:import:<old id>:<name>`.
-- For a known chat, only message ids this PC does not have are appended after its last seq, with `meta.imported: true`. Nothing is ever changed or deleted, so a second import of the same folder adds nothing. A month file is read in chunks of 500 lines, so a large one does not hold up the app.
-- Files come from `files/<sha256>` and are stored only when their content has that hash. An attachment without its file stays a reference, and `missingFiles` counts such files. A later import that has the file stores it, also for a message imported earlier. `<data>/chats/` has no files, so import a `chats.export` folder to bring them.
-- No per-message events: bridges do not forward imported lines and no agent is woken. Each changed chat gets one quiet status line ("Imported N messages from …") and one `conversation.upserted`. That line is exported with `meta.importNote`, and an import skips such lines. So two PCs that import each other's chats settle.
-- The chats of people of the organisation are never imported into. A folder that would create such a chat (people of the organisation as members, the owner not) is not created either. `refused` counts both.
