@@ -10,6 +10,7 @@
 import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
+import { bridge } from './platform.ts';
 import {
   accounts, activeConversationId, activity, agents, archivedAgents, conversations, loadAll, messages, models, putMessage,
   removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, usage,
@@ -124,7 +125,10 @@ export function wireEvents(): void {
 
   // system
   rpc.on('settings.updated', (value) => { settings.value = value; });
-  rpc.on('update.state', (state) => { updateState.value = state; }); // also right after every (re)connect's subscribe (runtime/rpc/server.ts KEPT): a phone has no other way to read it
+  // One path per client (27.11.2026): the desktop window hears its PC's updater from main (ui/boot/desktop.ts – it works while
+  // the runtime is down or in repair mode); a phone or browser from this event, also right after every (re)connect's subscribe
+  // (runtime/rpc/server.ts KEPT).
+  if (!bridge) rpc.on('update.state', (state) => { updateState.value = state; });
   rpc.on('notify', (note) => {
     // OS notifications and their sound are main's job; in-window we show a toast for what matters (a to-do, a
     // blocker or an important message stays until Open or Dismiss, see below). The
