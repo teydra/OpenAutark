@@ -89,6 +89,14 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
 });
 
+test('Android page: the line under the big Lite button warns that Lite installs over the full version and removes phone control; the home button says "Get the Android app" (Mika on the S9, 27.11.2026)', () => {
+  const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
+  const alt = html.slice(html.indexOf('data-dl="android-full"'), html.indexOf('</p>', html.indexOf('data-dl="android-full"')));
+  assert.ok(/Already using the full version\?/.test(alt) && /installs over it and removes phone control/.test(alt), 'warning sits in the line under the button');
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  assert.ok(js.includes(`os === 'android' ? 'Get the Android app'`), 'home button names the second step');
+});
+
 test('iPhone page: the web app at /app/, Add to Home Screen, Remote ID and code, iOS 17, and the honest phone-use note', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/iphone').html;
   assert.ok(html.includes(`href="${appUrl}/"`) && html.includes('Add to Home Screen') && html.includes('Remote ID') && html.includes('iOS 17'));

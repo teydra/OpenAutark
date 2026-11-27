@@ -56,7 +56,7 @@ const facts = {
 };
 
 // Android: the big button is the Lite APK; the full version (phone control) is a small link under it.
-const androidFull = () => `<p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><a href="${site.url}/get/android-full" data-dl="android-full">Full version with phone control</a> · lets the AI operate the phone; turn it on under Settings › Accessibility after installing.</p>`;
+const androidFull = () => `<p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><a href="${site.url}/get/android-full" data-dl="android-full">Full version with phone control</a> · lets the AI operate the phone; turn it on under Settings › Accessibility after installing. <strong>Already using the full version?</strong> Take this link: the Lite version installs over it and removes phone control.</p>`;
 
 function bigButton(p, rel) {
   if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
