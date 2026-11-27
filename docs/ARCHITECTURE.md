@@ -233,8 +233,8 @@ database by `VACUUM INTO`, `settings.json`, `theme.css`, the data entries (not l
 (`<workspace>/agents/<slug>/skills` → `workspace-agent-skills/<slug>/`); never `runtime.json` (live port and owner
 token) or a removal mark. Restore is staged and put back at the next start; the replaced data moves
 to `before-restore-<time>/`. Values bound to one PC's OS key stay on that PC (`machine-bound.ts`); a restore into a
-folder without a live database (a company import) drops the backup's PC-bound rows – identity, VAPID key, its own
-device row, push subscriptions (`forgetBound`) – and that start makes its own. `secrets.csv` never goes into a data folder.
+folder without a live database (a company import) drops the backup's PC-bound rows – identity and its own
+device row (`forgetBound`) – and that start makes its own. `secrets.csv` never goes into a data folder.
 
 ## 4. How work flows
 
@@ -2143,7 +2143,15 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   `openInPcPane`, `showOpenedOnPc`); PC files open there too (`ui/settings/open-file.ts` `openPathHere`). `calendar.sources`
   events reach such a phone, and `calendar` is one of the `SECURE_DEVICE_SETTINGS`. The phone shows its own OS
   light/dark (`lib/theme.ts` `shownTheme`; the theme setting is the PC window's). A removed phone (4403) sees
-  `ui/pwa/AccessRequest.tsx` with Pair again. **Back on screen at once** (B-077, `ui/lib/rpc.ts` `checkAlive`): when the
+  `ui/pwa/AccessRequest.tsx` with Pair again. The phone app (user agent `AutarkAndroid/` or `AutarkIOS/`,
+  `ui/pwa/native.ts` `isPhoneApp`) serves the interface from its own files, so the page and its app are always one
+  version, and the page starts without any PC, with this device's last data (`ui/pwa/offline-cache.ts`).
+  **The interface and its PC** (owner 27.11.2026): the interface names the oldest PC version it works with, `OLDEST_PC`
+  in `ui/lib/pc-floor.ts`; a socket's first ask after the Hello is `system.info` (`ui/lib/rpc.ts`), and the connection
+  counts as open only for a PC at least that old – an older one gets nothing else, the quiet state says "Update Autark on
+  <PC>" (`shell/connection-line.ts`), the phone app hears `refused` and moves to the company's next PC, and it is asked
+  again every 10 s. The constant goes up in the change that makes the interface need something newer of a PC; there is
+  no path for older versions. **Back on screen at once** (B-077, `ui/lib/rpc.ts` `checkAlive`): when the
   page becomes visible, is shown again (`pageshow`) or the network returns, a
   closed socket reconnects at once and an open one is asked `session.info`; no answer within 3 s ends it as dead and a
   new one opens – its `onOpen` reloads chats, tasks and the open chat (a socket a sleeping phone kept "open" stopped all
@@ -2410,7 +2418,8 @@ phone path.
   other, the side browser's native view hidden under it, the shot at 1:1 with a transparent canvas on top – Pen, Box,
   Undo – and a slim dock at the bottom, `FeedbackPanel.tsx`: Screenshot box, Recording and crash rows, the field with the
   mic, Send or Save, the privacy line); holding talks. The report image is the shot flattened with its marks at Send.
-  The Android app gives the shot natively over its port (`requestNativeShot`, app 0.3.15); browsers lay the dock over the live screen with "Add photo". Dictation in the form keeps its recording (`recording.ts`,
+  The Android app gives the shot natively over its port (`requestNativeShot`); browsers lay the dock over the live
+  screen with "Add photo". Dictation in the form keeps its recording (`recording.ts`,
   WebM Opus 12 kbit/s, MP4 on the iPhone; up to 4 takes, sealed with the report when they fit, else the warning
   `AUDIO_DROPPED`); an Android crash report rides as `clientDiagnostics`; every report carries its origin line `client`
   (`ui/feedback/client.ts`). The page writes each report into an outbox first (`ui/feedback/outbox.ts`, IndexedDB by
