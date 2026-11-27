@@ -33,10 +33,11 @@ const NAMES = RENAMED ? {
   // Since the bridge release 0.3.3 (B-078) the one public home is teydra/OpenAutark. These equal
   // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. Android: since 0.3.6 the
   // website offers the Lite APK (no phone use by agents; it installed and updated from the site with Play Protect on,
-  // Samsung S9, 25.11.2026). The full autark-android.apk stays in the release for installs that have it.
+  // Samsung S9, 25.11.2026). Since 27.11.2026 (Konrad) the big button is the full autark-android.apk again: Lite has the
+  // same package and silently replaced the full version for people who had it (Mika, task_hysqx3wf). Lite is the small link.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'autark-mac-universal.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'autark-mac-universal.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android.apk' },
 } : {
   repo: OLD_REPO,
   app: 'Proactive Agent Workforce',

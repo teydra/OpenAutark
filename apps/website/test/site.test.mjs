@@ -47,7 +47,7 @@ test('file links live on OpenAutark under /get/, the old checksums link keeps an
   assert.equal(release.repo, 'teydra/OpenAutark');
   const byId = Object.fromEntries(downloads.map((d) => [d.id, d]));
   for (const id of ['windows', 'mac', 'mac-zip', 'linux', 'android', 'checksums']) assert.equal(byId[id].path, `get/${id}`);
-  assert.equal(release.asset(byId.android.file), 'https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk');
+  assert.equal(release.asset(byId.android.file), 'https://github.com/teydra/OpenAutark/releases/latest/download/autark-android.apk');
   assert.deepEqual(legacyFileLinks, [{ path: 'download/checksums', id: 'checksums' }]);
   assert.deepEqual(release.historyApis, ['https://api.github.com/repos/teydra/OpenAutark/releases'], 'the changelog reads only the public repo; the old one is private');
 });
@@ -89,10 +89,10 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
 });
 
-test('Android page: the line under the big Lite button warns that Lite installs over the full version and removes phone control; the home button says "Get the Android app" (Mika on the S9, 27.11.2026)', () => {
+test('Android page: the Lite link under the big full-version button warns that Lite installs over the full version and removes phone control; the home button says "Get the Android app" (Mika on the S9, 27.11.2026)', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
-  const alt = html.slice(html.indexOf('data-dl="android-full"'), html.indexOf('</p>', html.indexOf('data-dl="android-full"')));
-  assert.ok(/Already using the full version\?/.test(alt) && /installs over it and removes phone control/.test(alt), 'warning sits in the line under the button');
+  const alt = html.slice(html.indexOf('data-dl="android-lite"'), html.indexOf('</p>', html.indexOf('data-dl="android-lite"')));
+  assert.ok(/Already using the full version\?/.test(alt) && /installs over the full version and removes phone control/.test(alt), 'warning sits in the line under the button');
   const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
   assert.ok(js.includes(`os === 'android' ? 'Get the Android app'`), 'home button names the second step');
 });
@@ -159,7 +159,7 @@ test('the PC version comes from GitHub\'s releases/latest, not a newer phone-onl
   const answers = {
     [`${release.api}?per_page=30`]: [android, desktop],
     [`${release.api}/latest`]: desktop,
-    [release.asset('latest-android-lite.json')]: { versionName: '0.3.7' },
+    [release.asset('latest-android.json')]: { versionName: '0.3.7' },
   };
   const mock = `const answers = ${JSON.stringify(answers)}; globalThis.fetch = async (url) => (String(url) in answers ? new Response(JSON.stringify(answers[String(url)])) : new Response('', { status: 404 }));`;
   const env = { ...process.env, ALLOW_NO_SHA256: '1' }; delete env.OFFLINE; // this mock serves no SHA256SUMS.txt
@@ -168,7 +168,7 @@ test('the PC version comes from GitHub\'s releases/latest, not a newer phone-onl
   const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
   assert.equal(facts.platforms.windows.version, '0.3.4');
   assert.equal(facts.platforms.windows.sizeMb, 140);
-  assert.equal(facts.platforms.android.version, '0.3.7', 'the phone app keeps its own version from latest-android-lite.json');
+  assert.equal(facts.platforms.android.version, '0.3.7', 'the phone app keeps its own version from latest-android.json');
   assert.ok(readFileSync(join(siteDir, 'llms-full.txt'), 'utf8').includes('- android-v0.3.7 (2026-11-08)'), 'the changelog still lists the Android tag');
 });
 
@@ -223,18 +223,18 @@ test('no page links to an installer file; the buttons lead to a page here or to 
   }
 });
 
-test('Android page: big button is Lite, small link to the full version; no page tells anyone to switch Play Protect off; Windows is described as signed', async () => {
+test('Android page: big button is the full version, small link to Lite (Konrad 27.11.2026); no page tells anyone to switch Play Protect off; Windows is described as signed', async () => {
   const pages = platformPages(rel);
   const android = pages.find((p) => p.slug === 'download/android').html;
-  assert.ok(android.includes(`href="${site.url}/get/android"`) && android.includes(`href="${site.url}/get/android-full"`));
-  assert.ok(android.includes('Full version with phone control'));
-  assert.ok(!/Play Protect/i.test(pages.map((p) => p.html).join('')), 'Lite installs with Play Protect on (25.11.2026): no page warns about it');
+  assert.ok(android.includes(`href="${site.url}/get/android"`) && android.includes(`href="${site.url}/get/android-lite"`));
+  assert.ok(android.includes('Lite version without phone control') && !android.includes('/get/android-full'));
+  assert.ok(!/Play Protect/i.test(pages.map((p) => p.html).join('')), 'no page warns about Play Protect');
   const win = pages.find((p) => p.slug === 'download/windows').html;
   assert.ok(/code-signed \(publisher: Open Source Developer Meral Anna Hees\)/.test(win));
   const all = pages.map((p) => p.html).join('') + home(rel) + download(rel);
   assert.ok(!/not code-signed|no Windows certificate|build is not signed|builds are not signed/i.test(all));
   const worker = readFileSync(join(root, 'worker/worker.mjs'), 'utf8');
-  assert.ok(worker.includes("'android-lite': 'autark-android-lite.apk'") && worker.includes("android: 'autark-android-lite.apk'") && worker.includes("'android-full': 'autark-android.apk'"));
+  assert.ok(worker.includes("'android-lite': 'autark-android-lite.apk'") && worker.includes("android: 'autark-android.apk'") && worker.includes("'android-full': 'autark-android.apk'"));
 });
 
 test('the typed-in release values (shown before the live check, and to crawlers) are the version of this repository, and the big button shows them', async () => {

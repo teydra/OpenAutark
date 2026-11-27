@@ -43,7 +43,7 @@ const facts = {
     needs: ['Android 8 or newer.', `${site.name} running on at least one of your PCs. The phone finds it by its Remote ID, in any network.`],
     check: `sha256sum ${files.android}`,
     update: 'When a new version exists, a line at the top of the app says so. Update downloads it in the app with its progress, checks it against the published SHA-256, and Android installs it over the old one after you confirm. Most changes need no new APK at all, because the interface comes from your PC.',
-    note: 'This is a preview, signed with our own key and installed from outside the Play Store. The big button is the Lite version without phone control by agents; the full version with phone control is the small link under it. Tell us what breaks on your phone.',
+    note: 'This is a preview, signed with our own key and installed from outside the Play Store. The big button is the full version with phone control by agents; the Lite version without it is the small link under it. Tell us what breaks on your phone.',
   },
   iphone: {
     title: `${site.name} on iPhone`,
@@ -55,14 +55,15 @@ const facts = {
   },
 };
 
-// Android: the big button is the Lite APK; the full version (phone control) is a small link under it.
-const androidFull = () => `<p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><a href="${site.url}/get/android-full" data-dl="android-full">Full version with phone control</a> · lets the AI operate the phone; turn it on under Settings › Accessibility after installing. <strong>Already using the full version?</strong> Take this link: the Lite version installs over it and removes phone control.</p>`;
+// Android: the big button is the full APK (phone control); Lite is a small link under it, with the warning that it
+// installs over the full version (same package) and removes phone control (Konrad and Mika, 27.11.2026).
+const androidLite = () => `<p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><a href="${site.url}/get/android-lite" data-dl="android-lite">Lite version without phone control</a> · <strong>Already using the full version?</strong> Do not take Lite: it installs over the full version and removes phone control.</p>`;
 
 function bigButton(p, rel) {
   if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
   const v = rel[p.id];
   const meta = v ? `<span class="btn__meta"${p.id === 'windows' ? ' data-rel="windows-meta"' : ''}>v${esc(v.version)} · ${v.sizeMb} MB</span>` : '';
-  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidFull() : ''}`;
+  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}`;
 }
 
 // /get/<platform> answers with a 302 straight to the file of the newest release (Mika 27.11.2026: the page said it opened the

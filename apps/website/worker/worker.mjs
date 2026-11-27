@@ -2,13 +2,13 @@
 // on openautark.com downloads the installer (no GitHub page in between). Everything else is the static site (ASSETS).
 // Never: page copy, versions in text (the build writes those). Deploy: worker/README.md.
 const REPO = 'teydra/OpenAutark';
-// Same ids and files as src/config.mjs (downloads). Android is the Lite APK, like the platform page.
+// Same ids and files as src/config.mjs (downloads). Android is the full APK (phone control), like the platform page; Lite is android-lite (27.11.2026).
 const FILES = {
   windows: 'autark-windows-x64.exe',
   mac: 'autark-mac-universal.dmg',
   'mac-zip': 'autark-mac-universal.zip',
   linux: 'autark-linux-x64.AppImage',
-  android: 'autark-android-lite.apk',
+  android: 'autark-android.apk',
   'android-lite': 'autark-android-lite.apk',
   'android-full': 'autark-android.apk',
   checksums: 'SHA256SUMS.txt',

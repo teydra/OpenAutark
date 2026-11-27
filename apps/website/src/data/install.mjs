@@ -38,8 +38,8 @@ export const installSteps = {
       <li><strong>Done.</strong> The phone now belongs to your company, not to one PC: the same chats, tasks and notifications as on every PC you linked. Read on one device, read everywhere.</li>
     </ol>
     <p><strong>Updates come inside the app:</strong> a line at the top says when a new version exists. <em>Update</em> downloads it with its progress, checks it against the published SHA-256 and hands it to Android; the first time Android asks you to allow installs from ${site.name}, then you confirm the update.</p>
-    <p><strong>No phone use by agents in this version:</strong> the APK behind the big button leaves out the Accessibility service that phone control needs. Chats, tasks, notifications, the microphone and the camera work as before.</p>
-    <p><strong>Full version with phone control:</strong> <code>autark-android.apk</code> lets the AI operate the phone. After installing it, turn on ${site.name} under Settings › Accessibility if you want the AI to operate the phone.</p>`,
+    <p><strong>Phone control:</strong> the APK behind the big button lets the AI operate the phone. After installing it, turn on ${site.name} under Settings › Accessibility if you want that.</p>
+    <p><strong>Lite version:</strong> <code>autark-android-lite.apk</code> leaves out the Accessibility service that phone control needs; chats, tasks, notifications, the microphone and the camera work the same. It has the same package as the full version, so installing it over the full version removes phone control.</p>`,
   iphone: () => `
     <ol>
       <li><strong>Open <a href="${appUrl}/">${appUrl.replace(/^https?:\/\//, '')}/</a> in Safari</strong> on the iPhone. There is no App Store app and no Apple account is needed.</li>
