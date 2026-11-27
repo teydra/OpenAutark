@@ -3,7 +3,7 @@
 // Never: links to other pages or layout; names come from config.mjs, so they follow a rename.
 // Written from what macOS, Windows (signed, new certificate) and Android show for downloads; there is no Mac and no
 // Android phone here to re-check the wording on (README.md, "Beim Release").
-import { appUrl, release, site } from '../config.mjs';
+import { release, site } from '../config.mjs';
 
 const { files, app } = release;
 const quarantine = `xattr -dr com.apple.quarantine "/Applications/${app.macBundle}"`;
@@ -41,12 +41,6 @@ export const installSteps = {
     <p><strong>No phone use by agents in this version:</strong> the APK behind the big button leaves out the Accessibility service that phone control needs. Chats, tasks, notifications, the microphone and the camera work as before.</p>
     <p><strong>Full version with phone control:</strong> <code>autark-android.apk</code> lets the AI operate the phone. After installing it, turn on ${site.name} under Settings › Accessibility if you want the AI to operate the phone.</p>`,
   iphone: () => `
-    <ol>
-      <li><strong>Open <a href="${appUrl}/">${appUrl.replace(/^https?:\/\//, '')}/</a> in Safari</strong> on the iPhone. There is no App Store app and no Apple account is needed.</li>
-      <li><strong>Tap <em>Share</em>, then <em>Add to Home Screen</em>.</strong> Open ${site.name} from the Home Screen: the pairing and notifications live there, Safari keeps separate storage.</li>
-      <li><strong>Type your PC’s Remote ID.</strong> On the PC: Settings → Devices → Connect a phone. Scanning its QR code with the Camera shows the same ID to copy.</li>
-      <li><strong>Compare the code</strong> both screens show and <strong>accept on the PC</strong>. From then on the iPhone shows your PC’s own screens, in any network, end to end encrypted through the meeting server.</li>
-      <li><strong>Turn notifications on</strong> in Settings → Devices on the iPhone (iOS asks once).</li>
-    </ol>
-    <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks, notifications and the microphone work.</p>`,
+    <p><strong>Nothing to set up yet:</strong> the ${site.name} app for iPhone is on its way and not available yet. Android phones join your company today.</p>
+    <p><strong>What an iPhone will not do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap.</p>`,
 };

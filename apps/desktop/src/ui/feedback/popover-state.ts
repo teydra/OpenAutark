@@ -53,7 +53,7 @@ let pressed = false; // the cell's press took the snapshot of the opening that f
 /**
  * Freezes the window now. With the overlay closed the shot replaces the draft's (a failed capture leaves none – never an
  * older screen); with it shown the overlay itself is the shot, the draft changes once the image is there and a failed
- * capture keeps the one shown. A host that cannot capture (the iPhone web app, a browser) takes none (`capture`/`can`:
+ * capture keeps the one shown. A host that cannot capture (a browser) takes none (`capture`/`can`:
  * the host's, a fake in tests).
  */
 export function snapshot(where: DraftPlace | undefined, capture: () => Promise<string | null> = captureWindow, can: boolean = canCaptureWindow()): Promise<void> {

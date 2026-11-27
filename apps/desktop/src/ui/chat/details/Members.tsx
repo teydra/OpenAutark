@@ -18,7 +18,6 @@ import type { ConversationSummary, Member } from '../../../shared/model/chat.ts'
 import { externalAgentName, externalSocketUrls, isExternalAgent, type ExternalAgentToken } from '../../../shared/model/external-agents.ts';
 import { agentMembers } from '../../lib/avatar.tsx';
 import { platform } from '../../lib/platform.ts';
-import { inHostedApp } from '../../pwa/native.ts';
 import { go } from '../../lib/router.ts';
 import { errorText, rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
@@ -143,8 +142,7 @@ function useSocketUrls(): string[] {
   const [urls, setUrls] = useState<string[]>([]);
   useLoad(() => {
     if (!can('pwa.state')) {
-      // Inside the iPhone web app the page's host is the website, not the PC: no address to show.
-      const web = platform === 'pwa' && !inHostedApp() && (location.protocol === 'https:' || location.protocol === 'http:') && location.host;
+      const web = platform === 'pwa' && (location.protocol === 'https:' || location.protocol === 'http:') && location.host;
       if (web) setUrls([`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`]);
       return;
     }

@@ -4,7 +4,7 @@
 // app's own notifications) and "Forget this phone", and – B-078 – the phone QR's hint (two IDs 23.11.2026: the QR beside
 // My ID, scan it or type My ID) and the words of a phone's request (role 'phone'). F09: the PCs on this network grouped
 // by PC (nearbyGroups: a PC's companies under it). F17: a request waiting on another of my PCs names that PC. F29: a phone's
-// connection row (direct or via the meeting server, bytes of each today) and the iPhone web app's line. Sicher-Runde
+// connection row (direct or via the meeting server, bytes of each today). Sicher-Runde
 // 19.11.2026: a PC that said goodbye (device.bye, Device.away) reads "App closed · 14:02" / "Updating… · since 14:02" /
 // "Signed out or shut down · 14:02" instead of "Not reachable".
 // Eine-ID 22.11.2026 (owner: one ID per company, one per person, no role to pick): the "Company ID" and "My ID" rows'
@@ -93,11 +93,10 @@ export function phoneDot(device: { lastSeenAt?: number }, now = Date.now()): 'on
 }
 
 /**
- * The hint on the phone QR beside My ID (the Android app, or the iPhone web app from the website on the Home Screen –
- * chat sweep 16.11.2026: no App Store, no Apple account; F17: the QR carries this PC's own ID, so the phone's
+ * The hint on the phone QR beside My ID (the Android app; F17: the QR carries this PC's own ID, so the phone's
  * request lands here; typing My ID works too). An employee's phone asks the same way; Accept says whose it is.
  */
-export const PHONE_QR_HINT = 'This PC · in the Autark app on Android scan this or type My ID – on an iPhone in the web app from openautark.com, added to the Home Screen from Safari – then accept here when both show the same code';
+export const PHONE_QR_HINT = 'This PC · in the Autark app on Android scan this or type My ID – then accept here when both show the same code';
 
 /** A request is the owner's phone app (B-078; shared/model/remote.ts types the PC roles). */
 export const isPhoneRequest = (request: Pick<RemoteIncoming, 'role'>): boolean => request.role === 'phone';
@@ -226,9 +225,6 @@ export function phoneLinkHint(link: PhoneLink, now: number, clock: (at: number) 
   const period = link.since <= midnight ? 'today' : `since ${clock(link.since)}`;
   return `${way} · ${fileSize(link.direct + link.rtc)} direct, ${fileSize(link.relay)} via the meeting server ${period}`;
 }
-
-/** The iPhone web app's connection row (18.11.2026, F25 P3: the web app goes direct over WebRTC too, ui/hosted/rtc.ts). */
-export const IPHONE_LINK = 'Directly to the PC when the network allows, else via the meeting server – encrypted end to end either way';
 
 /**
  * 18.11.2026: the one line on how devices connect, over the Connection rows. 28.11.2026 (Mac test of 0.3.22: it said

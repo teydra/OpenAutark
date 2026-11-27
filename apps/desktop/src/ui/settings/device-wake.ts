@@ -2,9 +2,8 @@
 // wenn die App komplett zu ist"): how Settings › Devices on a phone wakes a PC, and what it shows while no PC answers.
 // - Wake: through the PC this page is connected to (devices.wake – that PC sends it, runtime/devices/wake.ts); when no PC
 //   answers, or that PC has no meeting server, through the phone's own meeting-server link: the Android app ({t:'wake'}
-//   over its port, answered {t:'woken'} – relay/Wake.java; an app that can says so with `wake: true` in its 'status') or
-//   the iPhone web app (window.autarkHosted.wake, ui/hosted/wake.ts). Either signs with the phone's own key; the PC's wake
-//   helper takes it because the PC pinned my phones (wake.ts wakeFileFor).
+//   over its port, answered {t:'woken'} – relay/Wake.java; an app that can says so with `wake: true` in its 'status').
+//   It signs with the phone's own key; the PC's wake helper takes it because the PC pinned my phones (wake.ts wakeFileFor).
 // - The kept list: the last live device list (with each PC's wake key) in this device's IndexedDB (DEVICES_KEY), shown
 //   while the PC does not answer – as "unreachable": no PC is this page's own or online then, so each own PC with a wake
 //   key offers Wake (device-version.ts rowAction).
@@ -15,13 +14,12 @@ import { signal } from '@preact/signals';
 import type { Device } from '../../shared/model/devices.ts';
 import { RpcError } from '../lib/rpc-error.ts';
 import { rpc } from '../lib/rpc.ts';
-import { hostedShell } from '../pwa/hosted.ts';
 import { idbGet, idbSet } from '../pwa/idb.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
 
 /** The phone's own way to the meeting server. */
-export type OwnWay = 'android' | 'hosted';
+export type OwnWay = 'android';
 
 /** The Android app said in its 'status' that it wakes PCs itself (an older app says nothing and is not asked). */
 export const androidWakes = signal(false);
@@ -33,7 +31,7 @@ export function ownWay(): OwnWay | undefined {
     if (!heard) { heard = true; onNative('status', (msg) => { androidWakes.value = msg.wake === true; }); }
     if (androidWakes.value && hasNativePort()) return 'android';
   }
-  return hostedShell()?.wake ? 'hosted' : undefined;
+  return undefined;
 }
 
 /** How long the Android app may take for its answer (finding the helper and its reply: up to 10 s each). */
@@ -62,7 +60,6 @@ export interface WakeDeps {
   call(id: string): Promise<unknown>;
   own: OwnWay | undefined;
   android(device: Device, key: string): Promise<void>;
-  hosted(key: string, name: string): Promise<void>;
 }
 
 const liveDeps = (): WakeDeps => ({
@@ -70,7 +67,6 @@ const liveDeps = (): WakeDeps => ({
   call: (id) => rpc.call('devices.wake', { id }),
   own: ownWay(),
   android: (device, key) => askAndroid(device, key),
-  hosted: (key, name) => hostedShell()!.wake!(key, name),
 });
 
 /** True when a Wake pressed here has a way to go: an open connection to a PC, or the phone's own link. */
@@ -92,8 +88,7 @@ export async function wakePc(device: Device, deps: WakeDeps = liveDeps()): Promi
     }
   }
   if (!own || !key) throw new Error(`${device.name} can be woken from here only while one of your PCs is reachable.`);
-  if (own === 'android') await deps.android(device, key);
-  else await deps.hosted(key, device.name);
+  await deps.android(device, key);
   return own;
 }
 

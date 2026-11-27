@@ -1,20 +1,17 @@
 // Where a feedback report was written (feedback 16.11.2026, F22/F15): the report's `client` – the device it came from,
 // not the PC whose runtime stores it (that one adds its own version and OS). One line, ≤ FEEDBACK_CLIENT_MAX characters:
 //   "Android app 0.3.15 · Android 16 · samsung SM-S918B · 412×915 @3x · de · <user agent>"
-//   "iPhone web app · iOS 18.1 · 390×844 @3x · de · …", "browser · 1280×800 @2x · en · …", "PC window · 1600×900 · de · …"
+//   "browser · 1280×800 @2x · en · …", "PC window · 1600×900 · de · …"
 // The Android shell's user agent carries its version and, from 0.3.15 on, its device after the marker
 // ("AutarkAndroid/0.3.15 (Android 16; samsung SM-S918B)" – Chrome's reduced user agent hides the model).
 // Owns: reading those facts and the line. Never: names the person or the company, or reads anything stored.
 
 import { FEEDBACK_CLIENT_MAX } from '../../shared/model/feedback-delivery.ts';
-import { hostedShell } from '../pwa/hosted.ts';
 import { bridge } from '../lib/platform.ts';
 
 /** What the line is made of (the page's globals; plain values in tests). */
 export interface ClientEnv {
   userAgent: string;
-  /** Inside the iPhone web app (pwa/hosted.ts). */
-  hosted: boolean;
   /** The desktop window (the preload bridge). */
   desktop: boolean;
   width: number;
@@ -35,10 +32,6 @@ export function androidShell(userAgent: string): { version: string; system?: str
 function origin(env: ClientEnv): string {
   const android = androidShell(env.userAgent);
   if (android) return [`Android app ${android.version}`, android.system, android.device].filter(Boolean).join(' · ');
-  if (env.hosted) {
-    const ios = /\bOS (\d+)[_.](\d+)/.exec(env.userAgent);
-    return ios ? `iPhone web app · iOS ${ios[1]}.${ios[2]}` : 'iPhone web app';
-  }
   return env.desktop ? 'PC window' : 'browser';
 }
 
@@ -58,7 +51,6 @@ export function currentClient(language?: string): string {
   const win = typeof window === 'undefined' ? undefined : window;
   return clientFacts({
     userAgent: nav?.userAgent ?? '',
-    hosted: hostedShell() !== undefined,
     desktop: Boolean(bridge),
     width: win?.innerWidth ?? 0,
     height: win?.innerHeight ?? 0,

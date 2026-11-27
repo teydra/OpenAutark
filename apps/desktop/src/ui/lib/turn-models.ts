@@ -6,12 +6,11 @@
 // spectrogram [1,80,800] -> the probability that the line is finished (pipecat's inference.py). Checked against the
 // real Silero file and a numpy reference of Whisper's features (max diff 3e-6). Files come from this page's origin by
 // fixed name (TURN_ROUTE: app://app/turn/ on the desktop, the runtime's /turn/ on a phone); ort runs single-threaded
-// (no SharedArrayBuffer). The iPhone web app's shell has no 'wasm-unsafe-eval' – nothing is fetched there.
+// (no SharedArrayBuffer).
 // Owns: tensor shapes, model state, the mel features and the page's model loading (one session per model per page).
 // Never: downloads or stores a model.
 
 import { SILERO_VAD, SMART_TURN, TURN_ROUTE } from '../../shared/model/local-speech-models.ts';
-import { hostedShell } from '../pwa/hosted.ts';
 import type { TurnModels } from './turn-detect.ts';
 
 type Ort = typeof import('onnxruntime-web/wasm');
@@ -21,7 +20,6 @@ type Ort = typeof import('onnxruntime-web/wasm');
  * this rejects (the detector keeps its level fallback).
  */
 export async function loadTurnModels(): Promise<TurnModels> {
-  if (hostedShell()) throw new Error('The iPhone web app cannot run WebAssembly models.');
   const ort: Ort = await import('onnxruntime-web/wasm');
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmPaths = TURN_ROUTE;

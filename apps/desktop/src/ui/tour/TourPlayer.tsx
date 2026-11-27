@@ -7,7 +7,7 @@
 // The scene keeps its aspect and is scaled to fit its box (CSS transform), at every window size from 640×480
 // to phone width. Feedback 16.11.2026 (F15): `variant` picks the computer's or the phone's tour (timeline.ts TOURS).
 // Used by the replay dialog (TourDialog.tsx), opened from the palette, Settings › Feedback, the first run's choice card
-// ("Watch how it works") and once by the iPhone web app after its pairing; it starts at its poster on every opening –
+// ("Watch how it works"); it starts at its poster on every opening –
 // B-090: playing at once when opened by "Set up a new company" (`autoplay`). And by the Android app's own page before
 // its pairing (phone-page.tsx): playing at once, Skip in place of ×, and a `note` on the end card; `bubble` plays the
 // Android app's tour (timeline.ts ANDROID_TOUR: the phone's with the bubble chapter, owner 19.11.2026).

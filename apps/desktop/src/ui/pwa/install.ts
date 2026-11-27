@@ -2,8 +2,7 @@
 // the tokenless `POST /rpc` call (pairing, an employee's join: pwa/join.ts),
 // service worker registration (never inside a phone app: its files are the interface), install prompt, Web Push subscription, this device's copy of the last data (offline-cache.ts),
 // SW navigation and the socket check on every push ('wf.wake'), and Back layer by layer (back.ts).
-// Inside the iPhone web app (pwa/hosted.ts): the shell's worker instead of /sw.js, /rpc under the shell's base, and the
-// notices of read chats and calls closed while the app is in front (Apple gets no clear pushes).
+// On an iPhone: the notices of read chats and calls closed while the app is in front (Apple gets no clear pushes).
 // Owns: everything the browser/phone build needs beyond the shared UI.
 // Never: runs inside the Electron window (desktop has the preload bridge), never logs or
 // displays the token; the token is kept only in localStorage 'wf.token' (read by lib/rpc.ts).
@@ -20,7 +19,6 @@ import { parseRoute, route } from '../lib/router.ts';
 import { watchOfflineCopy } from './offline-cache.ts';
 import { watchPersonMark } from './person-access.ts';
 import { startBack } from './back.ts';
-import { hostedPath, hostedShell } from './hosted.ts';
 import { requestBadgeSync } from './badge.ts';
 import { inNativeApp } from './native.ts';
 
@@ -31,7 +29,7 @@ export const pairingError = signal<string | null>(null);
 
 /** One RpcRequest frame without a token via `POST /rpc` (pairing, an employee's join); throws the runtime's error. */
 export async function postRpc<M extends MethodName>(method: M, params: ParamsOf<M>, signal?: AbortSignal): Promise<ResultOf<M>> {
-  const response = await fetch(hostedPath('/rpc'), {
+  const response = await fetch('/rpc', {
     method: 'POST',
     signal,
     headers: { 'content-type': 'application/json', 'x-workforce-protocol': String(PROTOCOL_VERSION) },
@@ -112,8 +110,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   // a small /sw.js that only removes the one a PC-served page registered before.
   if (platform === 'desktop' || inNativeApp() || !('serviceWorker' in navigator) || !isSecureContext) return null;
   try {
-    // Inside the iPhone web app the shell's own worker controls this page (ui/hosted/sw.ts): no /sw.js of the PC here.
-    registration = hostedShell() ? await navigator.serviceWorker.ready : await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
       const data = event.data as { type?: string; url?: string } | null;
       if (data?.type === 'wf.wake') checkAlive(); // a push arrived: the socket must be live to bring it

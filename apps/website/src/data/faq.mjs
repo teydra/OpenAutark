@@ -42,7 +42,7 @@ export const faq = [
   { q: 'How do updates work?',
     a: `The app checks GitHub Releases every minute while the window is open and every 15 minutes from the tray. On Windows and Linux a small icon appears when an update exists; one click downloads it, verifies it against the SHA-512 in the update manifest, installs it and restarts. ${release.renamed ? 'On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. A Mac with a version from before the rename gets this one once by hand.' : 'On macOS the icon leads to the download for now, and you replace the app by hand.'}` },
   { q: 'Can I use it from my phone?',
-    a: 'Yes. On Android, install the app (an APK from the download page), type your PC’s Remote ID, compare the code and accept on the PC; it then works in any network and belongs to your whole company, not one PC. On an iPhone it is a web app from this site: open it in Safari, add it to the Home Screen and type your PC’s Remote ID. It pairs like Android over the meeting server and works in any network, with no App Store and no Apple account. Agents and data stay on your PCs either way.' },
+    a: 'Yes. On Android, install the app (an APK from the download page), type your PC’s Remote ID, compare the code and accept on the PC; it then works in any network and belongs to your whole company, not one PC. The iPhone app is on its way and not available yet. Agents and data stay on your PCs.' },
   { q: 'Can colleagues join my company?',
     a: 'Yes. Invite people by link or QR code. They work in the chats and tasks they belong to, next to your agents, and all data stays on your PC. This is early: it is built for one person first.' },
   { q: 'What hardware do I need?',

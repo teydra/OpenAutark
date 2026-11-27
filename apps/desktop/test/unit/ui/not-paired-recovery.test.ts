@@ -1,5 +1,5 @@
 // 10.11.2026 (CEO screenshot, Samsung, Android app): "Not paired" showed the old list and "Pair it again…" with no button –
-// the recovery row was iPhone-only (inHostedApp). Both phone apps now get it; "Not paired" names it "Pair again".
+// the recovery row was iPhone-only. The phone app now gets it; "Not paired" names it "Pair again".
 // Feedback 16.11.2026 F15: Pair again in the Android app pairs over the company ('add') instead of forgetting it first;
 // a refusal (4401) goes to the app ('refused') so it tries the company's next PC.
 // Sicher-Runde 19.11.2026 (D1, D4, D5): "Not paired" (4401) and a PC that does not know the phone yet (4404) no longer
@@ -31,9 +31,9 @@ test('the shell stays for 4401 and 4404: only a removed phone (4403) gets a scre
   assert.match(app, /useEffect\(\(\) => reportRefusals\(rpc\), \[\]\);/);
 });
 
-test('Pair again: the Android app gets "add" (its pairing over this company); the iPhone web app and an app without its port forget', () => {
-  const page = globalThis as { autarkHosted?: unknown; location?: { href: string } };
-  const before = { hosted: page.autarkHosted, location: page.location };
+test('Pair again: the Android app gets "add" (its pairing over this company); an app without its port forgets', () => {
+  const page = globalThis as { location?: { href: string } };
+  const before = { location: page.location };
   try {
     resetNativePort();
     const port = new FakePort();
@@ -41,19 +41,11 @@ test('Pair again: the Android app gets "add" (its pairing over this company); th
     pairAgain();
     assert.deepEqual(port.sent, ['{"t":"add"}'], 'no forget first');
 
-    let forgot = 0;
-    page.autarkHosted = { v: 1, base: '/app/', socket: () => undefined, frameUrl: () => '', forget: async () => { forgot++; } };
-    pairAgain();
-    assert.equal(forgot, 1, 'the iPhone web app keeps its own way');
-    assert.equal(port.sent.length, 1);
-
-    page.autarkHosted = undefined;
     resetNativePort();
     page.location = { href: '' };
     pairAgain();
     assert.equal(page.location.href, 'autark-app:forget', 'an Android app before its port: the old address');
   } finally {
-    page.autarkHosted = before.hosted;
     page.location = before.location;
     resetNativePort();
   }

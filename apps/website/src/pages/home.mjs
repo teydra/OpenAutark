@@ -66,7 +66,7 @@ export default function home(rel) {
     slug: '',
     rel,
     title: `${site.name} — your own AI company that works on its own`,
-    description: `${site.name} is a free app for Windows, macOS and Linux, with an Android app and an iPhone web app, that turns the ChatGPT and Claude plans you already pay for into your own AI company: a manager, specialist agents and a secretary that work proactively on your own computer.`,
+    description: `${site.name} is a free app for Windows, macOS and Linux, with an Android app, that turns the ChatGPT and Claude plans you already pay for into your own AI company: a manager, specialist agents and a secretary that work proactively on your own computer.`,
     ld: [{ '@type': 'FAQPage', '@id': `${site.url}/#faq`, mainEntity: homeFaq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }],
     body: (root) => `
 <section class="hero" id="top">
@@ -331,7 +331,7 @@ export default function home(rel) {
         <h2 class="h2" data-reveal style="margin-top:22px">Your company lives <em>on your computer.</em></h2>
         <p class="lead" data-reveal style="--d:1;margin-top:22px">No account with us. No cloud of ours. Chats, tasks, memory, agents and the secrets catalog sit in a folder on your own disk. Prompts go to the providers you connect; our meeting server only helps your devices find each other, end-to-end encrypted.</p>
         <ul class="hero__note" data-reveal style="--d:2;margin-top:24px;display:grid;gap:10px;padding:0;list-style:none">
-          <li><span>${icon('check')}An Android app and an iPhone web app that reach your whole company</span></li>
+          <li><span>${icon('check')}An Android app that reaches your whole company; the iPhone app is on its way</span></li>
           <li><span>${icon('check')}Several PCs, over your network or Tailscale</span></li>
           <li><span>${icon('check')}Backup, restore and your chats as files</span></li>
         </ul>

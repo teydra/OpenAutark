@@ -9,7 +9,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { blockKey } from '../../shared/blocks/parse.ts';
 import { platform } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { hostedShell } from '../pwa/hosted.ts';
 import { sandboxSrc } from './host.ts';
 
 const GRANTS_KEY = 'wf.appGrants';
@@ -50,10 +49,8 @@ export function useSandboxSrc(messageId: string, index: number) {
         expiresAt.current = result.expiresAt;
         loads.current = 0;
         setError(undefined);
-        // The runtime returns a path; resolve it against the sandbox base host.ts uses – inside the iPhone web app the
-        // shell's service worker relays it to the PC (with the PC's sandbox CSP), under the shell's base.
-        const hosted = hostedShell();
-        setFetched({ key, url: hosted ? new URL(hosted.frameUrl(result.url), location.href).href : new URL(result.url, new URL(sandboxSrc(messageId, index), location.href)).href });
+        // The runtime returns a path; resolve it against the sandbox base host.ts uses.
+        setFetched({ key, url: new URL(result.url, new URL(sandboxSrc(messageId, index), location.href)).href });
       },
       (failure: unknown) => { if (!cancelled) setError(errorText(failure)); },
     );

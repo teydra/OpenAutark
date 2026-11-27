@@ -1,5 +1,4 @@
-// Web Push in a service worker, shared by the PC-served PWA (ui/pwa/sw.ts) and the iPhone web app's worker
-// (ui/hosted/sw.ts): a push shows its notice (tag, url, id, silent), tells the open app windows to load what changed
+// Web Push in the PC-served PWA's service worker (ui/pwa/sw.ts): a push shows its notice (tag, url, id, silent), tells the open app windows to load what changed
 // ('wf.wake'), and a tap focuses an open window and routes it in-app ('wf.navigate') or opens one at `home` + the route.
 // The PC worker ({home:'/', alwaysShow:false}) shows a notice already open under its tag with the same id (the same
 // notification pushed by another of the owner's PCs) not again, and a `{clear: tag}` push (runtime/pwa/read-clear.ts)

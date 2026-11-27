@@ -9,7 +9,7 @@
 // to that PC. F13: Accept may name a new person (`newPerson`) – the person is made when the device links, in one step.
 // F09: a PC on this network names its company (`company`), so Settings › Devices lists a PC's companies under it.
 // A Remote ID's ninth digit is a Luhn check digit of the first eight (luhnDigit/validRemoteId – the PC's runtime/remote/
-// id.ts and the iPhone web app's ui/hosted read the same rule), so a typo is caught before anything is sent.
+// id.ts and the phone apps read the same rule), so a typo is caught before anything is sent.
 // Owns: the shapes shared by runtime and UI for this flow, the Remote ID's check digit, the remote.* methods and the
 // remote.updated event (augmenting Methods / EventMap).
 // Never: carries keys, tickets, session secrets or tokens.

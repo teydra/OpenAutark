@@ -50,7 +50,7 @@ ${pageHero({
 </section>
 <section class="section section--paper2">
   <div class="wrap grid" style="row-gap:32px;align-items:end">
-    <div class="col-7"><h2 class="h2">Ready when <em>you are.</em></h2><p class="lead" style="margin-top:20px">Free download for Windows, macOS and Linux, with an Android app and an iPhone web app. No account. Bring a ChatGPT plan, a paid Claude plan, an API key or a local model.</p></div>
+    <div class="col-7"><h2 class="h2">Ready when <em>you are.</em></h2><p class="lead" style="margin-top:20px">Free download for Windows, macOS and Linux, with an Android app; the iPhone app is on its way. No account. Bring a ChatGPT plan, a paid Claude plan, an API key or a local model.</p></div>
     <div class="col-5"><div class="btns">${downloadButton(root)}<a class="btn btn--ghost btn--lg" href="${root}faq/">Questions</a></div></div>
   </div>
 </section>`,

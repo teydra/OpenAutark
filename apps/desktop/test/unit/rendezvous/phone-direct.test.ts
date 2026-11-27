@@ -25,7 +25,7 @@ import { myPcs } from '../../../src/runtime/rpc/handlers/phone-use.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import type { RelayState } from '../../../src/shared/model/relay.ts';
-import { IPHONE_LINK, phoneLinkHint } from '../../../src/ui/settings/connect-text.ts';
+import { phoneLinkHint } from '../../../src/ui/settings/connect-text.ts';
 import { fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 import { closeCode, openSocket, request } from '../http/fixture.ts';
 
@@ -251,5 +251,4 @@ test('my PCs for the phone carry their peer addresses (http(s) only, at most 8);
   assert.equal(phoneLinkHint({ deviceId: 'd', name: 'Pixel', via: 'direct', direct: 12.4 * 1024 * 1024, rtc: 0, relay: 300 * 1024, since: new Date(2026, 10, 16).getTime() }, now, clock), 'Direct · 12.4 MB direct, 300 KB via the meeting server today');
   assert.equal(phoneLinkHint({ deviceId: 'd', name: 'Pixel', via: 'relay', direct: 0, rtc: 0, relay: 2048, since: new Date(2026, 10, 16, 14, 2).getTime() }, now, clock), 'Via the meeting server · 0 B direct, 2 KB via the meeting server since 14:02');
   assert.equal(phoneLinkHint({ deviceId: 'd', name: 'iPhone', direct: 0, rtc: 0, relay: 0, since: 0 }, now, clock), 'Not connected · 0 B direct, 0 B via the meeting server today');
-  assert.match(IPHONE_LINK, /meeting server/);
 });

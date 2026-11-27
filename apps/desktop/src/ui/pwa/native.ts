@@ -1,10 +1,8 @@
-// The page inside one of Autark's phone apps: the Android app (apps/android: its WebView adds "AutarkAndroid/" to the
-// user agent) or the iPhone web app (the website's shell, window.autarkHosted – pwa/hosted.ts). What the web UI does
-// differently there – no "Install app" row, Back from the app's own Back (window.autarkBack, back.ts; the iPhone app
-// calls it from an edge swipe), and "Forget this phone" (Settings › Devices since B-084): the Android app takes it over
-// its port (native-port.ts) or, before the port is there, intercepts the autark-app: address, and asks before it clears
-// this company's pairing; the iPhone app asks, then clears its own. The apps have no toolbar of their own, so the phone
-// looks like the web UI. Feedback 16.11.2026 F15: Pair again opens the Android app's pairing over this company instead
+// The page inside one of Autark's phone apps: the Android app (apps/android: its WebView adds "AutarkAndroid/" to the user agent) or the iPhone app ("AutarkIOS/"). What the
+// web UI does differently there – no "Install app" row, Back from the app's own Back (window.autarkBack, back.ts), and
+// "Forget this phone" (Settings › Devices since B-084): the app takes it over its port (native-port.ts) or, before the
+// port is there, intercepts the autark-app: address, and asks before it clears this company's pairing. The app has no
+// toolbar of its own, so the phone looks like the web UI. Feedback 16.11.2026 F15: Pair again opens the Android app's pairing over this company instead
 // of forgetting it first; when the PC refuses this page's token (a socket that opened closes
 // with 4401), the phone app hears {t:'refused'} and tries the next PC of the company that has not refused in this
 // link session, then sends 'resume' (19.11.2026: also on 4404, a PC that does not know the token; owner 27.11.2026: also
@@ -19,7 +17,6 @@
 
 import { effect, type ReadonlySignal } from '@preact/signals';
 import type { Refusal } from '../lib/refusal.ts';
-import { hostedShell } from './hosted.ts';
 import { onNative, sendNative } from './native-port.ts';
 
 /** The address the app's WebView intercepts for "Forget this phone" (MainActivity / PhoneNavigation). */
@@ -35,30 +32,23 @@ export function inNativeApp(agent: string = typeof navigator === 'undefined' ? '
   return /\bAutark(?:Android|IOS)\//.test(agent);
 }
 
-/** True inside the iPhone web app (the website's shell loaded this PC's UI). */
-export function inHostedApp(): boolean {
-  return hostedShell() !== undefined;
-}
-
-/** True inside any phone app (Android, the iPhone app or the iPhone web app). */
+/** True inside any phone app (Android or the iPhone app). */
 export function isPhoneApp(): boolean {
-  return inNativeApp() || inHostedApp();
+  return inNativeApp();
 }
 
 /** "Forget this phone": the app asks, then clears its pairing and shows its connect screen. */
 export function forgetThisPhone(): void {
-  const hosted = hostedShell();
-  if (hosted) { void hosted.forget(); return; }
   if (!sendNative({ t: 'forget' })) location.href = FORGET_ADDRESS;
 }
 
 /**
  * "Pair again" (feedback 16.11.2026 F15: it forced Forget first, a loop that destroyed a pairing that might still work):
  * the Android app opens its pairing screens over this company ('add'); a success replaces it in place and Back returns
- * to it unchanged. The iPhone web app, and an Android app before its port arrived, go the Forget way.
+ * to it unchanged. An Android app before its port arrived goes the Forget way.
  */
 export function pairAgain(): void {
-  if (hostedShell() || !sendNative({ t: 'add' })) forgetThisPhone();
+  if (!sendNative({ t: 'add' })) forgetThisPhone();
 }
 
 /** What reportRefusals reads of the connection (lib/rpc.ts's signals). */

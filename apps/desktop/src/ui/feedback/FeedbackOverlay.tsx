@@ -11,7 +11,7 @@
 // adds photos beside the shot (several); the attachments row shows the Screenshot chip and one thumbnail per photo (×
 // removes it), a click on either shows that image on the stage to paint on, and Undo takes the last mark of the image
 // shown. Everyone paints with the pen only (feedback 16.11.2026 C2CC3D50: "nur Pen und ein Zurück"). Where nothing
-// captures the window (the iPhone web app, a browser) there is no Screenshot chip: the photos alone, the dock over the
+// captures the window (a browser) there is no Screenshot chip: the photos alone, the dock over the
 // live screen until one is added.
 // While a send is on its way the overlay shows the draft as sent, its tools disabled (draft.ts sentDraft).
 // Owns: the overlay dialog, the frozen stage and the attachments' cells (Screenshot chip, photos, Undo). Never: the form's words, sending or
@@ -79,7 +79,7 @@ function Stage(props: { draft: FeedbackDraft }) {
     loadImage(src).then((loaded) => { if (live) setImage(loaded); }, () => undefined);
     return () => { live = false; };
   }, [src]);
-  if (!shown) return null; // nothing frozen (the iPhone web app before a photo): the dock lies over the live screen
+  if (!shown) return null; // nothing frozen (a browser before a photo): the dock lies over the live screen
   const dim = shotOff(props.draft, shown);
   return (
     <div class={`feedback-stage${dim ? ' off' : ''}`}>

@@ -1,4 +1,4 @@
-// Owns: app-icon totals against both bundled phone workers and their notification tray, including replacements and reads.
+// Owns: app-icon totals against the bundled PC-served worker and its notification tray, including replacements and reads.
 // Never: claims a physical launcher or Apple's push service was exercised.
 
 import { test } from 'node:test';
@@ -18,9 +18,8 @@ interface Notice {
   close(): void;
 }
 
-function worker(hosted: boolean, supported = true, denied = false) {
-  const source = hosted ? 'src/ui/hosted/sw.ts' : 'src/ui/pwa/sw.ts';
-  const code = buildSync({ entryPoints: [source], bundle: true, write: false, format: 'iife', platform: 'browser', logLevel: 'silent' }).outputFiles[0].text;
+function worker(supported = true, denied = false) {
+  const code = buildSync({ entryPoints: ['src/ui/pwa/sw.ts'], bundle: true, write: false, format: 'iife', platform: 'browser', logLevel: 'silent' }).outputFiles[0].text;
   const handlers = new Map<string, Handler>();
   const tray: Notice[] = [];
   const badges: number[] = [];
@@ -44,7 +43,6 @@ function worker(hosted: boolean, supported = true, denied = false) {
     clients: { matchAll: async () => [], openWindow: async (url: string) => { opened.push(url); } },
     addEventListener: (type: string, fn: Handler) => { handlers.set(type, fn); },
   };
-  // The hosted worker takes the browser's `caches` at load (F29, ui/hosted/ui-hashes.ts); these tests never fetch through it.
   const caches = { open: async () => ({ match: async () => undefined, put: async () => undefined }) };
   vm.runInNewContext(code, { self: scope, URL, Promise, caches, console: { warn: (...args: unknown[]) => warnings.push(args) } });
   const dispatch = async (type: string, event: Record<string, unknown>) => {
@@ -62,11 +60,11 @@ test('older notifications count once, bundled chats retain their count, and clea
   for (const count of [-1, NaN, Infinity, '4', 1.5]) assert.equal(noticeCount([{ data: { count } }]), 1);
 });
 
-for (const hosted of [false, true]) {
-  const app = hosted ? 'hosted iPhone app' : 'PC-served PWA';
+{
+  const app = 'PC-served PWA';
 
   test(`${app}: several messages, chats and other notices add up; replacements and duplicate deliveries count once`, async () => {
-    const sw = worker(hosted);
+    const sw = worker();
     const message = { title: 'First', body: 'Older text', tag: 'chat:one', id: 'first', url: '/#/chat/one' };
     await sw.send(message);
     await sw.send(message);
@@ -86,14 +84,14 @@ for (const hosted of [false, true]) {
   });
 
   test(`${app}: overlapping pushes retain both messages`, async () => {
-    const sw = worker(hosted);
+    const sw = worker();
     await Promise.all([sw.send({ tag: 'chat:one', id: 'one' }), sw.send({ tag: 'chat:one', id: 'two' })]);
     assert.equal(sw.tray.length, 1);
     assert.equal(sw.badges.at(-1), 2);
   });
 
   test(`${app}: dismissing and tapping remove their counts; the final dismissal clears the icon`, async () => {
-    const sw = worker(hosted);
+    const sw = worker();
     await sw.send({ tag: 'chat:one', id: 'one' });
     await sw.send({ tag: 'chat:one', id: 'two' });
     await sw.send({ tag: 'todo:task' });
@@ -105,7 +103,7 @@ for (const hosted of [false, true]) {
   });
 
   test(`${app}: a chat read elsewhere removes its messages without counting the iOS compatibility notification`, async () => {
-    const sw = worker(hosted);
+    const sw = worker();
     await sw.send({ tag: 'chat:one', id: 'one' });
     await sw.send({ tag: 'chat:one', id: 'two' });
     await sw.send({ tag: 'todo:task' });
@@ -116,10 +114,10 @@ for (const hosted of [false, true]) {
   });
 
   test(`${app}: browsers without the badge API and a refused badge keep delivering notifications`, async () => {
-    const unsupported = worker(hosted, false);
+    const unsupported = worker(false);
     await unsupported.send({ tag: 'chat:one' });
     assert.equal(unsupported.tray.length, 1);
-    const denied = worker(hosted, true, true);
+    const denied = worker(true, true);
     await denied.send({ tag: 'chat:one' });
     assert.equal(denied.tray.length, 1);
     assert.equal(denied.warnings.length, 1);
@@ -127,7 +125,7 @@ for (const hosted of [false, true]) {
 }
 
 test('page-side closing of read chat notices queues the worker badge refresh using the same tray', async () => {
-  const sw = worker(true);
+  const sw = worker();
   await sw.send({ tag: 'chat:read', id: 'one' });
   await sw.send({ tag: 'chat:read', id: 'two' });
   await sw.send({ tag: 'chat:unread' });

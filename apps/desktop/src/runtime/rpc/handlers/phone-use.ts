@@ -2,7 +2,7 @@
 // reachable while it is open (phone/app-driver.ts hears it on the bus) and gets my PCs back (this PC and my other PCs,
 // never an employer's or an employee's), so the phone tunnels to one that is online; phoneUse.reply answers one
 // phoneUse.request. Both only for the paired phone app itself (secure transport, a phone row with its key); so is
-// phone.pcs – the same list for the iPhone web app, which claims no phone use; phone.forget – the phone app removes its
+// phone.pcs – the same list for the iPhone app, which claims no phone use; phone.forget – the phone app removes its
 // own row (its Forget). phone.pairLink (the owner and – B-084 (D6) – my phone on a secure transport, 'settings' + secure,
 // so another phone scans it off this one): this PC's Remote ID and the QR of its pair link, shown beside My ID in
 // Settings › Devices › Add a device (shared/api/methods-phone.ts PHONE_PAIR_LINK). F17 (16.11.2026): this PC's own ID,
