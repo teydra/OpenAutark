@@ -1,5 +1,5 @@
 // Owns: the phone's wake (W, 19.11.2026): relay/Wake.java signs exactly the desktop's wake text – the vector below is
-// the one the desktop's test/unit/hosted/phone-wake.test.ts checks for the PC (node) and the iPhone web app (WebCrypto) –
+// the one the desktop's test/unit/devices/phone-wake.test.ts checks for the PC –
 // and the wiring from the page's 'wake' to the meeting-server link, read from the sources (they need Android to run).
 // Never: a device test (a real phone waking a real closed PC is checked by hand).
 package com.teydralab.autark.android.relay;

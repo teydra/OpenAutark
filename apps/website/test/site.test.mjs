@@ -91,7 +91,8 @@ test('iPhone page, download page, FAQ and /pair/: the iPhone app is on its way; 
   assert.ok(phone.includes('iPhone app is on its way'), phone);
   const pair = (await import('../src/pages/pair.mjs')).default(rel);
   assert.ok(pair.includes('data-pair-ios') && pair.includes('on its way'));
-  const all = [iphone, download(rel), home(rel), pair, phone].join('');
+  const access = (await import('../src/pages/access.mjs')).default(rel);
+  const all = [iphone, download(rel), home(rel), pair, access, phone].join('');
   assert.ok(!/web app|Add to Home Screen|autark-theta/i.test(all), 'nothing offers the browser app');
 });
 

@@ -197,7 +197,7 @@ ${pageHero({
         ${h2('others')}
         <ul>
           <li><strong>Programs on this PC.</strong> The running app answers on a local port, with a token in <code>runtime.json</code>. Any program running under your user can read that file and control the app. This is how scripts and bridges work.</li>
-          <li><strong>Your phone</strong>${st('phone')}: an Android phone joins by your PC’s Remote ID; both screens show the same code and you accept on the PC. It then belongs to your whole company and sees what you see. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it. An iPhone uses the web app your PC serves over your network or tailnet.</li>
+          <li><strong>Your phone</strong>${st('phone')}: an Android phone joins by your PC’s Remote ID; both screens show the same code and you accept on the PC. It then belongs to your whole company and sees what you see. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it. The iPhone app is on its way.</li>
           <li><strong>Colleagues</strong>${st('people')} join by your invite link and connect to your PC. They see the chats and tasks they belong to.</li>
           <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to connect, and you accept each one after comparing a code. A linked PC’s agent can then run tools here like one of your own. Our meeting server helps your devices find each other by Remote ID; what passes through it is end-to-end encrypted, and you can set your own or none.</li>
         </ul>
