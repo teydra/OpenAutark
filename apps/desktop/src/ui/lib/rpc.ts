@@ -305,7 +305,7 @@ function watchRuntime(): void {
  * Phone/browser (the desktop port reports its own end): a socket that is not open connects now
  * (a connect attempt older than OPEN_LIMIT_MS is replaced); an open one answers `session.info` within 3 s, or
  * it is half-open (events stopped, calls hang) and is replaced at once. Runs on visible, pageshow,
- * online, a push (pwa/install.ts) and the Android app's `resume`.
+ * online and the Android app's `resume`.
  */
 export function checkAlive(): void {
   if (bridge || !started || probing) return;

@@ -40,7 +40,7 @@ async function withCeo() {
 }
 
 const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.restore', 'agents.templates', 'agents.update',
-  'people.audit', 'people.chats', 'people.closeInvite', 'people.invite', 'people.remove', 'people.removeDevice', 'people.revoke', 'people.save'];
+  'people.audit', 'people.chats', 'people.remove', 'people.removeDevice', 'people.revoke', 'people.save'];
 
 test('the owner makes a person CEO: top of the org, every space, and their device scope carries the role', async (t) => {
   const { r, anna, ben, saved, scope } = await withCeo();
@@ -86,7 +86,7 @@ test('session.info: a CEO gets exactly the CEO methods more than a member – ne
     assert.ok(allowedScope(table.get(method)!.scope, ceoScope), method);
     assert.equal(allowedScope(table.get(method)!.scope, { ...ceoScope, role: 'member' }), false, `${method}: member`);
     assert.equal(allowedScope(table.get(method)!.scope, { kind: 'device', deviceId: 'phone', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage'], secure: true }),
-      method.startsWith('agents.') || method === 'people.invite' || method === 'people.closeInvite', `${method}: the owner's phone keeps its own tier`);
+      method.startsWith('agents.'), `${method}: the owner's phone keeps its own tier`);
   }
   const settings = await ceo.call<{ profile: { name: string } }>('settings.get');
   assert.equal(settings.profile.name, 'Anna Berg', "never the owner's setup");
@@ -195,7 +195,7 @@ test('a CEO hires, edits and archives agents and sees them whole; a person manag
   assert.deepEqual(archived, [['ag_research', { by: anna.person.id }]]);
 });
 
-test("a CEO adds, edits, invites and removes members – never the owner's row, another CEO's or a role", async (t) => {
+test("a CEO adds, edits and removes members – never the owner's row, another CEO's or a role", async (t) => {
   const { r, anna, ben, ceo } = await withCeo();
   t.after(() => r.cleanup());
   const people = await ceo.call<Person[]>('people.list');
@@ -205,8 +205,6 @@ test("a CEO adds, edits, invites and removes members – never the owner's row, 
   const cara = await ceo.call<Person>('people.save', { name: 'Cara Diaz', managerId: 'human' });
   assert.equal(r.service.require(cara.id).managerId, anna.person.id, "'human' in her view is her");
   assert.equal(r.service.audit(cara.id)[0].actor, anna.person.id, 'the audit names her');
-  const invite = await ceo.call<{ url: string }>('people.invite', { id: cara.id });
-  assert.match(invite.url, /#join=/);
   await ceo.call('people.remove', { id: cara.id });
   assert.equal(r.service.get(cara.id), undefined);
   await ceo.call('people.save', { id: ben.person.id, title: 'Designer' });

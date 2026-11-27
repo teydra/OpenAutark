@@ -1,6 +1,5 @@
 // Data bound to one PC: values encrypted with this PC's OS key (secret values, the device
-// identity, the web-push VAPID key), the `self` device row
-// and the push subscriptions made for that VAPID key.
+// identity) and the `self` device row.
 // Owns: carrying the running PC's own rows into a freshly restored database (so a restore on the same PC keeps
 // working secrets and pairings and a restore on a new PC keeps the new PC's identity), and (16.11.2026) dropping them
 // where nothing was live before – a company imported into a new folder (portability/company.ts) makes its own at its
@@ -9,12 +8,10 @@
 
 import type { DatabaseSync } from 'node:sqlite';
 
-/** kv rows whose value holds a ciphertext of the OS key (devices/identity.ts, pwa/vapid.ts). */
+/** kv rows whose value holds a ciphertext of the OS key (devices/identity.ts). */
 export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
   ['device', 'identity'],
   ['device', 'identity-before-recovery'],
-  ['pwa', 'vapid'],
-  ['pwa', 'vapid-before-recovery'],
 ];
 
 const DEVICE_COLUMNS = 'id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at';
@@ -28,9 +25,8 @@ function kvWhere(prefix: string): { sql: string; params: string[] } {
 
 /**
  * Carries the running PC's bound data from `previousFile` (the database that was live before the
- * restore) into `restored`: bound kv rows, secret values by id, the `self` device row, and only
- * push subscriptions that existed there. References to a replaced `self` device fall back to
- * "this PC" (NULL).
+ * restore) into `restored`: bound kv rows, secret values by id and the `self` device row. References to a replaced
+ * `self` device fall back to "this PC" (NULL).
  */
 export function carryOver(restored: DatabaseSync, previousFile: string): void {
   restored.prepare('ATTACH DATABASE ? AS previous').run(previousFile);
@@ -50,7 +46,6 @@ export function carryOver(restored: DatabaseSync, previousFile: string): void {
         restored.prepare('UPDATE main.agents SET device_id = NULL WHERE device_id = ?').run(id);
         restored.prepare('UPDATE main.accounts SET device_id = NULL WHERE device_id = ?').run(id);
       }
-      restored.exec('DELETE FROM main.push_subscriptions WHERE endpoint NOT IN (SELECT endpoint FROM previous.push_subscriptions)');
       restored.exec('COMMIT');
     } catch (error) {
       restored.exec('ROLLBACK');
@@ -63,8 +58,8 @@ export function carryOver(restored: DatabaseSync, previousFile: string): void {
 
 /**
  * A restore into a folder with no live database (an imported company): drops the backup's PC-bound rows – the bound kv
- * rows, the `self` device row (references to it fall back to "this PC", NULL) and the push subscriptions made for its
- * VAPID key – so this folder's start makes its own identity and keys.
+ * rows and the `self` device row (references to it fall back to "this PC", NULL) – so this folder's start makes its own
+ * identity.
  */
 export function forgetBound(restored: DatabaseSync): void {
   const kv = kvWhere('');
@@ -76,7 +71,6 @@ export function forgetBound(restored: DatabaseSync): void {
       restored.prepare('UPDATE accounts SET device_id = NULL WHERE device_id = ?').run(id);
     }
     restored.exec('DELETE FROM devices WHERE self = 1');
-    restored.exec('DELETE FROM push_subscriptions');
     restored.exec('COMMIT');
   } catch (error) {
     restored.exec('ROLLBACK');

@@ -46,8 +46,7 @@ test('lines the app and other tests rely on stay in the skills', () => {
   assert.match(body('computer-use-windows'), /"Stopped by the person"/);
   assert.match(body('import-agent-system'), /part from "## My role" on \(older files: "## Your role"\) is its own/);
   assert.match(body('money'), /`spend\.note` books what was bought/);
-  assert.match(body('phone-access'), /tailscale serve --bg --https=8443 http:\/\/127\.0\.0\.1:47811/);
-  assert.match(body('phone-access'), /tailscale serve --https=8443 off/);
+  assert.match(body('phone-access'), /A browser shows no Autark: the PC hands its interface to no one outside its own window/);
   // Owner 04.11. (Nachricht 3): no "ask back only when two candidates remain" rule. Like rules.md, I list, then I do it,
   // and one line names what reaches further than the person likely sees.
   assert.doesNotMatch(body('app-guide'), /two real candidates|goes past the request/);

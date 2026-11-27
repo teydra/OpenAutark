@@ -4,30 +4,26 @@
 // way, also "Invite a device" on a person's page): this PC's connect code as QR and digits, then each request that arrives here (remote.state; my own PCs' requests stay in Settings › Devices) as the
 // Settings › Devices row with this person already named (connect-rows.tsx IncomingRow `newPerson`): Accept makes the
 // person as their device links (remote.decide newPerson) and their page opens once they are in. Until a name is typed
-// one fixed row holds the requests' place and says what to do. Only while this PC has an address on the network
-// (pwa.state) "Copy link" for a browser there: the person is made now (Team › Invited until they join), their one-time
-// link (people.invite) goes to the clipboard and their page opens. Everything has its fixed place, so nothing above
-// moves when the code, a request or the link row arrives.
+// one fixed row holds the requests' place and says what to do. Everything has its fixed place, so nothing above
+// moves when the code or a request arrives.
 // F13: the owner picks the role – a member, or a CEO beside them (choosing CEO puts them at the top); the role travels
-// with Accept (newPerson) and Copy link. A CEO adding a member here gets "Copy link" (people.invite on this PC's address).
-// Owns: this page. Never: accepts a device without the owner's click, or makes a person before Accept or Copy link.
+// with Accept (newPerson).
+// Owns: this page. Never: accepts a device without the owner's click, or makes a person before Accept.
 
 import { useEffect, useState } from 'preact/hooks';
 import { Header, backCell } from '../lib/header.tsx';
-import { people, upsertPerson } from '../lib/people.ts';
-import { rpc } from '../lib/rpc.ts';
+import { people } from '../lib/people.ts';
 import { back, navigate } from '../lib/router.ts';
 import { withSelf } from '../lib/self-identity.ts';
 import { can, isOwner } from '../lib/session.ts';
 import type { PersonRole } from '../../shared/model/people.ts';
 import { agents, isMobile, settings } from '../lib/store.ts';
-import { toastError } from '../lib/toasts.ts';
-import { Button, EmptyState, Select } from '../lib/ui.tsx';
+import { EmptyState, Select } from '../lib/ui.tsx';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { Group, Row } from '../settings/controls.tsx';
 import { IncomingRow, useConnectState } from '../settings/connect-rows.tsx';
 import { managerOptions, newPersonOf, requestSlotHint, ROLE_OPTIONS, roleHint } from './people-model.ts';
-import { CodeRow, copyInviteLink, useLinkReachable } from './PersonJoin.tsx';
+import { CodeRow } from './PersonJoin.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
@@ -36,10 +32,8 @@ export function PersonNew() {
   const [title, setTitle] = useState('');
   const [manager, setManager] = useState('human');
   const [role, setRole] = useState<PersonRole>('member');
-  const [copying, setCopying] = useState(false);
   const [accepted, setAccepted] = useState<{ name: string; before: string[] } | null>(null);
   const { remote } = useConnectState();
-  const reachable = useLinkReachable(); // F13: a CEO's device reaches this PC too (people.invite answers its address)
   const pickRole = (next: PersonRole) => {
     if (next === 'ceo' && role !== 'ceo') setManager(''); // a CEO sits at the top
     setRole(next);
@@ -59,20 +53,6 @@ export function PersonNew() {
   const fresh = newPersonOf({ name, title, managerId: manager, role });
   const requests = accepted ? [] : (remote.data?.incoming ?? []).filter((request) => request.role !== 'ceo');
   const rows = fresh ? requests : [];
-  const copyLink = async () => {
-    if (!fresh || copying) return;
-    setCopying(true);
-    try {
-      const person = await rpc.call('people.save', { name: fresh.name, title: fresh.title ?? '', ...(fresh.managerId ? { managerId: fresh.managerId } : {}), ...(fresh.role ? { role: fresh.role } : {}) });
-      upsertPerson(person);
-      await copyInviteLink(person);
-      navigate({ view: 'team', personId: person.id }, { replace: true });
-    } catch (error) {
-      toastError(error, 'Could not add the person');
-    } finally {
-      setCopying(false);
-    }
-  };
 
   return (
     <div class="team-view person-view person-new-view">
@@ -110,11 +90,6 @@ export function PersonNew() {
                 onDecided={(yes) => { if (yes && fresh) setAccepted({ name: fresh.name, before: list.map((person) => person.id) }); }} />
             ))}
             {!rows.length && <Row label="Their request" hint={requestSlotHint({ named: Boolean(fresh), waiting: requests.length, accepted: accepted?.name })} reserve />}
-            {reachable && (
-              <Row label="Link for a browser on this network" hint="Opens once, for 72 hours · you allow their device on the Tasks page" reserve>
-                <Button variant="ghost" class="small" busy={copying} disabled={!fresh || Boolean(accepted)} onClick={() => void copyLink()}>Copy link</Button>
-              </Row>
-            )}
           </Group>
         </div>
       </div>

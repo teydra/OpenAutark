@@ -23,7 +23,7 @@ const LOG = { debug: () => undefined, info: () => undefined, warn: () => undefin
 
 function closeFor(token: string, client: string, deps: Partial<ClientSocketDeps>): number | undefined {
   const sockets = new ClientSockets({
-    rpc: { attach: () => () => undefined, handleHttp: async () => ({ id: 0 }) } as unknown as ClientSocketDeps['rpc'],
+    rpc: { attach: () => () => undefined } as unknown as ClientSocketDeps['rpc'],
     authenticate: () => undefined,
     keepalive: { add: () => undefined } as unknown as ClientSocketDeps['keepalive'],
     log: () => LOG,

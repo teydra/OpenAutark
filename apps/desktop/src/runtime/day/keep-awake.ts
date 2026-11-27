@@ -14,7 +14,7 @@ import type { SleepSpan } from '../../shared/model/calendar.ts';
 import { clockMinutes, daySettingsOf } from '../../shared/model/day-settings.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../remote/requests.ts';
 import { KvRepo } from '../store/kv.ts';
 import { dayZone, daySettings } from './clock.ts';
 

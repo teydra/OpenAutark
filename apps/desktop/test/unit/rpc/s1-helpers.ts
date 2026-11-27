@@ -101,6 +101,7 @@ export function rpcFixture(options: { table?: HandlerTable } = {}) {
     runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }),
     files: new Blobs({ db: h.db, blobs: paths.blobs, clock: h.clock, log: nullLogger }),
     host: { ...services.host, openPath: async (target: string, reveal?: boolean) => { opened.push({ path: target, reveal }); } },
+    mcp: { url: () => 'http://127.0.0.1:47811/mcp' }, // this runtime's loopback base (chats.connectExternal names its /ws)
   });
   const extras = fakeExtras();
   const server = new RpcServer({ services: () => services, extras: () => extras, table: options.table ?? s1Table(), log: nullLogger });

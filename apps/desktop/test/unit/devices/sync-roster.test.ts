@@ -1,11 +1,10 @@
 // B-078 roster between my own devices (devices/sync/roster.ts): my other PC learns every device this PC knows with the
 // same relation – a PC through the mesh (my employer's PC as an employer, my employee's PC with its person), a phone as
 // a client row with its token hash –; a removal wins over an older pairing and a newer pairing over a removal; the
-// roster comes only from my own PCs and, in rhythm, only when it changed since that PC took it; held push subscriptions
-// follow the sender's own list; device.sibling stores a
+// roster comes only from my own PCs and, in rhythm, only when it changed since that PC took it; device.sibling stores a
 // person's other PC with the same person (one notice) or another PC of my employer, and each of my PCs is introduced
 // once over every employer/employee link. Removals follow introductions, an introduction never relabels a linked PC, a
-// sibling goes with the PCs that introduced it, and a removed person's or an expired phone is nobody's push target.
+// sibling goes with the PCs that introduced it.
 // Owns: these assertions only. Never: a real mesh or keychain.
 
 import { test } from 'node:test';
@@ -15,8 +14,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import type { PeerInfo } from '../../../src/runtime/devices/pair-proof.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { heldSubs, localSubs, ownerHeld } from '../../../src/runtime/devices/sync/held-push.ts';
-import { RosterSync, ROSTER_METHOD, SIBLING_METHOD, type Roster } from '../../../src/runtime/devices/sync/roster.ts';
+import { RosterSync, ROSTER_METHOD, SIBLING_METHOD } from '../../../src/runtime/devices/sync/roster.ts';
 import { makePc, Net, settle, type Pc } from './sync-net.ts';
 import { relayPhone } from '../../../src/runtime/devices/rendezvous/phone.ts';
 
@@ -138,19 +136,6 @@ test('a removal from before this PC kept a roster stays its own: it never cuts a
   assert.equal(sent.includes(id('fresh')), true, 'removed since: it travels');
 });
 
-test('held push subscriptions: another PC\'s are kept under its key and follow its own list; mine never', async () => {
-  const net = new Net();
-  const a = pc(net, 'alpha');
-  const b = pc(net, 'beta');
-  mine(a, b);
-  const sub = (n: number, k: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, data: { endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: 'p', auth: 'a' } }, key: k });
-  const base: Roster = { v: 1, devices: [], tokens: [], subs: [sub(1, 'KA'), sub(2, 'KA'), sub(3, 'KC')], keys: [{ pub: 'KA', priv: 'secret' }], vapid: 'KA' };
-  await b.roster.receive(base, a.id);
-  assert.deepEqual(heldSubs(b.h.db).map((s) => s.endpoint.slice(-1)).sort(), ['1', '2', '3']);
-  await b.roster.receive({ ...base, subs: [sub(1, 'KA')] }, a.id);
-  assert.deepEqual(heldSubs(b.h.db).map((s) => s.endpoint.slice(-1)).sort(), ['1', '3'], 'A dropped its 2: gone here; C\'s stays');
-});
-
 test('device.sibling: the company stores her other PC with her person and says so once; an employee\'s PC stores my company\'s other PC', async () => {
   const net = new Net();
   const company = pc(net, 'company');
@@ -239,31 +224,6 @@ test('a sibling goes when every PC that introduced it is gone here', async () =>
   lena.h.bus.emit('device.upserted', { ...lena.repo.get(boss.id)!, status: 'revoked' } as never);
   off();
   assert.deepEqual(lena.revoked, [second.id], 'the PC it introduced goes with it');
-});
-
-test('my phones as the roster carries them: a removed person\'s or an expired phone is nobody\'s; held ones need a live token here', () => {
-  const net = new Net();
-  const a = pc(net, 'alpha');
-  const db = a.h.db;
-  const now = a.h.clock.now();
-  const sub = (n: number, device: string | null) => db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, ?, ?, ?, 1)',
-    [`ps_${n}`, device, `https://push.example/${n}`, JSON.stringify({ endpoint: `https://push.example/${n}`, keys: { p256dh: 'p', auth: 'a' } })]);
-  const token = (n: number, device: string, kind: string, extra: { expires?: number; revoked?: number; person?: string } = {}) => db.run(
-    'INSERT INTO tokens (id, device_id, kind, hash, scope, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-    [`tok_${n}`, device, kind, String(n).repeat(64).slice(0, 64), JSON.stringify(extra.person ? { personId: extra.person } : []), extra.expires ?? null, extra.revoked ?? null]);
-  sub(1, null); // the owner's own browser
-  sub(2, 'dev_phone00001'); token(2, 'dev_phone00001', 'device');
-  sub(3, 'dev_phone00002'); token(3, 'dev_phone00002', 'person', { person: 'per_gone000001', revoked: 5 }); // an ex-employee's phone
-  sub(4, 'dev_phone00003'); token(4, 'dev_phone00003', 'device', { expires: now - 1 }); // expired
-  sub(5, 'dev_phone00004'); token(5, 'dev_phone00004', 'person', { person: LENA });
-  sub(6, 'dev_phone00005'); token(6, 'dev_phone00005', 'device', { revoked: 5 }); // removed
-  const local = localSubs(db, 'K', now);
-  assert.deepEqual(local.map((s) => s.endpoint.slice(-1)), ['1', '2', '5']);
-  assert.equal(local.find((s) => s.endpoint.endsWith('5'))?.person, LENA);
-
-  const held = (n: number, deviceId?: string, person?: string) => ({ endpoint: `https://push.example/h${n}`, data: { endpoint: '', keys: { p256dh: 'p', auth: 'a' } }, key: 'KB', ...(deviceId ? { deviceId } : {}), ...(person ? { person } : {}) });
-  const targets = ownerHeld(db, [held(1), held(2, 'dev_phone00001'), held(3, 'dev_phone00002'), held(4, 'dev_phone00003'), held(5, 'dev_unknown001'), held(6, undefined, LENA)], now);
-  assert.deepEqual(targets.map((s) => s.endpoint.slice(-2)), ['h1', 'h2'], 'only the owner\'s own and live phones');
 });
 
 test('B-078 (T6b.12): a paired app phone reaches my other PC with the same device id and key, so it pins it as a relay phone', async () => {

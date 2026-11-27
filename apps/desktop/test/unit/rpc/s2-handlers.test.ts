@@ -77,16 +77,7 @@ function setup() {
     catalogStatus: record('extras.catalogStatus', { models: 42, available: 40, refreshedAt: 5 }),
     policies: { get: record('policies.get', null), set: record('policies.set') },
     mesh: { rename: record('mesh.rename', { id: 'dev_laptop000001' }), revoke: record('mesh.revoke') },
-    pwa: {
-      state: recordAsync('pwa.state', { enabled: true }),
-      enable: recordAsync('pwa.enable', { enabled: true }),
-      link: recordAsync('pwa.link', { url: 'u' }),
-      exchange: record('pwa.exchange', { token: 't', deviceId: 'dev_new' }),
-      revoke: recordAsync('pwa.revoke'),
-      pushSubscribe: record('pwa.pushSubscribe'),
-      pushConfig: recordAsync('pwa.pushConfig', { pushReady: true, vapidPublicKey: 'BKey', subscribed: false }),
-      pushUnsubscribe: record('pwa.pushUnsubscribe', 1),
-    },
+    pwa: { revoke: record('pwa.revoke') },
     computer: { preview: recordAsync('computer.preview', { dataUrl: 'data:', width: 1, height: 1, at: 0 }) },
     feedback: { create: record('feedback.create', { id: 'fb_1' }), list: record('feedback.list', []), send: recordAsync('feedback.send', { id: 'fb_1' }), dismiss: record('feedback.dismiss', { id: 'fb_1', status: 'dismissed' }) },
     onboarding: { reset: record('onboarding.reset'), start: record('onboarding.start', { conversationId: 'cv_1' }) },
@@ -136,7 +127,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.export', // B-075 (owner 04.11.2026): the chosen entries into one CSV file
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.bye', 'devices.wake', // 19.11.2026: the goodbye (main) and Wake
-    'pwa.state', 'pwa.enable', 'pwa.link', 'pwa.revoke', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'pwa.exchange', 'computer.preview',
+    'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
     'feedback.create', 'feedback.list', 'feedback.send', 'feedback.dismiss', 'feedback.status', 'feedback.context',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
@@ -153,7 +144,6 @@ test('all S2 methods are registered once with the specified scopes', () => {
       'accounts.install', 'accounts.useReset', 'accounts.test', 'accounts.try', 'accounts.useFound', 'accounts.declineFound', 'accounts.setupCredits', 'models.uses', 'models.setUse'].map((method) => [method, ACCOUNTS])), // B-084: models.uses for the phone's Settings › Models
     'secrets.capture': { capability: 'chat', secure: true },
     'secrets.fromMessage': { capability: 'chat', secure: true },
-    'pwa.pushSubscribe': 'any', 'pwa.pushConfig': 'any', 'pwa.pushUnsubscribe': 'any', 'pwa.exchange': 'any',
     'theme.get': { person: true, base: 'any' }, // also an employee's device
     // DEV2 tiers
     'usage.list': CHAT, 'models.list': CHAT, 'models.recent': CHAT, 'models.getPolicy': CHAT, 'efforts.forModel': CHAT,
@@ -291,30 +281,9 @@ test('devices: revoke routes phones to PWA revocation, PCs to the mesh; rename g
   assert.deepEqual(named('mesh.rename')[0], ['mesh.rename', 'dev_laptop000001', 'Studio']);
 });
 
-test('pwa: exchange infers the client kind, pushSubscribe binds the caller scope, enable validates', async () => {
+test('computer.preview is the owner\'s; a phone is refused', async () => {
   const { call, named } = setup();
-  assert.deepEqual(await call('pwa.exchange', { secret: 'one-time-secret', name: 'iPhone · Safari' }, PHONE), { token: 't', deviceId: 'dev_new' });
-  await call('pwa.exchange', { secret: 'one-time-secret', name: 'Windows · Edge' }, PHONE);
-  assert.deepEqual(named('pwa.exchange').map((entry) => entry[2]), [{ name: 'iPhone · Safari', kind: 'phone' }, { name: 'Windows · Edge', kind: 'browser' }]);
-  await rejectsCode(call('pwa.exchange', { name: 'x' }, PHONE), 'bad_request');
-
-  const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'k', auth: 'a' } };
-  assert.deepEqual(await call('pwa.pushSubscribe', { subscription }, PHONE), { ok: true });
-  assert.deepEqual(named('pwa.pushSubscribe')[0], ['pwa.pushSubscribe', subscription, PHONE]);
-  await rejectsCode(call('pwa.pushSubscribe', { subscription: { endpoint: 'http://insecure' } }, PHONE), 'bad_request');
-  // DEV5A: config and unsubscribe are bound to the caller's scope, the endpoint is checked
-  assert.equal((await call('pwa.pushConfig', { endpoint: subscription.endpoint }, PHONE)).vapidPublicKey, 'BKey');
-  assert.deepEqual(named('pwa.pushConfig')[0], ['pwa.pushConfig', PHONE, subscription.endpoint]);
-  assert.deepEqual(await call('pwa.pushUnsubscribe', undefined, PHONE), { ok: true, removed: 1 });
-  assert.deepEqual(named('pwa.pushUnsubscribe')[0], ['pwa.pushUnsubscribe', PHONE, undefined]);
-  await rejectsCode(call('pwa.pushUnsubscribe', { endpoint: 'http://insecure' }, PHONE), 'bad_request');
-  await rejectsCode(call('pwa.pushConfig', { endpoint: subscription.endpoint, deviceId: 'dev_other' }, PHONE), 'bad_request');
-
-  await call('pwa.enable', { enabled: true, bind: 'lan' });
-  assert.deepEqual(named('pwa.enable')[0][1], { enabled: true, bind: 'lan' });
-  await rejectsCode(call('pwa.enable', { enabled: true, bind: 'internet' }), 'bad_request');
-  await rejectsCode(call('pwa.enable', { bind: 'lan' }), 'bad_request');
-  await rejectsCode(call('pwa.link', {}, PHONE), 'forbidden');
+  await rejectsCode(call('computer.preview', { display: 1 }, PHONE), 'forbidden');
   await call('computer.preview', { display: 1 });
   assert.deepEqual(named('computer.preview')[0][1], { deviceId: undefined, display: 1 });
 });
@@ -409,19 +378,9 @@ test('DEV2: chat devices read usage and models without refreshing; manage refres
   assert.deepEqual(named('accounts.usage')[1], ['accounts.usage', true]);
   await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { effort: 'high' } }, FULL_LAN);
   assert.equal(named('policies.set').length, 1);
-  for (const method of ['catalog.refresh', 'pwa.state']) await rejectsCode(call(method, undefined, FULL_SECURE), 'forbidden');
+  for (const method of ['catalog.refresh', 'computer.preview']) await rejectsCode(call(method, undefined, FULL_SECURE), 'forbidden');
   await rejectsCode(call('devices.list', undefined, FULL_LAN), 'forbidden'); // B-084: secure phone yes, plain LAN no
   for (const method of ['accounts.list', 'accounts.install']) await rejectsCode(call(method, method === 'accounts.install' ? { provider: 'codex' } : undefined, FULL_LAN), 'forbidden');
-});
-
-test('pwa.link: a name and an app route to open after pairing (owner only, validated)', async () => {
-  const { call, named } = setup();
-  await call('pwa.link', { name: 'Phone' });
-  await call('pwa.link', { route: '#/home' });
-  assert.deepEqual(named('pwa.link').map((entry) => entry[1]), [{ name: 'Phone' }, { name: undefined, route: '#/home' }]);
-  await rejectsCode(call('pwa.link', { route: 'javascript:alert(1)' }), 'bad_request');
-  await rejectsCode(call('pwa.link', { access: 'todo' }), 'bad_request');
-  await rejectsCode(call('pwa.link', { name: 'x' }, FULL_SECURE), 'forbidden');
 });
 
 test('DEV2: feedback and dictation from a chat device; onboarding and the import stay on the PC', async () => {

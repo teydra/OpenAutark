@@ -20,7 +20,7 @@ import type { Device } from '../../shared/model/devices.ts';
 import type { PeerListenerState } from '../../shared/model/system.ts';
 import type { Bus } from '../bus.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
-import { globalIpv6, lanAddresses, MAX_PEER_ADDRESSES, peerAddresses, type InterfacesFn } from '../pwa/urls.ts';
+import { globalIpv6, lanAddresses, MAX_PEER_ADDRESSES, peerAddresses, type InterfacesFn } from './peer-addresses.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isBusy, listenOn } from './listen.ts';
 import { PeerRoutes, type PeerListenMode, type PhoneAccept } from './peer.ts';

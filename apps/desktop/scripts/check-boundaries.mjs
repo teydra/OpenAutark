@@ -43,7 +43,6 @@ export const ENTRIES = [
   'src/runtime/cli.ts',
   'src/runtime/wf-cli/wf.ts',
   'src/ui/main.tsx',
-  'src/ui/pwa/sw.ts',
   'src/ui/sandbox/wf.ts',
   'src/ui/lib/pcm-worklet.ts', // D13: the microphone's AudioWorklet module, bundled as its own file (app/ui/pcm-worklet.js)
   'src/ui/preview/page.ts', // 17.11.2026: the video preview window's page with mediabunny inside (app/media-preview-page.js, main/media-preview.ts)

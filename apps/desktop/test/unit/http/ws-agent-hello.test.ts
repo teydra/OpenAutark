@@ -29,7 +29,7 @@ function helloWith(frame: Record<string, unknown>, scope: ClientScope, agentLive
   const keepalive = new Keepalive();
   let attached: ClientScope | undefined;
   const sockets = new ClientSockets({
-    rpc: { attach: (_connection, next) => { attached = next; return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (_connection, next) => { attached = next; return () => {}; } },
     authenticate: () => scope, keepalive, log: () => silentLog, ...(agentLive ? { agentLive } : {}),
   });
   const ws = new FakeSocket();

@@ -26,8 +26,8 @@ class FakePort {
 test('the shell stays for 4401 and 4404: only a removed phone (4403) gets a screen of its own; no Forget, no read-only My day', () => {
   assert.equal(typeof isPhoneApp, 'function');
   assert.doesNotMatch(app, /OfflineTodos|offline-view|forgetThisPhone|>Forget/, 'the old "only My day" screen is gone, and with it its Forget');
-  assert.match(app, /if \(refused === 4403\) return <AccessRequest removed \/>;/);
-  assert.doesNotMatch(app, /refused === 4401|refused === 4404/, 'a refusal is a status line, not a screen');
+  assert.match(app, /if \(rpc\.refused\.value === 4403\) return <AccessRequest \/>;/);
+  assert.doesNotMatch(app, /=== 4401|=== 4404/, 'a refusal is a status line, not a screen');
   assert.match(app, /useEffect\(\(\) => reportRefusals\(rpc\), \[\]\);/);
 });
 

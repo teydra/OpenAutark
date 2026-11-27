@@ -81,7 +81,7 @@ test('owner: every control, every settings section, secure, no notes', () => {
   assert.equal(isOwner(), true);
   assert.equal(secure.value, true);
   assert.equal(holds('permissions'), true);
-  for (const method of ['accounts.list', 'secrets.list', 'secrets.delete', 'pwa.state'] as MethodName[]) assert.equal(can(method), true, method);
+  for (const method of ['accounts.list', 'secrets.list', 'secrets.delete', 'computer.preview'] as MethodName[]) assert.equal(can(method), true, method);
   assert.equal(blockedNote('secrets.list'), undefined);
   assert.deepEqual(profileItems(), ['Usage', 'Settings', 'Feedback']);
 });
@@ -98,7 +98,7 @@ test('a phone: the org, chats and tasks on the phone; PC-local controls are not 
   assert.equal(blockedNote('agents.create'), undefined);
   // 12.11.2026 (mobile settings, owner "Einstellungen am Handy vollständig"): a secure owner phone edits and deletes catalog
   // entries; 16.11.2026 it exports them too (the file is written on the PC). Phone access itself stays on the PC.
-  assert.equal(can('pwa.state'), false, 'pwa.state');
+  assert.equal(can('computer.preview'), false, 'computer.preview');
   for (const method of ['secrets.delete', 'secrets.export'] as MethodName[]) assert.equal(can(method), true, method);
 });
 
@@ -122,7 +122,7 @@ test('phone on plain LAN http: sensitive controls say to open the HTTPS address;
   }
   assert.equal(can('secrets.delete'), false, 'no deleting secrets over plain LAN http');
   assert.equal(can('agents.create'), true, 'only the sensitive set needs a secure transport');
-  assert.equal(blockedNote('pwa.state'), PC_NOTE, 'PC-local controls keep the PC note');
+  assert.equal(blockedNote('computer.preview'), PC_NOTE, 'PC-local controls keep the PC note');
   // Without the tier, plain http changes nothing about the note: the tier is missing first.
   as(device(RUNTIME_FULL.filter((tier) => tier !== 'permissions'), false));
   assert.equal(blockedNote('secrets.list'), PC_NOTE);

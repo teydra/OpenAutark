@@ -1,17 +1,13 @@
-// The runtime's HTTP server: PWA (static UI + sandbox apps), WebSocket RPC (`/ws`), the
-// unauthenticated pairing exchange (`POST /rpc`), B-050 K8 (d) for other programs `POST /rpc` with a bearer token
-// (http/rpc.ts) and `GET /events` as Server-Sent Events (http/sse.ts) – the /ws Hello's tokens, scopes and transport
-// rules (bearerScope) –, the MCP hub (`/mcp`, loopback only), blobs
-// (`/files/<sha256>`), linked-PC connect requests and peer sockets. Other PCs normally reach the dedicated
-// peer listener (peer-server.ts); this server keeps the peer routes for same-host use and while
-// it already listens on the LAN or tailnet.
-// Owns: listening (port fallback, rebind when settings.pwa.bind changes), the per-request
-// security gate (Host allowlist, Origin check, bind gate: with bind 'tailscale' client routes
-// answer 403 to LAN peers and client sockets opened over the LAN before the switch are closed;
-// the linked-PC routes follow settings.devices.peer instead, like the peer listener: 'off' this
-// computer only – never proxied requests –, 'tailscale' tailnet peers only), the transport ceiling (device scopes carry
-// `secure` from the socket's remote and local address), routing and socket lifecycle.
-// Never: business logic (routes delegate), CORS headers, stack traces in responses, tokens in logs.
+// The runtime's HTTP server on this computer's loopback (owner 27.11.2026: the PC serves data only, no interface): WebSocket
+// RPC (`/ws`), B-050 K8 (d) for other programs `POST /rpc` with a bearer token (http/rpc.ts) and `GET /events` as
+// Server-Sent Events (http/sse.ts) – the /ws Hello's tokens, scopes and transport rules (bearerScope) –, the MCP hub
+// (`/mcp`), blobs (`/files/<sha256>`), ```app sandbox documents (`/sandbox/app`), the turn detector's files (`/turn/<name>`)
+// and linked-PC routes for same-host runtimes. A phone reaches it through its stream entrance (devices/rendezvous/phone.ts),
+// which opens each stream from 127.0.0.1; other PCs reach the dedicated peer listener (peer-server.ts).
+// Owns: listening on 127.0.0.1 (port fallback), the per-request security gate (Host allowlist, Origin check, this
+// computer only – a request a local proxy forwards is not), the transport ceiling (device scopes carry `secure` from the
+// socket's remote and local address), routing and socket lifecycle.
+// Never: business logic (routes delegate), an interface page, CORS headers, stack traces in responses, tokens in logs.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -19,39 +15,37 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { TURN_ROUTE } from '../../shared/model/local-speech-models.ts';
 import type { Logger } from '../contracts.ts';
 import { externalAgentSockets } from '../bridges/external-agents.ts';
 import { markSilent } from '../devices/channel.ts';
-import { sendError, sendJson } from './body.ts';
+import { sendError } from './body.ts';
 import { serveFile } from './files.ts';
-import { listenWithFallback, relisten } from './listen.ts';
+import { LISTEN_HOST, listenWithFallback } from './listen.ts';
 import { handleMcp } from './mcp.ts';
-import { acceptPeer, MAX_PEERS, PEER_MAX_PAYLOAD, PEER_PATHS, servePair, serveWellKnown } from './peer.ts';
+import { acceptPeer, MAX_PEERS, PEER_MAX_PAYLOAD, servePair, serveWellKnown } from './peer.ts';
 import { closedSocket, header, rejectUpgrade, requestInfo, safePath } from './request.ts';
 import { withMessageViews } from './message-view.ts';
-import { handleBearerRpc, handleRpcPost } from './rpc.ts';
+import { handleBearerRpc } from './rpc.ts';
 import { EventStreams } from './sse.ts';
 import { SandboxRoute } from './sandbox.ts';
-import { HostGuard, RateLimiter, bindAllows, isLoopback, isSecureTransport, normalizeAddress, tokensEqual } from './security.ts';
-import { StaticFiles } from './static.ts';
+import { HostGuard, RateLimiter, isSecureTransport, normalizeAddress, tokensEqual } from './security.ts';
+import { TurnFiles } from './turn.ts';
 import type { HttpServerDeps, RequestInfo } from './types.ts';
 import { Keepalive, KEEPALIVE_MS } from './keepalive.ts';
-import { CLIENT_MAX_PAYLOAD, CLOSE, ClientSockets, type ExternalSocketAuth } from './ws.ts';
+import { CLIENT_MAX_PAYLOAD, ClientSockets, type ExternalSocketAuth } from './ws.ts';
 
 const MCP_PATH = /^\/mcp(?:\/([A-Za-z0-9_-]{16,256}))?\/?$/;
 const FILE_PATH = /^\/files\/([0-9a-fA-F]{64})$/;
 const SILENT: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-/** Request facts plus the address the connection arrived on (tailnet peers must reach the tailnet IP). */
+/** Request facts plus the address the connection arrived on (the transport ceiling reads both). */
 type Facts = RequestInfo & { local: string };
 
-/** Where linked PCs may reach the peer routes: settings.devices.peer, or the headless CLI's `--peer`. */
-export type HttpServerOptions = HttpServerDeps & { peerMode?: () => 'lan' | 'tailscale' | 'off' };
-
 export class HttpServer {
-  private readonly deps: HttpServerOptions;
+  private readonly deps: HttpServerDeps;
   private readonly guard: HostGuard;
-  private readonly files: StaticFiles;
+  private readonly turn: TurnFiles;
   private readonly sandbox: SandboxRoute;
   /** B-087: a peer socket cut here for silence is marked and logged like on the peer listener (http/peer.ts), so it says 4008. */
   private readonly keepalive = new Keepalive(KEEPALIVE_MS, Date.now, (ws, ms) => { if (this.peers.has(ws)) { markSilent(ws); this.log().info('peer socket silent', { ms }); } });
@@ -61,24 +55,18 @@ export class HttpServer {
   private readonly clientWss = new WebSocketServer({ noServer: true, maxPayload: CLIENT_MAX_PAYLOAD, perMessageDeflate: false, clientTracking: false });
   private readonly peerWss = new WebSocketServer({ noServer: true, maxPayload: PEER_MAX_PAYLOAD, perMessageDeflate: false, clientTracking: false });
   private readonly peers = new Set<WebSocket>();
-  /** TCP remote and local address of every upgraded socket (client + peer). */
-  private readonly remotes = new Map<WebSocket, { remote: string; local: string }>();
-  private readonly rpcLimiter = new RateLimiter(30, 60_000);
   private readonly pairLimiter = new RateLimiter(30, 60_000);
   private readonly bearerLimiter = new RateLimiter(600, 60_000);
-  private readonly draining = new Set<Server>();
   private server?: Server;
-  private boundHost = '';
   private chosenPort = 0;
   private started?: Promise<{ host: string; port: number }>;
-  private rebinding: Promise<void> = Promise.resolve();
   private subscriptions: Array<() => void> = [];
   private closed = false;
 
-  constructor(deps: HttpServerOptions) {
+  constructor(deps: HttpServerDeps) {
     this.deps = deps;
     this.guard = new HostGuard({ extra: deps.allowedHosts });
-    this.files = new StaticFiles(deps.staticDir, () => deps.services().paths.data); // B-082: /turn/ models
+    this.turn = new TurnFiles(deps.staticDir, () => deps.services().paths.data); // B-082: /turn/ models
     this.sandbox = new SandboxRoute({ services: deps.services, staticDir: deps.staticDir, log: () => this.log() });
     this.external = externalAgentSockets(deps.services); // C8: external agents' tokens (and their transport rule)
     this.clients = new ClientSockets({
@@ -112,14 +100,13 @@ export class HttpServer {
     return this.started;
   }
 
-  /** Stops listening, closes every socket and waits (bounded) for the servers to finish. */
+  /** Stops listening, closes every socket and waits (bounded) for the server to finish. */
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     // A start still in progress gives its listener up (start() checks `closed`).
     await this.started?.catch(() => undefined);
     for (const off of this.subscriptions.splice(0)) off();
-    await this.rebinding;
     const sockets = this.keepalive.all();
     this.clients.closeAll();
     this.streams.closeAll();
@@ -128,46 +115,32 @@ export class HttpServer {
     await Promise.race([Promise.all(sockets.map(closedSocket)), delay(500, undefined, { ref: false })]);
     for (const ws of this.keepalive.all()) ws.terminate();
     this.keepalive.stop();
-    const servers = [...this.draining, ...(this.server ? [this.server] : [])];
+    const server = this.server;
     this.server = undefined;
-    await Promise.race([
-      Promise.all(servers.map((server) => new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }))),
-      delay(2_000, undefined, { ref: false }),
-    ]);
-    this.draining.clear();
+    if (server) {
+      await Promise.race([
+        new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),
+        delay(2_000, undefined, { ref: false }),
+      ]);
+    }
     this.clientWss.close();
     this.peerWss.close();
-  }
-
-  /** Re-listens on the bind host from settings, keeping the port (PWA origins stay valid). */
-  rebind(): Promise<void> {
-    this.rebinding = this.rebinding
-      .then(() => this.moveTo(this.deps.bind().host))
-      .catch((error: unknown) => { this.log().error('http rebind failed', { error: errorText(error) }); });
-    return this.rebinding;
   }
 
   // ---------------------------------------------------------------- lifecycle
 
   private async start(): Promise<{ host: string; port: number }> {
-    const { host, port } = this.deps.bind();
-    const result = await listenWithFallback(() => this.createServer(), host, port, this.deps.services());
+    const result = await listenWithFallback(() => this.createServer(), LISTEN_HOST, this.deps.port, this.deps.services());
     if (this.closed) {
       result.server.close(); // close() ran while we were binding: never leak the listener
       throw new WorkforceError('unavailable', 'The HTTP server was closed while starting.');
     }
     this.server = result.server;
-    this.boundHost = host;
     this.chosenPort = result.port;
-    if (port > 0 && result.port !== port) this.log().warn('configured port busy; using another port', { configured: port, port: result.port });
-    this.log().info('http server listening', { host, port: result.port });
+    if (this.deps.port > 0 && result.port !== this.deps.port) this.log().warn('configured port busy; using another port', { configured: this.deps.port, port: result.port });
+    this.log().info('http server listening', { host: LISTEN_HOST, port: result.port });
     this.subscribe();
-    // After the caller has seen the port (the PWA service reads it for `tailscale serve status`).
-    setImmediate(() => { void this.learnServedHosts(); }).unref();
-    return { host, port: result.port };
+    return { host: LISTEN_HOST, port: result.port };
   }
 
   private createServer(): Server {
@@ -182,61 +155,6 @@ export class HttpServer {
     return server;
   }
 
-  /**
-   * Moves the listener to `host` on the same port; falls back to the previous host on failure.
-   * Also recovers a listener lost by an earlier failed move.
-   */
-  private async moveTo(host: string): Promise<void> {
-    if (this.closed || !this.started) return;
-    await this.started; // a rebind during start waits for the first listener (and its port)
-    if (this.closed) return;
-    const current = this.server;
-    if (current && host === this.boundHost) return;
-    const previousHost = this.boundHost;
-    if (current) {
-      // Stop accepting on the old address; its open connections (WebSockets included) drain.
-      this.draining.add(current);
-      current.once('close', () => this.draining.delete(current));
-      current.close();
-      this.server = undefined;
-    }
-    const hosts = host === previousHost ? [host] : [host, previousHost];
-    const next = await relisten(() => this.createServer(), hosts, this.chosenPort, () => this.closed);
-    if (!next) {
-      if (!this.closed) this.log().error('http server could not listen again', { host, port: this.chosenPort });
-      return;
-    }
-    if (this.closed) {
-      next.server.close();
-      return;
-    }
-    this.server = next.server;
-    this.boundHost = next.host;
-    this.log().info('http server rebound', { host: next.host, port: this.chosenPort });
-    if (isLoopback(next.host)) this.dropRemoteSockets();
-  }
-
-  private track(ws: WebSocket, info: Facts): void {
-    this.remotes.set(ws, { remote: info.remote, local: info.local });
-    ws.once('close', () => this.remotes.delete(ws));
-  }
-
-  /** Access is now limited to this computer: sockets of other machines must not outlive the old listener. */
-  private dropRemoteSockets(): void {
-    for (const [ws, { remote }] of this.remotes) {
-      if (!isLoopback(remote)) ws.close(CLOSE.goingAway, 'access limited to this computer');
-    }
-    this.streams.closeWhere((remote) => !isLoopback(remote));
-  }
-
-  /** bind 'tailscale' keeps the 0.0.0.0 listener: client sockets already open over the LAN are cut here. */
-  private dropOffTailnetClients(): void {
-    for (const [ws, { remote, local }] of this.remotes) {
-      if (!this.peers.has(ws) && !bindAllows('tailscale', remote, local)) ws.close(CLOSE.goingAway, 'access limited to the tailnet');
-    }
-    this.streams.closeWhere((remote, local) => !bindAllows('tailscale', remote, local));
-  }
-
   private subscribe(): void {
     let bus;
     try { bus = this.deps.services().bus; } catch { return; }
@@ -244,23 +162,7 @@ export class HttpServer {
     this.subscriptions.push(
       bus.on('device.upserted', (device) => { if (device.status === 'revoked') this.clients.closeDevice(device.id); }),
       bus.on('device.removed', ({ id }) => { this.clients.closeDevice(id); }),
-      bus.on('pwa.updated', (state) => { this.guard.setServed(state?.urls ?? []); }),
-      bus.on('settings.updated', (settings) => {
-        // B-078 (D5): no phone switch – a device stays in while its accepted row exists (device.upserted/removed above).
-        if (settings?.pwa?.bind === 'tailscale') this.dropOffTailnetClients();
-        try { if (this.deps.bind().host !== this.boundHost || !this.server) void this.rebind(); } catch { /* bind() unavailable */ }
-      }),
     );
-  }
-
-  /** Learns the phone addresses once at start. */
-  private async learnServedHosts(): Promise<void> {
-    try {
-      if (this.closed) return;
-      this.guard.setServed((await this.deps.pwa.state()).urls);
-    } catch (error) {
-      this.log().debug('pwa state at start failed', { error: errorText(error) });
-    }
   }
 
   // ---------------------------------------------------------------- requests
@@ -277,19 +179,14 @@ export class HttpServer {
     const info = this.requestFacts(req);
     if (!info) return sendError(res, 400, 'bad_request', 'Invalid request URL.');
     if (!this.guard.allows(req.headers.host)) return sendError(res, 403, 'forbidden', 'Host not allowed.');
-    if (!this.reachable(info)) {
-      return sendError(res, 403, 'forbidden', PEER_PATHS.has(info.url.pathname) ? 'This PC does not accept linked PCs on this address.' : 'This PC accepts phones only over its tailnet.');
-    }
+    if (!info.loopback) return sendError(res, 403, 'forbidden', 'This PC answers only on this computer.');
     const method = req.method ?? 'GET';
     const path = info.url.pathname;
     if (((method !== 'GET' && method !== 'HEAD') || path === '/events') && !this.guard.allowsOrigin(header(req.headers.origin))) {
       return sendError(res, 403, 'forbidden', 'Origin not allowed.');
     }
     const log = () => this.log();
-    if (path === '/rpc') {
-      if (req.headers.authorization) return handleBearerRpc(req, res, info, { rpc: this.deps.rpc, limiter: this.bearerLimiter, log, scope: (token) => this.bearerScope(token, info) });
-      return handleRpcPost(req, res, info, { rpc: this.deps.rpc, limiter: this.rpcLimiter, log });
-    }
+    if (path === '/rpc') return handleBearerRpc(req, res, info, { rpc: this.deps.rpc, limiter: this.bearerLimiter, log, scope: (token) => this.bearerScope(token, info) });
     if (path === '/events') return this.streams.serve(req, res, info, (token) => this.bearerScope(token, info), this.bearerLimiter);
     const mcp = MCP_PATH.exec(path);
     if (mcp) return handleMcp(req, res, info, { mcp: this.deps.mcp, log }, mcp[1]);
@@ -304,8 +201,9 @@ export class HttpServer {
       if (method !== 'GET' && method !== 'HEAD') return sendError(res, 405, 'bad_request', 'Method not allowed.', { Allow: 'GET, HEAD' });
       return this.sandbox.serve(res, info.url, method === 'HEAD');
     }
+    if (path.startsWith(TURN_ROUTE)) return this.turn.serve(req, res, path);
     if (path === '/ws' || path === '/peer') return sendError(res, 426, 'bad_request', 'WebSocket upgrade required.', { Upgrade: 'websocket' });
-    return this.files.serve(req, res, path);
+    return sendError(res, 404, 'not_found', 'Not found.');
   }
 
   private onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
@@ -313,12 +211,11 @@ export class HttpServer {
     const info = this.requestFacts(req);
     if (!info || this.closed) return rejectUpgrade(socket, 503);
     if (!this.guard.allows(req.headers.host) || !this.guard.allowsOrigin(header(req.headers.origin))) return rejectUpgrade(socket, 403);
-    if (!this.reachable(info)) return rejectUpgrade(socket, 403);
+    if (!info.loopback) return rejectUpgrade(socket, 403);
     const path = info.url.pathname;
     if (path === '/ws') {
       if (!this.clients.hasRoom()) return rejectUpgrade(socket, 503);
       this.clientWss.handleUpgrade(req, socket, head, (ws) => {
-        this.track(ws, info);
         this.clients.accept(ws, info.loopback, isSecureTransport(info.remote, info.local));
       });
       return;
@@ -328,7 +225,6 @@ export class HttpServer {
       this.peerWss.handleUpgrade(req, socket, head, (ws) => {
         this.peers.add(ws);
         ws.once('close', () => this.peers.delete(ws));
-        this.track(ws, info);
         this.keepalive.add(ws);
         acceptPeer(ws, { mesh: this.deps.mesh, log: () => this.log() }, info.remote);
       });
@@ -339,26 +235,8 @@ export class HttpServer {
 
   /** Facts about a request (remote/local address, loopback); one place so tests can stand in other peers. */
   private requestFacts(req: IncomingMessage): Facts | undefined {
-    const info = requestInfo(req, (host) => this.guard.isServed(host));
+    const info = requestInfo(req);
     return info && { ...info, local: normalizeAddress(req.socket.localAddress) };
-  }
-
-  /**
-   * The bind gate for client routes, the devices.peer gate for linked-PC routes (unreadable → this
-   * computer only). "This computer" is `info.loopback`, not the raw socket address: traffic that a
-   * local proxy (`tailscale serve`) forwards from 127.0.0.1 is remote and only passes in 'lan' or,
-   * as tailnet traffic, in 'tailscale'.
-   */
-  private reachable(info: Facts): boolean {
-    if (PEER_PATHS.has(info.url.pathname)) {
-      if (info.loopback) return true; // same-host runtimes and tests
-      let mode: 'lan' | 'tailscale' | 'off';
-      try { mode = this.deps.peerMode?.() ?? this.deps.services().settings.get().devices?.peer ?? 'lan'; } catch { return false; }
-      return mode === 'lan' || (mode === 'tailscale' && isSecureTransport(info.remote, info.local));
-    }
-    let bind: 'localhost' | 'lan' | 'tailscale';
-    try { bind = this.deps.services().settings.get().pwa.bind; } catch { return isLoopback(info.remote); }
-    return bindAllows(bind, info.remote, info.local);
   }
 
   /**

@@ -1,7 +1,7 @@
 // Settings › Devices › "Connection": the rows behind connecting – whether other PCs and my phone may find this PC and ask
 // (devices.findable) and the meeting server devices in other networks find each other over (devices.relay, its state in
 // the hint). B-078 (D5): no phone switch and no "reach over" choice – a phone gets in exactly while its accepted row
-// exists (Remove ends it); pwa.bind for LAN/Tailscale browsers stays a settings.json key the AI sets (skill phone-access).
+// exists (Remove ends it).
 // The same keys of settings.json the AI changes. B-084: on my phone too – a 'settings' device on a secure transport
 // writes the 'devices' section (rpc/handlers/system.ts).
 // F29 stage 1 (16.11.2026): one row per phone app – its way to this PC now (direct or via the meeting server) and the

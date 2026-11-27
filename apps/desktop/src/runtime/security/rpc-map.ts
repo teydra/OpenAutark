@@ -24,7 +24,7 @@ export const PERSON_ONLY: ReadonlySet<string> = new Set([
   'security.saveTopic', 'security.answer', // the security texts and the answers to its requests
   'secrets.export', 'companies.export', // the stored values, readable
   'system.restore', // old data back – an older security section with it
-  'pwa.link', 'phone.pairLink', 'people.invite', // a new device or person token
+  'phone.pairLink', // a new device token
   'remote.connect', 'remote.decide', // a linked PC: its settings and tool calls reach this one
   'remote.name', // Eine-ID: the name I give myself as a new member of another company
   'remote.confirm', // review H1: yes to this PC becoming one of another person's devices (a full mirror)

@@ -1,7 +1,7 @@
 // Texts of Settings › Devices (DevicesGroup.tsx, connect-rows.tsx – also the first run's Connect card): Remote IDs in
 // groups of three, the Remote ID row's hint, what this PC's own connect request shows (the line under "Connect"), the
-// hint of each device row, a phone's dot, the hint of a browser's Notifications row (B-084: inside the Android app the
-// app's own notifications) and "Forget this phone", and – B-078 – the phone QR's hint (two IDs 23.11.2026: the QR beside
+// hint of each device row, a phone's dot, the Android app's Notifications line (B-084: the app's own notifications) and
+// "Forget this phone", and – B-078 – the phone QR's hint (two IDs 23.11.2026: the QR beside
 // My ID, scan it or type My ID) and the words of a phone's request (role 'phone'). F09: the PCs on this network grouped
 // by PC (nearbyGroups: a PC's companies under it). F17: a request waiting on another of my PCs names that PC. F29: a phone's
 // connection row (direct or via the meeting server, bytes of each today). Sicher-Runde
@@ -11,13 +11,12 @@
 // hints, the waiting line by the role the PC asked answered ("Joining Dojo as a new member" / "Adding to your devices"),
 // a request's words by its role ("… wants to join Dojo as a new member" / "… wants to be one of your devices") and the ID
 // a nearby row's Connect asks with (its company's ID). Fest round 22.11.2026 (G): a device row's round trip (linkHint).
-// Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
+// Owns: these pure formatters (test/unit/devices/connect-text.test.ts). Never: RPC or rendering.
 
 import { compareAppVersions, LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import type { NearbyPc, RemoteIncoming, RemoteOutgoing } from '../../shared/model/remote.ts';
 import type { PhoneLink, RelayState } from '../../shared/model/relay.ts';
 import { fileSize } from '../lib/format.ts';
-import type { PushStatus } from '../pwa/install.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
 export const PHONE_IN_USE_MS = 5 * 60_000;
@@ -145,23 +144,6 @@ export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · t
 
 /** B-084: the "Forget this phone" row (Settings › Devices › This phone). */
 export const FORGET_HINT = 'Signs this phone out of this company · connecting again needs Accept on the PC';
-
-/**
- * The hint under "Notifications" on a phone or browser: what reaches it once on (a person of the organisation: the new
- * messages of their chats – pwa/person-push.ts; the owner's phone: to-dos and blockers, replies when it may chat), or why it
- * cannot be turned on. Undefined while off or not yet read. `iosTab`: the iPhone app opened in a Safari tab, where iOS
- * gives web pages no notifications – they work in the Home Screen app, which keeps its own pairing. `androidApp`: B-084 –
- * inside the Android app the app itself shows them (its WebView has no web push), whatever the browser status says.
- */
-export function pushHint(status: PushStatus | undefined, who: { person: boolean; chat: boolean; iosTab?: boolean; androidApp?: boolean }): string | undefined {
-  if (who.androidApp) return ANDROID_APP_NOTIFY;
-  if (status === 'on') return who.person ? 'New messages in your chats reach this phone' : who.chat ? 'To-dos, blockers and replies reach this phone' : 'To-dos and blockers reach this phone';
-  if (status === 'blocked') return 'Blocked for this site in the browser settings';
-  if (status === 'unsupported' && who.iosTab) return 'On iPhone: Share › Add to Home Screen, open Autark there and connect again; notifications work in the Home Screen app';
-  if (status === 'unsupported') return 'This browser cannot show notifications';
-  if (status === 'insecure') return 'Needs HTTPS – open the app through an HTTPS address';
-  return undefined;
-}
 
 const STATUS_TEXT: Partial<Record<Device['status'], string>> = { online: 'Online', connecting: 'Connecting…', offline: 'Not reachable' };
 /** An update that has not brought its PC back after this long did not land (the installer's own wait is far shorter). */

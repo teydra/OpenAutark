@@ -1,11 +1,12 @@
 // The phone view of agent files (MM2) in a real mobile-emulated browser against the headless
 // runtime (demo engine, temp profile and temp home – its workspace is the --fake default <data>/workspace):
-// the Manager answers with a media block and a file block naming workspace files; on the PWA
-// (390 px) the image shows from its stored fileId, the file row shows its name, Open (the PC file in the chat's area,
+// the Manager answers with a media block and a file block naming workspace files; on the phone's interface (390 px,
+// served the way the phone app carries it with only the data paths going to the PC – lib/phone.mjs, owner 27.11.2026)
+// the image shows from its stored fileId, the file row shows its name, Open (the PC file in the chat's area,
 // 16.11.2026) and Download – never the PC's path – and Download hands over the stored bytes.
 // Uses an installed Chrome or Edge through playwright-core and skips with a message when
 // neither exists – it never downloads a browser.
-// Owns: this flow. Never: prints the pairing secret or the device token, touches real data.
+// Owns: this flow. Never: prints the device token, touches real data.
 // Run: npm run build && node --test test/e2e/pwa-agent-files.test.mjs
 
 import { test } from 'node:test';
@@ -16,6 +17,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 import { MESSAGE_EVENTS, startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from './lib/phone.mjs';
 
 function installedChannel() {
   try { return detectChannel(); } catch { return undefined; }
@@ -52,7 +54,6 @@ test('PWA at phone width: agent media shows by fileId, the file row offers Downl
   });
 
   const owner = runtime.client;
-  await owner.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
   const manager = (await owner.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await owner.call('chats.create', { title: 'Deliverables on the phone', agentIds: [manager.id] });
   await owner.call('events.subscribe', { topics: ['chats', `chat:${chat.id}`] });
@@ -63,12 +64,14 @@ test('PWA at phone width: agent media shows by fileId, the file row offers Downl
   const reply = await owner.waitFor(MESSAGE_EVENTS, (message) => message.conversationId === chat.id && message.authorId === manager.id
     && message.state === 'final' && message.body.includes('report.txt'), 90_000); // the file path becomes absolute (backslashes on Windows)
   assert.equal((reply.body.match(/"fileId":"[a-f0-9]{64}"/g) ?? []).length, 2, 'both blocks carry a stored file id');
-  const link = await owner.call('pwa.link', { name: 'Files phone' });
+  const { token } = pairTestPhone(runtime.dataDir, { name: 'Files phone' });
+  const app = await servePhone(runtime.port);
+  t.after(() => app.close());
 
   browser = await chromium.launch({ channel, headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, acceptDownloads: true });
   const page = await context.newPage();
-  await page.goto(`http://localhost:${runtime.port}/${new URL(link.url).hash}`); // localhost: a secure context, as over adb reverse
+  await page.goto(`${app.url}/#token=${token}`); // 127.0.0.1: a secure context, as the phone app's own origin
   await page.locator('.mobile-shell').waitFor({ timeout: 60_000 });
   await page.locator('.tab-bar .tab', { hasText: 'Chats' }).tap();
   await page.locator('.chat-row-open', { hasText: 'Deliverables on the phone' }).tap();

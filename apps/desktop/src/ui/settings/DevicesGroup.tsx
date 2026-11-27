@@ -1,9 +1,8 @@
 // Settings › Devices – the one connect surface, the same on the PC and – B-084 (D6) – on my phone (its secure tunnel
 // reaches remote.* / devices.* / phone.pairLink; every row is gated by can(), never by the platform),
 // three groups with few rows:
-// "This phone" (a phone or a person's browser only): this browser's install (not inside a phone app), notifications
-// (pwa.pushConfig / pwa.pushSubscribe – a person has their own variants; inside the Android app one line that the app
-// shows them itself), and inside a phone app "Forget this phone" (native.ts forgetThisPhone – the app asks first).
+// "This phone" (inside a phone app only): in the Android app one line that the app shows notifications itself, and
+// "Forget this phone" (native.ts forgetThisPhone – the app asks first).
 // "Add a device": a PC or a phone asking here with its code (Accept / Decline) first; Eine-ID 22.11.2026: "Company ID"
 // and "My ID" (Copy, each once the company exists – connect-rows.tsx IdRows);
 // the phone QR in a fixed box beside My ID once the company exists (two IDs 23.11.2026: no own "Connect a phone" row;
@@ -36,16 +35,14 @@ import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteState } from '../../shared/model/remote.ts';
 import { confirm } from '../lib/dialog.tsx';
 import { listTime } from '../lib/format.ts';
-import { isPersonSession } from '../lib/people.ts';
 import { isMobile, platform } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can, holds } from '../lib/session.ts';
+import { can } from '../lib/session.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { updateState } from '../lib/store.ts';
-import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
-import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
+import { act, ActionButton, Group, Row, useAsync } from './controls.tsx';
 import { forgetThisPhone, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
-import { deviceHint, FORGET_HINT, linkHint, loginsHint, phoneDot, PHONE_QR_HINT, pushHint } from './connect-text.ts';
+import { ANDROID_APP_NOTIFY, deviceHint, FORGET_HINT, linkHint, loginsHint, phoneDot, PHONE_QR_HINT } from './connect-text.ts';
 import { ConnectRow, IdRows, IncomingRow, NearbyRows, useConnectState, usePeople } from './connect-rows.tsx';
 import { ConnectionGroup } from './devices-connection.tsx';
 import { rowAction, splitDevices, UPDATE_ALL_FROM, updateAllText, updateOffered, updateQueue, versionHint, type AnswerText } from './device-version.ts';
@@ -149,35 +146,14 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
 
 // ------------------------------------------------------------------ on a phone
 
-/** This browser's install and notifications ("On" = the PC holds its subscription), Forget inside a phone app. */
-function BrowserRows() {
-  const [busy, run] = useBusy();
-  const androidApp = isAndroidApp(); // the app shows notifications itself: no web push switch there
-  const status = useAsync(() => (androidApp ? Promise.resolve(undefined) : pushStatus()), []);
-  const change = (on: boolean) => void run(async () => {
-    const result = await (on ? enablePush() : disablePush());
-    pushToast({ title: result.message, tone: result.ok ? 'info' : 'error' });
-    status.set(await pushStatus().catch(() => 'off' as const));
-  });
-  const current = status.data;
-  const iosTab = /iPhone|iPad|iPod/.test(navigator.userAgent) && !isStandalone();
-  const hint = pushHint(current, { person: isPersonSession(), chat: holds('chat'), iosTab, androidApp });
+/** Inside the phone app: its notices (the Android app shows them itself) and Forget this phone. */
+function PhoneRows() {
   return (
-    <Group title={isMobile.value || isPhoneApp() ? 'This phone' : 'This browser'} id="settings-this-phone">
-      {!isStandalone() && !isPhoneApp() && (
-        <Row label="Install app" hint={installAvailable.value ? undefined : 'Use “Add to Home Screen” in the browser menu'}>
-          {installAvailable.value && <button type="button" class="button ghost small" onClick={() => void promptInstall()}>Install</button>}
-        </Row>
-      )}
-      <Row label="Notifications" hint={status.error ?? hint}>
-        {current === 'on' && <Toggle label="Notifications" checked disabled={busy} onChange={() => change(false)} />}
-        {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={busy} onClick={() => change(true)}>Turn on</button>}
+    <Group title="This phone" id="settings-this-phone">
+      {isAndroidApp() && <Row label="Notifications" hint={ANDROID_APP_NOTIFY} />}
+      <Row label="Forget this phone" hint={FORGET_HINT}>
+        <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>
       </Row>
-      {isPhoneApp() && (
-        <Row label="Forget this phone" hint={FORGET_HINT}>
-          <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>
-        </Row>
-      )}
     </Group>
   );
 }
@@ -251,7 +227,7 @@ export function DevicesGroup() {
   ) : undefined;
   return (
     <>
-      {platform !== 'desktop' && <BrowserRows />}
+      {isPhoneApp() && <PhoneRows />}
       <AddRows people={people} remote={remote.data} relay={relay.data} />
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined} actions={all}>

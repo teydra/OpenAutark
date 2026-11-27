@@ -1,6 +1,6 @@
 ---
 name: phone-access
-description: I read this when the person wants Autark on their phone, wants me to use their phone (phone use), or wants to reach this app or another PC from outside the home network. The Android app paired by Remote ID, phone use through it, the iPhone (its app is on its way; Tailscale for a browser), linking another PC by its Remote ID, and the meeting server that lets devices in different networks find each other.
+description: I read this when the person wants Autark on their phone, wants me to use their phone (phone use), or wants to reach this app or another PC from outside the home network. The Android app paired by Remote ID, phone use through it, the iPhone (its app is on its way), linking another PC by its Remote ID, and the meeting server that lets devices in different networks find each other.
 metadata:
   modes:
     - none
@@ -60,16 +60,9 @@ The Autark app for iPhone is on its way and not out yet; the browser app for iPh
 plainly, and that Android phones join today. iOS gives no third-party app a way to operate the phone – phone use exists
 only on Android.
 
-A browser on the tailnet: the PC's own web app over HTTPS on the tailnet. I check `tailscale status`
-(not installed: `winget install Tailscale.Tailscale` on Windows; the person signs in once in its window and needs the
-Tailscale app on the iPhone with the same account), serve the app on its own port so an existing `/` mapping stays
-(`tailscale serve --bg --https=8443 http://127.0.0.1:47811`; `tailscale serve status` shows the address; `"pwa":
-{ "bind": "localhost" }` stays). The device itself the person adds: a link that makes a new device or person is
-always their own step, never one I make, so I tell them where – Settings › Devices › Add a device.
-`tailscale serve --https=8443 off` undoes it. In the same network a browser also works
-with `"pwa": { "bind": "lan" }`; without HTTPS it gets no secrets, plans, notifications or microphone. A fixed IP or
-forwarded port only with HTTPS in front (a reverse proxy such as Caddy); I tell the person what is then reachable from
-the internet.
+A browser shows no Autark: the PC hands its interface to no one outside its own window and answers only on this
+computer. A phone comes in through the app, by Remote ID; an employee's phone the same way, and the person accepts it
+for them in Settings › Devices.
 
 ## PCs in different networks: the meeting server
 Linking a PC: `devices.connect` with the other PC's Remote ID (Settings › Devices there shows it); both screens show

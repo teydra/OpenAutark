@@ -1,7 +1,7 @@
 // 16.11.2026 a company out and in again (src/runtime/portability/company.ts): the export is a new folder "<name> <time>"
 // inside the chosen one with the backup and secrets.csv (values readable), never inside the data folder; imported into a
-// new folder, the restore leaves secrets.csv out and drops the backup's PC-bound rows (identity, VAPID key, self device,
-// push subscriptions) so that start makes its own, while everything else comes along; companies.import stages it in the
+// new folder, the restore leaves secrets.csv out and drops the backup's PC-bound rows (identity, self device)
+// so that start makes its own, while everything else comes along; companies.import stages it in the
 // next free company folder and lets main open it.
 // Owns: these assertions only. Never: starts a company or touches the real data folders.
 
@@ -20,9 +20,8 @@ import { portabilityFixture } from './fixture.ts';
 function withSecret(f: ReturnType<typeof portabilityFixture>) {
   const now = f.time.now();
   f.db.run('INSERT INTO secrets (id, label, kind, cipher, created_at) VALUES (?, ?, ?, ?, ?)', ['sec_api', 'Shop API key', 'api_key', new Uint8Array([1, 2, 3]), now]);
-  f.db.run("INSERT INTO kv (ns, key, value, updated_at) VALUES ('device', 'identity', '{\"deviceId\":\"dev_old\"}', ?), ('pwa', 'vapid', '{}', ?)", [now, now]);
+  f.db.run("INSERT INTO kv (ns, key, value, updated_at) VALUES ('device', 'identity', '{\"deviceId\":\"dev_old\"}', ?)", [now]);
   f.db.run("INSERT INTO devices (id, name, kind, role, fingerprint, self) VALUES ('dev_old', 'old pc', 'pc', 'home', 'fp', 1), ('dev_peer', 'notebook', 'pc', 'peer', 'fp2', 0)");
-  f.db.run("INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES ('ps1', 'dev_phone', 'https://push/1', '{}', ?)", [now]);
   return {
     ...f.s,
     host: { decrypt: async () => 'value-of-the-key', app: { dataDir: f.paths.data } },
@@ -72,9 +71,8 @@ test('import into a new folder: secrets.csv stays out, the PC-bound rows go (tha
     assert.ok(!existsSync(path.join(target, 'secrets.csv')), 'readable secrets never go into a data folder');
     const db = new DatabaseSync(path.join(target, 'workforce.db'));
     try {
-      assert.deepEqual(db.prepare("SELECT ns, key FROM kv WHERE ns IN ('device', 'pwa')").all(), [], 'no identity or VAPID key of the folder it came from');
+      assert.deepEqual(db.prepare("SELECT ns, key FROM kv WHERE ns = 'device'").all(), [], 'no identity of the folder it came from');
       assert.deepEqual(db.prepare('SELECT id FROM devices ORDER BY id').all().map((row) => (row as { id: string }).id), ['dev_peer'], 'the self row goes, the linked PCs stay');
-      assert.deepEqual(db.prepare('SELECT id FROM push_subscriptions').all(), []);
       assert.equal((db.prepare('SELECT COUNT(*) AS n FROM agents').get() as { n: number }).n > 0, true, 'the team comes along');
       assert.equal((db.prepare("SELECT label FROM secrets WHERE id = 'sec_api'").get() as { label: string }).label, 'Shop API key');
     } finally { db.close(); }
