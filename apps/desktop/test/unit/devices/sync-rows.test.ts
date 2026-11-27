@@ -1,7 +1,7 @@
 // Row sync between linked PCs (devices/sync/rows.ts, tables.ts): two or three in-memory PCs (the chat harness each)
 // on a fake mesh that passes JSON like the real channel. A chat reaches the other PC through its repositories (index,
 // events, a seq of its own) and wakes the agent only on its home PC – through a CEO PC that knows that home; rows go
-// on to other CEO PCs and never back; the later change wins after a link-up; a chat's notes travel; schedules fire where
+// on to other CEO PCs and never back; the later change wins after a link-up; a chat's notes are no row (they travel as its memory file); schedules fire where
 // their owner runs; an employee's PC gets its person's part in her ids (no secret handles either way; a removal and a
 // reassignment reach it) and sends back only her own lines and task changes, which the CEO's PC checks like a line
 // from her phone and delivers (anything else is left out quietly); the first link-up's history
@@ -14,7 +14,6 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { compared, placeSchedules, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/stamps.ts';
-import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
@@ -223,19 +222,8 @@ test('last writer wins: two PCs change one task while apart and agree after the 
   assert.equal(a.h.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks_fts WHERE tasks_fts MATCH 'from'")?.n, 1, 'the task index follows');
 });
 
-test('a chat\'s shared notes travel with their chat, live and at a link-up', async () => {
-  const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
-  const chat = a.h.chats.create({ agentIds: [], createdBy: 'human', title: 'Plans' });
-  saveNotes(a.h.services, chat.id, '# Plans\n- before the link', 'human');
-  link(a, b);
-  assert.ok(await a.sync.catchUp('dev_b', undefined));
-  assert.equal(getNotes(b.h.services, chat.id).text, '# Plans\n- before the link');
-  saveNotes(a.h.services, chat.id, '# Plans\n- live', 'human');
-  await settle();
-  assert.deepEqual([getNotes(b.h.services, chat.id).text, getNotes(b.h.services, chat.id).version], ['# Plans\n- live', 2]);
-  assert.ok(b.h.of('notes.updated').some((event) => event.conversationId === chat.id), 'the event fired there');
+test('a chat\'s shared notes are no row: they travel as its memory file chats/<chat>/notes.md', () => {
+  assert.equal(TABLE.has('chat_notes'), false);
 });
 
 test('an employee\'s PC gets its person\'s chats, their messages and tasks – nothing else – and keeps its own to itself', async () => {

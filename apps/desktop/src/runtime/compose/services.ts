@@ -41,6 +41,7 @@ import { SchedulerImpl } from '../schedules/scheduler.ts';
 import { NextDueFile } from '../schedules/next-due.ts'; // B-044: the launcher's next-due.json
 import { Journal } from '../runs/journal.ts';
 import { KnowledgeStore } from '../knowledge/service.ts';
+import { followNotes } from '../notes/follow.ts';
 import { profileZone } from '../context/time.ts'; // B-044: a hit's saved day in the person's zone
 import { createDataLifecycle } from './data-lifecycle.ts';
 import { SkillLibrary } from '../skills/service.ts';
@@ -291,6 +292,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.evidence = createEvidenceChecker(); // B-047 D11: deterministic evidence checks of task results (subconscious/verify.ts)
   s.vectors = createVectors(s); // meaning inside the one word search, vector.embed's files (runtime/vectors/create.ts)
   knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher; stop step 'memory'
+  followNotes(s); // a chat's notes file memory/chats/<chat>/notes.md: changes told, gone with its chat, old rows moved once (notes/follow.ts)
   const localSpeech = new LocalSpeech({ services });
   s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
   new LocalSpeechAuto({ services, local: localSpeech }).start(); // B-058 G1: the recommended local speech model downloads by itself once (voice/local/auto.ts)

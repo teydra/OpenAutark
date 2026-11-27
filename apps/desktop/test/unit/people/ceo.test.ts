@@ -13,6 +13,7 @@ import { agent } from '../chat/harness.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { register as notes } from '../../../src/runtime/rpc/handlers/notes.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { allowedScope } from '../../../src/runtime/rpc/table.ts';
 import { companyChat, isCeo, readsTask } from '../../../src/runtime/people/access.ts';
 import { personRights } from '../../../src/runtime/people/events.ts';
@@ -30,6 +31,7 @@ type PersonScope = Extract<ClientScope, { kind: 'person' }>;
 /** The rig with Anna made CEO by the owner (a fresh connection, as after the reconnect) and Ben a member. */
 async function withCeo() {
   const r = peopleRig({ modules: [notes] });
+  r.services.knowledge = new KnowledgeStore({ db: r.db, clock: r.clock, bus: r.bus }); // a chat's notes are its memory file
   const anna = await r.join('Anna Berg', { title: 'Co-founder' });
   const ben = await r.join('Ben Vogt');
   await r.owner.call('people.save', { id: anna.person.id, managerId: 'human' });

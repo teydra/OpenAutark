@@ -419,8 +419,8 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   author in ten minutes count as normal.
 * **Scheduled messages**: a scheduled post (`messages.schedule`, `schedules/post.ts`), set in the composer's schedule
   mode (§4.6, §11). Text only: the runtime keeps no attachments or secrets for a scheduled message.
-* **Notes**: one shared Markdown text per chat (`notes/store.ts`, `chat_notes`), last write wins; agents use
-  `chat.notes.read/append/write`, the person a Notes tab (§10).
+* **Notes**: one shared Markdown text per chat, the chat's memory file `memory/chats/<chat>/notes.md`
+  (`notes/store.ts`), last write wins; agents use `chat.notes.read/write` (or the memory tools), the person a Notes tab (§10).
 * **Notifications** (`notify/service.ts`): the one path for "the person should know"; per-chat level; pushes by
   default for to-dos, blockers and important messages; web push to paired devices (§8). The desktop host
   (`main/host-services.ts`) plays a sound by default (`notifications.sound`): one per 3 s across all notifications, a

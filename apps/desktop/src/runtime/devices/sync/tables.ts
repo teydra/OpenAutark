@@ -1,7 +1,7 @@
 // The tables linked PCs share, row by row (rows.ts moves them): stored files' metadata (their bytes: blobs.ts),
 // spaces, people, chats with their members, agents, tasks, schedules, accounts (metadata; a plan's login: logins.ts),
-// messages (a streaming answer too, with its live values), the chats' shared notes and the knowledge rows (old
-// versions of memory files; no embeddings) – in this order, so what a row points at arrives before
+// messages (a streaming answer too, with its live values) and the knowledge rows (old versions of memory files – a
+// chat's notes are its memory file chats/<chat>/notes.md, files.ts; no embeddings) – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
 // state), what travels but is no change on its own (`soft`: updated_at), the row as it
 // leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
@@ -20,7 +20,6 @@ import path from 'node:path';
 import type { SQLInputValue } from 'node:sqlite';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
-import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
@@ -365,20 +364,6 @@ const messages: Table = {
   },
 };
 
-// A chat's shared notes (notes/store.ts: one text per chat, last write wins); they go with their chat.
-const notes: Table = {
-  name: 'chat_notes', key: 'conversation_id',
-  write: (row, { s }) => {
-    if (!exists(s.db, 'conversations', row.conversation_id)) throw new Error('its chat is not here');
-    upsert(s.db, 'chat_notes', row, ['conversation_id']);
-  },
-  drop: () => {},
-  emit: (id, { s }) => {
-    const row = s.db.get<{ version: number; updated_at: number }>('SELECT version, updated_at FROM chat_notes WHERE conversation_id = ?', [id]);
-    if (row) s.bus.emit('notes.updated', { conversationId: id, version: Number(row.version), updatedAt: Number(row.updated_at) } satisfies NotesUpdated);
-  },
-};
-
 // Knowledge rows (old versions of memory files – those files travel in files.ts); how often a row
 // was used and its embedding are this PC's.
 const knowledge: Table = {
@@ -388,5 +373,5 @@ const knowledge: Table = {
 };
 
 /** In apply order. */
-export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, schedules, accounts, messages, notes, knowledge];
+export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, schedules, accounts, messages, knowledge];
 export const TABLE = new Map(TABLES.map((table) => [table.name, table]));

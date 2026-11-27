@@ -1,9 +1,9 @@
-// Shared chat notes: one Markdown document per chat that belongs to the chat (deleted with it) and that every
-// member opens and edits – the owner, people of the organisation in their own chats, the chat's agents through
-// the chat.notes.* tools. Last write wins; the version counts the writes.
+// Shared chat notes: one Markdown document per chat – the chat's memory file chats/<chat>/notes.md, deleted with
+// the chat – that every member opens and edits: the owner, people of the organisation in their own chats, the
+// chat's agents through the chat.notes.* and memory tools. Last write wins; the version is the time of the last change.
 // Owns: these shapes, the size limit and the notes.updated event. Never: behaviour (runtime/notes/store.ts).
 
-/** The chat's notes now. `version` 0: nobody wrote any yet. */
+/** The chat's notes now. `version`: the time of the last change (ms); 0: there are none. */
 export interface ChatNotes {
   conversationId: string;
   text: string;
@@ -23,7 +23,7 @@ export interface NotesMeta {
   size: number;
 }
 
-/** Pushed on the chat's topic after every write – ids and numbers only; clients fetch notes.get. */
+/** Pushed on the chat's topic after every change of the file – ids and numbers only; clients fetch notes.get. */
 export interface NotesUpdated {
   conversationId: string;
   version: number;

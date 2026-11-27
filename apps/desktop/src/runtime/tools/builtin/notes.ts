@@ -1,5 +1,6 @@
 // Shared chat notes for agents: chat.notes.read and chat.notes.write on the Markdown notes every member of a chat
-// edits (runtime/notes/store.ts) – the current chat by default, another chat when the agent is a member. A whole
+// edits (runtime/notes/store.ts: the chat's memory file chats/<chat>/notes.md) – the current chat by default, another
+// chat when the agent is a member. A whole
 // write replaces the text (last write wins); append adds at the end atomically, so several writers lose nothing.
 // Named chat.notes.* so every mode offering chat.* offers them.
 // Owns: these tools and their wording. Never: posts a chat message.
@@ -17,7 +18,7 @@ const writer = (ctx: ToolContext, id: string | undefined): string => (!id ? 'som
 
 const readNotes = defineTool<{ chatId?: string }>({
   name: 'chat.notes.read',
-  description: "Reads a chat's shared notes, a Markdown document every member edits.",
+  description: "Reads a chat's shared notes, the Markdown file memory/chats/<chat>/notes.md every member edits.",
   inputSchema: { type: 'object', properties: { chatId: CHAT_ID_PROPERTY }, additionalProperties: false },
   category: 'read',
   describe: (args, ctx) => internal('Read chat notes', args.chatId ?? ctx.conversationId),

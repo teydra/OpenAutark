@@ -1,5 +1,6 @@
 // notes.get / notes.meta / notes.save: a chat's shared notes for the owner's window and phones ('chat' tier) and
-// as person variants for people in their own chats. Last write wins (runtime/notes/store.ts); `baseVersion`
+// as person variants for people in their own chats. Last write wins (runtime/notes/store.ts: the chat's memory
+// file chats/<chat>/notes.md); `baseVersion`
 // is accepted from editors and not needed. The owner's changes are written as 'human', a person's under their id.
 // Owns: these handlers and their parameter checks. Never: the store rules themselves.
 

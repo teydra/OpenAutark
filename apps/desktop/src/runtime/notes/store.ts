@@ -1,49 +1,55 @@
-// A chat's shared notes: one Markdown text per chat (chat_notes, migration 67; deleted with the chat) that every
-// member edits – the owner, people of the chat (person variants, rpc/handlers/notes.ts) and its agents
-// (chat.notes.* tools). Last write wins; every write bumps the version and sends 'notes.updated' on the chat's
-// topic (ids and numbers only). A person sees ids from their side (people/perspective.ts).
-// Owns: the row, the version and the event. Never: history, merges or refusals beyond "the chat exists" and,
-// for a person, "you are in it" (F13: or, as a CEO, it is a company chat – people/access.ts chatAccess).
+// A chat's shared notes: one memory file per chat, memory/chats/<chat>/notes.md (Schlank 27.11.2026: the one place –
+// the chat's memory folder, where the chat's knowledge lives; the chat_notes table is no longer read). Every member
+// edits it – the owner, people of the chat (person variants, rpc/handlers/notes.ts) and its agents (chat.notes.* and
+// the memory tools) –, a person or an editor on disk too. Last write wins; the knowledge store keeps the old versions;
+// a write here sends 'notes.updated' on the chat's topic (ids and numbers only; other writes: follow.ts). The version
+// is the time of the last change. A person sees ids from their side (people/perspective.ts).
+// Owns: the file's place and title, and the event of a write here. Never: history, merges or refusals beyond "the chat
+// exists" and, for a person, "you are in it" (F13: or, as a CEO, it is a company chat – people/access.ts chatAccess).
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ChatNotes, NotesMeta } from '../../shared/model/notes.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import type { Db } from '../db/database.ts';
 import { chatAccess } from '../people/access.ts';
 import { viewId } from '../people/perspective.ts';
 
-type Services = Pick<RuntimeServices, 'db' | 'clock' | 'bus' | 'chats'>;
-type NotesRow = { text: string; version: number; updated_at: number; updated_by: string };
+type Services = Pick<RuntimeServices, 'db' | 'clock' | 'bus' | 'chats' | 'knowledge'>;
 
-/** The version of a chat's notes (0: none) – one indexed read for the prompt's chat line; 0 without the table. */
-export function notesVersion(db: Db, conversationId: string): number {
-  try { return Number(db.get<{ version: number }>('SELECT version FROM chat_notes WHERE conversation_id = ?', [conversationId])?.version ?? 0); } catch { return 0; }
+const TITLE = 'Notes';
+const DESCRIPTION = 'The shared notes of this chat: the people of the chat and its agents read and edit them.';
+
+/** The chat's notes file, relative to <data>/memory. */
+export const notesPath = (conversationId: string): string => `chats/${conversationId}/notes.md`;
+
+/** The chat of a notes file's path below <data>/memory (chats/<chat>/notes.md); undefined for any other file. */
+export function chatOfNotes(parts: readonly string[]): string | undefined {
+  return parts.length === 3 && parts[0] === 'chats' && parts[2].toLowerCase() === 'notes.md' ? parts[1] : undefined;
 }
 
-/** The chat's notes now (version 0 and empty text when nobody wrote any). */
-export function getNotes(s: Pick<Services, 'db'>, conversationId: string): ChatNotes {
-  const row = s.db.get<NotesRow>('SELECT text, version, updated_at, updated_by FROM chat_notes WHERE conversation_id = ?', [conversationId]);
-  if (!row) return { conversationId, text: '', version: 0 };
-  return { conversationId, text: String(row.text), version: Number(row.version), updatedAt: Number(row.updated_at), updatedBy: String(row.updated_by) };
+/** The chat's notes now (version 0 and empty text when there are none). */
+export function getNotes(s: Pick<Services, 'knowledge'>, conversationId: string): ChatNotes {
+  const item = s.knowledge.get(notesPath(conversationId));
+  if (!item || item.expiredAt !== undefined) return { conversationId, text: '', version: 0 }; // only an old version is left
+  return { conversationId, text: item.body, version: item.recordedAt, updatedAt: item.recordedAt, updatedBy: item.createdBy };
 }
 
 /** The same without the text. */
-export function notesMeta(s: Pick<Services, 'db'>, conversationId: string): NotesMeta {
+export function notesMeta(s: Pick<Services, 'knowledge'>, conversationId: string): NotesMeta {
   const { text, ...rest } = getNotes(s, conversationId);
   return { ...rest, size: text.length };
 }
 
-/** Replaces the text (last write wins). */
+/** Replaces the text (last write wins); an empty text removes the file. */
 export function saveNotes(s: Services, conversationId: string, text: string, by: string): ChatNotes {
-  const now = s.clock.now();
-  const version = notesVersion(s.db, conversationId) + 1;
-  s.db.run(
-    `INSERT INTO chat_notes (conversation_id, text, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, version = excluded.version, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-    [conversationId, text, version, now, by],
-  );
-  s.bus.emit('notes.updated', { conversationId, version, updatedAt: now });
-  return { conversationId, text, version, updatedAt: now, updatedBy: by };
+  if (text.trim()) {
+    s.knowledge.memoryWrite({ path: notesPath(conversationId), title: TITLE, description: DESCRIPTION, kind: 'note', text, by });
+  } else {
+    s.knowledge.memoryForget(notesPath(conversationId));
+  }
+  const notes = getNotes(s, conversationId);
+  const at = notes.version || s.clock.now();
+  s.bus.emit('notes.updated', { conversationId, version: at, updatedAt: at });
+  return notes;
 }
 
 /** Adds text at the end (a blank line between). */

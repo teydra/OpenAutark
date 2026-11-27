@@ -23,7 +23,8 @@ anybody's prompt, so it can grow without limit. I open what I need.
 - `branches/<space>/` - what one branch knows.
 - `agents/<agent>/` - what one agent keeps for itself. This is where `memory.write` goes by default.
 - `references/<person>/` - people's own words, reasons and corrections (skill reference-curator).
-- `chats/<chat>/` - notes for one chat only.
+- `chats/<chat>/` - notes for one chat only. Its `notes.md` is the chat's shared notes, the pad the people of the chat
+  see and edit too (`chat.notes.read` / `chat.notes.write` reach it directly).
 - Any topic subfolder I find useful, as deep as it helps: `company/kunden/mueller/`. `_folder.md` says what a folder is for;
   I write one when the name does not say it.
 - A file in a `pinned/` subfolder of company, my branch, my own folder or this chat is always in the prompt, together with

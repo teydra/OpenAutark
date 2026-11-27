@@ -43,7 +43,7 @@ const EVENTS: ReadonlyArray<readonly [EventName, string, boolean, string?]> = [
   ['space.upserted', 'spaces', false], ['person.upserted', 'people', false], ['person.removed', 'people', true], ['conversation.upserted', 'conversations', false],
   ['conversation.removed', 'conversations', true], ['agent.upserted', 'agents', false], ['task.upserted', 'tasks', false], ['task.removed', 'tasks', true], ['schedule.upserted', 'schedules', false], ['schedule.removed', 'schedules', true],
   ['account.upserted', 'accounts', false], ['account.removed', 'accounts', true],
-  ['message.created', 'messages', false], ['message.updated', 'messages', false], ['message.removed', 'messages', true], ['notes.updated', 'chat_notes', false, 'conversationId'],
+  ['message.created', 'messages', false], ['message.updated', 'messages', false], ['message.removed', 'messages', true],
   ['knowledge.upserted', 'knowledge', false], ['knowledge.removed', 'knowledge', true, 'ids'],
 ];
 /** How long changed rows gather before they go (one call per PC, each row once in its latest state). */
