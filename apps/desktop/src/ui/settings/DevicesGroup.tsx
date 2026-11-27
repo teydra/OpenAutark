@@ -3,8 +3,7 @@
 // three groups with few rows:
 // "This phone" (a phone or a person's browser only): this browser's install (not inside a phone app), notifications
 // (pwa.pushConfig / pwa.pushSubscribe – a person has their own variants; inside the Android app one line that the app
-// shows them itself), inside the iPhone web app the honest line that iOS lets no app use other apps, and inside a phone
-// app "Forget this phone" (native.ts forgetThisPhone – the app asks first).
+// shows them itself), and inside a phone app "Forget this phone" (native.ts forgetThisPhone – the app asks first).
 // "Add a device": a PC or a phone asking here with its code (Accept / Decline) first; Eine-ID 22.11.2026: "Company ID"
 // and "My ID" (Copy, each once the company exists – connect-rows.tsx IdRows);
 // the phone QR in a fixed box beside My ID once the company exists (two IDs 23.11.2026: no own "Connect a phone" row;
@@ -45,8 +44,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { updateState } from '../lib/store.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
-import { forgetThisPhone, inHostedApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
-import { IOS_PHONE_USE } from '../pwa/hosted.ts';
+import { forgetThisPhone, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { deviceHint, FORGET_HINT, linkHint, loginsHint, phoneDot, PHONE_QR_HINT, pushHint } from './connect-text.ts';
 import { ConnectRow, IdRows, IncomingRow, NearbyRows, useConnectState, usePeople } from './connect-rows.tsx';
 import { ConnectionGroup } from './devices-connection.tsx';
@@ -162,7 +160,7 @@ function BrowserRows() {
     status.set(await pushStatus().catch(() => 'off' as const));
   });
   const current = status.data;
-  const iosTab = (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
+  const iosTab = /iPhone|iPad|iPod/.test(navigator.userAgent) && !isStandalone();
   const hint = pushHint(current, { person: isPersonSession(), chat: holds('chat'), iosTab, androidApp });
   return (
     <Group title={isMobile.value || isPhoneApp() ? 'This phone' : 'This browser'} id="settings-this-phone">
@@ -175,7 +173,6 @@ function BrowserRows() {
         {current === 'on' && <Toggle label="Notifications" checked disabled={busy} onChange={() => change(false)} />}
         {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={busy} onClick={() => change(true)}>Turn on</button>}
       </Row>
-      {inHostedApp() && <Row label="Phone use" hint={IOS_PHONE_USE} />}
       {isPhoneApp() && (
         <Row label="Forget this phone" hint={FORGET_HINT}>
           <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>

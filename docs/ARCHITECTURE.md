@@ -83,8 +83,7 @@ tells the AI.
 * **HTTP server** (`runtime/http/server.ts`, port 47811 or the next free one): static UI and service worker for the
   PWA, `/ws` RPC, `POST /rpc` (tokenless pairing/join exchange, or a bearer token for programs), `GET /events`
   (Server-Sent Events, `docs/EXTERNAL_PROTOCOL.md`), `/mcp` (the MCP hub, loopback only), `/files/<sha256>`,
-  `/sandbox/app` (mini-tools for the PWA), `GET /ui-hashes.json` (the sha256 of every UI file, for the iPhone web app's
-  check, §8; `shared/model/ui-hashes.ts`). `http/peer-server.ts` is the separate peer listener (47812) other PCs
+  `/sandbox/app` (mini-tools for the PWA). `http/peer-server.ts` is the separate peer listener (47812) other PCs
   dial, and the Android app at `/peer/phone` (§8); it is open only while a PC or an Android phone is linked. It holds at
   most 4 unfinished handshakes per address (503 beyond, `MAX_HANDSHAKES_PER_ADDRESS`) and waits 2 s for a refused
   socket's close (`PEER_CLOSE_WAIT_MS`). Host allowlist, Origin check and the bind gate are in `http/security.ts`.
@@ -2119,7 +2118,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   then the same streams to the runtime port, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
   `RelayState.phones`; one "phone traffic" log line per day). **WebRTC** (16.11.2026, stage 2, PC side; 17.11. the Android
-  app, the iPhone web app follows, F25 P3): inside the finished pinned channel of the tunnel a phone sends `{t:'rtc',v:1,op:'hello'}`; the PC
+  app): inside the finished pinned channel of the tunnel a phone sends `{t:'rtc',v:1,op:'hello'}`; the PC
   (`rendezvous/rtc.ts`, werift 0.27.0 pinned exactly, loaded on the first hello) answers an offer, both trickle
   candidates (SDP at most 16 KiB; loopback, 0/8, link-local incl. 169.254.169.254, multicast, broadcast and ports below
   1024 dropped; data only from checked candidate pairs), and on the data channel `autark` the phone runs the same pinned
@@ -2132,21 +2131,8 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   return to the app, never on a timer; it takes ICE servers only from the PC's offer (an empty list stays empty),
   sends and accepts UDP candidates through the same filter as the PC (and no `.local` names), runs the pinned
   handshake on the data channel and moves the page there only after `ready`; any failure leaves it silently in the
-  tunnel. **iPhone without an Apple
-  account**: a hosted web app (`ui/hosted/`, bundled by `scripts/hosted-bundle.mjs` into `apps/website/src/app/`,
-  served from its own origin, today `https://autark-theta.vercel.app/app/`; `website/build.mjs` refuses an origin
-  shared with the site, Meta Jarvis or TeleCoding). It ports Android's relay client to WebCrypto (Ed25519, X25519,
-  HKDF, AES-GCM), opens a pinned-key tunnel to the PC and uses `rendezvous/phone.ts`'s stream protocol to the PC's own
-  HTTP port; its service worker relays `/app/pc/*` requests to the page, `window.autarkHosted` gives `ui/lib/rpc.ts`
-  a WebSocket over the tunnel – always the tunnel (a web app cannot open a direct connection; its Connection row says
-  so). The PC's `index.html` carries `<meta name="autark-hosted">`; without it the shell says
-  "Update Autark on your PC". **The shell runs only files the PC vouches for** (16.11.2026, F29): it fetches `/` and
-  `/ui-hashes.json` together and keeps the list in the cache `autark-pc` (`ui/hosted/ui-hashes.ts`); its service worker
-  (`ui/hosted/sw.ts`) gives the page exactly the bytes whose sha256 the list names – a copy that does not match is
-  fetched again, a fresh file that does not match or an unlisted script, style or worker gets a 403 and the screen
-  "Autark stopped a file" (after one more look at the PC's list); a PC without the list (before 0.3.9) gets "Update
-  Autark on your PC". `phone.pcs` lists the company's PCs for the phone, `phone.forget` revokes its own row.
-  The PC-served web app and its `pwa.link` code below stay as the other way (Tailscale/LAN).
+  tunnel. The iPhone gets its own app (`apps/ios`); the browser app the website served (owner 27.11.2026) is gone.
+  `phone.pcs` lists the company's PCs for the phone, `phone.forget` revokes its own row.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
   `pwa.bind` (localhost, lan, tailscale) decide where. "Connect a phone" makes a one-time pairing link (`pwa.link`, QR
   `#pair=<secret>`) that the phone trades for a device token (`pwa.exchange`); only token hashes are stored. A paired
@@ -2176,12 +2162,11 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   visible, is shown again (`pageshow`), the network returns or a push arrives (`wf.wake` from the service worker), a
   closed socket reconnects at once and an open one is asked `session.info`; no answer within 3 s ends it as dead and a
   new one opens – its `onOpen` reloads chats, tasks and the open chat (a socket a sleeping phone kept "open" stopped all
-  events until the OS noticed). The desktop window's port is untouched. The Android app calls it when its link is back,
-  the iPhone web app's shell when its channel to a PC opens again (`autarkResume`, B-087). A phone's notification
+  events until the OS noticed). The desktop window's port is untouched. The Android app calls it when its link is back. A phone's notification
   switch shows "on" on every PC that pushes to it – also through a subscription held from another PC's roster (B-087,
   `pwa/service.ts`), so turning it on there never replaces the working one. A "clear" push closes the notice; only on
   Apple's push service (iOS wants every push to show something; the PCs send it no clears anyway) is it shown again
-  quietly – in Chrome or Edge on the iPhone web app's site a dismissed notice no longer comes back.
+  quietly.
   **App-icon badge** (`ui/pwa/badge.ts`, `sw-notify.ts`; Android `AppNotices`, `PhoneRoutes`): the sum of open
   notifications, with bundled chat messages counted individually and each task or other notice counted once.
   The notification tray holds the counts; no separate counter or polling. Web workers serialize pushes and badge
@@ -2253,7 +2238,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
 **The meeting server is the meeting point (18.11.2026, owner: "only to meet, everything else directly between the
 devices").** Ways between two linked devices, in order: a stored or meeting-seen address (LAN, Tailscale, a mapped
 port); WebRTC through both NATs, agreed on through the server (phones: `rendezvous/rtc.ts` inside the phone's tunnel
-channel – Android natively, the iPhone web app with the browser's RTCPeerConnection, `ui/hosted/rtc.ts`; PCs: `rendezvous/pc-rtc.ts` – the dialer's first sealed tunnel frame is `{t:'rtc-pc', op:'offer'}`, the
+channel – the Android app natively; PCs: `rendezvous/pc-rtc.ts` – the dialer's first sealed tunnel frame is `{t:'rtc-pc', op:'offer'}`, the
 receiver answers, the tunnel closes once the data channel opens and the mesh runs its pinned handshake over it,
 `reach.ts`/`mesh.accept(socket, expect)`; a PC that failed goes straight to the tunnel for 30 min); the encrypted
 tunnel as the last fallback. The server (`services/remote-relay`) gives tunnels a daily budget per device key, per
@@ -2452,8 +2437,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   other, the side browser's native view hidden under it, the shot at 1:1 with a transparent canvas on top – Pen, Box,
   Undo – and a slim dock at the bottom, `FeedbackPanel.tsx`: Screenshot box, Recording and crash rows, the field with the
   mic, Send or Save, the privacy line); holding talks. The report image is the shot flattened with its marks at Send.
-  The Android app gives the shot natively over its port (`requestNativeShot`, app 0.3.15); the iPhone web app and
-  browsers lay the dock over the live screen with "Add photo". Dictation in the form keeps its recording (`recording.ts`,
+  The Android app gives the shot natively over its port (`requestNativeShot`, app 0.3.15); browsers lay the dock over the live screen with "Add photo". Dictation in the form keeps its recording (`recording.ts`,
   WebM Opus 12 kbit/s, MP4 on the iPhone; up to 4 takes, sealed with the report when they fit, else the warning
   `AUDIO_DROPPED`); an Android crash report rides as `clientDiagnostics`; every report carries its origin line `client`
   (`ui/feedback/client.ts`). The page writes each report into an outbox first (`ui/feedback/outbox.ts`, IndexedDB by
@@ -2485,7 +2469,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       end let go first.
     * Android app: native-port `{t:'voice.live', on, kind}`; `KeepAlive` turns into a microphone foreground service
       with "Call running · End" (`{t:'voice.stop'}` back to the page). `MainActivity` leaves the WebView unpaused.
-      Only a page without the native port (iPhone web app, browser) still ends its conversation on hide.
+      Only a page without the native port (a browser) still ends its conversation on hide.
   * Android bubble (`phoneuse/TodoButton.java`):
     * Hidden by dropping it on a ✕ at the bottom. Back by pulling the round icon left of a tab's title out of the
       app's header (`ui/pwa/bubble-handle.tsx`, `bubble-pull.ts` → `bubble.pull/move/drop`, `NativePort`,
@@ -3058,7 +3042,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Composition roots | `runtime/main.ts`, `runtime/compose/*` (services, network, lifecycle, calendar, splits, people, decisions …), `main/desktop.ts`, `ui/main.tsx`, `ui/App.tsx` |
 | Service contracts | `runtime/contracts.ts`, `runtime/contracts/*` |
 | RPC | contract `shared/api/*`, server `runtime/rpc/server.ts`, scopes `rpc/scopes.ts`, handlers `rpc/handlers/*`, extras `rpc/extras.ts`; client `ui/lib/rpc.ts` |
-| HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts` incl. `/ui-hashes.json`), `runtime/pwa/*` (`pair-code.ts` the 6-digit code, `urls.ts`), `ui/pwa/*`, `ui/hosted/*` (`ui-hashes.ts` the file check), `shared/model/ui-hashes.ts` |
+| HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts`), `runtime/pwa/*` (`pair-code.ts` the 6-digit code, `urls.ts`), `ui/pwa/*` |
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `OLDEST_SCHEMA`, `upgrade.ts`, `migrations/091-baseline.ts` … `110-quests.ts`), `runtime/store/*` |

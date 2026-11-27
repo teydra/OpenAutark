@@ -1,7 +1,7 @@
 // How good this PC's connection to each device is now (Fest round 22.11.2026, G – owner: tell the person when a connection
 // is slow, and later let a call take its audio from the phone when the PC link is bad), measured from pings that run
 // anyway and kept in memory only:
-//  - a page's socket (a phone, a browser, the iPhone tunnel): the keepalive's own ws ping → pong every 15 s
+//  - a page's socket (a phone, a browser): the keepalive's own ws ping → pong every 15 s
 //    (http/keepalive.ts; http/ws.ts names the socket's device from its Hello);
 //  - a linked PC: the mesh's `ping` (devices/mesh.ts) – it crosses every route a PC link takes (a direct socket, WebRTC,
 //    the meeting server's tunnel; the keepalive sees only direct sockets, and a dialed one's device not at all) and its

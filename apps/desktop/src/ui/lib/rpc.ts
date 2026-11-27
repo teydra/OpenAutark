@@ -1,7 +1,6 @@
 // Typed RPC client for the runtime. Two transports, one API:
 //   desktop     – MessagePort posted by the preload after `window.workforce.connect()`, owner scope
-//   PWA/web     – WebSocket to `/ws`, first frame is a Hello with the device token (inside the iPhone web app the
-//                 shell's tunnel socket, window.autarkHosted – pwa/hosted.ts)
+//   PWA/web     – WebSocket to `/ws`, first frame is a Hello with the device token
 // Re-subscribes topics, rejects pending calls on disconnect. A socket the
 // runtime closes on purpose (4401: token refused, this device is no longer paired, 4403: this device
 // was removed) is remembered in `refused` until the runtime answers again, so the app can say so
@@ -13,7 +12,7 @@
 // to 10 s while it is hidden or the PC refuses this device); any frame from the runtime starts the steps over. On desktop
 // also as soon as the bridge reports the runtime 'up' again after a restart. A socket gets OPEN_LIMIT_MS to open (a dead
 // phone tunnel would leave it 'connecting' for minutes). When the phone/browser page comes back (visible, pageshow,
-// online, a push, the Android app's `resume`, the iPhone shell's new channel – autarkResume), checkAlive connects a
+// online, a push, the Android app's `resume`), checkAlive connects a
 // socket that is not open at once (replacing an attempt older than OPEN_LIMIT_MS, whose timer a sleeping phone froze)
 // and gives an open one 3 s to answer `session.info`, else replaces it as half-open. refresh() (pull-down) does the same
 // and reloads everything once a live socket answers. A call made while not open waits up to 8 s for the connection
@@ -34,7 +33,6 @@ import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
-import { hostedShell } from '../pwa/hosted.ts';
 import { onNative } from '../pwa/native-port.ts';
 import { bridge, platform } from './platform.ts';
 import { RefusalMemory } from './refusal.ts';
@@ -173,9 +171,7 @@ async function connectPort(): Promise<void> {
 function connectSocket(): Promise<void> {
   return new Promise((resolve, reject) => {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    // Inside the iPhone web app the socket is a tunnel stream to the PC (pwa/hosted.ts); elsewhere the page's own host.
-    const hosted = hostedShell();
-    const socket = hosted ? (hosted.socket('/ws') as unknown as WebSocket) : new WebSocket(`${scheme}://${location.host}/ws`);
+    const socket = new WebSocket(`${scheme}://${location.host}/ws`);
     let silent: ReturnType<typeof setTimeout> | undefined;
     let waits = 0; // silent minutes in a row a file's bytes were given (MOVING)
     /** SILENT_MS without a frame replaces the socket – unless a file's bytes are on the way: up to MOVING_LIMIT minutes. */
@@ -273,7 +269,7 @@ function watchRuntime(): void {
  * Phone/browser (the desktop port reports its own end): a socket that is not open connects now
  * (a connect attempt older than OPEN_LIMIT_MS is replaced); an open one answers `session.info` within 3 s, or
  * it is half-open (events stopped, calls hang) and is replaced at once. Runs on visible, pageshow,
- * online, a push (pwa/install.ts), the Android app's `resume` and the iPhone shell's new channel (autarkResume).
+ * online, a push (pwa/install.ts) and the Android app's `resume`.
  */
 export function checkAlive(): void {
   if (bridge || !started || probing) return;
@@ -357,7 +353,6 @@ function start(): void {
   window.addEventListener('online', () => { if (!bridge) checkAlive(); else if (status.value !== 'open' && retryTimer) reconnectNow(); });
   window.addEventListener('pageshow', checkAlive);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkAlive(); });
-  (window as { autarkResume?: () => void }).autarkResume = checkAlive; // the iPhone shell after a new channel (hosted/shell.ts)
   onNative('resume', checkAlive);
 }
 

@@ -3,7 +3,7 @@
 // before anything is sent and an answering PC whose key does not give the typed ID is ignored.
 // The ID is an address, not a secret or a proof: who answered is proven by the request's
 // signatures and the match code the two people compare (remote/sas.ts).
-// The check digit rule is shared with the iPhone web app (shared/model/remote.ts luhnDigit/validRemoteId).
+// The check digit rule is shared with the page (shared/model/remote.ts luhnDigit/validRemoteId).
 // Owns: deriving, formatting and parsing Remote IDs and the typed target (Remote ID or address).
 // Never: network, storage or trust decisions.
 

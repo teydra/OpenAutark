@@ -12,7 +12,7 @@ export const PROTOCOL_VERSION = 1;
  */
 export const SILENT_MS = 60_000;
 
-/** How long a page's socket gets to open (ui/lib/rpc.ts; the iPhone tunnel's ui/hosted/ws.ts waits as long for its channel). */
+/** How long a page's socket gets to open (ui/lib/rpc.ts). */
 export const OPEN_LIMIT_MS = 5_000;
 
 export interface RpcRequest {

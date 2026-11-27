@@ -52,7 +52,7 @@ export function register(table: HandlerTable): void {
   // FEEDBACK_CLIENT_MAX / FEEDBACK_CLIENT_DIAGNOSTICS_MAX by the service, so a long user agent never loses a report.
   table.add('feedback.create', (params, ctx) => {
     const o = input(params);
-    // Bridge 20.11.2026: a page from an older build (a cached PWA, the iPhone web app) still sends its recordings' ids –
+    // Bridge 20.11.2026: a page from an older build (a cached PWA) still sends its recordings' ids –
     // taken as "dictated" and otherwise ignored, so its report goes (a report never carries a recording).
     onlyKeys(o, ['kind', 'text', 'imageFileIds', 'dictated', 'audioFileIds', 'view', 'conversationId', 'clientId', 'client', 'clientDiagnostics']);
     const dictated = optBool(o, 'dictated') || (Array.isArray(o.audioFileIds) && o.audioFileIds.length > 0) || undefined;

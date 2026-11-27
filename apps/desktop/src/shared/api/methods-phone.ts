@@ -6,8 +6,8 @@
 // another one that is online when this one is off – and then hears `phoneUse.request` (only its own: the event names its
 // deviceId and reaches only that device, runtime/rpc/scopes.ts) and answers each with phoneUse.reply. The app reads
 // nothing until a request asks (AccessibilityService); its bubble names the agent of the step (`by`) and shows the AI's
-// line or question (op 'say', feedback 16.11.2026 F16). phoneUse.reply and phoneUse.attached are bus-only. The iPhone web
-// app (ui/hosted, no phone use on iOS) asks phone.pcs for the same list without claiming phone use, and phone.forget
+// line or question (op 'say', feedback 16.11.2026 F16). phoneUse.reply and phoneUse.attached are bus-only. The iPhone
+// app (apps/ios, no phone use on iOS) asks phone.pcs for the same list without claiming phone use, and phone.forget
 // removes its own row when the person taps Forget there.
 // Handlers: runtime/rpc/handlers/phone-use.ts. Merged into Methods/EventMap by module augmentation.
 // Owns: these shapes and the pair link's spelling. Never: behaviour.
@@ -102,7 +102,7 @@ declare module '../api/methods.ts' {
     'phoneUse.attach': { params: PhoneUseAttach; result: { pcs: PhonePc[] } };
     /** The answer to one phoneUse.request. */
     'phoneUse.reply': { params: PhoneUseReply; result: { ok: true } };
-    /** The paired phone itself (the iPhone web app, which has no phone use): my PCs it pins and tunnels to. */
+    /** The paired phone itself (the iPhone app, which has no phone use): my PCs it pins and tunnels to. */
     'phone.pcs': { params: void; result: { pcs: PhonePc[] } };
     /** The paired phone itself ("Forget this phone"): its own row, token and push subscriptions end, on every PC of the roster. */
     'phone.forget': { params: void; result: { ok: true } };

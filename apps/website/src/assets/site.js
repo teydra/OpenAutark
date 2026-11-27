@@ -120,7 +120,7 @@
       pairId.textContent = id; pairId.classList.add('is-on');
       if (copy) { copy.hidden = false; copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(id); $('span', copy).textContent = 'Copied'; } catch { /* clipboard blocked */ } }); }
       // Android: hand the same address to the app (the ID as ?id=, since # ends an intent link); no app → the Android page.
-      // iPhone: the Camera opened Safari, whose storage is not the Home Screen app's – the ID belongs in the app.
+      // iPhone: the line that its app is on its way.
       const ios = $('[data-pair-ios]');
       if (ios && os === 'iphone') ios.hidden = false;
       const open = $('[data-pair-open]');

@@ -17,14 +17,14 @@ export default function downloadPage(rel) {
     mac: 'macOS refuses once: <em>System Settings → Privacy &amp; Security → Open Anyway</em>.',
     linux: '<code>chmod +x</code> and run. Needs FUSE 2 and a system keyring.',
     android: 'Allow installs from your browser once, then type your PC’s Remote ID.',
-    iphone: 'Open the web app in Safari, <em>Share</em> → <em>Add to Home Screen</em>, type your PC’s Remote ID. No App Store, no Apple account.',
+    iphone: 'The iPhone app is on its way and not available yet.',
   };
 
   return page({
     slug: 'download',
     rel,
     title: `Download ${site.name}`,
-    description: `Download ${site.name} ${W.version} for Windows, macOS or Linux, and the Android app, free and without an account; on iPhone it is a web app on the Home Screen, no App Store needed. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
+    description: `Download ${site.name} ${W.version} for Windows, macOS or Linux, and the Android app, free and without an account; the iPhone app is on its way. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
     ld: [{
       '@type': 'ItemList', name: `${site.name} downloads`, numberOfItems: platforms.length,
       itemListElement: platforms.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: `${site.name} for ${p.os}`, url: `${site.url}/download/${p.id}/` })),
@@ -33,7 +33,7 @@ export default function downloadPage(rel) {
 ${pageHero({
   root, crumb: 'Download',
   title: `Get <em>${site.name}.</em>`,
-  lead: `Free for Windows, macOS and Linux, with an Android app and an iPhone web app. No account, no subscription from us. In Trust AI mode agents get full access to the PC you install it on; in Secure mode the app asks first. Please read <a href="${root}access/">what that means</a>.`,
+  lead: `Free for Windows, macOS and Linux, with an Android app; the iPhone app is on its way. No account, no subscription from us. In Trust AI mode agents get full access to the PC you install it on; in Secure mode the app asks first. Please read <a href="${root}access/">what that means</a>.`,
   actions: `${downloadButton(root, { auto: true })}<a class="btn btn--ghost btn--lg" href="#platforms">Every device${icon('arrowDown', 'ic--move')}</a>`,
 })}
 <section class="section section--tight" id="platforms">

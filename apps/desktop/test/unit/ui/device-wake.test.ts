@@ -1,8 +1,8 @@
 // W (19.11.2026, owner: "vom Handy … die PCs updaten … und natürlich auch erwachen lassen"): Settings › Devices on a
 // phone session – the owner's paired phone on its secure way (meeting server, tunnel → the PC's loopback) holds Update and
 // Wake like the desktop, plain LAN http does not; the kept list shows every own PC with a wake key as wakeable while no PC
-// answers; a Wake goes through the connected PC first and the phone's own link (Android port / iPhone shell) otherwise.
-// Owns: these assertions (pure parts and the port, no window). Never: a real phone or meeting server (hosted/phone-wake.test.ts).
+// answers; a Wake goes through the connected PC first and the phone's own link (the Android port) otherwise.
+// Owns: these assertions (pure parts and the port, no window). Never: a real phone or meeting server (devices/phone-wake.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,7 +59,7 @@ function deps(over: Partial<WakeDeps> & { log?: string[] } = {}): WakeDeps {
   const log = over.log ?? [];
   return {
     open: () => true, call: async (id) => { log.push(`pc:${id}`); }, own: undefined,
-    android: async (device, key) => { log.push(`android:${device.id}:${key.length}`); }, hosted: async (key, name) => { log.push(`hosted:${name}:${key.length}`); },
+    android: async (device, key) => { log.push(`android:${device.id}:${key.length}`); },
     ...over,
   };
 }
@@ -69,8 +69,8 @@ test('wakePc: through the connected PC; its "unavailable" or no PC at all → th
   assert.equal(await wakePc(pc('desk'), deps({ log })), 'pc');
   const unavailable = async () => { throw new RpcError({ code: 'unavailable', message: 'Waking goes through the meeting server, and this PC is not connected to one.' }); };
   assert.equal(await wakePc(pc('desk'), deps({ log, call: unavailable, own: 'android' })), 'android');
-  assert.equal(await wakePc(pc('desk'), deps({ log, open: () => false, own: 'hosted' })), 'hosted');
-  assert.deepEqual(log, ['pc:desk', 'android:desk:43', 'hosted:desk:43']);
+  assert.equal(await wakePc(pc('desk'), deps({ log, open: () => false, own: 'android' })), 'android');
+  assert.deepEqual(log, ['pc:desk', 'android:desk:43', 'android:desk:43']);
   await assert.rejects(wakePc(pc('desk'), deps({ call: unavailable })), /meeting server/, 'no own way: the PC\'s answer');
   const forbidden = async () => { throw new RpcError({ code: 'forbidden', message: 'no' }); };
   await assert.rejects(wakePc(pc('desk'), deps({ call: forbidden, own: 'android' })), /no/, 'a refusal is not retried');
@@ -97,11 +97,6 @@ test('the Android app is asked over its port and answers woken (or why not)', as
   }
 });
 
-test('ownWay: the iPhone shell with wake is a way; a browser is none', () => {
+test('ownWay: a browser has none', () => {
   assert.equal(ownWay(), undefined);
-  const shell = globalThis as { autarkHosted?: unknown };
-  shell.autarkHosted = { v: 1, base: '/app/', socket: () => undefined, frameUrl: (path: string) => path, forget: async () => undefined, wake: async () => undefined };
-  try { assert.equal(ownWay(), 'hosted'); } finally { delete shell.autarkHosted; }
-  shell.autarkHosted = { v: 1, base: '/app/', socket: () => undefined, frameUrl: (path: string) => path, forget: async () => undefined };
-  try { assert.equal(ownWay(), undefined, 'a shell from before that day'); } finally { delete shell.autarkHosted; }
 });
