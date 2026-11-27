@@ -12,7 +12,7 @@ import type { IconName } from '../lib/icons.tsx';
 
 // ------------------------------------------------------------------ join requests, icons, "Show as…"
 
-/** people/join.ts's title of a person's join request ("Let <device> join as <name> · <role>?"). */
+/** The title the browser join (gone 27.11.2026) gave a person's join request ("Let <device> join as <name> · <role>?"). */
 const JOIN_TITLE = /^Let (.+?) join as (.+)\?$/;
 
 /** A person's join request said as one sentence like the other requests ("Anna Berg wants to join from

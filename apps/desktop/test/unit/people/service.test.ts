@@ -1,16 +1,14 @@
-// F-52 people: the owner is the first person, people are created, invited (link/QR ticket or code,
-// one use), admitted only by the owner on the host-bound to-do, authenticated with a person scope,
-// audited, and revoked at once (tokens, connections, chats, open work, reports).
+// F-52 people: the owner is the first person, people are created, admitted only by the owner (Accept of a device with
+// their name picked – pwa/service.ts pairPhone, as remote.decide does), authenticated with a person scope, audited, and
+// revoked at once (tokens, connections, chats, open work, reports); Accept for a removed person is Invite again.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { peopleRig, settle } from './rig.ts';
-import { DEVICE_SCOPE_PHONE } from './scopes.ts';
 import { TestClient } from '../rpc/s1-helpers.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
-test('the owner is the first person; a new person is invited, audited and listed with an open invite', async (t) => {
+test('the owner is the first person; a new person is created invited, audited and listed', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   r.services.settings.update({ profile: { name: 'Mara' } });
@@ -20,19 +18,13 @@ test('the owner is the first person; a new person is invited, audited and listed
   assert.equal(anna.managerId, 'human');
   const list = await r.owner.call<Person[]>('people.list');
   assert.deepEqual(list.map((person) => [person.name, person.owner]), [['Mara', true], ['Anna Berg', false]]);
-  const invite = await r.owner.call<{ url: string; code: string; reachable: boolean; expiresAt: number }>('people.invite', { id: anna.id });
-  assert.match(invite.url, /^https:\/\/pc\.tailnet\.ts\.net\/#join=[A-Za-z0-9_-]{40,}$/);
-  assert.match(invite.code, /^\d{6}$/);
-  assert.equal(invite.reachable, true);
-  assert.ok((await r.owner.call<Person[]>('people.list'))[1].inviteOpenUntil);
   const audit = await r.owner.call<Array<{ action: string }>>('people.audit', { id: anna.id });
-  assert.deepEqual(audit.map((line) => line.action), ['invited', 'created']);
-  assert.ok(!JSON.stringify(audit).includes(invite.url.split('#join=')[1]), 'no ticket in the audit');
+  assert.deepEqual(audit.map((line) => line.action), ['created']);
   await assert.rejects(r.owner.call('people.save', { id: anna.id, managerId: anna.id }), /themselves/);
   await assert.rejects(r.owner.call('people.save', { id: 'human', managerId: anna.id }), /top of the organisation/);
 });
 
-test('joining: the ticket works once, the owner allows on the to-do, the page collects a person token', async (t) => {
+test('an accepted device: the person is active, their device holds a person token with only the person methods', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const joined = await r.join('Anna Berg', { title: 'Designer' });
@@ -45,49 +37,14 @@ test('joining: the ticket works once, the owner allows on the to-do, the page co
   assert.equal(info.kind, 'person');
   assert.equal(info.person.name, 'Anna Berg');
   assert.ok(info.allowedMethods.includes('messages.send'));
-  assert.ok(info.allowedMethods.includes('pwa.pushSubscribe') && info.allowedMethods.includes('pwa.pushConfig'), 'notifications on their device');
-  for (const method of ['people.save', 'people.invite', 'agents.update', 'tasks.delete', 'secrets.list', 'remote.state', 'files.uploadPath', 'pwa.state']) {
+  for (const method of ['people.save', 'people.invite', 'people.join', 'pwa.pushSubscribe', 'agents.update', 'tasks.delete', 'secrets.list', 'remote.state', 'files.uploadPath', 'pwa.state']) {
     assert.ok(!info.allowedMethods.includes(method), method);
   }
   assert.ok(!info.allowedMethods.includes('settings.update'), 'a person keeps no settings of their own on this PC');
   await assert.rejects(joined.client.call('people.save', { name: 'Eve' }), /not allowed/);
   await assert.rejects(joined.client.call('tasks.delete', { id: 'task_x' }), /not allowed/);
-  // The same invite link does not work a second time.
-  const invite = await r.owner.call<{ url: string }>('people.invite', { id: joined.person.id });
-  const ticket = invite.url.split('#join=')[1];
-  const first = await r.server.handleHttp({ id: 1, method: 'people.join', params: { ticket } }, { remote: '10.0.0.7' });
-  assert.ok(first.result, JSON.stringify(first));
-  const again = await r.server.handleHttp({ id: 2, method: 'people.join', params: { ticket } }, { remote: '10.0.0.7' });
-  assert.equal(again.error?.code, 'forbidden');
+  assert.equal(r.service.audit(joined.person.id)[0].action, 'joined');
 });
-
-test('joining by code, a declined request, and an Allow from a phone that is refused', async (t) => {
-  const r = peopleRig();
-  t.after(() => r.cleanup());
-  const ben = await r.owner.call<Person>('people.save', { name: 'Ben' });
-  const invite = await r.owner.call<{ code: string }>('people.invite', { id: ben.id });
-  const wrong = await r.server.handleHttp({ id: 1, method: 'people.join', params: { code: '000000' === invite.code ? '111111' : '000000' } }, { remote: '10.0.0.2' });
-  assert.equal(wrong.error?.code, 'forbidden');
-  const asked = await r.server.handleHttp({ id: 2, method: 'people.join', params: { code: invite.code.replace(/^(\d{3})/, '$1 '), name: 'Laptop · Firefox' } }, { remote: '10.0.0.2' });
-  const ticket = (asked.result as { ticket: string; proven: boolean }).ticket;
-  assert.equal((asked.result as { proven: boolean }).proven, true);
-  const todo = (await r.owner.call<Array<{ id: string; title: string }>>('todos.list')).find((entry) => entry.title === 'Let Laptop · Firefox join as Ben?');
-  assert.ok(todo, 'the owner decides on a host-written to-do');
-  // The owner's phone may not admit people: its Allow is refused and the to-do comes back.
-  const phone = new TestClient(r.server, DEVICE_SCOPE_PHONE);
-  await phone.call('tasks.finish', { id: todo!.id, answer: { choice: 'Allow' } });
-  await settle();
-  const back = (await r.owner.call<Array<{ id: string; title: string }>>('todos.list')).find((entry) => entry.title === 'Let Laptop · Firefox join as Ben?');
-  assert.ok(back && back.id !== todo!.id, 'the to-do came back');
-  await r.owner.call('tasks.finish', { id: back!.id, answer: { choice: 'Deny' } });
-  await settle();
-  const waited = await r.server.handleHttp({ id: 3, method: 'people.awaitJoin', params: { ticket } }, { remote: '10.0.0.2' });
-  assert.equal((waited.result as { status: string }).status, 'denied');
-  assert.equal(r.service.require(ben.id).status, 'invited');
-  const actions = r.service.audit(ben.id).map((line) => line.action);
-  assert.ok(actions.includes('join_requested') && actions.includes('join_declined'), actions.join());
-});
-
 
 test('changed rights reach the open app at once: only that person\'s connections close, and the next one has the new rights', async (t) => {
   const r = peopleRig();
@@ -119,45 +76,29 @@ test('changed rights reach the open app at once: only that person\'s connections
   assert.ok(again.events('person.upserted').some((event) => (event.data as Person).managerId === 'ag_manager'), 'the new manager arrives live');
 });
 
-test('a joined person stays in (no phone switch since B-078); closeFor ends their open join requests', async (t) => {
+test('a joined person stays in (no phone switch since B-078)', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg');
   assert.ok(r.service.authenticate(anna.token));
   assert.equal(r.service.isLive(anna.scope), true);
-  const invite = await r.owner.call<{ url: string }>('people.invite', { id: anna.person.id });
-  const asked = await r.server.handleHttp({ id: 1, method: 'people.join', params: { ticket: invite.url.split('#join=')[1] } }, { remote: '10.0.0.4' });
-  assert.equal(r.service.joins.pending(), 1);
-  r.service.joins.closeFor(anna.person.id);
-  const waited = await r.server.handleHttp({ id: 2, method: 'people.awaitJoin', params: { ticket: (asked.result as { ticket: string }).ticket } }, { remote: '10.0.0.4' });
-  assert.equal((waited.result as { status: string }).status, 'denied');
-  assert.equal(r.service.joins.pending(), 0);
 });
 
-test('a second device joins with a new invite; removing one device drops only that connection', async (t) => {
+test('a second device is accepted for the same person; removing one device drops only that connection', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const phone = await r.join('Anna Berg');
-  const invite = await r.owner.call<{ url: string }>('people.invite', { id: phone.person.id });
-  const asked = await r.server.handleHttp({ id: 1, method: 'people.join', params: { ticket: invite.url.split('#join=')[1], name: 'Laptop' } }, { remote: '10.0.0.8' });
-  const todo = (await r.owner.call<Array<{ id: string; title: string }>>('todos.list')).find((entry) => entry.title === 'Let Laptop join as Anna Berg?');
-  assert.ok(todo);
-  await r.owner.call('tasks.finish', { id: todo!.id, answer: { choice: 'Allow' } });
-  await settle();
-  const waited = await r.server.handleHttp({ id: 2, method: 'people.awaitJoin', params: { ticket: (asked.result as { ticket: string }).ticket } }, { remote: '10.0.0.8' });
-  const laptopToken = (waited.result as { token: string }).token;
-  const laptopScope = r.service.authenticate(laptopToken) as Extract<ClientScope, { kind: 'person' }>;
-  const laptop = new TestClient(r.server, { ...laptopScope, secure: true });
+  const laptop = await r.device(phone.person.id, 'Laptop');
   assert.equal(r.service.require(phone.person.id).devices?.length, 2);
   await r.owner.call('people.removeDevice', { id: phone.person.id, deviceId: phone.scope.deviceId });
   await settle();
   assert.equal(phone.client.raw.closed, true, 'the removed phone is cut off');
-  assert.equal(laptop.raw.closed, false, 'the laptop stays');
-  assert.equal((await laptop.call<{ kind: string }>('session.info')).kind, 'person');
+  assert.equal(laptop.client.raw.closed, false, 'the laptop stays');
+  assert.equal((await laptop.client.call<{ kind: string }>('session.info')).kind, 'person');
   assert.equal(r.service.require(phone.person.id).status, 'active');
 });
 
-test('F13: an employee\'s PC that linked makes its person active with one joined line; the owner and a removed person refuse', async (t) => {
+test('F13: an employee\'s PC that linked makes its person active with one joined line; Accept after a removal is Invite again', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const anna = r.service.save({ name: 'Anna Berg', title: 'Designer' });
@@ -172,5 +113,8 @@ test('F13: an employee\'s PC that linked makes its person active with one joined
   assert.deepEqual([line.action, line.details], ['joined', { deviceId: 'dev_annapc000001', device: 'Anna laptop' }]);
   assert.throws(() => r.service.joinedWith('human', { id: 'dev_x', name: 'X' }), /no longer has access/);
   r.service.revoke(anna.id);
-  assert.throws(() => r.service.joinedWith(anna.id, { id: 'dev_x', name: 'X' }), /no longer has access/);
+  assert.equal(r.service.require(anna.id).status, 'revoked');
+  const back = r.service.joinedWith(anna.id, { id: 'dev_annapc000002', name: 'Anna new laptop' });
+  assert.equal(back.status, 'active', 'the owner accepted her device again');
+  assert.equal(back.revokedAt, undefined);
 });

@@ -5,20 +5,16 @@
 // answers it (no wake, the opening line as the agent's live voice, a line of the call); the live list (ringing and
 // running calls) and current() (chat.call) drop a running call whose PC is offline; an employee's seat PC neither rings nor lists; at start the
 // calls that did not end are read again without an alert.
-// Owns: these assertions only. Never: a real push service or a second PC.
+// Owns: these assertions only. Never: a second PC.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createECDH, randomBytes } from 'node:crypto';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { RING_MS, callRecord, callState, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { Rings } from '../../../src/runtime/calls/ring.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import type { PushFetch } from '../../../src/runtime/pwa/push.ts';
-import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
-import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 class ManualTimers {
@@ -31,7 +27,7 @@ class ManualTimers {
 
 const device = (id: string, name: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
 
-function setup(options: { seat?: boolean; fetch?: PushFetch } = {}) {
+function setup(options: { seat?: boolean } = {}) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
@@ -51,7 +47,7 @@ function setup(options: { seat?: boolean; fetch?: PushFetch } = {}) {
   const services = h.services as RuntimeServices;
   const timers = new ManualTimers();
   const log = new CallLog(() => services);
-  const rings = new Rings({ services: () => services, log, timers, fetch: options.fetch });
+  const rings = new Rings({ services: () => services, log, timers });
   const row = (callId: string) => h.chats.messages(chat.id, { limit: 50 }).find((message) => callRecord(message)?.id === callId)!;
   const record = (callId: string): CallRecord => callRecord(row(callId))!;
   const lives = () => h.of('calls.live').map((event) => event.calls);
@@ -79,48 +75,6 @@ test('ring: the row is born ringing as the caller\'s, rings this window once and
   h.bus.emit('message.updated', row); // the same row again (a sync echo): no second alert
   assert.equal(h.alerts.length, 1);
   assert.equal(h.of('notify').length, 1);
-});
-
-test('a call adds one notice beside unread chat messages and its end clears only the call', { timeout: 5000 }, async () => {
-  const phone = createECDH('prime256v1'); phone.generateKeys();
-  const vapid = createECDH('prime256v1'); vapid.generateKeys();
-  const auth = randomBytes(16);
-  const sent: Array<Record<string, unknown>> = [];
-  const tray = new Map<string, number>();
-  let ringArrived = () => {};
-  let clearArrived = () => {};
-  const rungPush = new Promise<void>((resolve) => { ringArrived = resolve; });
-  const clearPush = new Promise<void>((resolve) => { clearArrived = resolve; });
-  const h = setup({ fetch: async (_url, init) => {
-    const payload = JSON.parse(decryptPayload(init.body, phone.getPrivateKey(), auth).toString()) as Record<string, unknown>;
-    sent.push(payload);
-    if (typeof payload.clear === 'string') { tray.delete(payload.clear); clearArrived(); }
-    else { tray.set(String(payload.tag), 1); ringArrived(); }
-    return { ok: true, status: 201 };
-  } });
-  Object.assign(h.services, { host: { ...h.services.host, decrypt: async (cipher: Uint8Array) => Buffer.from(cipher).toString() } });
-  new KvRepo(h.db).set('pwa', 'vapid', {
-    publicKey: vapid.getPublicKey().toString('base64url'), privateCipher: Buffer.from(vapid.getPrivateKey().toString('base64url')).toString('base64'),
-  }, 1);
-  const endpoint = 'https://fcm.googleapis.com/fcm/send/ring-test';
-  const subscription = { endpoint, keys: { p256dh: phone.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
-  h.db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, NULL, ?, ?, 1)', ['ps_ring', endpoint, JSON.stringify(subscription)]);
-  for (const body of ['One', 'Two']) h.chats.send({ conversationId: h.chat.id, authorId: 'ag_ava', authorKind: 'agent', body });
-  const chatTag = `chat:${h.chat.id}`;
-  tray.set(chatTag, 2);
-  const { callId } = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Decision' });
-  await rungPush;
-  assert.equal(sent[0].tag, `call:${callId}`);
-  assert.equal(sent[0].url, `/#/chat/${h.chat.id}`, 'the separate call notice still opens its chat');
-  assert.equal([...tray.values()].reduce((a, b) => a + b), 3, 'two chat messages plus the call');
-  h.rings.decline(callId, { key: 'phone', name: 'Phone' });
-  await clearPush;
-  assert.equal(sent[1].clear, `call:${callId}`);
-  assert.equal(sent[1].tag, `call:${callId}`, 'older workers receive the same call tag and id');
-  assert.equal(sent[1].id, callId);
-  assert.deepEqual([...tray], [[chatTag, 2]], 'the call ending preserves both unread chat notifications');
-  assert.equal(h.chats.list().find((chat) => chat.id === h.chat.id)?.unread, 2);
-  h.rings.stop();
 });
 
 test('nobody picks up: its PC writes the end at the deadline, the agent is woken once with a first-person note', async () => {

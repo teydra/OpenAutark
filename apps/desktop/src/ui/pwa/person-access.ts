@@ -1,10 +1,9 @@
-// A person's browser (F-52) remembers that its token is a person's – and the name of the CEO, who
-// invited them – so the screen of a removed person speaks to them, not to a phone owner: "Your access
-// to this organisation was removed." and to ask the CEO for a new invite (its link or code), without
+// A person's phone (F-52) remembers that its token is a person's – and the name of the CEO, who
+// added them – so the screen of a removed person speaks to them, not to a phone owner: "Your access
+// to this organisation was removed." and to have their phone accepted again, without
 // the steps on the owner's PC. The owner's phones keep "This phone was removed." (AccessRequest.tsx).
 // The mark ('wf.person' in localStorage) follows every session answer: a person's session writes it
-// (with the CEO's name from the directory), an owner's or a phone's session removes it; joining as a
-// person writes it before the page reloads (pwa/join.ts). It survives reloads like the revoked marker
+// (with the CEO's name from the directory), an owner's or a phone's session removes it. It survives reloads like the revoked marker
 // (lib/refusal.ts), so the right screen shows also when the PC refuses the token on the next start.
 // Owns: the mark and the removed-person wording. Never: stores the token or anything that can stand in
 // for it, or runs on the desktop.
@@ -55,10 +54,10 @@ export function notePersonSession(info: Pick<SessionInfo, 'kind'> | null, ownerN
 
 /** The removed person's screen: what happened and what they can do (no owner-PC steps). */
 export function removedPersonText(mark: PersonMark): { title: string; detail: string } {
-  const who = !mark.owner ? 'the person who invited you' : mark.owner === 'CEO' ? 'the CEO' : `${mark.owner}, who invited you,`;
+  const who = !mark.owner ? 'the person who added you' : mark.owner === 'CEO' ? 'the CEO' : `${mark.owner}, who added you,`;
   return {
     title: 'Your access to this organisation was removed.',
-    detail: `To work here again, ask ${who} for a new invite. Open its link, or enter its code here.`,
+    detail: `To work here again, ask ${who} to accept your device again.`,
   };
 }
 

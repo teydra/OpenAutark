@@ -10,7 +10,7 @@
 //  - giveTask: the colleague rules (people/task-rules.ts) and the chat it lives in, the owner, "given by", its last move,
 //    the giver's note as "From <name>: …", the effort the work needs, a quiet line in its chat, the receiver
 //    told at once (tell);
-//  - tell: an agent hears by a wake on the task, the person by a notification, a colleague by a push.
+//  - tell: an agent hears by a wake on the task, the person by a notification.
 // Owns: those. Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -203,9 +203,9 @@ type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId
 
 /**
  * Tells `who`: an agent by a wake (under the task's one key, task:<id>, unless another is given), the person by a
- * notification (desktop and phone), a colleague by a push to their devices (pwa/person-push.ts).
+ * notification (desktop and phone); a colleague sees it in their app's Tasks.
  */
-export function tell(s: Pick<RuntimeServices, 'wakes' | 'bus'> & Partial<Pick<RuntimeServices, 'org' | 'notifications'>>, who: string, message: Tell): void {
+export function tell(s: Pick<RuntimeServices, 'wakes'> & Partial<Pick<RuntimeServices, 'org' | 'notifications'>>, who: string, message: Tell): void {
   if ('reason' in message) {
     const agent = s.org?.get(who);
     if (s.org && (!agent || agent.archivedAt !== undefined)) return;
@@ -216,6 +216,5 @@ export function tell(s: Pick<RuntimeServices, 'wakes' | 'bus'> & Partial<Pick<Ru
     return;
   }
   if (who === HUMAN_ID) s.notifications?.notify(message);
-  else if (isPersonId(who)) s.bus.emit('person.notice', { personId: who, ...message });
 }
 

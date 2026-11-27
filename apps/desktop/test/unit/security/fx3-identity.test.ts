@@ -65,7 +65,7 @@ function hello(frame: Record<string, unknown>): { scope?: ClientScope; closed?: 
   const keepalive = new Keepalive();
   let attached: ClientScope | undefined;
   const sockets = new ClientSockets({
-    rpc: { attach: (_connection, next) => { attached = next; return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (_connection, next) => { attached = next; return () => {}; } },
     authenticate: () => ({ kind: 'owner' }), keepalive, log: () => silentLog, agentLive: () => true,
   });
   const ws = new FakeSocket();

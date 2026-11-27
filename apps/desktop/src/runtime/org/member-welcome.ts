@@ -1,5 +1,5 @@
 // B-078 (D15/D20, owner 06.11.2026: "dass Mitarbeiter praktisch persönlichen Assistent bekommen"): when an employee
-// joins the organisation (their first device is admitted, people/join.ts), the owner's personal manager gets one wake
+// joins the organisation (their first device is admitted, remote.decide), the owner's personal manager gets one wake
 // that names them – a personal manager or assistant of their own is its to set up (skill head-of-staff). One wake per
 // person, ever: a marker in kv, and the wake coalesces per person while it waits.
 // Owns: that wake and its marker. Never: hires an agent itself, wakes for the owner, or puts a person into the origin.

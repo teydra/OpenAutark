@@ -4,7 +4,7 @@
 // requester joins, nobody picks a role – the company's ID (one per company; every member's PC shows it and accepts)
 // makes it a new member (wire role 'employee', a person of the organisation, people/*), my ID (one per person) makes it
 // one of my own devices (wire role 'ceo': everything the same). Either side may name the new member; one name is enough.
-// Phones scan the pwa.link QR code (CEO) or a person's invite (people.invite, employee).
+// Phones ask the same way in the phone app, by this PC's QR code (phone.pairLink) or the typed ID (role 'phone').
 // F17 (16.11.2026): a request waiting on one of my other PCs shows here too (`via`, remote/mirror.ts); Accept there goes
 // to that PC. F13: Accept may name a new person (`newPerson`) – the person is made when the device links, in one step.
 // F09: a PC on this network names its company (`company`), so Settings › Devices lists a PC's companies under it.

@@ -1,12 +1,11 @@
 // The release locations (src/main/updates/release.ts, B-078): one public home teydra/OpenAutark for the manual download,
-// the packaged feed (package.json build.publish) and the push contact (VAPID_SUBJECT); the stable latest-download names.
+// the packaged feed (package.json build.publish); the stable latest-download names.
 // Owns: these assertions only. Never: network access.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { RELEASE_REPOSITORY, RELEASE_URL, downloadName, downloadURL } from '../../../src/main/updates/release.ts';
-import { VAPID_SUBJECT } from '../../../src/runtime/pwa/vapid.ts';
 
 const LATEST = 'https://github.com/teydra/OpenAutark/releases/latest/download/';
 
@@ -26,5 +25,4 @@ test('the packaged feed and the push contact name the same repository; the appId
   assert.equal(`${pkg.build.publish.owner}/${pkg.build.publish.repo}`, RELEASE_REPOSITORY);
   assert.equal(pkg.build.publish.provider, 'github');
   assert.equal(pkg.build.appId, 'com.teydralab.workforce', 'same NSIS GUID and data for every install');
-  assert.equal(VAPID_SUBJECT, `https://github.com/${RELEASE_REPOSITORY}`);
 });

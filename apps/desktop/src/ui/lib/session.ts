@@ -109,7 +109,7 @@ const SECURE_METHODS: ReadonlyMap<MethodName, DeviceCapability> = new Map<Method
     'accounts.install', 'accounts.try', 'accounts.useReset', 'accounts.test', 'accounts.useFound', 'accounts.declineFound'] as const).map((method) => [method, 'settings'] as const),
   // B-084 (D6): Settings › Devices and the Models page's uses and downloads from the phone, the same way
   ...(['remote.state', 'remote.decide', 'remote.connect', 'remote.name', 'remote.confirm', 'remote.nearby', 'remote.cancel', 'remote.relay', 'devices.list', 'devices.rename',
-    'devices.revoke', 'phone.pairLink', 'people.invite', 'people.closeInvite', 'voice.pullLocal', 'models.uses'] as const).map((method) => [method, 'settings'] as const),
+    'devices.revoke', 'phone.pairLink', 'voice.pullLocal', 'models.uses'] as const).map((method) => [method, 'settings'] as const),
 ]);
 
 /** Why a control calling `method` is unavailable here (a note), or undefined when it may be used. */

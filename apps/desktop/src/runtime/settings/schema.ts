@@ -181,10 +181,6 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'stun', about: 'STUN servers the phone and this PC ask for their public address for WebRTC', type: 'array', allowed: 'up to 4 "stun:host:port" addresses; [] = none (then direct only on the same network or tailnet)', default: DEFAULT_STUN, schema: { maxItems: 4, items: { type: 'string', pattern: PATTERNS.stun } } },
     flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Wake from your phone or another PC and scheduled work start it again', true),
   ] },
-  { key: 'pwa', title: 'Browsers on this network or the tailnet (the phone app comes through the meeting server; skill phone-access)', keys: [
-    flag('enabled', 'Unused since B-078: a phone or browser gets in while its accepted row in Settings › Devices exists', false),
-    choice('bind', 'Who reaches it: localhost = this PC only, lan = the same network, tailscale = your tailnet', ['localhost', 'lan', 'tailscale'], 'localhost'),
-  ] },
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [
     { key: 'retention', about: 'How long derived data is kept', type: 'object', keys: [
       int('traceDays', 'Days tool traces of finished runs are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep'),

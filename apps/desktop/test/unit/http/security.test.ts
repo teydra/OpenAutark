@@ -5,10 +5,9 @@ import assert from 'node:assert/strict';
 import { createServer as createNetServer } from 'node:net';
 import { createServer } from 'node:http';
 import { HostGuard, RateLimiter, bearerToken, hostOf, isLoopback, normalizeAddress, tokensEqual } from '../../../src/runtime/http/security.ts';
-import { cacheControlFor, resolveUnder } from '../../../src/runtime/http/static.ts';
 import { parseRange } from '../../../src/shared/files/serving.ts';
 import { handleMcp } from '../../../src/runtime/http/mcp.ts';
-import { DEFAULT_PORT, bindHostFor, rememberedPort } from '../../../src/runtime/http/listen.ts';
+import { DEFAULT_PORT, LISTEN_HOST, rememberedPort } from '../../../src/runtime/http/listen.ts';
 import { fixture, request } from './fixture.ts';
 import { silentLog } from '../devices/fakes.ts';
 
@@ -42,9 +41,7 @@ test('host parsing, loopback detection and the Host allowlist', () => {
   now = 10_000;
   guard.allows('other.example');
   assert.equal(reads, before + 1);
-  guard.setServed(['https://desk.tail1.ts.net', 'http://localhost:47811']);
   assert.ok(guard.allows('desk.tail1.ts.net'));
-  assert.ok(guard.isServed('desk.tail1.ts.net:443'));
   assert.ok(guard.allowsOrigin(undefined));
   assert.ok(guard.allowsOrigin('https://desk.tail1.ts.net'));
   assert.ok(!guard.allowsOrigin('https://evil.example'));
@@ -68,17 +65,7 @@ test('tokens, bearer parsing and the rate limiter', () => {
   assert.ok(limiter.take('a'));
 });
 
-test('static path mapping, cache policy and range parsing', () => {
-  const root = process.platform === 'win32' ? 'C:\\ui' : '/ui';
-  assert.ok(resolveUnder(root, '/')?.endsWith('index.html'));
-  assert.equal(resolveUnder(root, '/..%2fsecret'), null);
-  assert.equal(resolveUnder(root, '/a%5c..%5c..%5cx'), null);
-  assert.equal(resolveUnder(root, '/.git/config'), null);
-  assert.equal(resolveUnder(root, '/%E0%A4%A'), null);
-  assert.equal(cacheControlFor('index.html'), 'no-cache');
-  assert.equal(cacheControlFor('main.js'), 'no-cache');
-  assert.equal(cacheControlFor('chunks/x-ABCDEFGH.js'), 'public, max-age=31536000, immutable');
-  assert.equal(cacheControlFor('font-QWERTY12.woff2'), 'public, max-age=31536000, immutable');
+test('range parsing', () => {
   assert.deepEqual(parseRange('bytes=0-0', 10), { start: 0, end: 0 });
   assert.deepEqual(parseRange('bytes=5-', 10), { start: 5, end: 9 });
   assert.deepEqual(parseRange('bytes=-4', 10), { start: 6, end: 9 });
@@ -109,11 +96,9 @@ test('/mcp refuses non-loopback callers before touching the hub', async () => {
   }
 });
 
-test('bind setting maps to the listen address', () => {
+test('the runtime listens on this computer only (owner 27.11.2026: no setting opens it to a network)', () => {
   assert.equal(DEFAULT_PORT, 47811);
-  assert.equal(bindHostFor('localhost', {}), '127.0.0.1');
-  assert.equal(bindHostFor('lan', {}), '0.0.0.0');
-  assert.equal(bindHostFor('tailscale', {}), '0.0.0.0');
+  assert.equal(LISTEN_HOST, '127.0.0.1');
 });
 
 test('busy configured port falls back to another port and remembers it; close frees it', async () => {
@@ -127,35 +112,13 @@ test('busy configured port falls back to another port and remembers it; close fr
     assert.notEqual(port, busy);
     assert.equal(f.server.port, port);
     assert.equal(rememberedPort(f.services), port);
-    assert.equal((await request(port, { path: '/' })).status, 200);
+    assert.equal((await request(port, { path: '/.well-known/workforce' })).status, 200);
     assert.deepEqual(await f.server.listen(), { host, port }); // idempotent
     await f.server.close();
-    await assert.rejects(request(port, { path: '/' }));
+    await assert.rejects(request(port, { path: '/.well-known/workforce' }));
   } finally {
     await f.close();
     await new Promise((resolve) => blocker.close(resolve));
-  }
-});
-
-test('a changed bind host re-listens on the same port', async (t) => {
-  const f = fixture();
-  let bindHost = '127.0.0.1';
-  // Re-point bind() at a mutable host (settings.pwa.bind changes in the real runtime).
-  (f.server as unknown as { deps: { bind: () => { host: string; port: number } } }).deps.bind = () => ({ host: bindHost, port: 0 });
-  try {
-    const { port } = await f.server.listen();
-    bindHost = '127.0.0.2';
-    f.bus.emit('settings.updated', {} as never);
-    await f.server.rebind();
-    const moved = await request(port, { host: '127.0.0.2', path: '/' }).catch((error: NodeJS.ErrnoException) => error);
-    if (moved instanceof Error) {
-      t.skip(`127.0.0.2 not usable here (${moved.code})`);
-      return;
-    }
-    assert.equal(moved.status, 200);
-    assert.equal(f.server.port, port);
-  } finally {
-    await f.close();
   }
 });
 
@@ -169,27 +132,23 @@ test('close() while listen() is still binding never leaves a listener behind', a
     const starting = f.server.listen();
     await f.server.close();
     await assert.rejects(starting, /closed while starting/);
-    await assert.rejects(request(free, { path: '/' }));
+    await assert.rejects(request(free, { path: '/.well-known/workforce' }));
   } finally {
     await f.close();
   }
 });
 
-test('a phone through tailscale serve or at a fixed IP is not answered 403 – a made-up name still is', () => {
+test('a linked PC at a MagicDNS name or a fixed IP is not answered 403 – a made-up name still is', () => {
   const guard = new HostGuard({ interfaces: () => ({ eth0: [{ address: '192.168.1.20', family: 'IPv4', internal: false }] }) as never, hostname: () => 'DESK' });
-  // Nothing was ever told to the guard (PwaState.urls lists no https address): the MagicDNS name is enough.
   assert.ok(guard.allows('desk.tail1.ts.net'));
   assert.ok(guard.allows('DESK.Tail1.ts.net:443'));
-  assert.ok(guard.isServed('desk.tail1.ts.net'), 'such a request counts as remote even from the proxy on 127.0.0.1');
   assert.ok(guard.allowsOrigin('https://desk.tail1.ts.net'));
-  // A fixed or public IP (not an address of this PC): the browser typed the address itself, there was no DNS name to rebind.
+  // A fixed or public IP (not an address of this PC): the address was typed itself, there was no DNS name to rebind.
   assert.ok(guard.allows('203.0.113.7:47811'));
   assert.ok(guard.allows('[2001:db8::7]:47811'));
   assert.ok(guard.allowsOrigin('http://203.0.113.7:47811'));
-  assert.ok(!guard.isServed('203.0.113.7'));
   // Names are not addresses: a name that only looks like one, and look-alikes of ts.net, stay refused.
   for (const host of ['203.0.113.7.evil.example', 'ts.net', 'desk.ts.net.evil.example', 'desk.tsxnet', 'evil-ts.net', 'evil.example']) {
     assert.ok(!guard.allows(host), host);
   }
-  assert.ok(!guard.isServed('evil.example'));
 });

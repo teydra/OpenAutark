@@ -10,8 +10,7 @@
 // proxies from closing a quiet stream (one interval while streams exist); a reader that leaves more
 // than MAX_BUFFERED unread is cut. At most MAX_STREAMS streams, an external agent at most 2. A stream
 // ends when the RPC server drops its connection (a revoked device or person), when an external agent's
-// access ends, when
-// access narrows to this computer or the tailnet (closeWhere), and at shutdown.
+// access ends, and at shutdown.
 // Owns: the stream transport and its limits. Never: authentication, dispatch, or a token in a log or URL.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -35,9 +34,6 @@ const SUBSCRIBE_ID = 1;
 
 interface Stream {
   scope: ClientScope;
-  remote: string;
-  local: string;
-  loopback: boolean;
   res: ServerResponse;
   end(): void;
 }
@@ -86,11 +82,6 @@ export class EventStreams {
     this.open(res, scope, info, topics);
   }
 
-  /** Ends the streams whose peer `drop` names (access narrowed to this computer or the tailnet). */
-  closeWhere(drop: (remote: string, local: string) => boolean): void {
-    for (const stream of [...this.live]) if (drop(stream.remote, stream.local)) stream.end();
-  }
-
   closeAll(): void {
     for (const stream of [...this.live]) stream.end();
     this.unwatch?.();
@@ -115,7 +106,7 @@ export class EventStreams {
       if (!res.writableEnded) res.end();
       this.disarm();
     };
-    const stream: Stream = { scope, remote: info.remote, local: info.local, loopback: info.loopback, res, end };
+    const stream: Stream = { scope, res, end };
     const write = (text: string) => {
       if (ended) return;
       if (res.writableLength > MAX_BUFFERED) { this.deps.log().warn('dropping slow event stream', { buffered: res.writableLength }); end(); return; }

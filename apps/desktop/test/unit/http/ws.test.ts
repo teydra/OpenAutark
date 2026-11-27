@@ -100,27 +100,6 @@ test('revoking a device drops its live connections', async () => {
   }
 });
 
-test('B-078 (D5): an old pwa.enabled false in settings no longer signs a device out; its accepted row decides', async () => {
-  for (const event of ['settings.updated', 'pwa.updated'] as const) {
-    const f = fixture({ pwaEnabled: true });
-    try {
-      const { port } = await f.server.listen();
-      const device = await openSocket(`ws://127.0.0.1:${port}/ws`);
-      device.send(hello(DEVICE_TOKEN));
-      device.send(JSON.stringify({ id: 1, method: 'todos.list' }));
-      await nextMessage(device);
-      f.settings.pwa.enabled = false;
-      if (event === 'settings.updated') f.bus.emit('settings.updated', f.settings as never);
-      else f.bus.emit('pwa.updated', { enabled: false, urls: [], secure: false, devices: [], pushReady: false });
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      assert.equal(device.readyState, device.OPEN, event);
-      device.close();
-    } finally {
-      await f.close();
-    }
-  }
-});
-
 test('/peer upgrades are handed to the mesh; close() ends every socket', async () => {
   const f = fixture();
   try {
@@ -197,7 +176,7 @@ test('a large reply in flight does not count as a slow consumer; a growing backl
   const keepalive = new Keepalive();
   let connection: RpcConnection | undefined;
   const sockets = new ClientSockets({
-    rpc: { attach: (next) => { connection = next; return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (next) => { connection = next; return () => {}; } },
     authenticate: () => ({ kind: 'owner' }),
     keepalive,
     log: () => silentLog,
@@ -229,7 +208,7 @@ test('frames a locked-out device sends during the close handshake are not delive
   const keepalive = new Keepalive();
   const delivered: unknown[] = [];
   const sockets = new ClientSockets({
-    rpc: { attach: (connection) => { connection.onMessage((data) => delivered.push(data)); return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (connection) => { connection.onMessage((data) => delivered.push(data)); return () => {}; } },
     authenticate: () => ({ kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo', 'chat'] }),
     keepalive,
     log: () => silentLog,

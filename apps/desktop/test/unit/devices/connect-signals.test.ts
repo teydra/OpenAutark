@@ -12,7 +12,7 @@ test('online, resume and unlock nudge the meeting server; suspend and lock do no
   assert.deepEqual((['resume', 'unlock', 'online', 'suspend', 'lock'] as const).filter(nudgesMeeting), ['resume', 'unlock', 'online']);
 });
 
-test('a connect request\'s notice opens Settings › Devices, on the event and on every push channel', () => {
+test('a connect request\'s notice opens Settings › Devices (the notify event carries its route)', () => {
   const view = { name: 'Pixel', code: '123', role: 'phone' } as RemoteIncoming;
   const notice = connectNotice(view);
   assert.equal(notice.route, '#/settings/devices');
@@ -23,9 +23,6 @@ test('a connect request\'s notice opens Settings › Devices, on the event and o
   const { bus, events } = recordingBus();
   const settings = { get: () => ({ notifications: { enabled: true, sound: true, pushFor: [] } }) };
   const service = new Notifications({ bus, host: { notify: async () => true }, settings: settings as never, clock: new ManualClock(), log: silentLog });
-  const pushed: unknown[] = [];
-  service.addChannel((message) => { pushed.push(message); });
   service.notify(notice);
   assert.equal((events.find((entry) => entry.event === 'notify')?.data as { route?: string }).route, DEVICES_ROUTE);
-  assert.equal((pushed[0] as { route?: string }).route, DEVICES_ROUTE);
 });

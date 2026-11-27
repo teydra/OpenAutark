@@ -1,7 +1,6 @@
 // Who made the RPC call that is running right now (DEV5B). The RPC server sets it around every
-// handler (rpc/server.ts: socket calls, in-process calls and the tokenless `POST /rpc` route);
-// code further down the same call reads it, e.g. a phone accepting another phone may grant at
-// most its own tier (pwa/requests.ts), and the access request limit counts per address.
+// handler (rpc/server.ts: socket calls and in-process calls); code further down the same call
+// reads it, e.g. a to-do-only phone's 'Always …' answer counts as 'once' (tasks/human.ts).
 // The context also flows into async work a call starts (a wake, a turn), so it is only ever used
 // to NARROW what an answer may do – never to widen it or to tell the person from an agent
 // (agents cannot answer as the person at all: TaskService records them as 'claimed_by_agent').
@@ -13,8 +12,6 @@ import type { ClientScope } from '../../shared/api/protocol.ts';
 
 export interface Caller {
   scope: ClientScope;
-  /** Remote address of a tokenless `POST /rpc` call (normalized, '' when unknown). */
-  remote?: string;
 }
 
 const storage = new AsyncLocalStorage<Caller>();

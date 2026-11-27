@@ -58,7 +58,7 @@ export function deepMerge<T>(base: T, patch: unknown, defaults?: unknown): T {
 export const isSettingsSection = (name: string): boolean => Object.prototype.hasOwnProperty.call(KEYS, name);
 
 /** Sections older versions had: left out of settings.json quietly, like an unknown key. */
-export const RETIRED_SECTIONS: ReadonlySet<string> = new Set(['org']);
+export const RETIRED_SECTIONS: ReadonlySet<string> = new Set(['org', 'pwa']);
 
 /** The keys of `value` that section `section` does not know (settings.json leaves them out and says so). */
 export function unknownKeys(section: string, value: Record<string, unknown>): string[] {
@@ -166,8 +166,6 @@ export function validateSettings(s: Settings): void {
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078
   if (s.usage !== undefined) { if (!isPlain(s.usage)) bad('usage', 'an object'); boolean(s.usage.count, 'usage.count'); } // 25.11.2026
   if (s.security !== undefined) validateSecurity(s.security, bad); // owner 19.11.2026: the mode and its switches (security-keys.ts)
-  boolean(s.pwa.enabled, 'pwa.enabled');
-  oneOf(s.pwa.bind, 'pwa.bind');
   oneOf(s.devices.peer, 'devices.peer');
   intIn(s.devices.peerPort, 'devices.peerPort'); // 0 = any free port
   if (s.devices.findable !== undefined) boolean(s.devices.findable, 'devices.findable'); // Remote (absent = on)

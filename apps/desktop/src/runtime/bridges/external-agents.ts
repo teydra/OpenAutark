@@ -79,7 +79,7 @@ function liveRow(s: Pick<Services, 'chats'>, row: TokenRow | undefined): { row: 
  * Adds an external agent to the chat (as the person's change: one 'member_added' line) and
  * returns its member id and its token – the only time the token exists outside the caller.
  */
-export function connectExternalAgent(s: Services, params: unknown): ExternalAgentToken {
+export function connectExternalAgent(s: Services & Pick<RuntimeServices, 'mcp'>, params: unknown): ExternalAgentToken {
   const o = input(params);
   onlyKeys(o, ['conversationId', 'name', 'trusted']);
   const conversationId = id(o, 'conversationId');
@@ -101,7 +101,7 @@ export function connectExternalAgent(s: Services, params: unknown): ExternalAgen
     s.chats.setMembers(conversationId, { remove: [memberId] }, HUMAN_ID);
     throw error;
   }
-  return { memberId, token };
+  return { memberId, token, url: `ws://${new URL(s.mcp.url()).host}/ws` };
 }
 
 /** Hello token → the external agent's scope (undefined: no live external-agent token). */

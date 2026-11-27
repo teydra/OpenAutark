@@ -24,7 +24,7 @@ import type { TaskServiceImpl } from './service.ts';
 import { OutageTracker, isOutage, onlineDeliveryAt } from '../agents/outages.ts';
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../remote/requests.ts';
 import { INTERRUPTED_NOTE, installReceipt, wakeInstaller } from './recover-notes.ts';
 import { giveTask, pickOwner, tell } from './give.ts';
 import { handOver } from './owners.ts';

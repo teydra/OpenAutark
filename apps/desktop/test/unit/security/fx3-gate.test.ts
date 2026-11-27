@@ -22,7 +22,6 @@ import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/tabl
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { RemotePaths } from '../../../src/runtime/devices/sync/paths.ts';
 import { onDevice, PATH_OPS } from '../../../src/runtime/rpc/handlers/files-path.ts';
-import { mayAdmit } from '../../../src/runtime/people/join.ts';
 import type { GateRequest } from '../../../src/runtime/security/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -137,25 +136,17 @@ test('REVIEW-2 5/11: links that mint a person session are the person\'s in every
     db: { get: (_sql: string, args: unknown[]) => (args[0] === 'tk_apr' ? { client_id: 'apr:req_1' } : { client_id: null }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of ['phone.pairLink', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
-  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite']) await assert.rejects(call(method, {}, AGENT), /Settings › Devices › Add a device/, `${method} in Trust AI mode`);
+  await assert.rejects(call('phone.pairLink', {}, AGENT), /Settings › Devices › Add a device/, 'phone.pairLink in Trust AI mode');
   for (const method of ['tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline']) await assert.rejects(call(method, { id: 'tk_apr' }, AGENT), /Mia's answer to a security request/, method);
   await call('tasks.get', { id: 'tk_apr' }, AGENT);
   await call('tasks.finish', { id: 'tk_mine' }, AGENT);
   await call('tasks.finish', { id: 'tk_apr' }, WINDOW);
-  await call('pwa.link', {}, WINDOW);
-  assert.deepEqual(ran, ['tasks.get', 'tasks.finish', 'tasks.finish', 'pwa.link']);
-});
-
-test('REVIEW-2 10: a person\'s join is admitted only by the person (or the runtime itself)', () => {
-  assert.equal(mayAdmit(undefined), true);
-  assert.equal(mayAdmit(WINDOW), true);
-  assert.equal(mayAdmit(AGENT), false, 'an agent\'s wf');
-  assert.equal(mayAdmit({ kind: 'owner' }), false, 'a runtime.json token');
-  assert.equal(mayAdmit({ kind: 'device', deviceId: 'd', capabilities: ['todo', 'settings'], secure: true }), false, 'a phone, as before');
+  await call('phone.pairLink', {}, WINDOW);
+  assert.deepEqual(ran, ['tasks.get', 'tasks.finish', 'tasks.finish', 'phone.pairLink']);
 });
 
 test('REVIEW-2 4: a linked PC older than GATES_FORWARDED_FROM (or of unknown version) gets its calls gated here first', async () => {

@@ -1,7 +1,7 @@
 // UI composition root (desktop window and PWA – one bundle).
 // Order matters: on desktop the runtime connector is claimed before anything else, then appearance (no flash),
-// routing/layout, then – in the browser build – this device's copy of the last data (pwa/offline-cache.ts) and pairing (it
-// must finish before the first WebSocket Hello), then the first render (the frame), event wiring, the repair watch,
+// routing/layout, then – in the phone build – this device's copy of the last data (pwa/offline-cache.ts), then the first
+// render (the frame), event wiring, the repair watch,
 // the person's theme.css, desktop bridge glue and finally the RPC connection.
 // Owns: startup order and the few global effects (theme-color, the theme.css style). Never: view logic, data
 // shaping or anything a component could own.
@@ -59,10 +59,9 @@ async function boot(): Promise<void> {
   watchLayout();
   if (platform === 'pwa') {
     void restoreOfflineCopy(); // 19.11.2026: the whole app with its last data until the PC answers (pwa/offline-cache.ts)
-    await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
+    startPwa(); // the offline copy kept current, the person mark, Back
   }
-  // The first paint is the frame (19.11.2026, D1) – after pairing, since a mounted view may call the PC (rpc.call starts
-  // the connection, whose Hello must carry the new token); its effects run after the wiring below.
+  // The first paint is the frame (19.11.2026, D1); its effects run after the wiring below.
   const root = document.getElementById('app');
   if (root) render(<App />, root);
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect

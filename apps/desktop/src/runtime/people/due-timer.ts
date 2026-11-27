@@ -3,7 +3,7 @@
 // beyond what setTimeout holds (~24.8 days) fires early and the owner simply arms it again.
 // Owns: the one handle. Never: decides what is due (its owner recomputes on every fire).
 
-import type { Timers } from './join.ts';
+import type { Timers } from '../remote/requests.ts';
 
 const MAX_DELAY_MS = 2_147_483_647;
 

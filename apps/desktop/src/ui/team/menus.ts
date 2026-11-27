@@ -95,7 +95,7 @@ async function removeAccess(person: Person): Promise<void> {
 
 /** F14: a person who never joined leaves the team for good (people.remove). */
 async function removePerson(person: Person): Promise<void> {
-  if (!(await confirm({ title: `Remove ${person.name}?`, body: 'They never joined: their invite ends and they leave the team. Anyone who reported to them moves up.', confirmLabel: 'Remove', danger: true }))) return;
+  if (!(await confirm({ title: `Remove ${person.name}?`, body: 'They never joined: they leave the team. Anyone who reported to them moves up.', confirmLabel: 'Remove', danger: true }))) return;
   try {
     await rpc.call('people.remove', { id: person.id });
     dropPerson(person.id);

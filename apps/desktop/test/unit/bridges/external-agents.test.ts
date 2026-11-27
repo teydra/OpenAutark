@@ -14,7 +14,7 @@ import { EventEmitter } from 'node:events';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { externalMemberLabel, externalSocketUrls } from '../../../src/shared/model/external-agents.ts';
+import { externalMemberLabel } from '../../../src/shared/model/external-agents.ts';
 import { authenticateExternal, externalAgentSockets, externalLabel, revokedExternal } from '../../../src/runtime/bridges/external-agents.ts';
 import { authorName } from '../../../src/runtime/context/render.ts';
 import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
@@ -233,7 +233,7 @@ test('removal revokes the token and closes the socket; a re-added member needs a
   t.after(() => keepalive.stop());
   const attached: ClientScope[] = [];
   const sockets = new ClientSockets({
-    rpc: { attach: (_connection, scope) => { attached.push(scope); return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (_connection, scope) => { attached.push(scope); return () => {}; } },
     authenticate: () => undefined, // neither the launch token nor a device token
     external: externalAgentSockets(() => s.f.services as RuntimeServices),
     keepalive,
@@ -305,8 +305,9 @@ test('a steered line and the chat tools name an external agent as such; its body
   assert.equal(toolAuthorName({ services } as unknown as ToolContext, 'ext:tg:42:Ana (Telegram)'), 'Ana (Telegram) (external contact)');
 });
 
-test('the /ws addresses an external agent can use: this PC always, https and tailnet only with phone access, LAN never', () => {
-  const urls = ['https://desk.tail1234.ts.net', 'http://localhost:47811', 'http://192.168.1.5:47811', 'http://100.101.102.103:47811'];
-  assert.deepEqual(externalSocketUrls({ enabled: true, urls }), ['wss://desk.tail1234.ts.net/ws', 'ws://localhost:47811/ws', 'ws://100.101.102.103:47811/ws']);
-  assert.deepEqual(externalSocketUrls({ enabled: false, urls }), ['ws://localhost:47811/ws']);
+test('chats.connectExternal names the /ws address on this PC\'s loopback (the runtime answers only on this computer)', async (t) => {
+  const s = setup();
+  t.after(s.f.cleanup);
+  const made = await s.owner.call<{ url: string }>('chats.connectExternal', { conversationId: s.chat.id, name: 'Research Bot' });
+  assert.equal(made.url, 'ws://127.0.0.1:47811/ws');
 });

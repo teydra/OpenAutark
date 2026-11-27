@@ -16,7 +16,7 @@ import { BASE_CORE } from '../../../src/runtime/tools/core-sets.ts';
 import { APP_STATUS_HEADER, collectSetupFacts, renderSetupFacts } from '../../../src/runtime/context/setup-facts.ts';
 import { appStatusTools } from '../../../src/runtime/tools/builtin/app-status.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
-import { TokenService } from '../../../src/runtime/pwa/tokens.ts';
+import { PwaService } from '../../../src/runtime/pwa/service.ts';
 import { BridgeRepo } from '../../../src/runtime/bridges/repo.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
@@ -44,7 +44,6 @@ function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   const settings = {
     profile: f.profile, onboarding: { completed: false, step: 'done' },
     routing: { costMode: 'balanced', decisionBackend: 'auto', allowPaidFallback: false, functions: {}, embeddingBackend: 'auto' },
-    pwa: { enabled: true, bind: 'lan' },
   } as unknown as Settings;
   const accounts = options.accounts ?? [
     account('acc_1', { label: 'Codex · alex@example.com', email: 'alex@example.com', home: '/home/alex/.codex', plan: 'pro',
@@ -61,9 +60,7 @@ function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   });
   const boss = f.org.add(agent('ag_boss', 'Mara', { mode: 'manager', role: 'Manager', spaceId: 'sp_co' }));
   const chat = f.chats.create({ agentIds: [boss.id], createdBy: 'human' });
-  const tokens = new TokenService(f.db, f.clock);
-  const link = tokens.createLink({ name: 'Pixel' });
-  tokens.exchange(link.secret, 'dev_phone', 'Pixel');
+  new PwaService({ db: f.db, clock: f.clock, bus: f.bus }).pairPhone({ id: 'dev_phone0000001', name: 'Pixel', publicKey: Buffer.alloc(32, 5).toString('base64url') });
   new BridgeRepo(f.db).insert({ id: 'br_1', kind: 'telegram', conversationId: chat.id, externalChatId: '123', status: 'connected', createdAt: 0, updatedAt: 0, secretId: 'sec_bot' });
   return { ...f, boss, chat, settings };
 }
@@ -86,7 +83,7 @@ const APP_LINES = [
   '- Spaces: Company (company)',
   '- Routing: cost mode balanced · paid API fallback off',
   '- Linked PCs: Laptop (online), Office (offline)',
-  '- Paired phones/browsers: 1 · browsers reach this PC over lan',
+  '- Paired phones: 1',
   '- Chat bridges: Telegram on – 1 chat (1 connected)',
 ];
 

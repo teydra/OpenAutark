@@ -2,8 +2,8 @@
 // der andere PC"; "du connectest das Handy mit der Firma"). One unit, 'sync.roster', travels only over 'ceo' links (my
 // own PCs): every device row this PC knows – PCs and phones with their public key, addresses and relation (personId:
 // my employee's PC; joinedAs 'employee': my employer's PC), removed ones as tombstones (only removals made since this PC
-// keeps a roster – one from 0.3.x days stays local, so it never cuts a link another PC kept) – the phones' token hashes, the
-// push subscriptions with the VAPID keys they were made under (held-push.ts), and this PC itself. It goes within SEND_MS
+// keeps a roster – one from 0.3.x days stays local, so it never cuts a link another PC kept) – the phones' token hashes
+// and this PC itself. It goes within SEND_MS
 // of a change and at every catch-up (service.ts: at link-up and in rhythm), to each PC only when it differs from the
 // last one that PC took – a link that comes up takes it whole again, a repeat with nothing new sends nothing.
 // Taking one in: a device this PC does not know is added with the same relation – a PC through the mesh, so it dials it
@@ -17,7 +17,7 @@
 // Introductions over employer/employee links ('device.sibling', with their removals) live in siblings.ts; this class
 // wires them to link-ups and removals.
 // Owns: the roster unit and its merge. Never: links a PC the sender did not already trust, sends it over any other
-// link, or logs a key, a token hash or an endpoint.
+// link, or logs a key or a token hash.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -27,10 +27,7 @@ import { fingerprintOf, fromB64url } from '../keys.ts';
 import type { DeviceMesh, LinkKind } from '../mesh.ts';
 import { validAddress } from '../pair-proof.ts';
 import { DevicesRepo, publicDevice, type DeviceRecord } from '../repo.ts';
-import { heldKeys, heldSubs, keepKeys, keepSubs, localSubs, ownKey, type HeldSub } from './held-push.ts';
-import type { KeyPair } from '../../pwa/vapid.ts';
 import { isCeoPc, links, selfId } from './home.ts';
-import { ROSTER_PEERS } from './notify.ts';
 import { peerInfo, SIBLING_METHOD, Siblings } from './siblings.ts';
 import { hashOf } from './stamps.ts';
 
@@ -45,7 +42,7 @@ export interface RosterDevice {
 }
 export interface RosterToken { deviceId: string; kind: 'device' | 'person'; hash: string; scope: string; name?: string; createdAt: number; expiresAt?: number; revokedAt?: number }
 /** `code`: the company tree (only from a PC without an employer), `me`: my own devices' tree (remote/code.ts). */
-export interface Roster { v: 1; devices: RosterDevice[]; tokens: RosterToken[]; subs: HeldSub[]; keys: KeyPair[]; vapid?: string; code?: Tree; me?: Tree }
+export interface Roster { v: 1; devices: RosterDevice[]; tokens: RosterToken[]; code?: Tree; me?: Tree }
 
 export type RosterMesh = Pick<DeviceMesh, 'add' | 'revoke' | 'selfInfo'> & { register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly LinkKind[]): void };
 
@@ -97,11 +94,8 @@ export class RosterSync {
 
   /** Listens to device and phone changes (a removal also drops the siblings only it introduced); returns the off switch. */
   attach(): () => void {
-    const offs = [
-      this.s.bus.on('device.upserted', (device) => { if (device?.status === 'revoked') this.siblings.dropOrphans(); this.later(); }),
-      this.s.bus.on('pwa.updated', () => this.later()),
-    ];
-    return () => { for (const off of offs) off(); if (this.timer) clearTimeout(this.timer); this.timer = undefined; };
+    const off = this.s.bus.on('device.upserted', (device) => { if (device?.status === 'revoked') this.siblings.dropOrphans(); this.later(); });
+    return () => { off(); if (this.timer) clearTimeout(this.timer); this.timer = undefined; };
   }
 
   /** A catch-up: my own PC gets the roster when it differs from what it took last (`again` false: a new link takes it whole); every link gets its introductions. */
@@ -125,16 +119,13 @@ export class RosterSync {
       deviceId: String(row.device_id), kind: row.kind as RosterToken['kind'], hash: String(row.hash), scope: String(row.scope), createdAt: Number(row.created_at),
       ...(row.name ? { name: String(row.name) } : {}), ...(num(row.expires_at) ? { expiresAt: Number(row.expires_at) } : {}), ...(num(row.revoked_at) ? { revokedAt: Number(row.revoked_at) } : {}),
     }));
-    const own = await ownKey(this.s);
-    const held = await heldKeys(this.s);
     const { company, me } = this.trees();
     const ceoPubs = links(this.s.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record.publicKey).filter((pub): pub is string => Boolean(pub));
     const companyOwn = !employerPc(this.s.db); // one of the company's own PCs
     company?.signMissing(ceoPubs);
     me?.signMissing(ceoPubs);
     return {
-      v: 1, devices, tokens, subs: [...(own ? localSubs(this.s.db, own.pub, this.s.clock.now()) : []), ...heldSubs(this.s.db)],
-      keys: [...(own ? [own] : []), ...[...held].map(([pub, priv]) => ({ pub, priv }))], ...(own ? { vapid: own.pub } : {}),
+      v: 1, devices, tokens,
       ...(company && companyOwn ? { code: company.tree() } : {}), ...(me ? { me: me.tree() } : {}),
     };
   }
@@ -179,13 +170,8 @@ export class RosterSync {
   async receive(params: unknown, from: string): Promise<{ ok: true; changed: number }> {
     if (!isCeoPc(this.s.db, from)) throw new WorkforceError('forbidden', 'A roster comes only from my own PCs.');
     const roster = (params ?? {}) as Partial<Roster>;
-    new KvRepo(this.s.db).set(ROSTER_PEERS, from, true, this.s.clock.now());
     let changed = this.merge(Array.isArray(roster.devices) ? roster.devices.filter(validDevice) : [], from);
     changed += this.tokens(Array.isArray(roster.tokens) ? roster.tokens : []);
-    const own = (await ownKey(this.s))?.pub;
-    const keys = (Array.isArray(roster.keys) ? roster.keys : []).filter((key): key is KeyPair => typeof key?.pub === 'string' && typeof key.priv === 'string');
-    if (await keepKeys(this.s, keys, own)) changed++;
-    changed += this.subs(Array.isArray(roster.subs) ? roster.subs : [], own, typeof roster.vapid === 'string' ? roster.vapid : undefined);
     const sender = new DevicesRepo(this.s.db).get(from)?.publicKey;
     const { company, me } = this.trees();
     if (roster.code !== undefined && company?.take(roster.code, sender)) changed++; // refused on a PC with an employer
@@ -241,7 +227,6 @@ export class RosterSync {
   private remove(local: DeviceRecord, at: number): void {
     if (local.kind === 'pc') { this.mesh.revoke(local.id); return; }
     this.s.db.run('UPDATE tokens SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL', [at, local.id]);
-    this.s.db.run('DELETE FROM push_subscriptions WHERE device_id = ?', [local.id]);
     const next = new DevicesRepo(this.s.db).patch(local.id, { status: 'revoked', revokedAt: at });
     if (next) this.s.bus.emit('device.upserted', publicDevice(next));
   }
@@ -264,23 +249,6 @@ export class RosterSync {
       changed += result.changes;
     }
     return changed;
-  }
-
-  /** Push subscriptions made under another PC's key are held here; the sender's own list replaces what it held before. */
-  private subs(list: unknown[], own: string | undefined, senderKey: string | undefined): number {
-    const repo = new DevicesRepo(this.s.db);
-    const incoming = list.filter((raw): raw is HeldSub => {
-      const sub = raw as HeldSub;
-      return Boolean(sub) && typeof sub.endpoint === 'string' && sub.endpoint.startsWith('https://') && sub.endpoint.length <= 2000 && typeof sub.key === 'string'
-        && sub.key !== own && typeof sub.data?.keys?.p256dh === 'string' && typeof sub.data.keys.auth === 'string';
-    }).filter((sub) => !sub.deviceId || !repo.get(sub.deviceId)?.revokedAt);
-    const before = heldSubs(this.s.db);
-    const next = new Map(before.filter((sub) => !(senderKey && sub.key === senderKey) && !(sub.deviceId && repo.get(sub.deviceId)?.revokedAt)).map((sub) => [sub.endpoint, sub]));
-    for (const sub of incoming) next.set(sub.endpoint, { endpoint: sub.endpoint, data: { endpoint: sub.endpoint, keys: { p256dh: sub.data.keys.p256dh, auth: sub.data.keys.auth } }, key: sub.key, ...(sub.deviceId ? { deviceId: sub.deviceId } : {}), ...(typeof sub.person === 'string' ? { person: sub.person } : {}) });
-    const after = [...next.values()];
-    if (hashOf(after) === hashOf(before)) return 0;
-    keepSubs(this.s.db, after, this.s.clock.now());
-    return 1;
   }
 
   // ---------------------------------------------------------------- introductions

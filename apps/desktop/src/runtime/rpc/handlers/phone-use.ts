@@ -93,12 +93,12 @@ export function register(table: HandlerTable): void {
     return { pcs: myPcs(ctx.services) };
   }, 'any');
 
-  // "Forget this phone" in the phone app: its own row ends like Remove on the PC (token, push subscriptions, the pin;
+  // "Forget this phone" in the phone app: its own row ends like Remove on the PC (token, the pin;
   // the roster carries the revoked row to my other PCs). The answer still reaches the phone: the pin drains for a moment.
-  table.add('phone.forget', async (params, ctx) => {
+  table.add('phone.forget', (params, ctx) => {
     const deviceId = deviceOf(ctx);
     if (params !== undefined && params !== null) onlyKeys(input(params), []);
-    await ctx.extras.pwa.revoke(deviceId);
+    ctx.extras.pwa.revoke(deviceId);
     return { ok: true as const };
   }, 'any');
 

@@ -55,9 +55,9 @@ test('the mark is only a name: unreadable values count as no mark, blocked stora
 test('the removed person\'s wording names whom to ask and no owner-PC steps', () => {
   const named = removedPersonText({ owner: 'Mara' });
   assert.equal(named.title, 'Your access to this organisation was removed.');
-  assert.equal(named.detail, 'To work here again, ask Mara, who invited you, for a new invite. Open its link, or enter its code here.');
-  assert.match(removedPersonText({}).detail, /ask the person who invited you for a new invite/);
-  assert.match(removedPersonText({ owner: 'CEO' }).detail, /ask the CEO for a new invite/, 'an owner without a profile name');
+  assert.equal(named.detail, 'To work here again, ask Mara, who added you, to accept your device again.');
+  assert.match(removedPersonText({}).detail, /ask the person who added you to accept your device again/);
+  assert.match(removedPersonText({ owner: 'CEO' }).detail, /ask the CEO to accept/, 'an owner without a profile name');
   for (const text of [named, removedPersonText({})]) {
     assert.doesNotMatch(`${text.title} ${text.detail}`, /phone|Settings|Remote|On your PC/, 'not the owner-phone wording');
   }

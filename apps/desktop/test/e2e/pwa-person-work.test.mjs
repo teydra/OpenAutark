@@ -1,8 +1,8 @@
-// End-to-end (F-52, wave 2): a person of the organisation at work in a real browser on a phone viewport
-// against the headless runtime (fake engine). Anna joins from her invite link (the owner allows it),
-// attaches a file in her chat through the composer (it goes up chunked with the chat's id and reaches the
-// owner as her attachment, under her name). (Settings › General with her quiet hours and the "Ask my manager" button
-// went – Umbau Einfachheit.)
+// End-to-end (F-52, wave 2): a person of the organisation at work in the real interface on a phone viewport against the
+// headless runtime (fake engine). Anna's phone is accepted for her (lib/phone.mjs: the code Accept runs) and the
+// interface is served the way the phone app carries it, only the data paths going to the PC (owner 27.11.2026); she
+// attaches a file in her chat through the composer (it goes up chunked with the chat's id and reaches the owner as her
+// attachment, under her name).
 // Uses an installed Chrome or Edge through playwright-core (never downloads one); skipped without.
 // Run: npm run build && node --test test/e2e/pwa-person-work.test.mjs
 
@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 import { startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from './lib/phone.mjs';
 
 function installedChannel() {
   try { return detectChannel(); } catch { return undefined; }
@@ -35,22 +36,20 @@ test('a person attaches a file in her chat', {
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const owner = runtime.client;
-  await owner.call('pwa.enable', { enabled: true, bind: 'localhost' });
   const agent = (await owner.call('agents.list'))[0];
   const anna = await owner.call('people.save', { name: 'Anna Berg', title: 'Designer', scopes: { spaces: 'all', startChats: true, assignAgents: true }, managerId: 'human' });
   const chat = await owner.call('chats.create', { title: 'Launch plan', agentIds: [agent.id], people: [anna.id] });
-  const task = await owner.call('tasks.create', { conversationId: chat.id, title: 'Pick the colours', to: anna.id });
-  const ownerNotifications = (await owner.call('settings.get')).notifications;
-  const invite = await owner.call('people.invite', { id: anna.id });
+  await owner.call('tasks.create', { conversationId: chat.id, title: 'Pick the colours', to: anna.id });
+  const { token } = pairTestPhone(runtime.dataDir, { name: 'Anna phone', personId: anna.id });
+  const app = await servePhone(runtime.port);
+  t.after(() => app.close());
 
   const browser = await chromium.launch({ channel, headless: true });
   t.after(() => browser.close());
   const errors = [];
   const phone = await (await browser.newContext(PHONE)).newPage();
   phone.on('pageerror', (error) => errors.push(error.message));
-  await phone.goto(invite.url.replace('//localhost:', '//127.0.0.1:'));
-  const todo = await until(async () => (await owner.call('todos.list')).find((entry) => entry.title.startsWith('Let ') && entry.title.includes('Anna Berg')), 'the owner\'s decision to-do');
-  await owner.call('tasks.finish', { id: todo.id, answer: { choice: 'Allow' } });
+  await phone.goto(`${app.url}/#token=${token}`);
   await phone.locator('.mobile-shell').waitFor({ timeout: 60_000 });
 
   // A file into her chat, through the composer.

@@ -14,7 +14,7 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import type { SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { PeerServer, hasLinkedPc, type PeerMode, type PeerServerDeps } from '../../../src/runtime/http/peer-server.ts';
 import type { PairingHttp } from '../../../src/runtime/http/types.ts';
-import { globalIpv6, peerAddresses } from '../../../src/runtime/pwa/urls.ts';
+import { globalIpv6, peerAddresses } from '../../../src/runtime/http/peer-addresses.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { validateSettings } from '../../../src/runtime/settings/validate.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';

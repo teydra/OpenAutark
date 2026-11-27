@@ -10,7 +10,6 @@ import { verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { Host } from '../../../src/runtime/host.ts';
 import { createNodeHost } from '../../../src/runtime/host-node.ts';
-import { VapidKeys, VapidKeyUnavailable } from '../../../src/runtime/pwa/vapid.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { ManualClock } from '../fakes.ts';
@@ -82,21 +81,6 @@ test('headless startup does not create a rival key in an Electron profile', (t) 
   assert.equal(existsSync(path.join(dataDir, 'runtime.key')), false);
 });
 
-test('VAPID changes only when no subscriptions depend on the old key', async (t) => {
-  const { db, old, next, kv } = profile();
-  t.after(() => db.close());
-  const first = await VapidKeys.load(old);
-  const oldRow = kv.get('pwa', 'vapid');
-  db.run("INSERT INTO push_subscriptions (id, endpoint, data, created_at) VALUES ('test', 'https://example.test', '{}', 1)");
-  await assert.rejects(() => VapidKeys.load(next), VapidKeyUnavailable);
-  assert.deepEqual(kv.get('pwa', 'vapid'), oldRow);
-  db.run('DELETE FROM push_subscriptions');
-  const recovered = await VapidKeys.load(next);
-  assert.notEqual(recovered.publicKey, first.publicKey);
-  assert.deepEqual(kv.get('pwa', 'vapid-before-recovery'), [oldRow]);
-  assert.equal((await VapidKeys.load(next)).publicKey, recovered.publicKey);
-});
-
 test('vault leaves unreadable ciphertext in place, logs once, and accepts a replacement', async (t) => {
   const { db, old, next } = profile();
   t.after(() => db.close());
@@ -131,7 +115,7 @@ test('a second automatic recovery keeps both previous ciphertexts', async (t) =>
   const { db, old, next, kv, host } = profile();
   t.after(() => db.close());
   const final = { ...next, host: host(3) };
-  for (const [ns, key, load] of [['device', 'identity', DeviceIdentity.load], ['pwa', 'vapid', VapidKeys.load]] as const) {
+  for (const [ns, key, load] of [['device', 'identity', DeviceIdentity.load]] as const) {
     await load(old);
     const first = kv.get(ns, key);
     await load(next);

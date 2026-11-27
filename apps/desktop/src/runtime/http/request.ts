@@ -14,7 +14,7 @@ export function header(value: string | string[] | undefined): string | undefined
 }
 
 /**
- * A local reverse proxy (`tailscale serve`) forwards remote devices from 127.0.0.1; it adds
+ * A local reverse proxy (`tailscale serve`, Caddy) forwards remote devices from 127.0.0.1; it adds
  * forwarding/identity headers, so such requests never count as "from this computer".
  */
 export function proxied(req: IncomingMessage): boolean {
@@ -22,11 +22,8 @@ export function proxied(req: IncomingMessage): boolean {
   return h['x-forwarded-for'] !== undefined || h['x-forwarded-host'] !== undefined || h.forwarded !== undefined || h['tailscale-user-login'] !== undefined;
 }
 
-/**
- * Parses origin-form (`/path?q`) and absolute-form request targets; undefined when malformed.
- * `viaProxyHost` marks requests whose Host is a proxied (served) name as remote.
- */
-export function requestInfo(req: IncomingMessage, viaProxyHost: (host: string | undefined) => boolean = () => false): RequestInfo | undefined {
+/** Parses origin-form (`/path?q`) and absolute-form request targets; undefined when malformed. */
+export function requestInfo(req: IncomingMessage): RequestInfo | undefined {
   const raw = req.url ?? '/';
   let url: URL;
   try {
@@ -35,7 +32,7 @@ export function requestInfo(req: IncomingMessage, viaProxyHost: (host: string | 
     return undefined;
   }
   const remote = normalizeAddress(req.socket.remoteAddress);
-  const loopback = isLoopback(remote) && !proxied(req) && !viaProxyHost(req.headers.host);
+  const loopback = isLoopback(remote) && !proxied(req);
   return { url, remote, loopback };
 }
 

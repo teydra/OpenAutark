@@ -79,7 +79,6 @@ test('events per tier: provider usage/models and feedback/knowledge for chat, ru
   for (const kind of ['reply', 'important', 'done', 'info', undefined]) assert.ok(!mayReceive(device(['todo', 'tasks']), 'system', 'notify', { kind }), String(kind));
   assert.ok(!mayReceive(device(['todo']), 'system', 'notify'), 'no payload: fail closed');
   assert.ok(mayReceive(chat, 'system', 'notify', { kind: 'reply' }));
-  assert.ok(!mayReceive(device([...FULL, 'permissions']), 'system', 'pwa.updated'), 'phone access state stays with the owner (like pwa.state)');
   assert.ok(mayReceive(device(['todo'], false), 'system', 'theme.updated'), 'theme.get is open to every device');
   for (const event of ['feedback.upserted', 'knowledge.upserted', 'knowledge.removed'] as const) {
     assert.ok(mayReceive(chat, 'system', event), event);
@@ -100,13 +99,10 @@ test('a To-do link sees no chat content: no drafts, only For-you notifications, 
   for (const kind of ['reply', 'important', 'done', 'info', 'todo', 'blocker'] as const) {
     f.bus.emit('notify', { kind, title: `${kind} title`, body: `${kind} body`, conversationId: f.chat.id });
   }
-  f.bus.emit('pwa.updated', { enabled: true, urls: ['http://192.168.1.5:47811'], secure: false, devices: [], pushReady: false });
   await settle();
   const kinds = (client: TestClient) => client.events('notify').map((e) => (e.data as { kind: string }).kind);
   assert.deepEqual(kinds(todo), ['todo', 'blocker']);
   assert.deepEqual(kinds(phone), ['reply', 'important', 'done', 'info', 'todo', 'blocker']);
-  assert.equal(owner.events('pwa.updated').length, 1);
-  assert.equal(todo.events('pwa.updated').length + phone.events('pwa.updated').length, 0);
 });
 
 test('a revoked device loses its live connections at once; other devices and the owner stay', async (t) => {
