@@ -143,3 +143,17 @@ test('preferences.navOrder (feedback 20031F6D): starts [], keeps any list of des
   assert.deepEqual(settings.get().preferences.navOrder, ['files', 'team'], 'a refused patch changes nothing');
   assert.deepEqual(settings.update({ preferences: { navOrder: [] } }).preferences.navOrder, []);
 });
+
+test('Schlank 27.11.2026: every agent\'s routing defaults are keys of the Models section – none at first, checked, null clears', () => {
+  const { settings } = setup();
+  const routing = () => settings.get().routing;
+  assert.deepEqual([routing().effort, routing().floorTier, routing().ceilingTier, routing().prefer, routing().avoid], [undefined, undefined, undefined, [], []]);
+  settings.update({ routing: { effort: 'low', floorTier: 'small', ceilingTier: 'strong', avoid: ['codex:gpt-6.1-sol'] } });
+  assert.deepEqual([routing().effort, routing().floorTier, routing().ceilingTier, routing().avoid], ['low', 'small', 'strong', ['codex:gpt-6.1-sol']]);
+  const refused = (patch: object) => assert.throws(() => settings.update({ routing: patch }), WorkforceError);
+  refused({ floorTier: 'frontier' }); // above the ceiling
+  refused({ effort: 'turbo' });
+  refused({ prefer: ['a b'] });
+  settings.update({ routing: { effort: null, ceilingTier: null } as never });
+  assert.deepEqual([routing().effort, routing().ceilingTier, routing().floorTier], [undefined, undefined, 'small']);
+});

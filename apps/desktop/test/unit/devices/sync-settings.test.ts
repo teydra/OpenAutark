@@ -143,6 +143,9 @@ test('a section only the joiner has reaches the PC it joined', () => {
   for (const off of offs) off();
 });
 
+/** settings.json routing keys newer than BASE (routing/policies.ts: every agent's defaults), each its own unit. */
+const ROUTING_UNITS = ['routing.avoid', 'routing.ceilingTier', 'routing.effort', 'routing.floorTier', 'routing.prefer'];
+
 test('an older single settings stamp counts for every section; then a change stamps only its own section', () => {
   const [a] = makePcs({ profile: { name: 'Alex' }, routing: { work: 'auto' }, voice: { realtime: 'off' } }, {});
   a.stamps.set('settings', { at: 5000, h: 'whole file' });
@@ -152,7 +155,8 @@ test('an older single settings stamp counts for every section; then a change sta
   edit(a, { voice: { realtime: 'auto' } });
   assert.ok(a.stamps.get('settings/voice')!.at > 5000, 'the changed section is stamped now');
   assert.equal(a.stamps.get('settings/profile')?.at, 5000, 'the others keep theirs');
-  assert.deepEqual(Object.keys(a.sync.current().sections).sort(), ['profile', 'profile.notes', 'routing', 'voice'], 'the link-up sends every section (and the unit profile.notes)');
+  // Schlank 27.11.2026: every agent's routing defaults are keys of routing added after BASE – units of their own
+  assert.deepEqual(Object.keys(a.sync.current().sections).sort(), ['profile', 'profile.notes', 'routing', ...ROUTING_UNITS, 'voice'], 'the link-up sends every section (and the units profile.notes, routing.*)');
   off();
 });
 
@@ -180,7 +184,7 @@ test('B-078 with a 0.3.x PC: profile.notes travels as its own unit – the profi
   assert.deepEqual(copy.sections.profile.value, { name: 'Alex' });
   assert.equal(copy.sections.profile.h, hashOf({ name: 'Alex' }), 'the older PC sees no change of its own');
   assert.equal(copy.sections['profile.notes']!.value, 'German at work, du');
-  assert.deepEqual(Object.keys(copy.sections).sort(), ['library', 'profile', 'profile.notes', 'routing'], '0.3.x skips library and the units (no settings sections there)');
+  assert.deepEqual(Object.keys(copy.sections).sort(), ['library', 'profile', 'profile.notes', 'routing', ...ROUTING_UNITS], '0.3.x skips library and the units (no settings sections there)');
   // The older PC's message: its profile without notes, stamped later – the name follows, the notes stay.
   const old: SettingsMessage = { sections: { profile: { at: 9_000_000, h: hashOf({ name: 'Stan' }), value: { name: 'Stan' } } } };
   a.sync.receive(old, 'dev_old', false);

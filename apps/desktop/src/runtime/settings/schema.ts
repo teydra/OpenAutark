@@ -103,6 +103,11 @@ const useKey = (use: ModelUse): KeyDef => {
     { maxLength: 200, default: USE_AUTO });
 };
 
+/** The routing defaults' choices (routing/policies.ts checks an agent's policy against the same). */
+export const EFFORT_OPTIONS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const TIER_OPTIONS = ['local', 'small', 'strong', 'frontier'] as const;
+const modelList = (key: string, about: string): KeyDef => ({ key, about, type: 'array', allowed: 'a list of up to 50 model ids "<connection>:<model>", or [] (none)', default: [], schema: { maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 200 } } });
+
 /** Every setting, in the order settings.json shows them. */
 export const SECTIONS: readonly SectionDef[] = [
   { key: 'profile', title: 'Profile – you and your company', keys: [
@@ -159,6 +164,12 @@ export const SECTIONS: readonly SectionDef[] = [
     ...MODEL_USES.map((use) => useKey(use)),
     choice('costMode', 'How models are chosen: economy saves, best takes the strongest', ['economy', 'balanced', 'best'], 'balanced'),
     flag('allowPaidFallback', 'Pay-per-use API keys: true = they compete with plans on every turn, false = an API key runs only when no plan or local model can', false),
+    // Schlank 27.11.2026: every agent's defaults live here (before: a hidden database entry); an agent's own policy beats each (routing/policies.ts)
+    { key: 'effort', about: 'Every agent\'s starting effort when nothing else sets one (wf call models.setPolicy without an agent sets it too)', type: 'string', options: EFFORT_OPTIONS, allowed: `${EFFORT_OPTIONS.join(' | ')}, or null (medium for agents)` },
+    { key: 'floorTier', about: 'The lowest model tier any agent runs on', type: 'string', options: TIER_OPTIONS, allowed: `${TIER_OPTIONS.join(' | ')}, or null (any)` },
+    { key: 'ceilingTier', about: 'The highest model tier any agent runs on (not below floorTier)', type: 'string', options: TIER_OPTIONS, allowed: `${TIER_OPTIONS.join(' | ')}, or null (any)` },
+    modelList('prefer', 'Models every agent prefers'),
+    modelList('avoid', 'Models no agent runs on'),
   ] },
   { key: 'providers', title: 'Providers – the API connections', optional: true, free: true, keys: [], notes: providerNotes() },
   { key: 'day', title: 'Your day – working hours and the Tasks line', keys: [

@@ -7,16 +7,19 @@
 //                  KI so erklärt"): information for the AI, never routing – chatChoice reads it for the person's new
 //                  line (context/render.ts suggestionTag) and the AI's model tools; a chat-scope setPolicy replaces model
 //                  and effort whole
-//   global       → kv ns 'routing', key 'default_policy'      – defaults for every agent; never a
-//                  cost mode (23.10.2026: one global cost mode, Settings.routing.costMode – a
-//                  global setPolicy with costMode writes it there; migration 55 moved stored ones) and
-//                  never a pin (01.11.2026: the default model is the Work use, Settings.routing.work – a
-//                  global setPolicy with a pin writes it there)
+//   global       → settings.json routing (effort, floorTier, ceilingTier, prefer, avoid) – defaults for every agent, beside
+//                  the one cost mode (routing.costMode) and the default model (the Work use, routing.work); a global
+//                  setPolicy writes all of them there. Schlank 27.11.2026: before, the five lived in kv ns 'routing' key
+//                  'default_policy' – moveGlobalPolicy moves such an entry into the file once at the start
 // Owns: validation of ModelPolicy input (B-083: `pinBy` kept, name ≤ 80 characters), set per scope, the PolicyApi
-// factory for RPC, chatChoice and `effectivePolicy` (global defaults → agent; the default model is the Work use, router.ts).
+// factory for RPC, chatChoice, `effectivePolicy` (global defaults → agent; the default model is the Work use, router.ts)
+// and the one-time move of the old kv entry.
 // Never: routes (router.ts does), lets a chat scope store bounds (only pin/effort live there) or lets the chat choice route.
 
-import type { RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices, SettingsService } from '../contracts.ts';
+import type { Db } from '../db/database.ts';
+import type { RoutingSettings } from '../../shared/model/system.ts';
+import { TIER_OPTIONS } from '../settings/schema.ts';
 import type { PolicyApi } from '../rpc/extras.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort, ModelInfo, ModelPolicy } from '../../shared/model/providers.ts';
@@ -33,9 +36,10 @@ export interface PolicyScope {
   conversationId?: string;
 }
 
-export const POLICY_NS = 'routing';
-export const DEFAULT_POLICY_KEY = 'default_policy';
-export const TIER_ORDER: ReadonlyArray<ModelInfo['tier']> = ['local', 'small', 'strong', 'frontier'];
+/** Where older versions kept the global policy (moveGlobalPolicy). */
+const OLD_NS = 'routing';
+const OLD_KEY = 'default_policy';
+export const TIER_ORDER: ReadonlyArray<ModelInfo['tier']> = TIER_OPTIONS;
 const COST_MODES: ReadonlySet<string> = new Set(['economy', 'balanced', 'best']);
 const MAX_LIST = 50;
 const MAX_ID = 200;
@@ -126,14 +130,37 @@ function resolveScope(services: RuntimeServices, scope: PolicyScope): { kind: 'g
   return agentId ? { kind: 'agent', agentId } : { kind: 'global' };
 }
 
-/** The global default policy (or undefined); a pin is no part of it (the Work use is). */
-export function defaultPolicy(services: RuntimeServices): ModelPolicy | undefined {
-  const stored = new KvRepo(services.db).get<ModelPolicy>(POLICY_NS, DEFAULT_POLICY_KEY);
-  if (!stored) return undefined;
+/** The global default policy as settings.json routing holds it (or undefined: none); a pin is no part of it (the Work use is). */
+export function defaultPolicy(services: Pick<RuntimeServices, 'settings'>): ModelPolicy | undefined {
+  const { effort, floorTier, ceilingTier, prefer, avoid } = services.settings.get().routing;
+  const policy: ModelPolicy = {
+    ...(effort ? { effort } : {}), ...(floorTier ? { floorTier } : {}), ...(ceilingTier ? { ceilingTier } : {}),
+    ...(prefer?.length ? { prefer } : {}), ...(avoid?.length ? { avoid } : {}),
+  };
+  return isEmpty(policy) ? undefined : policy;
+}
+
+/** The five keys of settings.json routing a global policy says (null: not set – each key's default). */
+function routingOf(policy: ModelPolicy): { [K in 'effort' | 'floorTier' | 'ceilingTier' | 'prefer' | 'avoid']: RoutingSettings[K] | null } {
+  return { effort: policy.effort ?? null, floorTier: policy.floorTier ?? null, ceilingTier: policy.ceilingTier ?? null, prefer: policy.prefer ?? null, avoid: policy.avoid ?? null };
+}
+
+/**
+ * Schlank 27.11.2026, once at the start: a global policy an older version kept in kv (ns 'routing', key 'default_policy') moves
+ * into settings.json routing and the entry goes – with no entry this does nothing. A key the file already sets stays the file's.
+ * It can go with the bridge release that every installed PC has started once.
+ */
+export function moveGlobalPolicy(deps: { db: Db; settings: SettingsService & { held?(): string[] } }): void {
+  const kv = new KvRepo(deps.db);
+  const stored = kv.get<ModelPolicy>(OLD_NS, OLD_KEY);
+  if (stored === undefined || deps.settings.held?.().includes('routing')) return; // a Models section not applied right now: the next start moves it
   try {
-    const { pin: _pin, ...rest } = cleanPolicy(stored);
-    return rest;
-  } catch { return undefined; }
+    const { pin: _pin, pinBy: _by, costMode: _cost, ...rest } = cleanPolicy(stored);
+    const set = defaultPolicy(deps) ?? {};
+    const moved = Object.fromEntries(Object.entries(routingOf(rest)).filter(([key, value]) => value !== null && !(key in set)));
+    if (Object.keys(moved).length) deps.settings.update({ routing: moved as Partial<RoutingSettings> });
+  } catch { /* an entry that no longer validates is dropped */ }
+  kv.delete(OLD_NS, OLD_KEY);
 }
 
 /**
@@ -182,12 +209,9 @@ export function setPolicy(services: RuntimeServices, scope: PolicyScope, policy:
   const clean = cleanPolicy(policy);
   const target = resolveScope(services, scope);
   if (target.kind === 'global') {
-    // One global cost mode (Settings.routing.costMode) and one default model (the Work use, Settings.routing.work).
+    // settings.json routing: the cost mode and the default model (the Work use) when given, the other five replaced whole.
     const { costMode, pin, pinBy: _by, ...rest } = clean;
-    if (costMode || pin) services.settings.update({ routing: { ...(costMode ? { costMode } : {}), ...(pin ? { work: pin } : {}) } });
-    const kv = new KvRepo(services.db);
-    if (isEmpty(rest)) kv.delete(POLICY_NS, DEFAULT_POLICY_KEY);
-    else kv.set(POLICY_NS, DEFAULT_POLICY_KEY, rest, services.clock.now());
+    services.settings.update({ routing: { ...(costMode ? { costMode } : {}), ...(pin ? { work: pin } : {}), ...routingOf(rest) } as unknown as Partial<RoutingSettings> });
     return;
   }
   if (!services.org.get(target.agentId)) throw new WorkforceError('not_found', 'This agent does not exist.');

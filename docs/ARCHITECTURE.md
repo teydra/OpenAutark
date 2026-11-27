@@ -1568,7 +1568,9 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   ("Before a step I ask how settled its result is …"). An HTTP 402
   (a key's credit used up) cools that account for 6 h like a limit, so decisions move to another model
   (`engines/http/common.ts`). Cost mode:
-  `settings.routing.costMode` (best, balanced, economy). Policies: `routing/policies.ts`.
+  `settings.routing.costMode` (best, balanced, economy). Policies: `routing/policies.ts` – an agent's own on its row, the
+  defaults for every agent (`effort`, `floorTier`, `ceilingTier`, `prefer`, `avoid`) in `settings.json` section `routing`
+  beside the cost mode (Schlank 27.11.2026; before a hidden kv entry, moved once at the start).
 * **The rule for a person's own line** (`routing/person-turn.ts`): a turn whose agent has a new text or answer line from a
   person unread (its chat read cursor; not task, schedule or colleague wakes, splits or the runtime's helper calls) runs at
   effort `high` or above (clamped to the model's efforts) **on the model the agent is on** – since B-092 it no longer moves

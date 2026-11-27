@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, setup } from '../models/harness.ts';
 import { clearNextModel, pendingRoute } from '../../../src/runtime/agents/next-route.ts';
-import { chatChoice, cleanPolicy, createPolicyApi, defaultPolicy, effectivePolicy, setPolicy } from '../../../src/runtime/routing/policies.ts';
+import { chatChoice, cleanPolicy, createPolicyApi, defaultPolicy, effectivePolicy, moveGlobalPolicy, setPolicy } from '../../../src/runtime/routing/policies.ts';
 import { defaultEffortFor, inferCategory, resolveCategory } from '../../../src/runtime/routing/categories.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -19,6 +19,9 @@ test('global default policy: set, read, clear', () => {
   // 23.10.2026: one global cost mode – the default policy's goes to Settings.routing.costMode.
   assert.deepEqual(defaultPolicy(h.services), { ceilingTier: 'strong', effort: 'low' });
   assert.equal(h.settings.get().routing.costMode, 'economy');
+  // Schlank 27.11.2026: the defaults are settings.json routing's keys, nothing in kv
+  assert.deepEqual([h.settings.get().routing.ceilingTier, h.settings.get().routing.effort], ['strong', 'low']);
+  assert.equal(h.db.get("SELECT 1 AS x FROM kv WHERE ns = 'routing'"), undefined);
   setPolicy(h.services, {}, {});
   assert.equal(defaultPolicy(h.services), undefined);
   // 01.11.2026: one default model – a global pin is the Work use (settings.json routing.work).
@@ -27,12 +30,17 @@ test('global default policy: set, read, clear', () => {
   assert.equal(defaultPolicy(h.services), undefined);
 });
 
-test('an older stored global pin is no part of the global policy: reading it writes nothing, the Work use decides', () => {
+test('Schlank 27.11.2026: an older kv global policy moves into settings.json routing once, without its pin; the file\'s keys stay', () => {
   const h = setup();
-  h.settings.update({ routing: { work: 'auto' } });
-  h.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)', ['routing', 'default_policy', JSON.stringify({ pin: 'codex:gpt-6.1-sol', effort: 'low' }), 1]);
-  assert.deepEqual(defaultPolicy(h.services), { effort: 'low' });
-  assert.equal(h.settings.get().routing.work, 'auto');
+  h.settings.update({ routing: { work: 'auto', avoid: ['x:kept'] } });
+  h.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)', ['routing', 'default_policy', JSON.stringify({ pin: 'codex:gpt-6.1-sol', effort: 'low', avoid: ['x:old'] }), 1]);
+  moveGlobalPolicy(h.services);
+  assert.deepEqual(defaultPolicy(h.services), { effort: 'low', avoid: ['x:kept'] });
+  assert.equal(h.settings.get().routing.work, 'auto', 'the Work use decides the default model');
+  assert.equal(h.db.get("SELECT 1 AS x FROM kv WHERE ns = 'routing' AND key = 'default_policy'"), undefined);
+  h.settings.update({ routing: { effort: 'high' } });
+  moveGlobalPolicy(h.services); // the second start does nothing
+  assert.equal(h.settings.get().routing.effort, 'high');
 });
 
 test('agent policy goes through org.update and comes back normalized', () => {

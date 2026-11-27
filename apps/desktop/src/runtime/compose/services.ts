@@ -66,6 +66,7 @@ import { Priors } from '../models/priors.ts';
 import { useStoredCopy } from '../models/priors-feed.ts'; // 14.11.: the global model rating's last good copy
 import { Catalog } from '../models/catalog.ts';
 import { RouterImpl } from '../routing/router.ts';
+import { moveGlobalPolicy } from '../routing/policies.ts';
 import { Spend } from '../spend/ledger.ts';
 import { Context } from '../context/service.ts';
 import { WorkPresence } from '../work-presence/service.ts'; // B-055 G (Q11)
@@ -161,6 +162,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
   const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
   s.settings = settings;
+  moveGlobalPolicy({ db, settings }); // Schlank 27.11.2026, once: every agent's routing defaults move from kv into settings.json routing
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });

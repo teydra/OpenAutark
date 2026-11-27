@@ -3,6 +3,7 @@
 // Never: secrets (they live in the secret store and are referenced by id).
 
 import type { ProviderEntry } from './provider-entries.ts';
+import type { Effort, ModelInfo } from './providers.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
 
 export interface Profile {
@@ -91,6 +92,12 @@ export interface RoutingSettings {
   embeddings: string;
   costMode: 'economy' | 'balanced' | 'best';
   allowPaidFallback: boolean; // may spill over to pay-per-use API keys
+  /** Every agent's defaults (an agent's own model policy beats each): its effort, the tier band, models preferred and avoided (runtime/routing/policies.ts). */
+  effort?: Effort;
+  floorTier?: ModelInfo['tier'];
+  ceilingTier?: ModelInfo['tier'];
+  prefer?: string[];
+  avoid?: string[];
 }
 
 /**
