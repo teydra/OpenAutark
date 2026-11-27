@@ -432,8 +432,8 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   `notify.relay`, not open to an employee's PC), and only while this PC reaches no owner phone; that PC gives it only to
   its own phones – no desktop notification, no relay again. The service worker shows a notification with the same tag
   and id only once within its origin and wakes the open page on every push; a phone with subscriptions in two origins
-  (a browser paired by QR at two PCs' own addresses) is alerted once per origin – one pairing (Remote ID, the iPhone web
-  app or the Android app) avoids it.
+  (a browser paired by QR at two PCs' own addresses) is alerted once per origin – one pairing (Remote ID, the Android
+  app) avoids it.
 
 ### 4.3 Quests and to-dos (Quests-Runde 20.11.2026)
 
@@ -1913,7 +1913,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   on – never the address –, age, bytes waiting), logged in 'peer link closed' (22.11.2026: two PCs' links died ~19 s
   after a send – Windows' TCP give-up while the notebook's Wi-Fi dropped). **Link quality** (`devices/link-quality.ts`,
   memory only): a PC link's round trip and clock offset (NTP-style from the mesh `ping`'s `at`, the sample with the
-  smallest round trip) at link-up and each sync round, a page socket's (phone, browser, iPhone tunnel) from the
+  smallest round trip) at link-up and each sync round, a page socket's (phone, browser) from the
   keepalive's own ws ping → pong; median of the last 5, stale after 5 min; Settings › Devices shows "45 ms" or "Slow
   connection" (≥ 300 ms round trip), `devices.list` gives the AI `link`, `linkQuality(deviceId)` is there for calls.
   **Pages notice silence** (`ui/lib/rpc.ts`, `shared/api/protocol.ts` `SILENT_MS` 60 s): the PC sends each page socket
