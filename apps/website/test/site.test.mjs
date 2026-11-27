@@ -269,6 +269,17 @@ test('Mac page: the version reads "<version> (macOS preview)" with the not-notar
   }
 });
 
+test('download pages say the button downloads the file directly, as /get/* does with a 302; a Mac build carried over under a newer tag is named (Mika 27.11.2026)', () => {
+  const macFile = platforms.find((p) => p.id === 'mac').file;
+  const r = { ...rel, windows: { ...rel.windows, version: '0.3.20' }, mac: { ...rel.mac, version: '0.3.14' }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } };
+  const pages = Object.fromEntries(platformPages(r).map((p) => [p.slug, p.html]));
+  for (const [slug, html] of Object.entries(pages)) assert.ok(!/Assets list|opens the release page/.test(html), `${slug}: the button does not open the release page`);
+  assert.match(pages['download/mac'], /The button downloads <code>autark-mac-universal\.dmg<\/code> directly from the newest GitHub release \(v0\.3\.20, which carries the 0\.3\.14 build\)\. Compare it with the SHA-256 above\./);
+  const same = Object.fromEntries(platformPages({ ...r, mac: { ...r.mac, version: '0.3.20' } }).map((p) => [p.slug, p.html]));
+  assert.ok(!same['download/mac'].includes('which carries'), 'no carried-over note when the Mac build is the tag');
+  assert.ok(!pages['download/windows'].includes('which carries') && !pages['download/android'].includes('which carries'), 'Windows and Android name no carried build');
+});
+
 test('a build with network that cannot read SHA256SUMS.txt stops instead of shipping pages without SHA-256 (18.11. and 26.11.2026)', () => {
   const mock = "globalThis.fetch = async () => new Response('', { status: 404 });";
   const env = { ...process.env }; delete env.OFFLINE; delete env.ALLOW_NO_SHA256;

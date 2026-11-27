@@ -65,6 +65,10 @@ function bigButton(p, rel) {
   return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidFull() : ''}`;
 }
 
+// /get/<platform> answers with a 302 straight to the file of the newest release (Mika 27.11.2026: the page said it opened the
+// release page). A Mac or Linux file can be an older build carried over under the newer tag; the Windows version is the tag.
+const carried = (p, rel) => ['mac', 'linux'].includes(p.id) && rel[p.id]?.version && rel.windows?.version && rel[p.id].version !== rel.windows.version;
+
 function fileFacts(p, rel) {
   if (!p.file) return '';
   const v = rel[p.id] || {};
@@ -76,7 +80,7 @@ function fileFacts(p, rel) {
     ${rel.sums?.[p.file] ? `<div><dt>SHA-256</dt><dd><code class="plat-hash">${esc(rel.sums[p.file])}</code></dd></div>` : ''}
   </dl>
   ${p.versionNote ? `<p class="small" style="margin:12px 0 0"><strong>${esc(p.versionNote)}</strong></p>` : ''}
-  <p class="small muted" style="margin:14px 0 0">The download button opens the release page on GitHub: take <code>${esc(p.file)}</code> from its Assets list${rel.sums?.[p.file] ? ' and compare it with the SHA-256 above' : ''}.</p>`;
+  <p class="small muted" style="margin:14px 0 0">The button downloads <code>${esc(p.file)}</code> directly from the newest GitHub release${carried(p, rel) ? ` (v${esc(rel.windows.version)}, which carries the ${esc(v.version)} build)` : ''}.${rel.sums?.[p.file] ? ' Compare it with the SHA-256 above.' : ''}</p>`;
 }
 
 function platformPage(p, rel) {
