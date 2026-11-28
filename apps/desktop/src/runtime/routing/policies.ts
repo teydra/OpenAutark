@@ -159,7 +159,10 @@ export function moveGlobalPolicy(deps: { db: Db; settings: SettingsService & { h
     const set = defaultPolicy(deps) ?? {};
     const moved = Object.fromEntries(Object.entries(routingOf(rest)).filter(([key, value]) => value !== null && !(key in set)));
     if (Object.keys(moved).length) deps.settings.update({ routing: moved as Partial<RoutingSettings> });
-  } catch { /* an entry that no longer validates is dropped */ }
+  } catch (error) {
+    // an entry that no longer validates is dropped; one not saved (settings.json not writable) stays for the next start
+    if (!(error instanceof WorkforceError && error.code === 'bad_request')) return;
+  }
   kv.delete(OLD_NS, OLD_KEY);
 }
 

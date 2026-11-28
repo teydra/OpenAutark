@@ -376,7 +376,7 @@ export const TYPE_DOCS: Record<string, string> = {
   "QuickTaskTarget": "interface QuickTaskTarget { kind: QuickTargetKind; id: string; }",
   "ReplyMode": "type ReplyMode = 'auto' | 'mentions' | 'all'",
   "RetentionSettings": "interface RetentionSettings { traceDays: number; historyDays: number; }",
-  "RoutingSettings": "interface RoutingSettings { work: string; decision: string; voice: string; stt: string; tts: string; image: string; video: string; music: string; sound: string; embeddings: string; costMode: 'economy' | 'balanced' | 'best'; allowPaidFallback: boolean; }",
+  "RoutingSettings": "interface RoutingSettings { work: string; decision: string; voice: string; stt: string; tts: string; image: string; video: string; music: string; sound: string; embeddings: string; costMode: 'economy' | 'balanced' | 'best'; allowPaidFallback: boolean; effort?: Effort; floorTier?: ModelInfo['tier']; ceilingTier?: ModelInfo['tier']; prefer?: string[]; avoid?: string[]; }",
   "ScheduleSpec": "interface ScheduleSpec { at?: number; cron?: string; everyMs?: number; times?: string[]; tz?: string; until?: number; maxRuns?: number; except?: string[]; days?: number[]; window?: { from: string; to: string }; catchUp?: 'once' | 'all' | 'skip'; }",
   "SecretGroupFieldInput": "interface SecretGroupFieldInput { id?: string; field: string; kind: SecretInfo['kind']; value?: string }",
   "SecretGroupInput": "interface SecretGroupInput { id?: string; label?: string; kind?: SecretGroupKind; description?: string; source?: string; route?: string; tags?: string[]; fields?: SecretGroupFieldInput[]; remove?: string[]; }",
