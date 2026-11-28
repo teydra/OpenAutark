@@ -25,6 +25,8 @@ const facts = {
     h1: `${site.name} for <em>macOS.</em>`,
     lead: 'One universal app for Apple silicon and Intel. Free, no account. macOS wants a few extra clicks the first time, because the app has no Apple Developer ID yet.',
     needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Agents can also use mouse and keyboard once you allow Autark under System Settings › Privacy & Security › Accessibility. Until Autark has an Apple Developer ID, macOS asks for this permission again after every update.'],
+    // Shown only on this page, not in install.mjs: /access shares that file and stays unchanged.
+    after: 'After setup, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, they still connect through the meeting server, only slower.',
     check: `shasum -a 256 ${files.macDmg}`,
     update: 'The app is built to replace itself at an update where macOS allows it; that path has not run on a real Mac yet, and otherwise the update icon leads to the download.',
   },
@@ -114,7 +116,8 @@ ${p.id === 'windows' ? `<aside class="wrap" aria-label="Windows security notice"
         <h2 id="needs">What you need</h2>
         <ul>${f.needs.map((n) => `<li>${n}</li>`).join('')}</ul>
         <h2 id="steps">${p.file ? `Install on ${p.os}` : 'Set it up'}</h2>
-        ${steps}
+        ${steps}${f.after ? `
+        <p>${f.after}</p>` : ''}
         ${f.note ? `<div class="callout">${icon('spark')}<div>${f.note}</div></div>` : ''}
         ${f.check ? `<h2 id="verify">Check the file</h2>
         <p>Every release publishes <a href="${release.asset('SHA256SUMS.txt')}" rel="nofollow">SHA256SUMS.txt</a>. The hash of your download must match the line for <code>${esc(p.file)}</code>:</p>

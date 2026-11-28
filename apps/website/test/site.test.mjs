@@ -14,6 +14,7 @@ const { site, release, platforms, platformKinds, downloads, legacyFileLinks, mak
 const { BASE } = await import('../src/layout.mjs');
 const APP_BASE = new URL(`${appUrl}/`).pathname;
 const { platformPages } = await import('../src/platform.mjs');
+const { installSteps } = await import('../src/data/install.mjs');
 const home = (await import('../src/pages/home.mjs')).default;
 const download = (await import('../src/pages/download.mjs')).default;
 
@@ -317,4 +318,11 @@ test('a build with network that cannot read SHA256SUMS.txt stops instead of ship
   try { execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(mock)}`, join(root, 'build.mjs')], { cwd: root, env, stdio: 'pipe' }); } catch (e) { err = e; }
   assert.ok(err, 'the build must fail');
   assert.match(String(err.stderr), /SHA256SUMS\.txt[^]*could not be read/);
+});
+
+test('macOS page names the local-network prompt and its Allow button; /access (install.mjs) does not (Felix 28.11.2026)', () => {
+  const mac = platformPages(rel).find((p) => p.slug === 'download/mac').html;
+  assert.ok(mac.includes('Allow “Autark” to find devices on local networks?'));
+  assert.ok(mac.includes('<em>Allow</em>') && mac.includes('<em>Don’t Allow</em>'));
+  assert.ok(!installSteps.mac().includes('local networks'));
 });
