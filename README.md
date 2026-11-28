@@ -38,15 +38,18 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 
 ## Installing
 
-The packages are not signed by a paid publisher certificate yet, so each system asks once:
+The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Mac, Linux and Android are
+not signed by a paid publisher certificate yet, so those systems ask once:
 
-- **Windows:** SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**. Autark installs for
-  your user only, without administrator rights.
+- **Windows:** The installer's signature is valid. Because the certificate is new, SmartScreen may still say "Windows
+  protected your PC" once. Click **More info → Run anyway**. Autark installs for your user only, without administrator
+  rights.
 - **Mac:** open the DMG and drag Autark into Applications. The app is ad-hoc signed, without Apple notarization: on the
   first start, right-click Autark → **Open** → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
 - **Linux:** make the AppImage executable (`chmod +x autark-linux-x64.AppImage`) and start it. It needs FUSE 2
   (`libfuse2`), a working Chromium sandbox and a system keyring (GNOME Keyring or KWallet).
-- **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
+- **Android:** Chrome warns that the file might be harmful, as it does for every APK from outside the Play Store: tap
+  **Download anyway**. Open the APK and allow your browser to install apps once. Then enter your PC's Remote ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
 - **iPhone:** iOS installs apps only through the App Store or Apple's developer programme. Autark on your PC serves a web
   app instead: Settings → Devices on the PC shows how the phone reaches it; open that address on the iPhone and choose
