@@ -48,7 +48,9 @@ final class E2EDriver {
         if let wanted = try? String(contentsOfFile: statusPath + ".nav", encoding: .utf8) {
             try? FileManager.default.removeItem(atPath: statusPath + ".nav")
             let hash = wanted.trimmingCharacters(in: .whitespacesAndNewlines)
-            if hash.hasPrefix("#/"), let literal = try? JSONEncoder().encode(hash), let text = String(data: literal, encoding: .utf8) {
+            if hash == "blur" {
+                web.evaluateJavaScript("document.activeElement && document.activeElement.blur(); true", completionHandler: nil)
+            } else if hash.hasPrefix("#/"), let literal = try? JSONEncoder().encode(hash), let text = String(data: literal, encoding: .utf8) {
                 web.evaluateJavaScript("location.hash = \(text); true", completionHandler: nil)
             }
         }

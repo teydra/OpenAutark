@@ -79,6 +79,11 @@ final class AutarkE2EUITests: XCTestCase {
         }, "both messages must be visible together: \(statusText())") else { return }
 
         shot("04-chat-antwort.png")
+        // iOS shows its one-time swipe-keyboard tip over the composer: dismiss it, then drop the keyboard, so the shot shows the chat.
+        let tip = app.buttons["Continue"]
+        if tip.waitForExistence(timeout: 3) { tip.tap() }
+        try? "blur".write(toFile: statusFile + ".nav", atomically: true, encoding: .utf8)
+        Thread.sleep(forTimeInterval: 3)
         hires("2-chat")
         // App Store shots: the same running app on other pages of its own interface (non-fatal: the proof above is the test).
         for (name, route) in [("3-chatliste", "#/chats"), ("4-aufgaben", "#/tasks"), ("5-geraete", "#/settings/devices")] {
