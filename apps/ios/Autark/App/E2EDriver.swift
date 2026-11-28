@@ -44,6 +44,14 @@ final class E2EDriver {
     private func tick() {
         guard !busy, let encoded = try? JSONEncoder().encode(chatRoute),
               let route = String(data: encoded, encoding: .utf8) else { return }
+        // Store shots: the test asks for another page of the phone interface by writing its hash route into <status>.nav
+        if let wanted = try? String(contentsOfFile: statusPath + ".nav", encoding: .utf8) {
+            try? FileManager.default.removeItem(atPath: statusPath + ".nav")
+            let hash = wanted.trimmingCharacters(in: .whitespacesAndNewlines)
+            if hash.hasPrefix("#/"), let literal = try? JSONEncoder().encode(hash), let text = String(data: literal, encoding: .utf8) {
+                web.evaluateJavaScript("location.hash = \(text); true", completionHandler: nil)
+            }
+        }
         busy = true
         let drive = FileManager.default.fileExists(atPath: statusPath + ".go")
         let send = FileManager.default.fileExists(atPath: statusPath + ".send")

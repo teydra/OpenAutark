@@ -126,7 +126,7 @@ jobs:
               for device in devices:
                   if not device.get("isAvailable") or not device["name"].startswith("iPhone"):
                       continue
-                  rank = (version, 1 if "Pro" in device["name"] and "Max" not in device["name"] else 0, device["name"])
+                  rank = (version, 2 if "Pro Max" in device["name"] else (1 if "Pro" in device["name"] else 0), device["name"])
                   if best is None or rank > best[0]:
                       best = (rank, device["udid"], device["name"], runtime)
           print(best[1])

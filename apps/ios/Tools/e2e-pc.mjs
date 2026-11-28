@@ -66,6 +66,15 @@ const state = await owner.call('remote.state');
 const remoteId = String(state.self.remoteId).replace(/\D/g, '');
 const agent = (await owner.call('agents.list'))[0];
 const chat = await owner.call('chats.create', { title: 'Vom iPhone', agentIds: [agent.id] });
+// App Store shots: a believable demo company – a few more chats and tasks, so the chat list and the task page are not empty.
+// Non-fatal: the run's proof is the pairing and the chat; a failed seed only leaves those pages emptier.
+try {
+  for (const title of ['Wochenplanung', 'Angebot Müller GmbH', 'Ideen für die Website']) await owner.call('chats.create', { title, agentIds: [agent.id] });
+  for (const [title, notes] of [['Angebot für Müller GmbH prüfen', 'Preise und Lieferzeit gegenlesen, dann freigeben.'], ['Newsletter für Dezember freigeben', 'Entwurf liegt im Chat Wochenplanung.'], ['Rechnung 2026-114 bestätigen', 'Betrag und Empfänger stimmen mit dem Angebot überein.']]) {
+    await owner.call('tasks.create', { title, notes, to: 'human', clientId: `seed-${title.length}` });
+  }
+  say('seeded', { chats: 3, tasks: 3 });
+} catch (error) { say('seeded', { error: String(error?.message ?? error) }); }
 writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, remoteId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port }));
 say('ready', { remoteId, chat: chat.id, agent: agent.name ?? agent.id });
 

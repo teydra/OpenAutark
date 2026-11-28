@@ -43,6 +43,7 @@ final class AutarkE2EUITests: XCTestCase {
         let requested = logEvents("request").last?["code"] as? String
         XCTAssertEqual(requested, shown, "the phone shows code \(shown) but the PC logged \(requested ?? "none")")
         shot("01-koppeln-wartet.png")
+        hires("1-koppeln")
 
         // 2. The PC accepts, and the native app displays the correct phone UI route and composer.
         guard require(wait(90) { !self.logEvents("phone-listed").isEmpty }, "the PC never listed the phone") else { return }
@@ -78,6 +79,15 @@ final class AutarkE2EUITests: XCTestCase {
         }, "both messages must be visible together: \(statusText())") else { return }
 
         shot("04-chat-antwort.png")
+        hires("2-chat")
+        // App Store shots: the same running app on other pages of its own interface (non-fatal: the proof above is the test).
+        for (name, route) in [("3-chatliste", "#/chats"), ("4-aufgaben", "#/tasks"), ("5-geraete", "#/settings/devices")] {
+            try? route.write(toFile: statusFile + ".nav", atomically: true, encoding: .utf8)
+            Thread.sleep(forTimeInterval: 4)
+            hires(name)
+        }
+        try? ("#/chat/" + chatId).write(toFile: statusFile + ".nav", atomically: true, encoding: .utf8)
+        Thread.sleep(forTimeInterval: 2)
         print("AUTARK-E2E verified both visible messages and PC provenance: \(statusText())")
 
         // 5. The interface is the app's own: the PC's copy of it was replaced by a marker before the app paired (pc-up.sh,
@@ -176,6 +186,15 @@ final class AutarkE2EUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.5)
         }
         return check()
+    }
+
+    /// Asks the runner script (Tools/e2e-sim.sh) for a native-resolution Simulator screenshot (store-<name>.png); never fails the test.
+    @MainActor private func hires(_ name: String) {
+        let done = shots + "/hires-" + name + ".done"
+        try? FileManager.default.removeItem(atPath: done)
+        try? Data().write(to: URL(fileURLWithPath: shots + "/hires-" + name + ".req"), options: .atomic)
+        let ok = wait(20) { FileManager.default.fileExists(atPath: done) }
+        print("AUTARK-E2E hires \(name) \(ok ? "taken" : "NOT taken")")
     }
 
     @MainActor private func shot(_ name: String) {
