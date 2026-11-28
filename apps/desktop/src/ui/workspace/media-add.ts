@@ -13,7 +13,7 @@ export const PHONE_TAG = 'from phone';
 export interface AddDeps {
   upload(file: File): Promise<FileRef>;
   describe(params: { fileId: string; tags?: string[] }): Promise<MediaInfo>;
-  /** True inside the Android app or the iPhone web app (pwa/native.ts isPhoneApp). */
+  /** True inside a phone app (pwa/native.ts isPhoneApp). */
   phone: boolean;
 }
 

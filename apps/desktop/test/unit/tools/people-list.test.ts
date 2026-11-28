@@ -35,7 +35,7 @@ test('people.list: the owner and colleagues who are not revoked – name, title,
   const h = setup([
     person(HUMAN_ID, '', { owner: true, title: 'CEO' }),
     person('per_anna000000', 'Anna Berg', { title: 'Designer', managerId: HUMAN_ID, devices: [{ id: 'dev_1', name: 'Phone', createdAt: 0 }] }),
-    person('per_ben0000000', 'Ben Ott', { status: 'invited', managerId: 'ag_ava', inviteOpenUntil: 99 }),
+    person('per_ben0000000', 'Ben Ott', { status: 'invited', managerId: 'ag_ava' }),
     person('per_gone000000', 'Gone', { status: 'revoked' }),
   ]);
   const out = await h.list();

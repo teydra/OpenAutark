@@ -41,7 +41,7 @@ function rig(verdict: 'open' | 'ask' | 'closed' = 'ask') {
     },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  const methods = ['pwa.link', 'secrets.export', 'system.restore', 'people.invite', 'remote.connect', 'security.answer', 'settings.update',
+  const methods = ['phone.pairLink', 'secrets.export', 'system.restore', 'remote.connect', 'security.answer', 'settings.update',
     'chats.list', 'messages.send', 'agents.update', 'agents.create', 'files.writePath', 'files.readPath', 'secrets.save', 'secrets.list', 'companies.tool', 'privacy.purgeProviderHistory'];
   for (const method of methods) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
@@ -85,15 +85,15 @@ test('isPersonScope: the marked owner sessions and the phone; never an agent or 
 test('an agent\'s wf and a runtime.json token are refused the person\'s own methods in every mode; the window and the phone pass', async () => {
   const r = rig('open'); // even with every switch open (Trust AI mode)
   for (const scope of [AGENT, PLAIN]) {
-    for (const [method, params] of [['pwa.link', {}], ['secrets.export', { dir: 'C:\\x' }], ['system.restore', { path: 'C:\\b' }], ['people.invite', { id: 'p1' }],
+    for (const [method, params] of [['phone.pairLink', {}], ['secrets.export', { dir: 'C:\\x' }], ['system.restore', { path: 'C:\\b' }],
       ['remote.connect', { target: '123' }], ['security.answer', { id: 'a', answer: 'once' }], ['settings.update', { security: { mode: 'trust' } }]] as const) {
       await assert.rejects(r.call(method, params, scope), /Mia|person/, `${method} for ${JSON.stringify(scope)}`);
     }
   }
   assert.deepEqual(r.ran, []);
-  await r.call('pwa.link', {}, WINDOW);
+  await r.call('phone.pairLink', {}, WINDOW);
   await r.call('settings.update', { security: { mode: 'trust' } }, PHONE);
-  assert.deepEqual(r.ran, ['pwa.link', 'settings.update']);
+  assert.deepEqual(r.ran, ['phone.pairLink', 'settings.update']);
   assert.equal(r.gated.length, 0, 'the person is never gated');
 });
 
@@ -101,11 +101,11 @@ test('Trust AI mode stays open: an agent\'s wf exports as before; the security s
   const trust = rigWithMode('trust');
   await trust.call('secrets.export', { dir: 'C:\\x' }, AGENT);
   assert.deepEqual(trust.ran, ['secrets.export']);
-  for (const [method, params] of [['security.answer', { id: 'a', answer: 'once' }], ['settings.update', { security: { mode: 'secure' } }], ['pwa.link', {}], ['people.invite', { id: 'p1' }]] as const) {
+  for (const [method, params] of [['security.answer', { id: 'a', answer: 'once' }], ['settings.update', { security: { mode: 'secure' } }], ['phone.pairLink', {}]] as const) {
     await assert.rejects(trust.call(method, params, AGENT), /Mia|person/);
   }
   const secure = rigWithMode('secure');
-  await assert.rejects(secure.call('pwa.link', {}, AGENT), /Mia|person/);
+  await assert.rejects(secure.call('phone.pairLink', {}, AGENT), /Mia|person/);
 });
 
 /** The rig with a security service that names its mode. */
@@ -116,7 +116,7 @@ function rigWithMode(mode: 'trust' | 'secure') {
     security: { current: () => ({ mode }), check: () => 'open', gate: async () => ({ ok: true }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'secrets.export', 'people.invite', 'security.answer', 'settings.update']) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of ['phone.pairLink', 'secrets.export', 'security.answer', 'settings.update']) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));

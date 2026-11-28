@@ -84,13 +84,13 @@ export const release = {
 
 // Every platform, in the order the site shows them: PC first, then phone.
 // Each gets its own page at /download/<id>/ with one big button and the install steps (build.mjs).
-// `file` is the release asset behind the button; the iPhone has none (the web app at /app/, added to the Home Screen).
+// `file` is the release asset behind the button; the iPhone has none yet (its app is on its way).
 export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
   { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: 'Universal · Apple silicon + Intel · DMG', file: NAMES.files.macDmg, alt: { label: 'ZIP', file: NAMES.files.macZip } },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },
-  { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'Web app · Home Screen · iOS 17 or newer', file: null },
+  { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'App on its way · not available yet', file: null },
 ];
 export const platformKinds = [{ id: 'pc', label: 'PC' }, { id: 'phone', label: 'Phone' }];
 
@@ -151,7 +151,7 @@ export const pages = [
 export const movedPages = [{ from: 'safety', to: 'access' }];
 
 // Pages that are built but stay out of the sitemap and search results (robots noindex).
-export const unlisted = ['pair', 'app', 'stats'];
+export const unlisted = ['pair', 'stats'];
 
 // Anonymous counters (25.11.2026): a click on a download button adds 1 to one counter per day and platform in the
 // Firestore of the Autark feedback project (rules: apps/desktop/resources/feedback/firestore.rules, privacy: /privacy/).
@@ -172,27 +172,3 @@ function readCounts() {
   return { project, key, authKey: API_KEY.test(authKey) ? authKey : '' };
 }
 export const counts = readCounts();
-
-// Where the iPhone web app lives (pages/app.mjs; its shell is generated from apps/desktop/src/ui/hosted into src/app/):
-// origin plus folder, no trailing slash. It needs an origin of its own: browser storage and WebCrypto keys belong to an
-// origin, not a path, and the phone's key and token there reach every PC of the person. So never the host the site sits
-// on behind Meta Jarvis (its SPA and /telecoding are built and deployed elsewhere) – build.mjs refuses that. Today: the
-// Autark Vercel project's own host, in a folder outside the site's base path (the Meta Jarvis rewrite only reaches
-// /autark/…); with an own domain: app.<domain>/app. APP_URL builds for another address.
-export const appUrl = (process.env.APP_URL || 'https://autark-theta.vercel.app/app').trim().replace(/\/+$/, '');
-
-/** Why `url` cannot carry the iPhone app next to a site at `siteUrl` (undefined: it can). */
-export function appOriginProblem(url, siteUrl = site.url) {
-  let app;
-  try { app = new URL(`${url}/`); } catch { return `APP_URL is no address: ${url}`; }
-  if (app.protocol !== 'https:' && app.hostname !== 'localhost' && app.hostname !== '127.0.0.1') return 'The iPhone app needs https.';
-  const shared = [new URL(`${siteUrl}/`).host, 'metajarvis.teydralab.com'];
-  if (shared.includes(app.host)) return `The iPhone app cannot share ${app.host} with the site or Meta Jarvis: storage and keys belong to the origin.`;
-  if (app.pathname === '/') return 'The iPhone app needs a folder of its own (e.g. https://app.example.com/app).';
-  const base = new URL(`${siteUrl}/`).pathname;
-  if (base !== '/' && app.pathname.startsWith(base)) return `The iPhone app's folder must lie outside the site's base path ${base}.`;
-  return undefined;
-}
-// The meeting server the iPhone app pairs through: the same one every PC uses (apps/desktop shared/model/relay.ts
-// DEFAULT_RELAY); AUTARK_RELAY builds the site against another one (a local test server).
-export const appRelay = (process.env.AUTARK_RELAY || 'wss://telecoding-relay.onrender.com/autark').trim();

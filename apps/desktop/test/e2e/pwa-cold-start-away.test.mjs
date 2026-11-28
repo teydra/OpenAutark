@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from './lib/phone.mjs';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 
 function installedChannel() {
@@ -21,28 +22,27 @@ test('a cold start without the PC says so within 2 s and claims no empty lists',
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const rpc = runtime.client;
-  await rpc.call('pwa.enable', { enabled: true, bind: 'lan' });
-  const link = await rpc.call('pwa.link', { name: 'Cold start fixture' });
-  const url = new URL(link.url);
-  const origin = `http://localhost:${url.port}`;
+  const { token: paired } = pairTestPhone(runtime.dataDir, { name: 'Cold start fixture' });
+  const app = await servePhone(runtime.port);
+  t.after(() => app.close());
 
   const browser = await chromium.launch({ channel, headless: true });
   t.after(() => browser.close());
   // one context: the token (localStorage) stays like in the phone app; no copy of the data is kept yet (fresh pairing)
   const context = await browser.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  let pcAway = true;
-  // the PC does not answer: every socket closes at once (as an unreachable address does), until pcAway is false
+  let pcAway = false; // the first start reaches the PC (the page keeps its token when its socket opens); then the PC goes away
+  // the PC does not answer: every socket closes at once (as an unreachable address does), until pcAway is false again
   await context.routeWebSocket(/\/ws$/, (ws) => {
     if (pcAway) { ws.close(); return; }
     ws.connectToServer();
   });
   const page = await context.newPage();
-  // the pairing link stores the token; the page is then reloaded cold, as an app start with the PC gone
+  // the page takes the token from its address as the phone app hands it over and keeps it once the PC answers; the PC then goes away and the page is reloaded cold, as an app start with the PC gone
   await page.addInitScript(() => { try { indexedDB.deleteDatabase('workforce'); } catch { /* none */ } });
-  await page.goto(`${origin}/${url.hash}`);
+  await page.goto(`${app.url}/#token=${paired}`);
   await page.locator('.mobile-shell').waitFor();
-  const token = await page.evaluate(() => localStorage.getItem('wf.token'));
-  assert.ok(token, 'the pairing link left its token');
+  await page.waitForFunction(() => localStorage.getItem('wf.token'), undefined, { timeout: 30_000 });
+  pcAway = true;
   await page.evaluate(() => { location.hash = '#/tasks'; });
   const started = Date.now();
   await page.reload();

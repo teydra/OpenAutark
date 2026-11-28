@@ -11,7 +11,7 @@ import type { Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { DueTimer } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../remote/requests.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { KvRepo } from '../store/kv.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';

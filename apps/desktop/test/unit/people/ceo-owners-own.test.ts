@@ -1,7 +1,6 @@
 // F13 review (16.11.2026): what stays the owner's own beside a second CEO – his default 1:1 with a bridged contact in it,
 // the private start of a chat that later became a group, his membership of a company chat, the setup of his personal
-// agents (private space, reporting to him), the titles of his private chats with a member, people's own rooms, and
-// the HTTPS ceiling of the invite methods.
+// agents (private space, reporting to him), the titles of his private chats with a member and people's own rooms.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -15,7 +14,7 @@ import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
-import type { Person, PersonChat } from '../../../src/shared/model/people.ts';
+import type { PersonChat } from '../../../src/shared/model/people.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 
@@ -138,16 +137,4 @@ test("an agents' room a member joins later is people's own; a CEO writing in one
   await ceo.call('messages.send', { conversationId: agents.id, body: 'Hi team' });
   assert.equal(companyChat(r.db, agents.id), true);
   assert.ok(bodies(await ceo.call<Message[]>('messages.list', { conversationId: agents.id })).includes('agents early'));
-});
-
-test("a CEO's invite methods keep the owner's HTTPS ceiling", async (t) => {
-  const { r, scope, ceo } = await withCeo();
-  t.after(() => r.cleanup());
-  const lan = new TestClient(r.server, { ...scope, secure: false });
-  const cara = await lan.call<Person>('people.save', { name: 'Cara Diaz' });
-  await assert.rejects(lan.call('people.invite', { id: cara.id }), /HTTPS/);
-  await assert.rejects(lan.call('people.closeInvite', { id: cara.id }), /HTTPS/);
-  const allowed = (await lan.call<{ allowedMethods: string[] }>('session.info')).allowedMethods;
-  assert.ok(!allowed.includes('people.invite') && allowed.includes('agents.update') && allowed.includes('people.save'));
-  assert.match((await ceo.call<{ url: string }>('people.invite', { id: cara.id })).url, /#join=/);
 });

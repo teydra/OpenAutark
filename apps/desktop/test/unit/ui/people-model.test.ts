@@ -42,8 +42,8 @@ test('F14: invited people are not in the org chart until they join; the owner al
   assert.deepEqual(chart.people[0].people.map((entry) => entry.person.id), ['per_a']);
 });
 
-test('F13: Add person – the person Accept makes, the request slot\'s line, a link a browser elsewhere can open', async () => {
-  const { browserReachable, newPersonOf, requestSlotHint } = await import('../../../src/ui/team/people-model.ts');
+test('F13: Add person – the person Accept makes and the request slot\'s line', async () => {
+  const { newPersonOf, requestSlotHint } = await import('../../../src/ui/team/people-model.ts');
   assert.equal(newPersonOf({ name: '  ', title: 'Designer', managerId: 'human' }), undefined, 'no name, nothing to accept');
   assert.deepEqual(newPersonOf({ name: ' Anna Berg ', title: ' ', managerId: '' }), { name: 'Anna Berg' }, 'top of the org: no manager');
   assert.deepEqual(newPersonOf({ name: 'Anna', title: 'Designer ', managerId: 'ag_1' }), { name: 'Anna', title: 'Designer', managerId: 'ag_1' });
@@ -51,12 +51,9 @@ test('F13: Add person – the person Accept makes, the request slot\'s line, a l
   assert.equal(requestSlotHint({ named: false, waiting: 2 }), '2 devices ask to connect · enter their name above to accept');
   assert.equal(requestSlotHint({ named: true, waiting: 0 }), 'Waiting for their phone or PC to ask');
   assert.match(requestSlotHint({ named: true, waiting: 0, accepted: 'Anna' }), /^Accepted · Anna is added as their device connects/);
-  assert.equal(browserReachable(['http://localhost:7300', 'http://127.0.0.1:7300']), false, 'only this PC');
-  assert.equal(browserReachable(['http://localhost:7300', 'http://192.168.1.20:7300']), true, 'the network');
-  assert.equal(browserReachable(['https://pc.tailnet.ts.net']), true, 'the tailnet');
 });
 
-test('F13: a second CEO – the role choice, its line for either role, and the role Accept and Copy link carry', async () => {
+test('F13: a second CEO – the role choice, its line for either role, and the role Accept carries', async () => {
   const { newPersonOf, ROLE_OPTIONS, roleHint } = await import('../../../src/ui/team/people-model.ts');
   assert.deepEqual(newPersonOf({ name: 'Anna', title: '', managerId: '', role: 'ceo' }), { name: 'Anna', role: 'ceo' });
   assert.deepEqual(newPersonOf({ name: 'Anna', title: '', managerId: 'human', role: 'member' }), { name: 'Anna', managerId: 'human' }, 'a member is the default: no role sent');
@@ -85,7 +82,7 @@ test('F13/F14 wiring: Add › Person is a page (a pushed screen on the phone), a
   assert.match(read('lib/people.ts'), /rpc\.on\('person\.removed', \(\{ id \}\) => dropPerson\(id\)\)/);
 });
 
-test('17.11.2026 (F13 Pop-up, Mika draft 3+4) / 20.11.2026 (one way): "Invite a device" is a card on the person page – this PC\'s code, their request with Accept as them, a link for a browser', () => {
+test('17.11.2026 (F13 Pop-up, Mika draft 3+4) / 20.11.2026 (one way): "Invite a device" is a card on the person page – this PC\'s code, their request with Accept as them (no browser link since 27.11.2026)', () => {
   const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
   const join = read('team/PersonJoin.tsx');
   assert.doesNotMatch(join, /<Dialog/, 'no modal dialog');
@@ -93,7 +90,7 @@ test('17.11.2026 (F13 Pop-up, Mika draft 3+4) / 20.11.2026 (one way): "Invite a 
   assert.match(join, /if \(event\.key === 'Escape'\) \{ event\.stopPropagation\(\); props\.onClose\(\); \}/);
   assert.match(join, /<CodeRow \/>/, 'this PC\'s connect code, as on Add person');
   assert.match(join, /<IncomingRow key=\{request\.id\} request=\{request\} people=\{\[person\]\} personId=\{person\.id\}/, 'Accept makes it their device');
-  assert.match(join, /rpc\.call\('people\.invite', \{ id: person\.id \}\)/, 'the link for a browser');
+  assert.doesNotMatch(join, /people\.invite|Copy link/, 'no link for a browser');
   assert.doesNotMatch(join, /invite\.code|Show code/, 'no person-scoped 6-digit code: one way');
   assert.match(read('settings/connect-rows.tsx'), /useState\(props\.personId \?\? \(employee \? NEW_PERSON : ''\)\)/, 'a given person first; Eine-ID: a new member opens with the name field');
   assert.doesNotMatch(read('team/person-dialogs.tsx'), /<PersonJoin/, 'not mounted as a dialog');
@@ -110,14 +107,6 @@ test('a task owner can be a person; For you holds only your own to-dos', () => {
   assert.equal(onForYouList({ assigneeKind: 'human', assigneeId: 'owner', status: 'open' }), false, 'the CEO\'s, seen on a person\'s device');
   assert.equal(onForYouList({ assigneeKind: 'human', status: 'open', kind: 'quest' }), false, 'a quest of the person\'s is a goal: never on the list or the badge');
   assert.equal(onForYouList({ assigneeKind: 'human', status: 'open', kind: 'todo' }), true);
-});
-
-test('an invite address (#join=<ticket>) is recognised; other fragments are not', async () => {
-  const { joinTicket } = await import('../../../src/ui/pwa/join.ts');
-  const ticket = 'A'.repeat(43);
-  assert.equal(joinTicket(`#join=${ticket}`), ticket);
-  assert.equal(joinTicket(`#connect=${ticket}`), undefined);
-  assert.equal(joinTicket('#join=short'), undefined);
 });
 
 test('the caller\'s own identity is the profile button\'s everywhere: Team › People, "Reports to" choices, names', async () => {

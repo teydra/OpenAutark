@@ -7,7 +7,7 @@ import type { Agent, Space } from '../model/org.ts';
 import type { ConversationSummary, Message } from '../model/chat.ts';
 import type { Schedule, TaskView } from '../model/tasks.ts';
 import type { Account, ModelInfo, UsageSummary } from '../model/providers.ts';
-import type { Device, PwaState } from '../model/devices.ts';
+import type { Device } from '../model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { FeedbackReport, Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
@@ -33,8 +33,6 @@ export interface EventMap {
   // tasks
   'task.upserted': TaskView;
   'task.removed': { id: string; conversationId?: string }; // no conversationId: a chat-free task (B-054)
-  /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
-  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
   'schedule.upserted': Schedule;
   'schedule.removed': { id: string };
   /** B-041 My day (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
@@ -69,7 +67,6 @@ export interface EventMap {
   'settings.notice': { text?: string };
   'device.upserted': Device;
   'device.removed': { id: string };
-  'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup at this app's start ended (main/broker-setup.ts, forwarded from main);
    *  the computer tools say it while the secure desktop is out of reach (runtime/computer/broker.ts). */

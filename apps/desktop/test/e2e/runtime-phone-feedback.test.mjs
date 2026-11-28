@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { connect, startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone } from './lib/phone.mjs';
 import { feedbackSubmitFixture } from './lib/feedback-submit.mjs';
 
 /** A tiny valid PNG header (IHDR 4×3) – enough for type sniffing and the image size. */
@@ -22,17 +23,11 @@ function png() {
   return bytes;
 }
 
-/** Pairs a phone over the real HTTP pairing route (full access, the default link). */
+/** A phone accepted on the runtime as Accept in Settings › Devices does (lib/phone.mjs: full access, my own phone). */
 async function pair(runtime, name) {
-  await runtime.client.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
-  const link = await runtime.client.call('pwa.link', { name });
-  const secret = decodeURIComponent(new URL(link.url).hash.match(/pair=([^&]+)/)?.[1] ?? '');
-  const exchange = await fetch(`http://127.0.0.1:${runtime.port}/rpc`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret, name } }),
-  }).then((response) => response.json());
-  assert.ok(exchange.result?.token, 'the secret is exchanged for a device token');
-  return exchange.result;
+  const pairing = pairTestPhone(runtime.dataDir, { name });
+  assert.ok(pairing.token, 'the accepted phone has a device token');
+  return pairing;
 }
 
 test('a phone reports with a screenshot; the team PC fetches it from the mailbox', { timeout: 240_000 }, async (t) => {

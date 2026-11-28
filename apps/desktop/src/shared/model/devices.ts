@@ -101,26 +101,3 @@ export interface Device {
   loginsRefused?: { at: number };
 }
 
-export interface PwaState {
-  enabled: boolean;
-  urls: string[]; // reachable URLs (localhost, LAN, tailnet)
-  secure: boolean; // https available (needed for install/mic/push on phones)
-  /** Paired phones/browsers; `notifications` = the PC holds a push subscription from it. */
-  devices: Array<{ id: string; name: string; createdAt: number; lastSeenAt?: number; notifications?: boolean }>;
-  /** The PC can send Web Push: its VAPID key is available. */
-  pushReady: boolean;
-  vapidPublicKey?: string; // base64url VAPID public key for PushManager.subscribe (when pushReady)
-}
-
-/**
- * What a phone/browser needs to turn notifications on (pwa.pushConfig, open to every paired
- * device): whether the PC can push, the key to subscribe with, and whether this very browser's
- * subscription is stored on the PC (the "On" state – a granted browser permission alone is not).
- */
-export interface PushConfig {
-  pushReady: boolean;
-  vapidPublicKey?: string;
-  subscribed: boolean;
-  /** Why push is not ready ("The PC could not prepare notifications." …), when it is not. */
-  reason?: string;
-}

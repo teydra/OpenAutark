@@ -17,7 +17,7 @@ import { OutageTracker, COOLING_END_MARGIN_MS, ONLINE_SETTLE_MS } from './outage
 import { turnAccounts, turnAccountUsable } from '../accounts/failure.ts';
 import { blockedUntil, isHealthy } from '../accounts/candidates.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../remote/requests.ts';
 
 export const REDELIVERY_LINE = 'Retrying interrupted work';
 export const REDELIVERY_NOTE = 'My last turn here was cut off before it answered; this is the next try.';

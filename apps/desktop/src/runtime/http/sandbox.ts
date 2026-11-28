@@ -1,10 +1,10 @@
-// ```app mini-tools for the PWA: `GET /sandbox/app?m=<messageId>&i=<blockIndex>&e=…&t=…` returns
+// ```app mini-tools for the phone app's page: `GET /sandbox/app?m=<messageId>&i=<blockIndex>&e=…&t=…` returns
 // the block's HTML wrapped in a sandbox document with the `wf` helper inlined (web-genui.md
 // §3/§7.9). The URL is a short-lived capability from `blocks.sandboxUrl` (sandbox-token.ts);
 // without a valid token the route answers 403. The UI frames it with sandbox="allow-scripts
 // allow-forms" (no allow-same-origin); the response CSP adds `sandbox` too, so the document runs
 // in an opaque origin even when opened directly.
-// Owns: loading the app HTML of a message and the sandbox document. Never: network access for
+// Owns: loading the app HTML of a message, the sandbox document and its CSP. Never: network access for
 // the frame (CSP connect-src 'none'), device tokens, or serving non-app content.
 
 import { readFile, stat } from 'node:fs/promises';
@@ -15,7 +15,25 @@ import { isId } from '../../shared/ids.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { BASE_HEADERS, sendError } from './body.ts';
 import { sandboxTokens } from './sandbox-token.ts';
-import { SANDBOX_CSP } from './static.ts';
+
+/**
+ * CSP of sandbox documents (```app mini-tools, web-genui.md §3): no network, no frames, no
+ * forms targets, no navigation base; `sandbox` keeps them in an opaque origin even when opened
+ * top-level, so they can never read the app's storage (device token).
+ */
+export const SANDBOX_CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  'img-src data: blob:',
+  'media-src blob: data:',
+  'font-src data:',
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+  'sandbox allow-scripts allow-forms',
+].join('; ');
 
 const META = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
 

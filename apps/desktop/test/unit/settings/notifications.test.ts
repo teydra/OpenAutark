@@ -70,21 +70,6 @@ test('quiet hours in the profile timezone suppress replies and finished work (al
   assert.equal(inQuietHours(at, 'Europe/Berlin', { from: '07:00', to: '07:00' }), false);
 });
 
-test('extra channels receive allowed pushes, can be removed, and failures are isolated', async () => {
-  const { service, pushed } = setup();
-  const received: string[] = [];
-  const remove = service.addChannel((input) => { received.push(input.title); });
-  service.addChannel(() => { throw new Error('broken channel'); });
-  service.addChannel(async () => { throw new Error('async broken'); });
-  service.notify({ kind: 'blocker', title: 'one', body: '' });
-  service.notify({ kind: 'info', title: 'never', body: '' });
-  remove();
-  service.notify({ kind: 'important', title: 'two', body: '' });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(received, ['one']);
-  assert.equal(pushed.length, 2);
-});
-
 test('same kind+tag within 3 s is pushed once', () => {
   const { service, pushed, time } = setup();
   service.notify({ kind: 'todo', title: 'a', body: '', taskId: 'task_1' });

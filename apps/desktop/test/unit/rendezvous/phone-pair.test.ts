@@ -33,9 +33,7 @@ async function pcWithPhones(deps: Partial<RemoteDeps> = {}) {
   const timers = new HandTimers();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name: 'Desk' });
   const mesh = new DeviceMesh({ db, identity, clock, log: silentLog, bus, timers, dial: async () => { throw new Error('no network'); } });
-  const settings = { get: () => ({ pwa: { enabled: false, bind: 'localhost' } }), update: () => undefined } as never;
-  const push = { subscribedDevices: () => new Set<string>(), publicKey: async () => 'key', removeDevice: () => undefined } as never;
-  const pwa = new PwaService({ db, clock, bus, log: silentLog, settings, push, port: () => 1, qr: async () => '', serveStatus: async () => undefined, interfaces: () => ({}) });
+  const pwa = new PwaService({ db, clock, bus });
   const shown: unknown[] = [];
   const notes: Array<{ title: string; body: string }> = [];
   const admitted: string[] = [];

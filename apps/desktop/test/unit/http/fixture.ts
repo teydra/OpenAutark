@@ -1,5 +1,5 @@
-// Test fixture for the runtime HTTP server: a temp UI directory, a stored blob, fake RPC / MCP /
-// PWA / pairing / mesh collaborators and a real HttpServer on an ephemeral loopback port.
+// Test fixture for the runtime HTTP server: a temp app folder (sandbox/wf.js), a stored blob, fake RPC / MCP /
+// device token / pairing / mesh collaborators and a real HttpServer on an ephemeral loopback port.
 
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
@@ -11,7 +11,7 @@ import type { Logger, RuntimeServices } from '../../../src/runtime/contracts.ts'
 import type { SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { HttpServer } from '../../../src/runtime/http/server.ts';
 import type { HttpServerDeps, McpReply, RpcConnection } from '../../../src/runtime/http/types.ts';
-import type { ClientScope, RpcResponse } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { PwaApi } from '../../../src/runtime/rpc/extras.ts';
 import { ManualClock, memoryDb, silentLog } from '../devices/fakes.ts';
 
@@ -27,7 +27,6 @@ export const MESSAGE_ID = 'msg_01jab3k9z7mx2c4q';
 export class FakeRpc {
   attached: Array<{ scope: ClientScope; connection: RpcConnection }> = [];
   detached = 0;
-  http: unknown[] = [];
 
   attach(connection: RpcConnection, scope: ClientScope): () => void {
     this.attached.push({ scope, connection });
@@ -37,35 +36,21 @@ export class FakeRpc {
     });
     return () => { this.detached++; };
   }
-
-  async handleHttp(frame: unknown): Promise<RpcResponse> {
-    this.http.push(frame);
-    const request = frame as { id: number; method: string };
-    if (request.method !== 'pwa.exchange') return { id: request.id, error: { code: 'forbidden', message: 'Not allowed without a token.' } };
-    return { id: request.id, result: { token: 'new-device-token', deviceId: 'dev_new' } };
-  }
 }
 
-export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost?: string; allowedHosts?: HttpServerDeps['allowedHosts']; log?: Logger } = {}) {
+export function fixture(options: { port?: number; allowedHosts?: HttpServerDeps['allowedHosts']; log?: Logger } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-http-'));
   const ui = path.join(root, 'ui');
-  mkdirSync(path.join(ui, 'chunks'), { recursive: true });
   mkdirSync(path.join(ui, 'sandbox'), { recursive: true });
-  mkdirSync(path.join(ui, 'icons'), { recursive: true });
-  writeFileSync(path.join(ui, 'index.html'), '<!doctype html><title>Workforce</title>');
-  writeFileSync(path.join(ui, 'main.js'), 'console.log("main")');
-  writeFileSync(path.join(ui, 'sw.js'), 'self.addEventListener("fetch", () => {})');
-  writeFileSync(path.join(ui, 'manifest.webmanifest'), '{"name":"Workforce"}');
-  writeFileSync(path.join(ui, 'chunks', 'chat-ABCDEFGH.js'), 'export const x = 1');
+  writeFileSync(path.join(ui, 'index.html'), '<!doctype html><title>Workforce</title>'); // the PC never serves it (owner 27.11.2026)
   writeFileSync(path.join(ui, 'sandbox', 'wf.js'), 'window.wf = { ready: true }; // </script> inside');
-  writeFileSync(path.join(ui, 'icons', 'icon.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   writeFileSync(path.join(root, 'secret.txt'), 'top secret');
   const blob = path.join(root, 'blob.bin');
   writeFileSync(blob, BLOB_TEXT);
 
   const clock = new ManualClock();
   const bus = new Bus((error) => { throw error; });
-  const settings = { pwa: { enabled: options.pwaEnabled ?? false, bind: 'localhost' as const } };
+  const settings = { devices: { peer: 'lan' as const } };
   const services = {
     log: silentLog,
     clock,
@@ -93,14 +78,12 @@ export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost
       return { status: 200, body: { jsonrpc: '2.0', id: (body as { id?: number }).id ?? null, result: { ok: true } }, headers: { 'Mcp-Session-Id': 'session-1' } };
     },
   };
-  let servedUrls: string[] = ['http://localhost:47811'];
   const authCalls: string[] = [];
   const pwa = {
     authenticate: (token: string): ClientScope | undefined => {
       authCalls.push(token);
       return token === DEVICE_TOKEN ? { kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo'] } : undefined;
     },
-    state: async () => ({ enabled: true, urls: servedUrls, secure: false, devices: [], pushReady: false }),
     revoked: (token: string) => token === REMOVED_TOKEN,
   } as unknown as PwaApi;
   const pairCalls: Array<{ body: unknown; remote: { address?: string } }> = [];
@@ -121,7 +104,7 @@ export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost
     staticDir: ui,
     launchToken: LAUNCH_TOKEN,
     personToken: PERSON_TOKEN,
-    bind: () => ({ host: options.bindHost ?? '127.0.0.1', port: options.port ?? 0 }),
+    port: options.port ?? 0,
     allowedHosts: options.allowedHosts,
     log: options.log ?? silentLog,
     helloTimeoutMs: 2_000,
@@ -129,7 +112,6 @@ export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost
 
   return {
     root, ui, services, clock, bus, settings, rpc, mcpCalls, pairCalls, accepted, server, authCalls,
-    setServedUrls(urls: string[]) { servedUrls = urls; },
     async close() {
       await server.close();
       rmSync(root, { recursive: true, force: true });

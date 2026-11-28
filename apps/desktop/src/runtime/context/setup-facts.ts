@@ -1,5 +1,5 @@
 // The app's live state: what is really connected right now – first run, spaces, agents per space with their
-// managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones/browsers,
+// managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones,
 // chat bridges – returned by the read tool app.status (tools/builtin/app-status.ts; G1: was setup.status), one call away
 // for every agent; no turn carries them (E1, 01.11.2026: the list in every manager turn read like a checklist of the app
 // to work through). The models that answer decisions and search by meaning stand by name (usesLine, also models.list).
@@ -19,7 +19,7 @@ import { DECISION_PROVIDER, type AccountState, type ModelInfo, type ProviderId }
 import type { BridgeStatus } from '../../shared/model/bridges.ts';
 import { chosenFor, useValue, USE_AUTO, USE_LOCAL, USE_OFF } from '../../shared/model/models-uses.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { TokenService } from '../pwa/tokens.ts';
+import { DevicesRepo } from '../devices/repo.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
@@ -46,8 +46,8 @@ export interface SetupFacts {
   /** What answers these two uses now, in words (useWords). */
   uses?: UseWords;
   linkedPcs?: Array<{ name: string; online: boolean }>;
-  /** B-078 (D5): access is the accepted rows – `bind` only when browsers reach this PC beyond itself (lan, tailscale). */
-  phones?: { bind?: string; paired: number };
+  /** B-078 (D5): access is the accepted rows – my own phones' count. */
+  phones?: { paired: number };
   bridges?: { telegram: number; byStatus: Partial<Record<BridgeStatus, number>> };
 }
 
@@ -181,13 +181,7 @@ export function collectSetupFacts(services: RuntimeServices): SetupFacts {
   });
   read('uses', () => useWords(services));
   read('linkedPcs', () => linkedPcs(services));
-  read('phones', () => {
-    const settings = services.settings.get();
-    const paired = new TokenService(services.db, services.clock).devices().length;
-    const phones: NonNullable<SetupFacts['phones']> = { paired };
-    if (settings.pwa?.bind && settings.pwa.bind !== 'localhost') phones.bind = settings.pwa.bind;
-    return phones;
-  });
+  read('phones', () => ({ paired: new DevicesRepo(services.db).list({ kinds: ['phone'] }).filter((device) => !device.personId).length }));
   read('bridges', () => {
     const telegram = new BridgeRepo(services.db).list().filter((bridge) => bridge.kind === 'telegram');
     const byStatus: Partial<Record<BridgeStatus, number>> = {};
@@ -251,10 +245,7 @@ function lines(facts: SetupFacts): string[] {
   if (facts.uses) add(300, usesText(facts.uses));
   if (facts.routing) add(70, `Routing: cost mode ${facts.routing.costMode} · paid API fallback ${facts.routing.paidFallback ? 'on' : 'off'}`);
   if (facts.linkedPcs) out.push(listLine('- Linked PCs: ', facts.linkedPcs.map((pc) => `${name(pc.name)} (${pc.online ? 'online' : 'offline'})`), 130));
-  if (facts.phones) {
-    const phones = facts.phones;
-    add(100, `Paired phones/browsers: ${phones.paired}${phones.bind ? ` · browsers reach this PC over ${phones.bind}` : ''}`);
-  }
+  if (facts.phones) add(100, `Paired phones: ${facts.phones.paired}`);
   if (facts.bridges) {
     const statuses = Object.entries(facts.bridges.byStatus).map(([status, count]) => `${count} ${status}`).join(', ');
     add(90, `Chat bridges: ${facts.bridges.telegram ? `Telegram on – ${plural(facts.bridges.telegram, 'chat')} (${statuses})` : 'Telegram off'}`);

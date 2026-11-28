@@ -24,7 +24,7 @@ export const PERSON_ONLY: ReadonlySet<string> = new Set([
   'security.saveTopic', 'security.answer', // the security texts and the answers to its requests
   'secrets.export', 'companies.export', // the stored values, readable
   'system.restore', // old data back – an older security section with it
-  'pwa.link', 'phone.pairLink', 'people.invite', // a new device or person token
+  'phone.pairLink', // a new device token
   'remote.connect', 'remote.decide', // a linked PC: its settings and tool calls reach this one
   'remote.name', // Eine-ID: the name I give myself as a new member of another company
   'remote.confirm', // review H1: yes to this PC becoming one of another person's devices (a full mirror)
@@ -36,7 +36,7 @@ const READS: ReadonlySet<string> = new Set([
   'list', 'get', 'read', 'search', 'state', 'status', 'info', 'history', 'thread', 'members', 'preview', 'sources', 'catalog',
   'topics', 'requests', 'apps', 'uses', 'recent', 'getPolicy', 'meta', 'items', 'positions', 'position', 'activity', 'log',
   'runs', 'core', 'templates', 'org', 'groups', 'folder', 'fillChoices', 'diagnostics', 'resources', 'root',
-  'restartReadiness', 'restoreStatus', 'localModels', 'forModel', 'methods', 'pcs', 'audit', 'chats', 'pushConfig', 'pull',
+  'restartReadiness', 'restoreStatus', 'localModels', 'forModel', 'methods', 'pcs', 'audit', 'chats', 'pull',
   'pullPart', 'subscribe', 'unsubscribe', 'awaitJoin', 'nearby', 'validateAdd', 'appHtml', 'file', 'sandboxUrl', 'live',
   'realtimePull', 'providerHistories', 'openFolder', 'openHome', 'export', 'refresh', 'securityLog', 'detect', 'test',
   'inboxList', 'inboxFetch', 'inboxImage',

@@ -4,7 +4,7 @@
 // agent's own `wf` (its id, http/ws.ts) and whatever read <data>/runtime.json (no id: a shell, a script, another
 // company's runtime). For those:
 // - the security setup (security.saveTopic, security.answer, settings.update with `security`) and the links that make a
-//   new device or person token (pwa.link, phone.pairLink, people.invite – such a token is a person session, REVIEW-2 5) are
+//   new device token (phone.pairLink – such a token is a person session, REVIEW-2 5) are
 //   refused in every mode, the rest of rpc-map.ts PERSON_ONLY (exports, restore, linked PCs) in Secure mode – Trust AI
 //   stays the open system;
 // - an approval request's to-do (client id apr:…, tasks/approval-todo.ts) is not finished, changed or removed through
@@ -27,7 +27,7 @@ import { methodNeed } from './rpc-map.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
 
 /** The person's own methods in every mode; the rest of rpc-map.ts PERSON_ONLY only in Secure mode. */
-const ALWAYS_PERSON: ReadonlySet<string> = new Set(['security.saveTopic', 'security.answer', 'pwa.link', 'phone.pairLink', 'people.invite']);
+const ALWAYS_PERSON: ReadonlySet<string> = new Set(['security.saveTopic', 'security.answer', 'phone.pairLink']);
 /** The tasks/todos methods that only read a to-do (an approval to-do stays readable). */
 const TODO_READS: ReadonlySet<string> = new Set(['tasks.get', 'tasks.list', 'todos.list']);
 
@@ -108,7 +108,7 @@ export function personOnlyText(method: string, name: string): string {
   if (method === 'security.answer') return `Answering a security request is ${name}'s own step; their answer reaches me as a wake.`;
   if (method === 'security.saveTopic') return `${name} saves the security texts in Settings › Security. In Trust AI mode I change an agreement in its file under security/trust/ when ${name} clearly wants that change.`;
   if (method === 'settings.update') return `The security mode and its switches are ${name}'s; they change them in Settings › Security.`;
-  if (method === 'pwa.link' || method === 'phone.pairLink' || method === 'people.invite') return `A link for a new phone, browser or person is ${name}'s own step: they add it in Settings › Devices › Add a device. I tell ${name} what it is for, and they make it there.`;
+  if (method === 'phone.pairLink') return `A link for a new phone is ${name}'s own step: they add it in Settings › Devices › Add a device. I tell ${name} what it is for, and they make it there.`;
   return `${method} is ${name}'s own step: the app takes it only from ${name} themselves – Autark's window or their phone –, never from a wf or a script. I tell ${name} what it is for, and they do it there.`;
 }
 

@@ -5,8 +5,7 @@
 // C8: external agents ('ext:api:' members) are listed by their label as "External agent";
 // removing one ends its access at once. "Connect external agent" (chats.connectExternal,
 // session.can; not in system or archived chats) asks for a name and shows the agent's token once,
-// with Copy, until Done – together with the `/ws` address(es) it can use (the PC: pwa.state through
-// shared externalSocketUrls, read again after every reconnect – lib/use-load.ts; a phone: the address it reached the PC on).
+// with Copy, until Done – together with the `/ws` address it uses (this PC's loopback, in the answer).
 // F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries, history rule).
 // B-078 D7: a 1:1 stays two – it has no "Add"; "Start a group with them" opens New chat with its members chosen.
 // Owns: member rows, the picker and the connect form. Never: deletes agents (only membership),
@@ -15,10 +14,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../../lib/context-menu.tsx';
 import type { ConversationSummary, Member } from '../../../shared/model/chat.ts';
-import { externalAgentName, externalSocketUrls, isExternalAgent, type ExternalAgentToken } from '../../../shared/model/external-agents.ts';
+import { externalAgentName, isExternalAgent, type ExternalAgentToken } from '../../../shared/model/external-agents.ts';
 import { agentMembers } from '../../lib/avatar.tsx';
-import { platform } from '../../lib/platform.ts';
-import { inHostedApp } from '../../pwa/native.ts';
 import { go } from '../../lib/router.ts';
 import { errorText, rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
@@ -28,7 +25,6 @@ import { newChatOpen } from '../../lib/shell-state.ts';
 import { canStartChat } from '../../shell/gates.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, Button, confirm, Icon, Popover } from '../../lib/ui.tsx';
-import { useLoad } from '../../lib/use-load.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
 import { HistoryRow, PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
 
@@ -138,30 +134,12 @@ function AddMember(props: { chat: ConversationSummary }) {
   );
 }
 
-/** C8: the `/ws` addresses an external agent can use – the PC's (pwa.state), else the one this page reached the PC on. */
-function useSocketUrls(): string[] {
-  const [urls, setUrls] = useState<string[]>([]);
-  useLoad(() => {
-    if (!can('pwa.state')) {
-      // Inside the iPhone web app the page's host is the website, not the PC: no address to show.
-      const web = platform === 'pwa' && !inHostedApp() && (location.protocol === 'https:' || location.protocol === 'http:') && location.host;
-      if (web) setUrls([`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`]);
-      return;
-    }
-    let alive = true;
-    rpc.call('pwa.state').then((state) => { if (alive) setUrls(externalSocketUrls(state)); }, () => undefined);
-    return () => { alive = false; };
-  }, []);
-  return urls;
-}
-
 /** C8: names the external agent, then shows its token once (Copy, Done – the token is gone after Done). */
 function ConnectExternal(props: { chat: ConversationSummary; onClose: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [made, setMade] = useState<ExternalAgentToken | null>(null);
-  const urls = useSocketUrls();
   const submit = async () => {
     setBusy(true);
     setProblem(null);
@@ -183,8 +161,8 @@ function ConnectExternal(props: { chat: ConversationSummary; onClose: () => void
           <span>Token for {externalAgentName(made.memberId)}</span>
           <input class="input" type="text" readOnly spellcheck={false} value={made.token} onFocus={(event) => (event.currentTarget as HTMLInputElement).select()} />
           <small style={{ overflowWrap: 'anywhere' }}>
-            Shown only this once. The agent connects to {urls.length ? urls.join(' or ') : "this PC's /ws address"} and sends it as the token of its first message.
-            From another computer it connects over the tailnet or the HTTPS address. It can read and write in this chat only and never approves anything.
+            Shown only this once. The agent runs on this PC, connects to {made.url} and sends it as the token of its first message.
+            It can read and write in this chat only and never approves anything.
           </small>
         </label>
         <div class="bridge-actions">

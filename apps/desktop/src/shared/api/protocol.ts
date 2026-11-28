@@ -12,7 +12,7 @@ export const PROTOCOL_VERSION = 1;
  */
 export const SILENT_MS = 60_000;
 
-/** How long a page's socket gets to open (ui/lib/rpc.ts; the iPhone tunnel's ui/hosted/ws.ts waits as long for its channel). */
+/** How long a page's socket gets to open (ui/lib/rpc.ts). */
 export const OPEN_LIMIT_MS = 5_000;
 
 export interface RpcRequest {
@@ -84,9 +84,8 @@ export type ClientScope =
    */
   | { kind: 'owner'; main?: true; person?: true; agentId?: string }
   /**
-   * PWA / phone. `secure` is set by the transport: true for loopback (incl. the local
-   * `tailscale serve` https proxy) and tailnet peers that reached this PC's tailnet address;
-   * absent or false on plain LAN http.
+   * Phone. `secure` is set by the transport: true for loopback (a phone's stream entrance opens from there) and
+   * tailnet peers that reached this PC's tailnet address; absent or false on plain LAN http.
    */
   | { kind: 'device'; deviceId: string; capabilities: DeviceCapability[]; secure?: boolean }
   | { kind: 'peer'; deviceId: string } // linked PC runtime

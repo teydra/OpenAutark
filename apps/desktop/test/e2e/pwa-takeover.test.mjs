@@ -1,4 +1,5 @@
-// X02 end to end: a paired phone (390 × 844, touch, loopback = a secure transport; one tier) takes over
+// X02 end to end: a paired phone (390 × 844, touch, loopback = a secure transport; one tier; its interface served the way
+// the phone app carries it, only the data paths going to the PC – lib/phone.mjs, owner 27.11.2026) takes over
 // an agent's own browser from its sign-in to-do. The demo engine runs (agents may do everything)
 // browser.open on a local test page and human.ask with a confirm widget; the phone opens For you →
 // the to-do → Open browser; the picture arrives through browser.pull (never a pushed
@@ -7,7 +8,7 @@
 // runtime log nor the run journal. Light and dark screenshots land in test-results/<date>-pwa.
 // Uses an installed Chrome or Edge (playwright-core channel detection) for the phone and for the
 // agent's off-screen browser, and skips with a message when neither exists – it never downloads one.
-// Owns: this flow. Never: prints the pairing secret or the device token, touches real data.
+// Owns: this flow. Never: prints the device token, touches real data.
 // Run: npm run build && node --test test/e2e/pwa-takeover.test.mjs
 
 import { test } from 'node:test';
@@ -20,6 +21,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 import { startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from './lib/phone.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shots = path.join(root, 'test-results', `${new Date().toISOString().slice(0, 10)}-pwa`);
@@ -95,7 +97,6 @@ test('X02: a To-do-only phone takes over the agent browser from its to-do, taps,
 
   // ---------------------------------------------------------------- the agent asks for a sign-in
   const owner = runtime.client;
-  await owner.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
   const manager = (await owner.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await owner.call('chats.create', { title: 'Shop sign-in', agentIds: [manager.id] });
   await owner.call('chats.update', { id: chat.id, settings: { mode: 'browser' } });
@@ -109,7 +110,9 @@ test('X02: a To-do-only phone takes over the agent browser from its to-do, taps,
   assert.ok((await owner.call('browser.list')).some((entry) => entry.agentId === manager.id), 'the agent browser is open');
 
   // ---------------------------------------------------------------- the phone takes it over
-  const link = await owner.call('pwa.link', { name: 'Phone' });
+  const { token } = pairTestPhone(runtime.dataDir, { name: 'Phone' });
+  const app = await servePhone(runtime.port);
+  t.after(() => app.close());
   browser = await chromium.launch({ channel, headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: 'light' });
   await context.addInitScript(SOCKET_TAP);
@@ -117,7 +120,7 @@ test('X02: a To-do-only phone takes over the agent browser from its to-do, taps,
   const errors = [];
   phone.on('pageerror', (error) => errors.push(error.message));
   phone.on('console', (message) => { if (message.type() === 'error' && !/^Banner not shown/.test(message.text())) errors.push(message.text()); });
-  await phone.goto(`http://localhost:${runtime.port}/${new URL(link.url).hash}`); // localhost: a secure context, as over adb reverse
+  await phone.goto(`${app.url}/#token=${token}`); // 127.0.0.1: a secure context, as the phone app's own origin
   // Tasks › For you: a tap on the to-do's row opens its detail in the list's place; its tool holds "Open browser".
   await phone.evaluate(() => { location.hash = '#/tasks'; });
   const row = phone.locator(`.mobile-shell ul[aria-label="For you"] .todo-row[data-task-id="${todo.id}"]`);

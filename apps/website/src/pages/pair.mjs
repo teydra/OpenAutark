@@ -1,11 +1,10 @@
 // Owns: /pair/, where a phone lands when it scans the QR code a PC shows for connecting a phone
 // (the code carries only the PC's Remote ID, as /pair/#<id>). It shows the ID and the way in.
 // On Android it also offers "Open in Autark" (an intent:// link to the app, falling back to the Android page),
-// because without App Links (/.well-known/assetlinks.json at the host root) the scan lands here. On an iPhone the Camera
-// opens this page in Safari, whose storage is not the Home Screen app's: it says to type the ID in the installed app
-// (Copy), and links to the app (config.mjs appUrl, its own origin) when it is not added yet.
-// Never: pairing itself; that happens in the Android app or the iPhone web app (appUrl).
-import { site, appUrl } from '../config.mjs';
+// because without App Links (/.well-known/assetlinks.json at the host root) the scan lands here. On an iPhone it says
+// that the iPhone app is on its way.
+// Never: pairing itself; that happens in the Android app.
+import { site } from '../config.mjs';
 import { page, pageHero, platformRows, abs } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 
@@ -34,9 +33,9 @@ ${pageHero({
         <a class="btn btn--ink btn--sm" data-pair-open data-package="${ANDROID_PACKAGE}" data-fallback="${abs('download/android')}" hidden>${icon('android')}<span>Open in ${site.name}</span></a>
         <button class="btn btn--ghost btn--sm" type="button" data-pair-copy hidden>${icon('check')}<span>Copy</span></button>
       </div>
-      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open ${site.name} from your Home Screen, tap <em>Connect</em> and type this ID (Safari keeps its own storage, so the pairing belongs in the Home Screen app). Not added yet? <a href="${appUrl}/">Open the iPhone app</a> and follow the steps there.</p>
+      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: the ${site.name} app for iPhone is on its way and not available yet.</p>
     </div>
-    <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: add <a href="${appUrl}/">the web app</a> to the Home Screen.</p>
+    <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: the app is on its way.</p>
     ${platformRows(root)}
   </div>
 </section>`,

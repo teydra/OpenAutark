@@ -1,11 +1,9 @@
-// Request-level security of the runtime HTTP server: Host header allowlist (against DNS
+// Request-level security of the runtime HTTP server and the peer listener: Host header allowlist (against DNS
 // rebinding: loopback, this PC's own addresses and name, any IP address typed as such – a fixed
-// IP or a forwarded port – and Tailscale's MagicDNS names *.ts.net, which `tailscale serve`
-// answers with), Origin checks for state-changing requests and WebSocket upgrades, loopback and
-// tailnet detection, the transport ceiling (secure = loopback incl. the local `tailscale serve`
-// https proxy, or a tailnet peer that reached this PC's own tailnet address; plain LAN http is
-// not, even from a 100.64/10 LAN), the bind gate ('tailscale' serves clients only from
-// loopback/tailnet), constant-time token comparison and a per-address rate limiter.
+// IP or a forwarded port – and Tailscale's MagicDNS names *.ts.net), Origin checks for state-changing requests and
+// WebSocket upgrades, loopback and tailnet detection, the transport ceiling (secure = loopback, or a tailnet peer that
+// reached this PC's own tailnet address; plain LAN http is not, even from a 100.64/10 LAN), constant-time token
+// comparison and a per-address rate limiter.
 // Owns: these pure checks. Never: authentication decisions about tokens (server.ts) or CORS
 // headers (the server sends none – everything is same-origin).
 
@@ -38,23 +36,14 @@ export function isTailnetAddress(address: string | undefined): boolean {
 }
 
 /**
- * Is the TCP peer on an encrypted or local path? Loopback (this computer, or the local
- * `tailscale serve` https proxy) is; a tailnet peer only when the connection also arrived on
+ * Is the TCP peer on an encrypted or local path? Loopback (this computer, also a phone's stream
+ * entrance) is; a tailnet peer only when the connection also arrived on
  * this PC's tailnet address (`local`), so a LAN that itself uses 100.64.0.0/10 (carrier-grade
  * NAT) never counts. LAN/public peers are not. Decided from the socket addresses only – Host
  * and forwarding headers are client-controlled. A missing `local` fails closed.
  */
 export function isSecureTransport(remote: string | undefined, local?: string): boolean {
   return isLoopback(remote) || (isTailnetAddress(remote) && isTailnetAddress(local));
-}
-
-/**
- * Bind gate for client routes: 'tailscale' answers only loopback and tailnet peers (the
- * listener is 0.0.0.0, so LAN clients would otherwise reach it); 'lan' and 'localhost'
- * (listener on 127.0.0.1) accept every peer that reached the socket.
- */
-export function bindAllows(bind: 'localhost' | 'lan' | 'tailscale', remote: string | undefined, local?: string): boolean {
-  return bind !== 'tailscale' || isSecureTransport(remote, local);
 }
 
 /**
@@ -73,7 +62,7 @@ export function hostOf(header: string | undefined): string | undefined {
   return match ? match[1] : undefined;
 }
 
-/** Tailscale's MagicDNS names (`<pc>.<tailnet>.ts.net`): what a phone types for `tailscale serve`; they resolve only inside a tailnet. */
+/** Tailscale's MagicDNS names (`<pc>.<tailnet>.ts.net`): a linked PC may dial one; they resolve only inside a tailnet. */
 export function isMagicDnsHost(host: string): boolean {
   return host.endsWith('.ts.net') && host.length > '.ts.net'.length;
 }
@@ -85,8 +74,7 @@ const INTERFACE_TTL_MS = 5_000;
 
 /**
  * Host header allowlist: loopback names/addresses, this machine's interface addresses and
- * host name, any IP address as such, MagicDNS names (*.ts.net), the served https hosts and
- * integrator-provided names.
+ * host name, any IP address as such, MagicDNS names (*.ts.net) and integrator-provided names.
  * Interface addresses are cached and re-read only when a lookup misses (no timers).
  */
 export class HostGuard {
@@ -96,7 +84,6 @@ export class HostGuard {
   private readonly now: () => number;
   private local = new Set<string>();
   private readAt = -Infinity;
-  private served = new Set<string>();
 
   constructor(options: { interfaces?: InterfacesFn; hostname?: () => string; extra?: () => string[]; now?: () => number } = {}) {
     this.interfaces = options.interfaces ?? os.networkInterfaces;
@@ -105,30 +92,12 @@ export class HostGuard {
     this.now = options.now ?? Date.now;
   }
 
-  /** Hosts of the https URLs this runtime is served under (from PwaState.urls). */
-  setServed(urls: readonly string[]): void {
-    const next = new Set<string>();
-    for (const url of urls) {
-      try {
-        const parsed = new URL(url);
-        if (parsed.protocol === 'https:') next.add(parsed.hostname.toLowerCase().replace(/^\[|\]$/g, ''));
-      } catch { /* not a URL */ }
-    }
-    this.served = next;
-  }
-
-  /** True when the Host header names a served https host or a MagicDNS name (traffic came through the proxy). */
-  isServed(hostHeader: string | undefined): boolean {
-    const host = hostOf(hostHeader);
-    return host !== undefined && (this.served.has(host) || isMagicDnsHost(host));
-  }
-
   /** True when a request with this Host header may be served. */
   allows(hostHeader: string | undefined): boolean {
     const host = hostOf(hostHeader);
     if (!host) return false;
     if (host === 'localhost' || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-    if (isIpHost(host) || isMagicDnsHost(host) || this.served.has(host)) return true;
+    if (isIpHost(host) || isMagicDnsHost(host)) return true;
     if (this.extraHosts().has(host)) return true;
     if (this.localHosts(false).has(host)) return true;
     // Interfaces change (DHCP, VPN up): re-read on a miss, at most every few seconds.

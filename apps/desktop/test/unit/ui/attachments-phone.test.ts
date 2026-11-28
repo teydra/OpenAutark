@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { fileUrl, fileUrlReady } from '../../../src/ui/lib/files.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
-import { APP_CSP } from '../../../src/runtime/http/static.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (name: string): string => readFileSync(path.join(ROOT, name), 'utf8');
@@ -89,8 +88,4 @@ test('17.11.2026: an agent Markdown or text attachment reads in the phone Media 
   const view = read('src/ui/workspace/MediaView.tsx');
   assert.match(view, /else if \(text\) stage = <TextStage file=\{file\} kind=\{text\} \/>;/);
   assert.match(view, /rpc\.call\('files\.read', \{ id: file\.id, maxBytes: TEXT_VIEW_MAX \}\)/);
-});
-
-test('17.11.2026: the app page may read its own blob: URLs (connect-src)', () => {
-  assert.match(APP_CSP, /connect-src 'self' ws: wss: blob:( https:\/\/firestore\.googleapis\.com)?(;|$)/); // 18.11.: the phone's own feedback upload
 });

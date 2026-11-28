@@ -1,5 +1,5 @@
 // Dependencies of the RPC surface that are not part of RuntimeServices (they serve clients,
-// not agents): phone/browser access, the linked PCs, feedback, onboarding, system/restart, live
+// not agents): the phones' tokens, the linked PCs, feedback, onboarding, system/restart, live
 // screen preview, transcription, model policies, legacy import, the media library, agent
 // portability/backup, chat bridges and connecting PCs.
 // The composition root (compose/network.ts) fills one RpcExtras object.
@@ -7,9 +7,9 @@
 
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
-import type { Device, PushConfig, PwaState } from '../../shared/model/devices.ts';
+import type { Device } from '../../shared/model/devices.ts';
 import type { ModelPolicy } from '../../shared/model/providers.ts';
-import type { FeedbackKind, FeedbackReport, FeedbackVisibility, FileRef, ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
+import type { FeedbackKind, FeedbackReport, FeedbackVisibility, FileRef, ResourceState, SystemInfo } from '../../shared/model/system.ts';
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import type { CatalogStatus } from '../models/catalog.ts';
@@ -17,23 +17,13 @@ import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/medi
 import type { Bridge, ConnectTelegramInput } from '../../shared/model/bridges.ts';
 import type { FeedbackContext, FeedbackHandled, FeedbackImageType, FeedbackInboxFetch, FeedbackInboxItem, FeedbackSetupResult, FeedbackStatus } from '../../shared/model/feedback-delivery.ts';
 
+/** The phones' tokens (pwa/service.ts). */
 export interface PwaApi {
-  state(): Promise<PwaState>;
-  enable(input: { enabled: boolean; bind?: Settings['pwa']['bind'] }): Promise<PwaState>;
-  /** The phone QR code: a one-time link (10 minutes) the phone camera opens, and its 6-digit `code` for an installed app – one pairing with either, until `expiresAt`; `route` (#/…) opens after pairing. */
-  link(input: { name?: string; route?: string }): Promise<{ url: string; qrDataUrl: string; expiresAt: number; code: string }>;
-  /** Trades a one-time pairing secret or its link's 6-digit code for a device token (unauthenticated `POST /rpc`). */
-  exchange(secret: string, input: { name?: string; kind?: 'phone' | 'browser' }): { token: string; deviceId: string };
   /** Token → device scope (undefined when unknown/revoked). */
   authenticate(token: string): ClientScope | undefined;
-  /** True for the token of a removed phone/browser (closed with 4403, not 4401). */
+  /** True for the token of a removed phone (closed with 4403, not 4401). */
   revoked?(token: string): boolean;
-  revoke(deviceId: string): Promise<void>;
-  pushSubscribe(subscription: unknown, scope?: ClientScope): void;
-  /** Push readiness, the VAPID key and whether the caller's subscription is stored. */
-  pushConfig(scope: ClientScope | undefined, endpoint?: string): Promise<PushConfig>;
-  /** Removes only the caller's own subscription(s); returns how many. */
-  pushUnsubscribe(scope: ClientScope | undefined, endpoint?: string): number;
+  revoke(deviceId: string): void;
 }
 
 export interface MeshApi {

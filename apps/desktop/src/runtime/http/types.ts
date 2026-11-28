@@ -1,10 +1,10 @@
-// Shapes the HTTP server needs from other packages (RPC server, MCP hub, PWA access, pairing,
+// Shapes the HTTP server needs from other packages (RPC server, MCP hub, device tokens, pairing,
 // device mesh). They are narrow interfaces so the server is tested with
 // fakes and never depends on another package's class.
 // Owns: these interface shapes and the per-request facts handed to route modules.
 // Never: implementations or business logic.
 
-import type { ClientScope, RpcResponse } from '../../shared/api/protocol.ts';
+import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import type { SocketLike } from '../devices/channel.ts';
 import type { RpcConnection } from '../rpc/connection.ts';
@@ -16,8 +16,6 @@ export type { RpcConnection };
 export interface RpcAttach {
   /** Serves one authenticated connection; returns a detach function. */
   attach(connection: RpcConnection, scope: ClientScope): () => void;
-  /** The unauthenticated `POST /rpc` path (only `pwa.exchange` is allowed there). */
-  handleHttp(frame: unknown): Promise<RpcResponse>;
 }
 
 export interface McpReply {
@@ -49,7 +47,7 @@ export interface HttpServerDeps {
   pwa: PwaApi;
   pairing: PairingHttp;
   mesh: MeshAccept;
-  /** Built UI (app/ui): index.html, main.js, sw.js, chunks/, icons/, sandbox/wf.js. */
+  /** Built app folder (app/ui): only its sandbox/wf.js (the ```app helper) and, beside its package, onnxruntime-web (/turn). */
   staticDir: string;
   /** Owner token of this runtime (runtime.json: `wf`, scripts, another company's main). Accepted from loopback only; never the person. */
   launchToken: string;
@@ -58,8 +56,8 @@ export interface HttpServerDeps {
    * CLI prints it on stdout to whoever started it, a test profile hands it in; never written to a file.
    */
   personToken?: string;
-  /** Where to listen; read again on settings changes (bind host follows settings.pwa.bind). */
-  bind: () => { host: string; port: number };
+  /** Port to listen on at 127.0.0.1 (0 = ephemeral; a busy one falls back, listen.ts). */
+  port: number;
   log?: Logger;
   /** Extra Host names to accept (e.g. a MagicDNS name the integrator knows). */
   allowedHosts?: () => string[];

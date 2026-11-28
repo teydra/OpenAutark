@@ -1,8 +1,8 @@
-// The devices part of the composition (called once by compose/network.ts): phone/browser access and
-// web push (pwa/*), connecting PCs (remote/*: nearby on this network, Remote ID or address, the code,
+// The devices part of the composition (called once by compose/network.ts): the phones' tokens (pwa/service.ts),
+// connecting PCs (remote/*: nearby on this network, Remote ID or address, the code,
 // CEO or employee), the meeting server (rendezvous/service.ts), the peer listener other PCs dial
-// (http/peer-server.ts, with the router's port mapping – http/portmap.ts), the read-clear of phone notices
-// (pwa/read-clear.ts), and the device tools with their peer handlers (computer, browser, phone, devices.connect).
+// (http/peer-server.ts, with the router's port mapping – http/portmap.ts), and the device tools with their peer handlers
+// (computer, browser, phone, devices.connect).
 // B-080: the agent's own browser also reads one page for web.fetch when a site turns the direct fetch away as a bot
 // (services.browserRead, browser/read-page.ts).
 // B-078: the owner's phone pairs like a PC (rendezvous/phone-pair.ts: Remote ID, the same code, Accept); phone.* tools
@@ -21,7 +21,7 @@
 // that is accepted the first run is done (finishFirstRun). Review 22.11.2026 (L6): once done, a kv mark keeps it a company
 // ("Set up team again" leaves the IDs); a fresh headless CLI folder stays unfindable until its first run is done.
 // Settings read here (all in settings.json, changed by the AI – skill app-settings): devices.peer,
-// devices.peerPort, devices.findable, devices.relay (the meeting server), devices.rtc and devices.stun, pwa.bind.
+// devices.peerPort, devices.findable, devices.relay (the meeting server), devices.rtc and devices.stun.
 // Owns: this wiring. Never: business logic.
 
 import path from 'node:path';
@@ -37,12 +37,7 @@ import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp } from '../http/types.ts';
 import { PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
 import { PortMap } from '../http/portmap.ts';
-import { PushService } from '../pwa/push.ts';
-import { pushPeopleMessages } from '../pwa/person-push.ts';
-import { startReadClear } from '../pwa/read-clear.ts';
 import { PwaService } from '../pwa/service.ts';
-import { VapidKeys } from '../pwa/vapid.ts';
-import { qrDataUrl } from '../pwa/qr.ts';
 import { REMOTE_KINDS, type RemoteService } from '../remote/service.ts';
 import type { ComputerService } from '../computer/service.ts';
 import type { BrowserService } from '../browser/service.ts';
@@ -86,7 +81,6 @@ export interface DevicesInput {
 
 export interface Devices {
   pwa: PwaService;
-  push: PushService;
   /** Connecting PCs and the owner's phone (its requests join the same list). */
   remote: RemoteService;
   meeting: Meeting;
@@ -177,18 +171,7 @@ function welcomeEmployee(s: RuntimeServices, personId: string): void {
 
 export function createDevices(input: DevicesInput): Devices {
   const { s, mesh, identity } = input;
-  let vapid: Promise<VapidKeys> | undefined;
-  const push = new PushService({
-    db: s.db, clock: s.clock, log: s.log,
-    vapid: () => (vapid ??= VapidKeys.load({ db: s.db, host: s.host, clock: s.clock, log: s.log }).catch((error: unknown) => {
-      s.log.warn('web-push key unavailable');
-      throw error;
-    })),
-  });
-  const pwa = new PwaService({ db: s.db, clock: s.clock, bus: s.bus, log: s.log, settings: s.settings, push, port: input.port, qr: qrDataUrl });
-  s.notifications.addChannel?.((message) => { void pwa.pushNotify(message).catch((error) => s.log.warn('web push failed', { error: String(error) })); });
-  const offPeoplePush = pushPeopleMessages(s, push); // employees' devices: a new message in a chat they are in
-  const offReadClear = startReadClear(s); // B-078: a chat read anywhere closes its notice on every phone
+  const pwa = new PwaService({ db: s.db, clock: s.clock, bus: s.bus });
 
   const peerMode = (): PeerMode => input.peerMode ?? s.settings.get().devices.peer;
   const findable = () => findableNow(s, peerMode());
@@ -282,8 +265,8 @@ export function createDevices(input: DevicesInput): Devices {
   void phone.devices().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    pwa, push, remote, meeting: meet, peer: listener, http,
+    pwa, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offSettings(); offWakeFile(); offFacts(); offPower(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); mesh.setWaker(undefined); meet.stop(); remote.stop(); responder.close(); },
+    stop: () => { offSettings(); offWakeFile(); offFacts(); offPower(); offPhones(); appPhones.stop(); bridge.closeAll(); mesh.setWaker(undefined); meet.stop(); remote.stop(); responder.close(); },
   };
 }

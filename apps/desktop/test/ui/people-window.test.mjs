@@ -2,7 +2,7 @@
 // person's actions are the row's right-click menu) with the demo engine in an isolated profile:
 //   * Team's Add › Person adds Anna (name, title, reports to you); her menu's "Invite a device" shows the card with this
 //     PC's connect code (QR), × closes it; she shows in the sidebar's People group;
-//   * her browser joins with the invite ticket and the owner allows it → her row's menu › Devices and chats lists the
+//   * her phone is accepted for her (test/e2e/lib/phone.mjs) → her row's menu › Devices and chats lists the
 //     device; Chat details › Members lists her as a person;
 //   * a task made in that chat (/task) is given to her in Work's task detail – it lands on her list, not the owner's;
 //   * her own app (the PWA in a second window, her person token) shows only her chat and her to-do;
@@ -10,7 +10,7 @@
 //     without "Starts chats and groups" chats.create is refused and her open app drops "+ Chat" at once (no reload);
 //     she leaves a chat herself (its right-click menu › Leave, confirm): it leaves her list, the owner sees the member
 //     line; Devices and chats offers Join for Moodboard; Remove of her device signs her browser out at once with her
-//     own wording ("Your access to this organisation was removed.", Enter invite code); Remove access → "Access
+//     own wording ("Your access to this organisation was removed.", Pair again); Remove access → "Access
 //     removed", she left her chats (Moodboard: "Left · …" with Join), "Invite again" is offered;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from '../e2e/lib/phone.mjs';
 import { randomBytes } from 'node:crypto';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
@@ -31,13 +32,6 @@ const PERSON_TOKEN = randomBytes(24).toString('hex'); // FX1: a test profile han
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-
-async function postRpc(port, method, params) {
-  const response = await fetch(`http://127.0.0.1:${port}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 1, method, params }) });
-  const frame = await response.json();
-  if (frame.error) throw new Error(frame.error.message);
-  return frame.result;
-}
 
 test('Team › People: add, invite, join, chat member, task owner, and the person\'s own app', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-people-'));
@@ -105,14 +99,10 @@ test('Team › People: add, invite, join, chat member, task owner, and the perso
   assert.equal(anna.status, 'invited');
   assert.equal(anna.managerId, 'human', 'reports to you by default');
 
-  // 2. Her browser joins; the owner allows it.
-  const ticket = (await rpc.call('people.invite', { id: anna.id })).url.split('#join=')[1];
-  const asked = await postRpc(info.port, 'people.join', { ticket, name: 'Laptop · Chrome' });
-  const todo = (await rpc.call('todos.list')).find((entry) => entry.title.startsWith('Let Laptop · Chrome join as Anna Berg'));
-  assert.ok(todo, 'the owner decides in For you');
-  await rpc.call('tasks.finish', { id: todo.id, answer: { choice: 'Allow' } });
-  const joined = await postRpc(info.port, 'people.awaitJoin', { ticket: asked.ticket });
-  assert.equal(joined.status, 'accepted');
+  // 2. Her phone asked with the Company ID and the owner accepted it for her (test/e2e/lib/phone.mjs: the code Accept
+  //    runs; owner 27.11.2026: no browser join).
+  const joined = pairTestPhone(profile, { name: 'Anna phone', personId: anna.id });
+  assert.ok(joined.token, 'her accepted phone has a person token');
   // Her own row in the sidebar's People group (the right-click menu holds her actions).
   const section = page.locator('.team-nav .team-people');
   const row = section.locator('.team-row.person', { has: page.locator('.row-title', { hasText: /^Anna Berg$/ }) });
@@ -163,15 +153,18 @@ test('Team › People: add, invite, join, chat member, task owner, and the perso
   assert.ok(hers, 'the task went to Anna');
   assert.ok(!(await rpc.call('todos.list')).some((entry) => entry.id === hers.id), 'not on the owner\'s For you');
 
-  // 5. Her own app: the PWA with her person token in a second window.
-  await app.evaluate(({ BrowserWindow }, port) => {
+  // 5. Her own app with her person token in a second window: the interface served the way the phone app carries it
+  //    (the PC serves data only), the data paths passed on to this runtime.
+  const phoneApp = await servePhone(info.port);
+  t.after(() => phoneApp.close());
+  await app.evaluate(({ BrowserWindow }, url) => {
     const win = new BrowserWindow({ width: 390, height: 844, show: true, webPreferences: { partition: 'persist:people-test' } });
-    void win.loadURL(`http://127.0.0.1:${port}/#/`);
-  }, info.port);
+    void win.loadURL(`${url}/#/`);
+  }, phoneApp.url);
   // The 'window' event comes before the window has its URL, so look for it among the open windows.
   let pwa;
   for (let i = 0; i < 150 && !pwa; i++) {
-    pwa = app.windows().find((win) => win.url().startsWith(`http://127.0.0.1:${info.port}`));
+    pwa = app.windows().find((win) => win.url().startsWith(phoneApp.url));
     if (!pwa) await page.waitForTimeout(200);
   }
   assert.ok(pwa, 'her app opens in a second window');
@@ -267,7 +260,7 @@ test('Team › People: add, invite, join, chat member, task owner, and the perso
   const removedText = (await pwa.locator('.access-request').textContent()) ?? '';
   assert.match(removedText, /Your access to this organisation was removed\./, 'her own wording');
   assert.doesNotMatch(removedText, /This phone was removed|On your PC|Scan QR code/, 'not the owner-phone screen');
-  assert.equal(await pwa.getByRole('button', { name: 'Enter invite code' }).count(), 1);
+  assert.equal(await pwa.getByRole('button', { name: 'Pair again' }).count(), 1);
   await shot('people-08e-device-removed-phone', pwa);
   await details.getByRole('button', { name: 'Done' }).click();
   await personMenu('Remove access');

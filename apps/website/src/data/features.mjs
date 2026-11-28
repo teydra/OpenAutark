@@ -175,7 +175,7 @@ export const groups = [
       { id: 'local-voice', icon: 'wave', title: 'Local speech', status: 'available',
         text: 'Speech-to-text and reading aloud with models that run on your own computer, downloaded when you pick them.' },
       { id: 'phone', icon: 'phone', title: 'Your phone', status: 'available',
-        text: 'The Android app joins your whole company by your PC’s Remote ID: compare a code, accept on the PC, done, in any network. Chats, tasks and notifications are the same on every device. On an iPhone your PC serves the same app to Safari.' },
+        text: 'The Android app joins your whole company by your PC’s Remote ID: compare a code, accept on the PC, done, in any network. Chats, tasks and notifications are the same on every device. The iPhone app is on its way.' },
       { id: 'remote', icon: 'devices', title: 'Several PCs', status: 'available',
         text: 'Connect your own computers by Remote ID and they mirror each other as one. Colleagues join your company as employees. Agents work on the machine that has the files.' },
     ],

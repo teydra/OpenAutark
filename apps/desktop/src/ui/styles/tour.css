@@ -7,7 +7,7 @@
    which flow as the live dock's do (styles/feedback.css), and coloured only from the tokens, so it follows light and
    dark; its animations come from the timeline's state, never transitions. On the phone the stage box keeps the
    scene's aspect instead of filling the height. The player lives in the replay dialog (.tour-dialog: the palette,
-   Settings › Feedback, the first run's choice card, the iPhone web app's first start) and on the Android app's own
+   Settings › Feedback, the first run's choice card) and on the Android app's own
    page before its pairing (ui/tour/phone-page.css).
    B-085 T2: the spotlight tour (ui/tour/Spotlight.tsx) at the end – a full-window modal dialog, the shade with its
    hole and ring, and the bubble of one fixed width (a sheet under 560 px, at the top over a hole in the bottom part).

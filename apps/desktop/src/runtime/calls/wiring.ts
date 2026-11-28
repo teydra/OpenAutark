@@ -11,7 +11,6 @@ import WebSocket from 'ws';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { createChatOpener, type ChatOpener } from '../decision/engine-runner.ts';
-import type { PushFetch } from '../pwa/push.ts';
 import { CallLog } from './call-log.ts';
 import { registerCallPeer } from './call-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
@@ -32,14 +31,14 @@ const realtimes = new WeakMap<object, RealtimeCalls>();
 const talkers = new WeakMap<object, CallTalker>();
 const rings = new WeakMap<object, Rings>();
 
-export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: CallTimers; voice?: ChatOpener; fetch?: PushFetch } = {}): { log: CallLog; realtime: RealtimeCalls; talker: CallTalker; rings: Rings } {
+export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: CallTimers; voice?: ChatOpener } = {}): { log: CallLog; realtime: RealtimeCalls; talker: CallTalker; rings: Rings } {
   const log = new CallLog(() => services);
   const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? timers });
   const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log });
   log.onStart((conversationId, callId) => talker.started(conversationId, callId)); // the voice's session opens with the call (decision 7.1)
   log.onEnd((conversationId, callId, handOver) => talker.ended(conversationId, callId, handOver)); // the voice's last act (decision 8.4)
   registerCallPeer(services); // Team-Call: join notes and WebRTC signals between people's PCs
-  const ring = new Rings({ services: () => services, log, timers: options.timers ?? timers, fetch: options.fetch });
+  const ring = new Rings({ services: () => services, log, timers: options.timers ?? timers });
   logs.set(services, log);
   realtimes.set(services, realtime);
   talkers.set(services, talker);

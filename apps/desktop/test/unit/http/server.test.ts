@@ -1,72 +1,34 @@
-// HttpServer routes over real node:http on an ephemeral loopback port (fakes behind it).
+// HttpServer routes over real node:http on an ephemeral loopback port (fakes behind it). Owner 27.11.2026: the PC serves
+// data only – no interface page, no worker, no hash list, no call without a token.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sandboxDocument } from '../../../src/runtime/http/sandbox.ts';
+import { SANDBOX_CSP, sandboxDocument } from '../../../src/runtime/http/sandbox.ts';
 import { SANDBOX_URL_TTL_MS, sandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
-import { APP_CSP, SANDBOX_CSP } from '../../../src/runtime/http/static.ts';
 import { BLOB_ID, BLOB_TEXT, DEVICE_TOKEN, LAUNCH_TOKEN, MESSAGE_ID, fixture, request } from './fixture.ts';
 
-test('serves static UI files with MIME, cache headers and the app CSP on HTML', async () => {
+test('the PC hands out no interface: the page, its files, a worker or a hash list are 404 – also with app/ui on disk', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
     assert.equal(f.server.port, port);
-    const index = await request(port, { path: '/' });
-    assert.equal(index.status, 200);
-    assert.match(index.text, /Workforce/);
-    assert.equal(index.headers['content-type'], 'text/html; charset=utf-8');
-    assert.equal(index.headers['content-security-policy'], APP_CSP);
-    assert.equal(index.headers['cache-control'], 'no-cache');
-    assert.equal(index.headers['x-content-type-options'], 'nosniff');
-    assert.equal(index.headers['access-control-allow-origin'], undefined);
-
-    const sw = await request(port, { path: '/sw.js' });
-    assert.equal(sw.status, 200);
-    assert.equal(sw.headers['content-type'], 'text/javascript; charset=utf-8');
-    assert.equal(sw.headers['cache-control'], 'no-cache');
-    assert.equal(sw.headers['content-security-policy'], undefined);
-
-    const chunk = await request(port, { path: '/chunks/chat-ABCDEFGH.js' });
-    assert.equal(chunk.status, 200);
-    assert.equal(chunk.headers['cache-control'], 'public, max-age=31536000, immutable');
-
-    const manifest = await request(port, { path: '/manifest.webmanifest' });
-    assert.equal(manifest.headers['content-type'], 'application/manifest+json');
-    const icon = await request(port, { path: '/icons/icon.png' });
-    assert.equal(icon.headers['content-type'], 'image/png');
-
-    // Conditional request → 304.
-    const again = await request(port, { path: '/main.js', headers: { 'if-none-match': String((await request(port, { path: '/main.js' })).headers.etag) } });
-    assert.equal(again.status, 304);
-  } finally {
-    await f.close();
-  }
-});
-
-test('SPA fallback for navigation paths, 404 for missing files and reserved prefixes', async () => {
-  const f = fixture();
-  try {
-    const { port } = await f.server.listen();
-    const nav = await request(port, { path: '/chats/ch_01jab3k9z7mx2c4q' });
-    assert.equal(nav.status, 200);
-    assert.match(nav.text, /Workforce/);
-    assert.equal(nav.headers['content-security-policy'], APP_CSP);
-    assert.equal((await request(port, { path: '/missing.js' })).status, 404);
-    assert.equal((await request(port, { path: '/api/anything' })).status, 404);
+    for (const path of ['/', '/index.html', '/main.js', '/sw.js', '/manifest.webmanifest', '/ui-hashes.json', '/chats/ch_01jab3k9z7mx2c4q', '/sandbox/wf.js']) {
+      const reply = await request(port, { path });
+      assert.equal(reply.status, 404, path);
+      assert.doesNotMatch(reply.text, /Workforce/, path);
+    }
     assert.equal((await request(port, { path: '/files/not-a-hash' })).status, 404);
     assert.equal((await request(port, { path: '/ws' })).status, 426);
-    assert.equal((await request(port, { method: 'POST', path: '/main.js', body: 'x' })).status, 405);
   } finally {
     await f.close();
   }
 });
 
-test('path traversal and dotfiles are blocked', async () => {
+test('path traversal never reaches a file', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
-    for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%2fsecret.txt', '/chunks/..%2f..%2fsecret.txt', '/%2e%2e%5csecret.txt', '/.env', '/foo%00.js']) {
+    for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%2fsecret.txt', '/turn/..%2f..%2fsecret.txt', '/%2e%2e%5csecret.txt', '/.env', '/foo%00.js']) {
       const reply = await request(port, { path });
       assert.notEqual(reply.status, 200, path);
       assert.doesNotMatch(reply.text, /top secret/, path);
@@ -80,27 +42,15 @@ test('Host header allowlist rejects DNS rebinding on every route', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
-    for (const path of ['/', '/main.js', '/.well-known/workforce', `/files/${BLOB_ID}?token=${DEVICE_TOKEN}`]) {
+    for (const path of ['/.well-known/workforce', `/files/${BLOB_ID}?token=${DEVICE_TOKEN}`]) {
       const reply = await request(port, { path, headers: { host: `evil.example:${port}` } });
       assert.equal(reply.status, 403, path);
       assert.equal(reply.json().error.code, 'forbidden');
     }
     assert.equal((await request(port, { method: 'POST', path: '/rpc', headers: { host: 'attacker.test', 'content-type': 'application/json' }, body: '{}' })).status, 403);
-    assert.equal((await request(port, { path: '/', headers: { host: `localhost:${port}` } })).status, 200);
-    assert.equal((await request(port, { path: '/', headers: { host: `[::1]:${port}` } })).status, 200);
-
-    // A phone at `tailscale serve` (its MagicDNS name) or at a fixed IP is answered at once – the guard has learned nothing.
-    assert.equal((await request(port, { path: '/', headers: { host: 'desk.tail1234.ts.net' } })).status, 200);
-    assert.equal((await request(port, { path: '/', headers: { host: '203.0.113.7:47811' } })).status, 200);
-    assert.equal((await request(port, { path: '/', headers: { host: 'desk.tail1234.ts.net.evil.example' } })).status, 403);
-    // The proxy reaches this server from 127.0.0.1, yet a request for that name is a phone, not this computer: /mcp stays closed to it.
-    const viaProxy = await request(port, { method: 'POST', path: '/mcp', headers: { host: 'desk.tail1234.ts.net', 'content-type': 'application/json' }, body: '{}' });
-    assert.equal(viaProxy.status, 403);
-    assert.match(viaProxy.text, /only available on this computer/);
-    // pwa.updated still adds the https hosts it lists (a custom domain in front of the app).
-    assert.equal((await request(port, { path: '/', headers: { host: 'phone.example.org' } })).status, 403);
-    f.bus.emit('pwa.updated', { enabled: true, urls: ['https://phone.example.org', `http://localhost:${port}`], secure: true, devices: [], pushReady: true });
-    assert.equal((await request(port, { path: '/', headers: { host: 'phone.example.org' } })).status, 200);
+    assert.equal((await request(port, { path: '/.well-known/workforce', headers: { host: `localhost:${port}` } })).status, 200);
+    assert.equal((await request(port, { path: '/.well-known/workforce', headers: { host: `[::1]:${port}` } })).status, 200);
+    assert.equal((await request(port, { path: '/.well-known/workforce', headers: { host: 'desk.tail1234.ts.net.evil.example' } })).status, 403);
   } finally {
     await f.close();
   }
@@ -110,35 +60,26 @@ test('foreign Origin is refused for state-changing requests', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
-    const body = JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret: 's' } });
-    const foreign = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body });
+    const body = JSON.stringify({ id: 1, method: 'system.info' });
+    const headers = { 'content-type': 'application/json', authorization: `Bearer ${DEVICE_TOKEN}` };
+    const foreign = await request(port, { method: 'POST', path: '/rpc', headers: { ...headers, origin: 'https://evil.example' }, body });
     assert.equal(foreign.status, 403);
-    const same = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json', origin: `http://localhost:${port}` }, body });
+    const same = await request(port, { method: 'POST', path: '/rpc', headers: { ...headers, origin: `http://localhost:${port}` }, body });
     assert.equal(same.status, 200);
   } finally {
     await f.close();
   }
 });
 
-test('POST /rpc hands one frame to rpc.handleHttp (pairing exchange) and limits the body', async () => {
+test('POST /rpc without a token is 401: there is no tokenless route (no pairing link, no join)', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
-    const reply = await request(port, {
-      method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json', 'x-workforce-protocol': '1' },
-      body: JSON.stringify({ id: 7, method: 'pwa.exchange', params: { secret: 'one-time', name: 'iPhone · Safari' } }),
-    });
-    assert.equal(reply.status, 200);
-    assert.deepEqual(reply.json(), { id: 7, result: { token: 'new-device-token', deviceId: 'dev_new' } });
-    assert.deepEqual(f.rpc.http, [{ id: 7, method: 'pwa.exchange', params: { secret: 'one-time', name: 'iPhone · Safari' } }]);
-
-    const invalid = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json' }, body: '{nope' });
-    assert.equal(invalid.status, 400);
-    assert.equal(invalid.json().error.code, 'bad_request');
-
-    const huge = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { pad: 'x'.repeat(70 * 1024) } }) }).catch(() => ({ status: 413 }));
-    assert.equal(huge.status, 413);
-    assert.equal(f.rpc.http.length, 1);
+    for (const method of ['pwa.exchange', 'people.join', 'system.info']) {
+      const reply = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 7, method, params: {} }) });
+      assert.equal(reply.status, 401, method);
+    }
+    assert.equal(f.rpc.attached.length, 0);
     assert.equal((await request(port, { path: '/rpc' })).status, 405);
   } finally {
     await f.close();
@@ -210,20 +151,17 @@ test('/mcp forwards token + body to the hub; GET is 405; bearer works on /mcp', 
   }
 });
 
-test('requests forwarded by a local proxy (tailscale serve) never count as this computer', async () => {
+test('a request a local proxy (tailscale serve) forwards is no request of this computer: 403 on every route', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
     const lease = 'lease-token-0123456789abcdef';
-    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
-    const forwarded = await request(port, { method: 'POST', path: `/mcp/${lease}`, headers: { 'content-type': 'application/json', 'x-forwarded-for': '100.64.0.9' }, body });
-    assert.equal(forwarded.status, 403);
+    const forwarded = { 'x-forwarded-for': '100.64.0.9' };
+    const mcp = await request(port, { method: 'POST', path: `/mcp/${lease}`, headers: { ...forwarded, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) });
+    assert.equal(mcp.status, 403);
     assert.equal(f.mcpCalls.length, 0);
-    // The launch token is refused through the served name, a device token still works.
-    f.bus.emit('pwa.updated', { enabled: true, urls: ['https://desk.tail1234.ts.net'], secure: true, devices: [], pushReady: true });
-    const served = { host: 'desk.tail1234.ts.net' };
-    assert.equal((await request(port, { path: `/files/${BLOB_ID}`, headers: { ...served, authorization: `Bearer ${LAUNCH_TOKEN}` } })).status, 401);
-    assert.equal((await request(port, { path: `/files/${BLOB_ID}`, headers: { ...served, authorization: `Bearer ${DEVICE_TOKEN}` } })).status, 200);
+    assert.equal((await request(port, { path: `/files/${BLOB_ID}`, headers: { ...forwarded, authorization: `Bearer ${DEVICE_TOKEN}` } })).status, 403);
+    assert.equal((await request(port, { path: `/files/${BLOB_ID}`, headers: { 'tailscale-user-login': 'a@b', authorization: `Bearer ${DEVICE_TOKEN}` } })).status, 403);
   } finally {
     await f.close();
   }
@@ -262,8 +200,6 @@ test('/sandbox/app serves the app block in an opaque-origin sandbox document', a
     assert.doesNotMatch(app.text, /\/\/ <\/script> inside/); // inline helper is escaped
     assert.equal((await request(port, { path: tokens.mint(MESSAGE_ID, 1).url })).status, 404);
     assert.equal((await request(port, { path: '/sandbox/app?m=../x&i=0' })).status, 400);
-    const helper = await request(port, { path: '/sandbox/wf.js' });
-    assert.equal(helper.status, 200);
   } finally {
     await f.close();
   }
@@ -303,10 +239,10 @@ test('a Host name from allowedHosts (a domain in front of the app) is served; ot
   try {
     const { port } = await f.server.listen();
     const magic = { host: `phone.example.org:${port}` };
-    assert.equal((await request(port, { path: '/', headers: magic })).status, 403);
+    assert.equal((await request(port, { path: '/.well-known/workforce', headers: magic })).status, 403);
     names = ['phone.example.org'];
-    assert.equal((await request(port, { path: '/', headers: magic })).status, 200);
-    assert.equal((await request(port, { path: '/', headers: { host: `evil.example:${port}` } })).status, 403);
+    assert.equal((await request(port, { path: '/.well-known/workforce', headers: magic })).status, 200);
+    assert.equal((await request(port, { path: '/.well-known/workforce', headers: { host: `evil.example:${port}` } })).status, 403);
   } finally {
     await f.close();
   }

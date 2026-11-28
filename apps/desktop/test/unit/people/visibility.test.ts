@@ -11,7 +11,6 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { mayReadFile } from '../../../src/runtime/people/access.ts';
-import { CODE_WINDOW_MS, JoinRequests, MAX_WRONG_CODES } from '../../../src/runtime/people/join.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { DEFAULT_PERSON_SCOPES, type Person } from '../../../src/shared/model/people.ts';
 import type { Agent, Space } from '../../../src/shared/model/org.ts';
@@ -89,21 +88,4 @@ test('a method registered after its person variant was read keeps its owner hand
   table.add('session.info', () => 'owner' as never);
   const entry = table.get('session.info')!;
   assert.equal(await entry.handler(undefined, { scope: { kind: 'owner' } } as never), 'owner');
-});
-
-test('wrong invite codes pause entering codes for a while but never end anyone\'s code', () => {
-  let now = 1_000_000;
-  const joins = new JoinRequests({
-    now: () => now, bus: { on: () => () => {} } as never, log: { debug() {}, info() {}, warn() {}, error() {} } as never,
-    services: () => undefined, describe: () => 'Anna', issue: () => ({ token: 't', deviceId: 'd' }), changed: () => {},
-    timers: { set: () => 0, clear: () => {} },
-  });
-  const { code } = joins.newCode('per_aaaaaaaaaa');
-  const wrong = code === '000000' ? '000001' : '000000';
-  for (let i = 0; i < MAX_WRONG_CODES; i++) assert.equal(joins.redeemCode(wrong), undefined);
-  assert.throws(() => joins.redeemCode(code), /Too many wrong codes/, 'paused for everyone, the right code too');
-  now += CODE_WINDOW_MS / 2 + 1000;
-  assert.throws(() => joins.redeemCode(code), /Too many wrong codes/);
-  now += CODE_WINDOW_MS / 2;
-  assert.equal(joins.redeemCode(code), 'per_aaaaaaaaaa', 'the code still works once the pause ends (it was not ended)');
 });

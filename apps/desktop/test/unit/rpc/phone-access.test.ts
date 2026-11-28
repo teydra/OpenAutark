@@ -133,7 +133,7 @@ test('phoneUse.attach: only the device itself; it is reachable until its socket 
   await rejects(call('phoneUse.reply', { id: 'pu_9', result: {} }, LAN), 'forbidden');
 });
 
-test('phone.pcs (the iPhone web app): my PCs for the phone itself, without claiming phone use', async () => {
+test('phone.pcs (the iPhone app): my PCs for the phone itself, without claiming phone use', async () => {
   const { call, events, db } = setup();
   const repo = new DevicesRepo(db);
   repo.upsert({ id: 'dev_self0000001', name: 'Desk', kind: 'pc', role: 'home', fingerprint: 'fself', publicKey: 'A'.repeat(43), addresses: [], caps: {}, status: 'online', self: true });

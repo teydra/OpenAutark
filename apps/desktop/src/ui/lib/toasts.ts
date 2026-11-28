@@ -10,7 +10,6 @@
 // Owns: the toast queue. Never: OS notifications (main process), their look or persistent state.
 
 import { signal } from '@preact/signals';
-import { DUE_SHOW_MS } from '../pwa/due-notice.ts';
 import type { EventMap } from '../../shared/api/events.ts';
 import { connectionFailure } from './rpc-error.ts';
 
@@ -64,11 +63,13 @@ export const NOTICE_ONLY_MS = 20_000;
 export const DUE_PREFIX = 'Due: ';
 /** Titles a grouped due toast lists in its body. */
 const DUE_SHOWN = 3;
+/** How long the Due toast stays. */
+export const DUE_SHOW_MS = 6_000;
 
 /**
  * Feedback c0b0a7d6 (17.11.2026: three "Due: …" toasts stood far too long): to-dos falling due are one toast – it replaces
  * the earlier one, says "3 to-dos due" with the newest titles once there are several, Open goes to the Tasks page, and it goes by
- * itself after DUE_SHOW_MS like the push (the to-dos stay on the Tasks page with its badge).
+ * itself after DUE_SHOW_MS (the to-dos stay on the Tasks page with its badge).
  */
 function toastDue(note: EventMap['notify']): void {
   const title = note.title.slice(DUE_PREFIX.length).trim();

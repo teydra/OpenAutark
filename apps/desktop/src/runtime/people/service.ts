@@ -1,36 +1,35 @@
 // PeopleService (F-52): the people of the organisation next to its agents. The owner of this PC is
 // the first person ('human', the admin; their name is the profile name); everyone else is created
-// by the owner (Team › People), invited with a one-time link / QR code / short code bound to them
-// (people/tokens.ts, people/join.ts – the owner allows each device on a host-bound to-do), and then
-// connects with a person-scoped device token: ClientScope kind 'person', never the owner's scope.
-// Revoking cuts every token and invite at once (the RPC server drops live connections on
+// by the owner (Team › People), and their device asks with the Company ID through the app like any device: the owner
+// accepts it for that person (remote.decide personId) and it connects with a person-scoped device token (people/tokens.ts):
+// ClientScope kind 'person', never the owner's scope.
+// Revoking cuts every token at once (the RPC server drops live connections on
 // `person.upserted`), ends their chats and returns their open work (people/offboard.ts); every
 // change of access is audited (people_audit). A person may manage agents and people, and an agent
 // or a person may manage a person (managerId: one org chart).
 // F13: Accept of a device in Settings › Devices may make the person (remote.decide newPerson → save) when that device
 // links; an employee's PC that linked marks its person joined (joinedWith), as a phone's pairing does (pwa/service.ts).
+// Accept for a person whose access was removed is the owner's "Invite again": they are active again.
 // F14: a person who never joined is removed for good (remove: offboarded like a revocation, then `forget` – row, audit
 // lines, tokens, open code – and person.removed, which my other PCs apply the same way, devices/sync/tables.ts).
 // F13: `role` 'ceo' – a CEO beside the owner: every space, chats and tasks for agents always (CEO_SCOPES), at the top of
 // the org unless a manager is named, and their devices' scope carries the role (authenticate).
-// Owns: people rows, invites, joins, revocation and removal, authentication of person tokens, audit, events.
+// Owns: people rows, revocation and removal, authentication of person tokens, audit, events.
 // Never: grants owner rights, treats a person's or agent's message as the owner's consent, or keeps
-// plain tokens, tickets or codes.
+// plain tokens.
 
-import type { AccessTicket, AccessWait } from '../../shared/api/methods.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import type { Avatar } from '../../shared/model/org.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { CEO_SCOPES, hasJoined, isPersonId, OWNER_ALIAS, type Person, type PersonAudit, type PersonInvite, type PersonRole, type PersonScopes } from '../../shared/model/people.ts';
+import { CEO_SCOPES, hasJoined, isPersonId, OWNER_ALIAS, type Person, type PersonAudit, type PersonRole, type PersonScopes } from '../../shared/model/people.ts';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, RuntimeServices, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { defaultAvatar } from '../org/avatar.ts';
 import { employerPeople } from '../devices/company-facts.ts';
 import { cleanAvatar, cleanName, cleanText } from '../org/validate.ts';
-import { JoinRequests, type Timers } from './join.ts';
 import { checkPersonManager } from './manager.ts';
 import { offboard } from './offboard.ts';
 import { PeopleRepo, activePerson, cleanScopes } from './repo.ts';
@@ -42,12 +41,8 @@ export interface PeopleDeps {
   bus: Bus;
   log: Logger;
   settings: SettingsService;
-  /** The runtime's services (chats, tasks, org; the owner's decision to-dos), handed over lazily. */
+  /** The runtime's services (chats, tasks, org), handed over lazily. */
   services(): Pick<RuntimeServices, 'db' | 'chats' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'notifications'>> | undefined;
-  /** The address people open (https / LAN / tailnet first); `reachable` false when only this PC's loopback exists. */
-  address(): { url: string; reachable: boolean } | undefined;
-  qr(text: string): Promise<string>;
-  timers?: Timers;
 }
 
 export interface SaveInput { id?: string; name?: string; title?: string; avatar?: Avatar; managerId?: string | null; scopes?: PersonScopes; role?: PersonRole }
@@ -55,20 +50,12 @@ export interface SaveInput { id?: string; name?: string; title?: string; avatar?
 export class PeopleService {
   readonly repo: PeopleRepo;
   readonly tokens: PersonTokens;
-  readonly joins: JoinRequests;
   private readonly deps: PeopleDeps;
 
   constructor(deps: PeopleDeps) {
     this.deps = deps;
     this.repo = new PeopleRepo(deps.db);
     this.tokens = new PersonTokens(deps.db, deps.clock);
-    this.joins = new JoinRequests({
-      now: () => deps.clock.now(), bus: deps.bus, log: deps.log, timers: deps.timers,
-      services: () => deps.services() as never,
-      describe: (id) => { const person = this.repo.get(id); return person && person.status !== 'revoked' && !person.owner ? this.label(person) : undefined; },
-      issue: (id, name) => this.admit(id, name),
-      changed: (id, action, details) => this.record(id, 'system', action, details),
-    });
   }
 
   /** The owner's row exists (title 'CEO' at first); called once at start. */
@@ -86,7 +73,7 @@ export class PeopleService {
 
   // ------------------------------------------------------------------ reads
 
-  /** Everyone, the owner first, with devices and open invites (the owner's view). */
+  /** Everyone, the owner first, with devices (the owner's view). */
   list(): Person[] {
     if (!this.repo.get(HUMAN_ID)) this.ensureOwner();
     const own = this.repo.list().map((person) => this.full(person));
@@ -124,7 +111,7 @@ export class PeopleService {
     const now = this.deps.clock.now();
     const current = input.id ? this.repo.get(input.id) : undefined;
     if (input.id && !current) throw new WorkforceError('not_found', 'Person not found.', { details: { personId: input.id } });
-    if (current?.status === 'revoked' && input.scopes) throw new WorkforceError('conflict', 'Invite this person again first.');
+    if (current?.status === 'revoked' && input.scopes) throw new WorkforceError('conflict', 'Accept a device for this person again first (Invite again).');
     const id = current?.id ?? newId('per', now);
     const name = input.name !== undefined ? cleanName(input.name) : current?.name;
     if (!name && id !== HUMAN_ID) throw new WorkforceError('bad_request', 'Enter a name.', { details: { field: 'name' } });
@@ -155,38 +142,13 @@ export class PeopleService {
     return this.emit(id);
   }
 
-  /** A fresh invite (link/QR 72 h and a 6-digit code 10 min); replaces an open one. */
-  async invite(id: string, by: string = HUMAN_ID): Promise<PersonInvite> {
-    const person = this.require(id);
-    if (person.owner) throw new WorkforceError('bad_request', 'The owner does not need an invite.');
-    const address = this.deps.address();
-    if (!address) throw new WorkforceError('unavailable', 'This PC has no address people can open yet.');
-    const { ticket, expiresAt } = this.tokens.createInvite(id);
-    const code = this.joins.newCode(id);
-    if (person.status === 'revoked') this.repo.save({ ...this.repo.get(id)!, status: 'invited', revokedAt: undefined, updatedAt: this.deps.clock.now() });
-    this.record(id, by, 'invited', { reachable: address.reachable });
-    const url = `${address.url}/#join=${ticket}`;
-    const invite: PersonInvite = { personId: id, url, qrDataUrl: await this.deps.qr(url), code: code.code, codeExpiresAt: code.expiresAt, expiresAt, reachable: address.reachable };
-    this.emit(id);
-    return invite;
-  }
-
-  closeInvite(id: string, by: string = HUMAN_ID): void {
-    this.require(id);
-    const closed = this.tokens.closeInvites(id);
-    this.joins.dropCode(id);
-    if (closed) this.record(id, by, 'invite_closed', {});
-    this.emit(id);
-  }
-
-  /** Ends a person's access at once: tokens and invites, open join requests, chats, open work. */
+  /** Ends a person's access at once: tokens, chats, open work. */
   revoke(id: string, by: string = HUMAN_ID): Person {
     const person = this.require(id);
     if (person.owner) throw new WorkforceError('bad_request', 'The owner cannot be removed.');
     const now = this.deps.clock.now();
     const reports = this.repo.reports(id).map((entry) => entry.id);
     this.tokens.revokeAll(id);
-    this.joins.closeFor(id, 'This person no longer has access.');
     this.repo.save({ ...this.repo.get(id)!, status: 'revoked', revokedAt: now, updatedAt: now });
     this.emit(id); // the RPC server closes the person's live connections now
     const s = this.deps.services();
@@ -198,7 +160,7 @@ export class PeopleService {
 
   /**
    * F14: a person who never joined leaves the organisation for good – their reports move up, they leave their chats and
-   * their open work goes back (offboard), then the row goes with its invite, code and audit lines. Someone who joined
+   * their open work goes back (offboard), then the row goes with its audit lines. Someone who joined
    * keeps their row; their access ends with revoke.
    */
   remove(id: string): void {
@@ -208,7 +170,6 @@ export class PeopleService {
     const now = this.deps.clock.now();
     const reports = this.repo.reports(id).map((entry) => entry.id);
     this.tokens.revokeAll(id);
-    this.joins.closeFor(id, 'This invite was withdrawn.');
     const s = this.deps.services();
     const result = s ? offboard(s, this.repo, this.deps.log, id, now) : { chats: 0, tasks: 0, reports: 0 };
     for (const report of reports) this.emit(report);
@@ -216,20 +177,19 @@ export class PeopleService {
     this.deps.log.info('person removed', { personId: id, ...result });
   }
 
-  /** F14: the row of a removed person goes here – tokens, open code and requests, audit lines – then person.removed. */
+  /** F14: the row of a removed person goes here – tokens, audit lines – then person.removed. */
   forget(id: string): void {
     this.tokens.removeAll(id);
-    this.joins.closeFor(id, 'This invite was withdrawn.');
     this.repo.remove(id);
     try { this.deps.bus.emit('person.removed', { id }); } catch (error) { this.deps.log.warn('person event not sent', { error: String((error as Error)?.message ?? error) }); }
   }
 
-  /** An employee's PC linked for this person (remote/service.ts): the person is in now – active, one 'joined' line. */
+  /** An employee's PC linked for this person (remote/service.ts): the person is in now – active (again), one 'joined' line. */
   joinedWith(id: string, device: { id: string; name: string }): Person {
     const person = this.repo.get(id);
-    if (!person || person.owner || person.status === 'revoked') throw new WorkforceError('forbidden', 'This person no longer has access.');
+    if (!person || person.owner) throw new WorkforceError('forbidden', 'This person no longer has access.');
     const now = this.deps.clock.now();
-    this.repo.save({ ...person, status: 'active', joinedAt: person.joinedAt ?? now, updatedAt: now });
+    this.repo.save({ ...person, status: 'active', revokedAt: undefined, joinedAt: person.joinedAt ?? now, updatedAt: now });
     this.record(id, HUMAN_ID, 'joined', { deviceId: device.id, device: device.name });
     return this.emit(id);
   }
@@ -259,15 +219,6 @@ export class PeopleService {
     if (typeof personId !== 'string' || !isPersonId(personId)) return;
     this.record(personId, by, status.type === 'member_added' ? 'chat_added' : 'chat_removed', { conversationId: message.conversationId });
   }
-
-  // ------------------------------------------------------------------ joining (tokenless)
-
-  join(input: { ticket?: string; code?: string; name?: string; remote?: string }): AccessTicket {
-    const redeem = input.ticket !== undefined ? () => this.tokens.redeemInvite(input.ticket) : () => this.joins.redeemCode(input.code);
-    return this.joins.create({ name: input.name, remote: input.remote, redeem });
-  }
-
-  awaitJoin(ticket: string, signal: AbortSignal): Promise<AccessWait> { return this.joins.wait(ticket, signal); }
 
   // ------------------------------------------------------------------ authentication
 
@@ -300,18 +251,6 @@ export class PeopleService {
 
   // ------------------------------------------------------------------ internals
 
-  /** Device accepted and collected: the token, status active, the audit line. */
-  private admit(personId: string, name: string): { token: string; deviceId: string } {
-    const person = this.repo.get(personId);
-    if (!person || person.status === 'revoked') throw new WorkforceError('forbidden', 'This person no longer has access.');
-    const issued = this.tokens.issue(personId, name);
-    const now = this.deps.clock.now();
-    this.repo.save({ ...person, status: 'active', joinedAt: person.joinedAt ?? now, updatedAt: now });
-    this.record(personId, HUMAN_ID, 'joined', { deviceId: issued.deviceId, device: name });
-    this.emit(personId);
-    return { token: issued.token, deviceId: issued.deviceId };
-  }
-
   private checkScopes(scopes: PersonScopes): PersonScopes {
     const clean = cleanScopes(scopes);
     if (clean.spaces !== 'all') {
@@ -339,8 +278,7 @@ export class PeopleService {
   private full(person: Person): Person {
     const view = this.withName(person);
     if (view.owner) return view;
-    const invite = this.tokens.openInvite(view.id);
-    return { ...view, devices: this.tokens.devices(view.id), ...(invite ? { inviteOpenUntil: invite } : {}) };
+    return { ...view, devices: this.tokens.devices(view.id) };
   }
 
   private emit(id: string): Person {

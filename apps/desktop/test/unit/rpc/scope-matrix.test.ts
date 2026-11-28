@@ -49,13 +49,7 @@ const PC_LOCAL: Record<string, string> = {
   'people.removeDevice': 'people administration (F-52)',
   'people.audit': 'people administration (F-52)',
   'people.chats': 'people administration (F-52)',
-  'people.join': 'tokenless join of a person’s device (F-52, rpc/tokenless.ts)',
-  'people.awaitJoin': 'tokenless join of a person’s device (F-52, rpc/tokenless.ts)',
   'catalog.refresh': 'provider and catalog fetches from this PC',
-  'pwa.state': 'phone access administration',
-  'pwa.enable': 'phone access administration',
-  'pwa.link': 'phone access administration',
-  'pwa.revoke': 'phone access administration',
   'bridges.list': 'messenger bridges hold bot tokens',
   'bridges.connectTelegram': 'messenger bridges hold bot tokens',
   'bridges.disconnect': 'messenger bridges hold bot tokens',
@@ -105,7 +99,7 @@ const SETTINGS_SECURE = ['apps.reconnect', 'apps.setEnabled', 'apps.remove', 'ap
   'accounts.install', 'accounts.useReset', 'accounts.test', 'accounts.try',
   /* B-084 (D6): Settings › Devices and Models from the owner's phone app */
   'models.uses', 'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake' /* 19.11.2026 */, 'remote.state', 'remote.connect', 'remote.cancel', 'remote.decide',
-  'remote.relay', 'remote.nearby', 'phone.pairLink', 'people.invite', 'people.closeInvite', 'voice.pullLocal',
+  'remote.relay', 'remote.nearby', 'phone.pairLink', 'voice.pullLocal',
   /* 16.11.2026 ("vom Handy alles"): Settings › Calendar, About's backup, Models' provider histories and Feedback's inbox */
   'calendar.addIcs', 'calendar.updateSource', 'calendar.removeSource', 'calendar.sync', 'calendar.google', 'calendar.connectGoogle',
   'system.backup', 'system.restore', 'system.restoreStatus', 'system.restartRuntime', 'privacy.providerHistories', 'privacy.purgeProviderHistory',

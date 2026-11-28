@@ -1,5 +1,4 @@
 // Runtime service contracts: money, secrets, tools, MCP, files, devices, notifications, run journal. Re-exported by ../contracts.ts (import from there).
-// A notification channel gets the notification's id, the same on every one of the owner's PCs that pushes it.
 // Owns: interface shapes only. Keep methods few and meaningful; add, never silently change.
 
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
@@ -125,19 +124,12 @@ export interface NotificationInput {
   body: string;
   conversationId?: string;
   taskId?: string;
-  /** B-084: the in-app place a tap opens ('#/settings/devices'); only a '#/' app route counts (pwa/push.ts pushTarget). */
+  /** B-084: the in-app place a tap opens ('#/settings/devices'). */
   route?: string;
 }
 
-/** Extra push channel (e.g. web push); called only for notifications that passed the settings filter (here or on another
- * of the owner's PCs). `id` stays the same across PCs; deduplication is per service-worker origin, not across PCs. */
-export type NotificationChannel = (input: NotificationInput & { id: string; silent: boolean; tag?: string }) => void | Promise<void>;
-
 export interface NotificationService {
   notify(input: NotificationInput): void;
-  /** Registers an extra push channel (web push …); returns a function that removes it.
-   * Optional so simple fakes stay valid; the shipped implementation (notify/service.ts) has it. */
-  addChannel?(channel: NotificationChannel): () => void;
 }
 
 export interface RunJournal {

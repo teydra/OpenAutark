@@ -26,7 +26,7 @@ The links below always lead to the newest version.
 | Mac (Apple silicon and Intel) | `autark-mac-universal.dmg` | [Download for Mac](https://github.com/teydra/OpenAutark/releases/latest/download/autark-mac-universal.dmg) |
 | Linux (x64) | `autark-linux-x64.AppImage` | [Download for Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) |
 | Android phone | `autark-android-lite.apk` | [Download for Android](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) |
-| iPhone | – | A web app from your own PC (see below) |
+| iPhone | – | The iPhone app is on its way |
 
 - [Checksums (SHA-256)](https://github.com/teydra/OpenAutark/releases/latest/download/SHA256SUMS.txt) for every file of
   the release, and [release.json](https://github.com/teydra/OpenAutark/releases/latest/download/release.json) with what
@@ -48,9 +48,7 @@ The packages are not signed by a paid publisher certificate yet, so each system 
   (`libfuse2`), a working Chromium sandbox and a system keyring (GNOME Keyring or KWallet).
 - **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
-- **iPhone:** iOS installs apps only through the App Store or Apple's developer programme. Autark on your PC serves a web
-  app instead: Settings → Devices on the PC shows how the phone reaches it; open that address on the iPhone and choose
-  **Share → Add to Home Screen**.
+- **iPhone:** the Autark app for iPhone is on its way and not available yet.
 
 ## Updates
 
@@ -208,7 +206,6 @@ pages.
 |---|---|
 | AI providers and their command-line tools (Anthropic, OpenAI, Google, xAI, DeepSeek, Groq, Mistral, Moonshot, Alibaba DashScope, DeepInfra, OpenRouter, or your own address) | Every agent turn goes to the provider you connected, with the chat, files and tool results that turn needs. Claude Code and Codex are separate programs with their own connections |
 | Web search (DuckDuckGo and Bing pages without a key; Brave, Tavily or SearXNG with yours) | When an agent searches the web |
-| iPhone web app (`autark-theta.vercel.app/app`, ours) | Safari on your iPhone loads the app's start page from there; the screens then come from your PC through the meeting server |
 | Speech, images, video, music (OpenAI, Google, ElevenLabs, fal, ChatGPT plan transcription) | Only with a key or plan you connected |
 | Mail (`autoconfig.thunderbird.net`, then your mail server) | Finds the server settings for your address, then IMAP and SMTP with your mailbox |
 | Calendar (Google, or any calendar address you add) | Reads and writes your calendar |

@@ -1,6 +1,6 @@
 // B-050 K8 (d) on the real HttpServer (fake RPC behind it): POST /rpc with a bearer token runs one
 // request with the token's scope (the /ws Hello's tokens: owner from this PC, device, connector), 401
-// without a valid token, 403 for a revoked one, and without the header the tokenless path stays;
+// without a valid token (also without the header: there is no tokenless route), 403 for a revoked one;
 // GET /events streams Server-Sent Events – `ready`, then each event with message payloads carrying
 // author, chat and level – needs a token and valid topics, refuses a foreign Origin, and its RPC
 // connection is detached when the reader goes; a connector's /ws socket gets the same message view;
@@ -53,10 +53,8 @@ test('POST /rpc with a bearer token: one call with its scope; 401 unknown, 403 r
     assert.equal((await call(port, LAUNCH_TOKEN, ['not', 'a', 'frame'])).status, 400);
     assert.equal((await request(port, { path: '/rpc', headers: { authorization: `Bearer ${LAUNCH_TOKEN}` } })).status, 405);
 
-    const tokenless = await call(port, undefined, { id: 2, method: 'pwa.exchange', params: { secret: 's' } });
-    assert.equal(tokenless.status, 200);
-    assert.equal(tokenless.json().result.token, 'new-device-token');
-    assert.equal(f.rpc.http.length, 1, 'only the call without a token took the pairing path');
+    const tokenless = await call(port, undefined, { id: 2, method: 'system.info' });
+    assert.equal(tokenless.status, 401, 'there is no call without a token');
   } finally {
     await f.close();
   }

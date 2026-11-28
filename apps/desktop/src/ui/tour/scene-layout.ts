@@ -1,6 +1,6 @@
 // B-055 Q5, re-cut for the snapshot overlay (feedback 16.11.2026, F11/F15): the feedback tour's stage geometry, one
 // layout per variant – the computer's window (960 × 600 scene units) and a phone's screen (360 × 760; F15: the same
-// story before the Android app's pairing and once in the iPhone web app). The scene (Scene.tsx) is drawn at its layout's
+// story before the Android app's pairing). The scene (Scene.tsx) is drawn at its layout's
 // size and scaled to its box by the player, so every place the pointer aims at is a constant here – the timeline
 // (timeline.ts) plans its paths to these rects and the scene draws its elements at them, so the pointer always lands on
 // what it presses, whatever the window size. Each scene is an example app with the feedback cell where the real one

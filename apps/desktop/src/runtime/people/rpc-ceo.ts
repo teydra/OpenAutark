@@ -1,11 +1,11 @@
 // What a person with the role 'ceo' calls beyond a member (F13, owner 15.11.2026: "zwei CEOs … der auch praktisch über den
 // Agents, über den Managern steht"): the hire templates; hiring, editing, archiving and restoring agents with the owner's
-// own checks (rpc/handlers/org.ts); adding, editing, inviting, revoking and removing the members of the organisation with
+// own checks (rpc/handlers/org.ts); adding, editing, revoking and removing the members of the organisation with
 // their devices, audit lines and chats as metadata (people/service.ts) – ids in their view (perspective.ts). The owner's
 // row, another CEO's and the role itself stay the owner's, and so do the setup, place and SYSTEM.md of his own agents
 // (access.ts ownersOwnAgent) and his private chats with a member. Their company view of chats and tasks is people/access.ts;
 // plan accounts, keys, secrets, Settings and the owner's own 1:1s have no person variant at all, so they stay closed.
-// Admitting a device stays the owner's decision (people/join.ts).
+// Admitting a device stays the owner's decision (Accept in Settings › Devices, remote.decide).
 // Owns: these person variants (table.addPerson with `ceo`) and the people.save params. Never: runs the owner's handler or
 // acts on the owner's row.
 
@@ -94,16 +94,6 @@ export function registerPersonCeo(table: HandlerTable, chatsOf: (services: Runti
     if (save.id !== undefined) save.id = memberOf(ctx, person, save.id).id;
     if (typeof save.managerId === 'string') save.managerId = realId(person.id, save.managerId);
     return viewPerson(person.id, peopleOf(ctx).save(save, person.id), true);
-  }, CEO);
-  table.addPerson('people.invite', async (params, ctx) => {
-    const person = caller(ctx);
-    const invite = await peopleOf(ctx).invite(memberOf(ctx, person, id(input(params))).id, person.id);
-    return { ...invite, personId: viewId(person.id, invite.personId) };
-  }, CEO);
-  table.addPerson('people.closeInvite', (params, ctx) => {
-    const person = caller(ctx);
-    peopleOf(ctx).closeInvite(memberOf(ctx, person, id(input(params))).id, person.id);
-    return { ok: true };
   }, CEO);
   table.addPerson('people.revoke', (params, ctx) => {
     const person = caller(ctx);

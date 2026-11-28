@@ -4,7 +4,7 @@
 // (bubble-pull.ts) the bubble comes out under the finger and follows it until the finger lifts; a press without a drag
 // (a keyboard, a screen reader) brings it out at its last place. While the bubble is out the icon is faint and pulls
 // nothing (one bubble). It shows only where the app said it has phone use ({t:'bubble.state'}, native-port.ts) – never
-// in a browser, the iPhone web app or a build without phone use.
+// in a browser or a build without phone use.
 // Owns: the icon, its gesture's wiring to the port and the state signal. Never: the bubble (the app) or the header's grid.
 
 import { signal } from '@preact/signals';

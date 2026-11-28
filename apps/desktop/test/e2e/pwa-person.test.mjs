@@ -1,9 +1,8 @@
-// End-to-end (F-52): a person of the organisation joins in a real browser on a phone viewport
-// against the headless runtime (fake engine). The owner adds Anna, puts her in a chat with an
-// agent and gives her a task; her browser opens the invite link (#join=<ticket>) → it asks at once
-// and the ticket leaves the address bar → the owner allows it on the decision to-do → the page
-// opens the app as Anna: her For you shows her task (not the owner's), her chat list only her chat,
-// and the message she sends there reaches the owner as hers.
+// End-to-end (F-52): a person of the organisation works in the real interface on a phone viewport against the headless
+// runtime (fake engine). The owner adds Anna, puts her in a chat with an agent and gives her a task; her phone is
+// accepted for her (lib/phone.mjs: the code Accept runs) and the interface – served the way the phone app carries it,
+// with only the data paths going to the PC (owner 27.11.2026) – opens as Anna: her For you shows her task (not the
+// owner's), her chat list only her chat, and the message she sends there reaches the owner as hers.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one); skipped without.
 // Run: npm run build && node --test test/e2e/pwa-person.test.mjs
 
@@ -12,6 +11,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 import { startRuntime } from './lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from './lib/phone.mjs';
 
 function installedChannel() {
   try { return detectChannel(); } catch { return undefined; }
@@ -29,33 +29,31 @@ async function until(read, what, timeoutMs = 30_000) {
   }
 }
 
-test('a person joins from an invite link in a phone browser and works in her own app', {
+test('a person\'s accepted phone opens her own app: her task, her chat, her message', {
   timeout: 180_000,
   skip: channel ? false : 'No installed Google Chrome or Microsoft Edge was found – this test uses an installed browser and never downloads one.',
 }, async (t) => {
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const owner = runtime.client;
-  await owner.call('pwa.enable', { enabled: true, bind: 'localhost' });
   const agent = (await owner.call('agents.list'))[0];
   // The owner picks what she works with (a new person works with no space's agents by default).
   const anna = await owner.call('people.save', { name: 'Anna Berg', title: 'Designer', scopes: { spaces: 'all', startChats: true, assignAgents: true } });
   const chat = await owner.call('chats.create', { title: 'Launch plan', agentIds: [agent.id], people: [anna.id] });
   await owner.call('chats.create', { title: 'Owner only room', agentIds: [agent.id] });
   await owner.call('tasks.create', { conversationId: chat.id, title: 'Pick the colours', to: anna.id });
-  const invite = await owner.call('people.invite', { id: anna.id });
+  const { token } = pairTestPhone(runtime.dataDir, { name: 'Anna phone', personId: anna.id });
+  const app = await servePhone(runtime.port);
+  t.after(() => app.close());
 
   const browser = await chromium.launch({ channel, headless: true });
   t.after(() => browser.close());
   const errors = [];
   const phone = await (await browser.newContext(PHONE)).newPage();
   phone.on('pageerror', (error) => errors.push(error.message));
-  await phone.goto(invite.url.replace('//localhost:', '//127.0.0.1:'));
-  await phone.locator('.access-request', { hasText: 'Waiting to be let in' }).waitFor({ timeout: 30_000 });
-  assert.ok(!(await phone.evaluate(() => location.hash)).includes('join='), 'the ticket left the address bar');
-  const todo = await until(async () => (await owner.call('todos.list')).find((entry) => entry.title.startsWith('Let ') && entry.title.endsWith('join as Anna Berg · Designer?')), 'the owner\'s decision to-do');
-  await owner.call('tasks.finish', { id: todo.id, answer: { choice: 'Allow' } });
+  await phone.goto(`${app.url}/#token=${token}`);
   await phone.locator('.mobile-shell').waitFor({ timeout: 60_000 });
+  assert.ok(!(await phone.evaluate(() => location.hash)).includes('token='), 'the token left the address bar');
   await phone.locator('text=Pick the colours').first().waitFor({ timeout: 30_000 });
   assert.ok(!(await owner.call('todos.list')).some((entry) => entry.title === 'Pick the colours'), 'not on the owner\'s For you');
 

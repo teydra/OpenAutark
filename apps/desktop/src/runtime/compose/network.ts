@@ -1,4 +1,4 @@
-// Composition root, part 2: everything that serves clients – the devices (phone/browser access + web push,
+// Composition root, part 2: everything that serves clients – the devices (phones' tokens,
 // connecting PCs, the meeting server, the peer listener, the device tools: devices/connect.ts), the people of the
 // organisation, the RPC surface (RpcExtras), the HTTP server, feedback/onboarding, the live screen preview and the
 // browser live view, the media library, agent export/backup and chat bridges (telegram.connect).
@@ -10,13 +10,12 @@ import type { ResourceState, RuntimeUsage, SystemInfo } from '../../shared/model
 import type { Core } from './services.ts';
 import type { RpcExtras } from '../rpc/extras.ts';
 import type { PwaService } from '../pwa/service.ts';
-import { qrDataUrl } from '../pwa/qr.ts';
 import { createDevices } from '../devices/connect.ts';
 import { createPeople } from './people.ts';
 import { createPolicyApi } from '../routing/policies.ts';
 import { RpcServer } from '../rpc/server.ts';
 import { HttpServer } from '../http/server.ts';
-import { DEFAULT_PORT, bindHostFor } from '../http/listen.ts';
+import { DEFAULT_PORT } from '../http/listen.ts';
 import type { PeerMode, PeerServer } from '../http/peer-server.ts';
 import { FeedbackService } from '../feedback/service.ts';
 import { Onboarding } from '../onboarding/service.ts';
@@ -104,7 +103,7 @@ export function createNetwork(options: NetworkOptions): Network {
     s, identity: core.identity, mesh: core.mesh, computer, browser,
     adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer,
   });
-  createPeople(s, devices.pwa, qrDataUrl); // F-52: people of the organisation – invites, person tokens, revocation
+  createPeople(s); // F-52: people of the organisation – person tokens, revocation
 
   const onboarding = new Onboarding({ services });
   createTeamStart(s, services); // F-51: team patterns
@@ -177,8 +176,7 @@ export function createNetwork(options: NetworkOptions): Network {
   const http = new HttpServer({
     services, rpc, mcp: core.mcp, pwa: devices.pwa, pairing: devices.http, mesh: core.mesh,
     staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, log: s.log,
-    bind: () => ({ host: bindHostFor(s.settings.get().pwa.bind), port: options.port ?? DEFAULT_PORT }),
-    peerMode: () => options.peer ?? s.settings.get().devices.peer,
+    port: options.port ?? DEFAULT_PORT,
   });
   const listen = http.listen.bind(http);
   http.listen = async () => { const result = await listen(); port = result.port; core.mesh.updateSelf({ addresses: devices.peer.state().addresses }); return result; };

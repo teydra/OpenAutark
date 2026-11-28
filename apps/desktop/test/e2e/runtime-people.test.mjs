@@ -1,7 +1,6 @@
 // End-to-end (F-52): people of the organisation over the real headless runtime (demo engine, temp
-// profile) and the real WebSocket RPC. The owner adds Anna and invites her; her browser asks with
-// the invite ticket (tokenless POST /rpc people.join), the owner allows it on the host-written
-// to-do, the page collects a person token (people.awaitJoin) and connects to /ws as a person. She
+// profile) and the real WebSocket RPC. The owner adds Anna and accepts her phone for her (lib/phone.mjs: the code
+// Accept in Settings › Devices runs – owner 27.11.2026: no browser join); it connects to /ws as a person. She
 // sees only her chats (from her perspective: she is "human", the CEO "owner"), talks with an agent
 // that answers her, starts a chat without the CEO (the admin sees it as hers), gets a task
 // on her For you that she finishes, gets changed rights at once (her live connection closes and
@@ -13,13 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { MESSAGE_EVENTS, connect, startRuntime, waitForNew } from './lib/runtime-client.mjs';
-
-async function postRpc(port, method, params) {
-  const response = await fetch(`http://127.0.0.1:${port}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 1, method, params }) });
-  const frame = await response.json();
-  if (frame.error) throw Object.assign(new Error(frame.error.message), { code: frame.error.code });
-  return frame.result;
-}
+import { pairTestPhone } from './lib/phone.mjs';
 
 /** Opens /ws with `token` and resolves with the close code. */
 async function closeCode(port, token) {
@@ -40,27 +33,20 @@ async function until(read, ok, what, timeoutMs = 30_000) {
   }
 }
 
-test('a person joins by invite, works with an agent and the owner, and is cut off on revoke', { timeout: 240_000 }, async (t) => {
+test('an accepted phone of a person works with an agent and the owner, and is cut off on revoke', { timeout: 240_000 }, async (t) => {
   const live = await startRuntime();
   t.after(() => live.stop());
   const owner = live.client;
-  await owner.call('pwa.enable', { enabled: true, bind: 'localhost' }); // people connect like phones
   const manager = (await owner.call('agents.list'))[0];
   assert.ok(manager, 'the first agent');
 
-  // 1. Invite and join.
+  // 1. Her device is accepted for her.
   // The owner picks what she works with (a new person works with no space's agents by default).
   const anna = await owner.call('people.save', { name: 'Anna Berg', title: 'Designer', scopes: { spaces: 'all', startChats: true, assignAgents: true } });
-  const invite = await owner.call('people.invite', { id: anna.id });
-  const ticket = invite.url.split('#join=')[1];
-  assert.ok(ticket, invite.url);
-  const asked = await postRpc(live.port, 'people.join', { ticket, name: 'Android · Chrome' });
-  const todo = await until(() => owner.call('todos.list').then((list) => list.find((entry) => entry.title === 'Let Android · Chrome join as Anna Berg · Designer?')), Boolean, 'the decision to-do');
-  assert.equal(todo.createdBy, 'system');
-  await owner.call('tasks.finish', { id: todo.id, answer: { choice: 'Allow' } });
-  const joined = await postRpc(live.port, 'people.awaitJoin', { ticket: asked.ticket });
-  assert.equal(joined.status, 'accepted', JSON.stringify(joined));
-  await assert.rejects(postRpc(live.port, 'people.join', { ticket }), /no longer valid/);
+  // Her phone asked with the Company ID and the owner accepted it for her (lib/phone.mjs: the code Accept runs).
+  const joined = pairTestPhone(live.dataDir, { name: 'Android phone', personId: anna.id });
+  assert.ok(joined.token, 'her accepted phone has a person token');
+  assert.equal(joined.person, 'Anna Berg');
 
   const person = await connect(live.port, joined.token, 'pwa');
   const info = await person.call('session.info');

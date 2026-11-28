@@ -2,7 +2,6 @@
 // Owns: construction order and the few adapters between modules (secret port for accounts,
 // MCP base URL, the media hook on the file store and its fetch of another PC's bytes – B-080: their arrival reaches the
 // media library's probe –, the theme and connector file watchers). Never: business logic – each module owns its behaviour.
-// A notification that pushes here also reaches the phones of the owner's other PCs (devices/sync/notify.ts, 'notify.relay').
 //
 // Late binding: modules receive `services: () => RuntimeServices` (or the shared record `s`
 // itself, which is filled progressively), so construction order only matters for start-up
@@ -28,7 +27,6 @@ import { securityTopics } from '../security/topics.ts';
 import { vaultRefusal } from '../security/policy.ts';
 import { Blobs } from '../files/store.ts';
 import { needBlob, onArrival } from '../devices/sync/blobs.ts';
-import { RELAY_METHOD, receiveNotification, relayNotification } from '../devices/sync/notify.ts';
 import { extractPdfText } from '../files/pdf.ts';
 import { Org } from '../org/service.ts';
 import { ChatServiceImpl } from '../chat/service.ts';
@@ -202,7 +200,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
   // C3: the chat's notification level and sound filter pushes and toasts (chats are built next; late-bound).
   // A notification that pushes here goes to the online CEO PCs too (the mesh is built below; late-bound).
-  const notifications = new Notifications({ bus, host, settings, clock, log, chat: (id) => s.chats?.get(id), relay: (pushed) => relayNotification(s, pushed) });
+  const notifications = new Notifications({ bus, host, settings, clock, log, chat: (id) => s.chats?.get(id) });
   s.notifications = notifications;
   const chats = new ChatServiceImpl(s);
   s.chats = chats;
@@ -317,7 +315,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A ping answers this PC's load: free memory and the turns at work (devices/load.ts; the dispatcher exists by then), and its security mode (Umzug 21.11.2026).
   const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: dialPeer, load: () => deviceLoad(dispatcher.activity().length, s.security.current()) });
   s.devices = mesh;
-  mesh.register(RELAY_METHOD, (params, from) => receiveNotification(s, notifications, params, from));
   createChatMirror(s); // B-050 K8 (a): the derived chat folders <data>/chats (chat-files/mirror.ts; after the mesh: chat.json names this PC); stop step 'chat mirror'
 
   const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate() });
