@@ -12,8 +12,11 @@
 // ('totp') is stored as canonical JSON and use() returns only the current code (RFC 6238, totp.ts) – also to the
 // person; the redactor learns the key in any spelling, never a 'text' field, and a single secret changes to or from
 // those kinds only with a new value. What an agent creates is recorded as its own (created_by, information only).
-// B-044: every change of an entry's metadata – saved, described, generated, captured, removed – is told to the
-// observers (the route files <data>/secrets/<route>.md, files.ts) with the id of the single secret or group.
+// Round Schlank 27.11.2026 (owner: one source of truth per thing): what describes an entry – name, description, route,
+// tags, source – is kept only in its route file <data>/secrets/<route>.md (files.ts, held in memory as read); this table
+// keeps the value side. init() starts the files and moves, once, what the table still described before. Every change
+// of an entry – saved, described, generated, captured, removed, or edited in its file – is told to the observers (the
+// device sync, the sign-in after restart) with the id of the single secret or group.
 // Owner 04.11.2026: a text field's hint is the text itself (groups.ts textHint); init() brings older hints up to that.
 // Sicher-Runde 19.11.2026: the one exception to "zero restrictions" – in Secure mode an agent's use() of card data is refused
 // (options.refuse, security/policy.ts vaultRefusal); the person's and the app's own uses are never refused.
@@ -23,18 +26,19 @@
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import type { Clock, Logger, SecretService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import { json, toJson } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo } from '../../shared/model/security.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { Redactor } from './redact.ts';
 import {
-  cleanRoute, cleanTags, deleteGroup, fieldRows, generatedLogin, groupList, groupRow, planGroup, redactionOf, SECRET_KINDS,
-  storedForm, textHint, toGroup, toInfo, writeGroup, type GroupRow, type SecretRow,
+  cleanRoute, cleanTags, clearTableMeta, deleteGroup, describedAs, factsOf, fieldRows, generatedLogin, groupList, groupRow, planGroup, redactionOf,
+  SECRET_KINDS, storedForm, tableMeta, textHint, toGroup, toInfo, writeGroup, type GroupRow, type SecretRow,
 } from './groups.ts';
 import { autoSecretRoute } from '../../shared/model/security.ts';
 import { readTotp, totpCode } from './totp.ts';
 import { newEntryId } from './entry-id.ts';
+import { SecretFiles } from './files.ts';
+import type { SecretMeta } from './file-format.ts';
 
 /** A code with less time left than this is not filled: the next window's code is (after one wait). */
 const MIN_CODE_MS = 3000;
@@ -143,13 +147,19 @@ export interface SecretServiceOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Sicher-Runde 19.11.2026: why `agentId` may not use this entry now (Secure mode: card data – security/policy.ts vaultRefusal). */
   refuse?: (entry: { kind: string; groupKind?: string; route?: string | null }, agentId: string) => string | undefined;
+  /** The route files, the one store of what describes an entry (absent: held only in memory – tests, fakes). */
+  files?: SecretFiles;
 }
+
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** By name, case folded, then by id (as the table once sorted them). */
+const byName = (a: { label: string; id: string }, b: { label: string; id: string }) => order(a.label.toLowerCase(), b.label.toLowerCase()) || order(a.id, b.id);
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); (timer as { unref?: () => void }).unref?.(); });
 
 export type SecretSaveInput = Parameters<SecretService['save']>[0];
 
-/** B-044: hears the id of a single secret, a group or a grouped field whose metadata changed or went (files.ts). */
+/** B-044: hears the id of a single secret, a group or a grouped field that changed or went. */
 export type SecretObserver = (id: string) => void;
 
 export class SecretVault implements SecretService {
@@ -158,9 +168,17 @@ export class SecretVault implements SecretService {
   private readonly unreadable = new Set<string>();
   private readonly observers = new Set<SecretObserver>();
   private readonly printKey = randomBytes(32);
+  private readonly files: SecretFiles;
 
   constructor(options: SecretServiceOptions) {
     this.options = options;
+    this.files = options.files ?? new SecretFiles({ clock: options.clock });
+    this.files.attach({ facts: () => factsOf(options.db), redact: (text) => this.redact(text), changed: (id) => this.changed(id) });
+  }
+
+  /** What describes an entry (its route file's section). */
+  private about(id: string, kind: string, groupKind?: string): SecretMeta {
+    return describedAs(this.files.get(id), id, kind, groupKind);
   }
 
   /** B-044: `listener` hears every metadata change (see the header); returns the unsubscribe function. */
@@ -177,7 +195,11 @@ export class SecretVault implements SecretService {
     }
   }
 
-  /** Decrypts every stored value once into the in-memory redaction matcher (call at startup); a text field's older hint becomes the text. */
+  /**
+   * Decrypts every stored value once into the in-memory redaction matcher (call at startup); a text field's older hint
+   * becomes the text. Then the route files are read – a known value in one becomes its handle – and the descriptions
+   * the table still holds move into them once (groups.ts tableMeta).
+   */
   async init(): Promise<void> {
     for (const row of this.options.db.all<SecretRow>('SELECT * FROM secrets WHERE cipher IS NOT NULL')) {
       let value: string;
@@ -187,12 +209,14 @@ export class SecretVault implements SecretService {
       const hint = row.kind === 'text' ? textHint(value) ?? null : row.hint;
       if (hint !== row.hint) this.options.db.run('UPDATE secrets SET hint = ? WHERE id = ?', [hint, row.id]);
     }
+    clearTableMeta(this.options.db, this.files.start(tableMeta(this.options.db)));
   }
 
   list(): SecretInfo[] {
     const groups = new Map(groupList(this.options.db).map((group) => [group.id, group]));
-    return this.options.db.all<SecretRow>('SELECT * FROM secrets ORDER BY label COLLATE NOCASE, id')
-      .map((row) => this.info(row, row.group_id ? groups.get(row.group_id) : undefined));
+    return this.options.db.all<SecretRow>('SELECT * FROM secrets ORDER BY id')
+      .map((row) => this.info(row, row.group_id ? groups.get(row.group_id) : undefined))
+      .sort(byName);
   }
 
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
@@ -203,7 +227,9 @@ export class SecretVault implements SecretService {
     if (!SECRET_KINDS.includes(input.kind)) throw new WorkforceError('bad_request', `Unknown secret kind: ${String(input.kind).slice(0, 20)}.`);
     const db = this.options.db;
     const existing = input.id ? db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [input.id]) : undefined;
-    const description = this.redact(input.description ?? existing?.description ?? '').trim();
+    // What describes it now: its section (also of a "value missing" entry that gets its value now).
+    const about = input.id && !existing?.group_id ? this.files.get(input.id) : undefined;
+    const description = this.redact(input.description ?? about?.purpose ?? '').trim();
     if (description.length > 4000) throw new WorkforceError('bad_request', 'A secret description may have at most 4000 characters.');
     if (existing && existing.kind !== input.kind && !input.value && (RESHAPED.has(existing.kind) || RESHAPED.has(input.kind))) {
       throw new WorkforceError('bad_request', 'Changing a secret to or from a 2FA key or a text field needs its value again.');
@@ -218,25 +244,25 @@ export class SecretVault implements SecretService {
     const form = input.value ? storedForm(input.kind, input.value) : undefined;
     const cipher = form ? await this.options.host.encrypt(form.stored) : existing?.cipher ?? null;
     const hint = input.hint ?? form?.hint ?? existing?.hint ?? null;
-    const source = input.source ?? existing?.source ?? null;
-    const route = cleanRoute(input.route) ?? existing?.route ?? autoSecretRoute(input.kind, `${label} ${description}`);
-    const tags = cleanTags(input.tags) ?? (existing ? json<string[]>(existing.tags ?? '[]', []) : []);
+    const source = input.source ?? about?.source;
+    const route = cleanRoute(input.route) ?? about?.route ?? autoSecretRoute(input.kind, `${label} ${description}`);
+    const tags = cleanTags(input.tags) ?? about?.tags ?? [];
     const safe = (text: string) => this.redact(input.value ? text.split(input.value).join(`secret://${id}`) : text);
     if (existing) {
-      db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?`,
-        [safe(label), input.kind, cipher, hint, safe(description), source, route, toJson(tags.map(safe)), id]);
+      db.run(`UPDATE secrets SET kind = ?, cipher = ?, hint = ?, domains = '[]' WHERE id = ?`, [input.kind, cipher, hint, id]);
     } else {
-      db.run(`INSERT INTO secrets (id, label, kind, cipher, hint, agents, domains, created_at, description, conversation_id, created_by, source, route, tags) VALUES (?, ?, ?, ?, ?, '["*"]', '[]', ?, ?, ?, ?, ?, ?, ?)`,
-        [id, safe(label), input.kind, cipher, hint, this.options.clock.now(), safe(description), input.conversationId ?? null, input.createdBy ?? null, source, route, toJson(tags.map(safe))]);
+      db.run(`INSERT INTO secrets (id, label, kind, cipher, hint, agents, domains, created_at, conversation_id, created_by) VALUES (?, '', ?, ?, ?, '["*"]', '[]', ?, ?, ?)`,
+        [id, input.kind, cipher, hint, this.options.clock.now(), input.conversationId ?? null, input.createdBy ?? null]);
     }
     if (form) this.teach(id, input.kind, form.stored);
+    this.files.set(id, { name: safe(label), purpose: safe(description), route, tags: tags.map(safe), ...(source ? { source } : {}) });
     this.changed(id);
     return this.info(db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id])!);
   }
 
   /** X05: the groups (metadata only). */
   groups(): SecretGroup[] {
-    return groupList(this.options.db).map(toGroup);
+    return groupList(this.options.db).map((row) => toGroup(row, this.about(row.id, row.kind, row.kind))).sort(byName);
   }
 
   /** X05: creates or edits a group and its fields – every field is checked before anything is encrypted or written (groups.ts). `createdBy`: the agent creating it. */
@@ -247,27 +273,36 @@ export class SecretVault implements SecretService {
       ...(input.label !== undefined ? { label: this.redact(input.label) } : {}), ...(input.description !== undefined ? { description: this.redact(input.description) } : {}),
       ...(input.tags !== undefined ? { tags: input.tags.map((tag) => this.redact(String(tag ?? ''))) } : {}),
     };
-    const plan = planGroup(this.options.db, { ...input, ...text }, now, options.createdBy);
+    const stored = input.id ? groupRow(this.options.db, input.id) : undefined;
+    const about = input.id ? (stored ? this.about(stored.id, stored.kind, stored.kind) : this.files.get(input.id)) : undefined;
+    const plan = planGroup(this.options.db, { ...input, ...text }, now, options.createdBy, about);
     const ciphers = new Map<string, Uint8Array>();
     for (const field of plan.fields) if (field.stored !== undefined) ciphers.set(field.id, await this.options.host.encrypt(field.stored));
     writeGroup(this.options.db, plan, ciphers, now);
     for (const id of plan.remove) this.forget(id);
     for (const field of plan.fields) if (field.stored !== undefined) this.teach(field.id, field.kind, field.stored);
     this.options.log?.info('secret group saved', { id: plan.id, fields: plan.fields.length, removed: plan.remove.length }); // never a value
+    for (const field of plan.fields) this.files.delete(field.id); // a single secret moved in loses its own section
+    this.files.set(plan.id, { name: plan.label, purpose: plan.description ?? '', route: plan.route, tags: plan.tags, ...(plan.source ? { source: plan.source } : {}) });
     const group = groupRow(this.options.db, plan.id)!;
-    this.changed(plan.id, ...plan.fields.map((field) => field.id)); // a single secret moved in loses its own file
-    return { group: toGroup(group), fields: fieldRows(this.options.db, plan.id).map((row) => this.info(row, group)) };
+    this.changed(plan.id, ...plan.fields.map((field) => field.id));
+    const described = this.about(group.id, group.kind, group.kind);
+    return { group: toGroup(group, described), fields: fieldRows(this.options.db, plan.id).map((row) => this.info(row, group)) };
   }
 
   /** X05: deletes a group, its fields and their redaction. */
   removeGroup(id: string): void {
     for (const field of deleteGroup(this.options.db, id)) this.forget(field);
+    this.files.delete(id);
     this.changed(id);
   }
 
   remove(id: string): void {
+    const group = this.options.db.get<{ group_id: string | null }>('SELECT group_id FROM secrets WHERE id = ?', [id])?.group_id;
     this.options.db.run('DELETE FROM secrets WHERE id = ?', [id]);
     this.forget(id);
+    this.files.delete(id);
+    if (group) this.files.refresh(group); // its login or card shows one field less
     this.changed(id);
   }
 
@@ -276,9 +311,10 @@ export class SecretVault implements SecretService {
     const found = this.find(id);
     if (!found) throw new WorkforceError('not_found', 'Secret not found.');
     const { row, group } = found;
-    const name = group ? `${row.field ?? 'field'}' of '${group.label}` : row.label;
+    const about = group ? this.about(group.id, group.kind, group.kind) : this.about(row.id, row.kind);
+    const name = group ? `${row.field ?? 'field'}' of '${about.name}` : about.name;
     if (!row.cipher) throw new WorkforceError('bad_request', `The secret '${name}' has no stored value.`);
-    const refused = this.options.refuse?.({ kind: row.kind, groupKind: group?.kind, route: group ? group.route : row.route }, agentId);
+    const refused = this.options.refuse?.({ kind: row.kind, groupKind: group?.kind, route: about.route }, agentId);
     if (refused) throw new WorkforceError('forbidden', refused); // Sicher-Runde: card data in Secure mode
     const now = this.options.clock.now();
     let value: string;
@@ -308,7 +344,7 @@ export class SecretVault implements SecretService {
     if (input.username === undefined && input.groupId === undefined) {
       return this.save({ label: input.label, kind: 'password', value, ...(source ? { source } : {}), tags: domain ? [`for the web at ${domain}`] : [], createdBy: input.agentId });
     }
-    const plan = generatedLogin(this.options.db, input, domain, value, source);
+    const plan = generatedLogin(this.options.db, input, domain, value, source, input.groupId ? this.files.get(input.groupId) : undefined);
     const saved = await this.saveGroup(plan, { createdBy: input.agentId });
     return saved.fields.find((info) => info.field === 'password')!;
   }
@@ -336,7 +372,10 @@ export class SecretVault implements SecretService {
   async loginPrints(): Promise<{ print: (value: string) => string; logins: Array<{ id: string; source?: string; username?: string; password?: string }>; values: Set<string> }> {
     const print = (value: string) => createHmac('sha256', this.printKey).update(value).digest('base64url');
     const logins = new Map<string, { id: string; source?: string; username?: string; password?: string }>();
-    for (const group of groupList(this.options.db)) if (group.kind === 'login') logins.set(group.id, { id: group.id, ...(group.source ? { source: group.source } : {}) });
+    for (const group of groupList(this.options.db)) {
+      const source = this.files.get(group.id)?.source;
+      if (group.kind === 'login') logins.set(group.id, { id: group.id, ...(source ? { source } : {}) });
+    }
     const values = new Set<string>();
     for (const row of this.options.db.all<SecretRow>("SELECT * FROM secrets WHERE cipher IS NOT NULL AND kind <> 'totp' ORDER BY created_at, rowid")) {
       let printed: string;
@@ -354,7 +393,7 @@ export class SecretVault implements SecretService {
   }
 
   private info(row: SecretRow, group?: GroupRow): SecretInfo {
-    const info = toInfo(row, group);
+    const info = toInfo(row, group ? this.about(group.id, group.kind, group.kind) : this.about(row.id, row.kind), group);
     return this.unreadable.has(row.id) ? { ...info, hint: undefined, unreadable: true } : info;
   }
 

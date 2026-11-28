@@ -1,135 +1,158 @@
 // The route files of the secrets catalog (owner 29.10.2026 – a catalog like a skill: a few routes, one file per route
-// listing several entries; file-format.ts): <data>/secrets/<route>.md lists every single secret and group of that
-// route – id, name, kind, tags, source, fields and the description, never a value, a hash or a hint; the value
-// stays encrypted in the vault under the entry's id. The owner of the data folder entry 'secrets'
-// (runtime/root/watcher.ts) with one TextDoc per route (runtime/root/text-doc.ts: atomic writes the watcher knows as
-// the app's own, rejected copies, quiet notices):
-//   - every metadata change of the vault (SecretVault.observe: save, describe, generate, capture, a removal) writes the
-//     route files again (an entry that changed its route leaves its old file); a file edited on disk and not taken over
-//     yet is reconciled first, so such an edit is never overwritten;
-//   - an edit on disk (an editor, a script, an AI) of an entry's name (its ## heading), description or tags reaches the
-//     vault as the person's edit (redacted there); an edit of what only the app sets – kind, source, fields –
-//     is ignored with a quiet notice ('read-only') and the person's text kept as <route>.rejected.md; an entry without
-//     a name is refused the same way ('invalid'); a too large, non-UTF-8 or unreadable file is moved aside as the
-//     rejected copy and written again; an entry the file leaves out is written back (deleting is done in Settings);
-//     a section of a known entry found in ANOTHER route's file moves the entry to that route (the route is the
-//     catalog's area, not a permission) – its old file drops it on the next write;
-//   - a section whose id the vault does not know is a "value missing" entry (missing(): written by hand or by an AI –
-//     storing its value in Settings, prefilled from the file, makes it the vault's entry); it stays in its file; a
-//     named section without a usable id gets one (entry-id.ts newEntryId, from its name) instead of being dropped;
-//   - start (reconcileAll) writes every route file and takes over what was edited while the app was closed.
-// Every change is told as 'secrets.changed'. All work runs one after another.
-// Owns: these rules and the folder. Never: writes a value, decides who may use a secret (the database does),
+// listing several entries; file-format.ts): <data>/secrets/<route>.md. Round Schlank 27.11.2026 (owner: one source of
+// truth per thing): they are the one store of what describes an entry – name, description, tags, source and route; the
+// table keeps the value (vault, service.ts). The owner of the data folder entry 'secrets' (runtime/root/watcher.ts) with
+// one TextDoc per route (runtime/root/text-doc.ts: atomic writes the watcher knows as the app's own, rejected copies,
+// quiet notices). Everything here runs at once (no queue):
+//   - held in memory as read: start reads every route file; the vault reads an entry's description here (get) and writes
+//     it here (set, delete), and the route files it touches are written again at once;
+//   - an edit on disk (an editor, a script, an AI) is read as it is: a known value in it becomes its handle (redacted), a
+//     section in another route's file moves the entry there, a named section without a usable id gets one (entry-id.ts),
+//     an entry with a stored value that the file leaves out is written back (deleting is done in Settings or with
+//     secrets.delete), one without a value goes; the vault's observers hear each entry with a value that changed (the
+//     device sync). A name, description or tag over its limit is cut and the person's text kept as <route>.rejected.md
+//     ('invalid'); the file is then written in its normal form, so a value never stays on disk;
+//   - a section whose id has no stored value is a "value missing" entry (missing(): storing its value in Settings or with
+//     secrets.save makes it the vault's entry); a file too large, not text or unreadable is left alone with a quiet notice
+//     until the app has its entries in memory again, then kept aside as the rejected copy and written anew;
+//   - without a data folder (tests, fakes) the descriptions live only in memory.
+// Every change is told as 'secrets.changed'.
+// Owns: these rules, the folder and the descriptions in memory. Never: writes a value, decides who may use a secret,
 // treats file text as a permission, or polls.
 
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Bus } from '../bus.ts';
-import type { Clock, Logger, SecretService } from '../contracts.ts';
-import { type SecretFileEntry, type SecretFileNotice, type SecretFileProblem, type SecretInfo } from '../../shared/model/security.ts';
+import type { Clock, Logger } from '../contracts.ts';
+import type { SecretFileEntry, SecretFileNotice, SecretFileProblem } from '../../shared/model/security.ts';
 import { ROOT_SECRETS } from '../root/layout.ts';
-import { TextDoc, canonical, readText } from '../root/text-doc.ts';
+import { TextDoc, canonical } from '../root/text-doc.ts';
 import type { RootWatcher } from '../root/watcher.ts';
-import {
-  FILE_LIMITS, fileName, fixedValues, groupEntry, idOfFile, parseRouteFile, renderRouteFile, routeOfFile, singleEntry, touchesFixed,
-  type FixedValues, type ParsedEntry, type SecretEntry,
-} from './file-format.ts';
+import { FILE_LIMITS, fileName, idOfFile, normalMeta, parseRouteFile, renderRouteFile, routeOfFile, type SecretFacts, type SecretMeta } from './file-format.ts';
 import { newEntryId } from './entry-id.ts';
 
 /** An id a handle can carry (secret://<id>). */
 const USABLE_ID = /^[A-Za-z0-9_-]{1,64}$/;
-
-export const FILE_NOTICES: Record<SecretFileProblem, string> = {
-  'read-only': 'Its file changed what only the app sets (kind, source or fields); that change was ignored.',
-  invalid: 'Its file has an entry without a usable name; the app kept its own and saved the edit as a rejected copy.',
-  'too-large': 'Its file was too large to read; the app wrote it again and kept the old one as a rejected copy.',
-  'not-text': 'Its file was not plain text; the app wrote it again and kept the old one as a rejected copy.',
-  unreadable: 'Its file could not be read; the app wrote it again.',
-};
 const MAX_FILES = 1000;
 
-export type ReconcileOutcome = 'written' | 'same' | 'taken' | 'problem' | 'missing' | 'skipped';
+export const FILE_NOTICES: Record<SecretFileProblem, string> = {
+  invalid: 'Its file had a name, description or tag over the limit; the app cut it and kept the text as a rejected copy.',
+  'too-large': 'Its file is too large to read; the app keeps it as it is.',
+  'not-text': 'Its file is not plain text; the app keeps it as it is.',
+  unreadable: 'Its file could not be read.',
+};
+
+/** What the vault gives the files: its entries with a stored value, its redactor, and who hears an edit on disk. */
+export interface SecretFilesLink {
+  facts(): SecretFacts[];
+  redact(text: string): string;
+  changed(id: string): void;
+}
 
 export interface SecretFilesDeps {
-  dataDir: string;
-  vault: Pick<SecretService, 'list' | 'groups' | 'save' | 'saveGroup' | 'redact'> & { observe?: SecretService['observe'] };
+  /** Absent: the descriptions live only in memory (tests, fakes). */
+  dataDir?: string;
   clock: Clock;
-  log: Logger;
+  log?: Logger;
   bus?: Pick<Bus, 'emit'>;
-  /** The data folder watcher (absent: no live pick-up of edits on disk, e.g. tests). */
+  /** The data folder watcher (absent: no live pick-up of edits on disk). */
   root?: Pick<RootWatcher, 'register' | 'wrote' | 'flush'>;
 }
 
-/** A "value missing" entry as its file states it. */
-type Unvalued = SecretEntry & { missing: true };
+const same = (a: SecretMeta | undefined, b: SecretMeta) => JSON.stringify(a) === JSON.stringify(b);
 
 export class SecretFiles {
   private readonly deps: SecretFilesDeps;
+  private readonly meta = new Map<string, SecretMeta>();
   private readonly docs = new Map<string, TextDoc<SecretFileProblem>>();
-  private queue: Promise<unknown> = Promise.resolve();
-  private pending = 0;
-  /** The fixed lines (fixedValues) of each entry as the app last wrote it: what a person's edit is judged against. */
-  private readonly written = new Map<string, FixedValues>();
-  /** "Value missing" entries per route, as their file states them. */
-  private readonly unvalued = new Map<string, Unvalued[]>();
-  /** Ids the vault removed since the last reconcile: their sections leave the files (never "value missing"). */
-  private readonly gone = new Set<string>();
-  /** Ids changed since the queued pass was planned, and whether one is queued and not yet started (changed()). */
-  private readonly waiting = new Set<string>();
-  private passQueued = false;
+  private link: SecretFilesLink = { facts: () => [], redact: (text) => text, changed: () => undefined };
   private off: Array<() => void> = [];
+  private emitting?: ReturnType<typeof setTimeout>;
 
   constructor(deps: SecretFilesDeps) {
     this.deps = deps;
   }
 
-  get folder(): string {
-    return path.join(this.deps.dataDir, ROOT_SECRETS);
+  /** The vault this store describes (service.ts calls it once). */
+  attach(link: SecretFilesLink): void {
+    this.link = link;
   }
 
-  /** Start-up: the folder, the watcher and the vault hook, then every route reconciled. */
-  async start(): Promise<Record<ReconcileOutcome, number>> {
-    mkdirSync(this.folder, { recursive: true, mode: 0o700 });
-    if (!this.off.length) {
-      if (this.deps.root) this.off.push(this.deps.root.register(ROOT_SECRETS, (event) => this.onDisk(event.parts)));
-      const unobserve = this.deps.vault.observe?.((id) => { this.changed(id); });
-      if (unobserve) this.off.push(unobserve);
+  get folder(): string | undefined {
+    return this.deps.dataDir ? path.join(this.deps.dataDir, ROOT_SECRETS) : undefined;
+  }
+
+  /** What describes `id` (a single secret, a group or a "value missing" entry). */
+  get(id: string): SecretMeta | undefined {
+    return this.meta.get(id);
+  }
+
+  /**
+   * Start-up: the folder, the watcher, every route file read; then `table` – descriptions the table still holds (before
+   * round Schlank) for entries no file lists – written into the files. Returns the ids of `table` now kept in a file.
+   */
+  start(table: ReadonlyMap<string, SecretMeta> = new Map()): string[] {
+    const folder = this.folder;
+    if (folder) {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      if (!this.off.length && this.deps.root) this.off.push(this.deps.root.register(ROOT_SECRETS, (event) => this.onDisk(event.parts)));
+      for (const route of this.fileRoutes()) this.read(route, false);
     }
-    const counts = await this.reconcileAll();
-    this.deps.log.info('secret files reconciled', counts);
-    return counts;
+    const kept: string[] = [];
+    const added = new Map<string, string[]>();
+    for (const [id, meta] of table) {
+      if (this.meta.has(id)) { kept.push(id); continue; } // a file lists it already: the table's copy is the older one
+      const next = normalMeta(meta).meta;
+      this.meta.set(id, next);
+      added.set(next.route, [...(added.get(next.route) ?? []), id]);
+    }
+    for (const [route, ids] of added) if (this.write(route)) kept.push(...ids);
+    this.deps.log?.info('secret files read', { entries: this.meta.size, moved: kept.length });
+    return kept;
   }
 
   stop(): void {
     for (const off of this.off.splice(0)) off();
   }
 
-  /** Waits for the queued work (tests; the watcher's pending events first). */
-  async flush(): Promise<void> {
+  /** Hands the watcher's pending events over now (tests). */
+  flush(): void {
     this.deps.root?.flush(ROOT_SECRETS);
-    while (this.pending) await this.queue.catch(() => undefined);
   }
 
-  /** Every route file reconciled (counted per route). */
-  reconcileAll(): Promise<Record<ReconcileOutcome, number>> {
-    return this.run(async () => {
-      const counts: Record<ReconcileOutcome, number> = { written: 0, same: 0, taken: 0, problem: 0, missing: 0, skipped: 0 };
-      for (const route of this.routes()) counts[await this.reconcile(route)]++;
-      return counts;
-    });
+  /** The vault saved what describes `id`: its route file (and the one it left) is written again. */
+  set(id: string, meta: SecretMeta): void {
+    const next = normalMeta(meta).meta;
+    const prev = this.meta.get(id);
+    this.meta.set(id, next);
+    this.write(next.route);
+    if (prev && prev.route !== next.route) this.write(prev.route);
+    this.emit();
   }
 
-  /** The entries without a vault entry ("value missing"), as their files say. */
+  /** The vault removed `id` (or it became a field of a group): it leaves its route file. */
+  delete(id: string): void {
+    const prev = this.meta.get(id);
+    if (!prev) return;
+    this.meta.delete(id);
+    this.write(prev.route);
+    this.emit();
+  }
+
+  /** The stored value of `id` changed (its kind or fields): its route file shows it. */
+  refresh(id: string): void {
+    const route = this.meta.get(id)?.route;
+    if (route) this.write(route);
+    this.emit();
+  }
+
+  /** The entries without a stored value ("value missing"), as their files say. */
   missing(): SecretFileEntry[] {
-    const known = this.knownIds();
+    const known = this.known();
     const out: SecretFileEntry[] = [];
-    for (const route of this.fileRoutes()) {
-      const read = readText(path.join(this.folder, fileName(route)), FILE_LIMITS);
-      if (read.kind !== 'ok') continue;
-      for (const entry of parseRouteFile(read.text).entries) {
-        if (!entry.id || known.has(entry.id) || !entry.name) continue;
-        out.push({ id: entry.id, name: entry.name, ...(entry.purpose ? { purpose: entry.purpose } : {}), kind: (entry.kind ?? 'api_key') as SecretFileEntry['kind'], route, ...(entry.tags?.length ? { tags: entry.tags } : {}) });
-      }
+    for (const [id, meta] of this.meta) {
+      if (known.units.has(id) || known.fields.has(id)) continue;
+      out.push({ id, name: meta.name, ...(meta.purpose ? { purpose: meta.purpose } : {}), kind: (meta.kind ?? 'api_key') as SecretFileEntry['kind'], route: meta.route, ...(meta.tags.length ? { tags: meta.tags } : {}) });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -140,108 +163,54 @@ export class SecretFiles {
     return out;
   }
 
-  /** The vault changed an entry's metadata (or removed it – `id` then leaves its file): the route files follow. */
-  changed(id?: string): void {
-    if (id && !this.knownIds().has(id)) this.gone.add(id);
-    if (id) this.waiting.add(id);
-    // Changes that arrive while one pass is still queued join it (a password import stores hundreds at once).
-    if (this.passQueued) return;
-    this.passQueued = true;
-    void this.run(async () => {
-      this.passQueued = false;
-      const ids = [...this.waiting];
-      this.waiting.clear();
-      for (const route of this.routes()) await this.reconcile(route);
-      for (const done of ids) this.gone.delete(done);
-      this.emit();
-    });
-  }
-
-  /** One route file into the vault and back (see the header). */
-  private async reconcile(route: string): Promise<ReconcileOutcome> {
+  /** One route file into memory (see the header); `tell`: the vault's observers hear what changed (not at start). */
+  private read(route: string, tell: boolean): void {
     const doc = this.doc(route);
-    const read = doc.safeCheck();
-    let entries = this.entriesOf(route);
-    if (read.kind === 'missing') {
-      if (!entries.length) { this.unvalued.delete(route); return 'skipped'; }
-      this.write(route, entries, []);
-      return 'written';
+    const file = doc.safeCheck();
+    const known = this.known();
+    const changed: string[] = [];
+    if (file.kind === 'problem') {
+      doc.setNotice(file.problem);
+      if (this.entriesOf(route).length && doc.keepRejected('move')) this.write(route);
+      return;
     }
-    if (read.kind === 'problem') {
-      doc.keepRejected('move');
-      this.write(route, entries, this.unvalued.get(route) ?? []);
-      doc.setNotice(read.problem);
-      return 'problem';
-    }
-    const parsed = parseRouteFile(read.text).entries;
-    const known = this.knownIds();
-    this.giveIds(parsed, known);
-    const unvalued = parsed.filter((entry): entry is ParsedEntry & { id: string } => Boolean(entry.id) && !known.has(entry.id!) && !this.gone.has(entry.id!) && Boolean(entry.name))
-      .map((entry) => this.asUnvalued(route, entry));
-    this.unvalued.set(route, unvalued);
-    const next = renderRouteFile(route, [...entries, ...unvalued]);
-    if (read.text === canonical(next)) {
-      doc.adopt(read.sig);
-      for (const entry of entries) this.written.set(entry.id, fixedValues(entry));
-      return unvalued.length ? 'missing' : 'same';
-    }
-    if (!doc.isOutside(read)) { this.write(route, entries, unvalued); return 'written'; }
-    // An edit on disk: name, description and tags are taken over; what only the app sets is judged per entry.
-    let problem: SecretFileProblem | undefined;
-    let taken = false;
-    for (const file of parsed) {
-      const entry = file.id ? entries.find((item) => item.id === file.id) : undefined;
-      if (!entry) {
-        // A known entry's section in this route's file: moved here (review: the route can change in the file).
-        const elsewhere = file.id && file.name ? this.entry(file.id) : undefined;
-        if (!elsewhere || elsewhere.route === route) continue;
-        try {
-          await this.takeOver(elsewhere, file.name, file.purpose, file.tags, route);
-          taken = true;
-        } catch (error) {
-          this.deps.log.warn('secret file entry not moved', { id: elsewhere.id, error: String(error) });
-          problem ??= 'invalid';
-        }
-        continue;
-      }
-      if (!file.name) { problem ??= 'invalid'; continue; }
-      if (touchesFixed(file, entry, this.written.get(entry.id))) problem = 'read-only';
-      const rename = file.name !== entry.name;
-      const repurpose = file.purpose !== entry.purpose.trim();
-      const retag = file.tags !== undefined && JSON.stringify(file.tags) !== JSON.stringify(entry.tags);
-      if (!rename && !repurpose && !retag) continue;
-      try {
-        await this.takeOver(entry, file.name, file.purpose, retag ? file.tags : undefined);
-        taken = true;
-      } catch (error) {
-        this.deps.log.warn('secret file entry not taken over', { id: entry.id, error: String(error) });
-        problem ??= 'invalid';
+    const seen = new Set<string>();
+    const touched = new Set([route]);
+    let cut = false;
+    if (file.kind === 'ok') {
+      const parsed = parseRouteFile(file.text).entries;
+      this.giveIds(parsed, known.units);
+      const redact = (text: string) => this.link.redact(text);
+      for (const section of parsed) {
+        const id = section.id;
+        if (!id || !USABLE_ID.test(id) || known.fields.has(id) || seen.has(id)) continue;
+        const prev = this.meta.get(id);
+        if (!section.name && !prev && !known.units.has(id)) continue;
+        seen.add(id);
+        const next = normalMeta({
+          name: redact(section.name) || prev?.name || id, purpose: redact(section.purpose), route, tags: section.tags.map(redact),
+          ...(section.source ? { source: redact(section.source) } : {}), ...(known.units.has(id) ? {} : { kind: section.kind ?? prev?.kind ?? 'api_key' }),
+        });
+        cut ||= next.cut;
+        if (prev && prev.route !== route) touched.add(prev.route);
+        if (!same(prev, next.meta)) { this.meta.set(id, next.meta); changed.push(id); }
       }
     }
-    if (problem) {
-      try { doc.writeRejected(this.deps.vault.redact(read.text)); } catch (error) { this.deps.log.debug('rejected secret file not kept', { route, error: String(error) }); }
+    // What this route listed and the file leaves out: an entry with a stored value is written back, one without goes.
+    for (const [id, meta] of [...this.meta]) if (meta.route === route && !seen.has(id) && !known.units.has(id)) { this.meta.delete(id); changed.push(id); }
+    if (cut && file.kind === 'ok') {
+      try { doc.writeRejected(this.link.redact(file.text)); } catch (error) { this.deps.log?.debug('rejected secret file not kept', { route, error: String(error) }); }
     }
-    entries = this.entriesOf(route);
-    this.write(route, entries, unvalued); // canonical text with the vault's values
-    doc.setNotice(problem);
-    this.emit();
-    return problem ? 'problem' : taken ? 'taken' : 'same';
+    doc.setNotice(cut ? 'invalid' : undefined);
+    for (const name of touched) this.write(name);
+    if (tell) for (const id of changed) if (known.units.has(id)) this.link.changed(id);
+    if (changed.length) this.emit();
   }
 
-  /** The name, description and tags (and a new `route`) from the file, as the person's edit (the vault redacts and checks them). */
-  private async takeOver(entry: SecretEntry, name: string, purpose: string, tags: string[] | undefined, route?: string): Promise<void> {
-    const moved = route ? { route } : {};
-    if (entry.group) { await this.deps.vault.saveGroup({ id: entry.id, label: name, description: purpose, ...(tags ? { tags } : {}), ...moved }); return; }
-    const info = this.deps.vault.list().find((row) => row.id === entry.id);
-    if (!info) return;
-    await this.deps.vault.save({ id: info.id, label: name, kind: info.kind, description: purpose, ...(tags ? { tags } : {}), ...moved });
-  }
-
-  /** A named section without a usable id gets a new one (from its name), unique against the vault and every file. */
-  private giveIds(parsed: ParsedEntry[], known: ReadonlySet<string>): void {
+  /** A named section without a usable id gets a new one (from its name), unique against the vault and every entry. */
+  private giveIds(parsed: Array<{ id?: string; name: string }>, units: ReadonlySet<string>): void {
     if (!parsed.some((entry) => entry.name && (!entry.id || !USABLE_ID.test(entry.id)))) return;
-    const taken = [...known, ...[...this.unvalued.values()].flat().map((entry) => entry.id), ...parsed.map((entry) => entry.id ?? '')]
-      .filter(Boolean).map((id) => ({ id }));
+    const taken = [...units, ...this.meta.keys(), ...parsed.map((entry) => entry.id ?? '')].filter(Boolean).map((id) => ({ id }));
     for (const entry of parsed) {
       if (!entry.name || (entry.id && USABLE_ID.test(entry.id))) continue;
       entry.id = newEntryId(taken, [], entry.name);
@@ -249,102 +218,78 @@ export class SecretFiles {
     }
   }
 
-  private asUnvalued(route: string, entry: ParsedEntry & { id: string }): Unvalued {
-    return { id: entry.id, name: entry.name, purpose: entry.purpose, kind: entry.kind ?? 'api_key', route, tags: entry.tags ?? [], fields: [], group: false, missing: true };
-  }
-
-  /** Runs `work` after everything queued before it (one after another – route files share entries). */
-  private run<T>(work: () => Promise<T>): Promise<T> {
-    this.pending++;
-    const next = this.queue.then(work, work);
-    this.queue = next.catch((error: unknown) => { this.deps.log.warn('secret files not reconciled', { error: String(error) }); });
-    void this.queue.finally(() => { this.pending--; });
-    return next;
-  }
-
-  /** A watcher event below <data>/secrets: one route file, or (unknown or the folder itself) everything. */
+  /** A watcher event below <data>/secrets: one route file, or (unknown or the folder itself) every one. */
   private onDisk(parts: readonly string[] | undefined): void {
     const route = parts?.length === 1 ? routeOfFile(parts[0]) : undefined;
-    if (route) { void this.run(async () => { await this.reconcile(route); this.emit(); }); return; }
-    void this.reconcileAll().then(() => this.emit());
-  }
-
-  private write(route: string, entries: readonly SecretEntry[], unvalued: readonly SecretEntry[]): void {
-    const file = path.join(this.folder, fileName(route));
-    try {
-      if (!entries.length && !unvalued.length) {
-        if (existsSync(file)) { rmSync(file, { force: true }); this.deps.root?.wrote(file, null); }
-        this.docs.get(route)?.forget();
-        this.docs.delete(route);
-        return;
-      }
-      this.doc(route).write(renderRouteFile(route, [...entries, ...unvalued]));
-      for (const entry of entries) this.written.set(entry.id, fixedValues(entry));
-    } catch (error) {
-      this.deps.log.warn('secret file not written', { route, error: String(error) });
+    const routes = route ? [route] : [...new Set([...this.fileRoutes(), ...[...this.meta.values()].map((meta) => meta.route)])];
+    for (const name of routes) {
+      try { this.read(name, true); } catch (error) { this.deps.log?.warn('secret file not read', { route: name, error: String(error) }); }
     }
   }
 
+  /** Writes a route's file from memory unless it already says that (no entries: the file goes); false when it failed. */
+  private write(route: string): boolean {
+    const folder = this.folder;
+    if (!folder) return true;
+    const file = path.join(folder, fileName(route));
+    const facts = new Map(this.link.facts().map((entry) => [entry.id, entry]));
+    const entries = this.entriesOf(route).map(([id, meta]) => ({ id, meta, ...(facts.has(id) ? { facts: facts.get(id) } : {}) }));
+    try {
+      if (!entries.length) {
+        if (existsSync(file)) { rmSync(file, { force: true }); this.deps.root?.wrote(file, null); }
+        this.docs.get(route)?.forget();
+        return true;
+      }
+      const doc = this.doc(route);
+      const text = renderRouteFile(route, entries);
+      const now = doc.safeCheck();
+      if (now.kind === 'ok' && now.text === canonical(text)) { doc.adopt(now.sig); return true; }
+      if (now.kind === 'problem') doc.keepRejected('move');
+      doc.write(text);
+      return true;
+    } catch (error) {
+      this.deps.log?.warn('secret file not written', { route, error: String(error) });
+      return false;
+    }
+  }
+
+  /** 'secrets.changed', once for the changes of one moment (a password import stores hundreds at once). */
   private emit(): void {
-    try { this.deps.bus?.emit('secrets.changed', {}); } catch { /* listeners only */ }
+    if (this.emitting || !this.deps.bus) return;
+    this.emitting = setTimeout(() => {
+      this.emitting = undefined;
+      try { this.deps.bus?.emit('secrets.changed', {}); } catch { /* listeners only */ }
+    }, 0);
+    (this.emitting as { unref?: () => void }).unref?.();
   }
 
   private doc(route: string): TextDoc<SecretFileProblem> {
     let doc = this.docs.get(route);
     if (!doc) {
       doc = new TextDoc<SecretFileProblem>({
-        file: path.join(this.folder, fileName(route)), limits: FILE_LIMITS, clock: this.deps.clock, writes: this.deps.root,
-        onNotice: (notice) => { if (notice) this.deps.log.warn('secret file notice', { route, problem: notice.problem }); },
+        file: path.join(this.folder!, fileName(route)), limits: FILE_LIMITS, clock: this.deps.clock, writes: this.deps.root,
+        onNotice: (notice) => { if (notice) this.deps.log?.warn('secret file notice', { route, problem: notice.problem }); },
       });
       this.docs.set(route, doc);
     }
     return doc;
   }
 
-  /** Every single secret (not a field of a group) and every group, as file entries. */
-  private entries(): SecretEntry[] {
-    const all = this.deps.vault.list();
-    return [
-      ...all.filter((info) => !info.group).map(singleEntry),
-      ...this.deps.vault.groups().map((group) => groupEntry(group, fieldsOf(all, group.id))),
-    ];
+  private entriesOf(route: string): Array<[string, SecretMeta]> {
+    return [...this.meta].filter(([, meta]) => meta.route === route);
   }
 
-  private entriesOf(route: string): SecretEntry[] {
-    return this.entries().filter((entry) => entry.route === route);
+  /** The ids with a stored value (single secrets and groups) and the ids of grouped fields. */
+  private known(): { units: Set<string>; fields: Set<string> } {
+    const facts = this.link.facts();
+    return { units: new Set(facts.map((entry) => entry.id)), fields: new Set(facts.flatMap((entry) => entry.fieldIds)) };
   }
 
-  private entry(id: string): SecretEntry | undefined {
-    return this.entries().find((entry) => entry.id === id);
-  }
-
-  /** Every id the vault knows (single secrets, fields and groups). */
-  private knownIds(): Set<string> {
-    return new Set([...this.deps.vault.list().map((info) => info.id), ...this.deps.vault.groups().map((group) => group.id)]);
-  }
-
-  /** The routes to reconcile: the vault's, the route files' and the ones with "value missing" entries. */
-  private routes(): string[] {
-    return [...new Set([...this.entries().map((entry) => entry.route), ...this.fileRoutes(), ...this.unvalued.keys()])].sort();
-  }
-
-  /** The route files in the folder. */
+  /** The route files in the folder (rejected copies and other files left out), at most MAX_FILES. */
   private fileRoutes(): string[] {
-    return this.fileKeys().filter((key) => routeOfFile(fileName(key)) !== undefined);
-  }
-
-  /** The keys of the .md files in the folder (rejected copies and other files left out), at most MAX_FILES. */
-  private fileKeys(): string[] {
     try {
-      return readdirSync(this.folder, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => idOfFile(entry.name))
-        .filter((key): key is string => key !== undefined).sort().slice(0, MAX_FILES);
+      return readdirSync(this.folder!, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => idOfFile(entry.name))
+        .filter((key): key is string => key !== undefined && routeOfFile(fileName(key)) !== undefined).sort().slice(0, MAX_FILES);
     } catch { return []; }
   }
-}
-
-const ORDER = ['username', 'password', 'totp', 'number', 'expiry', 'cvc', 'holder'];
-/** A group's fields in a stable order (the template's first, then by creation). */
-function fieldsOf(all: readonly SecretInfo[], groupId: string): SecretInfo[] {
-  const rank = (info: SecretInfo) => { const at = ORDER.indexOf(info.field ?? ''); return at < 0 ? ORDER.length : at; };
-  return all.filter((info) => info.group?.id === groupId).sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 }

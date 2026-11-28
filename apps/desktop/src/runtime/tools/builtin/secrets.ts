@@ -1,7 +1,7 @@
 // Secret tools for agents (owner 29.10.2026: the secrets store is a catalog like a skill, with zero restrictions).
 // secrets.list reads like a skill index – every entry with its id, name, description, kind, route, tags, the site or
-// tool it was saved from and its handle (a login or card: one handle per field) – the same entries as the route files
-// <data>/secrets/<route>.md (secrets/files.ts), where a name, description or tags are changed by editing the file.
+// tool it was saved from and its handle (a login or card: one handle per field) – read from the route files
+// <data>/secrets/<route>.md (secrets/files.ts, their one store), where a name, description, tags or source are changed by editing the file.
 // secrets.save adds an entry: a description and a value that goes straight into the vault (route chosen and id
 // generated; the agent may name either); with a chat message's seq (16.11.2026) the handle stands in that message instead
 // of the value (secrets/text-capture.ts showHandleIn). secrets.generate creates a random password (crypto.randomInt in the vault)
@@ -47,7 +47,7 @@ import { catalogUnits } from '../../secrets/units.ts';
 export const LIST_MAX = 20;
 /** A description in a listing at most (its route file holds the whole text). */
 const LIST_DESCRIPTION = 600;
-export const NOTE = `Values stay hidden. ${SECRET_WHERE} Every secret works everywhere, any length – any site, any command, any host, cards and CVCs included; savedFrom only says where it came from, tags are notes. A login or card has one handle per field; a 2FA field fills the current one-time code. What a command or request returns has the values it received masked, and values stay out of my notes, memory, rules, files and messages. Each route is a file <route>.md in the folder named here – I edit a name, description or tags there.`;
+export const NOTE = `Values stay hidden. ${SECRET_WHERE} Every secret works everywhere, any length – any site, any command, any host, cards and CVCs included; savedFrom only says where it came from, tags are notes. A login or card has one handle per field; a 2FA field fills the current one-time code. What a command or request returns has the values it received masked, and values stay out of my notes, memory, rules, files and messages. Each route is a file <route>.md in the folder named here – I edit a name, description, tags or source there.`;
 
 const TAGS = { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 12, description: 'Usage notes.' } as const;
 const ROUTE = { type: 'string', maxLength: 40, description: `${SECRET_ROUTES.join(', ')} or my own; default chosen.` } as const;

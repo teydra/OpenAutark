@@ -48,7 +48,7 @@ import { createAgentCore, mainSkillOptions } from './agent-core.ts';
 import { RootWatcher } from '../root/watcher.ts'; // B-044: the open data folder's one watcher
 import '../contracts/root.ts';
 import '../contracts/secret-files.ts';
-import { SecretFiles } from '../secrets/files.ts'; // B-044: <data>/secrets/<id>.md
+import { SecretFiles } from '../secrets/files.ts'; // <data>/secrets/<route>.md
 import '../contracts/open-fs.ts'; // B-044: s.prompts, s.rootMaps
 import { PromptTemplates } from '../context/templates.ts';
 import { RootMaps } from '../root/readme.ts';
@@ -166,12 +166,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
-  const secrets = new SecretVault({ db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined) }); // Secure mode: no card data for agents
+  // Round Schlank: the route files (secrets/files.ts) are the one store of what describes a secret; the vault reads and
+  // writes them and starts them in init(). Stop step 'secret files'.
+  s.secretFiles = new SecretFiles({ dataDir: paths.data, clock, log, bus, root: s.rootWatcher });
+  const secrets = new SecretVault({ db, host, clock, log, files: s.secretFiles, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined) }); // Secure mode: no card data for agents
   await secrets.init();
   s.secrets = secrets;
-  // B-044: the vault's metadata files (secrets/files.ts): missing ones written, disk edits of name/purpose taken over. Stop step 'secret files'.
-  s.secretFiles = new SecretFiles({ dataDir: paths.data, vault: secrets, clock, log, bus, root: s.rootWatcher });
-  await s.secretFiles.start();
   const media = new MediaService({ services });
   // A file row that came from another of the person's PCs gets its bytes from there when it is first read (devices/sync/blobs.ts).
   const blobs = new Blobs({ db, blobs: paths.blobs, clock, log, pdfText: extractPdfText, missing: (id) => needBlob(s, id) });

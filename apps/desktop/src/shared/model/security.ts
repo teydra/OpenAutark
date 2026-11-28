@@ -116,8 +116,8 @@ export function autoSecretRoute(kind: string, text = '', groupKind?: string): st
 
 // ------------------------------------------------------------------ B-044: metadata files (since 29.10.2026 route files)
 
-/** Why a route file is not used as it is (runtime/secrets/files.ts); 'read-only' = an edit of what only the app sets (id, kind, fields, source) was ignored. */
-export type SecretFileProblem = 'read-only' | 'invalid' | 'too-large' | 'not-text' | 'unreadable';
+/** Why a route file is not used as it is (runtime/secrets/files.ts); 'invalid' = a name, description or tag over its limit was cut. */
+export type SecretFileProblem = 'invalid' | 'too-large' | 'not-text' | 'unreadable';
 
 /** A file's quiet notice (one short line, no path, no content). */
 export interface SecretFileNotice { id: string; problem: SecretFileProblem; text: string; at: number }
