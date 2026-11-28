@@ -1,8 +1,9 @@
-// Waiting cards and checklist actions at phone width in a paired PWA and isolated runtime profile.
+// Waiting cards and checklist actions at phone width in the phone app's interface (lib/phone.mjs) and an isolated runtime profile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { startRuntime, MESSAGE_EVENTS } from './lib/runtime-client.mjs';
+import { pairTestPhone, servePhone } from './lib/phone.mjs';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 
 function installedChannel() {
@@ -14,8 +15,9 @@ test('Waiting on you and checklist controls fit and work at 390 px', { timeout: 
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const rpc = runtime.client;
-  await rpc.call('pwa.enable', { enabled: true, bind: 'lan' });
-  const link = await rpc.call('pwa.link', { name: 'Waiting card fixture' });
+  const { token } = pairTestPhone(runtime.dataDir, { name: 'Waiting card fixture' });
+  const app = await servePhone(runtime.port);
+  t.after(() => app.close());
   const browser = await chromium.launch({ channel, headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -30,7 +32,7 @@ test('Waiting on you and checklist controls fit and work at 390 px', { timeout: 
   const pending = await rpc.call('tasks.list', { status: ['waiting'] });
   assert.equal(pending.filter((task) => task.waitingOn?.on === 'who').length, questions.length);
 
-  await page.goto(`http://localhost:${new URL(link.url).port}/${new URL(link.url).hash}`);
+  await page.goto(`${app.url}/#token=${token}`);
   await page.locator('.mobile-shell').waitFor();
   await page.evaluate(() => { location.hash = '#/tasks'; });
   const view = page.locator('.mobile-shell .tasks-page');
