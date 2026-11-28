@@ -1,5 +1,15 @@
 # OpenAutark
 
+**Open-source desktop app that runs a team of AI agents on your own PC: a manager agent hires specialists, hands out
+tasks and reports back – powered by the Claude Code or Codex plan, API keys or local models you already have.**
+
+**[Download for Windows, Mac, Linux, Android](https://openautark.com)** · [Latest release](https://github.com/teydra/OpenAutark/releases/latest) · [Discord](https://discord.gg/2MXxH8c3ee) · Apache-2.0
+
+![OpenAutark: you give the manager a goal, it plans, delegates to agents and reports back in the chat](docs/screenshots/main-window.png)
+
+You choose how far the agents go: **Trust AI mode** gives them the run of your PC, **Secure mode** closes capabilities
+(files, shell, web, apps, money …) in the runtime, not in a prompt – see [Security: two modes](#security-two-modes).
+
 **Autark** is a desktop app that runs a small AI company for you: a personal manager as your right hand, teams of agents,
 chats and tasks, "My Day" with your calendar, a browser beside the chat, your phone, and your other PCs as one. The agents
 work through the AI plans you already have (Claude Code, Codex and others), API keys or local model servers. Everything
