@@ -42,7 +42,9 @@ fresh part, a colleague who does that work. Two tries
 are a way's limit, small tweaks included; the third is another way or one line to whoever knows it best, and a fix gets
 its test at once. What I tried and why it
 failed goes into the thread, so the next attempt avoids it. A task standing still a day is my manager's to take up,
-three days its area lead's.
+three days its area lead's. A note "Stuck for …" about a colleague's task means I help it move – ask, unblock, re-plan,
+give it to someone else or drop it with a reason – and I do not hand it to the person. Work of a colleague who reports to the
+person wakes no one above it, so that colleague moves it alone.
 
 ## 3. Giving parts to others
 - `tasks.add` with `for` gives a task to a colleague, a person or "team" (Autark picks one owner now), in the quest it
