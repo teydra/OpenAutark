@@ -4,7 +4,8 @@
 // QUIET_MS (usage in other apps still shows; owner 09.11.2026: the app stays light while it does not
 // work – a Claude read starts two CLI processes of ~120 MB, measured). A turn that starts, and the
 // window brought to the front (usage.list), read what is older than the working cadence at once. Startup always checks
-// again. All checks share one serial queue; failures back off to 5 min. Signed-out/disabled accounts
+// again. All checks share one serial queue; after failed reads the next one waits its cadence plus the link pace
+// (1 s doubling to 30 s; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts). Signed-out/disabled accounts
 // have no timer. 0.3.19 (task_0c6aet8h): while working, a plan in reserve – neither the one its engine takes next nor
 // running a turn – is read every RESERVE_MS: its limits move only through use elsewhere, and a Claude reading is a cold
 // CLI start (on teydra-server three plans read each minute were most of the app's program starts). Its reading counts as
@@ -22,6 +23,7 @@ import type { Clock, Logger } from '../contracts.ts';
 import type { Bus } from '../bus.ts';
 import type { Account, AccountLimits, EngineId, UsageSummary } from '../../shared/model/providers.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { weeklyWindow } from './limits.ts';
 import { planNames } from '../../shared/model/plan-names.ts';
@@ -245,7 +247,9 @@ export class AccountMonitor {
   private dueAt(account: Account, working = this.working(), reserve = true): number {
     if (!working) return this.lastCheck(account) + QUIET_MS;
     const gap = reserve && !this.inFront(account) ? RESERVE_MS : REFRESH_MS[account.provider === 'codex' ? 'codex' : 'claude'];
-    return this.lastCheck(account) + Math.min(5 * MINUTE, gap * 2 ** (this.failures.get(account.id) ?? 0));
+    // The gap is the reading cadence; after failed reads the one waiting rule (PACE.link) is added on top of it.
+    const failed = this.failures.get(account.id) ?? 0;
+    return this.lastCheck(account) + gap + (failed > 0 ? againIn(failed, PACE.link) : 0);
   }
 
   /** The plan its engine takes next, or one a queued or running turn uses. */

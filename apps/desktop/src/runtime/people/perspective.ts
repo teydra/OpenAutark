@@ -81,8 +81,14 @@ export function viewMessage(self: string, message: Message, nameOf?: (id: string
   return view;
 }
 
-/** A list row as the person sees it; `unread`, `important` (B-050 K4: the red badge) and the preview follow the person's cursor and visible time. */
-export function viewSummary(self: string, summary: ConversationSummary, own: { unread: number; important?: number; from: number }): ConversationSummary {
+/**
+ * A list row as the person sees it; `unread`, `important` (B-050 K4: the red badge) and the newest line (`last`: the row as
+ * messages.list gives it to the person – viewMessage, with `nameOf` for member lines – and only from their visible time on)
+ * follow the person's cursor and visible time.
+ */
+export function viewSummary(
+  self: string, summary: ConversationSummary, own: { unread: number; important?: number; from: number }, nameOf?: (id: string) => string | undefined,
+): ConversationSummary {
   const { draft: _draft, importantUnread: _important, ...rest } = summary; // the owner's counts are not the person's
   const view: ConversationSummary = {
     ...rest,
@@ -93,8 +99,8 @@ export function viewSummary(self: string, summary: ConversationSummary, own: { u
     unread: own.unread,
   };
   if ((own.important ?? 0) > 0) view.importantUnread = own.important;
-  if (summary.lastPreview && summary.lastPreview.at >= own.from) view.lastPreview = { ...summary.lastPreview, authorId: viewId(self, summary.lastPreview.authorId) };
-  else delete view.lastPreview;
+  if (summary.last && summary.last.createdAt >= own.from) view.last = viewMessage(self, summary.last, nameOf);
+  else delete view.last;
   if (summary.replies?.authorId) view.replies = { ...summary.replies, authorId: viewId(self, summary.replies.authorId) };
   return view;
 }

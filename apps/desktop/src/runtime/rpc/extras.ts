@@ -9,7 +9,7 @@ import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
 import type { Device, PushConfig, PwaState } from '../../shared/model/devices.ts';
 import type { ModelPolicy } from '../../shared/model/providers.ts';
-import type { FeedbackKind, FeedbackReport, FeedbackVisibility, FileRef, ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
+import type { FileRef, ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
@@ -40,19 +40,8 @@ export interface MeshApi {
   revoke(id: string): void;
 }
 
+/** The runtime's feedback parts: no report is created or kept here (each device writes its own row); status, the window's context, the team's reading tool. */
 export interface FeedbackApi {
-  create(input: {
-    kind?: FeedbackKind; text: string; imageFileIds?: string[]; dictated?: boolean; view?: string; conversationId?: string;
-    clientId?: string; client?: string; clientDiagnostics?: string; author: string;
-  }): FeedbackReport;
-  list(): FeedbackReport[];
-  /**
-   * B-055: seals the report for the team and drops it into the write-only mailbox after an explicit user action;
-   * no browser or file manager opens. `reveal` and `visibility` are accepted only for older callers and ignored.
-   */
-  send(id: string, options?: { reveal?: boolean; visibility?: FeedbackVisibility }): Promise<FeedbackReport>;
-  /** Hides a report that was not sent (e.g. an agent report the person does not want to send). */
-  dismiss(id: string): FeedbackReport;
   /** Whether this build can send at all (a receiver is shipped) and whether this PC holds the team key; optional for simple fakes. */
   status?(): FeedbackStatus;
   /** Owner 24.11.2026: the runtime's part of a report the window seals itself (feedback.context); optional for simple fakes. */

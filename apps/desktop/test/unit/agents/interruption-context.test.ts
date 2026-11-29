@@ -1,4 +1,4 @@
-// Owns: the one cut-off note (interruptionNote: `[note · <time>] My last turn here was cut off at <time> (<why>).` and what
+// Owns: the one cut-off note (interruptionNote: `[note · <time>] ` and the restart line of agents/restart-note.ts, and what
 // it already did) and the one label of every note (noteLines), through real persisted runs and the turn input builder.
 // Never: uses live engines, accounts, network connections or timers.
 
@@ -9,7 +9,8 @@ import { CRASH_ERROR } from '../../../src/runtime/store/runs.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { BRIEF_INTERRUPTION_MS, interruptionNote, recordTurnInput } from '../../../src/runtime/agents/interruption-context.ts';
 import { RECAP_TITLE } from '../../../src/runtime/context/recent-actions.ts';
-import { INTERRUPTED_NOTE } from '../../../src/runtime/tasks/recover-notes.ts';
+import { interruptedNote } from '../../../src/runtime/tasks/recover-notes.ts';
+import { restartNote } from '../../../src/runtime/agents/restart-note.ts';
 import { buildTurn, noteLines, planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { noteLabel } from '../../../src/runtime/agents/note-label.ts';
 import { dueText } from '../../../src/runtime/context/time.ts';
@@ -17,6 +18,9 @@ import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { setup } from './fixture.ts';
+
+/** The recovery wake's note (tasks/recover-notes.ts): a restart line, which the cut-off note replaces. */
+const WAKE_LINE = interruptedNote('restart');
 
 async function rig() {
   const h = setup();
@@ -39,7 +43,7 @@ test('a short retry with unchanged input adds no interruption narrative – only
   h.clock.advance(BRIEF_INTERRUPTION_MS - 1);
   assert.equal(h.context(), undefined);
   const recap = `${RECAP_TITLE}\n- 10:00 files.write: a.txt → done`;
-  assert.equal(h.context({}, recap), `${noteLabel(h.clock.now(), 'UTC')} My last turn here was cut off.\n${recap}`);
+  assert.equal(h.context({}, recap), `${noteLabel(h.clock.now(), 'UTC')} ${restartNote({ cause: 'cut' })}\n${recap}`);
 });
 
 test('a longer pause puts one note with the real cause and the time since before the actual input; the recovery wake note is folded in', async () => {
@@ -47,13 +51,24 @@ test('a longer pause puts one note with the real cause and the time since before
   h.fail();
   h.clock.advance(BRIEF_INTERRUPTION_MS);
   h.services.context.delta = () => ({ text: 'CEO: Export the report', images: [], lastSeq: h.original.seq });
-  const retry = { ...h.next, notes: [{ at: h.clock.now(), text: INTERRUPTED_NOTE, reason: 'retry' as const }] };
+  const retry = { ...h.next, notes: [{ at: h.clock.now(), text: WAKE_LINE, reason: 'retry' as const }] };
   const turn = await buildTurn(h.services, h.plan, retry, h.route, []);
   const text = turn.input.map(part => part.type === 'text' ? part.text : '').join('');
-  assert.match(text, /\[note · [^\]]+\] My last turn here was cut off at \w{3} \d+ \w{3} \d{2}:\d{2} \(Internet connection lost\)\./);
-  assert.ok(text.indexOf('cut off at') < text.indexOf('CEO: Export the report'), 'the note comes before the input');
-  assert.ok(!text.includes(INTERRUPTED_NOTE), 'one note, not two');
-  assert.equal(text.split('cut off').length, 2, 'said once');
+  // the line the wake carried is the cut-off note's line (never a second wording, never said twice)
+  assert.match(text, new RegExp(`\\[note · [^\\]]+\\] ${WAKE_LINE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.ok(text.indexOf(WAKE_LINE) < text.indexOf('CEO: Export the report'), 'the note comes before the input');
+  assert.equal(text.split('My last turn').length, 2, 'said once');
+});
+
+test('without a wake line, the real cause of the cut run and the time are told in the one restart line', async () => {
+  const h = await rig();
+  h.fail();
+  h.clock.advance(BRIEF_INTERRUPTION_MS);
+  h.services.context.delta = () => ({ text: 'CEO: Export the report', images: [], lastSeq: h.original.seq });
+  const turn = await buildTurn(h.services, h.plan, h.next, h.route, []);
+  const text = turn.input.map(part => part.type === 'text' ? part.text : '').join('');
+  assert.match(text, /\[note · [^\]]+\] My last turn stopped at \w{3} \d+ \w{3} \d{2}:\d{2} with an error: Internet connection lost\. I run again with the same context\./);
+  assert.ok(text.indexOf('stopped at') < text.indexOf('CEO: Export the report'), 'the note comes before the input');
 });
 
 test('a new CEO message and a cron event are visible even during a brief interruption', async () => {
@@ -64,7 +79,7 @@ test('a new CEO message and a cron event are visible even during a brief interru
   h.clock.advance(1000);
   const message = h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'What is happening?' });
   const context = h.context({ reason: 'message', notes: [{ at: cronAt, text: 'Send the invoice', reason: 'schedule' }] })!;
-  assert.match(context, /My last turn here was cut off at [^(]+\(Internet connection lost\)\.$/, 'new input since: the cut is said');
+  assert.match(context, /My last turn stopped at .+ with an error: Internet connection lost\. I run again with the same context\.$/, 'new input since: the cut is said');
   assert.ok(message.seq > 0);
   assert.doesNotMatch(context, /What is happening\?|Send the invoice/, 'the lines and notes come below as themselves');
 });
@@ -83,7 +98,7 @@ test('editing the original message is changed input', async () => {
   h.fail();
   h.clock.advance(1000);
   h.chats.edit(h.original.id, 'Do not export; preview it first', 'human');
-  assert.match(h.context()!, /cut off at [^(]+\(Internet connection lost\)/, 'an edited line is new input');
+  assert.match(h.context()!, /stopped at .+ with an error: Internet connection lost/, 'an edited line is new input');
 });
 
 test('a changed task is input; ownership bookkeeping alone is not', async () => {
@@ -96,7 +111,7 @@ test('a changed task is input; ownership bookkeeping alone is not', async () => 
   h.plan.task = { ...task, ledger: { ...task.ledger, movedAt: h.clock.now() } };
   assert.equal(h.context(), undefined);
   h.plan.task = { ...task, notes: 'November instead' };
-  assert.match(h.context()!, /cut off at [^(]+\(Internet connection lost\)/, 'a changed task is new input');
+  assert.match(h.context()!, /stopped at .+ with an error: Internet connection lost/, 'a changed task is new input');
 });
 
 test('a chat-free event gets restart context only for its own source', async () => {
@@ -238,8 +253,9 @@ for (const changed of [true, false]) test(`a same-run failover explains ${change
   await new TurnExecutor(() => h.services).execute(h.request());
   assert.equal(attempts, 2);
   assert.match(text, /Connection lost mid-turn/);
-  assert.match(text, /My last turn here was cut off at [^(]+\(Connection lost mid-turn\)/);
-  assert.equal(text.split('cut off').length, 2, 'said once');
+  // Einfach-Runde 29.11.2026: the failover's retry reads the one restart line (what went wrong, where it goes on)
+  assert.match(text, /My last turn stopped: .+ was not reachable at \d\d:\d\d \(Connection lost mid-turn\)\. I (?:continue on .+ with the same context|run again with the same context)\./);
+  assert.equal(text.split('My last turn').length, 2, 'said once');
 });
 
 test('B-080 wave 3: after a graceful-shutdown cut the next turn reads why – "The runtime is shutting down."', async () => {
@@ -254,6 +270,6 @@ test('B-080 wave 3: after a graceful-shutdown cut the next turn reads why – "T
   assert.deepEqual([h.journal.get('run_cut')?.status, h.journal.get('run_cut')?.error], ['interrupted', 'The runtime is shutting down.']);
   h.clock.advance(BRIEF_INTERRUPTION_MS);
   const context = interruptionNote(h.services, plan, h.next, h.original.seq, 'UTC')!;
-  assert.match(context, /The runtime is shutting down\./);
+  assert.match(context, /The runtime is shutting down/);
   assert.doesNotMatch(context, /The previous attempt was interrupted\./);
 });

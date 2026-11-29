@@ -86,7 +86,7 @@ function setup() {
       pushUnsubscribe: record('pwa.pushUnsubscribe', 1),
     },
     computer: { preview: recordAsync('computer.preview', { dataUrl: 'data:', width: 1, height: 1, at: 0 }) },
-    feedback: { create: record('feedback.create', { id: 'fb_1' }), list: record('feedback.list', []), send: recordAsync('feedback.send', { id: 'fb_1' }), dismiss: record('feedback.dismiss', { id: 'fb_1', status: 'dismissed' }) },
+    feedback: { status: () => ({ sending: true, receiving: false }) },
     onboarding: { reset: record('onboarding.reset'), start: record('onboarding.start', { conversationId: 'cv_1' }) },
     voice: { transcribe: recordAsync('voice.transcribe', { text: 'hallo' }) },
   } as unknown as RpcExtras;
@@ -135,7 +135,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.bye', 'devices.wake', // 19.11.2026: the goodbye (main) and Wake
     'pwa.state', 'pwa.enable', 'pwa.link', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'pwa.exchange', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
-    'feedback.create', 'feedback.list', 'feedback.send', 'feedback.dismiss', 'feedback.status', 'feedback.context',
+    'feedback.status', 'feedback.context',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
     'onboarding.reset', 'onboarding.start', // B-044 first run
     'voice.localModels', 'voice.pullLocal', 'voice.speak', // B-047 D14 local speech
@@ -160,7 +160,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.import': PERMISSIONS, // 29.10.2026: creates only, like a phone's saveGroup
     'secrets.export': PERMISSIONS, // 16.11.2026: from the owner's phone too (the file stays on the PC)
     'computer.activity': { capability: 'todo' }, 'computer.stop': { capability: 'todo' }, 'computer.resume': { capability: 'todo' },
-    'feedback.create': CHAT, 'feedback.list': CHAT, 'feedback.send': CHAT, 'feedback.dismiss': CHAT, 'feedback.status': CHAT, 'feedback.context': CHAT,
+    'feedback.status': CHAT, 'feedback.context': CHAT,
     'voice.transcribe': CHAT, 'voice.retranscribe': CHAT,
     'voice.localModels': CHAT, 'voice.speak': CHAT, // B-047 D14
     // B-084 (D6): Settings › Devices and the voice download from the owner's phone app (secure transport, 'settings')
@@ -173,7 +173,7 @@ test('devices may only reach their methods; owner-only methods are forbidden for
   const { call, data } = setup();
   await rejectsCode(call('secrets.list', undefined, PHONE), 'forbidden');
   await rejectsCode(call('accounts.list', undefined, PHONE), 'forbidden');
-  await rejectsCode(call('feedback.list', undefined, PHONE), 'forbidden'); // needs 'chat'
+  await rejectsCode(call('feedback.status', undefined, PHONE), 'forbidden'); // needs 'chat'
   assert.deepEqual(await call('theme.get', undefined, BROWSER), { css: '' }, 'no theme.css yet');
   writeFileSync(path.join(data, 'theme.css'), ':root { --accent: teal; }');
   assert.deepEqual(await call('theme.get', undefined, PHONE), { css: ':root { --accent: teal; }' }, 'every device reads the look');
@@ -310,13 +310,9 @@ test('pwa: exchange infers the client kind, pushSubscribe binds the caller scope
   assert.deepEqual(named('computer.preview')[0][1], { deviceId: undefined, display: 1 });
 });
 
-test('app: feedback authored by the human, onboarding, import, voice', async () => {
+test('app: no feedback report relay, onboarding, import, voice', async () => {
   const { call, named } = setup();
-  await call('feedback.create', { kind: 'idea', text: 'Dark mode for charts', view: 'chat', conversationId: 'ch_01jab3k9z7mx2c4q' });
-  assert.deepEqual(named('feedback.create')[0][1], { kind: 'idea', text: 'Dark mode for charts', view: 'chat', conversationId: 'ch_01jab3k9z7mx2c4q', author: 'human' });
-  await rejectsCode(call('feedback.create', { kind: 'rant', text: 'x' }), 'bad_request');
-  await rejectsCode(call('feedback.create', { kind: 'bug', text: 'x', author: 'ag_evil' }), 'bad_request');
-  await rejectsCode(call('feedback.create', { kind: 'bug', text: 'x', imageFileIds: ['../etc'] }), 'bad_request');
+  await rejectsCode(call('feedback.create' as never, { text: 'x' }), 'not_found'); // gone (Einfach-Runde 29.11.2026): each device writes its own row
 
   assert.deepEqual(await call('onboarding.reset'), { ok: true });
   assert.deepEqual(await call('onboarding.start'), { conversationId: 'cv_1' }); // B-044: the app's start text in the Manager's chat
@@ -414,12 +410,7 @@ test('pwa.link: a name and an app route to open after pairing (owner only, valid
 
 test('DEV2: feedback and dictation from a chat device; onboarding and the import stay on the PC', async () => {
   const { call, named } = setup();
-  await call('feedback.create', { kind: 'bug', text: 'Menu cut off' }, BROWSER);
-  assert.equal((named('feedback.create')[0][1] as { author: string }).author, 'human');
-  assert.deepEqual(await call('feedback.list', undefined, BROWSER), []);
-  // A device gets the issue URL back; nothing opens or is revealed on the PC (SM5).
-  await call('feedback.send', { id: 'fb_1' }, FULL_SECURE);
-  assert.deepEqual(named('feedback.send')[0].slice(1), ['fb_1', { reveal: false, visibility: 'public' }]);
+  assert.deepEqual(await call('feedback.status', undefined, BROWSER), { sending: true, receiving: false });
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64) }, BROWSER), { text: 'hallo' });
   await rejectsCode(call('voice.transcribe', { fileId: 'c'.repeat(64) }, PHONE), 'forbidden'); // todo only
   await rejectsCode(call('voice.pullLocal', { id: 'kokoro' }, FULL_LAN), 'forbidden'); // B-084: the secure phone may download, plain LAN not

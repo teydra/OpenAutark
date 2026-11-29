@@ -66,7 +66,11 @@ export interface ConversationSummary extends Conversation {
   unread: number;
   /** B-041: how many of the unread messages are marked important (priority 'important'); left out when none. */
   importantUnread?: number;
-  lastPreview?: { authorId: string; text: string; at: number };
+  /**
+   * Einfach-Runde 29.11.2026: the newest non-silent row of the chat, whole – the row `messages.list` returns. A client puts it
+   * into the chat's line list and reads every preview from that list; it keeps no second copy of the line (ui/lib/store.ts).
+   */
+  last?: Message;
   /** B-078, threads only (settings.anchorId): its real replies – finished, non-silent lines that are no status line – and who wrote the last one. */
   replies?: { count: number; authorId?: string };
   working: string[]; // agent ids at work for this chat (the agents of `live`)
@@ -80,7 +84,11 @@ export type MessageKind =
   | 'status' // quiet system line: model switch, member joined, task done …
   | 'answer'; // a human's answer to an ask block / widget (rendered as a receipt)
 
-export type MessageState = 'streaming' | 'final' | 'failed' | 'stopped';
+/**
+ * 'sending' (Einfach-Runde 29.11.2026): a line on its way – it exists on the device that wrote it only, in the chat's list
+ * (ui/lib/store.ts) under the id the outbox keeps for it, until the row of a PC with the same id replaces it. A PC never stores or sends it.
+ */
+export type MessageState = 'streaming' | 'final' | 'failed' | 'stopped' | 'sending';
 
 export interface Attachment {
   fileId: string; // sha256 of content

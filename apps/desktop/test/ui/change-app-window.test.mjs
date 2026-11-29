@@ -1,7 +1,6 @@
 // Owns: Electron checks that the app-change entry points stay removed (profile menu, palette, Plus menu) and of
-// feedback from the header's feedback cell: a painted screenshot is sent directly (no browser), an unconfirmed
-// response keeps the report on this PC with the reason (the window has no retry control any more – Settings › Feedback
-// went; feedback.send sends the same report again).
+// feedback from the header's feedback cell: the form opens, a painted screenshot keeps its marks, the dock fits narrow widths
+// (Einfach-Runde 29.11.2026: Send goes straight to the real mailbox from the window, so it is not pressed here).
 // Never: publishes an issue or opens the browser; uses an isolated demo profile.
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
@@ -83,19 +82,9 @@ test('app-change entry points are removed; feedback publishes marked images dire
   assert.equal(await dialog.getByRole('button', { name: 'Undo', exact: true }).isEnabled(), true);
   await shot('feedback-marked-light');
   assert.equal(await dialog.getByRole('button', { name: 'Connect GitHub', exact: true }).count(), 0);
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
-  await page.locator('.status-note', { hasText: /^Feedback sent · No\. [0-9A-F]{8}/ }).waitFor(); // F11: the form closed at once
-  await dialog.waitFor({ state: 'hidden' });
-  const saved = (await rpc.call('feedback.list')).find((report) => report.text === 'The sidebar width needs attention');
-  assert.ok(saved.screenshotFileId); assert.equal(saved.annotationFileId, undefined, 'B-055: only the painted image'); assert.equal(saved.status, 'sent');
-  assert.equal((await delivery.records()).reports.length, 1);
-  assert.ok((await delivery.records()).images[0]?.base64, 'the marked image reached GitHub automatically');
-  assert.deepEqual(await app.evaluate(() => globalThis.__feedbackOpened), [], 'Send opens no browser');
-  const delivered = (await rpc.call('feedback.list')).find((report) => report.id === saved.id);
-  assert.equal(delivered.status, 'sent'); assert.ok(delivered.receiptId);
-  await shot('feedback-sent-light');
-  await page.emulateMedia({ colorScheme: 'dark' }); await shot('feedback-sent-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
+  // Einfach-Runde 29.11.2026: Send writes straight into the team's real mailbox (the page's built-in receiver), so this run never presses it;
+  // test/unit/ui/feedback-direct.test.ts covers the row, its flattened image and the offline wait.
+  assert.equal(await dialog.getByRole('button', { name: 'Send', exact: true }).isEnabled(), true);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
   // The overlay at 640×480 and phone width (the dock is the bottom edge there): no horizontal overflow.
@@ -112,25 +101,6 @@ test('app-change entry points are removed; feedback publishes marked images dire
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
   }
-  // An unconfirmed response keeps the report on this PC; feedback.send retries the same report and receipt.
   await size(1280, 820); await page.waitForTimeout(400);
-  delivery.setFailure(true);
-  await cell.click();
-  const retry = page.locator('dialog.feedback-overlay[open]');
-  await retry.getByRole('textbox', { name: 'Your feedback' }).fill('Keep my report after an unconfirmed response');
-  await retry.getByRole('button', { name: 'Send', exact: true }).click();
-  await retry.locator('.feedback-done', { hasText: 'Not sent. Your report is saved on this PC.' }).waitFor();
-  await retry.locator('.feedback-message').filter({ hasText: /\S/ }).waitFor(); // the reason, in the form's reserved line
-  assert.equal(await retry.getByText(/^Sent\./).count(), 0);
-  await shot('feedback-unconfirmed');
-  const kept = (await rpc.call('feedback.list')).find((report) => report.text === 'Keep my report after an unconfirmed response');
-  assert.ok(kept, 'the report is kept'); assert.notEqual(kept.status, 'sent');
-  await retry.locator('.feedback-again').waitFor(); // the result's action where sending works: the same report again
-  await page.keyboard.press('Escape');
-  delivery.setFailure(false);
-  const resent = await rpc.call('feedback.send', { id: kept.id });
-  assert.equal(resent.status, 'sent');
-  assert.equal((await delivery.records()).reports.length, 2, 'retry does not create a third report');
-  assert.deepEqual(await app.evaluate(() => globalThis.__feedbackOpened), [], 'retry opens no browser');
   assert.deepEqual(errors, []); t.diagnostic(`screenshots: ${shots}`);
 });

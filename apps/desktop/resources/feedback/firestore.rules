@@ -4,11 +4,12 @@ rules_version = '2';
 // replaces the whole rule set, so both live in this one file. Paste into Firebase console › Firestore › Rules and
 // publish, or deploy through the Firebase Rules API. Written by the app: apps/desktop/resources/feedback/firestore.rules.
 //
-// feedback/{id}  (B-055, v2 of 16.11.2026): anyone with the app may drop one sealed letter; nobody can read, change or
-//   delete one through these rules. Only the team's PC fetches and deletes letters (with its service account, which
-//   does not go through rules) and only the team's private key opens them. Ids only of the characters our senders use
-//   (drop.ts DOCUMENT_ID); an optional `exp` timestamp at most 31 days ahead. Letters of older apps (v and sealed only)
-//   are still accepted.
+// feedback/{id}  (B-055, v2 of 16.11.2026; Einfach-Runde 29.11.2026): every device – phone, browser, desktop window – and an
+//   agent through its tool writes its own ONE new row here, directly; nobody reads, lists, changes or deletes a row
+//   through these rules. The team's reading tool (outside the app's pages: wf feedback, with its service account, which does
+//   not go through rules) fetches and deletes rows, and only the team's private key opens them. Ids only of the characters
+//   our senders use (drop.ts DOCUMENT_ID); a row is `v` = 1 and `sealed` (bytes < 1,000,000) and may carry `exp` at most
+//   31 days ahead. Rows of older apps (v and sealed only) are still accepted.
 //
 // dl/{day}_{platform}  (25.11.2026): one counter per day and download platform – the site adds 1 when a visitor clicks a
 //   download button. No id, no cookie, no address; a document holds nothing but `n`.

@@ -1,5 +1,5 @@
 // After a crash, an update, a quit or a power loss: the work a cut-off run belonged to gets one wake note
-// (INTERRUPTED_NOTE: check what the run already did, then continue – tasks/watch.ts recover), and one start
+// (interruptedNote: check what the run already did, then continue – tasks/watch.ts recover), and one start
 // notice says what happened ("Updated to X · N tasks continued" or "Restarted after an interruption · …", kv 'system',
 // read by system.info).
 // B-080: an install – an agent's app.install or system.install, or the updater's own (system.prepareRestart {to}) – is
@@ -17,8 +17,15 @@ import type { RuntimeServices } from '../contracts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { clockText } from '../context/time.ts';
+import { restartNote, type RestartCause } from '../agents/restart-note.ts';
 
-export const INTERRUPTED_NOTE = 'My last run was cut off (restart or stop). I check what it already did, then continue.';
+/**
+ * The wake note of work a restart or a stop cut off: "My last turn was cut off (the app restarted). I check what it already did,
+ * then continue." – the one restart wording (agents/restart-note.ts; Einfach-Runde 29.11.2026), with the task's title when it has one.
+ */
+export function interruptedNote(cause: RestartCause = 'restart', on?: string): string {
+  return restartNote({ cause, ...(on ? { on } : {}) });
+}
 const KV = 'system';
 const NOTICE_KEY = 'startNotice';
 const VERSION_KEY = 'version';

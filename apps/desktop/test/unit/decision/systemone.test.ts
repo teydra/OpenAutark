@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decisionConnection, fromResponse, SystemOneBackend, toRequest, tryDecisionConnection, BACK_OFF_MS } from '../../../src/runtime/decision/systemone.ts';
+import { decisionConnection, fromResponse, SystemOneBackend, toRequest, tryDecisionConnection } from '../../../src/runtime/decision/systemone.ts';
+import { PACE } from '../../../src/shared/flow/again.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { optionLabels, unitScore } from '../../../src/runtime/decision/wire.ts';
 import type { DecisionRequest } from '../../../src/runtime/contracts.ts';
@@ -73,7 +74,7 @@ test('a failing connection rests while the next backend answers; a stopped calle
   const question: DecisionRequest = { purpose: 'other', type: 'predicate', question: 'Yes?' };
   assert.equal((await hub.decide(question)).by, 'llm');
   assert.equal(backend.available(), false);
-  now += BACK_OFF_MS + 1;
+  now += PACE.work.first + 1;
   assert.equal(backend.available(), true);
   healthy = true;
   assert.equal((await hub.decide(question)).by, 'typesafe:jev');

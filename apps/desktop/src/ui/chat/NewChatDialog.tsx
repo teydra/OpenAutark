@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { AgentAvatar, Button, Dialog, Icon } from '../lib/ui.tsx';
-import { agentMap, agents, conversations, upsertById } from '../lib/store.ts';
+import { agentMap, agents, upsertChat } from '../lib/store.ts';
 import { colleagues } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { navigate } from '../lib/router.ts';
@@ -29,7 +29,7 @@ export async function startChat(plan: NewChatPlan): Promise<boolean> {
     });
     // The summary arrives via conversation.upserted; fetch it now so the row exists at once.
     const summary = await rpc.call('chats.get', { id: chat.id }).catch(() => null);
-    if (summary) upsertById(conversations, summary);
+    if (summary) upsertChat(summary);
     navigate({ view: 'chat', id: chat.id });
     return true;
   } catch (error) {

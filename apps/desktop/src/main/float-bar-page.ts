@@ -2,6 +2,9 @@
 // wf-file://float/ in the button's own session. It draws the view main sends back after every action – the dot, the
 // panel or the edge tab – and posts the person's actions as JSON to wf-file://float/act. Dragging moves the window by
 // pointer screen coordinates (one move in flight at a time, the newest wins); a press that does not travel is a tap.
+// Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once: this
+// page has no capture or WAV writer of its own – it carries shared/voice/capture.ts (openCapture, the app's one microphone
+// graph) and shared/voice/wav.ts (pcm16Wav) as their own source, which is why those functions are self-contained.
 // Dictation: the microphone's audio at 16 kHz, kept as PCM while the mic is on and posted as one WAV when it stops. While a
 // take records or is heard the panel's × cancels it (the recording is thrown away, late words go nowhere – act 'unhear';
 // the owner's + → × of feedback FCMWNSOZ 20.11.2026, this panel has no +) and Send takes its words along.
@@ -12,6 +15,9 @@
 // and a folded tab shows the call by its colour.
 // Owns: the look and the input of the button. Never: talks to anything but its own /act, keeps text or audio after a
 // post, or loads anything from outside.
+
+import { microphoneConstraints, openCapture } from '../shared/voice/capture.ts';
+import { pcm16Bytes, pcm16Wav, resample } from '../shared/voice/wav.ts';
 
 const ICONS: Record<string, string> = {
   todo: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
@@ -133,18 +139,18 @@ function draggable(el, onTap, onHold) {
   });
 }
 
-// Dictation: 16 kHz mono PCM while the mic is on; stop() gives one WAV (base64).
+// Dictation: 16 kHz mono PCM while the mic is on (the app's one capture, openCapture, and its one WAV writer, pcm16Wav – both
+// carried into this page as source by floatPage); stop() gives one WAV (base64).
 async function record() {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-  const ctx = new AudioContext({ sampleRate: 16000 });
-  const source = ctx.createMediaStreamSource(stream);
-  const tap = ctx.createScriptProcessor(4096, 1, 1);
   const parts = [];
-  tap.onaudioprocess = (e) => parts.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-  source.connect(tap); tap.connect(ctx.destination);
+  let heardRate = 16000;
+  const mic = await openCapture({
+    mediaDevices: navigator.mediaDevices, constraints: microphoneConstraints(true), sampleRate: 16000,
+    onSamples: (samples, rate) => { heardRate = rate; parts.push(new Float32Array(samples)); }, // a copy: the block's buffer is reused
+  });
   return { stop: async () => {
-    tap.disconnect(); source.disconnect(); stream.getTracks().forEach((t) => t.stop()); await ctx.close();
-    return wav(parts, 16000);
+    mic.close();
+    return wav(parts, heardRate);
   } };
 }
 let rec = null, hearing = null, takes = 0; // hearing: the stopped take's words on their way ({ n, done })
@@ -177,16 +183,11 @@ function cancelTake() {
   $('note').textContent = ''; takeState();
   return true;
 }
-function wav(parts, rate) {
-  const length = parts.reduce((n, p) => n + p.length, 0);
-  const buffer = new ArrayBuffer(44 + length * 2), v = new DataView(buffer);
-  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  str(0, 'RIFF'); v.setUint32(4, 36 + length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
-  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, length * 2, true);
-  let o = 44;
-  for (const p of parts) for (let i = 0; i < p.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, p[i])) * 0x7fff, true);
-  const bytes = new Uint8Array(buffer); let bin = '';
+function wav(parts, rate) { // always 16 kHz mono PCM16 (a device that refused the rate is resampled), as base64
+  const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.length; }
+  const bytes = pcm16Wav([pcm16Bytes(resample(all, rate, 16000))], 16000); let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
@@ -270,5 +271,8 @@ const BODY = `
 /** The whole page (CSP: only its own inline style and script, fetches to its own origin, images from data: URLs). */
 export function floatPage(): string {
   const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src wf-file://float";
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>To-do</title><style>${STYLE}</style></head><body>${BODY}<script>const ICONS = ${JSON.stringify(ICONS)};${SCRIPT}</script></body></html>`;
+  // The page imports nothing: the shared capture and WAV writer come in as their own source (each is self-contained, see their files).
+  const shared = [['openCapture', openCapture], ['microphoneConstraints', microphoneConstraints], ['resample', resample], ['pcm16Bytes', pcm16Bytes], ['pcm16Wav', pcm16Wav]] as const;
+  const carried = shared.map(([name, fn]) => `const ${name} = ${fn.toString()};`).join('\n');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>To-do</title><style>${STYLE}</style></head><body>${BODY}<script>const ICONS = ${JSON.stringify(ICONS)};\n${carried}\n${SCRIPT}</script></body></html>`;
 }

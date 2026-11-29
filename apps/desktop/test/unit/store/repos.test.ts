@@ -5,7 +5,6 @@ import { SpaceRepo } from '../../../src/runtime/store/spaces.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { RunItemRepo, RunRepo } from '../../../src/runtime/store/runs.ts';
-import { FeedbackRepo } from '../../../src/runtime/store/feedback.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { memoryDb } from './helpers.ts';
 
@@ -87,10 +86,3 @@ test('a run keeps its cached tokens, cache writes, model calls and where its eff
   assert.deepEqual(runs.get('run_1'), read);
 });
 
-test('feedback rows', () => {
-  const db = memoryDb();
-  const feedback = new FeedbackRepo(db);
-  feedback.save({ id: 'fb_1', kind: 'bug', text: 'Broken', author: 'human', context: { version: '0.2.0', os: 'win32' }, status: 'local', createdAt: 1 });
-  feedback.save({ ...feedback.get('fb_1')!, status: 'sent', sentAt: 2 });
-  assert.equal(feedback.list()[0].status, 'sent');
-});

@@ -40,7 +40,7 @@ test("an edit or delete notice keeps the chat's place in the person's list and i
   assert.equal(after.lastSeq, notices[1].seq, 'each notice takes the next seq');
   assert.deepEqual([after.lastMessageAt, after.updatedAt], [before.lastMessageAt, before.updatedAt], 'neither notice moved the chat');
   assert.deepEqual(order(), [f.other.id, f.group.id], 'the chat keeps its place in the list');
-  assert.equal(f.chats.summary(f.group.id).lastPreview?.text, 'Ship on Friday', 'the preview is the edited message');
+  assert.equal(f.chats.summary(f.group.id).last?.body, 'Ship on Friday', 'the newest line is the edited message');
 });
 
 test("wf read leaves agents' notices out; the tombstone stays", () => {

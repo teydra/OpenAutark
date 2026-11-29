@@ -48,10 +48,10 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
           if (deaf-- > 0) throw new Error('no ears');
           return { text: options.heard ?? 'fix the header' };
         }
-        if (method === 'tasks.quickCreate') {
+        if (method === 'tasks.addLine') {
           if (failures-- > 0) throw new Error('runtime away');
           const who = options.assignee ?? { kind: 'agent', id: 'ag_konrad' };
-          return { task: { id: 'task_1', assigneeKind: who.kind, ...(who.id ? { assigneeId: who.id } : {}) } };
+          return { tasks: [{ id: 'task_1', assigneeKind: who.kind, ...(who.id ? { assigneeId: who.id } : {}) }], failed: [] };
         }
         if (method === 'chats.direct') return { id: 'ch_konrad' };
         throw new Error(`unexpected ${method}`);
@@ -110,7 +110,7 @@ test('open takes a screenshot; Send uploads it and posts one quick task; the bar
   assert.equal(done.look, 'dot');
   assert.equal(done.done, true);
   assert.deepEqual(done.shots, []);
-  const post = calls.find((call) => call.method === 'tasks.quickCreate')!;
+  const post = calls.find((call) => call.method === 'tasks.addLine')!;
   assert.equal(post.params.text, 'The header looks broken here');
   assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'screen-2.jpg']);
   assert.equal(post.params.target, undefined); // Autark picks the owner
@@ -125,7 +125,7 @@ test('a failed post keeps everything and its clientId; the retry posts the same 
   assert.match(failed.note ?? '', /Not sent/);
   assert.equal(failed.shots.length, 1);
   await bar.act({ act: 'send', text: 'do it' });
-  const ids = calls.filter((call) => call.method === 'tasks.quickCreate').map((call) => call.params.clientId);
+  const ids = calls.filter((call) => call.method === 'tasks.addLine').map((call) => call.params.clientId);
   assert.equal(ids.length, 2);
   assert.equal(ids[0], ids[1]);
 });
@@ -187,7 +187,7 @@ test('a hold sends at the release: the hold shot and the heard words, without op
   assert.equal(done.look, 'dot');
   assert.equal(done.done, true);
   assert.ok(!looks.includes('panel'));
-  const post = calls.find((call) => call.method === 'tasks.quickCreate')!;
+  const post = calls.find((call) => call.method === 'tasks.addLine')!;
   assert.equal(post.params.text, 'fix the header');
   assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg']);
 });
@@ -208,7 +208,7 @@ test('a hold keeps an open draft apart; nothing heard opens the panel with the h
   assert.equal(opened.look, 'panel');
   assert.equal(opened.shots.length, 1);
   assert.match(opened.note ?? '', /Nothing heard/);
-  assert.equal(silent.calls.some((call) => call.method === 'tasks.quickCreate'), false);
+  assert.equal(silent.calls.some((call) => call.method === 'tasks.addLine'), false);
 });
 
 test('a drag keeps the look\'s own size even when the window reports a grown one', async () => {
@@ -440,7 +440,7 @@ test('Send takes held audio along as dictation-<n>.wav, with no text; it is clea
   assert.match(failed.note ?? '', /Not sent/);
   const done = await r.bar.act({ act: 'send', text: '' });
   assert.equal(done.done, true);
-  const posts = r.calls.filter((call) => call.method === 'tasks.quickCreate');
+  const posts = r.calls.filter((call) => call.method === 'tasks.addLine');
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[1]!.params.attachments.map((file: any) => file.name), ['dictation-1.wav', 'dictation-2.wav'], 'kept after the failed post');
   assert.equal(posts[0]!.params.clientId, posts[1]!.params.clientId);
@@ -448,7 +448,7 @@ test('Send takes held audio along as dictation-<n>.wav, with no text; it is clea
   const uploads = r.calls.filter((call) => call.method === 'files.upload' && call.params.mime === 'audio/wav' && /^dictation-\d\.wav$/.test(call.params.name));
   assert.ok(uploads.length >= 2);
   await r.bar.act({ act: 'send', text: 'again' });
-  assert.deepEqual(r.calls.filter((call) => call.method === 'tasks.quickCreate').pop()!.params.attachments, [], 'the sent audio is gone');
+  assert.deepEqual(r.calls.filter((call) => call.method === 'tasks.addLine').pop()!.params.attachments, [], 'the sent audio is gone');
 });
 
 test('a hold whose words could not be heard posts at once with the audio; a failed post opens the panel with it kept', async () => {
@@ -457,7 +457,7 @@ test('a hold whose words could not be heard posts at once with the audio; a fail
   const done = await ok.bar.act({ act: 'quick', wav: WAV });
   assert.equal(done.done, true);
   assert.equal(done.look, 'dot');
-  const post = ok.calls.find((call) => call.method === 'tasks.quickCreate')!;
+  const post = ok.calls.find((call) => call.method === 'tasks.addLine')!;
   assert.equal(post.params.text, '');
   assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'dictation-1.wav']);
   const bad = rig({ deaf: 1, fail: 1 });
@@ -467,7 +467,7 @@ test('a hold whose words could not be heard posts at once with the audio; a fail
   assert.match(panel.note ?? '', /Not sent/);
   assert.equal(panel.shots.length, 1);
   await bad.bar.act({ act: 'send', text: '' });
-  const last = bad.calls.filter((call) => call.method === 'tasks.quickCreate').pop()!;
+  const last = bad.calls.filter((call) => call.method === 'tasks.addLine').pop()!;
   assert.deepEqual(last.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'dictation-1.wav']);
 });
 

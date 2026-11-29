@@ -2,7 +2,7 @@
 // only a piece that gave nothing goes the PC's way (ui/lib/dictation.ts): the request's shape ({t:'hear', id, data,
 // mime, language}), the answer by id, refusals and silence give undefined, nothing without the app's 'hear'; a take
 // heard directly is never uploaded, a failed direct piece is uploaded and heard by voice.transcribe as before, and the
-// direct answer counts as the plan's (the next pieces go compact). Also nativeCan reads the app's status.
+// direct answer is the piece's text (Einfach-Runde 29.11.2026: every piece is a WAV; the app takes WAV only). Also nativeCan reads the app's status.
 // Owns: these assertions. Never: a real WebView, app or network.
 
 import { test } from 'node:test';
@@ -81,7 +81,7 @@ test('nativeCan reads the app\'s last status while its port is here', () => {
 });
 
 /** A Dictation with a fake microphone, upload and voice.transcribe, and `direct` as given. */
-function rig(direct: DictationDeps['direct'], planHeard = { value: false }, cutter?: () => Cutter) {
+function rig(direct: DictationDeps['direct'], cutter?: () => Cutter) {
   const uploads: string[] = [];
   const transcribed: string[] = [];
   const listeners: SampleListener[] = [];
@@ -91,15 +91,13 @@ function rig(direct: DictationDeps['direct'], planHeard = { value: false }, cutt
     upload: async (blob, name) => { uploads.push(blob.type); return { id: 'f'.repeat(64), name, mime: blob.type, size: blob.size } as never; },
     transcribe: async (params) => { transcribed.push(params.language ?? '-'); return { text: 'vom PC', by: 'plan' }; },
     now: () => 1000,
-    compact: async () => new Blob([new Uint8Array([0x4f, 0x67, 0x67, 0x53])], { type: 'audio/ogg' }),
-    planHeard: { get: () => planHeard.value, set: (heard) => { planHeard.value = heard; } },
     direct,
     ...(cutter ? { cutter } : {}),
   };
-  return { dictation: new Dictation(deps), uploads, transcribed, planHeard, speak: (seconds: number) => listeners.at(-1)!(new Float32Array(16_000 * seconds).fill(0.25), 16_000) };
+  return { dictation: new Dictation(deps), uploads, transcribed, speak: (seconds: number) => listeners.at(-1)!(new Float32Array(16_000 * seconds).fill(0.25), 16_000) };
 }
 
-test('heard by the phone: nothing is uploaded, the text is the take\'s, and it counts as the plan\'s', async () => {
+test('heard by the phone: nothing is uploaded, the text is the take\'s', async () => {
   const languages: Array<string | undefined> = [];
   const t = rig({ ready: () => true, hear: async (_blob, language) => { languages.push(language); return 'vom Handy'; } });
   await t.dictation.start(undefined, { language: 'de-DE' });
@@ -108,7 +106,6 @@ test('heard by the phone: nothing is uploaded, the text is the take\'s, and it c
   assert.deepEqual(t.uploads, [], 'the take never went over the PC');
   assert.deepEqual(t.transcribed, []);
   assert.deepEqual(languages, ['de-DE'], 'the hint as the PC gets it; the app asks the PC which one it would send');
-  assert.equal(t.planHeard.value, true, 'the next pieces go as Ogg Opus');
 });
 
 test('the phone could not hear it: the piece is uploaded and heard by voice.transcribe as before', async () => {
@@ -152,7 +149,7 @@ function spokenThenPause(): () => Cutter {
 test('24.11.2026: the pause before Stop holds no voice – it goes to neither the phone nor the PC, so no name is written for it', async () => {
   const heard = ['Das hast du bei der neuen Handy-App nicht umgesetzt.', 'Colearning Salzburg.'];
   const pieces: number[] = [];
-  const t = rig({ ready: () => true, hear: async (blob) => { pieces.push(blob.size); return heard[pieces.length - 1]; } }, { value: false }, spokenThenPause());
+  const t = rig({ ready: () => true, hear: async (blob) => { pieces.push(blob.size); return heard[pieces.length - 1]; } }, spokenThenPause());
   await t.dictation.start(undefined, { language: 'de-DE' });
   t.speak(1);
   assert.deepEqual(await t.dictation.finish('de-DE'), { text: 'Das hast du bei der neuen Handy-App nicht umgesetzt.' });
@@ -160,14 +157,14 @@ test('24.11.2026: the pause before Stop holds no voice – it goes to neither th
   assert.deepEqual(t.uploads, [], 'and nothing went over the PC');
   assert.deepEqual(t.dictation.heardPieces.value.map((piece) => piece.text), ['Das hast du bei der neuen Handy-App nicht umgesetzt.', ''], 'the pause counts as heard with no words');
 
-  const pc = rig(undefined, { value: false }, spokenThenPause()); // desktop or an older app: the PC's way
+  const pc = rig(undefined, spokenThenPause()); // desktop or an older app: the PC's way
   await pc.dictation.start();
   pc.speak(1);
   assert.deepEqual(await pc.dictation.finish('de'), { text: 'vom PC' });
   assert.deepEqual(pc.uploads, ['audio/wav'], 'the pause is neither uploaded …');
   assert.deepEqual(pc.transcribed, ['de'], '… nor transcribed');
 
-  const kept = rig(undefined, { value: false }, spokenThenPause()); // an audio attachment keeps all of it
+  const kept = rig(undefined, spokenThenPause()); // an audio attachment keeps all of it
   await kept.dictation.start(undefined, { hear: false });
   kept.speak(1);
   assert.equal((await kept.dictation.keep()).length, 2);

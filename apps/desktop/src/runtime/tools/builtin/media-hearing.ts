@@ -1,6 +1,7 @@
 // B-058 G9: hearing on this PC for the media tools – the sound tags of a decoded span (media/sounds.ts;
 // the local sound model is downloaded once when a call needs it), the transcript through
-// RuntimeServices.stt (saved, or one started now and awaited for a while) and media.listen's local
+// RuntimeServices.stt.hearFile (the text stored with the file, or one hearing started now and awaited for a while; Einfach-Runde
+// 29.11.2026: the one hearing job, no cache of its own here) and media.listen's local
 // hearing report when no listening model is connected: which sounds occur when and the transcript,
 // clearly labelled as tags, not a description.
 // Owns: these helpers, their waits and the report's wording. Never: sends audio anywhere, presents tags
@@ -10,7 +11,7 @@ import { hearable, hostDecodes, pcmOf, type HeardPcm } from '../../media/hear-an
 import { soundsText, soundTagger, spanText, timeText, type SoundReport, type SoundTagger } from '../../media/sounds.ts';
 import { NO_LISTENER } from '../../decision/listener.ts';
 import { audioExtension } from '../../voice/transcribe.ts';
-import { FileRepo } from '../../store/files.ts';
+import { storedForAgent } from '../../voice/hear-file.ts';
 import { AUDIO_TAGGER } from '../../../shared/model/local-speech-models.ts';
 import type { MediaInfo } from '../../../shared/model/media.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -102,9 +103,9 @@ export function soundsView(report: SoundReport): Record<string, unknown> {
 
 export interface Transcript { text?: string; job?: Promise<string>; note?: string }
 
-/** The file's saved transcript, if any. */
+/** The transcript stored with the file (by any hearing of it), if any, as an agent reads it. */
 export function savedText(ctx: ToolContext, fileId: string): string | undefined {
-  try { return new FileRepo(ctx.services.db).cachedText(fileId) || undefined; } catch { return undefined; }
+  return storedForAgent(ctx.services.db, fileId);
 }
 
 /** The saved transcript, or a transcription started now when speech to text can run, or why there is none. */
@@ -115,7 +116,7 @@ export function startTranscript(ctx: ToolContext, info: MediaInfo): Transcript {
   if (!stt || stt.state() !== 'ready') return { note: 'No transcript is saved, and speech to text is not set up.' };
   const gate = hearsHere(ctx, info, true);
   if (!gate.ok) return { note: `No transcript: ${gate.reason}` };
-  const job = stt.transcript(info.fileId);
+  const job = stt.hearFile(info.fileId, { purpose: 'file' }).then((heard) => heard.text);
   job.catch(() => undefined); // reported by the caller, or later through media.transcribe – never unhandled
   return { job };
 }

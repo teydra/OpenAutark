@@ -1,48 +1,55 @@
 // The Tasks page's calls (src/ui/tasks/page-actions.ts; review R2.4–R2.8, R2.13): the input line's lines – one
-// tasks.quickCreate per line with the quest, whom it goes to ("Send to…"), "Only me" and the files (on the first one
-// only), the lines that failed given back –, and the detail's edits as one tasks.update each: a new title (with the
+// one tasks.addLine (the one task door, Einfach-Runde 29.11.2026) with the raw text, the person's phrase choice, the quest,
+// whom it goes to ("Send to…"), "Only me" and the files, the titles that failed given back –, and the detail's edits as one tasks.update each: a new title (with the
 // rev, so a concurrent change is never overwritten), a time or none, into a quest or out of it, Important.
 // Owns: these assertions only. Never: a real runtime (rpc.call is a fake) or rendering.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { NO_CHOICE } from '../../../src/shared/model/task-line.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 let refuse = '';
+let nextFailed: string[] = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
   calls.push({ method, params });
   if (refuse && params.text === refuse) throw new Error('refused');
   const id = `task_${String(calls.length).padStart(8, '0')}`;
-  const view = { id, kind: 'todo', title: String(params.text ?? 'T'), notes: '', status: 'open', assigneeKind: 'human', createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 2, createdAt: 1, updatedAt: 1, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false };
-  return method === 'tasks.quickCreate' ? { task: view, assistantId: 'ag_paula' } : view;
+  const view = (n: number, title: string) => ({ id: `${id.slice(0, -1)}${n}`, kind: 'todo', title, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 2, createdAt: 1, updatedAt: 1, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false });
+  if (method !== 'tasks.addLine') return view(0, String(params.text ?? 'T'));
+  const failed = nextFailed;
+  nextFailed = [];
+  return { tasks: String(params.text).split('\n').filter((title) => !failed.includes(title)).map((title, index) => view(index + 1, title)), assistantId: 'ag_paula', failed };
 };
-const { addLines, moveToQuest, rename, setImportant, setTime, told } = await import('../../../src/ui/tasks/page-actions.ts');
+const { sendLine, moveToQuest, rename, setImportant, setTime, told } = await import('../../../src/ui/tasks/page-actions.ts');
 
 const FILE = { fileId: 'f'.repeat(64), name: 'receipt.pdf', mime: 'application/pdf', size: 3 };
 const todo = { id: 'task_edit0001', rev: 7 } as Task;
 
-test('one quickCreate per line: the quest, whom it goes to, Only me on each, the files on the first only; the assistant told once', async () => {
+test('one tasks.addLine call for the whole text: raw text, the choice, the slot, the quest, whom it goes to, Only me, the files; the assistant told once', async () => {
   calls.length = 0;
-  const failed = await addLines([{ title: 'Milch kaufen' }, { title: 'Anna anrufen', at: 5, minutes: 30 }], { quest: 'task_quest0001', target: { kind: 'agent', id: 'ag_mira' }, private: false, files: [FILE] });
+  const choice = { picked: 'morgen', dropped: new Set(['freitag']) };
+  const failed = await sendLine('Milch kaufen\nAnna anrufen morgen', choice, { quest: 'task_quest0001', target: { kind: 'agent', id: 'ag_mira' }, private: false, files: [FILE] }, 5);
   assert.deepEqual(failed, []);
-  assert.deepEqual(calls.map((call) => call.method), ['tasks.quickCreate', 'tasks.quickCreate']);
-  const [first, second] = calls.map((call) => call.params);
-  assert.deepEqual([first.text, first.quest, first.target, first.private, first.attachments], ['Milch kaufen', 'task_quest0001', { kind: 'agent', id: 'ag_mira' }, false, [{ fileId: FILE.fileId, name: 'receipt.pdf' }]]);
-  assert.deepEqual([second.text, second.at, second.minutes, second.attachments], ['Anna anrufen', 5, 30, undefined]);
-  assert.notEqual(first.clientId, second.clientId, 'each line its own idempotency key');
+  assert.deepEqual(calls.map((call) => call.method), ['tasks.addLine']);
+  const [only] = calls.map((call) => call.params);
+  assert.deepEqual([only.text, only.quest, only.target, only.private, only.attachments, only.slotAt, only.picked, only.dropped],
+    ['Milch kaufen\nAnna anrufen morgen', 'task_quest0001', { kind: 'agent', id: 'ag_mira' }, false, [{ fileId: FILE.fileId, name: 'receipt.pdf' }], 5, 'morgen', ['freitag']]);
+  assert.match(String(only.clientId), /^up_/, 'one idempotency key for the send');
   assert.deepEqual(told.value?.ids, ['task_00000001', 'task_00000002']);
 });
 
-test('a line that could not be added is given back; the others stood', async () => {
+test('the titles that did not stand are given back; a call that failed whole gives undefined', async () => {
   calls.length = 0;
-  refuse = 'Zwei';
-  const failed = await addLines([{ title: 'Eins' }, { title: 'Zwei' }, { title: 'Drei' }]);
-  refuse = '';
-  assert.deepEqual(failed, [{ title: 'Zwei' }]);
-  assert.equal(calls.length, 3);
+  nextFailed = ['Zwei'];
+  assert.deepEqual(await sendLine('Eins\nZwei\nDrei', NO_CHOICE), ['Zwei']);
   assert.equal('private' in calls[0].params, false, 'Only me unsaid: the runtime\'s default');
+  assert.equal('picked' in calls[0].params || 'dropped' in calls[0].params || 'slotAt' in calls[0].params, false, 'no choice, no slot: nothing sent');
+  refuse = 'Hin';
+  assert.equal(await sendLine('Hin', NO_CHOICE), undefined);
+  refuse = '';
 });
 
 test('the detail\'s edits: title with its rev, a time or none, into a quest or out, Important', async () => {

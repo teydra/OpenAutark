@@ -11,7 +11,7 @@ import '../../shared/model/onboarding.ts'; // onboarding.start / onboarding.rese
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { conversations, settings, updateSettings, upsertById } from '../lib/store.ts';
+import { conversations, settings, updateSettings, upsertChat } from '../lib/store.ts';
 import { firstRunShown } from './first-run-model.ts';
 
 
@@ -31,7 +31,7 @@ export async function finishFirstRun(): Promise<void> {
   // A chat the runtime just made arrives as an event as well; fetch it so it opens at once.
   if (!conversations.value.some((chat) => chat.id === conversationId)) {
     const summary = await rpc.call('chats.get', { id: conversationId }).catch(() => null);
-    if (summary) upsertById(conversations, summary);
+    if (summary) upsertChat(summary);
   }
   navigate({ view: 'chat', id: conversationId });
 }

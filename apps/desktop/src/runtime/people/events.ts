@@ -118,7 +118,8 @@ export function personView(s: Services, scope: PersonScope, event: EventName, da
       const summary = data as ConversationSummary;
       const reads = chatAccess(s.db, self, summary);
       const from = reads?.from ?? 0;
-      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from });
+      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from },
+        (id) => s.people?.nameOf(id) ?? s.org?.get(id)?.name);
     }
     case 'task.upserted':
       return viewTaskFor(s, self, data as TaskView); // B-050 K2: its chat as the person sees it

@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUSY_RETRY_MS } from '../../../src/runtime/context/attachments.ts';
+import { FileRepo } from '../../../src/runtime/store/files.ts';
+import { hearAgainIn } from '../../../src/runtime/voice/hear-file.ts';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -45,11 +46,12 @@ test('review fix: a recording refused only because the decoder was busy is trans
       clock: { now: () => time },
       stt: {
         state: () => 'ready',
-        transcript: async (fileId: string) => {
+        hearFile: async (fileId: string) => {
           asked.push(fileId);
           if (fileId === broken.id) throw new WorkforceError('bad_request', 'This recording cannot be read here.');
           if (asked.filter((id) => id === busy.id).length === 1) throw new WorkforceError('conflict', 'Several recordings are being decoded already. Try again in a minute.');
-          return 'Hallo Ada';
+          new FileRepo(t.h.db).setText(fileId, 'Hallo Ada'); // what the real job does: the text is stored with the file
+          return { text: 'Hallo Ada' };
         },
       },
     });
@@ -62,7 +64,7 @@ test('review fix: a recording refused only because the decoder was busy is trans
     assert.match(await turn(), /\[Audio: one\.wav\][^\n]*\n\(no transcript – several recordings are being decoded already/);
     assert.match(await turn(), /no transcript – several recordings/, 'within the minute: not tried again');
     assert.equal(asked.length, 2);
-    time += BUSY_RETRY_MS;
+    time += hearAgainIn(1); // PACE.work: the first wait is a minute
     const later = await turn();
     assert.match(later, /\[Audio: one\.wav\][^\n]*\n(?:[^\n]*\n)?Transcript:\nHallo Ada/, 'a later turn transcribed it');
     assert.match(later, /\[Audio: two\.wav\][^\n]*\n\(no transcript – this recording cannot be read here\)/);

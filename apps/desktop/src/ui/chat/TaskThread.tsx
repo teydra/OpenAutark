@@ -8,7 +8,7 @@
 
 import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import { conversationMap, conversations, upsertById } from '../lib/store.ts';
+import { conversationMap, upsertChat } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { toastError } from '../lib/toasts.ts';
@@ -20,7 +20,7 @@ export function TaskThread(props: { taskId: string }) {
 
   useEffect(() => {
     let shown = true;
-    rpc.call('chats.thread', { taskId }).then((thread) => { if (shown) upsertById(conversations, thread); }, (error: unknown) => {
+    rpc.call('chats.thread', { taskId }).then((thread) => { if (shown) upsertChat(thread); }, (error: unknown) => {
       if (!shown) return;
       failed.value = taskId;
       toastError(error, 'The history of this task could not be opened');

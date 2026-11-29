@@ -81,7 +81,7 @@ test('events per tier: provider usage/models and feedback/knowledge for chat, ru
   assert.ok(mayReceive(chat, 'system', 'notify', { kind: 'reply' }));
   assert.ok(!mayReceive(device([...FULL, 'permissions']), 'system', 'pwa.updated'), 'phone access state stays with the owner (like pwa.state)');
   assert.ok(mayReceive(device(['todo'], false), 'system', 'theme.updated'), 'theme.get is open to every device');
-  for (const event of ['feedback.upserted', 'knowledge.upserted', 'knowledge.removed'] as const) {
+  for (const event of ['knowledge.upserted', 'knowledge.removed'] as const) {
     assert.ok(mayReceive(chat, 'system', event), event);
     assert.ok(!mayReceive(device(['todo', 'tasks', 'settings', 'manage']), 'system', event), event);
   }

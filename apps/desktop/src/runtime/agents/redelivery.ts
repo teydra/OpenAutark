@@ -7,6 +7,8 @@
 // B-083: the entry's cursor is at least the agent's read cursor there (a cursor that moved on meanwhile keeps the retry),
 // and only a wake that is claimed or due now stands in for the retry (one due hours later does not).
 // Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – the wait is againIn(attempts, PACE.work, retryAfterMs).
+// Einfach-Runde 29.11.2026 (owner: the restarted AI gets a short text, what went wrong and why it runs again): the entry records
+// the failure's cause (restart-note.ts) and the wake's note is that one line – "My last turn stopped: Codex gave no output …".
 // Owns: those entries, events, timer and quiet retry line.
 // Never: retries unknown tool effects or setup/cancelled errors, polls, or runs the agent itself.
 
@@ -20,17 +22,22 @@ import { blockedUntil, isHealthy } from '../accounts/candidates.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
+import { profileZone, stampText } from '../context/time.ts';
+import { DETAILED, causeOf, restartNote, type RestartCause } from './restart-note.ts';
 
 export const REDELIVERY_LINE = 'Retrying interrupted work';
-export const REDELIVERY_NOTE = 'My last turn here was cut off before it answered; this is the next try.';
 const NS = 'redelivery';
 /** The split service's existing wait horizon; pending chat retries do not expire. */
 export const REDELIVERY_MAX_AGE_MS = 86_400_000;
 
 /** `input`: the newest message the failed turn had to answer (not a status line, not its own). */
-interface Entry { agentId: string; conversationId: string; cursor: number; input?: number; runId: string; at: number; used?: boolean; attempts?: number; nextAt?: number }
+interface Entry {
+  agentId: string; conversationId: string; cursor: number; input?: number; runId: string; at: number; used?: boolean; attempts?: number; nextAt?: number;
+  /** What went wrong, for the retry's one line (restart-note.ts): recorded with the failure, never a secret. */
+  why?: { cause: RestartCause; engine?: string; quietMs?: number; detail?: string };
+}
 
-type Services = Pick<RuntimeServices, 'db' | 'clock' | 'log' | 'runs' | 'secrets' | 'org' | 'chats' | 'wakes'>;
+type Services = Pick<RuntimeServices, 'db' | 'clock' | 'log' | 'runs' | 'secrets' | 'org' | 'chats' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings'>>;
 
 /** An explicit cancellation of this chat's work also forgets an older pending retry. */
 export function clearChatRetry(s: Pick<RuntimeServices, 'db'>, agentId: string, conversationId: string): void {
@@ -53,7 +60,7 @@ export function redeliverable(error: Pick<WorkforceErrorData, 'code' | 'details'
  * first failure there – B-080 wave 3: the turn's one Paused line), 0 when nothing is queued. `cursor` is the agent's chat
  * cursor the turn started from (unchanged by the failure); B-083: the entry keeps at least the current read cursor.
  */
-export function noteChatOutage(services: Services, input: { agentId: string; conversationId: string; runId: string; cursor: number; error?: WorkforceErrorData; toolCalls: number }): number {
+export function noteChatOutage(services: Services, input: { agentId: string; conversationId: string; runId: string; cursor: number; error?: WorkforceErrorData; toolCalls: number; engine?: string }): number {
   try {
     const kv = new KvRepo(services.db);
     const key = `${input.agentId}:${input.conversationId}`;
@@ -69,7 +76,13 @@ export function noteChatOutage(services: Services, input: { agentId: string; con
     const now = services.clock.now();
     const attempts = prior?.cursor === cursor && newest <= (prior.input ?? Number.MAX_SAFE_INTEGER) ? (prior.attempts ?? 1) + 1 : 1;
     const delay = againIn(attempts, PACE.work, input.error?.retryAfterMs);
-    kv.set(NS, key, { agentId: input.agentId, conversationId: input.conversationId, cursor, input: newest, runId: input.runId, at: now, attempts, nextAt: now + delay } satisfies Entry, now);
+    const cause = causeOf(input.error);
+    const why: Entry['why'] = {
+      cause, ...(input.engine ? { engine: input.engine } : {}),
+      ...(typeof input.error?.details?.quietMs === 'number' ? { quietMs: input.error.details.quietMs } : {}),
+      ...(DETAILED.has(cause) && input.error?.message ? { detail: services.secrets.redact(input.error.message).slice(0, 300) } : {}),
+    };
+    kv.set(NS, key, { agentId: input.agentId, conversationId: input.conversationId, cursor, input: newest, runId: input.runId, at: now, attempts, nextAt: now + delay, why } satisfies Entry, now);
     return attempts;
   } catch (error) {
     services.log.warn('chat outage not noted', { runId: input.runId, error: String(error) });
@@ -151,7 +164,7 @@ export class ChatRedelivery {
         s.db.tx(() => {
           kv.set(NS, key, { ...entry, used: true } satisfies Entry, now);
           s.chats.status(entry.conversationId, { type: 'note', text: REDELIVERY_LINE, details: { redelivery: true, runId: entry.runId } }, { authorId: entry.agentId });
-          s.wakes.wake({ agentId: entry.agentId, reason: 'retry', conversationId: entry.conversationId, note: REDELIVERY_NOTE, coalesceKey: `redeliver:${entry.conversationId}` });
+          s.wakes.wake({ agentId: entry.agentId, reason: 'retry', conversationId: entry.conversationId, note: this.noteOf(s, entry), coalesceKey: `redeliver:${entry.conversationId}` });
         });
         delivered++;
       } catch (error) {
@@ -161,6 +174,12 @@ export class ChatRedelivery {
     }
     this.schedule();
     return delivered;
+  }
+
+  /** The retry's one line (restart-note.ts): what went wrong when the entry was written, at its time. An older entry has no cause: "cut off". */
+  private noteOf(s: WatchServices, entry: Entry): string {
+    const zone = profileZone(s as Pick<RuntimeServices, 'settings'>);
+    return restartNote({ cause: entry.why?.cause ?? 'cut', ...entry.why, at: stampText(entry.at, zone, s.clock.now()) });
   }
 
   /** One due moment, recomputed only after a failure, a recovery event or that moment itself. */

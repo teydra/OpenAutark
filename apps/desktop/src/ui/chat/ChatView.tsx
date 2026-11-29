@@ -2,7 +2,7 @@
 // (the chat's area when open – ChatArea.tsx, its tabs –, message list, the important-question strip – AskStrip.tsx,
 // B-078 –, the live bar of who works for the chat – LiveBar.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
-// (lib/store.ts – on a phone its own copy, pwa/chat-copies.ts), loads the newest page on open and marks the chat read
+// (lib/store.ts – on a phone its own copy, pwa/device-copy.ts), loads the newest page on open and marks the chat read
 // while visible. Chats the list leaves out (agent-only rooms, the To-do chat) are
 // fetched on demand. Before the first markRead it captures the person's read cursor (catch-up.ts), so
 // the list can show the "New messages" divider.

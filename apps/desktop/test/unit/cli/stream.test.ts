@@ -43,7 +43,7 @@ test('terminal safety: escape sequences, lone CR and C1 controls from agents or 
   const topic = `chat:${launch.id}`;
   const hostile = message({ id: 'msg_x', seq: 9, conversationId: launch.id, authorId: 'ext_contact', authorKind: 'external', body: HOSTILE });
   const runtime = await fakeRuntime({
-    'chats.list': () => [{ ...launch, lastPreview: { authorId: manager.id, text: HOSTILE, at: launch.createdAt } }],
+    'chats.list': () => [{ ...launch, last: { ...hostile, id: 'msg_last', seq: 8, authorId: manager.id, authorKind: 'agent' as const, createdAt: launch.createdAt } }],
     'messages.list': () => [hostile],
     'tasks.list': () => [task({ id: 'task_x', title: 'Plan\u001b[1A\u001b[2K', status: 'open' })],
     'events.subscribe': (_params, fake) => { setTimeout(() => fake.push('message.created', { ...hostile, id: 'msg_y', seq: 10 }, topic), 20); return { ok: true }; },

@@ -13,7 +13,7 @@ import { register } from '../../../src/runtime/rpc/handlers/voice-retry.ts';
 import { dictationOf } from '../../../src/runtime/media/dictation.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { sttSetup, transcriptResponse } from './stt-fixture.ts';
-import { wav } from './fixtures.ts';
+import { voicedWav } from './fixtures.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, TestClient, fakeExtras, rpcFixture } from '../rpc/s1-helpers.ts';
 
@@ -35,7 +35,7 @@ test('voice.retranscribe hears my failed recording again: plain body, marks besi
     register(table);
     const ctx = { scope: OWNER, services: t.services, extras: fakeExtras(), topics: new Set(), signal: new AbortController().signal } as HandlerContext;
     const call = (messageId: string) => table.get('voice.retranscribe')!.handler({ messageId } as never, ctx);
-    const file = await t.put(wav(1000), 'voice.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'voice.wav', 'audio/wav');
     const message = t.h.chats.send({ conversationId: t.chat.id, body: '', authorId: 'human', attachments: [asAttachment(file)] });
     await until(() => Boolean(t.h.chats.message(message.id)?.meta.dictation), 'the failed hearing is marked');
     assert.deepEqual(t.h.chats.message(message.id)!.meta.dictation, { fileId: file.id, failed: true });
@@ -65,7 +65,7 @@ test('review: a recording whose bytes are not here (and cannot be pulled) answer
     const table = new HandlerTable();
     register(table);
     const ctx = { scope: OWNER, services: t.services, extras: fakeExtras(), topics: new Set(), signal: new AbortController().signal } as HandlerContext;
-    const file = await t.put(wav(1000), 'voice.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'voice.wav', 'audio/wav');
     const message = t.h.chats.send({ conversationId: t.chat.id, body: '', authorId: 'human', attachments: [asAttachment(file)] });
     await until(() => Boolean(t.h.chats.message(message.id)?.meta.dictation), 'the failed hearing is marked');
     rmSync(t.services.files.path(file.id), { force: true });

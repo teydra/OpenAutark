@@ -1,6 +1,6 @@
 // PWA page-side helpers: pairing (#pair=<secret>[&to=<route>] or the PC's 6-digit code → device token, then the route),
 // the tokenless `POST /rpc` call (pairing, an employee's join: pwa/join.ts),
-// service worker registration, install prompt, Web Push subscription, this device's copy of the last data (offline-cache.ts),
+// service worker registration, install prompt, Web Push subscription, this device's copy of the last data and chats (device-copy.ts),
 // SW navigation and the socket check on every push ('wf.wake'), and Back layer by layer (back.ts).
 // Inside the iPhone web app (pwa/hosted.ts): the shell's worker instead of /sw.js, /rpc under the shell's base, and the
 // notices of read chats and calls closed while the app is in front (Apple gets no clear pushes).
@@ -17,8 +17,7 @@ import { platform } from '../lib/platform.ts';
 import { RpcError, checkAlive, rpc } from '../lib/rpc.ts';
 import { cachedAt, conversations, loaded } from '../lib/store.ts';
 import { parseRoute, route } from '../lib/router.ts';
-import { watchOfflineCopy } from './offline-cache.ts';
-import { keepChatCopies } from './chat-copies.ts';
+import { keepDeviceCopy } from './device-copy.ts';
 import { watchPersonMark } from './person-access.ts';
 import { startBack } from './back.ts';
 import { hostedPath, hostedShell } from './hosted.ts';
@@ -104,7 +103,7 @@ export function hasDeviceToken(): boolean {
 
 let registration: ServiceWorkerRegistration | null = null;
 
-/** Live data is shown – not this device's copy (offline-cache.ts), whose unread counts may be old. */
+/** Live data is shown – not this device's copy (device-copy.ts), whose unread counts may be old. */
 const live = (): boolean => loaded.peek() && cachedAt.peek() === null;
 
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
@@ -286,8 +285,7 @@ export async function startPwa(): Promise<void> {
   await pairFromFragment();
   watchInstallPrompt();
   void registerServiceWorker();
-  watchOfflineCopy(); // 19.11.2026: the whole app opens without the PC, with its last data
-  keepChatCopies(); // 29.11.2026: and each chat with its newest lines (chat-copies.ts)
+  keepDeviceCopy(); // 19.11.2026: the whole app opens without the PC, with its last data – 29.11.2026: and each chat with its newest lines, one module (device-copy.ts)
   watchPersonMark(); // F-52: a person's token – a removed person sees their own screen (AccessRequest.tsx)
   startBack(); // B-078: one Back layer by layer (the Android app calls window.autarkBack, the iPhone app an edge swipe)
   watchReadNotices();

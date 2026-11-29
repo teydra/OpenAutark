@@ -5,8 +5,8 @@
 // screen edge; a tap brings the dot back). The first opening of a draft takes a screenshot of the display under the
 // button – the window is out of every capture (content protection), so the shot shows the screen, not us; closing and
 // opening again shows the draft as it was (owner 19.11.2026: one automatic shot per draft, the camera adds more). Send
-// uploads the shots (files.upload) and posts the words as one quick task (tasks.quickCreate, no target: Autark picks
-// the owner). Call does the same and starts the call in the picked agent's 1:1 in the app's page without bringing the
+// uploads the shots (files.upload) and posts the words through the one task door (tasks.addLine, no target: Autark picks
+// the owner; Einfach-Runde 29.11.2026: the same rule as the Tasks page's line – a time phrase gives the time). Call does the same and starts the call in the picked agent's 1:1 in the app's page without bringing the
 // window up (deps.call; owner 19.11.2026: "da kann ich direkt einfach sprechen"); a task without an agent opens the task.
 // While the page holds a call (setCall, from the page over IPC), the dot is the call pill: who, a live mark, the app
 // and End (one tap). A retried post keeps its clientId, so a lost answer never makes a second task. Dictation: the page
@@ -418,7 +418,7 @@ export class FloatBar {
         const name = `dictation-${index + 1}.wav`;
         attachments.push({ fileId: await this.upload(name, 'audio/wav', wav), name });
       }
-      const { task } = await this.deps.rpc.call('tasks.quickCreate', { text: this.text.trim(), attachments, clientId: this.clientId }, 60_000);
+      const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: this.text.trim(), attachments, clientId: this.clientId }, 60_000);
       if (call && task.assigneeKind === 'agent' && task.assigneeId) {
         const chat = await this.deps.rpc.call('chats.direct', { memberId: task.assigneeId });
         this.startCall(chat.id); // the window stays where it is: the pill shows the call

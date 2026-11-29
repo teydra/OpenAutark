@@ -6,7 +6,7 @@
 // B-082: a long take is cut into pieces while recording, each heard at once with the earlier text as `before`; the
 // texts are joined (marks moved), a failed piece is kept while the others' text comes back, and with the link down
 // a piece is held in the page (and dropped when the take is discarded). F27: a take another way heard after the plan
-// gave no text brings one notice. Compact pieces: Ogg Opus once the plan heard the page's last piece, WAV otherwise.
+// gave no text brings one notice. Einfach-Runde 29.11.2026: every piece is a 16 kHz WAV (no Ogg switch), a piece without voice is asked once (voiced.ts) and never uploaded.
 // Owns: these assertions only. Never: a real microphone or runtime.
 
 import { test } from 'node:test';
@@ -22,10 +22,7 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 
 const ID = 'a'.repeat(64);
 
-/** A page's storage of "the plan heard the last piece" (localStorage in the page) and a fake Ogg Opus encoder. */
-interface CompactPage { heard: boolean; writes: boolean[]; encodes: number; canEncode: boolean; refusedUntil?: number }
-
-function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; page?: CompactPage } = {}) {
+function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean } = {}) {
   const log: string[] = [];
   const befores: Array<string | undefined> = [];
   const held: string[] = [];
@@ -57,15 +54,6 @@ function setup(options: { text?: string; transcribeError?: unknown; openGate?: P
     hold: async (blob, name, owner) => { held.push(`${name}|${owner ?? '-'}`); return { key: `k${held.length}`, name, size: blob.size, at: clock, ...(owner ? { owner } : {}) }; },
     drop: (key) => { dropped.push(key); },
     notice: (note) => { notices.push(note); },
-    ...(options.page ? {
-      compact: async (pcm: readonly Uint8Array[]) => {
-        const page = options.page!;
-        page.encodes += 1;
-        return page.canEncode ? new Blob([new Uint8Array([0x4f, 0x67, 0x67, 0x53]), ...pcm.slice(0, 1).map((chunk) => chunk.slice(0, 8))], { type: 'audio/ogg' }) : undefined;
-      },
-      planHeard: { get: () => options.page!.heard, set: (heard: boolean) => { options.page!.heard = heard; options.page!.writes.push(heard); } },
-      compactRefused: { get: () => options.page!.refusedUntil ?? 0, set: (until: number) => { options.page!.refusedUntil = until; } },
-    } : {}),
   };
   return {
     dictation: new Dictation(deps), log, uploads, befores, held, dropped, notices,
@@ -235,82 +223,71 @@ test('F27: one notice per take when the plan was asked first and another way hea
   assert.match(fallbackNote('listener').body, /^A listening model wrote it; unsure words are highlighted\.$/);
 });
 
-const compactPage = (heard = false, canEncode = true): CompactPage => ({ heard, writes: [], encodes: 0, canEncode });
-
-test('compact pieces: WAVs until the plan heard one, then Ogg Opus; another way turns back to WAV, and the page remembers it', async () => {
-  const memory = compactPage();
+test('every piece goes up as a 16 kHz WAV, whoever heard the pieces before (no Ogg switch, nothing remembered)', async () => {
   const ways = ['plan', 'plan', 'local'];
-  const t = setup({ page: memory, heard: (call) => ({ text: `part ${call}`, by: ways[call - 1] }) });
+  const t = setup({ heard: (call) => ({ text: `part ${call}`, by: ways[call - 1] }) });
   await t.dictation.start();
   for (let piece = 0; piece < 2; piece++) { t.say(26_000); t.say(700, 0); await tick(); }
   t.say(2_000);
   const result = await t.dictation.finish();
   assert.equal(result.text, 'part 1 part 2 part 3');
-  assert.deepEqual(t.uploads.map((upload) => upload.blob.type), ['audio/wav', 'audio/ogg', 'audio/ogg']);
+  assert.deepEqual(t.uploads.map((upload) => upload.blob.type), ['audio/wav', 'audio/wav', 'audio/wav']);
   assert.match(t.uploads[0].name, /\d\.wav$/);
-  assert.match(t.uploads[1].name, / \(2\)\.ogg$/);
-  assert.deepEqual(memory.writes, [true, false], 'the plan heard piece 1, this PC\'s model piece 3');
-  await t.dictation.start();
-  t.speak(1);
-  await t.dictation.finish();
-  assert.equal(t.uploads.at(-1)!.blob.type, 'audio/wav', 'after another way the next piece is a WAV again');
-  assert.equal(memory.encodes, 2, 'only the compact pieces were encoded');
-});
-
-test('a page that remembers the plan starts compact; a failed piece, an older PC (no `by`) or a page without an encoder sends WAVs', async () => {
-  const memory = compactPage(true);
-  const failing = setup({ page: memory, transcribeError: new Error('The plan limit was reached.') });
-  await failing.dictation.start();
-  failing.speak(1);
-  await failing.dictation.finish().catch(() => undefined);
-  assert.equal(failing.uploads[0].blob.type, 'audio/ogg', 'remembered from an earlier page');
-  assert.deepEqual(memory.writes, [false]);
-  const older = setup({ page: memory });
-  await older.dictation.start();
-  older.speak(1);
-  await older.dictation.finish();
-  assert.equal(older.uploads[0].blob.type, 'audio/wav');
-  const plain = setup({ page: compactPage(true, false), heard: () => ({ text: 'hi', by: 'plan' }) });
-  await plain.dictation.start();
-  plain.speak(1);
-  await plain.dictation.finish();
-  assert.equal(plain.uploads[0].blob.type, 'audio/wav');
-  assert.match(plain.uploads[0].name, /\.wav$/);
-});
-
-test('a compact piece the plan missed keeps the page on WAV for a day, though the plan hears the WAVs again (no Ogg/WAV see-saw)', async () => {
-  const memory = compactPage(true);
-  const ways = [{ by: 'local', planMissed: true }, { by: 'plan' }, { by: 'plan' }];
-  const t = setup({ page: memory, heard: (call) => ({ text: `part ${call}`, ...ways[call - 1] }) });
-  for (let take = 0; take < 3; take++) {
-    await t.dictation.start();
-    t.speak(1);
-    await t.dictation.finish();
+  assert.match(t.uploads[1].name, / \(2\)\.wav$/);
+  for (const upload of t.uploads) {
+    const bytes = new Uint8Array(await upload.blob.arrayBuffer());
+    assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), 'RIFF');
+    assert.equal(new DataView(bytes.buffer).getUint32(24, true), 16_000, '16 kHz');
+    assert.equal(new DataView(bytes.buffer).getUint16(22, true), 1, 'mono');
   }
-  assert.deepEqual(t.uploads.map((upload) => upload.blob.type), ['audio/ogg', 'audio/wav', 'audio/wav'], 'the plan heard the WAVs, still no Ogg');
-  assert.ok((memory.refusedUntil ?? 0) > Date.now() + 23 * 60 * 60 * 1000, 'refused for a day');
-  memory.refusedUntil = Date.now() - 1;
   await t.dictation.start();
   t.speak(1);
   await t.dictation.finish();
-  assert.equal(t.uploads.at(-1)!.blob.type, 'audio/ogg', 'after the day the plan gets compact pieces again');
+  assert.equal(t.uploads.at(-1)!.blob.type, 'audio/wav', 'the next take, too');
 });
 
-test('a compact piece keeps its type when it is held with the link down or stored again after a lost answer', async () => {
-  const offline = setup({ page: compactPage(true), offline: true });
+test('a piece held with the link down or stored again after a lost answer is a WAV too', async () => {
+  const offline = setup({ offline: true });
   await offline.dictation.start(undefined, { owner: 'chat-1' });
   offline.say(1_500);
   await offline.dictation.finish().catch(() => undefined);
-  assert.match(offline.held[0], /\.ogg\|chat-1$/);
-  const lost = setup({ page: compactPage(true), transcribeError: new Error('gone') });
+  assert.match(offline.held[0], /\.wav\|chat-1$/);
+  const lost = setup({ transcribeError: new Error('gone') });
   await lost.dictation.start();
   lost.speak(1);
   lost.advance(3000);
   lost.loseConnection();
   await lost.dictation.finish().catch(() => undefined);
-  assert.deepEqual(lost.uploads.map((upload) => upload.blob.type), ['audio/ogg', 'audio/ogg'], 'the same compact file again');
+  assert.deepEqual(lost.uploads.map((upload) => upload.blob.type), ['audio/wav', 'audio/wav'], 'the same file again');
 });
 
+test('a piece without voice (room noise, silence) is asked once, then neither uploaded nor heard; keep() still stores it', async () => {
+  const t = setup({ heard: () => ({ text: 'should never be asked' }) });
+  await t.dictation.start();
+  t.say(2_000, 0.0005); // −66 dBFS: below any voice
+  assert.deepEqual(await t.dictation.finish('de'), { text: '' });
+  assert.deepEqual(t.uploads, [], 'nothing uploaded');
+  assert.ok(!t.log.some((line) => line.startsWith('transcribe')), 'no recognizer asked');
+  assert.deepEqual(t.dictation.heardPieces.value.map((piece) => piece.text), [''], 'counted as heard with no words');
+  const attached = setup();
+  await attached.dictation.start();
+  attached.say(2_000, 0.0005);
+  assert.equal((await attached.dictation.keep()).length, 1, 'an attachment keeps every piece');
+  assert.equal(attached.uploads[0].blob.type, 'audio/wav');
+  const voiced = setup();
+  await voiced.dictation.start();
+  voiced.say(2_000, 0.25);
+  await voiced.dictation.finish();
+  assert.equal(voiced.uploads.length, 1, 'a take with voice goes up');
+});
+
+test('no Ogg path is left: the page has no compact encoder, no remembered plan flag, no refusal clock', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const dictation = readFileSync(new URL('../../../src/ui/lib/dictation.ts', import.meta.url), 'utf8').replace(/^\/\/[^\r\n]*/gm, '');
+  for (const word of ['oggOpus', 'ogg-opus', 'compactRefused', 'planHeard', 'wf.dictationPlanHeard', 'audio/ogg', 'localStorage']) assert.ok(!dictation.includes(word), `${word} is gone from dictation.ts`);
+  assert.equal(existsSync(new URL('../../../src/ui/lib/ogg-opus.ts', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../../../src/ui/lib/dictation-memory.ts', import.meta.url)), false);
+});
 test('hear() transcribes a stored file again (Transcribe again)', async () => {
   const t = setup({ heard: () => ({ text: 'once more', marks: [{ start: 5, end: 9, pct: 60, alts: [] }] }) });
   const heard = await t.dictation.hear(ID, { language: 'en-US' });

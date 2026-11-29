@@ -1,75 +1,72 @@
-// Speech to text for the person's dictation and conversations (RPC voice.transcribe) and agents hearing
-// recordings (attachment transcripts, media.transcribe) – one instance, RuntimeServices.stt. One fixed order:
-//   1. this PC's speech model (settings voice.localStt, local/service.ts) when it is downloaded and can read the
-//      take (WAV/PCM itself; other formats through the desktop app's decoder, media/hear-any.ts);
-//   2. else – also when the local model could not hear it (memory, a failed load, a format it cannot read) – the
-//      speech-to-text function model (models/functions.ts: routing.stt, else the first connected one)
-//      at its OpenAI-compatible /audio/transcriptions (transcribe-endpoint.ts), with the learned words as prompt;
-//   3. else a listening model on a free or plan account (listen-transcribe.ts);
-//   4. else the local model's reason, or "not set up" (the composer keeps the recording).
-// A dictation the recognizer heard no words in is empty text ({ text: '' }), not a failure (SM9); a WAV dictation piece
-// without voice (shared/voice/voiced.ts, 24.11.2026) is that text before any recognizer hears it; agent hearing
-// keeps the "no usable text" error. A service or a listener gets no English hint on a PC whose OS speaks another
-// language (local/service.ts serviceLanguage: it detects). A decode hears a recording's first 20 minutes: such a
-// result is `partial`, and an agent transcript then starts with partialNote's line. A heard dictation take (the
-// caller's fresh upload only) goes to the blob clean-up, due after a hold (files/cleanup.ts).
-// A dictation (owner 07.11.2026) shows what was not understood: this PC's model marks its weakest words, a listening
-// model marks unsure places itself with alternatives and the sounds heard (shared/voice/marks.ts).
-// B-080 (owner: "ohne dass der User ein extra KI-Modell einrichten muss", "nicht zehn Wege"): one way, no setting.
-// B-088 (owner 10.11.2026, fast again): a dictation goes first to the person's ChatGPT plan, in one request, when its
-// login is here (plan-transcribe.ts: the Codex app's own dictation endpoint, seconds for a minute of speech): no model
-// to prompt, no second hearing, no comparison; its text is the text. When the plan cannot (no login, a rejection, a
-// limit, the network) the usual order follows: this PC's model (its weakest words marked), then the service, then a
-// listener, which hears a dictation with the chat's last agent message and the learned words as context, its unsure
-// places marked. The earlier real-time WebRTC hearing with the comparison (B-080/B-082) is no longer on this path.
-// 21.11.2026 (owner: an employee's PC showed no Codex choice): the plan goes first only while routing.stt is "auto" or
-// "codex"; a person who picks this PC's model ("local") or a service gets that one first.
-// Once the plan heard a page's dictation, the page sends its next pieces as Ogg Opus (ui/lib/ogg-opus.ts, a tenth of
-// the WAV): the plan takes it as it is, and after a plan failure this PC's model reads it through the app's decoder.
-// B-082: voice.transcribe converts inline marks once (marks.ts spansFromInline) and answers plain text with the unsure
-// places as spans beside it. `before` (text heard earlier in the same take) goes along as the listener's context.
-// `live` (a spoken conversation line) goes the same way and is never marked. F27 (16.11.2026, "ein inkonsistentes
-// System"): the answer names who heard it (`by`) and whether the plan was asked first and gave no text (`planMissed`),
-// so the person learns why a dictation came back marked (ui/lib/dictation.ts).
-// Einfach-Runde 29.11.2026: the order is one chain (flow/ways.ts tryWays: plan, local, service, listener); a service
-// error no longer ends it – the listener is tried after it. The last reason: this PC's model's error, else the last
-// other error, else "turned off" / "not set up".
-// Owns: that order, the transcript cache in the file's text column (secret-redacted, one agent transcription at a
-// time) and user-safe errors. Never: logs or returns the key or the provider's raw error body, or sends audio
-// anywhere but the one endpoint or listener.
+// Speech to text – one instance, RuntimeServices.stt. Everything that turns audio into text asks the ONE job `hearFile`
+// (Einfach-Runde 29.11.2026: one hearing job (hearFile) on one chain; no correction pass): the page's live dictation (RPC
+// voice.transcribe, a thin door onto it), a voice message heard on arrival (media/dictation.ts) and an agent hearing a
+// recording (context/attachments.ts, media.transcribe). The text is stored once with the file (hear-file.ts) and the next
+// ask is answered from it – the chain runs once per file. One chain of ways (flow/ways.ts tryWays), in the order the
+// person's choice (routing.stt) makes (hear-file.ts hearingOrder):
+//   "local"           this device's own speech model and nothing else (the person chose it for privacy or cost);
+//   "auto" / "codex"  1. the ChatGPT plan's endpoint (plan-transcribe.ts, when a plan login is here), 2. a listening
+//                     (multimodal) model on a free or plan account (listen-transcribe.ts) – it understands speech and
+//                     meaning, so no second model corrects it – 3. the configured speech-to-text endpoint (models/
+//                     functions.ts, OpenAI-compatible /audio/transcriptions, transcribe-endpoint.ts), 4. this device's
+//                     model when one is downloaded (local/service.ts; WAV/PCM itself, other formats through the desktop
+//                     app's decoder, media/hear-any.ts);
+//   a model id        that endpoint first (the plan is not asked), then a listening model, then this device's model;
+//   "off"             none.
+// A way that cannot run now (not set up, cannot read the format) is skipped, a way that fails moves on to the next. When
+// no way hears it the error says what is missing, in plain words; the recording stays where it is (the callers keep it).
+// A dictation (text for the person's field) asks a listening model to write what it is unsure about as the likeliest word
+// and the alternatives in brackets ("Kasse [oder: Tasse]", listen-transcribe.ts) and marks this device's model's weakest
+// words (shared/voice/marks.ts); a file read by an agent gets neither. A dictation the recognizer heard no words in is empty
+// text ({ text: '' }), not a failure (SM9); a file with no words is the error "no usable text". The silence check
+// (shared/voice/voiced.ts: a WAV piece without voice – the pause before Stop, a tap, room noise – reaches no recognizer)
+// happens once, at the start of hearFile. A service or a listener gets no English hint on a device whose OS speaks another
+// language (local/service.ts serviceLanguage: it detects). A decode hears a recording's first 20 minutes: such a result is
+// `partial`, and a file's text then starts with partialNote's line. A heard dictation take (the caller's fresh upload only)
+// goes to the blob clean-up, due after a hold (files/cleanup.ts).
+// B-082: voice.transcribe answers plain text with the unsure places as spans beside it. `before` (text heard earlier in the
+// same take) goes along as the listener's context. `live` (a spoken conversation line) is never marked. F27 (16.11.2026):
+// the answer names who heard it (`by`) and whether the plan was asked first and gave no text (`planMissed`), so the person
+// learns why a dictation came back marked (ui/lib/dictation.ts). The earlier extra text-model "correction" of a local
+// dictation (16.11.2026) is gone: a model that hears transcribes by itself, the local model only when the person chose it
+// (or as the last way), never both against each other.
+// Owns: the chain and its order, the one job with its stored text and user-safe errors. Never: logs or returns the key or
+// the provider's raw error body, or sends audio anywhere but the one endpoint or listener.
 
 import type { RuntimeServices, SpeechToText, SpeechToTextState } from '../contracts.ts';
 import type { VoiceApi } from '../rpc/extras.ts';
 import type { Account } from '../../shared/model/providers.ts';
+import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { vocabularyPrompt } from '../../shared/voice/vocabulary.ts';
 import { wavHasVoice } from '../../shared/voice/voiced.ts';
 import { accountTerms, withoutAccounts } from '../../shared/voice/hint.ts';
-import { markUncertainWords, spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
+import { markUncertainWords } from '../../shared/voice/marks.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { functionStatus } from '../models/functions.ts';
-import { FileRepo } from '../store/files.ts';
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
+import { planHears, USE_LOCAL, useValue } from '../../shared/model/models-uses.ts';
 import { readsTake, serviceLanguage, type LocalSpeech } from './local/service.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import { canListen, listenerReady, listenTranscript } from './listen-transcribe.ts';
-import { audioExtension, endpointHeard, partialNote, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
+import { audioExtension, endpointHeard, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
 import type { Listener } from '../decision/listener.ts';
 import { planMissing, planReady, planTranscribe, type PlanTranscription } from './plan-transcribe.ts';
-import { planHears } from '../../shared/model/models-uses.ts';
-import { correctDictation } from './correct-dictation.ts';
 import { missOf, NoWay, tryWays, type WaysResult, type Way } from '../flow/ways.ts';
-import { helperOf } from '../day/helper.ts';
-import type { StructuredRunner } from '../decision/types.ts';
+import {
+  hearingOrder, NO_TEXT, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
+} from './hear-file.ts';
 
 export { audioExtension, LANGUAGES_FIELD, languageCode, MAX_AUDIO_BYTES, PIECE_MS } from './transcribe-endpoint.ts';
 export type { FetchFn, Heard, HeardPart } from './transcribe-endpoint.ts';
+export type { HearOptions, Hearing } from './hear-file.ts';
 
 /** Providers without an OpenAI-compatible /audio/transcriptions (plans, CLIs, media-only APIs). */
 const NO_TRANSCRIPTION = new Set(['codex', 'claude', 'anthropic', 'gemini-cli', 'copilot', 'kimi-cli', 'elevenlabs', 'fal']);
-const NOT_SET_UP = 'Speech to text is not set up yet: this PC downloads its speech model by itself (Settings › Models › Speech to text), or connect an OpenAI or OpenAI-compatible account with a transcription model.';
+const NOT_SET_UP = 'Speech to text is not set up yet: nothing here can turn speech into text – no ChatGPT login, no model that listens, no transcription service and no downloaded speech model. Download a speech model (Settings › Models › Speech to text) or connect an OpenAI or OpenAI-compatible account with a transcription model.';
+const LOCAL_MISSING = 'You chose this device\'s own speech model for speech to text, and none is downloaded yet. Download one (Settings › Models › Speech to text) or choose another way.';
 /** A WAV up to this size is checked for voice before it is heard (a minute of 16 kHz PCM16 is 1.9 MB). */
 export const VOICE_CHECK_MAX_BYTES = 32 * 1024 * 1024;
 /** A dictation transcribes the take it uploaded just before (the run itself takes ≤ 120 s) … */
@@ -81,7 +78,7 @@ export interface TranscriberDeps {
   services: () => RuntimeServices;
   fetch?: FetchFn;
   timeoutMs?: number; // per request, default 120 s
-  /** This PC's local speech models (absent: the service and listener only). */
+  /** This device's local speech models (absent: the plan, a listener and the service only). */
   local?: LocalSpeech;
   /** The listening turn (default: decision/listener.ts createListener over the services; tests). */
   listener?: Listener;
@@ -89,10 +86,8 @@ export interface TranscriberDeps {
   systemLocale?: () => string;
   /** The longest decoded piece one request uploads (default transcribe-endpoint.ts PIECE_MS; tests). */
   pieceMs?: number;
-  /** B-088: the plan's transcription of a dictation (default: plan-transcribe.ts, when a plan login is here; tests). */
+  /** B-088: the plan's transcription (default: plan-transcribe.ts, when a plan login is here; tests). */
   plan?: PlanTranscription;
-  /** 16.11.2026: the text model that corrects this PC's model's dictation (default: the helper route, day/helper.ts; false: none; tests). */
-  correct?: StructuredRunner | false;
 }
 
 /** voice.transcribe's input (B-082: `before` – text heard earlier in this take, context; `live` – a spoken conversation line). */
@@ -100,8 +95,8 @@ export interface TranscribeInput { fileId: string; language?: string; chatId?: s
 
 export class Transcriber implements VoiceApi, SpeechToText {
   private readonly deps: TranscriberDeps;
-  private readonly hearing = new Map<string, Promise<string>>(); // fileId → agent transcription
-  private queue: Promise<unknown> = Promise.resolve(); // agent transcriptions run one at a time
+  private readonly hearing = new Map<string, Promise<Hearing>>(); // fileId → the job running now (everyone who asks shares it)
+  private queue: Promise<unknown> = Promise.resolve(); // files read by agents are heard one at a time
 
   constructor(deps: TranscriberDeps) {
     this.deps = deps;
@@ -110,9 +105,12 @@ export class Transcriber implements VoiceApi, SpeechToText {
   state(): SpeechToTextState {
     try {
       const s = this.deps.services();
-      if (this.deps.local?.sttModel()) return 'ready'; // this PC's own model
       const status = functionStatus(s, 'stt');
       if (status.off) return 'off';
+      if (this.deps.local?.sttModel()) return 'ready'; // this device's own model (also the only way when it is chosen)
+      const routing = s.settings.get().routing;
+      if (useValue(routing, 'stt') === USE_LOCAL) return 'missing'; // chosen, and none is downloaded
+      if (planHears(routing) && (this.deps.plan || planReady(s))) return 'ready';
       if (!status.choice) return listenerReady(s) ? 'ready' : 'missing';
       const account = s.accounts.get(status.choice.accountId);
       return account?.enabled && !NO_TRANSCRIPTION.has(account.provider) ? 'ready' : 'missing';
@@ -122,38 +120,30 @@ export class Transcriber implements VoiceApi, SpeechToText {
   }
 
   /**
-   * Dictation and conversations (RPC voice.transcribe), nothing cached; '' when no words were heard. A heard take
+   * The one job: the text of a stored recording. Answered from the text stored with the file when there is one (the chain
+   * runs once per file); else one hearing – shared by everyone who asks for the same file meanwhile, files for agents one
+   * at a time – whose text is stored. A dictation is plain text with its unsure places as `marks`, '' when no words were
+   * heard; a file is plain text, and rejects with "no usable text" when nothing was said. Rejects with a user-safe
+   * WorkforceError that says what is missing when no way hears it.
+   */
+  hearFile(fileId: string, options: HearOptions): Promise<Hearing> {
+    const known = storedHearing(this.deps.services().db, fileId);
+    const raw = known ? Promise.resolve<Hearing>({ text: known }) : this.job(fileId, options);
+    return raw.then((heard) => shapeHearing(heard, options));
+  }
+
+  /**
+   * Dictation and conversations (RPC voice.transcribe) – a thin door onto hearFile; '' when no words were heard. A heard take
    * only carried its words, so it goes to the blob clean-up – due after the hold, since the runtime cannot tell
    * whether the answer arrived – and only the caller's fresh upload (a chat device may name any file here). The
    * clean-up keeps what a draft or a message uses; a failed take stays: the composer may attach it.
    */
-  async transcribe(input: TranscribeInput): Promise<Heard & { marks?: SpanMark[]; by?: HeardBy; planMissed?: true }> {
-    if (await this.voiceless(input.fileId)) { // heard by nobody: no `by`
-      try { this.release(input.fileId); } catch { /* the clean-up logs its own failures */ }
-      return { text: '' };
-    }
-    const heard = await this.run(input, true);
+  async transcribe(input: TranscribeInput): Promise<Hearing> {
+    const heard = await this.hearFile(input.fileId, {
+      purpose: 'dictation', language: input.language, chatId: input.chatId, before: input.before, ...(input.live ? { live: true } : {}),
+    });
     try { this.release(input.fileId); } catch { /* the clean-up logs its own failures */ }
-    const { text, marks } = spansFromInline(heard.text); // B-082: plain text, the unsure places beside it
-    return { ...heard, text, ...(marks?.uncertain && !input.live ? { marks: marks.uncertain } : {}) };
-  }
-
-  /**
-   * 24.11.2026: a WAV take without voice (shared/voice/voiced.ts – the pause before Stop, a tap, room noise) goes to no
-   * recognizer: one wrote the ChatGPT login's name ("Colearning Salzburg") for such a piece. False when it holds voice,
-   * is no WAV (a compressed piece: the page checked it before encoding) or cannot be read – then it is heard as before.
-   */
-  private async voiceless(fileId: string): Promise<boolean> {
-    try {
-      const s = this.deps.services();
-      const ref = s.files.get(fileId);
-      if (!ref?.size || ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return false;
-      const quiet = wavHasVoice(await s.files.read(ref.id)) === false;
-      if (quiet) s.log?.info('dictation piece without voice', { bytes: ref.size }); // never the audio
-      return quiet;
-    } catch {
-      return false;
-    }
+    return heard;
   }
 
   /** Queues the caller's fresh take for the blob clean-up, due after HEARD_TAKE_HOLD_MS (see transcribe). */
@@ -165,58 +155,71 @@ export class Transcriber implements VoiceApi, SpeechToText {
     reclaimerOf(s.files)?.reclaim([fileId], { notBefore: now + HEARD_TAKE_HOLD_MS });
   }
 
-  transcript(fileId: string, dictation?: { chatId?: string }): Promise<string> {
-    const known = this.cached(fileId);
-    if (known) return Promise.resolve(known);
+  private job(fileId: string, options: HearOptions): Promise<Hearing> {
     const running = this.hearing.get(fileId);
     if (running) return running;
-    const job = this.queue.then(() => this.hear(fileId, dictation));
-    this.queue = job.catch(() => undefined);
+    const start = () => this.hearOnce(fileId, options);
+    const agent = options.purpose === 'file';
+    const job = agent ? this.queue.then(start) : start();
+    if (agent) this.queue = job.catch(() => undefined);
     this.hearing.set(fileId, job);
     const done = () => { this.hearing.delete(fileId); };
     job.then(done, done);
     return job;
   }
 
-  /** One queued agent transcription: recognized text (after partialNote's line when only the start was heard), redacted, cached for every later reader. */
-  private async hear(fileId: string, dictation?: { chatId?: string }): Promise<string> {
-    const known = this.cached(fileId); // an earlier caller in the queue may have heard it already
-    if (known) return known;
+  /** One hearing: the silence check, the chain, the secret clean-up and the stored text. Its text still holds inline marks. */
+  private async hearOnce(fileId: string, options: HearOptions): Promise<Hearing> {
     const s = this.deps.services();
-    const heard = await this.run({ fileId, ...(dictation?.chatId ? { chatId: dictation.chatId } : {}) }, Boolean(dictation));
-    const text = heard.partial ? `${partialNote(heard.partial)}\n${heard.text}` : heard.text;
-    let clean = text;
-    try { clean = s.secrets.redact(text); } catch { /* vault locked: the context redacts again before any engine sees it */ }
-    // B-082: a transcript that is only unreadable places ("⟦?…⟧") is no text – not cached, so hearing it again really hears it again
-    if (spansFromInline(clean).text.trim()) {
-      try { new FileRepo(s.db).setText(fileId, clean); } catch (error) { s.log.debug('transcript not cached', { fileId, error: String(error) }); }
-    }
-    return clean;
-  }
-
-  private cached(fileId: string): string | undefined {
-    try { return new FileRepo(this.deps.services().db).cachedText(fileId) || undefined; } catch { return undefined; }
-  }
-
-  private async run(input: TranscribeInput, dictation: boolean): Promise<Heard & { by: HeardBy; planMissed?: true }> {
-    const s = this.deps.services();
-    const ref = s.files.get(input.fileId);
+    const known = storedHearing(s.db, fileId); // an earlier caller in the queue may have heard it already
+    if (known) return { text: known };
+    const ref = s.files.get(fileId);
     if (!ref) throw new WorkforceError('not_found', 'The recording was not found. Record again.');
     if (!ref.size) throw new WorkforceError('bad_request', 'The recording is empty. Record again.');
+    if (await this.voiceless(ref)) return { text: '' }; // heard by nobody: no `by`
+    const heard = await this.chain(ref, options);
+    let text = heard.text;
+    try { text = s.secrets.redact(text); } catch { /* vault locked: the context redacts again before any engine sees it */ }
+    const raw: Hearing = { ...heard, text };
+    storeHearing(s, fileId, withPartialNote(raw));
+    return raw;
+  }
+
+  /**
+   * 24.11.2026: a WAV take without voice (shared/voice/voiced.ts – the pause before Stop, a tap, room noise) goes to no
+   * recognizer: one wrote the ChatGPT login's name ("Colearning Salzburg") for such a piece. False when it holds voice,
+   * is no WAV (a compressed piece: the page checked it before encoding) or cannot be read – then it is heard as before.
+   * Einfach-Runde 29.11.2026: the one place this is checked, at the start of hearFile.
+   */
+  private async voiceless(ref: FileRef): Promise<boolean> {
+    try {
+      const s = this.deps.services();
+      if (!ref.size || ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return false;
+      const quiet = wavHasVoice(await s.files.read(ref.id)) === false;
+      if (quiet) s.log?.info?.('recording without voice', { bytes: ref.size }); // never the audio
+      return quiet;
+    } catch {
+      return false;
+    }
+  }
+
+  private async chain(ref: FileRef, options: HearOptions): Promise<Hearing & { by: HeardBy }> {
+    const s = this.deps.services();
+    const dictation = options.purpose === 'dictation';
     const local = this.deps.local;
     const model = local?.sttModel();
     const decodes = local?.hostDecodes() ?? false;
-    // 21.11.2026: the plan first while nothing is picked or the plan is (routing.stt "auto" / "codex"); "local" or a model: that one
-    const picked = !planHears((() => { try { return s.settings.get().routing; } catch { return undefined; } })()); // a stub without settings: nothing picked
-    const plan = dictation && !picked ? this.deps.plan ?? (planReady(s) ? planTranscribe : undefined) : undefined;
-    // A dictation without the plan says why: a weak transcript is otherwise unexplained (16.11.2026).
-    if (dictation && !plan) s.log?.info('plan transcription skipped', { reason: picked ? 'other_choice' : planMissing(s) }); // ?.: service stubs without a log
-    const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' }; // a compact piece is ogg (ui/lib/ogg-opus.ts)
+    const choice = (() => { try { return useValue(s.settings.get().routing, 'stt'); } catch { return 'auto'; } })(); // a stub without settings: nothing picked
+    const order = hearingOrder(choice);
+    const plan = order.includes('plan') ? this.deps.plan ?? (planReady(s) ? planTranscribe : undefined) : undefined;
+    // A hearing without the plan says why: a weak transcript is otherwise unexplained (16.11.2026).
+    if (order.includes('plan') && !plan) s.log?.info?.('plan transcription skipped', { reason: planMissing(s) }); // ?.: service stubs without a log
+    const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' };
     const status = functionStatus(s, 'stt');
-    const hint = serviceLanguage(input.language, this.systemLocale()); // no 'en' for speech of another language
+    const hint = serviceLanguage(options.language, this.systemLocale()); // no 'en' for speech of another language
     // Each way keeps its own limit inside (plan 45 s, the endpoint's timeoutMs 120 s, the listener 120 s).
-    const ways: Way<Heard>[] = [
-      { // B-088: whenever the plan's login is here, one request; its text is the text
+    const all: Record<HearingWay, Way<Heard>> = {
+      plan: { // B-088: whenever the plan's login is here, one request; its text is the text
         name: 'plan',
         skip: () => (plan ? undefined : 'no plan transcription'),
         run: async () => {
@@ -231,40 +234,41 @@ export class Transcriber implements VoiceApi, SpeechToText {
           }
         },
       },
-      {
+      listener: { // a model that hears: it transcribes by itself – nothing corrects it afterwards
+        name: 'listener',
+        skip: () => (canListen(s, ref) ? undefined : 'no listening model'),
+        run: async () => {
+          const context = dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live } : undefined;
+          const text = await listenTranscript(s, ref, hint, this.deps.listener, context);
+          if (!text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
+          return { text };
+        },
+      },
+      service: {
+        name: 'service',
+        skip: () => (status.off ? 'turned off' : status.choice ? undefined : 'no speech-to-text model chosen'),
+        run: () => this.endpoint(s, ref, status.choice!, hint, dictation),
+      },
+      local: {
         name: 'local',
         skip: () => (local && model ? undefined : 'no local speech model'),
         run: async () => {
           if (!readsTake(model!, ref.mime, ref.name, decodes)) {
-            throw new WorkforceError('bad_request', decodes ? "This PC's speech model cannot read this recording format." : "This PC's speech model reads WAV recordings only; this recording is compressed.");
+            throw new WorkforceError('bad_request', decodes ? "This device's speech model cannot read this recording format." : "This device's speech model reads WAV recordings only; this recording is compressed.");
           }
           try {
-            return await local!.hear({ fileId: input.fileId, mime: ref.mime, name: ref.name, language: input.language, dictation });
+            return await local!.hear({ fileId: ref.id, mime: ref.mime, name: ref.name, language: options.language, dictation });
           } catch (error) {
             if (error instanceof WorkforceError) s.log.info('local transcription falls back', { code: error.code });
             throw error;
           }
         },
       },
-      {
-        name: 'service',
-        skip: () => (status.off ? 'turned off' : status.choice ? undefined : 'no speech-to-text model chosen'),
-        run: () => this.endpoint(s, ref, status.choice!, hint, dictation),
-      },
-      {
-        name: 'listener',
-        skip: () => (status.off ? 'turned off' : canListen(s, ref) ? undefined : 'no listening model'),
-        run: async () => {
-          const text = await listenTranscript(s, ref, hint, this.deps.listener, dictation ? this.dictationContext(s, input.chatId, input.before) : undefined);
-          if (!text && !dictation) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
-          return { text };
-        },
-      },
-    ];
+    };
     let won: WaysResult<Heard>;
     try {
-      // This PC's model answering with a non-WorkforceError (a bug) ends the chain; every other failure moves on.
-      won = await tryWays(ways, { movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
+      // The local model answering with a non-WorkforceError (a bug) ends the chain; every other failure moves on.
+      won = await tryWays(order.map((name) => all[name]), { movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
     } catch (error) {
       if (!(error instanceof NoWay)) throw error;
       const failed = missOf(error.misses, 'local'); // the local model's reason (memory, blocked engine) is the one the person can act on
@@ -273,6 +277,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
       const last = [...error.misses].reverse().find((miss) => miss.error !== undefined && miss.way !== 'plan');
       if (last) throw last.error;
       if (status.off) throw new WorkforceError('unavailable', 'Speech to text is turned off (routing.stt in settings.json).');
+      if (choice === USE_LOCAL) throw new WorkforceError('unavailable', LOCAL_MISSING);
       throw new WorkforceError('unavailable', status.settingUnavailable
         ? 'The chosen speech-to-text model is not available. Connect its account again or choose another one (routing.stt in settings.json).'
         : NOT_SET_UP);
@@ -283,20 +288,13 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const by = (way: HeardBy, answer: Heard) => ({ ...answer, by: way, ...(missOf(won.misses, 'plan') !== undefined ? { planMissed: true as const } : {}) });
     if (won.by !== 'local') return by(won.by as HeardBy, heard);
     // No words heard is no failure to fall back after (silence must not go on to a paid service).
-    if (!heard.text && !dictation) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
-    if (!dictation || !heard.text) return by('local', heard);
-    const marked = markUncertainWords(heard.text, heard.words);
-    if (input.live) return by('local', { ...heard, text: marked }); // a spoken conversation line waits for no second model
-    // 16.11.2026: this PC's small model mishears names and terms; a text model reads it once with the chat in mind
-    const asked = Date.now();
-    const corrected = await correctDictation(this.corrector(s), marked, this.dictationContext(s, input.chatId, input.before), hint);
-    s.log?.info('local dictation correction', { corrected: corrected !== undefined, ms: Date.now() - asked }); // never the words
-    // the corrected text no longer matches the model's word times, so they do not go along with it
-    return by('local', corrected ? { text: corrected, ...(heard.partial ? { partial: heard.partial } : {}) } : { ...heard, text: marked });
+    if (!heard.text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
+    if (!dictation || !heard.text || options.live) return by('local', heard);
+    return by('local', { ...heard, text: markUncertainWords(heard.text, heard.words) }); // this device's model shows its weakest words
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */
-  private async endpoint(s: RuntimeServices, ref: { id: string; mime: string; name: string; size: number }, choice: { accountId: string; model: string }, language: string | undefined, dictation: boolean): Promise<Heard> {
+  private async endpoint(s: RuntimeServices, ref: FileRef, choice: { accountId: string; model: string }, language: string | undefined, dictation: boolean): Promise<Heard> {
     const account: Account | undefined = s.accounts.get(choice.accountId);
     if (!account || !account.enabled) throw new WorkforceError('unavailable', 'The speech-to-text account is not available. Turn it on or connect another one (Settings › Models).');
     if (NO_TRANSCRIPTION.has(account.provider)) throw new WorkforceError('bad_request', 'This account offers no transcription endpoint. Connect an OpenAI or OpenAI-compatible account (Settings › Models).');
@@ -336,16 +334,9 @@ export class Transcriber implements VoiceApi, SpeechToText {
     return { ...(earlier ? { before: earlier } : {}), ...(lastReply ? { lastReply } : {}), ...(vocabulary ? { vocabulary } : {}) };
   }
 
-  /** What names this PC's accounts – their addresses, name parts and labels – for the hints a recognizer is given (hint.ts). */
+  /** What names this device's accounts – their addresses, name parts and labels – for the hints a recognizer is given (hint.ts). */
   private accountTerms(s: RuntimeServices): string[] {
     try { return accountTerms(s.accounts.list()); } catch { return []; }
-  }
-
-  /** The text model that corrects a local dictation, or undefined (none connected, or switched off in tests). */
-  private corrector(s: RuntimeServices): StructuredRunner | undefined {
-    if (this.deps.correct === false) return undefined;
-    if (this.deps.correct) return this.deps.correct;
-    try { return helperOf(s); } catch { return undefined; }
   }
 
   private systemLocale(): string | undefined {

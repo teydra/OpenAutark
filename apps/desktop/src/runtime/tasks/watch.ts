@@ -27,7 +27,9 @@ import { OutageTracker, isOutage, onlineDeliveryAt } from '../agents/outages.ts'
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
-import { INTERRUPTED_NOTE, installReceipt, wakeInstaller } from './recover-notes.ts';
+import { interruptedNote, installReceipt, wakeInstaller } from './recover-notes.ts';
+import { causeOf, restartNote, type RestartCause } from '../agents/restart-note.ts';
+import { clockText, profileZone } from '../context/time.ts';
 import { giveTask, pickOwner, tell } from './give.ts';
 import { handOver } from './owners.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -43,6 +45,12 @@ const DAY_MS = 24 * HOUR_MS;
 export const RINGS_KV = { ns: 'tasks', key: 'ringsTo' } as const;
 
 export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
+
+/** Why a run the start found cut off was cut: a restart unless its error says another cause (a stall, a limit). */
+function cutCause(error: string | undefined): RestartCause {
+  const cause = error ? causeOf(error) : 'restart';
+  return cause === 'error' ? 'restart' : cause;
+}
 
 export type WatchDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'chats' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
   & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices'>>;
@@ -75,8 +83,8 @@ export class TaskWatcher implements OwnershipService {
     if (isPaused(task)) return;
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
-    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, conversationId: task.conversationId, note: INTERRUPTED_NOTE });
-    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + againIn(this.outageTries(task.id, 1), PACE.work, input.retryAfterMs));
+    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, conversationId: task.conversationId, note: interruptedNote('cut', excerpt(task.title, 60)) });
+    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + againIn(this.outageTries(task.id, 1), PACE.work, input.retryAfterMs), input.note);
   }
 
   /** The task's consecutive outage retries (kv, so a restart keeps the count): `add` 1 counts one more and returns it, 0 resets. */
@@ -92,11 +100,13 @@ export class TaskWatcher implements OwnershipService {
   }
 
   /** The one retry wake of a task whose turn hit an outage. */
-  private retryLater(task: Task, outcome: string, at: number): void {
-    const why = outcome === 'limit' ? 'a usage limit' : 'no model or account was reachable';
+  private retryLater(task: Task, outcome: string, at: number, message?: string): void {
+    // Einfach-Runde 29.11.2026: the restart line (agents/restart-note.ts) – a limit, the stall, or no model or account reachable.
+    const cause = outcome === 'limit' ? 'limit' : causeOf({ code: 'unavailable', ...(message ? { message } : {}) });
+    const zone = (() => { try { return profileZone(this.s); } catch { return undefined; } })();
     this.s.wakes.wake({
       agentId: task.assigneeId!, reason: 'retry', taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), dueAt: at,
-      coalesceKey: `task:${task.id}`, note: `My last turn on "${excerpt(task.title, 120)}" did not run (${why}); this is the next try.`,
+      coalesceKey: `task:${task.id}`, note: restartNote({ cause, on: excerpt(task.title, 60), at: clockText(this.s.clock.now(), zone) }),
     });
   }
 
@@ -111,14 +121,14 @@ export class TaskWatcher implements OwnershipService {
       if (!run) continue;
       if (run.taskId) { cut.add(run.taskId); continue; }
       if (run.conversationId && this.active(run.agentId)) {
-        this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: INTERRUPTED_NOTE, coalesceKey: `recover:${run.conversationId}` });
+        this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: interruptedNote(cutCause(run.error)), coalesceKey: `recover:${run.conversationId}` });
       }
     }
     let continued = 0;
     for (const id of cut) {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.watchesHere(task)) {
-        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, conversationId: task.conversationId, note: INTERRUPTED_NOTE });
+        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, conversationId: task.conversationId, note: interruptedNote('restart', excerpt(task.title, 60)) });
         continued++;
       }
     }

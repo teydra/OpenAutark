@@ -1,0 +1,114 @@
+// The one job "hear this file" (Einfach-Runde 29.11.2026; owner: "ein Weg für alles, was Audio in Text verwandelt"):
+// the page's live dictation (RPC voice.transcribe, a thin door), a voice message heard on arrival (media/dictation.ts)
+// and an agent hearing a recording (context/attachments.ts, media.transcribe) all ask `hearFile` (voice/transcribe.ts)
+// – one chain of ways (flow/ways.ts), one stored text, one answer for the next one who asks.
+// This file is the small pure part: what a caller asks (`HearOptions`), what it gets (`Hearing`), the order of the ways
+// the person's choice (routing.stt) makes, the stored text and the pace of a try again.
+// Where the text lives: the file's own row (files.text_preview, store/files.ts cachedText/setText) – the place extracted
+// document text lives too; no second table. Stored is the secret-redacted text with its unsure places still inline
+// (⟦?…⟧, marks.ts), so a dictation's marks survive; an agent reads it plain.
+// Owns: the order of the ways, reading and writing the stored text, shaping it for a purpose, the retry pace. Never:
+// hears anything itself, decides what a miss means for the person (the callers do) or keeps a cache of its own.
+
+import { againIn, PACE } from '../../shared/flow/again.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } from '../../shared/model/models-uses.ts';
+import { spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
+import type { HeardBy } from '../../shared/api/methods-app.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import { FileRepo } from '../store/files.ts';
+import { partialNote, type Heard } from './transcribe-endpoint.ts';
+
+/** What the text is for: 'dictation' goes into the person's text field (unsure places shown), 'file' is read by an agent. */
+export type HearPurpose = 'dictation' | 'file';
+
+export interface HearOptions {
+  purpose: HearPurpose;
+  /** The language the speaker most likely uses (a hint, never a translation). */
+  language?: string;
+  /** Dictation: text heard earlier in the same take (context for a listening model). */
+  before?: string;
+  /** Dictation: the chat the person dictates into (its last agent message is context for a listening model). */
+  chatId?: string;
+  /** Dictation: a spoken conversation line – never marked. */
+  live?: boolean;
+}
+
+/** The text, plain, with whatever else the way that heard it gave. Keys are present only when they have a value. */
+export type Hearing = Heard & {
+  /** Dictation: the unsure places as spans in `text` (never for a live line, never for a file). */
+  marks?: SpanMark[];
+  /** Which way heard it (absent: the text was stored before, or nobody heard words). */
+  by?: HeardBy;
+  /** The ChatGPT plan was asked first and gave no text. */
+  planMissed?: true;
+};
+
+export type HearingWay = 'plan' | 'listener' | 'service' | 'local';
+
+export const NO_TEXT = 'The transcription returned no usable text.';
+
+/**
+ * The ways in the order the person's choice (routing.stt) makes:
+ *   "local" – this device's own model, and nothing else (privacy or cost: never local and listening against each other);
+ *   "off" – none;
+ *   "auto" / "codex" – the ChatGPT plan's endpoint, a listening model, the configured transcription endpoint, the local
+ *     model when one is downloaded;
+ *   a model id – that transcription endpoint first (the plan is not asked), then a listening model, then the local model.
+ */
+export function hearingOrder(choice: string): HearingWay[] {
+  if (choice === USE_OFF) return [];
+  if (choice === USE_LOCAL) return ['local'];
+  if (choice === USE_AUTO || choice === PLAN_DICTATION) return ['plan', 'listener', 'service', 'local'];
+  return ['service', 'listener', 'local'];
+}
+
+/** Tries a hearing job again at most this many times (a failure that may pass: busy, no network, a limit). */
+export const HEAR_TRIES = 5;
+
+/** The wait before try again number `tries` (1 = the first): the pace of work waiting for an account or model. */
+export const hearAgainIn = (tries: number): number => againIn(tries, PACE.work);
+
+/** Whether a failed hearing is worth a later try (not: a recording that cannot be read or is not there). */
+export function mayPass(error: unknown): boolean {
+  return error instanceof WorkforceError && ['conflict', 'unavailable', 'timeout', 'rate_limited'].includes(error.code);
+}
+
+/** The text stored with the file (inline marks and all), or undefined. */
+export function storedHearing(db: RuntimeServices['db'], fileId: string): string | undefined {
+  try { return new FileRepo(db).cachedText(fileId) || undefined; } catch { return undefined; }
+}
+
+/** The stored text as an agent reads it: plain. */
+export function storedForAgent(db: RuntimeServices['db'], fileId: string): string | undefined {
+  const stored = storedHearing(db, fileId);
+  const plain = stored ? spansFromInline(stored).text : '';
+  return plain.trim() ? plain : undefined;
+}
+
+/** Stores a heard text with the file – only when it holds readable words (a text of unreadable places is no text). */
+export function storeHearing(s: Pick<RuntimeServices, 'db' | 'log'>, fileId: string, text: string): void {
+  if (!spansFromInline(text).text.trim()) return;
+  try { new FileRepo(s.db).setText(fileId, text); } catch (error) { s.log?.debug('transcript not stored', { fileId, error: String(error) }); }
+}
+
+/** What is stored for a heard text: the note about a partial hearing first, then the words. */
+export const withPartialNote = (heard: Pick<Heard, 'text' | 'partial'>): string => (heard.partial ? `${partialNote(heard.partial)}\n${heard.text}` : heard.text);
+
+/**
+ * The stored or fresh `raw` text (inline marks) as the caller's purpose wants it: a file as plain text after its partial
+ * note – and an error when nothing readable is in it – a dictation as plain text with its unsure places as spans (not for
+ * a live line).
+ */
+export function shapeHearing(raw: Hearing, options: Pick<HearOptions, 'purpose' | 'live'>): Hearing {
+  const { text: inline, ...rest } = raw;
+  const plain = spansFromInline(inline);
+  if (options.purpose === 'file') {
+    const { partial, marks: _marks, ...others } = rest;
+    const text = partial ? `${partialNote(partial)}\n${plain.text}` : plain.text;
+    if (!text.trim()) throw new WorkforceError('unavailable', NO_TEXT);
+    return { ...others, text };
+  }
+  const { marks: _own, ...others } = rest;
+  return { ...others, text: plain.text, ...(plain.marks?.uncertain && !options.live ? { marks: plain.marks.uncertain } : {}) };
+}

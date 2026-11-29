@@ -2,6 +2,9 @@
 // MP3 (CBR, Xing, VBRI), Ogg Opus, FLAC, MP4 (ISO BMFF), WebM/Matroska, PNG and JPEG bytes.
 // Owns: byte builders only. Never: imported by production code.
 
+import { encodeWav } from '../../../src/shared/voice/wav.ts';
+import { speech } from '../../helpers/voice-signals.ts';
+
 const enc = new TextEncoder();
 export const str = (value: string): Uint8Array => enc.encode(value);
 
@@ -30,6 +33,11 @@ export function wav(durationMs: number): Uint8Array {
   const list = concat(str('LIST'), u32le(3), str('abc'), zeros(1));
   const body = concat(str('WAVE'), fmt, list, str('data'), u32le(data.length), data);
   return concat(str('RIFF'), u32le(body.length), body);
+}
+
+/** A 16 kHz mono WAV with voice in it (shared/voice/voiced.ts): hearFile's one silence check lets it through (wav above is digital silence). */
+export function voicedWav(durationMs: number): Uint8Array {
+  return encodeWav(speech(durationMs, 0.1), 16_000);
 }
 
 const MP3_HEADER = u8(0xff, 0xfb, 0x90, 0x00); // MPEG1 Layer III, 128 kbit/s, 44.1 kHz, stereo

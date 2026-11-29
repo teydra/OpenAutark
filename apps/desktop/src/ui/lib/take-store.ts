@@ -2,8 +2,8 @@
 // outbox (lib/outbox.ts, 'dictation:<key>'), so it plays at once and survives a reload. flush() uploads the held
 // pieces, oldest first, once the link is back; each one uploaded leaves the store and is reported (composer/voice.ts
 // swaps its chip for the uploaded file). In a draft a held piece is an audio chip whose fileId is HELD_PREFIX + key
-// (no file id: the runtime never stores it in a draft) and whose type is the piece's own (a WAV, or Ogg Opus for a
-// compact piece). A chat line sent with a held chip takes the piece (take) into its own entry (chat/pending-sends.ts),
+// (no file id: the runtime never stores it in a draft) and whose type is the piece's own (a WAV – the one format, Einfach-
+// Runde 29.11.2026). A chat line sent with a held chip takes the piece (take) into its own entry (chat/pending-sends.ts),
 // which uploads it before the line goes, and drops it here once that entry is kept.
 // Einfach-Runde 29.11.2026: one send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
 // Owns: the held pieces and their object URLs. Never: hears, keeps a piece after it was uploaded or deleted, or holds
@@ -25,7 +25,7 @@ export interface HeldTake {
   at: number;
   /** The draft whose chip it is; absent for a field that cannot hold a chip. */
   owner?: string;
-  /** The piece's type: audio/wav, or audio/ogg for a compact one (lib/dictation.ts). */
+  /** The piece's type: audio/wav (an older page may have held audio/ogg). */
   mime?: string;
 }
 

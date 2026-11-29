@@ -366,24 +366,34 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   `chat.send` and no status line of an agent any more.
 * **One id for a line on its way** (Schlank 26.11.2026): a Send puts the line into the page's chat outbox first
   (`ui/chat/pending-sends.ts` over the page's one outbox `ui/lib/outbox.ts`, IndexedDB – the feedback outbox and the
-  held dictation pieces use it too) under a message id the page makes; the chat shows it as sending, the field is free at
-  once, and the outbox gives it to the connected PC again after every reconnect, oldest first, until a PC has it. A
+  held dictation pieces use it too) under a message id the page makes; the line is a normal `Message` of the chat's own list
+  with state `sending` (drawn with the clock by `MessageItem.tsx`; no separate renderer, no filter of unsent lines), the
+  field is free at once, and the outbox gives it to the connected PC again after every reconnect, oldest first, until a
+  PC has it – its row with the same id then simply replaces the line (`putMessage`). The outbox entry is the composer's
+  `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is an
+  entry of the same outbox (`draft:<chat>`, latest per chat), so after a reload nothing compares saved drafts with waiting
+  lines: the lines show again as `sending` and the emptied field reaches the PC with them. A
   `messages.send` `clientId` names the message (`chat/message-repo.ts messageIdFor`: a message id is the id, any other
   key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
   id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored
   by 0.3.20 or older (a random id, its key in `client_id`) is still recognised when its sender repeats it
-  (`MessageRepo.sent`); after a reload a saved draft that is a waiting line's own text leaves the field. No answer is no
+  (`MessageRepo.sent`). No answer is no
   failure (Einfach-Runde 29.11.2026: the phone said "not on a PC yet" for lines the PC had): the line keeps its clock and
   goes again after every reconnect and, while connected, after 5 s doubling to a minute – no warning, no "Send again".
 * **A chat's lines on a device** (Einfach-Runde 29.11.2026, `ui/lib/store.ts`): one list per chat is the only place a view
   reads lines from, and every view of the chat – its row in the list and the open chat – is fed by the same events: the
   page holds the `chat:<id>` topics of every listed chat (newest first, at most 200; `rpc.subscribe` counts holders per
-  topic), so a new line of any chat lands in its list, and a chat opens with it. The newest page comes when a chat opens
-  and, after every (re)connect, for the open chat and up to 20 chats whose list row names a newer line than the device
-  holds (two at a time, one request per chat; lines that arrive meanwhile win over the page). A list from an earlier
+  topic), so a new line of any chat lands in its list, and a chat opens with it. A chat's summary carries its newest
+  non-silent line whole (`ConversationSummary.last`, the row `messages.list` returns); the UI puts it into the chat's list
+  (`upsertChat`) and keeps no copy in the conversations signal – every preview (chat row, its time, the Draft/You/name
+  rule) is derived from the list (`newestLine`); `unread` stays the PC's count. The newest page comes when a chat opens
+  and, after every (re)connect, for the open chat and up to 20 chats whose list lacks the `last` the PC names
+  (two at a time, one request per chat; lines that arrive meanwhile win over the page). A list from an earlier
   connection (maybe another PC's seqs) is refreshed by its first new line; read marks go only from lines of this
-  connection. On a phone or in a browser `ui/pwa/chat-copies.ts` keeps each chat's newest 60 lines in IndexedDB and
-  gives the 40 chats written last back at start, so a chat opens at once without its PC.
+  connection. On a phone or in a browser one module, `ui/pwa/device-copy.ts` (one IndexedDB record family and version,
+  one restore at start, one keep-current watcher, one handler for 4403 = this device was removed → drop everything), keeps
+  the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
+  snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
 * **What an agent reads** (13.11.2026, `context/render.ts` lineLabel): every chat line it receives – delta, fold,
   chat.read, chat.search, the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
   author "(quiet)", a system line without author); its volatile prompt has "## My chats" (`context/chat-overview.ts`:
@@ -491,6 +501,13 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   first quoted entry of its thread (`tools/builtin/tasks-util.ts keepPersonLine`, drawn by `ui/chat/KeptLine.tsx`) – only
   when every person in the thread reads the chat it came from, else its link alone (`LINE_ELSEWHERE`; a later joiner gets
   the same, `keepQuotesFor`).
+* **One task door** (Einfach-Runde 29.11.2026; owner: "die Blase … soll genau das machen, wie wenn der User in das
+  Textfeld bei Task reingeht"): `tasks.addLine {text, clientId, attachments?, quest?, target?, private?, slotAt?,
+  picked?, dropped?}` (`tasks/line.ts`) takes the line as the person typed or said it and does what the Tasks page's
+  Enter does – the line rule of `shared/model/task-line.ts` (one to-do per line, the used time phrase out of the title),
+  then each to-do through the intake below with the clientId `<clientId>:<n>` (a retried send makes nothing twice);
+  files go on the first. The Tasks page, the PC's floating to-do button and the Android bubble over other apps all send
+  through it, so any later change of the task system reaches every input by itself.
 * **The one intake of a person's line** (`tasks/quick.ts`, RPC `tasks.quickCreate` – owner `rpc/handlers/task-center.ts`,
   a colleague `people/rpc-tasks.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}` from the
   Tasks page's line, a calendar slot (`calendar/add.ts`), the chat's `/todo` (`ui/chat/composer/slash.ts`), the phone's
@@ -568,7 +585,7 @@ After each turn of the owner on its task (`tasks/watch.ts afterTurn`):
 |---|---|
 | The person's Stop | the task pauses until they resume it |
 | Cut off (interrupted) | it goes on now |
-| Usage limit or outage (no account or model) | one retry wake at the retry-after, else `OUTAGE_RETRY_MS` (30 min) – brought forward when an account or model comes back or the host is online again |
+| Usage limit or outage (no account or model) | one retry wake after `againIn(tries, PACE.work, retry-after)` – 1 min doubling to 30 min, counted per task (Einfach-Runde 29.11.2026) – brought forward when an account or model comes back or the host is online again; the restarted turn reads one line why (`agents/restart-note.ts`) |
 | Done, failed or waiting | nothing – the awaited event wakes it; a later look is the agent's own reminder (`tasks.remind`, §4.6) |
 
 `recover()` wakes the work a cut-off run belonged to once after a restart; the morning pass (§4.3) names the quests that
@@ -2285,15 +2302,24 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
 
 ## 9. Voice, media, calls
 
-* **One dictation path** (`ui/lib/dictation.ts`, desktop and phone alike): the microphone (`microphone.ts`, 16 kHz
-  through an audio worklet) → the take as a 16 kHz mono WAV → `files.upload` → `voice.transcribe` → editable text at
-  the caret. Once the ChatGPT plan heard the last piece (`by: 'plan'`, remembered in localStorage
-  `wf.dictationPlanHeard`), pieces go up compact as Ogg Opus at 24 kbit/s (`ui/lib/ogg-opus.ts`: WebCodecs encoder plus
-  a minimal Ogg writer; WAV again on any other answer or where the encoder is missing), about a tenth of the bytes;
-  the plan gets them unchanged as one request. The composer's mic, the feedback cell's hold-to-talk and the Tasks page's input line use it. While this PC's first speech
+* **One recording path and one format** (Einfach-Runde 29.11.2026): every microphone of the app – the composer, the
+  Tasks line, the feedback cell, calls, the record widget's audio, the PC's floating to-do button – captures through
+  `shared/voice/capture.ts` (via `ui/lib/microphone.ts`, 16 kHz through an audio worklet) and every recording is written
+  by `shared/voice/wav.ts`: a 16 kHz mono WAV that every hearing way reads (no Ogg any more; MediaRecorder only for
+  video). Whether a piece holds any voice is checked once (`shared/voice/voiced.ts`) before it goes up.
+* **One dictation path** (`ui/lib/dictation.ts`, desktop and phone alike): the take as WAV → `files.upload` →
+  `voice.transcribe` → editable text at the caret. The composer's mic, the feedback cell's hold-to-talk and the Tasks page's input line use it. While this PC's first speech
   model downloads, the mic says "Speech model downloading NN %" and waits. Main has no voice code; it only arms the
   microphone for 15 s per request (`bridge.armMedia`, `main/security.ts`).
-* **Transcription** (`voice/transcribe.ts`), one fixed order: a dictation goes first to the person's ChatGPT plan when
+* **One hearing job** (Einfach-Runde 29.11.2026, `voice/hear-file.ts`): dictation, a voice message arriving and an agent
+  hearing a file all ask `hearFile(fileId, {purpose})`; it checks for voice once, runs the one chain (`tryWays`) in the
+  order the person chose (`hearingOrder`: a chosen local model means local only – privacy; otherwise the ChatGPT plan,
+  then a listening model, then the speech-to-text endpoint, then a downloaded local model; `off` hears nothing), stores
+  the text once with the file (`files.text_preview`) and answers from it the next time; a failure that may pass is
+  tried again after `againIn(tries, PACE.work)`. There is no correction pass any more (the owner: a listening model
+  simply transcribes; local is for cost or privacy, never beside it). For a dictation the listening model writes what it
+  is unsure of as "Kasse [oder: Tasse]". The older description below names the ways; their order is the one above.
+* **Transcription** (`voice/transcribe.ts`), the ways: a dictation goes to the person's ChatGPT plan when
   its login is here (B-092: the login `accounts.list()` names – a Codex plan, enabled, signed in, an 'ok' one first – so a
   used-up week or a cooling account no longer switches hearing to the slow lane) (B-088, `voice/plan-transcribe.ts`: one request to the Codex app's own dictation endpoint, the take
   as stored – WAV or Ogg – and nothing else; the log lines carry its bytes and format), then this PC's local model (sherpa-onnx: FastConformer,
@@ -2469,11 +2495,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   browsers lay the dock over the live screen with "Add photo". Dictation in the form keeps its recording (`recording.ts`,
   WebM Opus 12 kbit/s, MP4 on the iPhone; up to 4 takes, sealed with the report when they fit, else the warning
   `AUDIO_DROPPED`); an Android crash report rides as `clientDiagnostics`; every report carries its origin line `client`
-  (`ui/feedback/client.ts`). The page writes each report into an outbox first (`ui/feedback/outbox.ts`, IndexedDB by
-  `clientId`) and flushes it on reconnect; `feedback.create` returns the stored report for a known `clientId`, and a
-  person's report needs no `kind`. The report is sealed for the team's key and dropped into the team's Firestore mailbox
-  (`delivery.ts`, `seal.ts`); the PC sends its unsent human reports again at start and 10 min after an offline, timeout
-  or server failure (`FeedbackService.resendPending`); `/feedback <text>` in a chat sends at once. A confirmed send
+  (`ui/feedback/client.ts`). **One way** (Einfach-Runde 29.11.2026; owner: "es gibt nicht den PC" – every device is
+  equal): each device writes its own report as one new row into the team's Firestore mailbox, sealed for the team's key
+  (`ui/feedback/direct.ts`, the letter built by `shared/feedback/payload.ts`; rules: anyone may create, nobody reads,
+  changes or deletes). A report waits in the page's outbox (`ui/feedback/outbox.ts`, IndexedDB by `clientId`) until
+  its row exists and goes by itself; a refused one goes back into the form. No relay through another device, no
+  runtime-kept report list. An agent's `feedback.report` writes the same letter itself (`runtime/feedback/report.ts`);
+  agents send anonymous feedback without private data when something in Autark fails (skill `system-doctor`).
+  `/feedback <text>` in a chat sends the same way. A confirmed send
   closes the form and shows "Feedback sent · No. XXXXXXXX" in the status line. **The mailbox keeps its letters**
   (16.11.2026, `inbox.ts`): every PC and company holding the team key gets every letter – fetched at start, when the
   inbox opens, on Refresh and by `wf feedback receive`, never on a timer – and stores it with its screenshot and

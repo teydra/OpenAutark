@@ -1,6 +1,6 @@
-// The ticks of an own message (receipts.ts says which): a clock while it is on its way – also while no PC answered yet
+// The ticks of an own message (receipts.ts says which): a clock while it is on its way – also while no device answered yet
 // (Einfach-Runde 29.11.2026: it goes by itself, so it is no warning) –, one tick sent, two delivered. Drawn inline so
-// the theme colors them.
+// the theme colors them. The words name no main device: every device of a company is equal (Einfach-Runde 29.11.2026).
 // Owns: the ticks' markup and words. Never: deciding the receipt (receipts.ts).
 
 import type { Receipt } from './receipts.ts';
@@ -8,9 +8,9 @@ import type { Receipt } from './receipts.ts';
 const WORDS: Record<Receipt | 'sending' | 'transcribing' | 'waiting', string> = {
   transcribing: 'Transcribing…',
   sending: 'Sending…',
-  waiting: 'Sending – goes by itself as soon as a PC answers',
-  sent: 'Sent – stored on the PC',
-  delivered: 'Delivered – it reached the agent\'s PC',
+  waiting: 'Sending – goes by itself as soon as a device answers',
+  sent: 'Sent – stored on the connected device',
+  delivered: 'Delivered – it reached the agent\'s device',
 };
 
 export function ReceiptMark(props: { state: Receipt | 'sending' | 'transcribing' | 'waiting' }) {

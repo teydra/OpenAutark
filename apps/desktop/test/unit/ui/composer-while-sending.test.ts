@@ -21,7 +21,7 @@ const gates: Array<{ body: string; release: (ok: boolean) => void }> = [];
 };
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
-const { pendingSends } = await import('../../../src/ui/chat/pending-sends.ts');
+const { messagesFor } = await import('../../../src/ui/lib/store.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 
 const send = (id: string) => sendDraft({ conversationId: id, body: draftFor(id).peek().text, level: 'normal', mentions: () => [] });
@@ -37,8 +37,8 @@ test('the draft is empty right after Send, and a second line can be written and 
   const second = send('ch_busy');
   assert.equal(draftFor('ch_busy').peek().text, '', 'the field is free again at once');
   await tick();
-  const lines = pendingSends.peek().filter(line => line.conversationId === 'ch_busy');
-  assert.deepEqual(lines.map(line => [line.body, line.state]), [['first line', 'sending'], ['second line', 'sending']]);
+  const lines = messagesFor('ch_busy').peek();
+  assert.deepEqual(lines.map(line => [line.body, line.state, line.meta.pending]), [['first line', 'sending', undefined], ['second line', 'sending', undefined]]);
   assert.notEqual(lines[0].id, lines[1].id);
   assert.deepEqual(sent, ['first line'], 'the second goes after the first, in the chat order');
   gates[0].release(true);
@@ -58,8 +58,8 @@ test('a send without an answer never touches the field – neither a newer draft
   gates[0].release(false);
   assert.equal(await failing, false);
   assert.equal(draftFor('ch_late').peek().text, 'typed meanwhile');
-  const waiting = pendingSends.peek().find(line => line.conversationId === 'ch_late');
-  assert.deepEqual([waiting?.body, waiting?.state], ['lost line', 'waiting'], 'it waits in the outbox for the next connect');
+  const waiting = messagesFor('ch_late').peek().find(line => line.state === 'sending');
+  assert.deepEqual([waiting?.body, waiting?.meta.pending], ['lost line', 'waiting'], 'it waits in the outbox for the next connect');
 });
 
 test('the live bar shrinks in a short column (the composer under it stays), and the composer never shrinks', () => {

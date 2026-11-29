@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canCaptureWindow, captureWindow, dataUrlToBlob, fitWithin, PICK_MAX_BYTES, PICK_MAX_SIDE, pickedImage, pickedMime, pickProblem,
+  canCaptureWindow, captureWindow, fitWithin, PICK_MAX_BYTES, PICK_MAX_SIDE, pickedImage, pickedMime, pickProblem,
 } from '../../../src/ui/feedback/bridge.ts';
 
 test('without a bridge the window cannot be captured, so the panel offers a picker', async () => {
@@ -81,10 +81,7 @@ test('pickedImage scales a camera photo or phone screenshot and re-encodes it (n
     assert.deepEqual(fake.revoked, ['blob:fake/1', 'blob:fake/2', 'blob:fake/3'], 'every object URL is freed, also after a failure');
     await assert.rejects(pickedImage(new File(['%PDF'], 'scan.pdf', { type: 'application/pdf' })), /Choose an image/);
     assert.equal(fake.revoked.length, 3, 'a non-image is refused before anything is decoded');
-    // What the panel uploads: the re-encoded bytes.
-    const blob = dataUrlToBlob(photo);
-    assert.equal(blob.type, 'image/jpeg');
-    assert.equal(new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer())), 'ABC');
+    assert.match(photo, /^data:image\/jpeg;base64,/, 'the re-encoded bytes are what the report carries');
   } finally {
     fake.restore();
   }

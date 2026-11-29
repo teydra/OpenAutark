@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { readConnectors } from '../../../src/runtime/apps/connectors.ts';
 import { APP_CATALOG, catalogConnected, searchCatalog } from '../../../src/ui/settings/apps-catalog.ts';
 import { appAction, appLine, freeKey, mailEntry, nameFromAddress, patchedEntry, splitCommand, tokenHeaders, withEntry, withToken } from '../../../src/ui/settings/apps-files.ts';
-import { lastRestoreText, reportLine, sendable } from '../../../src/ui/settings/feedback-text.ts';
+import { lastRestoreText, reportsHint } from '../../../src/ui/settings/feedback-text.ts';
 import {
   BAND_HINT, deleteGroupText, draftFields, EXPORT_SOURCES, exportMenu, fieldsOf, groupBlocked, groupPayload, importLine, normalizeFieldName, pastedRows, readyRows, withEmptyRow,
   type GroupDraft, type KvRow,
@@ -210,14 +210,8 @@ test('the band\'s right-click menu shows every export path whole and copies the 
 
 test('feedback and restore lines', () => {
   const when = () => 'then';
-  const base = { kind: 'bug' as const, author: 'human', status: 'local' as const, createdAt: 1 };
-  assert.equal(reportLine(base, () => 'Ada', when), 'Bug · Saved on this PC · then');
-  assert.equal(reportLine({ ...base, author: 'a1', count: 3, status: 'sent' }, () => 'Ada', when), 'Bug · Ada · Unverified · Reported 3 times · Sent to the team · then');
-  assert.equal(reportLine(base, () => 'Ada', when, 'your PC'), 'Bug · Saved on your PC · then');
-  assert.equal(reportLine({ ...base, status: 'sent', url: 'https://x' }, () => 'Ada', when), 'Bug · Published on GitHub · then');
-  assert.equal(sendable({ status: 'local' }, true), true);
-  assert.equal(sendable({ status: 'local' }, false), false);
-  assert.equal(sendable({ status: 'local', receiptId: 'r' }, true), false, 'a report already handed over is never sent twice');
+  assert.match(reportsHint(), /encrypted on this device and sent straight to the Teydra team/, 'every device sends its own report; no list, no PC');
+  assert.doesNotMatch(reportsHint(), /\b(the|your|this) PC\b/);
   assert.equal(lastRestoreText({ ok: false, at: 1, from: 'x', error: 'no' }, when), 'Last restore was not applied (then): no');
   assert.equal(lastRestoreText({ ok: true, at: 1, from: 'x', reentry: { accounts: 2, secrets: 0, devices: 1, homes: 0 } }, when), 'Restored then from x · to set up again: 2 sign-ins, 1 link to pair');
 });

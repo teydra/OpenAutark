@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { parseCues } from '../../../shared/blocks/cues.ts';
 import type { Cue } from '../../../shared/blocks/cues.ts';
+import { encodeWav } from '../../../shared/voice/wav.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone } from '../../lib/microphone.ts';
 import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
@@ -29,7 +30,7 @@ import { armMedia, friendlyError, openStream, stopStream } from './recorder.ts';
 import type { RecorderState } from './recorder.ts';
 import { holdTake, releaseTake, takeBusy, useDeviceChoice } from './media-devices.ts';
 import { RecordDevice } from './RecordDevice.tsx';
-import { SampleTape, encodeWav, momentAt, paceHint, targetWpm, wavSeconds } from './voiceover.ts';
+import { SampleTape, momentAt, paceHint, targetWpm, wavSeconds } from './voiceover.ts';
 import { s } from './util.ts';
 
 type Phase = 'idle' | 'preparing' | 'ready' | 'countdown' | 'recording' | 'recorded' | 'error';
@@ -165,7 +166,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
     const rate = tape?.sampleRate ?? 0;
     stopAll();
     if (!tape || samples.length < rate * 0.4) { setError('Nothing was recorded.'); move('error'); return; }
-    const blob = new Blob([encodeWav(samples, rate)], { type: 'audio/wav' });
+    const blob = new Blob([encodeWav(samples, rate).buffer as ArrayBuffer], { type: 'audio/wav' });
     const next = { blob, url: URL.createObjectURL(blob), seconds: wavSeconds(samples.length, rate) };
     state.take = next;
     setTake(next);

@@ -136,10 +136,11 @@ test('slow checks are joined, never overlap; the next interval starts after comp
 test('failures back off, preserve 72%, become stale and recover without activity', async () => {
   const h = harness([plan('a', 'codex')]);
   h.fail(true); h.monitor.start(); h.turn(true); await h.monitor.idle();
-  assert.equal(h.timer()?.at, T0 + 30_000);
-  await h.advance(29_999); assert.equal(h.reads.length, 1);
-  await h.advance(1); assert.equal(h.timer()?.at, T0 + 90_000);
-  await h.advance(60_000); assert.equal(h.timer()?.at, T0 + 210_000);
+  // the cadence (15 s) plus the link pace after each failed read: +1 s, +2 s, +4 s (one waiting rule, again.ts)
+  assert.equal(h.timer()?.at, T0 + 16_000);
+  await h.advance(15_999); assert.equal(h.reads.length, 1);
+  await h.advance(1); assert.equal(h.timer()?.at, T0 + 33_000);
+  await h.advance(17_000); assert.equal(h.timer()?.at, T0 + 52_000);
   await h.advance(120_000);
   assert.equal(h.updates.at(-1)?.[0].weeklyRemainingPercent, 72);
   assert.equal(h.updates.at(-1)?.[0].limits?.stale, true);

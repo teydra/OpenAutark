@@ -1,34 +1,14 @@
-// The words of Settings › Feedback and of the About page's restore line, pure: what happens to a report here, a report's line,
-// whether a report can still be sent, what the last start did with a restore.
+// The words of Settings › Feedback and of the About page's restore line, pure: what happens to a report written here,
+// what the last start did with a restore.
 // Owns: these texts. Never: RPC or rendering.
 
 import type { RestoreStatus } from '../../shared/model/restore.ts';
-import { SCREENSHOT_DROPPED } from '../../shared/model/feedback-delivery.ts';
-import type { FeedbackKind, FeedbackReport } from '../../shared/model/system.ts';
-import { fullDate, listTime } from '../lib/format.ts';
+import { fullDate } from '../lib/format.ts';
 
-const KIND: Readonly<Record<FeedbackKind, string>> = { bug: 'Bug', idea: 'Idea', change: 'Change', praise: 'Praise' };
-/** Keeps a hint line's height while its text is unknown. */
-const HOLD = ' ';
-
-/** What happens to a report here, in one line (undefined: not known yet). */
-export function reportsHint(sending: boolean | undefined, where = 'this PC'): string {
-  if (sending === undefined) return HOLD;
-  return sending ? `Reports are encrypted on ${where}. Only the Teydra team can read them.` : `Sending is not set up in this version. Reports are saved on ${where}.`;
+/** What happens to a report written here, in one line: every device encrypts and sends its own (Einfach-Runde 29.11.2026). */
+export function reportsHint(): string {
+  return 'Reports are encrypted on this device and sent straight to the Teydra team. Only the team can read them.';
 }
-
-/** A report's line: kind, who, how often, state, time. */
-export function reportLine(report: Pick<FeedbackReport, 'kind' | 'author' | 'status' | 'sentAt' | 'createdAt' | 'count' | 'deliveryWarning' | 'url'>, who: (id: string) => string, when: (at: number) => string = listTime, where = 'this PC'): string {
-  const state = report.status === 'sent' ? (report.url ? 'Published on GitHub' : report.deliveryWarning === SCREENSHOT_DROPPED ? 'Sent to the team without the screenshot' : 'Sent to the team')
-    : report.status === 'received' ? 'Received earlier' : report.status === 'local' || report.status === 'draft' ? `Saved on ${where}` : '';
-  return [
-    report.kind ? KIND[report.kind] : '', report.author === 'human' ? '' : `${who(report.author)} · Unverified`, report.count && report.count > 1 ? `Reported ${report.count} times` : '',
-    state, when(report.sentAt ?? report.createdAt),
-  ].filter(Boolean).join(' · ');
-}
-
-/** Send is offered for a report that was not delivered, where this build can send. */
-export const sendable = (report: Pick<FeedbackReport, 'status' | 'receiptId'>, sending: boolean | undefined): boolean => sending === true && (report.status === 'local' || report.status === 'draft') && !report.receiptId;
 
 /** What the last start did with a restore, in one line. */
 export function lastRestoreText(last: NonNullable<RestoreStatus['last']>, when: (at: number) => string = fullDate): string {

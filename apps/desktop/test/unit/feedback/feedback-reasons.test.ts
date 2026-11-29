@@ -1,12 +1,12 @@
 // B-085: why a report did not come out – drop.ts keeps the cause (timeout / offline / refused / server + status,
-// not_set_up without a receiver), the service logs set up / sent / failed without the report's text, and the short
+// not_set_up without a receiver), the service logs once whether sending is set up (it sends and logs no report any more, Einfach-Runde 29.11.2026), and the short
 // report number both sides show.
 // Owns: these assertions. Never: contacts Firebase.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dropSealed, networkReason } from '../../../src/runtime/feedback/drop.ts';
-import { FeedbackService, sendFailure } from '../../../src/runtime/feedback/service.ts';
+import { FeedbackService } from '../../../src/runtime/feedback/service.ts';
 import { generateReceiverKeys } from '../../../src/runtime/feedback/seal.ts';
 import { reportNumber } from '../../../src/shared/model/feedback-delivery.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -49,19 +49,12 @@ test('network reasons: a timeout or abort is "timeout", anything else "offline"'
   assert.equal(networkReason('weird'), 'offline');
 });
 
-test('sendFailure logs our code, reason and status – never more than the error message', () => {
-  const error = new WorkforceError('unavailable', 'Feedback could not be sent right now.', { details: { reason: 'server', status: 503 } });
-  assert.deepEqual(sendFailure('fb_1', error), { id: 'fb_1', code: 'unavailable', reason: 'server', status: 503, error: 'Feedback could not be sent right now.' });
-  assert.deepEqual(sendFailure('fb_2', new WorkforceError('bad_request', 'Too large.')), { id: 'fb_2', code: 'bad_request', error: 'Too large.' });
-  assert.deepEqual(sendFailure('fb_3', new Error('boom')), { id: 'fb_3', code: 'internal', error: 'boom' });
-});
-
 function setup(receiver: 'set' | null = 'set') {
   const env = feedbackEnv();
   envs.push(env);
   const box = fakeMailbox();
   const team = generateReceiverKeys();
-  const service = new FeedbackService({ services: () => env.s, receiver: receiver ? { publicKey: team.publicKey, project: PROJECT, apiKey: API_KEY } : null, fetch: box.fetch, os: 'test' });
+  const service = new FeedbackService({ services: () => env.s, receiver: receiver ? { publicKey: team.publicKey, project: PROJECT, apiKey: API_KEY } : null, fetch: box.fetch });
   const log = env.s.log as unknown as MemoryLogger;
   return { env, box, service, log };
 }
@@ -76,28 +69,6 @@ test('start says once whether sending is set up', () => {
   assert.equal(off.log.entries[0].level, 'warn');
   assert.match(off.log.entries[0].message, /^feedback sending not set up/);
   assert.match(String(off.log.entries[0].data?.receiverFile), /receiver\.json$/);
-});
-
-test('one line per sent report (id, receipt) and per failed one (id, code, reason, status); the text never', async () => {
-  const { box, service, log } = setup();
-  const text = 'The sidebar secret text never reaches the log';
-  const report = service.create({ kind: 'bug', text, author: 'human' });
-  box.state.create = 503;
-  await assert.rejects(service.send(report.id), (error: WorkforceError) => error.details?.reason === 'server');
-  const failed = log.entries.find((e) => e.message === 'feedback send failed');
-  assert.deepEqual({ ...failed?.data, error: undefined }, { id: report.id, code: 'unavailable', reason: 'server', status: 503, error: undefined });
-  box.state.create = null;
-  const sent = await service.send(report.id);
-  const line = log.entries.find((e) => e.message === 'feedback sent');
-  assert.deepEqual(line?.data, { id: report.id, receipt: sent.receiptId });
-  assert.equal(JSON.stringify(log.entries).includes('secret text'), false);
-});
-
-test('without a receiver the send fails with reason not_set_up and a log line', async () => {
-  const { service, log } = setup(null);
-  const report = service.create({ kind: 'bug', text: 'Saved only', author: 'human' });
-  await assert.rejects(service.send(report.id), (error: WorkforceError) => error.details?.reason === 'not_set_up');
-  assert.equal(log.entries.find((e) => e.message === 'feedback send failed')?.data?.reason, 'not_set_up');
 });
 
 test('the report number: the first 8 letters and digits of the receipt, in capitals', () => {

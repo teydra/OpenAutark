@@ -3,8 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms, wavFile } from '../../../src/ui/lib/pcm.ts';
-import { pcm16Samples } from '../../../src/shared/voice/wav.ts';
+import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from '../../../src/ui/lib/pcm.ts';
+import { pcm16Samples, pcm16Wav } from '../../../src/shared/voice/wav.ts';
 import { PCM_TAP, registerPcmTap } from '../../../src/ui/lib/pcm-worklet.ts';
 
 function samples(values: number[]): Float32Array {
@@ -58,8 +58,8 @@ test('Pcm16Encoder lowPass: 48 kHz → 16 kHz keeps speech and suppresses what n
   assert.equal(new Pcm16Encoder(16_000, PCM_RATE, { lowPass: true }).push(Float32Array.from([0.25, -0.25])).length, 4, 'at 16 kHz already: passed through');
 });
 
-test('wavFile: a 16 kHz mono PCM16 WAV of the take (dictation uploads it)', () => {
-  const wav = wavFile([new Uint8Array([1, 0, 2, 0]), new Uint8Array([3, 0])]);
+test('pcm16Wav (shared/voice/wav.ts, was pcm.ts wavFile): a 16 kHz mono PCM16 WAV of the take (dictation uploads it)', () => {
+  const wav = pcm16Wav([new Uint8Array([1, 0, 2, 0]), new Uint8Array([3, 0])]);
   const view = new DataView(wav.buffer);
   const text = (from: number) => String.fromCharCode(...wav.subarray(from, from + 4));
   assert.deepEqual([text(0), text(8), text(12), text(36)], ['RIFF', 'WAVE', 'fmt ', 'data']);

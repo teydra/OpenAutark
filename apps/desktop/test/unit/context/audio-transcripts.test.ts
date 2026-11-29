@@ -13,8 +13,11 @@ import { NO_TRANSCRIPT } from '../../../src/runtime/context/attachments.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
-import { concat, mp4, u8, wav, zeros } from '../media/fixtures.ts';
+import { concat, mp4, u8, voicedWav, zeros } from '../media/fixtures.ts';
 import { sttSetup, transcriptResponse } from '../media/stt-fixture.ts';
+
+/** What an agent asks of hearFile: the plain text of a file. */
+const FILE = { purpose: 'file' as const };
 
 type Setup = ReturnType<typeof sttSetup>;
 
@@ -29,13 +32,13 @@ const asAttachment = (file: FileRef, patch: Partial<Attachment> = {}): Attachmen
 test('a voice note is pending on the first delta and carries duration, description and the redacted transcript on the next', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('Book the venue for Friday. The door code is hunter2.') });
   try {
-    const file = await t.put(wav(2000), 'memo.wav', 'audio/wav');
+    const file = await t.put(voicedWav(2000), 'memo.wav', 'audio/wav');
     await t.media.idle(); // duration measured by the media library
     t.media.describe(file.id, { description: 'Voice memo about the venue', tags: ['venue', 'friday'] }, 'human');
     const message = t.attach(t.chat.id, file);
 
     const first = delta(t);
-    assert.match(first.text, /\[Audio: memo\.wav\] \(audio\/wav, 31 KB, 0:02, stored at .*[a-f0-9]{64}\)/);
+    assert.match(first.text, /\[Audio: memo\.wav\] \(audio\/wav, 63 KB, 0:02, stored at .*[a-f0-9]{64}\)/);
     assert.ok(first.text.includes('(Transcription is still running; the transcript follows in a later turn.)'));
     assert.equal(first.lastSeq, message.seq - 1, 'the message stays unseen until its transcript is there');
 
@@ -67,7 +70,7 @@ test('a voice note is pending on the first delta and carries duration, descripti
 test('prepare() transcribes before the turn, so the first delta already has the transcript', async () => {
   const t = sttSetup();
   try {
-    const file = await t.put(wav(1000), 'note.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'note.wav', 'audio/wav');
     const message = t.attach(t.chat.id, file);
     await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
     const out = delta(t);
@@ -81,7 +84,7 @@ test('without speech to text the agent gets one hint line, nothing is pending an
   for (const [state, note] of [['missing', NO_TRANSCRIPT.missing], ['off', NO_TRANSCRIPT.off]] as const) {
     const t = sttSetup({ stt: state });
     try {
-      const file = await t.put(wav(1000), 'note.wav', 'audio/wav');
+      const file = await t.put(voicedWav(1000), 'note.wav', 'audio/wav');
       const message = t.attach(t.chat.id, file);
       await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
       const out = delta(t);
@@ -98,7 +101,7 @@ test('a failed transcription is remembered (no retry loop); media.transcribe can
   let fail = true;
   const t = sttSetup({ respond: () => (fail ? new Response('{"error":"bad"}', { status: 500 }) : transcriptResponse('Second try worked')) });
   try {
-    const file = await t.put(wav(1000), 'note.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'note.wav', 'audio/wav');
     const message = t.attach(t.chat.id, file);
     await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
     const out = delta(t);
@@ -109,7 +112,7 @@ test('a failed transcription is remembered (no retry loop); media.transcribe can
     assert.equal(t.calls.count, 1, 'no second request for a remembered failure');
 
     fail = false;
-    assert.equal(await t.stt.transcript(file.id), 'Second try worked'); // what media.transcribe calls
+    assert.equal((await t.stt.hearFile(file.id, FILE)).text, 'Second try worked'); // what media.transcribe calls
     assert.ok(delta(t).text.includes('Transcript:\nSecond try worked'), 'a later transcript replaces the remembered failure');
     assert.equal(t.calls.count, 2);
   } finally { t.temp.cleanup(); }
@@ -118,15 +121,15 @@ test('a failed transcription is remembered (no retry loop); media.transcribe can
 test('recordings are transcribed one at a time, each once', async () => {
   const t = sttSetup();
   try {
-    const a = await t.put(wav(1000), 'a.wav', 'audio/wav');
-    const b = await t.put(wav(1200), 'b.wav', 'audio/wav');
-    const c = await t.put(wav(1400), 'c.wav', 'audio/wav');
+    const a = await t.put(voicedWav(1000), 'a.wav', 'audio/wav');
+    const b = await t.put(voicedWav(1200), 'b.wav', 'audio/wav');
+    const c = await t.put(voicedWav(1400), 'c.wav', 'audio/wav');
     t.attach(t.chat.id, a, b);
     t.attach(t.chat.id, c);
     const first = delta(t); // starts all three in the background
     assert.equal(first.lastSeq, 0);
     delta(t); // still running: no duplicate jobs
-    await Promise.all([a, b, c].map((file) => t.stt.transcript(file.id)));
+    await Promise.all([a, b, c].map((file) => t.stt.hearFile(file.id, FILE)));
     const out = delta(t);
     assert.equal(t.calls.count, 3);
     assert.equal(t.calls.maxActive, 1);
@@ -141,7 +144,7 @@ test('video label; without a decoding host (B-058 T2 hearable): a format no serv
     const clip = await t.put(mp4({ durationMs: 4000, video: { width: 640, height: 360 } }), 'clip.mp4', 'video/mp4');
     const aac = await t.put(concat(u8(0xff, 0xf1, 0x50, 0x80), zeros(64)), 'voice.aac', 'audio/aac'); // ADTS AAC
     await t.media.idle();
-    const long = await t.put(wav(500), 'long.wav', 'audio/wav');
+    const long = await t.put(voicedWav(500), 'long.wav', 'audio/wav');
     const message = send(t, asAttachment(clip), asAttachment(aac), asAttachment(long, { size: 26 * 1024 * 1024, durationMs: 3_725_000 }));
     await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
     const out = delta(t);

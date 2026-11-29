@@ -8,7 +8,8 @@
 // tasks.quickCreate (the Tasks page's line, the to-do button): one quick task with the person's own uploads as files –
 // their own to-do at once, sorted by their assistant (in a quest they read, at a time and length; "Only me": they do it,
 // it is never handed to an agent) or, with Send to…, for an agent, a branch or a
-// team they may give to (people/task-rules.ts decides). A quest is made with tasks.create (kind), a to-do moved into one
+// team they may give to (people/task-rules.ts decides). tasks.addLine (Einfach-Runde 29.11.2026: one task door) is the same
+// per line of a raw text (runtime/tasks/line.ts). A quest is made with tasks.create (kind), a to-do moved into one
 // or timed with tasks.update (parentId, at, minutes).
 // F13: a CEO reads the company's work (people/access.ts readsTask) and changes, gives on and drops it like the owner;
 // they finish as done what is not another human's to-do (people answer their own).
@@ -23,7 +24,9 @@ import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
 import { bad, capJson, id, input, notFound, onlyKeys, optBool, optId, oneOf, optNum, optObj, optOneOf, optStrings, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { quickCreate } from '../tasks/quick.ts';
+import { addLine } from '../tasks/line.ts';
 import { attachmentsOf } from '../rpc/handlers/chats.ts';
+import { LINE_KEYS, lineOf } from '../rpc/handlers/task-center.ts';
 import { chatAccess, membership, readsTask, uploadedBy } from './access.ts';
 import { realId, viewTaskFor } from './perspective.ts';
 import { caller } from './rpc-base.ts';
@@ -121,6 +124,22 @@ export function registerPersonTasks(table: HandlerTable): void {
       ...(minutes !== undefined ? { minutes } : {}), ...(quest ? { quest } : {}), ...(onlyMe !== undefined ? { private: onlyMe } : {}),
     }, person.id);
     return { task: viewTaskFor(ctx.services, person.id, task) };
+  });
+  table.addPerson('tasks.addLine', async (params, ctx) => { // Einfach-Runde 29.11.2026: one task door – as tasks.quickCreate above, per line
+    const person = caller(ctx);
+    const o = input(params);
+    onlyKeys(o, LINE_KEYS);
+    const raw = optObj(o, 'target');
+    if (raw) onlyKeys(raw, ['kind', 'id'], 'target');
+    const kind = raw ? oneOf(raw, 'kind', ['me', 'agent', 'branch', 'team'] as const) : undefined; // a colleague: through tasks.create
+    const target = kind ? { kind, id: kind === 'me' ? person.id : text(raw!, 'id', { max: 120 }) } : undefined;
+    const attachments = attachmentsOf(ctx.services, o.attachments);
+    if (attachments.some((file) => !uploadedBy(ctx.services.db, person.id, file.fileId))) bad('attachments', 'files you uploaded');
+    const onlyMe = optBool(o, 'private');
+    const quest = optId(o, 'quest');
+    if (quest) readable(ctx, person, quest);
+    return addLine(ctx.services, { ...lineOf(o), attachments, ...(target ? { target } : {}), ...(quest ? { quest } : {}), ...(onlyMe !== undefined ? { private: onlyMe } : {}) }, person.id,
+      (task) => viewTaskFor(ctx.services, person.id, task));
   });
   table.addPerson('tasks.update', (params, ctx) => {
     const person = caller(ctx);

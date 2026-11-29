@@ -223,7 +223,7 @@ export function createBrowserConversation(publish: PageConversationDeps['publish
     speech: browserSpeech(),
     wakeLock: screenWakeLock,
     onHide: onPageHidden,
-    microphoneProblem: () => recordingProblem() ?? (typeof MediaRecorder === 'undefined' ? 'This browser cannot record audio.' : undefined),
+    microphoneProblem: () => recordingProblem(), // one recording path (lib/microphone.ts PCM), no MediaRecorder needed
     language: () => settings.value?.profile.language,
     nameOf: (agentId) => agentMap.peek().get(agentId)?.name,
     shown: shownWith,

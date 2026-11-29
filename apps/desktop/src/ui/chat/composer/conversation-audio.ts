@@ -9,6 +9,8 @@
 // echo cancellation on, a voice clearly above the reading's echo stops the reading and is taken at once
 // (ui/lib/barge-in.ts); without it the echo guard stays as it was. B-082: Silero VAD + Smart Turn (ui/lib/turn-models.ts, a
 // lazy chunk) load while the conversation starts and replace the level detector between two lines; failing, it stays.
+// Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once
+// (the turn detector decides where a take begins and ends; it is no voice check of the uploads).
 // Owns: the capture's microphone/take lifetime. Never: the conversation loop (shared/voice/conversation.ts),
 // chat messages or reading aloud.
 
@@ -16,8 +18,8 @@ import type { VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { uploadRef } from '../../lib/files.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
-import { PCM_RATE, Pcm16Encoder, rms, wavFile } from '../../lib/pcm.ts';
-import { pcm16Samples } from '../../../shared/voice/wav.ts';
+import { PCM_RATE, Pcm16Encoder, rms } from '../../lib/pcm.ts';
+import { pcm16Samples, pcm16Wav } from '../../../shared/voice/wav.ts';
 import { createTurnDetector, type TurnModels } from '../../lib/turn-detect.ts';
 import { BargeInDetector, echoCancelled } from '../../lib/barge-in.ts';
 import { deviceSpeech, prepareLocalVoice } from './device-speech.ts';
@@ -162,7 +164,7 @@ export class ConversationCapture {
     const take = this.take;
     this.take = null;
     this.barged = false;
-    if (take) this.send(new Blob([wavFile(take).buffer as ArrayBuffer], { type: 'audio/wav' }));
+    if (take) this.send(new Blob([pcm16Wav(take, PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }));
   }
 
   /** Drops a running take. */

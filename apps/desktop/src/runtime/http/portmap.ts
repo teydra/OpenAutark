@@ -3,7 +3,7 @@
 // meeting server carries less. While the peer listener is open in 'lan' mode: NAT-PMP (RFC 6886, UDP 5351 at the
 // router; PCP routers answer it too) first, then UPnP-IGD (SSDP discovery, SOAP AddPortMapping on the WAN connection
 // service; its answer counts only from a router address, with the control URL on that host). The mapping is renewed
-// at half its lease (a failed renewal is tried again, RENEW_RETRY_S) and deleted when the listener closes. A router outside address
+// at half its lease (a failed renewal is tried again by the work pace; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts) and deleted when the listener closes. A router outside address
 // that is private or carrier-grade NAT (10/8, 172.16/12, 192.168/16, 100.64/10) reaches nobody outside: then nothing is
 // advertised. Own small implementation (no dependency); everything here is best effort and silent when no router answers.
 // Owns: finding the router, mapping, renewing and removing one TCP port, and the public base URL it gives.
@@ -11,6 +11,7 @@
 
 import { createSocket, type Socket } from 'node:dgram';
 import os from 'node:os';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { Logger } from '../contracts.ts';
 
 /** A mapping in place: the outside address and port, and how to remove it. */
@@ -185,12 +186,9 @@ function localAddressFor(router: string, interfaces: NodeJS.Dict<os.NetworkInter
   return lan.find((ip) => ip.startsWith(`${prefix}.`)) ?? lan[0];
 }
 
-/** After a renewal the router did not answer: try again after these waits, then every last one (seconds). */
-export const RENEW_RETRY_S = [60, 300, 900];
-
 /**
  * Keeps one port mapped while it is wanted: `start` maps and renews at half the lease (one timer), `stop` removes it.
- * A renewal that fails (a router reboot, a lost packet) is tried again on the same timer (RENEW_RETRY_S) while the port
+ * A renewal that fails (a router reboot, a lost packet) is tried again on the same timer (the work pace: 1, 2, 4 … minutes) while the port
  * is wanted. `onChange` hears the public base URL (undefined after a stop or a failed renewal).
  */
 export class PortKeeper {
@@ -225,8 +223,8 @@ export class PortKeeper {
     if (mapped) this.misses = 0;
     else if (before || this.misses > 0) this.misses++; // it worked here before: the router comes back
     else return; // no router maps ports here: nothing to wait for
-    const wait = mapped ? Math.max(60, mapped.lease / 2) : RENEW_RETRY_S[Math.min(this.misses, RENEW_RETRY_S.length) - 1];
-    this.timer = setTimeout(() => { this.timer = undefined; void this.renew(run); }, wait * 1000);
+    const wait = mapped ? Math.max(60, mapped.lease / 2) * 1000 : againIn(this.misses, PACE.work);
+    this.timer = setTimeout(() => { this.timer = undefined; void this.renew(run); }, wait);
     (this.timer as { unref?: () => void }).unref?.();
   }
 

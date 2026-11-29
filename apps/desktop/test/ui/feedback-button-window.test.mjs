@@ -6,11 +6,11 @@
 // includes the side browser's native view; pressing the cell again inside the overlay snapshots the overlay itself and
 // keeps the words; an open dialog draws the cell at the same spot and its press opens the overlay above the dialog; the
 // "Screenshot" box is checked by default; no categories; the Profile menu has no Feedback item, the command palette
-// opens the overlay; the draft survives closing; painting a box straight on the frozen screen and Save creates a report
-// whose one image is the painted JPEG (≤ 1600 px, the box black) and no second image; light, dark, 640×480 and phone
+// opens the overlay; the draft survives closing; painting on the frozen screen keeps its marks in the draft (Einfach-Runde 29.11.2026:
+// Send goes straight to the real mailbox, so it is not pressed here); light, dark, 640×480 and phone
 // width, where the cell sits before Profile. Needs a build without WORKFORCE_FEEDBACK_ORIGIN (the default build).
 // Talk (press and hold) is not exercised here: it would open the PC's real microphone
-// (test/unit/ui/feedback-press.test.ts and feedback-dictation.test.ts cover it).
+// (test/unit/ui/feedback-press.test.ts covers the press; the dictation is the app's one: tasks/use-dictation.ts).
 // Never: publishes anything, opens a browser or touches the person's profile (isolated demo profile).
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
@@ -70,7 +70,7 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   const site = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>Pink site</title><body style="margin:0;background:#ff00c8"></body>'); });
   await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
   const env = testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' });
-  delete env.WORKFORCE_FEEDBACK_ORIGIN; // nothing is sent: Save keeps the report on this PC
+  delete env.WORKFORCE_FEEDBACK_ORIGIN;
   // the build ships the team's receiver (resources/feedback/receiver.json) since 16.11.2026: point at none, so this run
   // stays "not set up" and never drops a letter into the real mailbox
   env.WORKFORCE_FEEDBACK_RECEIVER = path.join(profile, 'no-receiver.json');
@@ -146,8 +146,8 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   assert.equal(await dock.getByRole('checkbox', { name: 'Screenshot' }).isChecked(), true, 'checked by default');
   assert.equal(await dock.getByRole('button', { name: 'Pen', exact: true }).getAttribute('aria-pressed'), 'true', 'Pen is the default');
   assert.equal(await dock.locator('[role=radiogroup], .chip').count(), 0, 'no categories');
-  assert.equal(await dock.getByRole('button', { name: 'Save', exact: true }).count(), 1, 'sending is not set up: Save');
-  assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).count(), 0);
+  assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).count(), 1, 'every device sends its own report: Send');
+  assert.equal(await dock.getByRole('button', { name: 'Save', exact: true }).count(), 0, 'there is no Save any more');
   assert.equal(await button.getAttribute('aria-expanded'), 'true');
   await shot('feedback-overlay-light');
   const taken = await frozen.getAttribute('src');
@@ -217,67 +217,14 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   await page.mouse.move(area.x + area.width * 0.4, area.y + area.height * 0.3, { steps: 4 }); await page.mouse.up();
   assert.equal(await dock.getByRole('button', { name: 'Undo', exact: true }).isEnabled(), true);
   await shot('feedback-paint-light');
-  await dock.getByRole('button', { name: 'Save', exact: true }).click();
-  await overlay.locator('.feedback-done', { hasText: 'Saved on this PC – sending is not set up.' }).waitFor();
-  await shot('feedback-saved-light');
-  const report = (await rpc.call('feedback.list')).find((entry) => entry.text === 'The total is wrong here');
-  assert.equal(report?.status, 'local');
-  assert.ok(report.screenshotFileId, 'the report has its image');
-  assert.equal(report.annotationFileId, undefined, 'one image only: never the raw shot beside the painted one');
-  const file = await rpc.call('files.read', { id: report.screenshotFileId });
-  assert.equal(file.mime, 'image/jpeg');
-  const facts = await imageFacts(page, `data:image/jpeg;base64,${file.dataBase64}`, [[0.15, 0.13, 0.35, 0.27], [0.6, 0.6, 0.9, 0.9]]);
-  assert.ok(Math.max(facts.width, facts.height) <= 1600, `within 1600 px (${facts.width}×${facts.height})`);
-  assert.ok(facts.means[0].every((value) => value < 24), `the painted box is black in the sent image (${facts.means[0]})`);
-  assert.ok(facts.means[1].some((value) => value > 60), `the rest is the window (${facts.means[1]})`);
-  await overlay.getByRole('button', { name: 'Close', exact: true }).click(); await overlay.waitFor({ state: 'detached' });
-  await open(() => button.click());
-  assert.equal(await field.inputValue(), '', 'a saved report leaves a fresh draft');
+  // Einfach-Runde 29.11.2026: Send writes straight into the team's real mailbox (the page's built-in receiver), so this run never
+  // presses it; the flattened image and its black marks are asserted by test/unit/ui/feedback-direct.test.ts. The draft keeps the marks:
+  assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).isEnabled(), true);
   await close();
-
-  // ---- a noisy screenshot needs compression; its painted coverage survives inside the mailbox's image budget
-  await size(1600, 1200);
-  await settle();
-  await page.evaluate(() => {
-    const noise = document.createElement('canvas');
-    noise.id = 'feedback-test-noise'; noise.width = innerWidth; noise.height = innerHeight;
-    noise.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483000;pointer-events:none';
-    const context = noise.getContext('2d');
-    const pixels = context.createImageData(noise.width, noise.height);
-    let seed = 123456789;
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-      pixels.data[i] = seed & 255; pixels.data[i + 1] = (seed >>> 8) & 255;
-      pixels.data[i + 2] = (seed >>> 16) & 255; pixels.data[i + 3] = 255;
-    }
-    context.putImageData(pixels, 0, 0); document.body.append(noise);
-  });
-  await settle();
   await open(() => button.click());
-  await page.evaluate(() => document.getElementById('feedback-test-noise')?.remove());
-  const initialBytes = await frozen.evaluate(async (thumb) => {
-    const image = new Image(); image.src = thumb.src; await image.decode();
-    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
-    const sample = document.createElement('canvas'); sample.width = Math.round(image.naturalWidth * scale); sample.height = Math.round(image.naturalHeight * scale);
-    sample.getContext('2d').drawImage(image, 0, 0, sample.width, sample.height);
-    return atob(sample.toDataURL('image/jpeg', 0.85).split(',')[1]).length;
-  });
-  assert.ok(initialBytes > 600_000, `fixture requires compression (${initialBytes} bytes)`);
-  await field.fill('Noisy screenshot keeps its painted coverage');
-  await dock.getByRole('button', { name: 'Box', exact: true }).click();
-  const noisyArea = await canvas.boundingBox();
-  await page.mouse.move(noisyArea.x + noisyArea.width * 0.1, noisyArea.y + noisyArea.height * 0.1); await page.mouse.down();
-  await page.mouse.move(noisyArea.x + noisyArea.width * 0.4, noisyArea.y + noisyArea.height * 0.3, { steps: 4 }); await page.mouse.up();
-  await dock.getByRole('button', { name: 'Save', exact: true }).click(); await overlay.locator('.feedback-done').waitFor();
-  const noisyReport = (await rpc.call('feedback.list')).find((entry) => entry.text === 'Noisy screenshot keeps its painted coverage');
-  const noisyFile = await rpc.call('files.read', { id: noisyReport.screenshotFileId });
-  assert.ok(Buffer.from(noisyFile.dataBase64, 'base64').length <= 600_000, 'the complete image fits the mailbox budget');
-  const noisyFacts = await imageFacts(page, `data:image/jpeg;base64,${noisyFile.dataBase64}`, [[0.15, 0.13, 0.35, 0.27], [0.6, 0.6, 0.9, 0.9]]);
-  assert.ok(noisyFacts.means[0].every((value) => value < 24), `paint still covers the same pixels (${noisyFacts.means[0]})`);
-  assert.ok(noisyFacts.means[1].every((value) => value > 90 && value < 165), 'the rest still contains the noisy screenshot');
-  await overlay.getByRole('button', { name: 'Close', exact: true }).click(); await overlay.waitFor({ state: 'detached' });
+  assert.equal(await dock.getByRole('button', { name: 'Undo', exact: true }).isEnabled(), true, 'closing keeps the painted draft');
+  await close();
   await size(1280, 820); await settle();
-
   // ---- the side browser's native view is in the shot (composited)
   await page.locator('.frame-workspace-cell button').click();
   const newTab = page.locator('.browser-strip').getByRole('button', { name: 'New tab', exact: true });

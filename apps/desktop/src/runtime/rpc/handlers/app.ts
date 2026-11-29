@@ -1,15 +1,13 @@
-// RPC handlers: feedback reports, the app's look (theme.get – <data>/theme.css, runtime/root/theme.ts),
+// RPC handlers: feedback status/context, the app's look (theme.get – <data>/theme.css, runtime/root/theme.ts),
 // onboarding and voice transcription.
 // Owns: param checks and scope rules. Requests from a client are always authored by the human; `theme.get` is
-// open to every authenticated device and to employees' devices (they all look the same). Writing and listing feedback and dictation need
-// 'chat'; so do `feedback.send`, `feedback.dismiss` and `feedback.status` (whether this build can send at all) and `feedback.context` (the window's own send asks what only the runtime knows):
-// Send seals the report for the team (B-055); the team inbox and setup are owner-only (handlers/feedback-inbox.ts).
+// open to every authenticated device and to employees' devices (they all look the same). Dictation needs
+// 'chat'; so do `feedback.status` (whether this build can send at all) and `feedback.context` (the window's own send asks what only the runtime knows).
+// Einfach-Runde 29.11.2026: no report is created, kept, listed or sent here – each device writes its own row; the team inbox and setup are owner-only (handlers/feedback-inbox.ts).
 // Onboarding stays owner-only. Local speech: voice.localModels and voice.speak need 'chat',
 // voice.pullLocal (a download) is the owner's and – B-084 (D6) – the owner's phone's on a secure transport ('settings' + secure).
 // Never: implements feedback/onboarding/voice behaviour (extras do), or uploads anything.
 
-import type { FeedbackKind } from '../../../shared/model/system.ts';
-import { FEEDBACK_CLIENT_DIAGNOSTICS_MAX, FEEDBACK_CLIENT_ID, FEEDBACK_CLIENT_MAX, FEEDBACK_IMAGES_MAX } from '../../../shared/model/feedback-delivery.ts';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { readTheme } from '../../root/theme.ts';
@@ -21,7 +19,6 @@ const CHAT = { capability: 'chat' } as const;
 /** B-084 (D6): the Models page's Download on my phone on a secure transport, like the PC. */
 const SETTINGS_SECURE = { capability: 'settings', secure: true } as const;
 
-const FEEDBACK_KINDS: readonly FeedbackKind[] = ['bug', 'idea', 'change', 'praise'];
 const SHA256 = /^[0-9a-f]{64}$/;
 
 function fileId(o: Obj, key: string): string {
@@ -30,50 +27,9 @@ function fileId(o: Obj, key: string): string {
   return value;
 }
 
-/** feedback.create `imageFileIds`: up to FEEDBACK_IMAGES_MAX file ids, in order. */
-function imageFileIds(o: Obj): string[] | undefined {
-  const value = o.imageFileIds;
-  if (value === undefined || value === null) return undefined;
-  if (!Array.isArray(value) || value.length > FEEDBACK_IMAGES_MAX) bad('imageFileIds', `at most ${FEEDBACK_IMAGES_MAX} file ids`);
-  for (const id of value) if (typeof id !== 'string' || !SHA256.test(id)) bad('imageFileIds', 'a list of file ids');
-  return value as string[];
-}
-
-function optClientId(o: Obj): string | undefined {
-  const value = optText(o, 'clientId', { max: 64 });
-  if (value !== undefined && !FEEDBACK_CLIENT_ID.test(value)) bad('clientId', 'letters, digits, "_" or "-"');
-  return value;
-}
-
 export function register(table: HandlerTable): void {
   registerVoiceRetry(table); // B-082: voice.retranscribe (handlers/voice-retry.ts)
   // ---------------------------------------------------------------- feedback
-  // 16.11.2026: a person's report needs no kind; `client` and `clientDiagnostics` are taken generously and kept to
-  // FEEDBACK_CLIENT_MAX / FEEDBACK_CLIENT_DIAGNOSTICS_MAX by the service, so a long user agent never loses a report.
-  table.add('feedback.create', (params, ctx) => {
-    const o = input(params);
-    // Bridge 20.11.2026: a page from an older build (a cached PWA, the iPhone web app) still sends its recordings' ids –
-    // taken as "dictated" and otherwise ignored, so its report goes (a report never carries a recording).
-    onlyKeys(o, ['kind', 'text', 'imageFileIds', 'dictated', 'audioFileIds', 'view', 'conversationId', 'clientId', 'client', 'clientDiagnostics']);
-    const dictated = optBool(o, 'dictated') || (Array.isArray(o.audioFileIds) && o.audioFileIds.length > 0) || undefined;
-    const clientId = optClientId(o);
-    const images = imageFileIds(o);
-    const client = optText(o, 'client', { max: 4 * FEEDBACK_CLIENT_MAX, multiline: true });
-    const clientDiagnostics = optText(o, 'clientDiagnostics', { max: 5 * FEEDBACK_CLIENT_DIAGNOSTICS_MAX, multiline: true });
-    return ctx.extras.feedback.create({
-      kind: optOneOf(o, 'kind', FEEDBACK_KINDS),
-      text: text(o, 'text', { max: 20_000, multiline: true }),
-      ...(images?.length ? { imageFileIds: images } : {}),
-      view: optText(o, 'view', { max: 120 }),
-      conversationId: optId(o, 'conversationId'),
-      ...(dictated ? { dictated } : {}),
-      ...(clientId ? { clientId } : {}),
-      ...(client ? { client } : {}),
-      ...(clientDiagnostics ? { clientDiagnostics } : {}),
-      author: HUMAN_ID,
-    });
-  }, CHAT);
-  table.add('feedback.list', (_params, ctx) => ctx.extras.feedback.list(), CHAT);
   // B-055: `receiving` (this PC holds the team's key: Settings › Feedback shows the inbox) only ever for the owner.
   table.add('feedback.status', (_params, ctx) => {
     const status = ctx.extras.feedback.status?.();
@@ -85,18 +41,6 @@ export function register(table: HandlerTable): void {
     const body = text(o, 'text', { max: 20_000, multiline: true });
     return ctx.extras.feedback.context?.(body) ?? { text: body };
   }, CHAT);
-  table.add('feedback.send', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['id', 'visibility']);
-    const visibility = o.visibility === undefined ? 'public' : oneOf(o, 'visibility', ['public', 'private'] as const);
-    return ctx.extras.feedback.send(text(o, 'id', { max: 128 }), { reveal: ctx.scope.kind === 'owner', visibility });
-  }, CHAT);
-  table.add('feedback.dismiss', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['id']);
-    return ctx.extras.feedback.dismiss(text(o, 'id', { max: 128 }));
-  }, CHAT);
-
   // ---------------------------------------------------------------- the app's look
   const theme: Handler<'theme.get'> = (_params, ctx) => ({ css: readTheme(ctx.services.paths.data, ctx.services.log) });
   table.add('theme.get', theme, 'any');

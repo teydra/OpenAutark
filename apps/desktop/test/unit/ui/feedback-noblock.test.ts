@@ -1,14 +1,13 @@
-// Owner 24.11.2026 ("kein PC hat Vorrang, jeder PC ist gleich"; after a lost connection to the runtime the dock said "Not
-// sent", could not be closed and "Send again" never connected): the feedback dock closes in every state, the desktop window
-// sends itself straight to the mailbox like a phone and waits for no runtime, "Send again" shows only while a new try can go,
-// and a report that waits in the window goes out by itself later (src/ui/feedback: FeedbackPanel.tsx, outbox.ts, delivery.ts, direct.ts).
+// Owner 24.11.2026 ("kein PC hat Vorrang, jeder PC ist gleich"): the feedback dock closes in every state, the desktop window sends
+// itself straight to the mailbox like a phone and waits for no runtime, and a report that waits in the window goes out by itself
+// later (src/ui/feedback: FeedbackPanel.tsx, outbox.ts, delivery.ts, direct.ts). Einfach-Runde 29.11.2026: there is no "Send again"
+// and no runtime route any more – the outbox is the only place a report waits.
 // Owns: these assertions. Never: a real mailbox, runtime or window.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RpcError } from '../../../src/ui/lib/rpc.ts';
-import { canSendAgain, heldText, sendAgainFailedLine } from '../../../src/ui/feedback/delivery.ts';
+import { heldText } from '../../../src/ui/feedback/delivery.ts';
 import { DirectFailed, letterOf, sealWeb } from '../../../src/ui/feedback/direct.ts';
 import { generateReceiverKeys, openReport } from '../../../src/runtime/feedback/seal.ts';
 import { CONTEXT_WAIT_MS, FeedbackOutbox, runtimeContext } from '../../../src/ui/feedback/outbox.ts';
@@ -16,10 +15,12 @@ import type { OutboxEntry, Outcome } from '../../../src/ui/feedback/outbox.ts';
 import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 
 const read = (file: string) => readFileSync(new URL(`../../../src/ui/feedback/${file}`, import.meta.url), 'utf8');
+/** The file without its comment lines (the header says what is gone; the code must not use it). */
+const code = (file: string) => read(file).split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*\*)/.test(line)).join('\n');
 
 function entry(change: Partial<OutboxEntry> = {}): OutboxEntry {
   return {
-    clientId: 'fc-lq3k9-0123456789abcdef01234567', at: 1_000_000, send: true, text: 'The sidebar flickers', where: { view: '#/chat/ch_1' },
+    clientId: 'fc-lq3k9-0123456789abcdef01234567', at: 1_000_000, text: 'The sidebar flickers', where: { view: '#/chat/ch_1' },
     client: 'Autark 0.3.20 · Windows 11 · 1440×900 · en', ...change,
   };
 }
@@ -32,69 +33,44 @@ function memoryKv(): KeyValue & { map: Map<string, unknown> } {
   };
 }
 
-test('the dock\'s close arrow stands in every state – also after Send (held, not sent) – and closes without losing the report', () => {
+test('the dock\'s close arrow stands in every state – also after Send while the report waits – and closes without losing the report', () => {
   const panel = read('FeedbackPanel.tsx');
-  const doneDock = panel.slice(panel.indexOf('if (held || done) {'), panel.indexOf('const listening ='));
-  assert.ok(doneDock.length > 100, 'the result dock was found');
-  const arrow = doneDock.indexOf('class="icon-button feedback-close"');
-  assert.ok(arrow >= 0, 'the result dock has the same arrow as the draft');
-  assert.match(doneDock.slice(arrow, arrow + 250), /onClick=\{props\.onClose\}/);
-  assert.ok(arrow < doneDock.indexOf('feedback-done'), 'before the line, where the draft has it');
-  assert.doesNotMatch(doneDock.slice(arrow, arrow + 250), /disabled/, 'never disabled by a send on its way');
-  const draftDock = panel.slice(panel.indexOf('const listening ='));
+  const heldDock = panel.slice(panel.indexOf('if (held) {'), panel.indexOf('const taking ='));
+  assert.ok(heldDock.length > 100, 'the held dock was found');
+  const arrow = heldDock.indexOf('class="icon-button feedback-close"');
+  assert.ok(arrow >= 0, 'the held dock has the same arrow as the draft');
+  assert.match(heldDock.slice(arrow, arrow + 250), /onClick=\{props\.onClose\}/);
+  assert.ok(arrow < heldDock.indexOf('feedback-done'), 'before the line, where the draft has it');
+  assert.doesNotMatch(heldDock.slice(arrow, arrow + 250), /disabled/, 'never disabled by a send on its way');
+  const draftDock = panel.slice(panel.indexOf('const taking ='));
   const draftArrow = draftDock.indexOf('class="icon-button feedback-close"');
   assert.ok(draftArrow >= 0);
   assert.doesNotMatch(draftDock.slice(draftArrow, draftArrow + 250), /disabled/, 'nor while sending');
   assert.match(panel, /Owner 24\.11\.2026 \("kein PC hat Vorrang/, 'the file header says so');
-});
-
-test('"Send again" shows only while a new try can go: online, and no "Send again" of this result failed', () => {
-  assert.equal(canSendAgain('local', true), true);
-  assert.equal(canSendAgain('local', true, true), false, 'a failed one takes it away');
-  assert.equal(canSendAgain('local', true, false, false), false, 'offline: nothing to try');
-  assert.equal(canSendAgain('local', true, false, true), true, 'back online: it is there again');
-  assert.equal(canSendAgain('sent', true), false);
-  assert.equal(canSendAgain('local', undefined), false);
-  const panel = read('FeedbackPanel.tsx');
-  assert.match(panel, /canSendAgain\(report\.status, sending, againFailed, online\)/);
-  assert.match(panel, /catch \(err\) \{\s*setAgainFailed\(true\);\s*setError\(sendAgainFailedLine\(err\)\);/, 'a failure hides the button and says why');
-});
-
-test('a failed "Send again" says the report goes by itself; a held report says where it waits', () => {
-  for (const reason of ['offline', 'timeout', 'server']) {
-    assert.equal(sendAgainFailedLine(new RpcError({ code: 'unavailable', message: 'x', details: { reason } })), 'Still not sent – it goes by itself when the connection is back.');
-  }
-  assert.equal(sendAgainFailedLine(new RpcError({ code: 'unavailable', message: 'The mailbox refused the report.', details: { reason: 'refused' } })), 'The mailbox refused the report.');
+  assert.doesNotMatch(code('FeedbackPanel.tsx'), /Send again|sendReport\(|feedback\.send|feedback\.create/, 'no second way: a waiting report goes by itself');
   assert.equal(heldText('window'), 'Saved in this window – it goes by itself as soon as there is a connection.');
 });
 
-test('the desktop window sends itself like a phone: no bridge condition on direct, the online listener, the first flush', () => {
+test('the desktop window sends itself like a phone: no bridge condition on the send, the online listener, the first flush', () => {
   const outbox = read('outbox.ts');
-  assert.doesNotMatch(outbox, /bridge \? \{\}/, 'direct is not left to the runtime in the window');
-  assert.match(outbox, /direct: async \(entry: OutboxEntry\) =>/);
-  assert.doesNotMatch(outbox, /!bridge\) window\.addEventListener/);
+  assert.match(outbox, /send: async \(entry\) =>/);
+  assert.doesNotMatch(code('outbox.ts'), /feedback\.create|feedback\.send|uploadRef/, 'nothing goes through a runtime but its optional context');
   assert.match(readFileSync(new URL('../../../src/ui/lib/outbox.ts', import.meta.url), 'utf8'), /window\.addEventListener\('online'/, 'the shared loop listens for `online`');
   assert.match(outbox, /feedbackOutbox\.watch\(\)/, 'every (re)connect and `online` flush, by the outbox\'s one loop');
   assert.doesNotMatch(outbox, /setInterval/, 'no flat interval of its own: the loop waits by shared/flow/again.ts');
-  assert.doesNotMatch(outbox, /if \(online\(\) \|\| !bridge\) void flushFeedback\(\)/, 'the window flushes at start whether or not the runtime answers');
-  const delivery = read('delivery.ts');
-  assert.match(delivery, /const sendsItself = builtInReceiver\(\) !== null;/, 'Send, not Save, without asking the runtime');
+  assert.doesNotMatch(code('delivery.ts'), /rpc\.call|feedback\.status|feedbackSending/, 'Send needs no answer of a runtime');
 });
 
-test('a report that waits while the runtime is away and the internet is gone goes out by itself, quietly, once a try works – no runtime call', async () => {
+test('a report that waits while there is no internet goes out by itself, quietly, once a try works – no runtime call', async () => {
   const kv = memoryKv();
   let internet = false;
-  const runtime: string[] = [];
   const arrived: string[] = [];
   const outbox = new FeedbackOutbox({
-    kv, now: () => 1_000_500, online: () => false, // the link to the company's runtime is dead throughout
-    upload: async () => { runtime.push('upload'); return 'f'; },
-    create: async () => { runtime.push('create'); throw new Error('no runtime'); },
-    send: async () => { runtime.push('send'); throw new Error('no runtime'); },
-    direct: async (e) => {
+    kv, now: () => 1_000_500,
+    send: async (e) => {
       if (!internet) throw new DirectFailed('Feedback could not be sent right now; it goes by itself later.', false);
       arrived.push(e.clientId);
-      return { id: e.clientId, status: 'sent', receiptId: e.clientId };
+      return { id: e.clientId, receiptId: e.clientId };
     },
   });
   const report = entry();
@@ -109,24 +85,7 @@ test('a report that waits while the runtime is away and the internet is gone goe
   await outbox.flush((outcome) => outcomes.push(outcome)); // the interval / the online event
   assert.deepEqual(kinds(), ['sent']);
   assert.deepEqual(arrived, [report.clientId]);
-  assert.deepEqual(runtime, [], 'the runtime was never asked');
   assert.equal(kv.map.size, 0);
-});
-
-test('a direct send whose answer got lost and a later runtime try file the same report under the same clientId', async () => {
-  const creates: string[] = [];
-  let tries = 0;
-  const outbox = new FeedbackOutbox({
-    kv: null, now: () => 1_000_500, online: () => true,
-    upload: async () => 'f',
-    create: async (params) => { creates.push(params.clientId ?? ''); return { id: 'fb_1', status: 'local', text: params.text } as never; },
-    send: async () => ({ id: 'fb_1', status: 'sent', receiptId: 'fc-lq3k9-0123456789abcdef01234567' }) as never,
-    direct: async () => { tries += 1; throw new DirectFailed('Feedback could not be sent right now; it goes by itself later.', false); },
-  });
-  const report = entry();
-  assert.equal((await outbox.deliver(report)).kind, 'sent');
-  assert.equal(tries, 1);
-  assert.deepEqual(creates, [report.clientId], 'the runtime files it under the id the mailbox letter has (409 there = it arrived)');
 });
 
 test('the runtime\'s part goes along only when it is quick; late, failing or missing it never holds the report', async () => {
@@ -142,7 +101,7 @@ test('the runtime\'s part goes along only when it is quick; late, failing or mis
 
 test('the window\'s letter carries the runtime\'s part, redacted again; without it the page\'s own redaction stands alone', async () => {
   const keys = generateReceiverKeys();
-  const open = async (context?: Parameters<typeof letterOf>[2]) => JSON.parse(openReport(keys.privateKey, await sealWeb(keys.publicKey, await letterOf(entry({ text: 'My key is password: hunter2' }), '0.3.20', context))).toString('utf8'));
+  const open = async (context?: Parameters<typeof letterOf>[2]) => JSON.parse(openReport(keys.privateKey, await sealWeb(keys.publicKey, letterOf(entry({ text: 'My key is password: hunter2' }), '0.3.20', context))).toString('utf8'));
   const withContext = await open({ text: 'Words as the runtime blacked them out', diagnostics: '2026-11-24 error engine failed: password = hunter2', company: 'company-2' });
   assert.equal(withContext.text, 'Words as the runtime blacked them out', 'the runtime\'s version of the words');
   assert.match(withContext.diagnostics, /engine failed/);

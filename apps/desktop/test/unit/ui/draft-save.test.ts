@@ -1,5 +1,5 @@
-// Composer drafts (ui/chat/composer/draft.ts): a save that went down with the connection is written
-// again – the draft as it is then – once rpc reconnects, so an attached dictation take the
+// Composer drafts (ui/chat/composer/draft.ts): a save that went down with the connection stays an entry of the page's
+// outbox and is written again – the draft as it is then – once rpc reconnects, so an attached dictation take the
 // runtime's blob clean-up waits for reaches the drafts table; a save that went through or one the
 // runtime refused is not repeated, and a pending change saves the draft on its own.
 // Owns: these assertions only. Never: a real runtime (rpc.call and rpc.onOpen are fakes).

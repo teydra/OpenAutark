@@ -1,39 +1,14 @@
-// Feedback delivery in words (src/ui/feedback/delivery.ts): the one action says Send only where this build can send
-// (Save while that is unknown), and the result line names where the report is – on a phone "your PC" – or, sent,
-// its short report number (B-085).
+// Feedback delivery in words (src/ui/feedback/delivery.ts): the one action says Send (Einfach-Runde 29.11.2026: every page
+// sends itself, so there is no Save and no "Send again"), and the screenshot row promises nothing public. No text names a PC.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canSendAgain, doneText, sendAgainLabel, sendLabel, SHOT_HINT, SHOT_LABEL, SHOT_MISSING } from '../../../src/ui/feedback/delivery.ts';
+import { readFileSync } from 'node:fs';
+import { heldText, sendLabel, SHOT_HINT, SHOT_LABEL, SHOT_MISSING } from '../../../src/ui/feedback/delivery.ts';
 
-test('the one action says Send only where this build can send, Save while unknown or not set up', () => {
-  assert.equal(sendLabel(true, false), 'Send');
-  assert.equal(sendLabel(true, true), 'Sending…');
-  assert.equal(sendLabel(false, false), 'Save');
-  assert.equal(sendLabel(undefined, false), 'Save', 'unknown: only saves');
-  assert.equal(sendLabel(false, true), 'Saving…');
-});
-
-test('the result line: sent with its number, received, not sent, or saved on the PC (a phone names "your PC")', () => {
-  assert.equal(doneText({ status: 'sent', receiptId: '6f9619ff-8b86-4011-b42d-00cf4fc964ff' }, true, true), 'Sent. Report no. 6F9619FF');
-  assert.equal(doneText({ status: 'sent' }, true, true), 'Sent.', 'an older sent report without a receipt');
-  assert.equal(doneText({ status: 'received' }, true, false), 'Received.');
-  assert.equal(doneText({ status: 'local' }, true, true), 'Not sent. Your report is saved on this PC.', 'an unconfirmed attempt says it did not go');
-  assert.equal(doneText({ status: 'local' }, true, false), 'Not sent. Your report is saved on your PC.');
-  assert.equal(doneText({ status: 'local' }, false, true), 'Saved on this PC – sending is not set up.');
-  assert.equal(doneText({ status: 'local' }, false, false), 'Saved on your PC – sending is not set up.');
-  assert.equal(doneText({ status: 'local' }, undefined, true), 'Saved on this PC.', 'only saved while sending was unknown: never "Not sent"');
-});
-
-test('an unconfirmed send offers "Send again" in the Close cell, only where sending works', () => {
-  assert.equal(canSendAgain('local', true), true);
-  assert.equal(canSendAgain('queued', true), true);
-  assert.equal(canSendAgain('sent', true), false, 'confirmed: Close');
-  assert.equal(canSendAgain('received', true), false);
-  assert.equal(canSendAgain('local', false), false, 'sending is not set up: Close');
-  assert.equal(canSendAgain('local', undefined), false, 'unknown: nothing that could send');
-  assert.equal(sendAgainLabel(false), 'Send again');
-  assert.equal(sendAgainLabel(true), 'Sending…');
+test('the one action says Send, Sending… while it goes', () => {
+  assert.equal(sendLabel(false), 'Send');
+  assert.equal(sendLabel(true), 'Sending…');
 });
 
 test('the screenshot row is short and promises nothing public', () => {
@@ -41,4 +16,13 @@ test('the screenshot row is short and promises nothing public', () => {
   assert.equal(SHOT_HINT, 'Paint over anything private.');
   assert.equal(SHOT_MISSING, 'The window could not be captured.');
   for (const text of [SHOT_LABEL, SHOT_HINT, SHOT_MISSING]) assert.doesNotMatch(text, /GitHub|public/i);
+});
+
+test('owner 29.11.2026: no feedback text the person reads says "the PC" or "your PC"', () => {
+  const read = (file: string) => readFileSync(new URL(`../../../src/${file}`, import.meta.url), 'utf8');
+  for (const text of [heldText('window'), heldText('phone'), heldText('browser')]) assert.doesNotMatch(text, /\b(the|your) PC\b/);
+  for (const file of ['ui/feedback/FeedbackPrivacy.tsx', 'ui/feedback/delivery.ts', 'ui/feedback/outbox.ts', 'runtime/tools/builtin/feedback.ts']) {
+    const strings = read(file).split('\n').filter((line) => !line.trim().startsWith('//') && !line.trim().startsWith('*') && !line.trim().startsWith('/**'));
+    assert.doesNotMatch(strings.join('\n'), /\b(the|your) PC\b/i, file);
+  }
 });

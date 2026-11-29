@@ -2,6 +2,10 @@
 // WAVE_FORMAT_EXTENSIBLE too, any channel count mixed down to mono), raw PCM16 LE, band-limited
 // resampling (windowed sinc, so 48 kHz → 16 kHz keeps no aliasing) and writing PCM16 WAV. The runtime's
 // local recognizer feeds on 16 kHz mono floats; a page may encode its take with encodeWav before upload.
+// Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once
+// (voiced.ts): every recorded file of the app is written by pcm16Wav / encodeWav here – the floating button's page too, which
+// has no imports and so carries pcm16Bytes, resample and pcm16Wav as their own source (main/float-bar-page.ts): those three
+// functions use nothing outside themselves, and must stay so.
 // Owns: these conversions. Never: I/O, decoding compressed formats (webm, ogg, mp3 stay with a service).
 
 export interface MonoAudio { samples: Float32Array; sampleRate: number }
@@ -67,14 +71,11 @@ export function pcm16Samples(bytes: Uint8Array): Float32Array {
   return out;
 }
 
-/** Zero crossings of the windowed sinc on each side (quality vs. time; 8 keeps the stop band well below speech). */
-const ZEROS = 8;
-/** Kernel table steps per input sample (the tap of a distance is looked up, not computed). */
-const STEPS = 512;
-
-/** Band-limited resampling (Hann-windowed sinc; below the lower Nyquist rate, so downsampling does not alias). */
+/** Band-limited resampling (Hann-windowed sinc; below the lower Nyquist rate, so downsampling does not alias). Self-contained. */
 export function resample(samples: Float32Array, from: number, to: number): Float32Array {
   if (from === to || !samples.length) return samples;
+  const ZEROS = 8; // zero crossings of the windowed sinc on each side (quality vs. time; 8 keeps the stop band well below speech)
+  const STEPS = 512; // kernel table steps per input sample (the tap of a distance is looked up, not computed)
   const ratio = to / from;
   const cutoff = Math.min(1, ratio) * 0.97;
   const half = Math.ceil(ZEROS / cutoff);
@@ -101,27 +102,33 @@ export function resample(samples: Float32Array, from: number, to: number): Float
   return out;
 }
 
-/** Floats → PCM16 LE bytes (clipped). */
+/** Floats → PCM16 LE bytes (clipped). Self-contained. */
 export function pcm16Bytes(samples: Float32Array): Uint8Array {
   const out = new Uint8Array(samples.length * 2);
   const view = new DataView(out.buffer);
   for (let index = 0; index < samples.length; index++) {
     const value = Math.max(-1, Math.min(1, samples[index] || 0));
-    view.setInt16(index * 2, Math.round(value * 32767), true);
+    view.setInt16(index * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true); // −1 is −32768, +1 is 32767
   }
+  return out;
+}
+
+/** A mono PCM16 WAV file of PCM16 LE bytes (one or several chunks; 16 kHz is the app's rate for speech). Self-contained. */
+export function pcm16Wav(chunks: readonly Uint8Array[], sampleRate = 16_000): Uint8Array {
+  const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+  const out = new Uint8Array(44 + size);
+  const view = new DataView(out.buffer);
+  const text = (at: number, value: string) => { for (let i = 0; i < 4; i++) out[at + i] = value.charCodeAt(i); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + size, true); text(8, 'WAVE');
+  text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, 'data'); view.setUint32(40, size, true);
+  let at = 44;
+  for (const chunk of chunks) { out.set(chunk, at); at += chunk.byteLength; }
   return out;
 }
 
 /** A mono PCM16 WAV file of `samples`. */
 export function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array {
-  const pcm = pcm16Bytes(samples);
-  const out = new Uint8Array(44 + pcm.byteLength);
-  const view = new DataView(out.buffer);
-  const text = (at: number, value: string) => { for (let i = 0; i < 4; i++) out[at + i] = value.charCodeAt(i); };
-  text(0, 'RIFF'); view.setUint32(4, 36 + pcm.byteLength, true); text(8, 'WAVE');
-  text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, PCM, true); view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  text(36, 'data'); view.setUint32(40, pcm.byteLength, true);
-  out.set(pcm, 44);
-  return out;
+  return pcm16Wav([pcm16Bytes(samples)], sampleRate);
 }

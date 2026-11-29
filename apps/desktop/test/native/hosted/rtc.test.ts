@@ -21,7 +21,8 @@ import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { fromUtf8 } from '../../../src/ui/hosted/bytes.ts';
 import { connectChannel, type SecureChannel } from '../../../src/ui/hosted/channel.ts';
 import { httpFetch } from '../../../src/ui/hosted/http.ts';
-import { AGAIN_MS, MAX_BUFFERED, PIECE, RtcPipe, RtcPlan, RtcWay, type DataChannelLike, type PeerLike, type RtcEnv } from '../../../src/ui/hosted/rtc.ts';
+import { PACE, againIn } from '../../../src/shared/flow/again.ts';
+import { MAX_BUFFERED, PIECE, RtcPipe, RtcPlan, RtcWay, type DataChannelLike, type PeerLike, type RtcEnv } from '../../../src/ui/hosted/rtc.ts';
 import { MAX_SDP, allowedAddress, ownCandidate, pcCandidate, readOffer, rtcConfig, stunOf } from '../../../src/ui/hosted/rtc-signal.ts';
 import { StreamMux } from '../../../src/ui/hosted/streams.ts';
 import { pcIdentity, phoneKey, tunnelPair, until } from '../../unit/hosted/rig.ts';
@@ -166,18 +167,21 @@ test('a piece out of shape, text inside a frame or a send buffer past 16 MiB end
   assert.ok(slow.closed, 'too slow: the tunnel takes over');
 });
 
-test('the plan: 30 s, 2 min, then 10 min; at once after a resume; never on an A that said no; never after refused', () => {
+test('the plan: the send pace (5 s doubling to 60 s); at once after a resume; never on an A that said no; never after refused', () => {
   const plan = new RtcPlan();
   const a = {};
   assert.equal(plan.due(a, 0), true);
   plan.ended(a, 'timeout', 0);
-  assert.deepEqual([plan.due(a, 29_999), plan.due(a, 30_000), plan.wait(a, 0)], [false, true, AGAIN_MS[0]]);
-  plan.ended(a, 'failed', 30_000);
-  assert.equal(plan.wait(a, 30_000), 120_000);
-  plan.ended(a, 'lost', 150_000);
-  assert.equal(plan.wait(a, 150_000), 600_000);
-  plan.ended(a, 'busy', 750_000);
-  assert.equal(plan.wait(a, 750_000), 600_000, 'it stays at 10 min');
+  assert.deepEqual([plan.due(a, 4_999), plan.due(a, 5_000), plan.wait(a, 0)], [false, true, againIn(1, PACE.send)]);
+  plan.ended(a, 'failed', 5_000);
+  assert.equal(plan.wait(a, 5_000), 10_000);
+  plan.ended(a, 'lost', 15_000);
+  assert.equal(plan.wait(a, 15_000), 20_000);
+  for (let i = 0, at = 35_000; i < 3; i++, at += 60_000) plan.ended(a, 'busy', at);
+  assert.equal(plan.wait(a, 155_000), 60_000, 'it stays at 1 min');
+  plan.carried();
+  plan.ended(a, 'lost', 0);
+  assert.equal(plan.wait(a, 0), 5_000, 'a way that carried starts the pace over');
   plan.check();
   assert.equal(plan.due(a, 750_001), true, 'a resume or network change tries at once');
   plan.ended(a, 'closed', 0);

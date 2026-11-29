@@ -4,6 +4,7 @@
 // Owns: interface shapes only. Keep methods few and meaningful; add, never silently change.
 
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
+import type { HearOptions, Hearing } from '../voice/hear-file.ts';
 
 /** 'ready' = a speech-to-text model and account are connected; 'off' = turned off in Settings; 'missing' = none connected. */
 export type SpeechToTextState = 'ready' | 'off' | 'missing';
@@ -17,12 +18,13 @@ export interface SpeechToText {
    */
   transcribe(input: { fileId: string; language?: string; chatId?: string }): Promise<{ text: string; confidence?: number }>;
   /**
-   * Agent hearing: the cached transcript of a stored recording, else one transcription (one at a
-   * time across all callers), secret-redacted and cached in the file's text column. Rejects with a
-   * user-safe WorkforceError (not set up, too large, provider failure, no words heard). `dictation`: a person's
-   * voice message (media/dictation.ts) – heard as dictation (unsure places marked, the chat as a listener's context).
+   * The one job "hear this file" (Einfach-Runde 29.11.2026; voice/hear-file.ts): the text stored with the file when
+   * there is one, else one hearing on the one chain of ways (the same for every caller; files for agents one at a
+   * time), secret-redacted and stored in the file's text column. purpose 'dictation': text for the person's field (the
+   * unsure places as `marks`, '' when no words were heard); 'file': plain text for an agent (rejects when nothing was
+   * said). Rejects with a user-safe WorkforceError that says what is missing (not set up, too large, provider failure).
    */
-  transcript(fileId: string, dictation?: { chatId?: string }): Promise<string>;
+  hearFile(fileId: string, options: HearOptions): Promise<Hearing>;
   /** B-047 D14 (voice/local/service.ts): this PC's local speech models and whether the engine runs here. */
   localModels(): LocalSpeechModels;
   /** B-047 D14: downloads a local speech model and chooses it unless `choose` says no (progress: bus 'voice.pull'). */

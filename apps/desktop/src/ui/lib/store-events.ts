@@ -1,5 +1,7 @@
 // Event wiring: applies runtime deltas to the store signals and holds the `chat:<id>` topics of the listed chats
 // and the open one. Called once from main.tsx.
+// Einfach-Runde 29.11.2026: a chat's summary event puts its `last` into the chat's line list (store.ts upsertChat) – the
+// conversations signal keeps no copy of the line.
 // Owns: event → signal mapping, the chat list's `chat:<id>` topics, the one start notice (RC1), when a toast is
 // seen already (its chat or the Tasks page open), the For-you clock's timing (F04); the calendar's events are applied
 // by lib/day-store.ts (wireDay, called here). Who works for a chat arrives
@@ -12,7 +14,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
   accounts, activeConversationId, activity, agents, archivedAgents, conversations, dropMessage, forgetChat, loadAll, models,
-  putMessage, removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, usage,
+  putMessage, removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
@@ -88,7 +90,7 @@ export function wireEvents(): void {
   rpc.onOpen(() => { void loadAll(); });
 
   // chats / messages
-  rpc.on('conversation.upserted', (chat) => upsertById(conversations, chat));
+  rpc.on('conversation.upserted', (chat) => { upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
   rpc.on('conversation.removed', ({ id }) => { removeById(conversations, id); forgetChat(id); });
   rpc.on('message.created', (message) => putMessage(message, true));
   rpc.on('message.updated', (message) => putMessage(message));
@@ -151,7 +153,7 @@ export function wireEvents(): void {
     const open = activeConversationId.value;
     const wanted = new Set<Topic>();
     if (open) wanted.add(`chat:${open}`);
-    const newest = conversations.value.slice().sort((a, b) => (b.lastPreview?.at ?? b.updatedAt) - (a.lastPreview?.at ?? a.updatedAt));
+    const newest = conversations.value.slice().sort((a, b) => (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt));
     for (const chat of newest) {
       if (wanted.size >= CHAT_TOPICS) break;
       wanted.add(`chat:${chat.id}`);

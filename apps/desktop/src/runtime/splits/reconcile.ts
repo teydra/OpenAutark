@@ -17,6 +17,7 @@
 
 import { SPLIT_LIMITS, type Split } from '../../shared/model/splits.ts';
 import type { Run } from '../../shared/model/runs.ts';
+import { restartNote } from '../agents/restart-note.ts';
 import type { Dispatcher, RunJournal } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { cutByShutdown } from '../runs/journal.ts';
@@ -35,7 +36,7 @@ export const SHUTDOWN_CUT = 'The runtime stopped while the split ran.';
  * The input note of the attempt after a restart put the part back (service.inputFor): live test L7 – with only the
  * generic recap of the cut attempt's calls, a part once would not repeat its harmless command and reported it unverified.
  */
-export const RESTART_NOTE = 'The app restarted while I worked on this part; its earlier attempt is gone, and reads and checks are safe to repeat.';
+export const RESTART_NOTE = restartNote({ cause: 'restart', part: true }); // one wording (Einfach-Runde 29.11.2026)
 
 /** Did a restart put this part back (the text its put-back left on it – boot: RESTART_AGAIN; a graceful stop: SHUTDOWN_CUT)? */
 export function putBackByRestart(error: string | undefined): boolean {

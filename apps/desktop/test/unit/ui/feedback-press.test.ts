@@ -10,7 +10,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HOLD_MS, KeyPress, PressTracker } from '../../../src/ui/feedback/press.ts';
 import type { Schedule } from '../../../src/ui/feedback/press.ts';
-import { HOLD_MS as MIC_HOLD_MS } from '../../../src/ui/feedback/bridge.ts';
 import { FEEDBACK_COMBO, FeedbackKey, pageKey } from '../../../src/shared/api/workspace-browser-keys.ts';
 import type { KeyInput } from '../../../src/shared/api/workspace-browser-keys.ts';
 
@@ -41,7 +40,6 @@ function setup(canHold = true) {
 
 test('one hold threshold for the cell and the mic button: 300 ms', () => {
   assert.equal(HOLD_MS, 300);
-  assert.equal(MIC_HOLD_MS, HOLD_MS);
 });
 
 test('pointer down reports the press first; a release before HOLD_MS is a tap from the pointer', () => {

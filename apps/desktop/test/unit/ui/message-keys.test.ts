@@ -70,6 +70,6 @@ test('the message shows the masked text and the line; the menu offers Save as se
   assert.match(item, /keys\.length > 0 && !editing && <KeysLine/);
   assert.match(item, /class="text-button message-keys-show"/, 'Show and Hide share one fixed cell');
   assert.match(read('src/ui/chat/MessageActions.tsx'), /markedSecret\(message, selected\)[\s\S]{0,120}'Save as secret'/);
-  assert.match(read('src/ui/chat/pending-sends.ts'), /noteSavedKeys\(line\.params\.body, message\.body\)/);
+  assert.match(read('src/ui/chat/pending-sends.ts'), /noteSavedKeys\(line\.body, message\.body\)/);
   assert.match(read('src/ui/styles/chat.css'), /\.message-keys \.message-keys-show \{ min-width: 34px;/);
 });

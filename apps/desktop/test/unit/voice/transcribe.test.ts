@@ -11,6 +11,9 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { encodeWav } from '../../../src/shared/voice/wav.ts';
 import { join, RATE, rumble, silence, speech, tap } from '../../helpers/voice-signals.ts';
 
+/** What an agent asks of hearFile: the plain text of a file. */
+const FILE = { purpose: 'file' as const };
+
 const FILE_ID = 'c'.repeat(64);
 
 function account(patch: Partial<Account> = {}): Account {
@@ -87,7 +90,7 @@ test('the key never comes back in the text; errors are clear and user-safe', asy
   const code = async (options: Parameters<typeof setup>[0], input = { fileId: FILE_ID }) => {
     try { await setup(options).transcriber.transcribe(input); return 'ok'; } catch (error) { assert.ok(error instanceof WorkforceError, String(error)); return `${error.code}: ${error.message}`; }
   };
-  assert.match(await code({ account: undefined }), /^unavailable: Speech to text is not set up yet: this PC downloads its speech model/);
+  assert.match(await code({ account: undefined }), /^unavailable: Speech to text is not set up yet: nothing here can turn speech into text/);
   assert.match(await code({ functions: { stt: 'off' } }), /^unavailable: Speech to text is turned off/);
   assert.match(await code({ account: undefined, functions: { stt: 'openai:whisper-1' } }), /^unavailable: The chosen speech-to-text model is not available/);
   assert.match(await code({ account: account({ provider: 'anthropic', baseUrl: undefined }) }), /^bad_request: This account offers no transcription endpoint/);
@@ -156,12 +159,12 @@ test('SM9: a dictation without words is empty text, not a failure; agent hearing
     const invalid = (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /invalid answer/.test(error.message);
     for (let i = 0; i < 3; i++) await assert.rejects(bad.transcriber.transcribe({ fileId: FILE_ID }), invalid, `${JSON.stringify(broken)}: no dictation slot was left taken`);
     Object.assign(bad.services as unknown as Record<string, unknown>, { db: undefined, secrets: { redact: (text: string) => text }, log: { debug() {} } });
-    await assert.rejects(bad.transcriber.transcript(FILE_ID), invalid, 'agent hearing refuses it the same way');
+    await assert.rejects(bad.transcriber.hearFile(FILE_ID, FILE), invalid, 'agent hearing refuses it the same way');
   }
 
   const agent = setup({ respond: () => new Response(JSON.stringify({ text: '   ' })) });
   Object.assign(agent.services as unknown as Record<string, unknown>, { db: undefined, secrets: { redact: (text: string) => text }, log: { debug() {} } });
-  await assert.rejects(agent.transcriber.transcript(FILE_ID), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /no usable text/.test(error.message));
+  await assert.rejects(agent.transcriber.hearFile(FILE_ID, FILE), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /no usable text/.test(error.message));
 });
 
 /** Gives the fake store the blob clean-up's side (files/cleanup.ts Reclaimer) and a clock; records what it queues, due when. */
@@ -200,7 +203,7 @@ test('SM9: a heard dictation take goes to the blob clean-up after a hold; a fail
   const agent = setup();
   Object.assign(agent.services as unknown as Record<string, unknown>, { db: undefined, secrets: { redact: (text: string) => text }, log: { debug() {} } });
   const agentQueued = withReclaimer(agent.services).queued;
-  assert.equal(await agent.transcriber.transcript(FILE_ID), 'Hello Workforce');
+  assert.equal((await agent.transcriber.hearFile(FILE_ID, FILE)).text, 'Hello Workforce');
   assert.deepEqual(agentQueued, [], 'an agent hears a file that a message or the library still holds');
 
   const broken = setup();

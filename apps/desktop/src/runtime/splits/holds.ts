@@ -5,13 +5,14 @@
 // in all (REDELIVERY_MAX_AGE_MS from its first hold); after that its end counts like any retryable failure. In memory: a
 // restart starts held parts again (reconcile pumps).
 // Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – the pause is againIn(holds, PACE.work).
+// A held part's next attempt reads one line why it runs again (note(), agents/restart-note.ts; service.inputFor puts it in its input).
 // Owns: the due times of held parts and their wake-up. Never: starts a part (the runner pumps) or reads its runs.
 
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { REDELIVERY_MAX_AGE_MS } from '../agents/redelivery.ts';
 import { OutageTracker } from '../agents/outages.ts';
+import { restartNote } from '../agents/restart-note.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
-
 
 export const WAIT_TEXT = 'No account can run it right now (a usage limit or an outage); it starts again when one can.';
 
@@ -40,6 +41,14 @@ export class SplitHolds {
     this.until.set(splitId, Math.min(now + againIn(count, PACE.work), first + REDELIVERY_MAX_AGE_MS));
     this.arm();
     return true;
+  }
+
+  /**
+   * The line the part's next attempt reads when it was held for an account (agents/restart-note.ts, the one wording of a
+   * restart); undefined for a part that was never held. Kept until the part ends (clear).
+   */
+  note(splitId: string): string | undefined {
+    return this.since.has(splitId) ? restartNote({ cause: 'wait', part: true }) : undefined;
   }
 
   /** The part is held and not due yet. */

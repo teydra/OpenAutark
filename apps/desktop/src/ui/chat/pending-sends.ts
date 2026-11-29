@@ -2,133 +2,229 @@
 // line in the page's one outbox (lib/outbox.ts, 'chat:<id>') before anything goes out, under an id this page makes –
 // the message's id on every PC (runtime/chat/message-repo.ts messageIdFor), so the same line given twice, to one PC or
 // to two that sync later, is one line. The contract:
-// - the chat shows the line at its end as sending (PendingMessages.tsx) from the tap until its stored message is there;
+// - the line is an ordinary Message of the chat's own list with state 'sending' (lib/store.ts: it stands after the newest
+//   stored line; MessageItem draws it with the clock) from the tap until the PC's row with the same id replaces it
+//   (putMessage) – no second list, no filter of "unsent" lines (Einfach-Runde 29.11.2026: one source for the chat client);
 // - it is given to the connected PC now and again after every (re)connect, oldest first, until a PC has it;
-// - it leaves when a PC answers with the stored message or that message arrives as an event – never by time;
+// - it leaves the outbox when a PC answers with the stored message or that message arrives as an event – never by time;
 // - no answer (the link went, nothing was sent, 'unavailable') is no failure – the PC may well have it (owner 29.11.2026:
 //   "noch nicht gesendet", while it was on the PC): the line keeps its clock and goes again by itself, after every
 //   (re)connect and, while connected, after a short wait (PACE.send, 5 s doubling to 60 s – the outbox's one loop); nothing warns;
 // - a refusal (the PC answered with any other error: wrong, not allowed, chat gone, the id taken) is final: the entry
-//   leaves and its text, files, secrets and reply go back into the field (beside what is there now) with the reason;
+//   leaves, the line leaves the list, and its text, files, secrets and reply go back into the field (beside what is there
+//   now) with the reason;
 // - a held dictation piece (lib/take-store.ts) moves into the entry on Send and is uploaded before each try (a try may
 //   reach another PC); a file uploaded before stays its file id (a PC that lacks it refuses the line, which comes back).
-// - after a reload the waiting lines show again, and a saved draft that is such a line's own text leaves the field.
-// A line still being transcribed shows from memory only ('transcribing') until its words are there and it is sent.
-// Einfach-Runde 29.11.2026: one send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
-// Owns: the chat outbox entries, their delivery and the unsent lines' state. Never: renders, or reads the composer.
-import { batch, effect, signal, untracked } from '@preact/signals';
+// The entry IS the draft that was sent (Einfach-Runde 29.11.2026): the composer's Draft object with the id, the time and
+// what goes out (body, mentions, speech, marks) added – nothing is copied into a second shape, so a refusal gives the very
+// fields back. The field's own saved draft is emptied through the same kind of durable outbox (composer/draft.ts), so after a
+// reload there is nothing left to compare: the lines show again as 'sending' and the emptied draft reaches the PC with them.
+// A line still being transcribed shows from memory only (meta.pending 'transcribing') until its words are there and it is sent.
+// Owns: the chat outbox entries, their delivery and the unsent lines' place in the lists. Never: renders (MessageItem.tsx),
+// or reads the composer's field except to give a refused line back.
 import type { ParamsOf } from '../../shared/api/methods.ts';
-import type { Attachment, Message } from '../../shared/model/chat.ts';
+import type { Attachment, Message, MessageLevel, SpeechMeta } from '../../shared/model/chat.ts';
+import type { TextMarks } from '../../shared/voice/marks.ts';
 import { uploadFile } from '../lib/files.ts';
 import { Outbox, type Delivered } from '../lib/outbox.ts';
-import { RpcError, errorText, rpc } from '../lib/rpc.ts';
-import { cachedAt, drafts, loaded, messagesFor, putMessage } from '../lib/store.ts';
+import { RpcError, rpc } from '../lib/rpc.ts';
+import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
 import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
 import { toastError } from '../lib/toasts.ts';
-import { draftFor, updateDraft, type Draft } from './composer/draft.ts';
+import { draftFor, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { noteSavedKeys } from './message-keys.ts';
 
-export interface PendingSend {
+/** A line as the outbox keeps it until a PC has it: the sent Draft, and what goes to the PC. */
+export interface OutboxLine extends Draft {
   /** The message's id, made by this page (messages.send `clientId`). */
   id: string;
   conversationId: string;
-  body: string;
-  attachments: readonly Attachment[];
-  createdAt: number;
-  /** 'waiting': the last try got no answer (the PC may have it) – it goes again by itself; it shows like 'sending'. */
-  state: 'transcribing' | 'sending' | 'waiting';
-  preview?: () => string;
-  error?: string;
-}
-
-/** A line as the outbox keeps it until a PC has it. */
-export interface OutboxLine {
-  id: string;
-  conversationId: string;
+  /** When it was sent (the outbox's order). */
   at: number;
-  /** What goes to the PC (clientId = id); its attachments may be held chips. */
-  params: ParamsOf<'messages.send'>;
-  /** What the field gets back on a refusal (the attachments are the params'). */
-  draft: Pick<Draft, 'text' | 'secrets' | 'level' | 'replyTo' | 'marks'>;
-  dictated?: true;
+  /** The text that goes out: the draft's, or a level command's, trimmed. */
+  body: string;
+  mentions: string[];
+  /** The level it goes out at (the draft's own `level` is what a refusal gives back). */
+  as: MessageLevel;
+  /** Set when it was dictated. */
+  speech?: SpeechMeta;
+  /** The hidden marks that fit `body` (the draft's `marks` fit its `text`). */
+  sentMarks?: TextMarks;
   /** The held chips' audio by chip fileId. */
   held?: Record<string, Blob>;
 }
 
-export const pendingSends = signal<readonly PendingSend[]>([]);
+/** The entry a page before this round kept (params for the PC and a copy of the draft) – read once, then written as OutboxLine. */
+interface EarlierLine {
+  id: string;
+  conversationId: string;
+  at: number;
+  params: ParamsOf<'messages.send'>;
+  draft: Pick<Draft, 'text' | 'secrets' | 'level' | 'replyTo' | 'marks'>;
+  dictated?: true;
+  held?: Record<string, Blob>;
+}
 
-const valid = (value: unknown): value is OutboxLine => {
-  const line = value as Partial<OutboxLine> | null;
-  return !!line && typeof line.id === 'string' && typeof line.conversationId === 'string' && typeof line.at === 'number' && !!line.params && !!line.draft;
+const valid = (value: unknown): value is OutboxLine | EarlierLine => {
+  const line = value as Partial<OutboxLine & EarlierLine> | null;
+  if (!line || typeof line.id !== 'string' || typeof line.conversationId !== 'string' || typeof line.at !== 'number') return false;
+  return (!!line.params && !!line.draft) || (typeof line.body === 'string' && typeof line.text === 'string');
 };
-const box = new Outbox<OutboxLine>({ prefix: 'chat:', key: (line) => line.id, at: (line) => line.at, valid });
-/** The lines a reload left, until the saved drafts were checked against them (dropSentDrafts). */
-const restored = new Map<string, OutboxLine>();
 
-export function addPending(line: Omit<PendingSend, 'createdAt'> & { createdAt?: number }): void {
-  const previous = pendingSends.peek().find((item) => item.id === line.id);
-  const entry = { ...line, createdAt: previous?.createdAt ?? line.createdAt ?? Date.now() };
-  pendingSends.value = previous
-    ? pendingSends.peek().map((item) => item === previous ? entry : item)
-    : [...pendingSends.peek(), entry];
+export function upgrade(value: OutboxLine | EarlierLine): OutboxLine {
+  if (!('params' in value)) return value;
+  const { params, draft } = value;
+  return {
+    id: value.id, conversationId: value.conversationId, at: value.at,
+    text: draft.text, attachments: [...(params.attachments ?? [])], secrets: draft.secrets, level: draft.level ?? 'normal',
+    ...(draft.replyTo ? { replyTo: draft.replyTo } : {}), ...(draft.marks ? { marks: draft.marks } : {}),
+    body: params.body, mentions: params.mentions ?? [], as: params.silent ? 'silent' : params.priority === 'important' ? 'important' : 'normal',
+    ...(params.speech ? { speech: params.speech } : {}), ...(params.marks ? { sentMarks: params.marks } : {}),
+    ...(value.held ? { held: value.held } : {}),
+  };
 }
 
-function updatePending(id: string, change: Partial<Pick<PendingSend, 'state' | 'error'>>): void {
-  const list = pendingSends.peek();
-  if (list.some((item) => item.id === id)) pendingSends.value = list.map((item) => item.id === id ? { ...item, ...change } : item);
+const box = new Outbox<OutboxLine | EarlierLine>({ prefix: 'chat:', key: (line) => line.id, at: (line) => line.at, valid });
+/** The ids of the lines the outbox holds and no stored message has replaced yet (their event and their answer both come: one settles). */
+const waiting = new Set<string>();
+
+// ------------------------------------------------------------------ the line in its chat's list
+
+/** What a line on its way says about itself: 'transcribing' (a take is still being heard), 'waiting' (the last try got no answer). */
+type Pending = 'transcribing' | 'waiting';
+
+/** The words heard so far of lines still being transcribed (memory only; composer/dictation preview). */
+const heard = new Map<string, () => string>();
+
+/** The words a line on its way shows: while transcribing, the typed text and the take's words heard so far. */
+export function sendingText(message: Pick<Message, 'id' | 'body'>): string {
+  return [message.body, heard.get(message.id)?.()].filter(Boolean).join(' ');
 }
 
-export function removePending(id: string): void {
-  const list = pendingSends.peek();
-  if (list.some((item) => item.id === id)) pendingSends.value = list.filter((item) => item.id !== id);
+/** What a Pending line is, from its message (Receipt's words). */
+export const pendingOf = (message: Pick<Message, 'meta'>): Pending | undefined => message.meta.pending as Pending | undefined;
+
+interface Showing {
+  id: string;
+  conversationId: string;
+  body: string;
+  attachments: readonly Attachment[];
+  at: number;
+  mentions?: readonly string[];
+  replyTo?: string;
+  as?: MessageLevel;
 }
 
-const shown = (line: OutboxLine): Omit<PendingSend, 'state'> =>
-  ({ id: line.id, conversationId: line.conversationId, body: line.params.body, attachments: line.params.attachments ?? [], createdAt: line.at });
+const inList = (conversationId: string, id: string): Message | undefined => messages.get(conversationId)?.peek().find((message) => message.id === id);
 
-/** The line's stored message, once the chat holds it. */
-const storedOf = (line: Pick<OutboxLine, 'id' | 'conversationId'>): Message | undefined =>
-  messagesFor(line.conversationId).peek().find((message) => message.id === line.id);
+/** Puts the line into its chat's list as sending (replacing its earlier showing: its clock is kept). */
+function show(line: Showing, pending?: Pending): void {
+  if (pending !== 'transcribing') heard.delete(line.id); // its words are the body now
+  const before = inList(line.conversationId, line.id);
+  if (before && !isSending(before)) return; // a PC's row is there already: it is never made a sending line again
+  putMessage({
+    id: line.id, conversationId: line.conversationId, seq: 0, authorId: 'human', authorKind: 'human', kind: 'text',
+    body: line.body, attachments: [...line.attachments], mentions: [...(line.mentions ?? [])],
+    priority: line.as === 'important' ? 'important' : 'normal', ...(line.replyTo ? { replyTo: line.replyTo } : {}),
+    state: 'sending', silent: line.as === 'silent', meta: pending ? { pending } : {}, createdAt: before?.createdAt ?? line.at,
+  }, true, false);
+}
+
+/** The line leaves its chat's list (a refusal, a cancelled transcribing) – only while it is still a line on its way. */
+function leave(conversationId: string, id: string): void {
+  heard.delete(id);
+  const message = inList(conversationId, id);
+  if (message && isSending(message)) dropMessage(conversationId, id);
+}
+
+/** A line still being transcribed shows from memory only, until its words are there and it is sent (composer/Composer.tsx). */
+export interface PendingSend {
+  id: string;
+  conversationId: string;
+  body: string;
+  attachments: readonly Attachment[];
+  state: 'transcribing';
+  preview?: () => string;
+}
+
+export function addPending(line: PendingSend): void {
+  if (line.preview) heard.set(line.id, line.preview);
+  show({ ...line, at: Date.now() }, 'transcribing');
+}
+
+export function removePending(conversationId: string, id: string): void {
+  leave(conversationId, id);
+}
+
+/** Is this line still only being transcribed (nothing went out)? */
+export function isTranscribing(conversationId: string, id: string): boolean {
+  const message = inList(conversationId, id);
+  return !!message && isSending(message) && pendingOf(message) === 'transcribing';
+}
+
+/** The line's showing changes (waiting, or sending again) – only while it is still a line on its way. */
+function mark(line: OutboxLine, pending?: Pending): void {
+  const message = inList(line.conversationId, line.id);
+  if (!message || !isSending(message) || pendingOf(message) === pending) return;
+  const { pending: _was, ...meta } = message.meta;
+  putMessage({ ...message, meta: pending ? { ...meta, pending } : meta }, false, false);
+}
+
+// ------------------------------------------------------------------ delivery
 
 function settle(line: OutboxLine, message: Message): void {
-  const first = pendingSends.peek().some((item) => item.id === line.id); // its event and its answer both come here: one notice
-  batch(() => { putMessage(message); removePending(line.id); });
+  const first = waiting.delete(line.id); // its event and its answer both come here: one notice
+  heard.delete(line.id);
+  putMessage(message, true);
   void box.remove(line.id);
-  if (first) noteSavedKeys(line.params.body, message.body);
+  if (first) noteSavedKeys(line.body, message.body);
 }
 
 /** The PC answered: it will not take this line, however often (a lost link or a page that could not reach one is no answer). */
 const refusal = (error: unknown): boolean => (error instanceof RpcError ? error.code !== 'unavailable' : rpc.status.peek() === 'open');
 
+/** What goes to the PC: the sent draft's `body` and the fields it was sent with. */
+export function paramsOf(line: OutboxLine, attachments: readonly Attachment[] = line.attachments): ParamsOf<'messages.send'> {
+  return {
+    conversationId: line.conversationId, body: line.body,
+    attachments: attachments.length ? [...attachments] : undefined,
+    secrets: line.secrets?.length ? line.secrets : undefined,
+    mentions: line.mentions,
+    priority: line.as === 'important' ? 'important' : 'normal', ...(line.as === 'silent' ? { silent: true } : {}),
+    clientId: line.id, replyTo: line.replyTo,
+    ...(line.speech ? { speech: line.speech } : {}),
+    ...(line.sentMarks ? { marks: line.sentMarks } : {}),
+  };
+}
+
 /** The params as they go now: each held chip uploaded first (again on every try – it may reach another PC). */
 async function withFiles(line: OutboxLine): Promise<ParamsOf<'messages.send'>> {
-  const list = line.params.attachments ?? [];
-  if (!list.some((file) => heldKey(file.fileId))) return line.params;
+  if (!line.attachments.some((file) => heldKey(file.fileId))) return paramsOf(line);
   const attachments: Attachment[] = [];
-  for (const file of list) {
+  for (const file of line.attachments) {
     const blob = heldKey(file.fileId) ? line.held?.[file.fileId] : undefined;
     if (!heldKey(file.fileId)) attachments.push(file);
     else if (blob) attachments.push(await uploadFile(blob, file.name, { conversationId: line.conversationId }));
   }
-  return { ...line.params, attachments };
+  return paramsOf(line, attachments);
 }
 
 /** A refused line back into the field, beside what the person wrote meanwhile; its held pieces are held chips again. */
 async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   const files: Attachment[] = [];
-  for (const file of line.params.attachments ?? []) {
+  for (const file of line.attachments) {
     const blob = heldKey(file.fileId) ? line.held?.[file.fileId] : undefined;
     if (!heldKey(file.fileId)) files.push(file);
     else if (blob) files.push(heldAttachment(await takeStore.hold(blob, file.name, line.conversationId)));
   }
   const now = draftFor(line.conversationId).peek();
   const empty = !now.text.trim() && !now.attachments.length && !now.secrets?.length;
-  if (empty) updateDraft(line.conversationId, { ...line.draft, attachments: files });
-  else updateDraft(line.conversationId, { text: [now.text, line.draft.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.draft.secrets ?? [])] });
-  if (empty && line.dictated) markDictated(line.conversationId);
-  restored.delete(line.id);
-  removePending(line.id);
+  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level: line.level, replyTo: line.replyTo, marks: line.marks, attachments: files });
+  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])] });
+  if (empty && line.speech) markDictated(line.conversationId);
+  waiting.delete(line.id);
+  leave(line.conversationId, line.id);
   await box.remove(line.id); // last: a page that ends before here still holds the line
   toastError(error, 'Message not sent');
 }
@@ -137,24 +233,25 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
 const outcomes = new Map<string, Delivered>();
 
 /** One try of one line (the outbox's loop calls it, so never two of the same line at once). */
-async function tryLine(line: OutboxLine): Promise<Delivered> {
+async function tryLine(stored: OutboxLine | EarlierLine): Promise<Delivered> {
+  const line = upgrade(stored);
   const outcome = await attempt(line);
   if (outcomes.has(line.id)) outcomes.set(line.id, outcome);
   return outcome;
 }
 
 async function attempt(line: OutboxLine): Promise<Delivered> {
-  const known = storedOf(line);
-  if (known) { settle(line, known); return 'sent'; }
-  updatePending(line.id, { state: 'sending', error: undefined });
+  const known = inList(line.conversationId, line.id);
+  if (known && !isSending(known)) { settle(line, known); return 'sent'; }
+  mark(line, undefined);
   try {
     settle(line, await rpc.call('messages.send', await withFiles(line)));
     return 'sent';
   } catch (error) {
-    const sent = storedOf(line);
-    if (sent) { settle(line, sent); return 'sent'; }
+    const sent = inList(line.conversationId, line.id);
+    if (sent && !isSending(sent)) { settle(line, sent); return 'sent'; }
     if (refusal(error)) { await giveBack(line, error); return 'refused'; }
-    updatePending(line.id, { state: 'waiting', error: errorText(error) });
+    mark(line, 'waiting'); // a lost answer is no failure: it only keeps its clock (owner 29.11.2026)
     return 'waiting';
   }
 }
@@ -179,12 +276,12 @@ async function heldOf(files: readonly Attachment[]): Promise<Record<string, Blob
  * (false: it waits for one, or was refused and is back in the field).
  */
 export async function queueLine(line: Omit<OutboxLine, 'held'>, kept?: () => void): Promise<boolean> {
-  addPending({ ...shown(line), state: 'sending' });
+  waiting.add(line.id);
+  show(line);
   outcomes.set(line.id, 'waiting');
-  const files = line.params.attachments ?? [];
-  const held = await heldOf(files);
+  const held = await heldOf(line.attachments);
   await box.put(held ? { ...line, held } : line);
-  for (const file of files) { const key = heldKey(file.fileId); if (key) void takeStore.drop(key); } // the line holds the audio now
+  for (const file of line.attachments) { const key = heldKey(file.fileId); if (key) void takeStore.drop(key); } // the line holds the audio now
   kept?.();
   await flush();
   const outcome = outcomes.get(line.id);
@@ -192,50 +289,23 @@ export async function queueLine(line: Omit<OutboxLine, 'held'>, kept?: () => voi
   return outcome === 'sent';
 }
 
-export function unsentLines(pending: readonly PendingSend[], list: readonly Message[]): PendingSend[] {
-  return pending.filter((line) => line.state === 'transcribing' || !list.some((message) => message.id === line.id));
-}
-
-/**
- * After a reload the saved draft of a chat may still be a waiting line's own text, or an earlier state of it: its
- * emptying at Send went down with the link (no save reached a PC since, or the line would be there too), and this
- * device's copy or the PC brings it back into the field beside the line – one tap would send it a second time. Such a
- * text leaves the field and the PC, with the line's files and secrets; anything else the field holds stays.
- */
-function dropSentDrafts(): void {
-  for (const line of restored.values()) {
-    const text = line.draft.text;
-    const saved = drafts.peek()[line.conversationId] ?? '';
-    if (!saved || !text.startsWith(saved)) continue;
-    const field = draftFor(line.conversationId).peek();
-    if (field.text && field.text !== saved) continue; // written since the reload
-    const sent = new Set((line.params.attachments ?? []).map((file) => file.fileId));
-    updateDraft(line.conversationId, { text: '', attachments: field.attachments.filter((file) => !sent.has(file.fileId)), secrets: (field.secrets ?? []).filter((id) => !line.draft.secrets?.includes(id)) });
-  }
-}
-
 let started = false;
 
-/** At page start: the lines a reload left show again and go out at once and after every (re)connect. */
+/** At page start: the lines a reload left show again (as 'sending') and go out at once and after every (re)connect; the unsent draft saves go with them. */
 export function startChatOutbox(): void {
   if (started) return;
   started = true;
   delivery.start();
+  startDraftSaves();
   rpc.on('message.created', (message) => {
-    if (pendingSends.peek().some((line) => line.id === message.id)) void box.get(message.id).then((line) => { if (line) settle(line, message); else removePending(message.id); });
+    if (waiting.has(message.id)) void box.get(message.id).then((stored) => { if (stored) settle(upgrade(stored), message); else waiting.delete(message.id); });
   });
   void box.list().then((lines) => {
-    for (const line of lines) {
-      restored.set(line.id, line);
-      if (!pendingSends.peek().some((item) => item.id === line.id)) addPending({ ...shown(line), state: 'sending' });
+    for (const stored of lines) {
+      const line = upgrade(stored);
+      waiting.add(line.id);
+      if (!outcomes.has(line.id)) show({ ...line, attachments: line.attachments });
     }
     if (lines.length && rpc.status.peek() === 'open') void flush();
-    // The saved drafts come twice: this device's copy of them first (pwa/offline-cache.ts), then the PC's.
-    if (lines.length) effect(() => {
-      if (!loaded.value) return;
-      const live = cachedAt.value === null;
-      untracked(dropSentDrafts);
-      if (live) restored.clear();
-    });
   });
 }

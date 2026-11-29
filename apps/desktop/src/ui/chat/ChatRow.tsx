@@ -1,6 +1,7 @@
 // One 56 px chat-list row: avatar (B-050 K9: the other member of a two-member room – an agent square, a
 // person round –, else the group's image or initials; working ring), the chat's name as the caller sees it
-// (K2, lib/chat-face.tsx chatTitle), last message (sender only in groups; row-preview.ts), time, pin and the
+// (K2, lib/chat-face.tsx chatTitle), last message (sender only in groups; row-preview.ts – both the preview and its time are
+// read from the chat's own line list, store.ts newestLine), time, pin and the
 // unread badge in a slot every row reserves (two digits wide), so a badge arriving or growing never re-cuts
 // the preview; unread is colour only (badge, time), never weight – red while an unread message is important
 // (K4, importantUnread). A row without a second line yet – an empty default 1:1, made with its agent (Nachtrag
@@ -18,7 +19,7 @@
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatTitle, partnerPage } from '../lib/chat-face.tsx';
-import { knownAgentMap } from '../lib/store.ts';
+import { knownAgentMap, newestLine } from '../lib/store.ts';
 import { go, navigate } from '../lib/router.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
@@ -90,7 +91,7 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
       <button type="button" class="chat-row-open" onClick={() => navigate({ view: 'chat', id: chat.id })}>
         <span class="chat-row-line">
           <span class="row-title">{props.mark ? <Marked text={title} query={props.mark} /> : title}</span>
-          <span class="row-time tabular">{listTime(chat.lastPreview?.at ?? chat.lastMessageAt)}</span>
+          <span class="row-time tabular">{listTime(newestLine(chat.id)?.createdAt ?? chat.lastMessageAt)}</span>
         </span>
         <span class="chat-row-line">
           <span class={`row-preview${chat.draft ? ' draft' : ''}`}>{!preview ? <>&nbsp;</> : props.mark ? <Marked text={matchWindow(preview, props.mark)} query={props.mark} /> : preview}</span>

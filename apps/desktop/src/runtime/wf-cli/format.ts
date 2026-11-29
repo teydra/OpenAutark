@@ -78,7 +78,8 @@ export function formatChats(chats: readonly ConversationSummary[], name: NameOf,
     if (chat.working.length) parts.push(`${chat.working.map(name).join(', ')} working`);
     if (chat.openTasks) parts.push(plural(chat.openTasks, 'open task'));
     lines.push(parts.join(' · '));
-    const last = chat.lastPreview ? `${name(chat.lastPreview.authorId)}: ${excerpt(chat.lastPreview.text, 80)} (${clock(chat.lastPreview.at, now)})` : 'no messages yet';
+    const newest = chat.last;
+    const last = newest ? `${name(newest.authorId)}: ${excerpt(newest.state === 'streaming' ? '' : previewText(newest.body, newest.attachments), 80)} (${clock(newest.createdAt, now)})` : 'no messages yet';
     lines.push(`  ${chat.id} · ${last}`);
   }
   return lines;

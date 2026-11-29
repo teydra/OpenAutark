@@ -1,24 +1,27 @@
 // feedback.report (owner 21.11.2026: the AI operates the feedback system itself): an agent sends a report about the app
 // to Autark's maker right away – its text and kind, the current screen of this PC and further images, each with the
-// agent's covering blocks painted solid black before anything leaves the PC (feedback-images.ts). The report goes
-// through FeedbackService.create (pattern redaction, author = the agent so it stays marked as an agent's, the run id,
-// the same text within 24 h only raises a count, at most 5 new reports per agent per day – then a short refusal) and
-// send; the answer is the report number (feedback-delivery.ts reportNumber), or where it waits to go by itself.
+// agent's covering blocks painted solid black before anything leaves the PC (feedback-images.ts). Einfach-Runde 29.11.2026:
+// feedback goes one way – the tool writes ONE new row straight into the team's mailbox through the runtime's one command
+// (feedback/report.ts sendFeedback, the same letter a page writes); there is no kept report list and no resend: the answer
+// is the report number, or why it did not go (the agent may try again). Text is redacted (pattern and vault); the same text
+// within 24 h is counted, not sent again, and at most 5 new reports per agent per day go – then a short refusal (kept in
+// memory only: a restart starts the count again). When something in Autark does not work, or the person says Autark cannot do
+// something, I send feedback myself – anonymous, only what failed and how (the tool's description says so).
 // Trust AI mode only (owner: "Nicht im Secure-Modus"): feedbackOpen decides; the registry offers the tool nowhere else
 // (tools/registry.ts allowed), and a call that still arrives – another company of this PC forwarding it – is refused.
 // Review 21.11.2026: blocks are fractions 0..1 of their image (the size an agent sees an image at differs by engine); the
 // screen is taken fresh when the report goes, so its blocks are fractions of the screen as it is then. The category is
-// `communicate` – the person's "messages" switch gates it, as it gates the RPC path (security/rpc-map.ts feedback).
+// `communicate` – the person's "messages" switch gates it (security/rpc-map.ts feedback).
 // Owns: the agent-facing tool and its texts (feedbackOpen: feedback/service.ts). Never: sends an image whose blocks were not painted, or
 // pushes a notification to the person.
-
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import type { FeedbackKind, FeedbackReport } from '../../../shared/model/system.ts';
+import type { FeedbackKind } from '../../../shared/model/system.ts';
 import { FEEDBACK_IMAGES_MAX, reportNumber } from '../../../shared/model/feedback-delivery.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { FeedbackService, feedbackOpen, passing } from '../../feedback/service.ts';
+import { companySlot, feedbackOpen, passing } from '../../feedback/service.ts';
+import { sendFeedback, type FeedbackRow } from '../../feedback/report.ts';
 import { IMAGE_COVER_MAX } from '../../../shared/api/host-bridge.ts';
 import { reclaimerOf } from '../../files/cleanup.ts';
 import { clip, defineTool } from './util.ts';
@@ -29,8 +32,33 @@ const KINDS: FeedbackKind[] = ['bug', 'idea', 'change', 'praise'];
 
 type Args = ImageAsk & { kind: FeedbackKind; text: string };
 
-/** What the tool reaches the feedback system through (tests pass one with their own mailbox). */
-export type FeedbackFor = (services: RuntimeServices) => Pick<FeedbackService, 'create' | 'send'>;
+/** What the tool writes its row with (tests pass one with their own mailbox). */
+export type FeedbackSend = (services: RuntimeServices, row: FeedbackRow) => Promise<{ id: string }>;
+
+/** New reports one agent files per 24 h (repeats of the same text are counted instead). */
+export const AGENT_REPORTS_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const sameKey = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Per agent, the reports of the last 24 h (memory only – no list of reports is kept). */
+const filed = new Map<string, { at: number; key: string; id: string; count: number }[]>();
+
+/** The same text again within 24 h: its earlier report (counted); a 6th new one is refused. */
+function counted(agent: string, text: string, now: number): { id: string } | undefined {
+  const recent = (filed.get(agent) ?? []).filter((entry) => now - entry.at < DAY_MS);
+  filed.set(agent, recent);
+  const same = recent.find((entry) => entry.key === sameKey(text));
+  if (same) { same.count += 1; return { id: same.id }; }
+  if (recent.length >= AGENT_REPORTS_PER_DAY) throw new WorkforceError('conflict', `I already filed ${AGENT_REPORTS_PER_DAY} feedback reports in the last 24 hours; I mention the problem in my reply instead.`);
+  return undefined;
+}
+
+/** Forgets the day's count (tests). */
+export function resetFiled(): void { filed.clear(); }
+
+function remember(agent: string, text: string, id: string, now: number): void {
+  filed.set(agent, [...(filed.get(agent) ?? []), { at: now, key: sameKey(text), id, count: 1 }]);
+}
 
 const FRACTION = { type: 'number', minimum: 0, maximum: 1 };
 const SIZE = { type: 'number', exclusiveMinimum: 0, maximum: 1 };
@@ -43,11 +71,11 @@ const COVER_BLOCK = {
   required: ['image', 'x', 'y', 'width', 'height'], additionalProperties: false,
 };
 
-/** feedback.report over `feedbackFor` (default: a FeedbackService of the runtime, which reads the shipped receiver). */
-export function feedbackReport(feedbackFor: FeedbackFor = (services) => new FeedbackService({ services: () => services })): ToolDef {
+/** feedback.report over `send` (default: the runtime's one command, which reads the shipped receiver). */
+export function feedbackReport(send: FeedbackSend = (services, row) => sendFeedback(services, row)): ToolDef {
   return defineTool<Args>({
     name: FEEDBACK_TOOL,
-    description: 'Sends Autark\'s maker a report about the app – a bug, a missing ability, an idea, what works well – with the screen and images. '
+    description: 'I read this when something in Autark does not work, or the person says Autark cannot do something: I send feedback myself – a bug, a missing ability, an idea, what works well – with the screen and images, anonymous and without private data (no names, e-mails, keys or file contents), only what failed and how. '
       + 'It reaches the developer with everything in it, personal data included: whatever private shows in an image I cover with blocks, painted black before anything leaves this PC. Up to 5 a day, each problem once.',
     inputSchema: {
       type: 'object',
@@ -69,37 +97,38 @@ export function feedbackReport(feedbackFor: FeedbackFor = (services) => new Feed
       if (count > FEEDBACK_IMAGES_MAX) return failure(`A report carries at most ${FEEDBACK_IMAGES_MAX} images; I send ${count}.`);
       const refused = blockRefusal(args);
       if (refused) return failure(refused);
-      const feedback = feedbackFor(ctx.services);
-      if (count) ctx.status('preparing the images');
-      const images = count ? await prepareImages(ctx, args) : { ids: [], dropped: [] };
-      const unused = () => { if (images.ids.length) reclaimerOf(ctx.services.files)?.reclaim(images.ids); };
-      let report: FeedbackReport;
+      const unused = (ids: string[]) => { if (ids.length) reclaimerOf(ctx.services.files)?.reclaim(ids); };
+      let repeat: { id: string } | undefined;
       try {
-        report = feedback.create({ kind: args.kind, text: args.text, imageFileIds: images.ids, conversationId: ctx.conversationId, runId: ctx.runId, author: ctx.agent.id });
+        repeat = counted(ctx.agent.id, args.text, ctx.services.clock.now());
       } catch (error) {
-        unused();
         if (error instanceof WorkforceError && error.code === 'conflict') return failure(error.message);
         throw error;
       }
-      const repeat = Boolean(report.count && report.count > 1);
-      if (repeat) unused(); // the earlier report keeps its own images
+      if (repeat) return json({ ok: true, number: reportNumber(repeat.id), note: 'Already reported in the last 24 hours; counted again – the earlier report with its images stands.' });
+      if (count) ctx.status('preparing the images');
+      const images = count ? await prepareImages(ctx, args) : { ids: [], dropped: [] };
       ctx.status('sending the report');
+      let sent: { id: string };
       try {
-        report = await feedback.send(report.id);
+        sent = await send(ctx.services, {
+          kind: args.kind, text: args.text, imageFileIds: images.ids, company: companySlot(ctx.services),
+        });
       } catch (error) {
+        unused(images.ids);
         const why = error instanceof Error ? error.message : String(error);
         return json({
-          ok: false, id: report.id,
-          note: passing(error) ? `Saved on this PC; it goes out by itself once the connection is back (${why})` : `Saved on this PC, not sent: ${why}`,
+          ok: false,
+          note: passing(error) ? `Not sent yet; there is no connection or no answer now – I try again later (${why})` : `Not sent: ${why}`,
           ...(images.dropped.length ? { notSent: images.dropped } : {}),
         });
       }
+      unused(images.ids); // the originals and covered copies were only for this row
+      remember(ctx.agent.id, args.text, sent.id, ctx.services.clock.now());
       return json({
-        ok: true, number: reportNumber(report.receiptId), images: repeat ? undefined : images.ids.length,
-        ...(repeat ? { note: 'Already reported in the last 24 hours; counted again – the earlier report with its images stands.' } : {}),
+        ok: true, number: reportNumber(sent.id), images: images.ids.length,
         ...(images.dropped.length ? { notSent: images.dropped } : {}),
-      });
-    },
+      });    },
   });
 }
 

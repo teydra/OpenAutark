@@ -6,7 +6,7 @@
 // clears its draft right before messages.send – chat/service.ts). A queued file
 //   - is skipped for now while it is young (stored less than 60 s ago – an upload that is about
 //     to be sent, or the same bytes stored again) and retried when it turns 60 s old,
-//   - waits (backing off from 1 to 30 min) while an agent works with it (files/references.ts
+//   - waits (the work pace, 1 to 30 min; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts) while an agent works with it (files/references.ts
 //     isBusy) or the store is writing it,
 //   - stays when something uses it (references.ts) – a row linked to a deleted chat moves to
 //     the chat that still uses it – or when it is a described/tagged library item of no chat,
@@ -20,6 +20,7 @@
 
 import { opendir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { PACE, againIn, type Pace } from '../../shared/flow/again.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { json } from '../db/database.ts';
@@ -29,7 +30,6 @@ import { FILE_ID, RECLAIM_NS, firstUse, isBusy } from './references.ts';
 
 /** A file younger than this is never reclaimed by the batch. */
 export const GRACE_MS = 60_000;
-const BACKOFF_MAX_MS = 30 * 60_000;
 const PER_TICK = 8;
 const PER_DRAIN = 400;
 const MAX_ENQUEUE = 5000;
@@ -91,6 +91,8 @@ const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 export class BlobCleanup {
   private readonly deps: CleanupDeps;
   private readonly grace: number;
+  /** The work pace; only the end-to-end seam (a shortened grace) starts shorter – never longer. */
+  private readonly pace: Pace;
   private readonly timers: CleanupTimers;
   private running: Promise<void> | undefined;
   private sweeping: Promise<void> | undefined;
@@ -102,6 +104,7 @@ export class BlobCleanup {
   constructor(deps: CleanupDeps) {
     this.deps = deps;
     this.grace = Math.max(0, deps.graceMs ?? GRACE_MS);
+    this.pace = { first: Math.min(PACE.work.first, Math.max(this.grace, 1000)), max: PACE.work.max };
     this.timers = deps.timers ?? realTimers;
   }
 
@@ -242,12 +245,12 @@ export class BlobCleanup {
     this.deps.db.run('UPDATE kv SET updated_at = ? WHERE ns = ? AND key = ?', [due, RECLAIM_NS, id]);
   }
 
-  /** Waits 1, 2, 4 … 30 min (base: the grace, at least 1 s) before the next try. */
+  /** Waits 1, 2, 4 … 30 min (the work pace) before the next try. */
   private backoff(id: string): void {
     const row = this.deps.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [RECLAIM_NS, id]);
     if (!row) return;
     const tries = Math.min(20, Math.max(0, Number(json<{ tries?: number }>(row.value, {}).tries) || 0) + 1);
-    const delay = Math.min(BACKOFF_MAX_MS, Math.max(this.grace, 1000) * 2 ** (tries - 1));
+    const delay = againIn(tries, this.pace);
     this.deps.db.run('UPDATE kv SET value = ?, updated_at = ? WHERE ns = ? AND key = ?',
       [JSON.stringify({ tries }), this.deps.clock.now() + delay, RECLAIM_NS, id]);
   }
@@ -263,7 +266,7 @@ export class BlobCleanup {
     this.disarm();
     const wait = due - this.deps.clock.now();
     // Due already but not handled (another drain follows, or an entry could not be moved on): retry later, not in a loop.
-    const delay = Math.min(BACKOFF_MAX_MS, wait > 0 ? wait : Math.max(this.grace, 1000));
+    const delay = Math.min(PACE.work.max, wait > 0 ? wait : Math.max(this.grace, 1000));
     this.timerDue = due;
     this.timer = this.timers.setTimeout(() => {
       this.timer = undefined;

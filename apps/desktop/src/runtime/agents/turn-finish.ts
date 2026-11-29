@@ -57,6 +57,7 @@ import { answeredAlready, MIMICKED_NOTE, onlyCallRecords } from './net-repeat.ts
 import { isOutage } from './outages.ts';
 import { outageLine, pausedLine } from './outage-line.ts';
 import { noteChatOutage } from './redelivery.ts';
+import { accountName } from './restart-note.ts';
 import { SessionStore } from './sessions.ts';
 import { recordTurn } from './native-turns.ts';
 import { recordStart } from './session-key.ts'; // S2
@@ -209,7 +210,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // B-044: a chat turn that met an outage – B-059 C9: or a usage limit – is delivered again once an account is usable
     // (redelivery.ts); B-080 wave 3: its attempt number there (0: not queued). B-083: without the engine's retry hint.
     const retry = !plan.task && conversationId && (stop === 'error' || stop === 'limit')
-      ? noteChatOutage(services, { agentId, conversationId, runId: request.runId, cursor: plan.memberCursor, error: withoutRetryHint(result.error), toolCalls: attempt.toolCalls }) : 0;
+      ? noteChatOutage(services, { agentId, conversationId, runId: request.runId, cursor: plan.memberCursor, error: withoutRetryHint(result.error), toolCalls: attempt.toolCalls, engine: accountName(turn.account) }) : 0;
     const outage = stop !== 'interrupted' && isOutage(stop === 'limit' ? 'limit' : errorOutcome(result.error)) && (Boolean(plan.task) || retry > 0);
     // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing – the live
     // bar simply ends). Other interrupts and outages without text leave nothing behind; a task turn's failure stays in

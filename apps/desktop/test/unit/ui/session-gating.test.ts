@@ -33,7 +33,7 @@ const infoFor = (scope: ClientScope): SessionInfo => sessionInfo(table, scope);
 const as = (scope: ClientScope): SessionInfo => { session.value = infoFor(scope); return session.value; };
 
 const profileItems = () => [
-  can('accounts.list') && 'Usage', 'Settings', can('feedback.create') && 'Feedback',
+  can('accounts.list') && 'Usage', 'Settings', 'Feedback',
 ].filter(Boolean);
 
 function forbidden(): RpcError {
@@ -134,7 +134,7 @@ test('shell gates: the owner and phones keep New chat (palette, mod+n) and the c
   session.value = null;
   assert.equal(chatRouteAllowed(), true, 'before the session answers, a chat route renders as before');
   as(OWNER);
-  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:feedback', 'a:new-chat', 'a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
+  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:new-chat', 'a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
   assert.equal(paletteActions().has('a:new-task'), false, 'New task in this chat needs an open chat');
   as(FULL);
   assert.equal(paletteActions('ch_main').has('a:new-chat'), true);

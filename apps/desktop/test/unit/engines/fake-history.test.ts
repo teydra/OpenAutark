@@ -179,7 +179,7 @@ test('real turns: Stop in [[hang:…]], the next message runs only its own direc
   assert.deepEqual(calls, ['agents.list']);
   assert.match(reply()!, /One more look at the team/);
   assert.match(reply()!, /agents.list → agents.list ok$/);
-  assert.match(inputOf(2), /\] My last turn here was cut off at /);
+  assert.match(inputOf(2), /\] My last turn was cut off at /);
 
   // A renewed session (13.11.2026): never a chat's history – only my record (when there is one) before what is new.
   new SessionStore(f.db).remove(f.vid.id, 'main', 'fake');

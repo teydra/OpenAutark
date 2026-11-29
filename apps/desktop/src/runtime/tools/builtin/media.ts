@@ -1,7 +1,7 @@
 // Media library tools: media.search (find stored images, recordings, videos and documents by
 // name, description, tags, kind and chat), media.describe (save what a file shows) and
-// media.transcribe (the transcript of a recording or video – the cached one or one speech-to-
-// text run through RuntimeServices.stt; addition MM1). With them in `mediaTools`: media.look
+// media.transcribe (the transcript of a recording or video – the one stored with the file, or one hearing run through
+// RuntimeServices.stt.hearFile (Einfach-Runde 29.11.2026: the one hearing job); addition MM1). With them in `mediaTools`: media.look
 // (MM4, media-look.ts: keyframes of a video with timestamps and a transcript excerpt), media.listen
 // (MM10, media-listen.ts: a listening model's answer about music, sounds and voices; B-058 G9: any
 // recording or video, and without a listening model a local hearing report with sound tags), media.view
@@ -101,7 +101,7 @@ const transcribe = defineTool<{ fileId: string }>({
     if (ctx.signal.aborted) return failure('Stopped before the transcript was ready.');
     let transcript: string | undefined;
     try {
-      transcript = await untilStopped(stt.transcript(info.fileId), ctx.signal);
+      transcript = await untilStopped(stt.hearFile(info.fileId, { purpose: 'file' }).then((heard) => heard.text), ctx.signal);
     } catch (error) {
       return failure(error instanceof WorkforceError ? error.message : 'The transcription failed.');
     }

@@ -12,8 +12,9 @@
 // together – native-port.ts {t:'feedback', down}); Enter/Space on the button is a click; Escape during talk discards it.
 // All cells share one press. Without dictation here every press is a click. The look changes only colour (pressed while
 // the overlay is open), never the box.
-// Owns: the button, the press of every cell, of the shortcut and of the phone's keys, and the talk's dictation. Never:
-// the overlay, the form or sending.
+// Einfach-Runde 29.11.2026: the talk is the app's one dictation (talk.ts over chat/composer/voice.ts), not a copy of its own.
+// Owns: the button, the press of every cell, of the shortcut and of the phone's keys, and the talk's pill. Never:
+// the overlay, the form, the microphone or sending.
 
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
@@ -21,37 +22,16 @@ import { FEEDBACK_COMBO } from '../../shared/api/workspace-browser-keys.ts';
 import { comboLabel } from '../lib/hotkeys.ts';
 import { Icon } from '../lib/icons.tsx';
 import { bridge, os } from '../lib/platform.ts';
-import { settings } from '../lib/store.ts';
 import { feedbackKeySteps, onNative } from '../pwa/native-port.ts';
-import { DictationButton, panelDictation, panelDictationAvailable } from './bridge.ts';
-import type { DictationState } from './bridge.ts';
-import { appendDraftText } from './draft.ts';
 import { forgetPress, openFeedback, overlayShown, pressSnapshot, registerCell, snapshot, topCell } from './popover-state.ts';
 import { KeyPress, PressTracker } from './press.ts';
 import type { TapSource } from './press.ts';
+import { beginTalk, dropTalk, endTalk, talkAvailable, talking as takeRecording } from './talk.ts';
 import { TalkPill } from './TalkPill.tsx';
 
-/** The cell's talk: its dictation state and the button its pill hangs from while it is held (null: no talk). */
-export const talkState = signal<DictationState>('idle');
-export const talkError = signal<string | null>(null);
+/** The button the cell's talk pill hangs from while it is held (null: no talk). The take itself is the app's dictation (talk.ts). */
 const talkFrom = signal<HTMLElement | null>(null);
 let pressedOn: HTMLElement | null = null; // the button the running press began on (the shortcut: the cell on top)
-
-let talk: DictationButton | null = null;
-function cellDictation(): DictationButton {
-  talk ??= new DictationButton(panelDictation, {
-    state: (state) => { talkState.value = state; },
-    error: (message) => { talkError.value = message; },
-    text: (text) => appendDraftText(text),
-    language: () => settings.peek()?.profile.language,
-  });
-  return talk;
-}
-
-/** The form's × (the + turned): the cell's take goes – recording or being transcribed, its words never reach the field. */
-export function cancelTalk(): void {
-  talk?.cancel();
-}
 
 /** Escape during talk discards it (the field never gets its words) – and closes nothing else. */
 const escape = (event: KeyboardEvent) => {
@@ -70,20 +50,18 @@ function talkEnded(): void {
 const press = new PressTracker({
   press: () => { if (!overlayShown.peek()) pressSnapshot(); },
   tap: (source: TapSource) => {
-    talkError.value = null; // an earlier talk's error is not this one's
     if (overlayShown.peek()) { void snapshot(undefined); return; } // the overlay itself, the words stay
     if (source === 'key') forgetPress(); // Enter/Space: no press froze the window – the opening does
     openFeedback();
   },
   holdStart: () => {
     talkFrom.value = pressedOn;
-    talkError.value = null;
     document.addEventListener('keydown', escape, true);
-    cellDictation().beginHold();
+    beginTalk();
   },
-  holdEnd: () => { talkEnded(); cellDictation().endHold(); openFeedback(); },
-  holdCancel: () => { talkEnded(); forgetPress(); cellDictation().cancel(); },
-}, { canHold: panelDictationAvailable });
+  holdEnd: () => { talkEnded(); void endTalk(); openFeedback(); },
+  holdCancel: () => { talkEnded(); forgetPress(); void dropTalk(); },
+}, { canHold: talkAvailable });
 
 const keyPress = new KeyPress(press);
 const phoneKeys = new KeyPress(press);
@@ -114,7 +92,7 @@ export function listenFeedbackKey(): () => void {
 
 /** The button's tooltip: what the press does here (the shortcut on the computer, talk where this page dictates). */
 function tooltip(): string {
-  const ways = [...(bridge?.onFeedbackKey ? [comboLabel(FEEDBACK_COMBO)] : []), ...(panelDictationAvailable() ? ['hold to talk'] : [])];
+  const ways = [...(bridge?.onFeedbackKey ? [comboLabel(FEEDBACK_COMBO)] : []), ...(talkAvailable() ? ['hold to talk'] : [])];
   return ways.length ? `Feedback – ${ways.join(', ')}` : 'Feedback';
 }
 
@@ -143,7 +121,7 @@ export function FeedbackButton(props: { iconSize?: number; slot?: boolean }) {
         onClick={(event) => { if (event.detail === 0) press.key(); }}>
         <Icon name="megaphone" size={props.iconSize ?? 18} />
       </button>
-      {talking && <TalkPill anchor={ref.current} live={talkState.value === 'listening'} />}
+      {talking && <TalkPill anchor={ref.current} live={takeRecording()} />}
     </>
   );
 }

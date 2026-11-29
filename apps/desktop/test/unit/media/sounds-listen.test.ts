@@ -50,7 +50,7 @@ test('media.listen without a listening model: the local hearing report – sound
   const data = path.join(t.temp.dir, 'data');
   const tagger = useTagger(data, (index) => (index < 3 ? [{ name: 'Speech', prob: 0.71 }, { name: 'Music', prob: 0.1 }] : [{ name: 'Silence', prob: 0.6 }]), false);
   let heard = 0;
-  Object.assign(t.h.services, { paths: { temp: t.temp.dir, data }, stt: { state: () => 'ready', transcript: async () => { heard++; return 'Hallo, hier spricht Ada.'; } } });
+  Object.assign(t.h.services, { paths: { temp: t.temp.dir, data }, stt: { state: () => 'ready', hearFile: async () => { heard++; return { text: 'Hallo, hier spricht Ada.' }; } } });
   try {
     const take = await t.put(encodeWav(toneThenSilence(3, 3), RATE), 'voice.wav');
     t.attach(t.chat.id, take);
@@ -92,7 +92,7 @@ test('media.listen\'s local report: a stop during the sound tagging fails clearl
   const stop = new AbortController();
   const tagger = useTagger(data, () => { stop.abort(); return [{ name: 'Speech', prob: 0.8 }]; }, true);
   let heard = 0;
-  Object.assign(t.h.services, { paths: { temp: t.temp.dir, data }, stt: { state: () => 'ready', transcript: async () => { heard++; return 'words'; } } });
+  Object.assign(t.h.services, { paths: { temp: t.temp.dir, data }, stt: { state: () => 'ready', hearFile: async () => { heard++; return { text: 'words' }; } } });
   try {
     const take = await t.put(encodeWav(toneThenSilence(3, 0), RATE), 'voice.wav');
     t.attach(t.chat.id, take);
