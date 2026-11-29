@@ -25,6 +25,10 @@ import { OWNER_CALLER } from '../../browser/view-pull.ts';
 import { callPc } from '../../pane/relay.ts';
 import { bad, input, onlyKeys, optId, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import type { RpcNeed } from '../../security/rpc-needs.ts';
+
+/** What each of sideHandlers needs from an agent's wf: watching a tab is open, steering it is web. */
+const SIDE_NEEDS: Record<'side.pull' | 'side.pullPart' | 'side.input' | 'side.nav', RpcNeed> = { 'side.pull': 'open', 'side.pullPart': 'open', 'side.input': 'web', 'side.nav': 'web' };
 
 /** The owner, and a device holding 'todo' on a secure transport (a phone of the owner). */
 const DEVICE = { capability: 'todo', secure: true } as const;
@@ -122,9 +126,9 @@ export const sideHandlers: Record<'side.pull' | 'side.pullPart' | 'side.input' |
 };
 
 export function register(table: HandlerTable): void {
-  for (const [method, handler] of Object.entries(sideHandlers)) table.add(method as keyof typeof sideHandlers, handler as never, DEVICE);
+  for (const [method, handler] of Object.entries(sideHandlers)) table.add(method as keyof typeof sideHandlers, SIDE_NEEDS[method as keyof typeof sideHandlers], handler as never, DEVICE);
 
-  table.add('side.open', async (params, ctx) => {
+  table.add('side.open', 'web', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['url', 'device']);
     const url = openUrlOf(o);

@@ -19,5 +19,5 @@ export function sessionInfo(table: HandlerTable, scope: ClientScope): SessionInf
 }
 
 export function register(table: HandlerTable): void {
-  table.add('session.info', (_params, ctx) => sessionInfo(table, ctx.scope), 'any');
+  table.add('session.info', 'open', (_params, ctx) => sessionInfo(table, ctx.scope), 'any');
 }

@@ -58,6 +58,7 @@ const createChat = defineTool<{ title?: string; members?: string[]; hidden?: boo
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(`Create chat ${args.title ?? ''}`.trim()),
   async run(args, ctx) {
     const named = namedMembers(ctx, memberIds(args));
@@ -89,6 +90,7 @@ const directChat = defineTool<{ with: string; topic?: string }>({
     required: ['with'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(`1:1 chat with ${args.with}${args.topic ? ` about "${args.topic}"` : ''}`),
   async run(args, ctx) {
     const named = namedMembers(ctx, [args.with]);

@@ -27,6 +27,7 @@ const help = defineTool<{ topic: string }>({
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Read the rich-answer guide for ${String(args.topic).trim().slice(0, 40)}`),
   async run(args) {
     return text(blockHelp(args.topic));

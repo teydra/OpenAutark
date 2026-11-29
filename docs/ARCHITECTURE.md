@@ -1660,14 +1660,17 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
 
 ## 7. Tools, connectors, skills, secrets
 
-### 7.1 The tool registry – a gate only through the security mode (§7.6)
+### 7.1 The tool registry – one call path, the security gate in it (§7.6)
 
 `tools/registry.ts` is one list of tools, exposed identically to every engine. **One call path:
-validate → place → run → redact → journal.** Validation checks the arguments against the schema (`validate.ts`);
-placement decides the company on this PC (`company`, §5) and the PC (`placement.ts`, §8); the output is redacted and bounded (`outputs.ts`); the journal
-(`journal.ts`) records the call with an idempotency key (a resend of a running call id gets its result). There is no
-permission, approval or judgment step. Every string argument first passes the secrets leak guard
-(`secrets/guard.ts`): a stored secret value becomes its handle, so it never lands in a note, file or message.
+validate → place → leak guard → security gate → run → redact → journal.** Validation checks the arguments against the
+schema (`validate.ts`); placement decides the company on this PC (`company`, §5) and the PC (`placement.ts`, §8); every
+string argument passes the secrets leak guard (`secrets/guard.ts`: a stored secret value becomes its handle, so it never
+lands in a note, file or message); the security gate (§7.6) asks only what the tool itself declares it needs
+(`ToolDef.needs`) – in Trust AI mode everything is open but its three switches, so a call there meets no approval step
+unless the person set one of those to Ask; the output is redacted and bounded (`outputs.ts`); the journal (`journal.ts`)
+records the call with an idempotency key (a resend of a running call id gets its result). There is no other permission
+or judgment step.
 
 **Every tool is in reach from every mode** (KI-Runde 17.11.2026, B-092; measured: 16 of 17 agents could not reach
 `phone.*`, `tools.find` answered phone questions with mail tools, 587 chat lines went out through a shell): the mode chooses
@@ -1841,10 +1844,32 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   refused by the vault, spending tools), Autark's own window for computer use (the helper's `Guard` armed with Autark's
   pids, fails closed), the `security` section and `<data>/security/secure/*` for agents.
 * **The gate** (`runtime/security/service.ts` `services.security`): `check` (open | ask | closed) and `gate` (asks and
-  waits ≤ 2 min, honouring the turn's AbortSignal). Callers: `tools/registry.ts call` (Autark tools, mapped by
-  `security/tool-gate.ts`), the receiving side of forwarded calls (linked PC `devices/tools.ts`, other company
-  `builtin/companies.ts`), the engines' native tools (§6), the RPC of non-person owner sessions (an agent's or a shell's
-  `wf`, `security/rpc-guard.ts`). Paths are compared as real paths (`\\?\`, 8.3 names, junctions resolved).
+  waits ≤ 2 min, honouring the turn's AbortSignal); `decide` (`security/policy.ts`) is the one decision. Paths are
+  compared as real paths (`\\?\`, 8.3 names, junctions resolved). **What a step needs is declared where the step is
+  defined – no list of names anywhere else:**
+  * an Autark tool: `ToolDef.needs` (`security/needs.ts` – its switch, the arguments that name files and whether it reads
+    or writes them, how a web step finds its site – a search, a step in the open tab, its URL's site –, whether a computer
+    step acts on the app its description names, the arguments that are the step for its fingerprint, a step that is the
+    person's own in Secure mode – `devices.connect` –, and needs that depend on the call: another agent for
+    `agents.update`, a shared skill for `skills.save`, the file `secrets.export` writes). `security/tool-gate.ts` reads it
+    for every caller: `tools/registry.ts call` and the receiving side of forwarded calls (linked PC `devices/tools.ts`,
+    other company `builtin/companies.ts`). For every tool alike a `file:` URL in the arguments is a read, a stored secret
+    named by handle needs accounts (card data money too). A connector's MCP tool gets a safe default (`appNeeds`: reading
+    needs nothing of its own, anything else is a message out; its path arguments are files), and a tool without a
+    declaration is judged by its category (`defaultNeeds`).
+  * an RPC method of a non-person owner session (an agent's or a shell's `wf`): its registration, `table.add(method,
+    need, handler, scope)` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
+    only, or a need that depends on the call – a file method's path, `chats.export` into a folder, a change of one's own
+    agent, a company's removal, the `security` part of `settings.update`); `security/rpc-guard.ts` reads it.
+  * an engine's own tool (§6): one table `security/native-needs.ts` for Claude Code's tools, ACP's tool-call kinds and
+    Codex's approval requests; each adapter reads it and asks the gate through `engines/codex/native-gate.ts`.
+  * a browser move the gate never sees (a click, a form, a redirect): one rule `shared/model/nav-rule.ts` for the agents'
+    own browsers (`browser/nav-guard.ts`) and a side tab an agent drives (`main/side-driver/guard.ts`).
+* **Secrets never reach a model** (every mode): besides the leak guard on tool arguments and the redaction of tool
+  outputs, every engine the registry hands out (`engines/registry.ts`, `engines/redacted.ts`) passes the whole input of
+  each model call – system prompt and live context, the turn's input and history, the trace, each tool output that goes
+  back, a steer, a rebuilt session – through the vault's redactor once (`SecurityService.redact`; known values only, a
+  value under 8 characters only right after a secret label). An engine's own tools' outputs never pass Autark.
 * **Approval requests** (`security/approvals.ts`, kv-persisted): each is also the person's to-do (`tasks/approval-todo.ts`,
   client id `apr:<id>`, origin `security`) – the Tasks page's For you and a push on PC and phone; Settings › Security lists
   them last. Answers: once (one identical call of that agent), always that setting, always that place (folder or app),

@@ -1,6 +1,6 @@
 // Skill tools: knowledge.find lists skills and knowledge.open loads one (find.ts); a skill is a plain folder with SKILL.md
 // (skills/service.ts) an agent may also write or change like any file.
-// Owns: skills.save (with the skill's modes; main: true writes one of the agent's own main skills; a built-in name becomes
+// Owns: skills.save (its security need: over a shared skill, setup for that folder; with the skill's modes; main: true writes one of the agent's own main skills; a built-in name becomes
 // an own copy; from: a public library entry's files written beside it and derived-from "library:<id>@<rev>" recorded) and
 // loadedSkillText (a skill's text as the subconscious's own skill opener gives it).
 // Never: lets skills grant tool rights or writes into the built-in folder.
@@ -23,6 +23,18 @@ export function loadedSkillText(skill: { info: SkillInfo; body: string }): strin
   return `# Skill: ${skill.info.name}\n(folder: ${skill.info.path})\n\n${skill.body}`;
 }
 
+/**
+ * The shared library folder a skills.save writes over – a skill of that name that is neither mine nor read-only, saved
+ * without `main` – the gate's setup; undefined: my own copy (a new skill, mine, a built-in one or a main skill).
+ */
+function sharedSkill(args: Record<string, unknown>, skill: ((name: string) => SkillInfo | undefined) | undefined): string | undefined {
+  const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : undefined;
+  if (args.main === true || !name) return undefined;
+  let info: SkillInfo | undefined;
+  try { info = skill?.(name); } catch { info = undefined; }
+  return info && info.source !== 'agent' && !info.readOnly ? info.path : undefined;
+}
+
 const saveSkill = defineTool<{ name: string; description?: string; body: string; modes?: string[]; main?: boolean; from?: string }>({
   name: 'skills.save',
   description: "Saves a way of working as my own skill, which my reports see too. The same name updates mine or makes my copy of a built-in or colleague's skill; the skill writing-skills shows what makes one steer well.",
@@ -38,6 +50,7 @@ const saveSkill = defineTool<{ name: string; description?: string; body: string;
     required: ['name', 'body'], additionalProperties: false,
   },
   category: 'write_local',
+  needs: { more: (args, ctx) => { const shared = sharedSkill(args, ctx.skill); return shared ? [{ capability: 'setup', path: shared }] : []; } },
   describe: (args) => internal(`Save ${args.main ? 'main ' : ''}skill ${args.name}`, args.name),
   async run(args, ctx) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(args.name)) return failure('name must be lowercase words joined by hyphens.');

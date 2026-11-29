@@ -163,7 +163,7 @@ export function showHandleIn(s: Services, message: Message, value: string, secre
  * goes without them.
  */
 export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, handler: Handler<M>, scope: ScopeRule): void {
-  table.add(method, (params, ctx) => {
+  table.add(method, 'open', (params, ctx) => { // a chat line: the team's own work
     const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; id?: unknown; marks?: unknown };
     const agents = ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined;
     if (agents || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
@@ -180,7 +180,7 @@ export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table:
 
 /** secrets.fromMessage (the owner, and a phone with 'chat' over a secure link – like secrets.capture). */
 export function registerTextCapture(table: HandlerTable): void {
-  table.add('secrets.fromMessage', async (params, ctx) => {
+  table.add('secrets.fromMessage', 'accounts', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['messageId', 'value']);
     return { ids: await saveFromMessage(ctx.services, id(o, 'messageId'), optText(o, 'value', { max: 16_384, multiline: true })) };

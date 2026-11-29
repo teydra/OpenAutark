@@ -61,6 +61,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => {
       const step = `${args.action.replace(/_/g, ' ')} ${args.ref ? `element ${args.ref}` : args.name ? `"${args.name}"` : args.window !== undefined ? `window ${args.window}` : 'element'}`;
       const here = onThisPc(ctx);

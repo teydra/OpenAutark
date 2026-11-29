@@ -90,6 +90,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(args.window !== undefined ? 'Screenshot of a window' : 'Screenshot of the screen', ctx, true, args.window !== undefined ? apps.app(args.window) : undefined),
     async run(args, ctx) {
       ctx.status('looking at the screen');
@@ -119,6 +120,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     description: 'Lists the open windows with id, title, app, position and which is in front. Here I start, then read a window with computer.ui_tree.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (_args, ctx) => device('List open windows', ctx),
     async run(_args, ctx) {
       const list = await computer.windows(ctx.signal);
@@ -144,6 +146,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(args.name || args.automationId || args.role ? 'Search a window\'s UI elements' : 'Read a window\'s UI elements', ctx, true, apps.app(args.window ?? apps.front)),
     async run(args, ctx) {
       ctx.status('reading the window');
@@ -176,6 +179,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(`${args.button === 'none' ? 'Move the pointer to' : 'Click at'} ${args.x},${args.y}`, ctx, args.button === 'none', inFront()),
     async run(args, ctx) {
       if (args.button !== 'none') forgetFront();
@@ -195,6 +199,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     description: 'Types text with the keyboard into the focused element and shows what it holds afterwards. A live app can move the focus while I type; a whole field value goes in at once with computer.act set_value.',
     inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 5000, description: 'Newlines press Enter.' }, ref: { type: 'string', maxLength: 20, description: 'An element to focus first.' } }, required: ['text'], additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => {
       const label = args.ref && onThisPc(ctx) ? refLabels.get(args.ref) : undefined;
       const action = device(`Type ${args.text.length} characters${args.ref ? ` into ${args.ref}` : ''}`, ctx, false, apps.app(args.ref ? refLabels.window(args.ref) : apps.front));
@@ -223,6 +228,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     description: 'Presses a key or shortcut in the window in front, e.g. "ctrl+s".',
     inputSchema: { type: 'object', properties: { keys: { type: 'string', minLength: 1, maxLength: 40 }, repeat: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['keys'], additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(`Press ${args.keys}${args.repeat && args.repeat > 1 ? ` ×${args.repeat}` : ''}`, ctx, false, inFront()),
     async run(args, ctx) {
       forgetFront();
@@ -243,6 +249,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(`Scroll ${args.dy ?? 0}/${args.dx ?? 0}${args.at ? ` over ${refLabels.get(args.at.ref) ?? args.at.ref}` : ''}`, ctx, true, inFront()),
     async run(args, ctx) {
       const { at, ...rest } = args;
@@ -270,6 +277,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(dragWhat(args), ctx, false, inFront()),
     async run(args, ctx) {
       const { from, to, by, ...rest } = args;

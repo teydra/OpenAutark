@@ -193,6 +193,7 @@ const listTemplates = defineTool<Record<string, never>>({
   description: 'Lists the agent templates I can hire from, and who a hire reports to.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => ({ summary: 'List agent templates', reversible: true, external: false }),
   async run(_args, ctx) {
     return json(ctx.services.org.templates().map((template) => ({
@@ -214,6 +215,7 @@ const createAgent = defineTool<CreateArgs>({
     additionalProperties: false,
   },
   category: 'agents',
+  needs: { gate: 'team' },
   describe: (args, ctx) => {
     const hires = hiresOf(args);
     const labels = hires.map((item) => hireLabel(item, ctx));
@@ -244,6 +246,7 @@ const archiveAgent = defineTool<{ agentId?: string; successorId?: string; reason
     required: ['reason'], additionalProperties: false,
   },
   category: 'agents',
+  needs: { gate: 'team' },
   describe: (args, ctx) => {
     const id = args.agentId ?? ctx.agent.id;
     const name = ctx.services.org.get(id)?.name ?? id;

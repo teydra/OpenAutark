@@ -27,9 +27,9 @@ function saveParams(params: unknown): { conversationId: string; text: string } {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('notes.get', (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return getNotes(ctx.services, chat); }, CHAT);
-  table.add('notes.meta', (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return notesMeta(ctx.services, chat); }, CHAT);
-  table.add('notes.save', (params, ctx) => {
+  table.add('notes.get', 'open', (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return getNotes(ctx.services, chat); }, CHAT);
+  table.add('notes.meta', 'open', (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return notesMeta(ctx.services, chat); }, CHAT);
+  table.add('notes.save', 'open', (params, ctx) => {
     const p = saveParams(params);
     openChat(ctx.services, p.conversationId);
     return saveNotes(ctx.services, p.conversationId, p.text, HUMAN_ID);

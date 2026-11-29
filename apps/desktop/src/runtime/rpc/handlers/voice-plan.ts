@@ -52,7 +52,7 @@ export function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'ser
 }
 
 export function register(table: HandlerTable): void {
-  table.add('voice.planLogin', async (params, ctx) => {
+  table.add('voice.planLogin', 'open', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['language', 'fresh', 'at', 'proof']);
     const language = optText(o, 'language', { max: 16 });

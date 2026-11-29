@@ -50,7 +50,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- feedback
   // 16.11.2026: a person's report needs no kind; `client` and `clientDiagnostics` are taken generously and kept to
   // FEEDBACK_CLIENT_MAX / FEEDBACK_CLIENT_DIAGNOSTICS_MAX by the service, so a long user agent never loses a report.
-  table.add('feedback.create', (params, ctx) => {
+  table.add('feedback.create', 'message', (params, ctx) => {
     const o = input(params);
     // Bridge 20.11.2026: a page from an older build (a cached PWA, the iPhone web app) still sends its recordings' ids –
     // taken as "dictated" and otherwise ignored, so its report goes (a report never carries a recording).
@@ -73,25 +73,25 @@ export function register(table: HandlerTable): void {
       author: HUMAN_ID,
     });
   }, CHAT);
-  table.add('feedback.list', (_params, ctx) => ctx.extras.feedback.list(), CHAT);
+  table.add('feedback.list', 'open', (_params, ctx) => ctx.extras.feedback.list(), CHAT);
   // B-055: `receiving` (this PC holds the team's key: Settings › Feedback shows the inbox) only ever for the owner.
-  table.add('feedback.status', (_params, ctx) => {
+  table.add('feedback.status', 'open', (_params, ctx) => {
     const status = ctx.extras.feedback.status?.();
     return { sending: status?.sending === true, receiving: ctx.scope.kind === 'owner' && status?.receiving === true };
   }, CHAT);
-  table.add('feedback.context', (params, ctx) => {
+  table.add('feedback.context', 'message', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text']);
     const body = text(o, 'text', { max: 20_000, multiline: true });
     return ctx.extras.feedback.context?.(body) ?? { text: body };
   }, CHAT);
-  table.add('feedback.send', (params, ctx) => {
+  table.add('feedback.send', 'message', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'visibility']);
     const visibility = o.visibility === undefined ? 'public' : oneOf(o, 'visibility', ['public', 'private'] as const);
     return ctx.extras.feedback.send(text(o, 'id', { max: 128 }), { reveal: ctx.scope.kind === 'owner', visibility });
   }, CHAT);
-  table.add('feedback.dismiss', (params, ctx) => {
+  table.add('feedback.dismiss', 'message', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     return ctx.extras.feedback.dismiss(text(o, 'id', { max: 128 }));
@@ -99,22 +99,22 @@ export function register(table: HandlerTable): void {
 
   // ---------------------------------------------------------------- the app's look
   const theme: Handler<'theme.get'> = (_params, ctx) => ({ css: readTheme(ctx.services.paths.data, ctx.services.log) });
-  table.add('theme.get', theme, 'any');
+  table.add('theme.get', 'open', theme, 'any');
   table.addPerson('theme.get', theme); // an employee's device looks the same
 
   // ---------------------------------------------------------------- onboarding & import
-  table.add('onboarding.reset', (_params, ctx) => { // "Set up team again" (owner only): the first-run layer again
+  table.add('onboarding.reset', 'setup', (_params, ctx) => { // "Set up team again" (owner only): the first-run layer again
     ctx.extras.onboarding.reset();
     return { ok: true };
   });
   // B-044: the first-run cards are through – the Manager's first chat and the app's start text there as the person's line (owner only).
-  table.add('onboarding.start', (params, ctx) => {
+  table.add('onboarding.start', 'setup', (params, ctx) => {
     onlyKeys(input(params), []);
     return ctx.extras.onboarding.start();
   });
 
   // ---------------------------------------------------------------- voice
-  table.add('voice.transcribe', (params, ctx) => {
+  table.add('voice.transcribe', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['fileId', 'language', 'chatId', 'before', 'live']);
     const language = optText(o, 'language', { max: 16 });
@@ -126,11 +126,11 @@ export function register(table: HandlerTable): void {
   }, CHAT);
   // B-047 D14: local speech – the list and the voice for every chat device (the phone reads answers through
   // the PC's voice), the download (it writes to disk and chooses the model) for the owner and my phone on a secure transport.
-  table.add('voice.localModels', (params, ctx) => {
+  table.add('voice.localModels', 'open', (params, ctx) => {
     onlyKeys(input(params), []);
     return ctx.extras.voice.localModels();
   }, CHAT);
-  table.add('voice.pullLocal', (params, ctx) => {
+  table.add('voice.pullLocal', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     const id = text(o, 'id', { max: 80 });
@@ -138,7 +138,7 @@ export function register(table: HandlerTable): void {
     if (!localSpeechIds('stt').includes(id) && !localSpeechIds('tts').includes(id) && id !== AUDIO_TAGGER.id) bad('id', 'a local speech model id from voice.localModels');
     return ctx.extras.voice.pullLocal(id);
   }, SETTINGS_SECURE);
-  table.add('voice.speak', (params, ctx) => {
+  table.add('voice.speak', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text', 'voice', 'language']);
     const voice = optText(o, 'voice', { max: 8 });

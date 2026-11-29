@@ -9,10 +9,10 @@
 // F13: a person variant marked `ceo` (rule `{ person: true, base, ceo: true }`) is open only to a person whose scope
 // carries the role 'ceo' (people/service.ts authenticate) – session.info lists it for exactly them –, on a secure
 // transport where the owner's own rule asks for one (people.invite: the link and code travel in it).
-// Sicher-Runde 19.11.2026 (FX1): every owner handler is wrapped at add() with security/rpc-guard.ts – an owner session
-// that is not the person (an agent's `wf`, a runtime.json token) reaches the person's own methods never and every other
-// changing method through the switch of its kind.
-// Owns: handler/registration types, the scope-rule vocabulary and the device tier checks
+// Every method declares at add() what it needs from an owner session that is not the person – an agent's `wf`, a
+// runtime.json token (security/rpc-needs.ts: open, a switch, the person's own step, or what the call decides) –, and its
+// handler is wrapped with security/rpc-guard.ts, which reads that declaration.
+// Owns: handler/registration types (with each method's declared need), the scope-rule vocabulary and the device tier checks
 // (capabilities; 'permissions' and rules marked `secure` need a secure transport).
 // Never: business logic (handlers delegate to RuntimeServices / RpcExtras), or runs a person's
 // handler for an external agent.
@@ -22,6 +22,7 @@ import type { ClientScope, DeviceCapability, Topic } from '../../shared/api/prot
 import type { RuntimeServices } from '../contracts.ts';
 import type { RpcExtras } from './extras.ts';
 import { checkCall } from '../security/rpc-guard.ts';
+import type { RpcNeed } from '../security/rpc-needs.ts';
 
 /** Every device capability in canonical order (the owner holds all of them). */
 export const ALL_CAPABILITIES: readonly DeviceCapability[] = ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'];
@@ -63,12 +64,18 @@ export class HandlerTable {
   private readonly merged = new Map<string, HandlerEntry>();
   /** F-52: what a person's call runs, per method (its own checks, never the owner's handler); F13 `ceo`: only for a CEO person. */
   private readonly persons = new Map<string, { handler: Handler<MethodName>; ceo?: true }>();
+  /** What each method declared it needs from a session that is not the person (rpc-guard.ts reads it). */
+  private readonly needs = new Map<string, RpcNeed>();
 
-  /** Registers one method. A method may be registered only once (duplicates are a bug). */
-  add<M extends MethodName>(method: M, handler: Handler<M>, scope: ScopeRule = 'owner'): void {
+  /**
+   * Registers one method with what it needs from a session that is not the person (security/rpc-needs.ts). A method may
+   * be registered only once (duplicates are a bug).
+   */
+  add<M extends MethodName>(method: M, need: RpcNeed, handler: Handler<M>, scope: ScopeRule = 'owner'): void {
     if (this.entries.has(method)) throw new Error(`RPC method registered twice: ${method}`);
     if (typeof scope === 'object' && ('person' in scope || ('external' in scope && scope.external))) throw new Error(`Only addExternal / addPerson open a method to external agents or people: ${method}`);
-    this.entries.set(method, { handler: guarded(method, handler as unknown as Handler<MethodName>), scope });
+    this.needs.set(method, need);
+    this.entries.set(method, { handler: guarded(method, need, handler as unknown as Handler<MethodName>), scope });
     this.merged.delete(method); // a variant registered first may have been merged without it
   }
 
@@ -114,16 +121,21 @@ export class HandlerTable {
     return both;
   }
 
+  /** What `method` declared it needs (undefined: no such owner method). */
+  needOf(method: string): RpcNeed | undefined {
+    return this.needs.get(method);
+  }
+
   methods(): string[] {
     return [...new Set([...this.entries.keys(), ...this.persons.keys()])].sort();
   }
 }
 
-/** Sicher-Runde FX1: an owner session that is not the person passes security/rpc-guard.ts first; every other session goes straight in. */
-function guarded(method: string, handler: Handler<MethodName>): Handler<MethodName> {
+/** An owner session that is not the person passes security/rpc-guard.ts with the method's need first; every other session goes straight in. */
+function guarded(method: string, need: RpcNeed, handler: Handler<MethodName>): Handler<MethodName> {
   return (params, ctx) => {
     if (!ctx.scope || ctx.scope.kind !== 'owner' || (ctx.scope.person && !ctx.scope.agentId)) return handler(params, ctx); // no scope: the runtime itself
-    return checkCall(method, params, ctx).then(() => handler(params, ctx));
+    return checkCall(method, need, params, ctx).then(() => handler(params, ctx));
   };
 }
 

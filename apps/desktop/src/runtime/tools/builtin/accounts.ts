@@ -50,6 +50,7 @@ const signIn = defineTool<SignInArgs>({
     additionalProperties: false,
   },
   category: 'account',
+  needs: { gate: 'accounts' },
   describe: (args, ctx) => {
     const account = chosen(ctx, args);
     return { summary: account ? `Start the sign-in to ${label(account)}` : 'Start an account sign-in', resource: account?.provider ?? 'accounts', reversible: true, external: false };

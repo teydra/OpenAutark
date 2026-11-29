@@ -27,6 +27,7 @@ const restore = defineTool<{ ids: string[]; keep?: boolean }>({
     required: ['ids'], additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Restore ${args.ids.slice(0, 5).join(', ')}${args.keep ? ' (keep)' : ''}`),
   async run(args, ctx) {
     return text(await restoreFetched(ctx.services, ctx.agent.id, threadKey(ctx), { ids: args.ids, ...(args.keep !== undefined ? { keep: args.keep } : {}) }));
@@ -54,6 +55,7 @@ const fold = defineTool<FoldInput>({
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(`Fold my context${args.hide?.length ? ` · hide ${args.hide.length}` : ''}${args.hideBefore !== undefined ? ` · before ${args.hideBefore}` : ''}${args.condense?.length ? ` · condense ${args.condense.length}` : ''}${args.handover ? ' · hand-over' : ''}`),
   async run(args, ctx) {
     return text(foldContext(ctx.services, { agentId: ctx.agent.id, thread: threadKey(ctx), runId: ctx.runId }, args));
@@ -72,6 +74,7 @@ const list = defineTool<{ after?: string; minTokens?: number }>({
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: () => internal('List my context'),
   async run(args, ctx) {
     return text(listContext(ctx.services, { agentId: ctx.agent.id, thread: threadKey(ctx) }, args));

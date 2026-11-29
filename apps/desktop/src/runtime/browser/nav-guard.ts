@@ -1,23 +1,22 @@
-// Secure mode's guard on the agents' own browsers (25.11.2026, after Andrea Griffiths' VM test: data could leave through
-// any URL). With the web on 'chosen' the security gate checks the site of each browser.open (security/tool-gate.ts
-// webNeed); a click on a link or a form sent from a page moves the tab without a call the gate sees. So, while the guard
-// is active, every top-level navigation of an agent's own browser – a click, a form, the page's own script, a new tab,
-// and each hop of a server redirect – goes through only
-// - to a site the policy lets through without asking (webDomains, its subdomains with it),
-// - to the site of the browser.open (or the person's own open) running right now – for that call only: "Allow once" is
-//   one call, not the session (Konrad 25.11.2026, c); a later browser.open of that site goes through the gate again,
-// - within the site the tab already shows (or a subdomain of it) – like a step in an open tab (policy.ts 'tab'),
-// - while the person has taken the browser over or steers it from the live view (their own steps, not an agent's).
+// Secure mode's guard on the agents' own browsers (after a VM test showed data could leave through any URL). With the web
+// on 'chosen' the security gate checks the site of each browser.open (security/tool-gate.ts webNeed); a click on a link
+// or a form sent from a page moves the tab without a call the gate sees. So, while the guard is active, every top-level
+// navigation of an agent's own browser – a click, a form, the page's own script, a new tab, and each hop of a server
+// redirect – passes the one navigation rule (shared/model/nav-rule.ts heldMove: no site, the open running now – for that
+// call only, a later browser.open of that site goes through the gate again –, within the site the tab shows, or a site
+// the policy lets through without asking), and goes through besides while the person has taken the browser over or
+// steers it from the live view (their own steps, not an agent's).
 // Any other is held back (net::ERR_BLOCKED_BY_CLIENT) and the step's answer says which site, so the agent opens it with
 // browser.open and the app asks the person.
 // Two hooks see the navigations: Playwright's context route sees the first request of each (also of a new tab), and a
 // DevTools Fetch session per page sees every request a document makes, the hops of a redirect included – Playwright
 // continues those hops itself, unseen by a route (Konrad 25.11.2026, b).
 // Frames inside a page (ads, embedded videos, payment fields) load as the page wants: the page chose them, not the agent.
-// Owns: the guard's rule and its install on a context and its pages. Never: asks the person (the gate does) or reads
-// settings.
+// Owns: the guard's install on a context and its pages (the person's steps aside). Never: a rule of its own (nav-rule.ts),
+// asks the person (the gate does) or reads settings.
 
-import { heldMoveText, siteListed, siteOfUrl } from '../../shared/model/security-settings.ts';
+import { heldMoveText, siteOfUrl } from '../../shared/model/security-settings.ts';
+import { heldMove, SitePasses } from '../../shared/model/nav-rule.ts';
 
 /** What the guard knows of the security settings (compose/network.ts builds it on services.security). */
 export interface NavGuard {
@@ -37,8 +36,8 @@ export interface RequestLike { url(): string; isNavigationRequest(): boolean; fr
 /** A session's guard state: the sites of the opens running now, the last site held back, whether the hooks are on. */
 export interface GuardState {
   agentId: string;
-  /** The sites of the browser.open calls running now (count per site) – each only for its own call. */
-  passes?: Map<string, number>;
+  /** The sites of the browser.open calls running now – each only for its own call. */
+  passes?: SitePasses;
   held?: string;
   guarded?: boolean;
   /** True while the person has taken this browser over (takeover.ts). */
@@ -71,12 +70,7 @@ async function siteShown(page: GuardPage | undefined): Promise<string> {
 export function heldSite(guard: NavGuard, state: GuardState, url: string, from = ''): string | undefined {
   if (!guard.active()) return undefined;
   if (state.personSteps || state.person?.()) return undefined; // the person drives
-  const site = siteOfUrl(url);
-  if (!site) return undefined; // about:, data:, blob: – no site reached
-  if (siteListed([...(state.passes?.keys() ?? [])], site)) return undefined; // the open running now
-  if (from && siteListed([from], site)) return undefined; // within the site the tab shows
-  if (guard.open(state.agentId, site)) return undefined;
-  return site;
+  return heldMove(url, { passes: state.passes?.sites() ?? [], shown: from, open: (site) => guard.open(state.agentId, site) });
 }
 
 /** The route handler of a guarded context (the first request of each navigation). */
@@ -148,14 +142,8 @@ export async function installGuard(guard: NavGuard | undefined, state: GuardStat
 
 /** Runs `go` (a browser.open's navigation) with `url`'s site open for it alone. */
 export async function withPass<T>(state: GuardState, url: string, go: () => Promise<T>): Promise<T> {
-  const site = siteOfUrl(url);
-  if (!site) return go();
-  const passes = (state.passes ??= new Map());
-  passes.set(site, (passes.get(site) ?? 0) + 1);
-  try { return await go(); } finally {
-    const left = (passes.get(site) ?? 1) - 1;
-    if (left > 0) passes.set(site, left); else passes.delete(site);
-  }
+  const close = (state.passes ??= new SitePasses()).pass(url);
+  try { return await go(); } finally { close(); }
 }
 
 /** The site held back since the last call, with the line the agent reads ('' when none). */

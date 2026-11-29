@@ -17,6 +17,7 @@ import { Security } from '../../../src/runtime/security/service.ts';
 import { Approvals } from '../../../src/runtime/security/approvals.ts';
 import { decide, opened, realPath, samePath, type Places } from '../../../src/runtime/security/policy.ts';
 import { needFingerprint, needsOf, type NeedContext } from '../../../src/runtime/security/tool-gate.ts';
+import { realTool } from './declared.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
@@ -147,7 +148,7 @@ const ctx = (skill?: SkillInfo): NeedContext => ({ agentId: 'ag_a', skill: () =>
 const caps = (needs: ReturnType<typeof needsOf>) => needs.map((need) => [need.capability, need.path ?? need.app ?? null]);
 
 test('skills.save over a shared skill is setup; my own skill, a new one or a main skill need nothing', () => {
-  const save = { name: 'skills.save', category: 'write_local' as const };
+  const save = realTool('skills.save');
   assert.deepEqual(caps(needsOf(save, { name: 'reports', body: 'x' }, action(), ctx(shared))), [['setup', shared.path]]);
   assert.deepEqual(needsOf(save, { name: 'reports', body: 'x' }, action(), ctx(mine)), []);
   assert.deepEqual(needsOf(save, { name: 'reports', body: 'x' }, action(), ctx(undefined)), [], 'a new skill is my own copy');
@@ -157,30 +158,30 @@ test('skills.save over a shared skill is setup; my own skill, a new one or a mai
 
 test('files the map did not know: send_file and secrets.import read, secrets.export writes, file: URLs read, other path arguments by category', () => {
   const file = path.join(root, 'elsewhere', 'a.pdf');
-  assert.deepEqual(caps(needsOf({ name: 'devices.send_file', category: 'write_local' }, { to: 'Tower', path: file }, action(), ctx())), [['read', file]]);
-  assert.deepEqual(caps(needsOf({ name: 'secrets.import', category: 'write_local' }, { path: file }, action(), ctx())), [['accounts', null], ['read', file]]);
-  assert.deepEqual(caps(needsOf({ name: 'secrets.export', category: 'secret' }, { path: file }, action(), ctx())), [['accounts', null], ['write', file]]);
+  assert.deepEqual(caps(needsOf(realTool('devices.send_file'), { to: 'Tower', path: file }, action(), ctx())), [['read', file]]);
+  assert.deepEqual(caps(needsOf(realTool('secrets.import'), { path: file }, action(), ctx())), [['accounts', null], ['read', file]]);
+  assert.deepEqual(caps(needsOf(realTool('secrets.export'), { path: file }, action(), ctx())), [['accounts', null], ['write', file]]);
   const url = pathToFileURL(file).href;
-  assert.deepEqual(caps(needsOf({ name: 'browser.open', category: 'read' }, { url }, action(), ctx())), [['web', null], ['read', file]]);
-  assert.deepEqual(caps(needsOf({ name: 'web.fetch', category: 'read' }, { url }, action(), ctx())), [['web', null], ['read', file]]);
-  assert.deepEqual(caps(needsOf({ name: 'browser.batch', category: 'device' }, { steps: [{ action: 'open', url }] }, action(), ctx())), [['web', null], ['read', file]], 'nested too');
-  assert.deepEqual(caps(needsOf({ name: 'browser.act', category: 'device' }, { files: [file] }, action(), ctx())), [['web', null], ['read', file]], 'an upload reads the file');
-  assert.deepEqual(caps(needsOf({ name: 'media.view', category: 'read' }, { path: file }, action(), ctx())), [['read', file]]);
-  assert.deepEqual(caps(needsOf({ name: 'some.tool', category: 'write_local' }, { path: file }, action(), ctx())), [['write', file]]);
-  assert.deepEqual(needsOf({ name: 'memory.read', category: 'read' }, { path: 'people/anna.md' }, action(), ctx()), [], 'memory paths are the store\'s, not files');
-  assert.deepEqual(caps(needsOf({ name: 'browser.open', category: 'read' }, { url: 'https://example.test/a' }, action(), ctx())), [['web', null]]);
+  assert.deepEqual(caps(needsOf(realTool('browser.open'), { url }, action(), ctx())), [['web', null], ['read', file]]);
+  assert.deepEqual(caps(needsOf(realTool('web.fetch'), { url }, action(), ctx())), [['web', null], ['read', file]]);
+  assert.deepEqual(caps(needsOf(realTool('browser.batch'), { steps: [{ action: 'open', url }] }, action(), ctx())), [['web', null], ['read', file]], 'nested too');
+  assert.deepEqual(caps(needsOf(realTool('browser.act'), { files: [file] }, action(), ctx())), [['web', null], ['read', file]], 'an upload reads the file');
+  assert.deepEqual(caps(needsOf(realTool('media.view'), { path: file }, action(), ctx())), [['read', file]]);
+  assert.deepEqual(caps(needsOf({ category: 'write_local' }, { path: file }, action(), ctx())), [['write', file]]);
+  assert.deepEqual(needsOf(realTool('memory.read'), { path: 'people/anna.md' }, action(), ctx()), [], 'memory paths are the store\'s, not files');
+  assert.deepEqual(caps(needsOf(realTool('browser.open'), { url: 'https://example.test/a' }, action(), ctx())), [['web', null]]);
 });
 
 test('fingerprints hold what a step does, not its free text', () => {
-  const shell = (args: Record<string, unknown>) => needFingerprint('shell.exec', { capability: 'commands' }, args);
+  const shell = (args: Record<string, unknown>) => needFingerprint(realTool('shell.exec'), { capability: 'commands' }, args);
   assert.equal(shell({ command: 'npm i', cwd: 'C:/w', timeoutSeconds: 30 }), shell({ command: 'npm i', cwd: 'C:/w', timeoutSeconds: 90 }));
   assert.notEqual(shell({ command: 'npm i', cwd: 'C:/w' }), shell({ command: 'npm ci', cwd: 'C:/w' }));
-  const team = (args: Record<string, unknown>) => needFingerprint('agents.archive', { capability: 'team' }, args);
+  const team = (args: Record<string, unknown>) => needFingerprint(realTool('agents.archive'), { capability: 'team' }, args);
   assert.equal(team({ agentId: 'ag_b', reason: 'done' }), team({ agentId: 'ag_b', reason: 'finished its work' }));
   assert.notEqual(team({ agentId: 'ag_b' }), team({ agentId: 'ag_c' }));
-  const write = (args: Record<string, unknown>) => needFingerprint('files.write', { capability: 'write', path: 'C:/x/a.md' }, args);
+  const write = (args: Record<string, unknown>) => needFingerprint(realTool('files.write'), { capability: 'write', path: 'C:/x/a.md' }, args);
   assert.equal(write({ path: 'C:/x/a.md', content: 'one' }), write({ path: 'C:/x/a.md', content: 'two' }), 'the file is the step');
-  assert.notEqual(needFingerprint('files.write', { capability: 'write', path: 'C:/x/a.md' }, {}), needFingerprint('files.read', { capability: 'read', path: 'C:/x/a.md' }, {}));
+  assert.notEqual(needFingerprint(realTool('files.write'), { capability: 'write', path: 'C:/x/a.md' }, {}), needFingerprint(realTool('files.read'), { capability: 'read', path: 'C:/x/a.md' }, {}));
 });
 
 /** Tools of a changing category that need no switch: they change only the company's own data. */

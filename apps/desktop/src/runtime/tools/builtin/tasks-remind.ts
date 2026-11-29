@@ -74,6 +74,7 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(args.list ? 'List my notes' : args.cancel ? `Cancel note ${args.cancel}` : args.notDone ? `Not done: ${clip(args.notDone, 60)}` : `Note: ${clip(args.text ?? '', 60)}`, args.cancel),
   async run(args, ctx) {
     const scheduler = ctx.services.scheduler;

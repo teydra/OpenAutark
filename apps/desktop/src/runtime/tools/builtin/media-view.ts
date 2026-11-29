@@ -119,6 +119,7 @@ export const mediaView = defineTool<{ fileId?: string; path?: string }>({
     additionalProperties: false,
   },
   category: 'read',
+  needs: { files: ['path'] },
   describe: (args, ctx) => {
     // A path is judged in the spelling files.read is (its real workspace path), so a deny or ask rule naming it holds here too.
     if (args.path) return internal(`View image ${clip(args.path, 70)}`, workspaceResource(ctx.services.paths.workspace, args.path));

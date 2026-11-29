@@ -205,7 +205,7 @@ function settledPage(s: RuntimeServices, conversationId: string, beforeSeq: numb
 
 /** chats.connectExternal and the external agents' variants (called from rpc/handlers/chats.ts). */
 export function registerExternalAgents(table: HandlerTable): void {
-  table.add('chats.connectExternal', (params, ctx) => connectExternalAgent(ctx.services, params), { capability: 'manage', secure: true });
+  table.add('chats.connectExternal', 'setup', (params, ctx) => connectExternalAgent(ctx.services, params), { capability: 'manage', secure: true });
   table.addExternal('chats.get', (params, ctx) => {
     const scope = live(ctx);
     ownChat(scope, id(input(params)));

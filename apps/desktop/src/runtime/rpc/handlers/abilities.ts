@@ -16,11 +16,11 @@ import { bad, input, onlyKeys, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {
-  table.add('abilities.status', (params, ctx): Ability[] => {
+  table.add('abilities.status', 'open', (params, ctx): Ability[] => {
     onlyKeys(input(params), []);
     return abilityList(abilityFacts(ctx.services));
   }, { capability: 'settings' });
-  table.add('voice.removeLocal', (params, ctx) => {
+  table.add('voice.removeLocal', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     const id = text(o, 'id', { max: 80 });

@@ -50,6 +50,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status. What one of them or I really did lately is in agents.log.',
   inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List agents'),
   async run(args, ctx) {
     const agents = ctx.services.org.list({ includeArchived: args.includeArchived }).filter((agent) => !args.team || agent.team === args.team);
@@ -109,6 +110,7 @@ const updateAgent = defineTool<UpdateArgs>({
     additionalProperties: false,
   },
   category: 'agents',
+  needs: { more: (args, ctx) => (typeof args.agentId === 'string' && args.agentId.trim() && args.agentId.trim() !== ctx.agentId ? [{ capability: 'team' }] : []) }, // another agent: team
   describe: (args, ctx) => {
     const id = args.agentId ?? ctx.agent.id;
     const reason = args.reason?.trim();

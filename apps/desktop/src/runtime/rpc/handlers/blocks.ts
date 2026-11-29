@@ -87,7 +87,7 @@ export function eventData(data: unknown): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('blocks.answer', async (params, ctx) => {
+  table.add('blocks.answer', 'open', async (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -99,7 +99,7 @@ export function register(table: HandlerTable): void {
     return view ? { ok: true, taskId: view.id } : { ok: true };
   }, TODO);
 
-  table.add('blocks.state', (params, ctx) => {
+  table.add('blocks.state', 'open', (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -114,7 +114,7 @@ export function register(table: HandlerTable): void {
     return { state: kv.get<unknown>(STATE_NS, key) ?? answeredState(ctx.services, message, blockIndex) ?? null };
   }, TODO);
 
-  table.add('blocks.appHtml', (params, ctx) => {
+  table.add('blocks.appHtml', 'open', (params, ctx) => {
     const o = input(params);
     const message = messageOrThrow(ctx.services, id(o, 'messageId'));
     const html = appHtmlOf(message.body, num(o, 'blockIndex', { min: 0, max: 9999 }));
@@ -123,7 +123,7 @@ export function register(table: HandlerTable): void {
   }, CHAT);
 
   // PWA frames: GET /sandbox/app only serves with this short-lived token (http/sandbox-token.ts).
-  table.add('blocks.sandboxUrl', (params, ctx) => {
+  table.add('blocks.sandboxUrl', 'open', (params, ctx) => {
     const o = input(params);
     const message = messageOrThrow(ctx.services, id(o, 'messageId'));
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -131,7 +131,7 @@ export function register(table: HandlerTable): void {
     return sandboxTokens(ctx.services).mint(message.id, blockIndex);
   }, CHAT);
 
-  table.add('blocks.event', (params, ctx) => {
+  table.add('blocks.event', 'open', (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -155,7 +155,7 @@ export function register(table: HandlerTable): void {
   }, TODO);
 
   // A mini-app to-do's wf.upload, after the host stored the file (files.uploadChunk).
-  table.add('blocks.file', (params, ctx) => {
+  table.add('blocks.file', 'open', (params, ctx) => {
     const o = input(params);
     return registerAppFile(ctx.services, {
       messageId: id(o, 'messageId'), blockIndex: num(o, 'blockIndex', { min: 0, max: 9999 }), fileId: text(o, 'fileId', { max: 64 }),

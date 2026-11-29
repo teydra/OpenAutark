@@ -107,6 +107,7 @@ const segments = defineTool<{ fileId: string; text?: string; start?: string; end
     required: ['fileId'], additionalProperties: false,
   },
   category: 'write_local',
+  needs: {},
   describe: (args) => internal(`${args.text ? 'Mark a part of' : args.remove ? 'Remove a part of' : 'Read the parts of'} media ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`, mediaFileId(args.fileId)),
   async run(args, ctx) {
     const found = readableMedia(ctx, args.fileId, 'mark');

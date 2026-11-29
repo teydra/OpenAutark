@@ -299,6 +299,7 @@ const find = defineTool<{ query: string; limit?: number }>({
     required: ['query'], additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Find tools for "${clip(args.query, 60)}"`),
   async run(args, ctx) {
     const mode = modeOf(ctx);
@@ -340,6 +341,7 @@ const call = defineTool<{ name: string; args?: Record<string, unknown>; company?
     required: ['name'], additionalProperties: false,
   },
   category: 'read', // never judged itself: the registry runs the target under its own category
+  needs: {},
   describe: (args) => internal(`Run ${clip(String(args.name), 60)}`),
   // The registry unwraps tools.call before it would get here; a direct run takes the same path.
   async run(args, ctx) {

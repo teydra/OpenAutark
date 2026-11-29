@@ -41,7 +41,7 @@ function mayOpen(ctx: HandlerContext, group: SplitGroup): boolean {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('splits.list', (params, ctx) => {
+  table.add('splits.list', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['agentId', 'parentRunId', 'groupId', 'conversationId', 'active', 'limit']);
     const agentId = optId(o, 'agentId');
@@ -54,7 +54,7 @@ export function register(table: HandlerTable): void {
     return groups.filter((group) => mayOpen(ctx, group));
   }, CHAT);
 
-  table.add('splits.get', (params, ctx) => {
+  table.add('splits.get', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     const splitId = id(o);
@@ -63,7 +63,7 @@ export function register(table: HandlerTable): void {
     return found;
   }, CHAT);
 
-  table.add('splits.stop', (params, ctx) => {
+  table.add('splits.stop', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'groupId']);
     const splitId = optId(o, 'id');

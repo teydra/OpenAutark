@@ -62,6 +62,7 @@ const decide = defineTool<DecideArgs>({
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(`Decide${args.source ? ` over ${args.source.tool}` : ''}: ${clip(args.question, 80)}`),
   async run(args, ctx) {
     const options = distinctOptions(args.options);

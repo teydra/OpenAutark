@@ -156,6 +156,7 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
       required: ['url'], additionalProperties: false,
     },
     category: 'read',
+    needs: { gate: 'web', web: 'open' },
     describe: (args, ctx) => {
       let host = args.url;
       try { host = new URL(args.url).host; } catch { /* reported in run */ }
@@ -243,5 +244,6 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
     },
   });
 
-  return [webFetch, webSearchTool({ fetch: doFetch as unknown as SearchFetch })];
+  // web.search's own declaration: a search, the web switch without a site
+  return [webFetch, { ...webSearchTool({ fetch: doFetch as unknown as SearchFetch }), needs: { gate: 'web', web: 'search' } }];
 }
