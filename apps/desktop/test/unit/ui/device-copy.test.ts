@@ -34,7 +34,7 @@ function stored(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     v: COPY_VERSION, at: 1_700_000_000_000, session: DEVICE, settings: { profile: { name: 'Alex' } }, systemInfo: { deviceName: 'Office-PC' },
     conversations: [{ id: 'ch_main', title: 'Manager' }], agents: [{ id: 'ag_manager', name: 'Manager' }], archivedAgents: [],
-    todos: [task('ta_todo')], tasks: [task('ta_open')], taskViews: [task('ta_detail'), { nope: 1 }], activity: [], accounts: [], drafts: { ch_main: 'Hello' }, secretDrafts: {}, draftFiles: {},
+    todos: [task('ta_todo')], tasks: [task('ta_open')], taskViews: [task('ta_detail'), { nope: 1 }], accounts: [], drafts: { ch_main: 'Hello' }, secretDrafts: {}, draftFiles: {},
     calendarWindow: { from: 1, to: 2, list: { events: [], agentRuns: [], tz: 'Europe/Vienna', staleSources: [] } },
     ...extra,
   };
@@ -72,6 +72,8 @@ test('readAppCopy: only a copy of this version with a time; broken parts read as
   assert.equal(readAppCopy({ ...stored(), v: 2 }), null, 'the two older versions (snapshot 2, chats 1) are not used any more: one version for all');
   assert.equal(readAppCopy({ ...stored(), at: 'yesterday' }), null);
   assert.equal('briefing' in readAppCopy(stored({ briefing: { counts: 1 } }))!, false, 'a stray briefing is not carried');
+  assert.equal('activity' in readAppCopy(stored({ activity: [{ agentId: 'ag_manager', runId: 'r1' }] }))!, false, 'who works is live only: an offline phone never shows "working" from a copy');
+  assert.equal('activity' in currentCopy(1), false, 'and it is never written');
   const copy = readAppCopy(stored({ todos: 'nope', session: { kind: 'stranger' }, calendarWindow: { from: 1 } }))!;
   assert.deepEqual(copy.todos, []);
   assert.equal(copy.session, null, 'a session that is none is the conservative default');

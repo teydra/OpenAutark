@@ -244,6 +244,5 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
     },
   });
 
-  // web.search's own declaration: a search, the web switch without a site
-  return [webFetch, { ...webSearchTool({ fetch: doFetch as unknown as SearchFetch }), needs: { gate: 'web', web: 'search' } }];
+  return [webFetch, webSearchTool({ fetch: doFetch as unknown as SearchFetch })];
 }

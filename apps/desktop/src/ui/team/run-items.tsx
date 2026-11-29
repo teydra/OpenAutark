@@ -9,7 +9,7 @@
 // button that asks for the run's journal where this connection may read it, `onEarlier`).
 // Loading (useRunItems): runs.items once the view needs it, then live while the run runs – over
 // `runs:<agentId>` where this connection may hold that stream ('manage'), otherwise by reading the
-// items again when the agent's live activity note changes (at most every 2 s: splits, Team on a chat-only phone).
+// items again when the run's live note or step changes (at most every 2 s: splits, Team on a chat-only phone).
 // Live work is announced before its run is journaled, so a live run not found yet is an empty list.
 // A finished run's items are kept until the next (re)connect (a chat opened again shows them
 // without a call), and the latest list of a live view (a split, a live block opened to its journal) seeds the
@@ -140,7 +140,8 @@ export function useRunItems(runId: string, agentId: string, options: { enabled: 
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (items && live) keepLive(runId, items); }, [items, live, runId]);
   const stream = holds('manage'); // may hold runs:<agentId> (scopes.ts) – else refresh on activity
-  const note = activity.value.find((entry) => entry.runId === runId)?.note;
+  const running = activity.value.find((entry) => entry.runId === runId);
+  const note = running ? `${running.note}\n${running.step ?? ''}` : undefined; // the run's live note and step: either moving means new items
   const state = useRef({ alive: true, inflight: false, again: false, refused: false, last: 0, timer: 0 as ReturnType<typeof setTimeout> | 0, live, note });
   state.current.live = live;
 
@@ -191,7 +192,7 @@ export function useRunItems(runId: string, agentId: string, options: { enabled: 
     return () => { for (const off of undo) off(); };
   }, [runId, agentId, enabled, live, stream]);
 
-  // Without the runs stream: the agent's live note changes with each step – read the items again.
+  // Without the runs stream: the run's live note or step changes with each step – read the items again.
   useEffect(() => {
     const s = state.current;
     if (s.note === note) return;

@@ -103,9 +103,6 @@ export class Org implements OrgService {
     this.coreFiles = files;
   }
 
-  /** No effect: whether an agent works is no part of the org (chat/live.ts). Kept only while compose/services.ts still calls it. */
-  setActivitySource(_source: () => unknown): void { /* nothing */ }
-
   // ---------------------------------------------------------------- spaces (org/spaces.ts)
 
   spaces(): Space[] {

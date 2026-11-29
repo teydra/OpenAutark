@@ -81,7 +81,7 @@ export const companyTools: ToolDef[] = [list];
 function standIn(id: string, from: string, name?: string): ToolContext['agent'] {
   return {
     id, name: `${name?.slice(0, 60) || 'Agent'} (${from})`, role: '', avatar: { kind: 'initials', value: 'AG' }, mode: 'general',
-    skills: [], modelPolicy: {}, status: 'working', createdBy: 'human', createdAt: 0, updatedAt: 0,
+    skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0,
   } as unknown as ToolContext['agent'];
 }
 

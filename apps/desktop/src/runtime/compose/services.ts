@@ -320,7 +320,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate() });
   s.dispatcher = dispatcher;
-  org.setActivitySource(() => dispatcher.activity());
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)
   // 21.10. 17:09: the person's emergency stop; a stored stop holds the dispatcher before it starts.
   const workStop = new WorkStop({ services });

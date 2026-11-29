@@ -1,12 +1,13 @@
 // Event wiring: applies runtime deltas to the store signals and holds the `chat:<id>` topics of the listed chats
 // and the open one. Called once from main.tsx.
-// Einfach-Runde 29.11.2026: a chat's summary event puts its `last` into the chat's line list (store.ts upsertChat) – the
-// conversations signal keeps no copy of the line.
+// A chat's summary event puts its `last` into the chat's line list (store.ts upsertChat) – the conversations signal keeps
+// no copy of the line.
 // Owns: event → signal mapping, the chat list's `chat:<id>` topics, the one start notice (RC1), when a toast is
 // seen already (its chat or the Tasks page open), the For-you clock's timing (F04); the calendar's events are applied
-// by lib/day-store.ts (wireDay, called here). Who works for a chat arrives
-// with its summary (conversation.upserted, its `live` – the live bar); agent.activity still feeds `activity` for Team, tasks and the work stop
-// (F10: with the runs of the person's other PCs, each with its deviceId). F25: a start notice saying an update did not install stays until Dismiss.
+// by lib/day-store.ts (wireDay, called here). Who works arrives only via agent.activity – each running run with its
+// chats and step – into `activity`, the one source for the live bar, the chat list, Team, tasks and the work stop
+// (F10: with the runs of the person's other PCs, each with its deviceId); never with a chat's summary. F25: a start notice
+// saying an update did not install stays until Dismiss.
 // Never: fetches big snapshots on every event (only on reconnect, see store.loadAll).
 
 import { effect } from '@preact/signals';
