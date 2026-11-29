@@ -28,7 +28,7 @@ import { verifyResult } from '../../../src/runtime/subconscious/verify.ts';
 import type { NotificationService, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
-import type { Agent, AgentStatus } from '../../../src/shared/model/org.ts';
+import type { Agent } from '../../../src/shared/model/org.ts';
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
 import type { WakeReason } from '../../../src/shared/model/runs.ts';
 import { FakeOrg, FakeTimers, tick } from '../chat/harness.ts';
@@ -52,16 +52,6 @@ export interface TurnContext extends Turn {
 }
 export type Brain = (turn: TurnContext) => Promise<{ text?: string; hang?: boolean }>;
 
-class LiveOrg extends FakeOrg {
-  bus?: Bus;
-  setStatus(id: string, status: AgentStatus, note?: string): void {
-    const agent = this.require(id);
-    agent.status = status;
-    agent.statusNote = note;
-    this.bus?.emit('agent.upserted', agent);
-  }
-}
-
 const TOOLS = new Map<string, ToolDef>(taskTools.map((tool) => [tool.name, tool]));
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -70,9 +60,8 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
   if (!options.db) migrate(db);
   const clock = options.clock ?? new ManualClock(Date.UTC(2026, 9, 20, 9, 0, 0));
   const bus = new Bus((error) => { throw error; });
-  const org = new LiveOrg();
+  const org = new FakeOrg();
   for (const item of options.agents) org.add(structuredClone(item));
-  org.bus = bus;
   const notified: Array<Parameters<NotificationService['notify']>[0]> = [];
   const timers = new FakeTimers();
   const turns: Turn[] = [];

@@ -23,6 +23,7 @@ import { go } from '../../lib/router.ts';
 import { errorText, rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agents, knownAgentMap } from '../../lib/store.ts';
+import { workingIn } from '../../lib/working.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { newChatOpen } from '../../lib/shell-state.ts';
 import { canStartChat } from '../../shell/gates.ts';
@@ -41,7 +42,7 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   const agent = knownAgentMap.value.get(member.memberId);
   const name = agent?.name ?? 'Former member';
   const lead = member.role === 'lead';
-  const working = chat.working.includes(member.memberId);
+  const working = workingIn(chat.id).includes(member.memberId);
   const items: MenuItem[] = [
     { label: 'Open agent', onSelect: () => go.agent(member.memberId) },
     ...(!lead && props.canEdit ? [{ label: 'Make lead', description: 'Answers messages without @mention', onSelect: () => void changeMembers(chat.id, { lead: member.memberId }, 'Could not change the lead') }] : []),

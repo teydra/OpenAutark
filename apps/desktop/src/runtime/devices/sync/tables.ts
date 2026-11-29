@@ -193,11 +193,11 @@ const conversations: Table = {
 // `instructions` column never leaves, and the one a PC on an older release still sends is no change and is not written.
 const agents: Table = {
   name: 'agents', skip: ['status_note', 'instructions'], soft: ['updated_at', 'instructions'],
-  // A home-less agent lives on this PC; of its live status only a pause travels.
+  // A home-less agent lives on this PC. Its status is the person's pause or none (store/agents.ts: an older value reads as
+  // 'idle'); whether it works travels as its running runs (sync/live.ts), never in this row.
   view: (row, self) => ({ ...row, device_id: row.device_id ?? self, status: row.status === 'paused' ? 'paused' : 'idle' }),
-  write: ({ instructions: _old, ...row }, { s }, existed) => {
-    const local = existed ? s.db.get<{ status: string }>('SELECT status FROM agents WHERE id = ?', [sqlValue(row.id)])?.status : undefined;
-    const status = row.status === 'paused' ? 'paused' : local && local !== 'paused' ? local : 'idle';
+  write: ({ instructions: _old, ...row }, { s }) => {
+    const status = row.status === 'paused' ? 'paused' : 'idle';
     const manager = row.manager_id && !exists(s.db, 'agents', row.manager_id);
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
     // Umzug 21.11.2026: one spelling for "this PC" – a row naming this PC's own id is stored without one (NULL = this PC).

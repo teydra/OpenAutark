@@ -22,8 +22,12 @@ test('agent rows round-trip including JSON columns and optional fields', () => {
   repo.save({ ...agent, team: 'Web', updatedAt: 3 });
   assert.equal(repo.get('ag_1')?.team, 'Web');
   assert.equal(repo.count(), 1);
-  assert.ok(repo.setStatus('ag_1', 'working', 'deploying', 4));
-  assert.equal(repo.get('ag_1')?.statusNote, 'deploying');
+  repo.save({ ...agent, status: 'paused', updatedAt: 4 });
+  assert.equal(repo.get('ag_1')?.status, 'paused');
+  // A per-step status an older version left reads as 'idle' (whether an agent works is never stored), its note not at all.
+  db.run(`UPDATE agents SET status = 'working', status_note = 'deploying' WHERE id = 'ag_1'`);
+  assert.equal(repo.get('ag_1')?.status, 'idle');
+  assert.equal('statusNote' in repo.get('ag_1')!, false);
   repo.save({ ...agent, archivedAt: 5 });
   assert.equal(repo.list().length, 0);
   assert.equal(repo.list(true).length, 1);

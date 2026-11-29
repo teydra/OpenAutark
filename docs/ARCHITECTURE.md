@@ -298,7 +298,8 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   a normal line, and the lines of an ended call read as said in a call that has ended); the one safety net – a person's line
   woke the turn and nothing was addressed – posts the text outside blocks into the chat of that person's newest line
   (`log.info('unaddressed answer posted')`). `runs.conversation_id` is the chat of the main wake (a split part's: its
-  `chat`, migration 101), and every posted message carries its `runId` – the chat's live bar reads both.
+  `chat`, migration 101), and every posted message carries its `runId` (a run with no chat of its own works for the chat
+  it posted into last – `chat/live.ts`, §4.2).
 * **Activity log** (13.11.2026; since 16.11. on the agent's Work page `#/team/<id>/work`, `ui/team/AgentWork.tsx`, which
   the profile's "Show work" opens – the profile itself has no log; above the log `WorkNow.tsx` shows the running work and
   the really active tasks – a turn runs on it or it moved within 24 h, `team/agent-work.ts` – with older open and waiting
@@ -383,28 +384,28 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   (`chat/service.ts nextSeq(…, { quiet })`; the sync intake passes `{ quiet: message.silent }`). The live bar shows the
   agent's own sentence – the first sentence of its newest commentary note 'Update' (`chat/live.ts stepOf`), which stays the
   step until its next one – instead of its newest tool label.
-* **A run's status is a value in its chat row** (B-075; `chat/streaming.ts`, `chat/live-row.ts`, `shared/model/chat.ts`):
-  the run's answer row (state `streaming`) holds the streamed text and `meta.live` = {note, steps – the newest
-  `LIVE_STEPS` (6) step labels of `shared/text/step-label.ts`, never a tool's input or output –, more (how many came
-  before), model, effort, taskId, startedAt}. `live-row.ts` feeds it from `run.item` and `agent.activity`; `streaming.ts`
-  writes it throttled (the first change after a quiet moment at once, then at most one write per 500 ms) and announces it
-  as `message.updated` plus the chat's summary, so it syncs and renders like any message (§8). At the finish the row
-  becomes the answer: `meta.live` goes, `meta.ms` (time worked) and `meta.lines` (the newest 60 steps) stay. A run whose
-  answer is kept internal (`plan.publish 'internal'`, a background run) gets a **silent row**: a quiet seq that moves no
-  chat up the list, only `meta.live`, no text; posted, it moves to a new seq at the chat's end, else – failed or stopped
-  too – it is removed. `ConversationSummary.live` and `working` come from the streaming rows, so the chat header, the
-  chat list (who works and what, never a half-written answer) and Home name the same on every PC; Team, tasks,
-  keep-awake and the work stop still read `agent.activity` (windows and phones hear it with the runs of the CEO's other
-  PCs added, each with its `deviceId` – `sync.live`, §8), and `runs`/`run_items` stay this PC's journal (Team › Runs).
-  Streaming rows stay out of the full-text index until final; external agents' `messages.list` leaves them out and
-  reads on past them for a full page (`bridges/external-rpc.ts` `settledPage`); a colleague's silent live row is neither
-  shown nor a stop for the read cursor or steering (`context/delta.ts`, `agents/dispatch-steer.ts`). **A running split
-  group is a row too** (B-079, `chat/split-row.ts`): one silent streaming row of the agent in the group's chat
-  (message.runId = the parent run, found by `split:<group id>`, `meta.live.splitGroup`), its steps the parts in their
-  current state ("#2 title · model", working, waiting, done, failed), its note "N of M parts done · K working – goal";
-  it goes when the group stops being live. So the notebook, the phone and the chat list see parallel work; the home
-  PC's window draws its richer split block instead (`ui/chat/WorkingMessage.tsx` PendingWork, `message-rows.ts`
-  liveWork counts such a row by its group).
+* **Who is working: the running runs, one source** (`agents/dispatch-runs.ts` + `dispatch-live.ts`, `chat/live.ts`,
+  `devices/sync/live.ts`, UI `lib/working.ts`): an agent works exactly while it has a running run. The dispatcher's
+  running map holds a run from its start – before routing, the memory wait and the subconscious's look – to its end,
+  whatever the end (done, failed, skipped, the person's Stop, the emergency stop, an urgent cut, a crash, a shutdown, a
+  release after an ignored abort), and announces every change of it as `agent.activity`. Nothing about running work is
+  stored: `agents.status` is only the person's pause ('paused' | 'idle'; a per-step value an older version left reads as
+  'idle', `status_note` is unread), so no lost write can leave an agent "working"; after a crash or restart the map
+  starts empty and the runs left 'running' end 'interrupted' (`runs/journal.ts reconcile`). `chat/live.ts` adds to each
+  running run its `step` (its current step label from `run.item`, or the agent's own sentence – the first sentence of
+  its newest working note 'Update', which holds against tool steps for SAID_HOLD_MS) and its `chats`, by one rule: its
+  own chat (a split part's: its group's chat), a chat whose person's line was folded into it (`dispatch-steer.ts`), the
+  chat its task was given in (`TaskLedger.givenIn`), and for a run with no chat of its own the chat it posted into last;
+  a chat a run only posted into shows nothing. Windows and phones hear the list – this PC's runs and the person's other
+  PCs' with their `deviceId` (`sync.live`, §8) – as `agent.activity`: `rpc/server.ts` maps the event through
+  `allActivity`, `agents.activity` answers with it at every (re)connect, a person's device gets it narrowed to their
+  chats (`people/events.ts personActivity`); a step or chat change without a new list from the dispatcher is announced
+  by the same event (the first at once, further ones together after 500 ms). No chat summary carries it
+  (`ConversationSummary` has no `live` or `working`). The UI derives every "working" from that one list
+  (`ui/lib/working.ts` `runsIn(chatId)`, `workingIn`, `isWorking(agentId)`, `ownRun`) and says what a run does with one
+  formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, live bar, members, Team,
+  the Work page and a task bubble alike. `runs`/`run_items` stay this PC's journal (Team › Runs). A running split group
+  shows as its parts' runs (`AgentActivity.split`); the header line folds a group into one entry ("2 of 5 parts working").
 * **Loop guard** (`chat/loop-guard.ts`, B-080 `chat/worked.ts`): agent-to-agent rate, ping-pong and circular discussions without a
   person's line, task progress or work between the lines pause agent-triggered wakes until a person's line, a task change or a line
   from a turn that did work (a task, schedule, hand-over or result run counts as work); an @mention always wakes and ends a
@@ -1930,13 +1931,14 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   does), sending only what is owed since the last round; after either PC changes version its cursors start from zero
   once (`stamps.ts`: one cursor per part 'rows'/'files', keyed by both PCs' versions); a PC keeps settings units it does
   not know and passes them on (`settings.ts` BASE + per-key units, kv `sync.settings`). **Live work** (16.11.2026,
-  `sync/live.ts` + `live-wire.ts`, `ceo` links only): runs do not travel; each PC sends numbered change commands with the
+  `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
+  running runs – the one source of who is working (§4.2), each with its step and chats – as numbered change commands with the
   run's ID (start = the run's entry, change = only the changed fields, end at once; counter `s` +1 per change), a pulse
   `{s,h}` (counter + 6-character hash, ~21 characters) every 5 s while it has running work, and its whole state at
   link-up or when the receiver finds a gap or a differing pulse (`w:1`); the receiver drops a PC's state 15 s after its
   last message (a 0.3.16 PC, which sends `{runs}` whole and never repeats, never expires). The receiver keeps it per PC
-  (`ChatLive.setRemote`), so the live bar, chat header, chat list and `agent.activity` (entries with `deviceId`) show the
-  other own PCs' work; an old context fold's run (none starts any more) carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
+  (`ChatLive.setRemote`) as running runs with that PC's `deviceId` in the one list its windows and phones hear
+  (`agent.activity`), so every place that says who works shows the other own PCs' work; an old context fold's run (none starts any more) carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
   a run it does not have to its PC (`sync.live.cancel` → `cancelRunHere`). At link-up and each round one mesh `ping`
   measures the link's round trip and clock offset (`devices/link-quality.ts`, below). What a link carries
   (`home.ts`, from `devices.allow` `{personId?, joinedAs?}`; whether a link is a CEO PC's is one check, `home.ts
@@ -2240,8 +2242,9 @@ source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) a
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
-source. No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and a new step note
-is `agent.activity` only (`org/service.ts setStatus`) – before, that resent ~27 KB per step, ~1 GB a day to one phone.
+source. No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
+running work never changes an agent: a step travels in `agent.activity` only (the running runs, §4.2) – a per-step
+`agent.upserted` once resent ~27 KB per step, ~1 GB a day to one phone.
 
 **Still to build** (the owner's device design, not done): an employee's phone attached to the employee's PC (owner
 addendum, "only if simple").
@@ -2330,7 +2333,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   `unavailable` and the call hears so (below). Its **stable part** (cached for the call, `talker-prompt.ts voiceSystem`):
   who I am (identity, first-name line), how I speak on a call (`CALL_VOICE`: heard, not read – one or two short sentences,
   the answer first, no lists or spelled-out paths; what I do not know I do not guess but pass on; a line not for me gets
-  silence), and what my main work knows now: `agents/<id>/last-run.md`, my open tasks with their state, the live bar's line,
+  silence), and what my main work knows now: `agents/<id>/last-run.md`, my open tasks with their state, my running work
+  and who else works in the chat (the running runs, §4.2),
   the chat's last lines (a paused agent's voice is told the work is paused; the team text names who rang). The answer is
   plain text, read aloud **sentence by sentence** as the model writes it (`calls/voice-row.ts`: the row stays `streaming`
   until the answer ends; `shared/voice/conversation.ts` reads the completed sentences of a streaming row of the call voice;
@@ -2387,8 +2391,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   characters each. A later edit or deletion of a named row updates every call row this PC wrote. `messages.send` stores
   a live line (`speech.live`) of the owner or a device with `meta.call` {id, participant, name} of that device's call
   (`speech.call`, else the one open, else a new one). The voice loop (`shared/voice/conversation.ts`) starts and ends
-  its chat's call and names its id on every line; its reply wait goes on while `ConversationSummary.working` is not
-  empty (rows that stream, also from another PC), and an agent row that starts streaming later opens it again. UI: the
+  its chat's call and names its id on every line; its reply wait goes on while a running run works for the chat
+  (`agents.activity`, also another PC's, §4.2), and an agent row that starts streaming later opens it again. UI: the
   row is one bubble (`ui/chat/call/CallTranscript.tsx`) – "Call · HH:MM · m:ss" or "running", an agent's call "Call
   from <agent>" with ringing, missed or declined; open while the call
   runs; the rows its lines name fold into it and show there in full (`message-rows.ts` `callEntries`), every other row –
@@ -2826,13 +2830,14 @@ area). On the phone, files open with the system app.
   **Chat list** (`chat/ChatList.tsx`, `list-order.ts` `nestChats`): the person's 1:1s with agents nest under the 1:1 of
   their top-most manager in the list (one level; an explicit `parentId` wins; a person ends the chain), parents open by
   default.
-* **Live work in a chat** (B-075; `chat/LiveBar.tsx`, `chat/LiveBarMore.tsx`,
-  `team/run-items.tsx`): the header line, the chat list row, the live bar, the live block (the newest 6 steps,
-  "+N earlier steps", the live line) and "Worked … · N steps" above an answer render only from the run's row and its
-  meta (§4.2), the same in every window, on linked PCs and on the phone; where this connection may read the run's
-  journal (its home PC), "+N earlier steps", a stopped run's steps and the answer's list open the journal instead
-  (every step, live while the run runs). The chat does not poll runs; split groups and Team views without the runs
-  stream still re-read the items when the agent's live note changes (at most every 2 s, `useRunItems`).
+* **Live work in a chat** (`lib/working.ts`, `chat/live-text.ts`, `chat/LiveBar.tsx`, `chat/LiveBarMore.tsx`,
+  `team/run-items.tsx`): the header line (three lengths: `liveStatus`, `liveShort`, `liveNames`), the chat list row and
+  its avatar ring, the live bar and the members' rings render only from the chat's running runs (`runsIn(chatId)` – the
+  one list of §4.2), and what a run does reads the same everywhere (`doingText`: its step, else its note, a fold's
+  "Folding its context", else "Working") – in every window, on linked PCs and on the phone. A line's ▾ box shows the
+  run's journal where this connection may read it (its home PC; live while the run runs). The chat does not poll runs;
+  split groups and Team views without the runs stream still re-read the items when the agent's live note changes (at
+  most every 2 s, `useRunItems`).
 * **Rail** (`shell/Rail.tsx`): Tasks · Chats · Team (the phone's three tabs the same, `lib/vocab.ts DESTINATIONS`;
   the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`: the
   companies, "New company", "Import a company", Settings – §3), plan quotas, update. Command palette: Ctrl/Cmd+K.
@@ -2979,6 +2984,11 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   observations, the 13.11. conversions, the role and standard upgraders; doubles – the calendar's own OAuth loopback, a
   second web-push request and signer, `isCeoLink`/`isCeo`, `chargeOf`; test helpers in `src` (ManualClock, MemoryLogger,
   memoryConnection, socketPair, §13).
+* **Removed with "one working state" (29.11.2026)**: every second representation of who works – the stored per-step
+  status (`OrgService.setStatus`, `AgentRepo.setStatus`/`resetBusy`, `Agent.statusNote`, the statuses 'working',
+  'waiting', 'error'), `ConversationSummary.live`/`working` and `LiveRun` with their per-chat `conversation.upserted`
+  announcements, the "posted into a chat" rule with its three-minute timers (`POST_CHAT_MS`), the org's own
+  `agent.activity`, and in the UI `liveRuns`, `noteText`, `liveByAgent` and the summary fallbacks (§4.2).
 
 **Leftovers still in the tree** (harmless, to remove when their callers go): compatibility stubs and legacy fields
 named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); the
@@ -3040,7 +3050,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
 | Bridges (one-time, named by release) | `runtime/bridge/*` (`secure-web-1125.ts`) |
-| Chats | `runtime/chat/*` (a run's row: `streaming.ts`, `live-row.ts`, `publish-message.ts`; `live.ts` with the other PCs' live state), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `list-order.ts`) |
+| Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*`, `ui/chat/TaskThread.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
 | Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |

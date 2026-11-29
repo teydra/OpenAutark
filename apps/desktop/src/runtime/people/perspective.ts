@@ -124,7 +124,7 @@ export function viewTaskFor(s: Parameters<typeof chatTitleFor>[0], self: string,
 }
 
 /**
- * An agent as a colleague sees it: identity, place in the org and live status – no setup; F13 a CEO (`ceo`) edits it, so
+ * An agent as a colleague sees it: identity, place in the org and its pause – no setup; F13 a CEO (`ceo`) edits it, so
  * with its setup. Its SYSTEM.md is never part of it (agents.instructions: people/rpc-ceo.ts).
  */
 export function viewAgent(self: string, agent: Agent, ceo = false): Agent {
@@ -132,7 +132,7 @@ export function viewAgent(self: string, agent: Agent, ceo = false): Agent {
   return {
     id: agent.id, name: agent.name, role: agent.role, avatar: agent.avatar, spaceId: agent.spaceId, managerId: viewId(self, agent.managerId),
     team: agent.team, mode: agent.mode, skills: [], modelPolicy: {} as Agent['modelPolicy'],
-    status: agent.status, statusNote: agent.statusNote, createdBy: viewId(self, agent.createdBy),
+    status: agent.status, createdBy: viewId(self, agent.createdBy),
     createdAt: agent.createdAt, updatedAt: agent.updatedAt, ...(agent.archivedAt !== undefined ? { archivedAt: agent.archivedAt } : {}),
   };
 }

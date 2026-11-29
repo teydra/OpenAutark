@@ -131,23 +131,26 @@ test('reportSpace: a row names its space only where it differs from the one it s
   assert.equal(activeSpace({ spaceId: 'sp_gone' }, spaces), undefined);
 });
 
-test('teamHeadline: agents, then working and waiting from the live state, zero counts left out', () => {
-  const list = [agent('a'), agent('b', { status: 'waiting' }), agent('c', { status: 'waiting' }), agent('d', { archivedAt: 1, status: 'working' }), agent('e', { status: 'working' })];
-  assert.equal(teamHeadline(list, new Map([['a', {}], ['b', {}]])), '4 agents · 3 working · 1 waiting', 'a live run wins over waiting');
-  assert.equal(teamHeadline([agent('a')], new Map()), '1 agent');
-  assert.equal(teamHeadline([], new Map()), '0 agents');
+test('teamHeadline: agents, then working (a running run) and paused, zero counts left out', () => {
+  const list = [agent('a'), agent('b', { status: 'paused' }), agent('c', { status: 'paused' }), agent('d', { archivedAt: 1 }), agent('e')];
+  const working = (id: string) => ['a', 'b', 'd'].includes(id);
+  assert.equal(teamHeadline(list, working), '4 agents · 2 working · 1 paused', 'a running run wins over a pause; an archived agent counts nowhere');
+  assert.equal(teamHeadline([agent('a')], () => false), '1 agent');
+  assert.equal(teamHeadline([], () => false), '0 agents');
 });
 
-test('status: live activity wins; the line prefers the live note, then status note, then role', () => {
-  const idle = agent('a', { role: 'Video editor', statusNote: 'stale note' });
+test('status: working exactly while a run runs; the line says what its own run does (doingText), else Working, Paused or the role', () => {
+  const idle = agent('a', { role: 'Video editor' });
   const live = { agentId: 'a', runId: 'run_1', note: 'rendering intro (2/5)', startedAt: 0 };
-  assert.equal(effectiveStatus(idle, live), 'working');
-  assert.equal(effectiveStatus(idle, undefined), 'idle');
-  assert.equal(agentStatusLine(idle, live), 'rendering intro (2/5)');
-  assert.equal(agentStatusLine(idle, { ...live, note: '' }), 'Working');
-  assert.equal(agentStatusLine(idle, undefined), 'Video editor'); // idle notes are not shown as status
-  assert.equal(agentStatusLine(agent('b', { status: 'waiting', statusNote: 'waiting for upload' }), undefined), 'waiting for upload');
-  assert.equal(agentStatusLine(agent('c', { status: 'error' }), undefined), 'Error');
+  assert.equal(effectiveStatus(idle, true), 'working');
+  assert.equal(effectiveStatus(idle, false), 'idle');
+  assert.equal(effectiveStatus(agent('p', { status: 'paused' }), false), 'paused');
+  assert.equal(agentStatusLine(idle, live, true), 'Rendering intro (2/5)');
+  assert.equal(agentStatusLine(idle, { ...live, step: 'Reading a.pdf' }, true), 'Reading a.pdf', 'its step before its note – as the live bar');
+  assert.equal(agentStatusLine(idle, { ...live, note: '' }, true), 'Working');
+  assert.equal(agentStatusLine(idle, undefined, true), 'Working', 'only parts of it run');
+  assert.equal(agentStatusLine(idle, undefined, false), 'Video editor');
+  assert.equal(agentStatusLine(agent('b', { status: 'paused' }), undefined, false), 'Paused');
 });
 
 test('matchesAgent searches name, role and team', () => {

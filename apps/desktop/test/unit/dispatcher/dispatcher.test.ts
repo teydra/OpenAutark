@@ -115,23 +115,23 @@ test('groups by chat/task: the most important group runs first, the others are r
   assert.equal(h.executor.calls.length, 3);
 });
 
-test('status, activity and keep-awake follow the run; wakes are done afterwards', async () => {
+test('activity and keep-awake follow the run, nothing of it is stored on the agent; wakes are done afterwards', async () => {
   const h = withAgents();
   const a = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   h.dispatcher.start();
   h.chats.send({ conversationId: a.id, body: 'build it', authorId: 'human' });
   await flush();
   const { request } = h.executor.last();
-  assert.equal(h.org.get('ag_tom')!.status, 'working');
+  assert.ok(h.working('ag_tom'));
+  assert.equal(h.org.get('ag_tom')!.status, 'idle', 'working is no stored status');
   assert.equal(h.awake.acquired, 1);
   request.onStatus!('running tests');
   assert.deepEqual(h.dispatcher.activity().map((item) => [item.agentId, item.conversationId, item.note, item.runId]), [['ag_tom', a.id, 'running tests', request.runId]]);
-  assert.equal(h.org.get('ag_tom')!.statusNote, 'running tests');
   const events = h.of('agent.activity');
-  assert.ok(events.some((event) => event.active.some((item) => item.agentId === 'ag_tom')));
+  assert.ok(events.some((event) => event.active.some((item) => item.agentId === 'ag_tom' && item.note === 'running tests')), 'a new note is announced');
   h.executor.last().finish();
   await flush();
-  assert.equal(h.org.get('ag_tom')!.status, 'idle');
+  assert.equal(h.working('ag_tom'), false);
   assert.deepEqual(h.dispatcher.activity(), []);
   assert.deepEqual(h.of('agent.activity').at(-1), { active: [] });
   assert.equal(h.awake.released, 1);
@@ -242,7 +242,7 @@ test('paused agents keep their wakes until un-paused; archived agents lose them'
   await flush();
   assert.equal(h.executor.calls.length, 0);
   assert.deepEqual(openWakes(h.db).map((row) => [row.agent_id, row.claimed_at]), [['ag_tom', null]]);
-  h.org.setStatus('ag_tom', 'idle');
+  h.org.setPaused('ag_tom', false);
   await flush();
   assert.equal(h.executor.calls.length, 1);
   assert.equal(h.executor.last().request.agentId, 'ag_tom');

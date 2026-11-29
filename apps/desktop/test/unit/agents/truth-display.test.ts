@@ -98,10 +98,11 @@ test('the activity row carries the temperature and whether it is sent; a change 
   } as unknown as RuntimeServices;
   let turns!: RunningTurns;
   let request!: TurnRequest;
-  const live = { awake() {}, status() {}, emit: () => emits.push(turns.activity().length) } as unknown as LiveStatus;
+  const live = { awake() {}, emit: () => emits.push(turns.activity().length) } as unknown as LiveStatus;
   turns = new RunningTurns({ services: () => services, executor: { execute: (next) => { request = next; return new Promise<TurnOutcome>(() => {}); } } }, live, () => {});
   const wake: Wake = { id: 'wk_1', agentId: 'ag_tom', reason: 'message', conversationId: 'cv_a', dueAt: 10, createdAt: 10, attempts: 0 };
   turns.start(services, { id: 'ag_tom' } as Agent, groupWakes([wake])[0]!);
+  emits.length = 0; // the start's own announcement – the route reports are counted from here
   await new Promise<void>((resolve) => setImmediate(resolve));
   const route = { model: OPUS, modelName: 'Claude Opus 5.5', effort: 'high', engine: 'claude' } as const;
   request.onRoute?.(route);

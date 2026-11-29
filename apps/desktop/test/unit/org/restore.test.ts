@@ -38,7 +38,7 @@ test('restore: back under the old manager while active; former reports stay wher
   const manager = org.ensureSeed()!;
   const lead = org.create({ name: 'Lena Lead', managerId: manager.id, createdBy: 'human' });
   const report = org.create({ name: 'Ravi', managerId: lead.id, createdBy: 'human' });
-  org.setStatus(lead.id, 'working', 'drafting');
+  org.update(lead.id, { status: 'paused' });
   org.archive(lead.id);
   assert.equal(org.get(report.id)?.managerId, manager.id, 'archive moved the report up');
   time.advance(5_000);
@@ -47,8 +47,7 @@ test('restore: back under the old manager while active; former reports stay wher
   const back = org.restore(lead.id);
   assert.equal(back.archivedAt, undefined);
   assert.equal(back.managerId, manager.id);
-  assert.equal(back.status, 'idle');
-  assert.equal(back.statusNote, undefined);
+  assert.equal(back.status, 'idle', 'a restored agent is not paused');
   assert.equal(back.updatedAt, time.now());
   assert.ok(org.list().some((agent) => agent.id === lead.id), 'active again');
   assert.equal(org.get(report.id)?.managerId, manager.id, 'former reports are not moved back');
@@ -112,7 +111,7 @@ test('a rename from the editor keeps the picked initials color; the letters foll
 });
 
 test('restoredAgent is pure and never keeps itself as its manager', () => {
-  const agent = { id: 'ag_1', name: 'A', role: '', avatar: { kind: 'initials', value: 'A' }, mode: 'general', skills: [], modelPolicy: {}, status: 'paused', statusNote: 'x', managerId: 'ag_1', createdBy: 'human', createdAt: 1, updatedAt: 1, archivedAt: 2 } as Agent;
+  const agent = { id: 'ag_1', name: 'A', role: '', avatar: { kind: 'initials', value: 'A' }, mode: 'general', skills: [], modelPolicy: {}, status: 'paused', managerId: 'ag_1', createdBy: 'human', createdAt: 1, updatedAt: 1, archivedAt: 2 } as Agent;
   const next = restoredAgent(agent, { manager: agent, name: 'A', now: 9 });
   assert.equal(next.managerId, undefined);
   assert.equal(next.status, 'idle');

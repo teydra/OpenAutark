@@ -1,4 +1,4 @@
-// Work given away from a chat shows in that chat's live bar (runtime/chat/live.ts handedChat; owner 20.11.2026,
+// Work given away from a chat works for that chat too (runtime/chat/live.ts handedChat; owner 20.11.2026,
 // FCMWNRKJ: Konrad wrote "Felix setzt jetzt um" in the person's chat and nothing there showed Felix working): a run on
 // a task whose giving turn was in a chat (TaskLedger.givenIn) – and a split part of a group on such a task – shows in
 // that chat as well as where it runs, until it ends; a task given in its own chat or not given shows only where it runs.
@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
+import { allActivity, chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { agent, harness } from './harness.ts';
 
 function setup() {
@@ -20,15 +21,16 @@ function setup() {
   return { h, asked, room, active };
 }
 
-const shown = (h: ReturnType<typeof setup>['h'], chatId: string) => h.chats.summary(chatId).live?.map((run) => [run.agentId, run.runId]) ?? [];
+const shown = (h: ReturnType<typeof setup>['h'], chatId: string) => chatLiveOf(h.bus)!.of(chatId).map((run) => [run.agentId, run.runId]);
 
 test('a run on a task given away from a chat shows in that chat too, until it ends', () => {
   const { h, asked, room, active } = setup();
   const task = h.tasks.create({ conversationId: room.id, title: 'Release 0.3.15 signed', assigneeKind: 'agent', assigneeId: 'ag_felix', givenIn: asked.id, createdBy: 'ag_konrad' });
-  active([{ agentId: 'ag_felix', runId: 'run_felix', conversationId: room.id, taskId: task.id, note: '', startedAt: 10 }]);
+  const felix: AgentActivity = { agentId: 'ag_felix', runId: 'run_felix', conversationId: room.id, taskId: task.id, note: '', startedAt: 10 };
+  active([felix]);
   assert.deepEqual(shown(h, asked.id), [['ag_felix', 'run_felix']], 'the chat it was given from shows Felix working');
   assert.deepEqual(shown(h, room.id), [['ag_felix', 'run_felix']], 'and where it runs');
-  assert.ok(h.of('conversation.upserted').some((summary) => summary.id === asked.id && summary.live?.length === 1), 'the list hears it');
+  assert.deepEqual(allActivity(h.bus, [felix])[0]!.chats, [room.id, asked.id], 'windows and phones hear both chats with the run');
   active([]);
   assert.deepEqual(shown(h, asked.id), [], 'it leaves with its run');
 });

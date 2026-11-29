@@ -26,7 +26,7 @@ test('no agent list or event carries a SYSTEM.md; agents.instructions reads it; 
     assert.equal((await client.call<{ text: string }>('agents.instructions', { id: 'ag_ava' })).text, SYSTEM_MD, 'read where it is shown');
   }
 
-  for (const note of ['reading', 'editing']) f.bus.emit('agent.upserted', { ...f.org.require('ag_ava'), status: 'working', statusNote: note });
+  for (const status of ['paused', 'idle'] as const) f.bus.emit('agent.upserted', { ...f.org.require('ag_ava'), status });
   f.bus.emit('agentCore.changed', { agentId: 'ag_ava' }); // SYSTEM.md edited: the page reads it again
   await settle();
   for (const client of [owner, phone]) {

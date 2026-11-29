@@ -102,7 +102,6 @@ export class DispatcherImpl implements Dispatcher {
     this.started = true;
     const services = this.deps.services();
     this.shutdownRuns(services, []); // running again here: nothing is cut off any more
-    this.live.attach();
     // Immediate wakes (delivery → wakes.wake, due now) reach us through the scheduler's
     // wakes.onChange subscription in a microtask batch; future ones through its single timer.
     this.unsubscribe.push(services.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.pump(id); }));

@@ -5,11 +5,15 @@
 // hash (`stateHash`, a few characters) that both PCs compute over exactly what they hold – the receiver keeps what came
 // as it came (only checked, never trimmed), so the same state always has the same hash on both sides. `shareOf` is
 // the one normal form of a run (the live bar's fields within their limits) – the sender's, before anything travels.
+// A running run (chat/live.ts: the dispatcher's entry with its `step` and `chats`) travels as a LiveShare – its step and
+// chats beside the entry, the form a PC's whole state has had since 0.3.16 (`shareFrom`; `runOf` is the way back).
 // Owns: these forms. Never: sends, stores or announces anything.
 
 import type { AgentActivity } from '../../../shared/model/runs.ts';
-import type { LiveShare } from '../../chat/live.ts';
 import { hashOf } from './stamps.ts';
+
+/** One running run as it travels between the CEO's PCs: the dispatcher's entry, and apart from it its step and chats. */
+export interface LiveShare { activity: AgentActivity; step?: string; chats: string[] }
 
 /** One run under short keys. */
 export type Packed = Record<string, unknown>;
@@ -31,11 +35,22 @@ const plain = (value: unknown): value is Plain => Boolean(value) && typeof value
 /** One run of another PC, or undefined when it is no run (the live bar's fields only; never a deviceId of its own). */
 export function shareOf(value: unknown): LiveShare | undefined {
   if (!plain(value) || !plain(value.activity)) return undefined;
-  const { deviceId: _device, toolCalls: _calls, ...activity } = value.activity;
+  const { deviceId: _device, toolCalls: _calls, step: _step, chats: _chats, ...activity } = value.activity;
   if (typeof activity.agentId !== 'string' || typeof activity.runId !== 'string' || typeof activity.startedAt !== 'number') return undefined;
   const chats = Array.isArray(value.chats) ? value.chats.filter((chat): chat is string => typeof chat === 'string').slice(0, MAX_CHATS) : [];
   const step = typeof value.step === 'string' && value.step ? value.step.slice(0, MAX_TEXT) : undefined;
   return { activity: { ...activity, note: typeof activity.note === 'string' ? activity.note.slice(0, MAX_TEXT) : '' } as unknown as AgentActivity, ...(step ? { step } : {}), chats };
+}
+
+/** A running run of this PC (with its step and chats) in the normal form it travels in; undefined when it is none. */
+export function shareFrom(run: AgentActivity): LiveShare | undefined {
+  const { step, chats, ...activity } = run;
+  return shareOf({ activity, step, chats });
+}
+
+/** The running run another PC sent: its entry with its step and chats. */
+export function runOf(share: LiveShare): AgentActivity {
+  return { ...share.activity, ...(share.step ? { step: share.step } : {}), chats: [...share.chats] };
 }
 
 /** A run flat under short keys (no undefined field). */

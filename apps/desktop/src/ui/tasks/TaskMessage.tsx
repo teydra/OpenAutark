@@ -28,6 +28,7 @@ import { ResultView } from './ResultView.tsx';
 import { useTask } from './task-cache.ts';
 import { canOpenChat, openTask, openTaskDetail } from './jump.ts';
 import { waitingLine } from './waiting.ts';
+import { doingOf, doingText } from '../chat/live-text.ts';
 import { isReference } from './center-model.ts';
 import { compactState, isCompact } from './compact-task.ts';
 import { taskMenu } from './task-menu.ts';
@@ -39,7 +40,8 @@ function Bubble(props: { task: TaskView; message: Message }) {
   const hasSteps = task.progress.total > 0;
   const waiting = waitingLine(task, agentName);
   const answerHere = task.assigneeKind === 'human' && task.widget !== undefined && !isFinished(task.status);
-  const live = task.running && !waiting ? activity.value.find((entry) => entry.taskId === task.id)?.note : undefined;
+  const run = task.running && !waiting ? activity.value.find((entry) => entry.taskId === task.id) : undefined;
+  const live = run && doingOf(run) ? doingText(run) : undefined; // what its run does now, as the live bar says it
   const menu = useContextMenu(() => taskMenu(task));
   return (
     <div class={`task-bubble status-${task.status}${open ? ' open' : ''}`} aria-busy={task.running || undefined} {...menu}>

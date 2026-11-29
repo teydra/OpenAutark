@@ -1,5 +1,5 @@
 // Live work between the CEO's own PCs (src/runtime/devices/sync/live.ts, live-wire.ts, chat/live.ts; feedback F10/F21
-// 16.11.2026): what A runs shows in B's live bar and chat list (deviceId A) and in what B's windows hear as
+// 16.11.2026): what A runs is one of B's running runs (deviceId A) – in its chats and in what B's windows hear as
 // agent.activity, a step and the end follow, A's state leaves B when the link goes, an employee's PC is refused, a Stop
 // on B reaches A's dispatcher, a PC without the method is asked again only after its next link-up. 22.11.2026 (owner:
 // "nur das, was eben neu ist … mit den IDs … kurzen Befehlen"): after the whole state, a change travels as a short
@@ -16,7 +16,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { AgentActivity, RunItem } from '../../../src/shared/model/runs.ts';
 import { allActivity, chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { CANCEL_METHOD, LIVE_METHOD, LiveSync } from '../../../src/runtime/devices/sync/live.ts';
-import { diffOf, pack, patched, shareOf, stateHash, unpack } from '../../../src/runtime/devices/sync/live-wire.ts';
+import { diffOf, pack, patched, shareFrom, shareOf, stateHash, unpack } from '../../../src/runtime/devices/sync/live-wire.ts';
 import { agent } from '../chat/harness.ts';
 import { Net, link, makePc, record, settle, type Pc } from './sync-net.ts';
 
@@ -46,29 +46,29 @@ function setup(pulseMs?: number, ttlMs?: number) {
 const tom = (chatId: string, extra: Partial<AgentActivity> = {}): AgentActivity => ({ agentId: 'ag_tom', runId: 'run_tom', conversationId: chatId, note: 'bash', startedAt: 100, modelName: 'Opus 5.5', effort: 'high', toolCalls: 2, ...extra });
 const call = (runId: string, file = 'C:/data/invoices.pdf'): RunItem => ({ id: 'ri_1', runId, seq: 1, kind: 'tool_call', name: 'Read', data: { callId: 'c1', args: { file_path: file } }, createdAt: 1 });
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The running runs that work for a chat on that PC (chat/live.ts) – what its windows and phones show there. */
+const liveOf = (pc: Pc, chatId: string) => chatLiveOf(pc.h.bus)!.of(chatId);
 
-test('a run on A shows in B\'s live bar, chat list and agent.activity with A as its PC; its step and its end follow', async () => {
+test('a run on A is one of B\'s running runs with A as its PC – in its chat and in agent.activity; its step and its end follow', async () => {
   const { a, b, liveA } = setup();
   const chat = a.h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: 'Invoices' });
   await settle();
   assert.ok(b.h.chats.get(chat.id), 'the chat came over');
+  const heard = b.h.of('agent.activity').length;
   a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
   await settle();
-  const live = b.h.chats.summary(chat.id).live;
-  assert.deepEqual(live?.map((run) => [run.runId, run.deviceId, run.model, run.note]), [['run_tom', 'pc_a', 'Opus 5.5', 'bash']]);
-  assert.deepEqual(b.h.chats.summary(chat.id).working, ['ag_tom'], 'the chat list marks it working');
-  assert.equal(a.h.chats.summary(chat.id).live?.[0].deviceId, undefined, 'on A it is A\'s own run');
+  assert.deepEqual(liveOf(b, chat.id).map((run) => [run.runId, run.deviceId, run.modelName, run.note, run.chats]), [['run_tom', 'pc_a', 'Opus 5.5', 'bash', [chat.id]]]);
+  assert.equal(liveOf(a, chat.id)[0]!.deviceId, undefined, 'on A it is A\'s own run');
   assert.deepEqual(allActivity(b.h.bus, []).map((entry) => [entry.runId, entry.deviceId, entry.toolCalls]), [['run_tom', 'pc_a', undefined]]);
-  assert.ok(b.h.of('agent.activity').length > 0, 'B\'s windows hear it');
-  assert.ok(b.h.of('conversation.upserted').some((summary) => summary.id === chat.id && summary.live?.length === 1), 'B\'s chat list hears it');
+  assert.ok(b.h.of('agent.activity').length > heard, 'B\'s windows and phones hear it – the one channel for running work');
 
   a.h.bus.emit('run.item', call('run_tom'));
   await settle();
-  assert.match(b.h.chats.summary(chat.id).live?.[0].step ?? '', /invoices\.pdf/, 'the step follows');
+  assert.match(liveOf(b, chat.id)[0]!.step ?? '', /invoices\.pdf/, 'the step follows');
 
   a.h.bus.emit('agent.activity', { active: [] });
   await settle();
-  assert.equal(b.h.chats.summary(chat.id).live, undefined, 'the end follows');
+  assert.deepEqual(liveOf(b, chat.id), [], 'the end follows');
   assert.deepEqual(allActivity(b.h.bus, []), []);
   void liveA;
 });
@@ -88,7 +88,7 @@ test('22.11.2026: after the whole state a change is a short command – the run\
   assert.deepEqual(Object.keys(command).sort(), ['d', 'i', 's']);
   assert.equal(command.i, 'run_tom');
   assert.deepEqual(Object.keys(command.d as object), ['p'], 'only the step');
-  assert.match(b.h.chats.summary(chat.id).live?.[0].step ?? '', /q3\.pdf/);
+  assert.match(liveOf(b, chat.id)?.[0].step ?? '', /q3\.pdf/);
   t.diagnostic(`a step change: ${JSON.stringify(step).length} characters`);
 
   a.h.bus.emit('agent.activity', { active: [tom(chat.id, { runId: 'run_two', startedAt: 200 })] }); // Tom's run ends, another starts
@@ -96,7 +96,7 @@ test('22.11.2026: after the whole state a change is a short command – the run\
   const last = sent().at(-1)!.c as Array<Record<string, unknown>>;
   assert.deepEqual(last.map((entry) => Object.keys(entry).filter((key) => key !== 's')[0]), ['a', 'e'], 'a start with the run, an end with its id');
   assert.deepEqual(last.map((entry) => entry.s), [Number(command.s) + 1, Number(command.s) + 2], 'one number per change');
-  assert.deepEqual(b.h.chats.summary(chat.id).live?.map((run) => run.runId), ['run_two']);
+  assert.deepEqual(liveOf(b, chat.id)?.map((run) => run.runId), ['run_two']);
 });
 
 test('22.11.2026: a lost command (a gap) or a pulse whose number or hash differs makes B ask for the whole state once', async (t) => {
@@ -113,17 +113,17 @@ test('22.11.2026: a lost command (a gap) or a pulse whose number or hash differs
   });
   a.h.bus.emit('run.item', call('run_tom', 'C:/data/lost.pdf')); // lost on the way
   await settle();
-  assert.doesNotMatch(b.h.chats.summary(chat.id).live?.[0].step ?? '', /lost/, 'B missed it');
+  assert.doesNotMatch(liveOf(b, chat.id)?.[0].step ?? '', /lost/, 'B missed it');
   const wholes = () => sent().filter((params) => Array.isArray(params.runs));
   const before = wholes().length;
   a.h.bus.emit('run.item', call('run_tom', 'C:/data/next.pdf')); // its number is not the one after B's
   await settle();
-  assert.match(b.h.chats.summary(chat.id).live?.[0].step ?? '', /next\.pdf/, 'the whole state came at once');
+  assert.match(liveOf(b, chat.id)?.[0].step ?? '', /next\.pdf/, 'the whole state came at once');
   assert.equal(wholes().length - before, 1, 'once');
 
   // A pulse: A's number and the hash of what A runs – B answers in this form, and asks for the whole state when either differs.
   const s = Number(wholes().at(-1)!.s);
-  const h = stateHash(new Map(chatLiveOf(a.h.bus)!.snapshot().map((share) => [share.activity.runId, pack(shareOf(share)!)])));
+  const h = stateHash(new Map(chatLiveOf(a.h.bus)!.snapshot().map((run) => [run.runId, pack(shareFrom(run)!)])));
   assert.deepEqual(await receive({ s, h }, 'pc_a'), { v: 2 }, 'what B holds');
   assert.deepEqual(await receive({ s, h: 'zzzzzz' }, 'pc_a'), { v: 2, w: 1 });
   assert.deepEqual(await receive({ s: s + 1, h }, 'pc_a'), { v: 2, w: 1 });
@@ -151,9 +151,9 @@ test('22.11.2026: a pulse goes only while A has running work; B drops A\'s runs 
   await settle();
   a2.h.bus.emit('agent.activity', { active: [tom(chat2.id)] });
   await settle();
-  assert.equal(b2.h.chats.summary(chat2.id).live?.length, 1);
+  assert.equal(liveOf(b2, chat2.id)?.length, 1);
   await wait(800); // A's next pulse is far away: as if its messages stopped
-  assert.equal(b2.h.chats.summary(chat2.id).live, undefined, 'gone after the expiry');
+  assert.deepEqual(liveOf(b2, chat2.id), [], 'gone after the expiry');
   assert.deepEqual(allActivity(b2.h.bus, []), [], 'and B\'s windows hear it');
   void b;
 });
@@ -165,15 +165,15 @@ test('22.11.2026: a PC on 0.3.16 sends and gets the whole state {runs}; its stat
   const old: unknown[] = [];
   const theirs = { activity: { ...tom(chat.id), runId: 'run_old', startedAt: 50 }, chats: [chat.id] };
   b.handlers.set(LIVE_METHOD, async (params) => { old.push(params); return { ok: true, runs: [theirs] }; }); // what a 0.3.16 runtime answers
-  a.h.running.push(tom(chat.id)); // what A's dispatcher reports (taking B's runs announces A's own activity again)
+  a.h.running.push(tom(chat.id)); // what A's dispatcher reports
   a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
   await settle();
   a.h.bus.emit('run.item', call('run_tom'));
   await wait(150);
   assert.ok(old.length >= 2 && old.every((params) => Array.isArray((params as { runs?: unknown }).runs)), 'every change as the whole state, never a command or a pulse');
-  assert.deepEqual(a.h.chats.summary(chat.id).live?.map((run) => [run.runId, run.deviceId ?? 'here']), [['run_old', 'pc_b'], ['run_tom', 'here']], 'its answer brings its runs');
+  assert.deepEqual(liveOf(a, chat.id)?.map((run) => [run.runId, run.deviceId ?? 'here']), [['run_old', 'pc_b'], ['run_tom', 'here']], 'its answer brings its runs');
   await wait(150);
-  assert.equal(a.h.chats.summary(chat.id).live?.length, 2, 'they do not expire: that PC never repeats them');
+  assert.equal(liveOf(a, chat.id)?.length, 2, 'they do not expire: that PC never repeats them');
   void net;
 });
 
@@ -189,9 +189,9 @@ test('22.11.2026 review: when the first whole state does not arrive, the next pu
   });
   a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
   await settle();
-  assert.equal(b.h.chats.summary(chat.id).live, undefined, 'the first whole state was lost');
+  assert.deepEqual(liveOf(b, chat.id), [], 'the first whole state was lost');
   await wait(700);
-  assert.equal(b.h.chats.summary(chat.id).live?.[0].runId, 'run_tom', 'the next round brought it');
+  assert.equal(liveOf(b, chat.id)?.[0].runId, 'run_tom', 'the next round brought it');
 });
 
 test('22.11.2026 review: on a slow line a pulse names what is queued before it – no whole state is asked for while changes stream', async () => {
@@ -210,7 +210,7 @@ test('22.11.2026 review: on a slow line a pulse names what is queued before it �
   assert.ok(sent().filter((params) => typeof params.h === 'string').length >= 2, 'pulses went between the changes');
   assert.equal(asked.filter((answer) => (answer as { w?: unknown }).w).length, 0, 'never asked for the whole state');
   assert.equal(wholes(), before, 'no whole state while the changes streamed');
-  assert.match(b.h.chats.summary(chat.id).live?.[0].step ?? '', /part-7\.pdf/);
+  assert.match(liveOf(b, chat.id)?.[0].step ?? '', /part-7\.pdf/);
 });
 
 test('22.11.2026 review: a 0.3.16 PC\'s empty answers announce nothing here; a whole state is kept as it came, so its hash is the sender\'s', async () => {
@@ -223,14 +223,14 @@ test('22.11.2026 review: a 0.3.16 PC\'s empty answers announce nothing here; a w
   await settle();
   const heard = a.h.of('agent.activity').length;
   for (let i = 0; i < 3; i++) { a.h.bus.emit('run.item', call('run_tom', `C:/data/${i}.pdf`)); await settle(); }
-  assert.equal(a.h.of('agent.activity').length, heard, 'no announcement to every window and phone per change');
+  assert.equal(a.h.of('agent.activity').length, heard + 3, 'one announcement per step of its own run; the empty answers add none');
 
   const liveB = new LiveSync(b.h.services, chatLiveOf(b.h.bus)!, async () => undefined, 0);
   const raw = { activity: { ...tom(chat.id), toolCalls: undefined, note: 'n'.repeat(400) }, step: 's'.repeat(350), chats: [chat.id] }; // a later version's limits
   assert.deepEqual(liveB.receive({ runs: [raw], s: 7 }, 'pc_a'), { v: 2 });
   const h = stateHash(new Map([['run_tom', pack(JSON.parse(JSON.stringify(raw)))]]));
   assert.deepEqual(liveB.receive({ s: 7, h }, 'pc_a'), { v: 2 }, 'the same bytes, the same hash: no whole state every pulse');
-  assert.equal(b.h.chats.summary(chat.id).live?.[0].note?.length, 300, 'the bar shows it trimmed');
+  assert.equal(liveOf(b, chat.id)?.[0].note?.length, 300, 'the bar shows it trimmed');
 });
 
 test('A\'s state leaves B when the link goes; it comes back at the next link-up', async () => {
@@ -239,14 +239,14 @@ test('A\'s state leaves B when the link goes; it comes back at the next link-up'
   await settle();
   a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
   await settle();
-  assert.equal(b.h.chats.summary(chat.id).live?.length, 1);
+  assert.equal(liveOf(b, chat.id)?.length, 1);
   net.up = false;
   liveB.linkDown('pc_a');
-  assert.equal(b.h.chats.summary(chat.id).live, undefined, 'dropped with the link');
+  assert.deepEqual(liveOf(b, chat.id), [], 'dropped with the link');
   net.up = true;
   liveA.linkUp('pc_b');
   await settle();
-  assert.equal(b.h.chats.summary(chat.id).live?.[0].deviceId, 'pc_a', 'sent again at link-up');
+  assert.equal(liveOf(b, chat.id)?.[0].deviceId, 'pc_a', 'sent again at link-up');
 });
 
 // Owner 19.11.2026 ("irgendwann wird es nicht mehr schön synchronisiert"): B dropped A's state on a link drop A never
@@ -258,9 +258,9 @@ test('B dropped A\'s state on a drop only B saw: A\'s next pulse brings it back'
   a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
   await settle();
   liveB.linkDown('pc_a'); // only B saw the link go
-  assert.equal(b.h.chats.summary(chat.id).live, undefined);
+  assert.deepEqual(liveOf(b, chat.id), []);
   await wait(200);
-  assert.deepEqual(b.h.chats.summary(chat.id).live?.map((run) => run.runId), ['run_tom']);
+  assert.deepEqual(liveOf(b, chat.id)?.map((run) => run.runId), ['run_tom']);
 });
 
 test('22.11.2026: a context fold travels with its mark – B\'s bar knows it is one', async () => {
@@ -271,8 +271,8 @@ test('22.11.2026: a context fold travels with its mark – B\'s bar knows it is 
   await settle();
   a.h.bus.emit('agent.activity', { active: [tom(chat.id, { runId: 'run_fold', fold: true })] });
   await settle();
-  assert.deepEqual(b.h.chats.summary(chat.id).live?.map((run) => [run.runId, run.fold]), [['run_fold', true]]);
-  assert.equal(a.h.chats.summary(chat.id).live?.[0].fold, true, 'and A\'s own');
+  assert.deepEqual(liveOf(b, chat.id)?.map((run) => [run.runId, run.fold]), [['run_fold', true]]);
+  assert.equal(liveOf(a, chat.id)?.[0].fold, true, 'and A\'s own');
 });
 
 test('a Stop on B reaches A\'s dispatcher; a run nobody has is no run', async () => {

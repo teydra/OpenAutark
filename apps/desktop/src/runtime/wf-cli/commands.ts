@@ -16,6 +16,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskStatus, TaskView } from '../../shared/model/tasks.ts';
 import { flag, integer, text, values, type Parsed } from './args.ts';
 import type { Rpc } from './client.ts';
@@ -25,6 +26,11 @@ import { CliError } from './errors.ts';
 import { chatTitle, formatAgents, formatChats, formatMessage, formatMessages, formatTasks, formatTodos, namesOf } from './format.ts';
 import { loadAgents, resolveChat } from './resolve.ts';
 import { events, replyWaiter, watch } from './stream.ts';
+
+/** The running runs – who works, and for which chats (agents.activity); none when they cannot be read. */
+function running(rpc: Rpc): Promise<AgentActivity[]> {
+  return (rpc.call('agents.activity') as Promise<AgentActivity[]>).then((list) => (Array.isArray(list) ? list : []), () => []);
+}
 
 export interface Out {
   line(text: string): void;
@@ -140,12 +146,13 @@ const chats: Command = {
   options: ['all'],
   arity: [0, 0],
   async run(ctx) {
-    const [list, agents] = await Promise.all([
+    const [list, agents, active] = await Promise.all([
       ctx.rpc.call('chats.list', flag(ctx.parsed, 'all') ? { includeHidden: true } : undefined) as Promise<ConversationSummary[]>,
       loadAgents(ctx.rpc),
+      running(ctx.rpc),
     ]);
     if (ctx.json) ctx.out.json(list);
-    else ctx.out.lines(formatChats(list, namesOf(agents), ctx.now()));
+    else ctx.out.lines(formatChats(list, namesOf(agents), ctx.now(), active));
   },
 };
 
@@ -254,10 +261,10 @@ const agents: Command = {
   options: ['all'],
   arity: [0, 0],
   async run(ctx) {
-    const all = await loadAgents(ctx.rpc);
+    const [all, active] = await Promise.all([loadAgents(ctx.rpc), running(ctx.rpc)]);
     const list: Agent[] = flag(ctx.parsed, 'all') ? all : all.filter((agent) => !agent.archivedAt);
     if (ctx.json) ctx.out.json(list);
-    else ctx.out.lines(formatAgents(list, namesOf(all)));
+    else ctx.out.lines(formatAgents(list, namesOf(all), active));
   },
 };
 

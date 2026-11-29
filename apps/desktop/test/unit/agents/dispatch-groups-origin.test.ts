@@ -72,7 +72,7 @@ test('the turn request and the activity row carry the group origin', async () =>
     wakes: { done() {}, release() {} },
     runs: { get: () => undefined, finish() {} },
   } as unknown as RuntimeServices;
-  const live = { awake() {}, status() {}, emit() {} } as unknown as LiveStatus;
+  const live = { awake() {}, emit() {} } as unknown as LiveStatus;
   const turns = new RunningTurns({
     services: () => services,
     executor: { execute: (request) => { requests.push(request); return new Promise((resolve) => { release = resolve; }); } },

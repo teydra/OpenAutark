@@ -13,9 +13,9 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { AgentActivity, RunItem } from '../../../src/shared/model/runs.ts';
-import { chatLiveOf, type LiveShare } from '../../../src/runtime/chat/live.ts';
+import { chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { LIVE_METHOD, LiveSync } from '../../../src/runtime/devices/sync/live.ts';
-import { shareOf } from '../../../src/runtime/devices/sync/live-wire.ts';
+import { runOf, shareOf, type LiveShare } from '../../../src/runtime/devices/sync/live-wire.ts';
 import { linkQuality, pingLink } from '../../../src/runtime/devices/link-quality.ts';
 import { Stamps } from '../../../src/runtime/devices/sync/stamps.ts';
 import { agent } from '../chat/harness.ts';
@@ -24,6 +24,8 @@ import { Net, link, makePc, settle, type Pc } from './sync-net.ts';
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const tom = (chatId: string, extra: Partial<AgentActivity> = {}): AgentActivity => ({ agentId: 'ag_tom', runId: 'run_tom', conversationId: chatId, note: 'bash', startedAt: 100, modelName: 'Opus 5.5', effort: 'high', toolCalls: 2, ...extra });
 const call = (runId: string, file: string): RunItem => ({ id: 'ri_1', runId, seq: 1, kind: 'tool_call', name: 'Read', data: { callId: 'c1', args: { file_path: file } }, createdAt: 1 });
+/** The running runs that work for a chat on that PC (chat/live.ts). */
+const liveOf = (pc: Pc, chatId: string) => chatLiveOf(pc.h.bus)!.of(chatId);
 
 /**
  * The receiver of 0.3.16 (6b6414b sync/live.ts `receive`), with the trace of what reached it: the runs of the message
@@ -40,8 +42,7 @@ function oldPeer(pc: Pc, seen: string[] = []) {
     if (runs.length) peers.add(from);
     else if (!peers.has(from)) return { ok: true };
     else peers.delete(from);
-    chatLiveOf(pc.h.bus)!.setRemote(from, runs);
-    pc.h.bus.emit('agent.activity', { active: pc.h.services.dispatcher.activity() });
+    chatLiveOf(pc.h.bus)!.setRemote(from, runs.map(runOf));
     return { ok: true };
   };
   pc.handlers.set(LIVE_METHOD, handler);
@@ -70,7 +71,7 @@ test('new → old: the first message is the whole state {runs, s}; every later o
   a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
   await settle();
   assert.ok(Array.isArray(sent()[0]?.runs) && typeof sent()[0]?.s === 'number', 'first the whole state, with A\'s number');
-  assert.deepEqual(b.h.chats.summary(chat.id).live?.map((run) => [run.runId, run.deviceId]), [['run_tom', 'pc_a']], 'the old PC shows the run');
+  assert.deepEqual(liveOf(b, chat.id)?.map((run) => [run.runId, run.deviceId]), [['run_tom', 'pc_a']], 'the old PC shows the run');
   a.h.bus.emit('run.item', call('run_tom', 'C:/data/q3.pdf'));
   await wait(200); // several pulse periods
   a.h.bus.emit('run.item', call('run_tom', 'C:/data/q4.pdf'));
@@ -78,7 +79,7 @@ test('new → old: the first message is the whole state {runs, s}; every later o
   assert.ok(sent().length >= 3, `changes went (${sent().length})`);
   assert.ok(sent().every((params) => Array.isArray(params.runs) && !('c' in params) && !('h' in params)), `no command, no pulse: ${JSON.stringify(sent().map((params) => Object.keys(params)))}`);
   assert.equal(old.got.length, sent().length, 'every message reached the old PC as sent');
-  assert.match(b.h.chats.summary(chat.id).live?.[0].step ?? '', /q4\.pdf/, 'and its bar shows the newest step');
+  assert.match(liveOf(b, chat.id)?.[0].step ?? '', /q4\.pdf/, 'and its bar shows the newest step');
 });
 
 test('old → new: an old PC\'s line does not expire or blank while it works long without a message; its empty state ends it', async () => {
@@ -90,11 +91,11 @@ test('old → new: an old PC\'s line does not expire or blank while it works lon
   const answer = await receive({ runs: [theirs] }, 'pc_b') as { ok?: unknown; v?: unknown };
   assert.equal(answer.v, undefined, 'answered the old way, no `v`');
   assert.equal(answer.ok, true);
-  assert.deepEqual(a.h.chats.summary(chat.id).live?.map((run) => [run.runId, run.deviceId]), [['run_old', 'pc_b']]);
+  assert.deepEqual(liveOf(a, chat.id)?.map((run) => [run.runId, run.deviceId]), [['run_old', 'pc_b']]);
   await wait(250); // a long tool run on B: B sends nothing, A's expiry (60 ms here, 15 s in the product) passes several times
-  assert.deepEqual(a.h.chats.summary(chat.id).live?.map((run) => run.runId), ['run_old'], 'the line stays');
+  assert.deepEqual(liveOf(a, chat.id)?.map((run) => run.runId), ['run_old'], 'the line stays');
   await receive({ runs: [] }, 'pc_b'); // its end
-  assert.equal(a.h.chats.summary(chat.id).live, undefined, 'the end of its state ends the line');
+  assert.deepEqual(liveOf(a, chat.id), [], 'the end of its state ends the line');
   void liveA;
 });
 
@@ -104,7 +105,7 @@ test('new → old: the last, empty message that is lost is sent again with the p
   await settle();
   a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
   await settle();
-  assert.equal(b.h.chats.summary(chat.id).live?.length, 1, 'B shows the run');
+  assert.equal(liveOf(b, chat.id)?.length, 1, 'B shows the run');
   const receive = b.handlers.get(LIVE_METHOD)!;
   let losing = true; // lost until released – the count of lost tries does not depend on how long settle() takes (flaky on main under load, 25.11.2026)
   let lost = 0;
@@ -115,13 +116,13 @@ test('new → old: the last, empty message that is lost is sent again with the p
   const before = old.got.length;
   a.h.bus.emit('agent.activity', { active: [] }); // the run ends: the empty state goes, and is lost twice
   await settle();
-  assert.equal(b.h.chats.summary(chat.id).live?.length, 1, 'a ghost line stays while it is lost');
+  assert.equal(liveOf(b, chat.id)?.length, 1, 'a ghost line stays while it is lost');
   await wait(200); // with nothing running on A, only the owed whole state keeps the rounds going – and it is lost again
   assert.ok(lost >= 2, `it was lost at least twice first (${lost})`);
-  assert.equal(b.h.chats.summary(chat.id).live?.length, 1, 'the ghost line stays while the pulse rounds keep losing it');
+  assert.equal(liveOf(b, chat.id)?.length, 1, 'the ghost line stays while the pulse rounds keep losing it');
   losing = false;
   await wait(400);
-  assert.equal(b.h.chats.summary(chat.id).live, undefined, 'the empty state landed');
+  assert.deepEqual(liveOf(b, chat.id), [], 'the empty state landed');
   assert.deepEqual(old.got.slice(before).map((params) => (params.runs as unknown[]).length), [0], 'once it landed – nothing more');
   const landed = old.got.length;
   await wait(200);
@@ -140,7 +141,7 @@ test('a link swap to an old PC (no link-up): the first command is answered witho
   a.h.bus.emit('run.item', call('run_tom', 'C:/data/new-form.pdf'));
   await settle();
   assert.ok(sent().some((params) => Array.isArray(params.c)), 'A speaks the short form to B now (fresh)');
-  assert.equal(b.h.chats.summary(chat.id).live?.[0].runId, 'run_tom');
+  assert.equal(liveOf(b, chat.id)?.[0].runId, 'run_tom');
 
   const old = oldPeer(b, ['pc_a']); // ... then the line swaps to a PC of 0.3.16 behind the same id; A is not told
   const before = sent().length;
@@ -150,13 +151,13 @@ test('a link swap to an old PC (no link-up): the first command is answered witho
   // A pulse round (40 ms here) can fall between the swap and the command: the old PC answers it without `v` just the same, and the whole state follows
   assert.ok(Array.isArray(first[0].c) || 'h' in first[0], 'the first message after the swap is still a command (or the pulse that was due)');
   assert.ok(Array.isArray(first[1]?.runs) && typeof first[1].s === 'number', 'the answer without `v` brought the whole state at once');
-  assert.match(b.h.chats.summary(chat.id).live?.[0].step ?? '', /after-swap\.pdf/, 'the old PC\'s line is whole again');
+  assert.match(liveOf(b, chat.id)?.[0].step ?? '', /after-swap\.pdf/, 'the old PC\'s line is whole again');
   const afterWhole = sent().length;
   a.h.bus.emit('run.item', call('run_tom', 'C:/data/later.pdf'));
   await wait(250); // and several pulse periods
   const later = sent().slice(afterWhole);
   assert.ok(later.length >= 1 && later.every((params) => Array.isArray(params.runs)), `only whole states: ${JSON.stringify(later.map((params) => Object.keys(params)))}`);
-  assert.match(b.h.chats.summary(chat.id).live?.[0].step ?? '', /later\.pdf/);
+  assert.match(liveOf(b, chat.id)?.[0].step ?? '', /later\.pdf/);
   assert.equal(old.got.filter((params) => !Array.isArray(params.runs)).length, 1, 'the old PC read exactly one command (an empty state there) and no pulse');
 });
 

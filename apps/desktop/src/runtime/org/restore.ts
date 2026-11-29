@@ -23,7 +23,6 @@ export interface RestoreFacts {
 export function restoredAgent(agent: Agent, facts: RestoreFacts): Agent {
   const next: Agent = { ...agent, name: facts.name, status: 'idle', updatedAt: facts.now };
   delete next.archivedAt;
-  delete next.statusNote;
   const manager = facts.manager;
   if (manager && !manager.archivedAt && manager.id !== agent.id) next.managerId = manager.id;
   else delete next.managerId;

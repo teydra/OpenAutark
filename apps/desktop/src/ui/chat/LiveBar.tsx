@@ -1,8 +1,8 @@
 // The chat's live bar right above its composer (owner 13.11.2026: "eine Leiste über dem Textfeld … dass eine KI
 // arbeitet"): one slim line per agent – or part of a split agent – working for this chat right now, "● Lena · Reading
-// invoices.pdf · 2 min" (a part: "● Lena · #2 Press DACH · …"). Where it shows is the runtime's one rule
-// (runtime/chat/live.ts, the summary's `live`): the work came from this chat, posted into it, or was given away from it
-// (20.11.2026: Felix on the task Konrad gave him here). Its Stop names the line's agent and this chat (StopRun.tsx). A line is a button to
+// invoices.pdf · 2 min" (a part: "● Lena · #2 Press DACH · …"). The lines are the chat's running runs (lib/working.ts
+// runsIn); where a run shows is the runtime's one rule (runtime/chat/live.ts, the run's `chats`): the work came from this
+// chat, took in a line of it, or was given away from it (Felix on the task Konrad gave him here). Its Stop names the line's agent and this chat (StopRun.tsx). A line is a button to
 // the agent's Work page with its activity log (the log lives there since F11, 16.11.2026); its title says what it runs on (model · effort · temperature). Feedback F21
 // (16.11.2026): at its right end, in a fixed slot, that agent's own Stop (StopRun.tsx – only this run, others keep
 // working; a split part has none, its slot stays empty). A run on another of the person's PCs shows here too
@@ -16,19 +16,21 @@
 // line of this chat's bar (toggleLines); the working popover that drew the same rows a second time is gone. A click
 // inside an open line keeps the bar's height (keptHeight) until a line opens, closes or ends: a part's steps or older
 // steps open inside it and scroll there, never moving the rows above the click.
-// Owns: the bar's markup, which lines are open, its kept height and its clock. Never: invents a step, or shows work the summary does not list.
+// Owns: the bar's markup, which lines are open, its kept height and its clock. Never: invents a step, or shows work the running runs do not list.
 
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
-import type { ConversationSummary, LiveRun } from '../../shared/model/chat.ts';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { AgentActivity } from '../../shared/model/runs.ts';
 import { agentName } from '../lib/store.ts';
+import { runsIn } from '../lib/working.ts';
 import { go } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { partLabel } from '../splits/split-text.ts';
 import { Icon } from '../lib/ui.tsx';
 import { StopRun } from './StopRun.tsx';
 import { LiveBarMore } from './LiveBarMore.tsx';
-import { barStopRun, doingOf, keptHeight, modelLine, noteText, openLines, shownOf, withTemperature } from './live-text.ts';
+import { barStopRun, doingText, keptHeight, modelLine, openLines, shownOf, withTemperature } from './live-text.ts';
 import type { KeptBar } from './live-text.ts';
 
 const TICK_MS = 30_000;
@@ -64,14 +66,14 @@ export function sinceText(startedAt: number, now: number): string {
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
 }
 
-/** What a line says after the name: a part's label first, then what it does now (a fold says so, else its step, else its note). */
-export function lineText(run: Pick<LiveRun, 'step' | 'note' | 'split' | 'fold'>): string {
-  const doing = noteText(doingOf(run));
+/** What a line says after the name: a part's label first, then what it does now (live-text.ts doingText). */
+export function lineText(run: Pick<AgentActivity, 'step' | 'note' | 'split' | 'fold'>): string {
+  const doing = doingText(run);
   return run.split ? `${partLabel(run.split)} · ${doing}` : doing;
 }
 
-export function LiveBar(props: { chat: Pick<ConversationSummary, 'id' | 'live'> }) {
-  const runs = props.chat.live ?? [];
+export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
+  const runs = runsIn(props.chat.id);
   const working = runs.length > 0;
   const [kept, setKept] = useState<KeptBar>();
   useEffect(() => {
@@ -98,7 +100,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id' | 'live'> 
       {runs.map((run) => {
         const name = agentName(run.agentId);
         const text = lineText(run);
-        const model = withTemperature(modelLine({ modelName: run.model, effort: run.effort }), shownOf(run));
+        const model = withTemperature(modelLine(run), shownOf(run));
         const stop = barStopRun(run, stops);
         const isOpen = open.has(run.runId);
         return (

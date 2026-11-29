@@ -26,24 +26,22 @@ const nameOf = (id: string) => NAMES[id];
 
 function chat(over: Partial<ConversationSummary>): ConversationSummary {
   const members = ['human', 'ag_mira', 'ag_ava'].map((memberId) => ({ memberId, kind: memberId === 'human' ? 'human' : 'agent' }));
-  return { id: 'c1', title: 'Launch', members, working: [], lastPreview: undefined, ...over } as unknown as ConversationSummary;
+  return { id: 'c1', title: 'Launch', members, lastPreview: undefined, ...over } as unknown as ConversationSummary;
 }
 
 test('rowPreview: the sender in groups, never a bare "Name:" for a message without text yet', () => {
   assert.equal(rowPreview(chat({ lastPreview: { text: 'Draft is **ready**', authorId: 'ag_mira', at: 1 } as never }), nameOf), 'Mira: Draft is ready');
   assert.equal(rowPreview(chat({ lastPreview: { text: 'ok', authorId: 'human', at: 1 } as never }), nameOf), 'You: ok');
-  assert.equal(rowPreview(chat({ lastPreview: { text: '', authorId: 'ag_mira', at: 1 } as never, working: ['ag_mira'] }), nameOf), 'Mira is working…');
   assert.equal(rowPreview(chat({ lastPreview: { text: '', authorId: 'ag_mira', at: 1 } as never }), nameOf), '', 'done without text: an empty line, no "Mira:"');
   assert.equal(rowPreview(chat({ draft: 'my _draft_' }), nameOf), 'Draft: my draft');
 });
 
 test('rowPreview: while agents work on a message without text, the chat header\'s live line (one source for who works)', () => {
   const live = () => 'Ava: running a command, Mira: running a command';
-  const working = chat({ lastPreview: { text: '', authorId: 'ag_mira', at: 1 } as never, working: ['ag_mira', 'ag_ava'] });
-  assert.equal(rowPreview(working, nameOf, live), 'Ava: running a command, Mira: running a command');
-  assert.equal(rowPreview(working, nameOf, () => ''), 'Mira is working…', 'no live line yet: the writer');
-  assert.equal(rowPreview(chat({ lastPreview: { text: '', authorId: 'ag_mira', at: 1 } as never }), nameOf, live), '', 'nobody works: no live line');
-  assert.equal(rowPreview(chat({ lastPreview: { text: 'ok', authorId: 'ag_ava', at: 1 } as never, working: ['ag_ava'] }), nameOf, live), 'Ava: ok', 'a message with text stays the preview');
+  const empty = chat({ lastPreview: { text: '', authorId: 'ag_mira', at: 1 } as never });
+  assert.equal(rowPreview(empty, nameOf, live), 'Ava: running a command, Mira: running a command');
+  assert.equal(rowPreview(empty, nameOf, () => ''), '', 'nobody works (the line from the running runs is empty): nothing');
+  assert.equal(rowPreview(chat({ lastPreview: { text: 'ok', authorId: 'ag_ava', at: 1 } as never }), nameOf, live), 'Ava: ok', 'a message with text stays the preview');
 });
 
 test('markRanges: every query word (2+ characters, any case), merged and in order', () => {
