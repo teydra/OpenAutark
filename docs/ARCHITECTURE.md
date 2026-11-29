@@ -622,7 +622,8 @@ reminder is an agent's only "look again later"; a repeat lives in its spec, a pe
 `routine` (tasks per fire, "Post as task") and `timer` are gone (migration 110 maps them: an agent's routine → a repeating reminder, a person's → a repeating message,
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
 exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`); an interval is stored anchored
-(`anchoredSpec`), so every PC computes the same runs. Agents use `tasks.remind {text, at | repeat, about?, list?, cancel?,
+(`anchoredSpec`), so every PC computes the same runs – an older one without a start starts at its synced `createdAt`
+(bridge 0.3.21, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?, cancel?,
 notDone?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
 a note once is how an agent waits (it wakes with "I am awake again – at <set> I set this note for <time>: <note>",
 `fire.ts reminderNote`), `notDone` the heartbeat of §4.1; each result echoes the next runs. A schedule another PC fires

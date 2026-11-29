@@ -271,7 +271,7 @@ export class SchedulerImpl implements Scheduler {
     const active = next !== undefined && (spec.maxRuns === undefined || runs < spec.maxRuns);
     const taken = this.repo.take(schedule.id, occurrence, {
       nextAt: active ? next : undefined, lastAt: occurrences.length ? now : schedule.lastAt ?? now,
-      addRuns: occurrences.length, active, lease: `${this.lease}:${now}`,
+      addRuns: occurrences.length, active, lease: `${this.lease}:${now}`, spec, // bridge 0.3.21: an old interval's start is stored with it
     });
     if (!taken) return; // another process (or a re-entrant tick) fired this occurrence
     for (const at of occurrences) {

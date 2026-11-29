@@ -34,6 +34,7 @@ import { ownHomes, sharedHome } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { scheduleFiresHere, selfId } from './home.ts';
+import { withIntervalStart } from '../../bridge/interval-start-1129.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -244,14 +245,15 @@ const tasks: Table = {
  * leaves, an agent's home moves or a PC is linked or removed.
  */
 export function placeSchedules(s: RuntimeServices, ownerId?: string): void {
-  const rows = s.db.all<{ id: string; owner_id: string; spec: string; next_at: number | null }>(
-    `SELECT id, owner_id, spec, next_at FROM schedules WHERE active = 1${ownerId ? ' AND owner_id = ?' : ''}`, ownerId ? [ownerId] : []);
+  const rows = s.db.all<{ id: string; owner_id: string; spec: string; next_at: number | null; created_at: number }>(
+    `SELECT id, owner_id, spec, next_at, created_at FROM schedules WHERE active = 1${ownerId ? ' AND owner_id = ?' : ''}`, ownerId ? [ownerId] : []);
   let moved = false;
   for (const row of rows) {
     const here = scheduleFiresHere(s, String(row.owner_id));
     if (here === (row.next_at !== null)) continue;
     let next: number | null = null;
-    try { next = here ? s.scheduler.next(JSON.parse(String(row.spec)), s.clock.now()) ?? null : null; } catch { continue; } // a spec that no longer computes stays as it is
+    // bridge 0.3.21: an old interval without a start starts at its synced createdAt – the same due times on every PC
+    try { next = here ? s.scheduler.next(withIntervalStart(JSON.parse(String(row.spec)), Number(row.created_at)), s.clock.now()) ?? null : null; } catch { continue; } // a spec that no longer computes stays as it is
     if (next === row.next_at) continue;
     s.db.run('UPDATE schedules SET next_at = ? WHERE id = ?', [next, row.id]);
     moved = true;
