@@ -1,100 +1,15 @@
-// Tests for delivery crash safety (C3, F-44): the lead's provisional durable wake while the
-// decision model picks responders (src/runtime/chat/delivery.ts), its withdrawal through
-// WakeQueue.cancelKey (src/runtime/wakes/queue.ts), a simulated restart on the same database,
-// and the startup sweep that delivers unanswered human/external messages once more
+// Tests for delivery crash safety (C3, F-44): WakeQueue.cancelKey (src/runtime/wakes/queue.ts) and the startup sweep that delivers unanswered human/external messages once more
 // (src/runtime/chat/delivery-recovery.ts) – but not a message whose turn the person stopped.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { DecisionResult, DecisionService, RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { DeliveryServiceImpl, PROVISIONAL_WAKE_MS } from '../../../src/runtime/chat/delivery.ts';
 import { RECOVER_WINDOW_MS } from '../../../src/runtime/chat/delivery-recovery.ts';
-import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { agent, harness, tick } from './harness.ts';
+import { agent, harness } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
-
-/** A decision service whose answers the test hands out one by one (or never). */
-function pending() {
-  const waiting: Array<(result: DecisionResult) => void> = [];
-  const service: DecisionService = { available: () => true, decide: () => new Promise((resolve) => { waiting.push(resolve); }) };
-  const answer = async (choice: string) => { waiting.shift()!({ choice, confidence: 0.9, by: 'fake' }); await tick(); };
-  return { service, waiting, answer };
-}
-
-/** Tom (lead), Mara and Lin in a group with the person. */
-function team(decisions?: DecisionService) {
-  const h = harness({ decisions });
-  for (const [id, name] of [['ag_tom', 'Tom'], ['ag_mara', 'Mara'], ['ag_lin', 'Lin']]) h.org.add(agent(id, name));
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara', 'ag_lin'], createdBy: HUMAN_ID, lead: 'ag_tom' });
-  const say = (body: string) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
-  const rows = () => h.wakeRows().map((row) => [row.agent_id, row.due_at]);
-  return { ...h, chat, say, rows };
-}
-
-test('a decision that never returns leaves a durable provisional lead wake, due in 15 s', () => {
-  const fake = pending();
-  const t = team(fake.service);
-  t.say('Who has the invoice?');
-  assert.deepEqual(t.rows(), [['ag_tom', T0 + PROVISIONAL_WAKE_MS]]);
-  assert.equal(t.wakeRows()[0].conversation_id, t.chat.id);
-  assert.deepEqual(t.wakes.claim('ag_tom', T0 + 1000), [], 'not due before the decision had its time');
-
-  // Simulated restart: a new queue on the same database still holds it, and it fires.
-  const restarted = new WakeQueueImpl({ db: t.db, clock: t.clock });
-  assert.equal(restarted.reconcile(), 0);
-  assert.deepEqual(restarted.list('ag_tom').map((wake) => [wake.conversationId, wake.dueAt]), [[t.chat.id, T0 + PROVISIONAL_WAKE_MS]]);
-  const delivery = new DeliveryServiceImpl({ ...t.services, wakes: restarted } as RuntimeServices);
-  assert.equal(delivery.recover(), 0, 'the sweep sees the wake and adds nothing');
-  assert.equal(restarted.claim('ag_tom', T0 + PROVISIONAL_WAKE_MS).length, 1, 'the lead answers as the fallback');
-});
-
-test('resolving with another agent wakes it now and withdraws the lead\'s unclaimed wake', async () => {
-  const fake = pending();
-  const t = team(fake.service);
-  t.say('Who has the invoice?');
-  await fake.answer('Mara');
-  assert.deepEqual(t.rows(), [['ag_mara', T0]]);
-});
-
-test('resolving with the lead keeps exactly one wake for it, due now', async () => {
-  const fake = pending();
-  const t = team(fake.service);
-  t.say('Who has the invoice?');
-  await fake.answer('Tom');
-  assert.deepEqual(t.rows(), [['ag_tom', T0]]);
-  t.say('And the receipts?');
-  await fake.answer('Tom and Lin');
-  assert.deepEqual(t.rows(), [['ag_tom', T0]], 'B-078 D8: a person\'s line wakes one – the lead, named first, keeps its one wake');
-});
-
-test('a provisional wake the lead already claimed keeps running; the picked agent is woken too', async () => {
-  const fake = pending();
-  const t = team(fake.service);
-  t.say('Who has the invoice?');
-  t.clock.advance(PROVISIONAL_WAKE_MS);
-  const claimed = t.wakes.claim('ag_tom');
-  assert.equal(claimed.length, 1);
-  await fake.answer('Mara');
-  assert.deepEqual(t.rows(), [['ag_mara', T0 + PROVISIONAL_WAKE_MS], ['ag_tom', T0 + PROVISIONAL_WAKE_MS]]);
-  assert.ok(t.wakes.list('ag_tom')[0].claimedAt !== undefined, 'the claimed row is not withdrawn');
-});
-
-test('two decisions for one chat: the provisional wake stays until the last one returned', async () => {
-  const fake = pending();
-  const t = team(fake.service);
-  t.say('First question');
-  t.clock.advance(1000);
-  t.say('Second question');
-  assert.deepEqual(t.rows(), [['ag_tom', T0 + PROVISIONAL_WAKE_MS]], 'the second provisional wake merges (earliest due kept)');
-  await fake.answer('Mara');
-  assert.deepEqual(t.rows(), [['ag_mara', T0 + 1000], ['ag_tom', T0 + PROVISIONAL_WAKE_MS]]);
-  await fake.answer('Lin');
-  assert.deepEqual(t.rows(), [['ag_lin', T0 + 1000], ['ag_mara', T0 + 1000]]);
-});
 
 test('cancelKey withdraws only the unclaimed row under its key and reports a change', () => {
   const h = harness();
@@ -160,17 +75,15 @@ test('sweep: nothing for chats an agent has seen or answered, that still have a 
   assert.equal(h.delivery.recover(), 0, 'older messages are not delivered again');
 });
 
-test('sweep: an un-addressed group message goes through the decision path again (provisional wake first)', async () => {
-  const fake = pending();
-  const t = team(fake.service);
-  t.say('Who can help?');
-  await fake.answer('Lin');
-  t.db.run('DELETE FROM wakes');
-  t.clock.advance(60_000);
-  assert.equal(t.delivery.recover(), 1);
-  assert.deepEqual(t.rows(), [['ag_tom', T0 + 60_000 + PROVISIONAL_WAKE_MS]]);
-  await fake.answer('Lin');
-  assert.deepEqual(t.rows(), [['ag_lin', T0 + 60_000]]);
+test('sweep: an un-addressed group message wakes the top agents again', () => {
+  const h = harness();
+  for (const [id, name] of [['ag_tom', 'Tom'], ['ag_mara', 'Mara']]) h.org.add(agent(id, name));
+  h.org.agents.get('ag_mara')!.managerId = 'ag_tom';
+  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: HUMAN_ID, lead: 'ag_tom' });
+  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Who can help?' });
+  h.db.run('DELETE FROM wakes'); // the crash took the wake
+  assert.equal(h.delivery.recover(), 1);
+  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.due_at]), [['ag_tom', T0]]);
 });
 
 test('sweep: a turn the person stopped before any text counts as answered; a later message does not', () => {

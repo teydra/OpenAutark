@@ -1,6 +1,6 @@
 // chats.thread with { taskId } and chats.threadNews (Quests round 20.11.2026; src/runtime/rpc/handlers/chats.ts,
-// src/runtime/people/rpc-chats.ts): the owner's window and a person's device open a task's own thread as a summary –
-// made when missing; a colleague joins the thread of a task they read and never gets one they do not –, read which
+// src/runtime/people/rpc-chats.ts): the owner's window and a person's device open a task's own thread as a summary â€“
+// made when missing; a colleague joins the thread of a task they read and never gets one they do not â€“, read which
 // tasks' threads hold lines they have not read (the dot on a task), and a colleague's device titles a pushed line with
 // the task; a colleague's own PC gets the thread and its whole history (devices/sync/tables.ts employee rules). The
 // B-078 form ({ messageId }) stays.
@@ -50,14 +50,14 @@ test('a colleague: their to-do\'s thread opens on their device, its news is thei
   const stop = pushPeopleMessages(r.services, { sendToPerson: async (personId, message) => { pushed.push({ personId, title: message.title }); return 1; } });
   t.after(stop);
   r.chats.send({ conversationId: todo.id, authorId: 'ag_research', body: 'Two takes are enough.' });
-  assert.deepEqual(pushed, [{ personId: anna.person.id, title: 'Record the intro' }], 'the push names the task');
+  assert.deepEqual(pushed, [{ personId: anna.person.id, title: 'Research · Record the intro' }], 'the push names the author and the task');
   assert.deepEqual(await anna.client.call<string[]>('chats.threadNews'), [todo.id]);
   const other = r.tasks.create({ title: 'Payroll', assigneeKind: 'agent', assigneeId: 'ag_secret', createdBy: HUMAN_ID });
   assert.equal((await anna.client.request('chats.thread', { taskId: other.id })).error?.code, 'not_found');
   assert.equal(r.chats.get(other.id), undefined, 'nothing made for her there');
 });
 
-test('sync to a colleague\'s own PC: the thread of her task and all its lines go there – also lines from before she joined', async (t) => {
+test('sync to a colleague\'s own PC: the thread of her task and all its lines go there â€“ also lines from before she joined', async (t) => {
   const r = peopleRig();
   t.after(r.cleanup);
   const anna = await r.join('Anna');

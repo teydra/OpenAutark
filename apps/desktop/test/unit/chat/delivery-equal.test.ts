@@ -1,126 +1,169 @@
-// Tests for B-050 round 4, equal waking in groups (src/runtime/chat/delivery-route.ts, chat/responders.ts): the owner's
-// "kein Unterschied, ob der CEO da dabei ist oder nicht" – an agent's normal line in a room of three or more that
-// @mentions nobody goes through the same responder pick as a person's (the author never an option, reply modes apply),
-// the pick may answer that nobody needs to reply for every author, and the one asymmetry is the fallback without a
-// decision model (or when it is unsure): a person's line wakes the lead, an agent's nobody. An agent's important
-// chat.send line keeps T10's lead; a run's important answer goes through the pick, never urgent; at most two are woken.
+// Tests for who is woken and who is notified when a line lands in a chat (src/runtime/chat/delivery-route.ts,
+// chat/group-wake.ts, chat/delivery.ts notifyHumans) – the same for every author, the author never woken by its own line:
+// 1. @mentioned agents are woken; 2. an important line wakes and steers EVERY agent and notifies EVERY human member;
+// 3. a normal un-addressed line in a chat with two or more agents wakes the top agents (manager not a member; none → the
+// lead) with a note, no model call; 4. one agent: woken; 5. a quiet line wakes and notifies nobody; 6. every human member
+// gets what the owner gets; 7. an agent's un-addressed line: the top agents minus the author.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { DecisionRequest, DecisionResult, DecisionService } from '../../../src/runtime/contracts.ts';
+import type { DecisionService } from '../../../src/runtime/contracts.ts';
+import { GROUP_NOTE, topAgents } from '../../../src/runtime/chat/group-wake.ts';
 import { setReplyMode } from '../../../src/runtime/chat/reply-modes.ts';
-import { agent, harness, tick } from './harness.ts';
+import { agent, harness } from './harness.ts';
 
-/** chat/responders.ts NOBODY, spelled out so these tests also run against the code before round 4. */
-const NOBODY = 'Nobody needs to reply';
+const LISA = 'per_lisa0000000';
+const BEN = 'per_ben00000000';
 
-/** A decision model that answers from `answers` in order (the last one repeats); its requests. */
-function decisions(answers: Array<[string | undefined, number] | Error>, available = true) {
-  const calls: DecisionRequest[] = [];
-  const service: DecisionService = {
-    available: () => available,
-    decide: async (request): Promise<DecisionResult> => {
-      const answer = answers[Math.min(calls.length, answers.length - 1)];
-      calls.push(request);
-      if (answer instanceof Error) throw answer;
-      return { ...(answer[0] === undefined ? {} : { choice: answer[0] }), confidence: answer[1], by: 'fake' };
-    },
-  };
-  return { service, calls };
-}
-
-/** Tom (lead), Mara and Lin with the person – or, `agentsOnly`, a work group of the three. */
-function team(fake?: DecisionService, agentsOnly = false) {
-  const h = harness({ decisions: fake });
-  for (const [id, name] of [['ag_tom', 'Tom'], ['ag_mara', 'Mara'], ['ag_lin', 'Lin'], ['ag_ada', 'Ada']]) h.org.add(agent(id, name));
-  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara', 'ag_lin'], createdBy: agentsOnly ? 'ag_tom' : HUMAN_ID, lead: 'ag_tom', ...(agentsOnly ? { humans: false } : {}) });
+/** Tom, Mara, Lin, Ada; `reports` sets who manages whom ('ag_mara' → 'ag_tom'); a decision model that fails the test when asked. */
+function team(reports: Record<string, string> = {}, ids = ['ag_tom', 'ag_mara', 'ag_lin'], people: string[] = []) {
+  const asked: string[] = [];
+  const decisions: DecisionService = { available: () => true, decide: async () => { asked.push('asked'); return { choice: 'Tom', confidence: 0.9, by: 'fake' }; } };
+  const h = harness({ decisions });
+  for (const [id, name] of [['ag_tom', 'Tom'], ['ag_mara', 'Mara'], ['ag_lin', 'Lin'], ['ag_ada', 'Ada']]) h.org.add(agent(id, name, reports[id] ? { managerId: reports[id] } : {}));
+  for (const [id, name] of [[LISA, 'Lisa Berg'], [BEN, 'Ben Moor']]) h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, ?, 'active', 0, 0)`, [id, name]);
+  const chat = h.chats.create({ agentIds: ids, people, createdBy: HUMAN_ID, lead: ids[0] });
   const post = (authorId: string, body: string, extra: Record<string, unknown> = {}) =>
-    h.chats.send({ conversationId: chat.id, authorId, authorKind: authorId === HUMAN_ID ? 'human' : 'agent', body, ...extra });
+    h.chats.send({ conversationId: chat.id, authorId, authorKind: authorId.startsWith('ag_') ? 'agent' : 'human', body, ...extra });
   const woken = () => h.wakeRows().map((row) => row.agent_id).sort();
-  const clear = () => h.db.run('DELETE FROM wakes');
-  return { ...h, chat, post, woken, clear };
+  const clear = () => { h.db.run('DELETE FROM wakes'); h.urgent.length = 0; };
+  const notices = () => h.of('person.notice');
+  return { ...h, chat, post, woken, clear, notices, asked };
 }
 
-test("round 4: an agent's line that @mentions nobody goes through the same pick as a person's – never its author, no provisional wake", async () => {
-  const fake = decisions([['Mara', 0.9]]);
-  const t = team(fake.service, true);
-  t.post('ag_tom', 'Draft is done – the numbers still need a check.');
-  assert.deepEqual(t.woken(), [], 'nothing before the pick: an agent\'s line has no lead to fall back to');
-  await tick();
-  assert.deepEqual(t.woken(), ['ag_mara'], 'the colleague the pick names');
-  assert.deepEqual(t.wakeRows().map((row) => [row.reason, row.conversation_id]), [['message', t.chat.id]]);
-  assert.equal(fake.calls[0].purpose, 'responder');
-  assert.deepEqual(fake.calls[0].options, ['Lin', 'Mara', NOBODY], 'the author is no option; "nobody" is');
-  assert.match(fake.calls[0].context ?? '', /^From Tom: Draft is done/);
-  assert.deepEqual(t.urgent, [], 'a normal line steers nobody');
+test('topAgents: members whose manager is not a member; none for a cycle or without an org', () => {
+  const org = { get: (id: string) => ({ ag_a: {}, ag_b: { managerId: 'ag_a' }, ag_c: { managerId: 'ag_outside' }, ag_x: { managerId: 'ag_y' }, ag_y: { managerId: 'ag_x' } } as Record<string, { managerId?: string }>)[id] } as never;
+  assert.deepEqual(topAgents(org, ['ag_a', 'ag_b', 'ag_c']), ['ag_a', 'ag_c']);
+  assert.deepEqual(topAgents(org, ['ag_x', 'ag_y']), [], 'a cycle has no top');
+  assert.deepEqual(topAgents(undefined, ['ag_a']), []);
 });
 
-test("round 4: reply modes apply to an agent's line – 'all' hears it, only 'auto' agents are picked, also when just one is left", async () => {
-  const fake = decisions([[NOBODY, 0.9]]);
-  const t = team(fake.service, true);
-  setReplyMode(t.services, t.chat.id, 'ag_lin', 'all', HUMAN_ID);
+test('rule 3: a person\'s normal line wakes every top agent with the group note – no model call, no provisional wake', () => {
+  const t = team();
   t.clear();
-  t.post('ag_tom', 'Pushed the new build.');
-  assert.deepEqual(t.woken(), ['ag_lin'], "the 'all' agent at once");
-  await tick();
-  assert.deepEqual(t.woken(), ['ag_lin'], 'the pick said nobody else needs to reply');
-  assert.deepEqual(fake.calls[0].options, ['Mara', NOBODY], 'one colleague left: still asked – the alternative is nobody, not her');
-  setReplyMode(t.services, t.chat.id, 'ag_mara', 'mentions', HUMAN_ID);
+  t.post(HUMAN_ID, 'Who can look at the invoice?');
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom'], 'nobody has a manager in the chat: all three are tops');
+  assert.ok(t.wakeRows().every((row) => row.note === GROUP_NOTE && row.due_at === t.clock.now()), 'woken now, each with the note');
+  assert.deepEqual(t.urgent, []);
+  assert.deepEqual(t.asked, [], 'no decision call');
+});
+
+test('rule 3: when the manager is a member only the manager wakes; a manager outside the chat does not count', () => {
+  const t = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
   t.clear();
-  t.post('ag_lin', 'Build looks fine.');
-  await tick();
-  assert.deepEqual(t.woken(), [], "Lin's line: Tom is the only 'auto' agent left – he is asked about, Mara ('mentions') never");
-  assert.deepEqual(fake.calls[1].options, ['Tom', NOBODY]);
+  t.post(HUMAN_ID, 'Status?');
+  assert.deepEqual(t.woken(), ['ag_tom']);
+  const below = t.chats.create({ agentIds: ['ag_mara', 'ag_lin'], createdBy: HUMAN_ID, lead: 'ag_lin' });
+  t.clear();
+  t.chats.send({ conversationId: below.id, authorId: HUMAN_ID, authorKind: 'human', body: 'Status?' });
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara'], 'Tom is not in this chat: both are tops');
 });
 
-test('round 4: "nobody needs to reply" wakes nobody for every author – the provisional lead wake is withdrawn; an unsure "nobody" is no answer', async () => {
-  const sure = team(decisions([[NOBODY, 0.9]]).service);
-  sure.post(HUMAN_ID, 'Thanks, all clear!');
-  assert.deepEqual(sure.woken(), ['ag_tom'], 'the provisional wake while the pick runs');
-  await tick();
-  assert.deepEqual(sure.wakeRows(), [], "the person's line needs no reply: the provisional wake is gone");
-  sure.post('ag_mara', 'Noted, thanks.');
-  await tick();
-  assert.deepEqual(sure.wakeRows(), [], "neither does the colleague's");
-
-  const unsure = team(decisions([[NOBODY, 0.45]]).service);
-  unsure.post(HUMAN_ID, 'Thanks, all clear!');
-  await tick();
-  assert.deepEqual(unsure.wakeRows().map((row) => [row.agent_id, row.due_at - unsure.clock.now()]), [['ag_tom', 0]], 'unsure: the lead answers the person');
-  unsure.clear();
-  unsure.post('ag_mara', 'Noted, thanks.');
-  await tick();
-  assert.deepEqual(unsure.wakeRows(), [], "an agent's line: nobody");
+test('rule 3: no top found (a cycle) wakes the chat lead', () => {
+  const t = team({ ag_tom: 'ag_mara', ag_mara: 'ag_tom' }, ['ag_tom', 'ag_mara']);
+  t.clear();
+  t.post(HUMAN_ID, 'Status?');
+  assert.deepEqual(t.woken(), ['ag_tom']);
 });
 
-test('round 4, the one asymmetry: without a decision model, or when it fails, a person\'s line wakes the lead and an agent\'s wakes nobody', async () => {
-  for (const fake of [decisions([['Mara', 0.9]], false), decisions([new Error('backend down')]), decisions([[undefined, 0.9]])]) {
-    const t = team(fake.service);
-    t.post(HUMAN_ID, 'Status?');
-    await tick();
-    assert.deepEqual(t.woken(), ['ag_tom'], 'the person waits for an answer: the lead');
-    t.clear();
-    t.post('ag_lin', 'Status: all green.');
-    await tick();
-    assert.deepEqual(t.woken(), [], "an agent's statement mostly needs no reply: nobody");
-  }
+test('rule 7: an agent\'s un-addressed line wakes the tops minus its author; a lone top author wakes nobody', () => {
+  const t = team();
+  t.clear();
+  t.post('ag_mara', 'Draft is done.');
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_tom']);
+  const hier = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
+  hier.clear();
+  hier.post('ag_tom', 'Draft is done.');
+  assert.deepEqual(hier.woken(), [], 'Tom is the only top and wrote it: its reports hear it only when mentioned');
+  hier.post('ag_lin', 'Done too.');
+  assert.deepEqual(hier.woken(), ['ag_tom'], 'a report\'s line reaches its top');
 });
 
-test("13.11.2026: an agent's push line reaches every other agent of the room at once, the person as a push", async () => {
-  const t = team(decisions([['Lin', 0.9]]).service);
-  t.post('ag_mara', 'The build is broken for everyone.', { priority: 'important', runId: 'run_mara' });
-  await tick();
-  assert.deepEqual([t.woken(), t.urgent.map((item) => item.agentId).sort()], [['ag_lin', 'ag_tom'], ['ag_lin', 'ag_tom']]);
+test('rule 1: @mentioned agents are woken – only them', () => {
+  const t = team();
+  t.clear();
+  t.post(HUMAN_ID, '@Mara and @Lin, please check the numbers');
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara']);
+  assert.ok(t.wakeRows().every((row) => row.note === null), 'a plain wake: no group note');
+});
+
+test('rule 2: an important line wakes and steers every agent – idle ones too – whoever wrote it, never its author', () => {
+  const t = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
+  t.clear();
+  t.post(HUMAN_ID, 'Stop everything, the client cancelled!', { priority: 'important' });
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom']);
+  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_mara', 'ag_tom']);
+  t.clear();
+  t.post('ag_lin', 'The build is broken for everyone.', { priority: 'important' });
+  assert.deepEqual(t.woken(), ['ag_mara', 'ag_tom']);
+  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_mara', 'ag_tom']);
+  t.clear();
+  const withLisa = team({}, ['ag_tom', 'ag_mara'], [LISA]);
+  withLisa.clear();
+  withLisa.post(LISA, 'Please look at this today.', { priority: 'important' });
+  assert.deepEqual(withLisa.woken(), ['ag_mara', 'ag_tom'], 'a colleague\'s important line counts the same');
+});
+
+test('rule 2: the colleague brake stays – the 6th important line of an agent counts as normal', () => {
+  const t = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
+  for (let i = 0; i < 5; i++) { t.post('ag_lin', `now ${i}`, { priority: 'important' }); t.clock.advance(60_000); }
+  t.clear();
+  t.post('ag_lin', 'now 5', { priority: 'important' });
+  assert.deepEqual(t.urgent, [], 'no steering past the brake');
+  assert.deepEqual(t.woken(), ['ag_tom'], 'a normal line: the top agent');
+});
+
+test('rule 4: in a chat with one agent that agent is woken', () => {
+  const t = team({}, ['ag_tom']);
+  t.clear();
+  t.post(HUMAN_ID, 'Hello');
+  assert.deepEqual(t.woken(), ['ag_tom']);
+  assert.equal(t.wakeRows()[0].note, null);
+});
+
+test('rule 5: a quiet line wakes nobody and rings nobody', () => {
+  const t = team({}, ['ag_tom', 'ag_mara'], [LISA]);
+  t.clear();
+  t.post(HUMAN_ID, 'FYI the client called', { silent: true });
+  t.post('ag_tom', 'Checked, all fine', { silent: true, priority: 'important' });
+  assert.deepEqual(t.woken(), []);
+  assert.deepEqual(t.urgent, []);
+  assert.equal(t.notified.length, 0);
+  assert.deepEqual(t.notices(), []);
+});
+
+test('rule 6: every human member gets what the owner gets – the owner a notification, each person a person.notice; the author none', () => {
+  const t = team({}, ['ag_tom', 'ag_mara'], [LISA, BEN]);
+  t.post('ag_tom', 'On it.');
+  assert.deepEqual(t.notified.map((note) => [note.kind, note.body]), [['reply', 'On it.']], 'the owner');
+  assert.ok(t.notified[0].title.startsWith('Tom · '), 'titled with the author');
+  assert.deepEqual(t.notices().map((note) => [note.personId, note.kind, note.body]).sort(), [[BEN, 'reply', 'On it.'], [LISA, 'reply', 'On it.']], 'each person the same');
+  assert.ok(t.notices().every((note) => note.title.startsWith('Tom · ')), 'with the same title rule');
+  t.post('ag_mara', 'Server is down', { priority: 'important' });
   assert.equal(t.notified.at(-1)?.kind, 'important');
+  assert.deepEqual(t.notices().slice(2).map((note) => [note.personId, note.kind]).sort(), [[BEN, 'important'], [LISA, 'important']]);
+  const before = t.notices().length;
+  t.post(LISA, 'Thanks, Lisa here.');
+  assert.deepEqual(t.notices().slice(before).map((note) => note.personId), [BEN], 'a person writes: the other person is told, not the author');
+  assert.equal(t.notified.at(-1)?.title.startsWith('Colleague · '), true, 'and the owner (no people service in the harness: a colleague)');
+  t.post(HUMAN_ID, 'Owner here.');
+  assert.deepEqual(t.notices().slice(before + 1).map((note) => note.personId).sort(), [BEN, LISA], 'the owner writes: both persons, the owner not');
 });
 
-test('round 4: a line wakes at most two colleagues – never everyone of a larger group, whatever the pick names', async () => {
-  const t = team(decisions([['Mara, Lin, Ada', 0.9]]).service, true);
-  const four = t.chats.create({ agentIds: ['ag_tom', 'ag_mara', 'ag_lin', 'ag_ada'], humans: false, createdBy: 'ag_tom', lead: 'ag_tom' });
+test('rule 6: a chat level of "off" mutes a person like the owner', () => {
+  const t = team({}, ['ag_tom', 'ag_mara'], [LISA]);
+  t.chats.update(t.chat.id, { settings: { notifications: 'off' } }, HUMAN_ID);
+  t.post('ag_tom', 'quiet please');
+  assert.deepEqual(t.notices(), []);
+});
+
+test('reply modes: an \'all\' agent hears an un-addressed line too, a \'mentions\' top does not', () => {
+  const t = team({ ag_mara: 'ag_tom' });
+  setReplyMode(t.services, t.chat.id, 'ag_lin', 'all', HUMAN_ID);
+  setReplyMode(t.services, t.chat.id, 'ag_tom', 'mentions', HUMAN_ID);
   t.clear();
-  t.chats.send({ conversationId: four.id, authorId: 'ag_tom', authorKind: 'agent', body: 'Which launch date works for you?' });
-  await tick();
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara'], 'two of the three others');
+  t.post(HUMAN_ID, 'Anyone?');
+  assert.deepEqual(t.woken(), ['ag_lin'], 'Tom is top but answers only when mentioned; Mara has a manager in the chat');
 });

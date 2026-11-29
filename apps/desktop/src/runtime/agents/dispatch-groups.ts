@@ -34,7 +34,7 @@ import type { WakeReason } from '../../shared/model/runs.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { Task, TaskStatus } from '../../shared/model/tasks.ts';
 import { QUIET_NOTE } from '../chat/quiet-pickup.ts';
-import { PICKED_NOTE } from '../chat/responders.ts';
+import { GROUP_NOTE } from '../chat/group-wake.ts';
 import { heldBack } from './dispatch-steer.ts';
 
 /** Lower runs first. */
@@ -90,8 +90,8 @@ function rankOf(reason: WakeReason): number {
 /** What a chat's plain message wakes ride along with (B-050): a colleague's result in that chat. */
 const CARRIERS: ReadonlySet<WakeReason> = new Set<WakeReason>(['child']);
 
-/** A note that keeps a message wake plain: none, or the responder pick's (C4-live, chat/responders.ts PICKED_NOTE). */
-const plainNote = (wake: Wake): boolean => !(wake.note && wake.note.trim()) || wake.note === PICKED_NOTE;
+/** A note that keeps a message wake plain: none, or the un-addressed group line's (chat/group-wake.ts GROUP_NOTE). */
+const plainNote = (wake: Wake): boolean => !(wake.note && wake.note.trim()) || wake.note === GROUP_NOTE;
 
 /** A plain message wake: a line to answer, no task and no note but the pick's (the shape isStaleMessageGroup checks). */
 const plainMessage = (wake: Wake): boolean => wake.reason === 'message' && !wake.taskId && plainNote(wake);

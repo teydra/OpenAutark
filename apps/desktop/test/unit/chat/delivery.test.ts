@@ -1,6 +1,5 @@
 // Tests for the chat delivery rules (src/runtime/chat/delivery.ts, C3): who a committed message
-// wakes (1:1, @mentions, the lead, the decision model's pick with its fallbacks and the two-
-// responder cap, agent messages, external bridge messages with their own rate guard), urgent
+// wakes (1:1, @mentions, the top agents of a group, agent messages, external bridge messages with their own rate guard), urgent
 // delivery, the wake for a task that waits on the person, kinds that never wake, B-050 K3/K4
 // (a room of two addresses the other member for any author, a line to people only wakes no agent,
 // a quiet line of any author wakes only the agents it mentions), and when the person is notified
@@ -10,28 +9,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { DecisionRequest, DecisionResult, DecisionService } from '../../../src/runtime/contracts.ts';
 import { Notifications } from '../../../src/runtime/notify/service.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { setReplyMode } from '../../../src/runtime/chat/reply-modes.ts';
-import { NOBODY, PICKED_NOTE } from '../../../src/runtime/chat/responders.ts';
 import { agent, harness, tick } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
-
-function decisions(answer: (request: DecisionRequest) => Promise<DecisionResult>, available = true) {
-  const calls: DecisionRequest[] = [];
-  const service: DecisionService = { available: () => available, decide: (request) => { calls.push(request); return answer(request); } };
-  return { service, calls };
-}
-const choose = (choice: string, confidence = 0.9) => async (): Promise<DecisionResult> => ({ choice, confidence, by: 'fake' });
 
 /** Tom (lead), Mara and Lin in a group with the person. */
 function team(options: Parameters<typeof harness>[0] = {}) {
   const h = harness(options);
   for (const [id, name] of [['ag_tom', 'Tom'], ['ag_mara', 'Mara'], ['ag_lin', 'Lin']]) h.org.add(agent(id, name));
   const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara', 'ag_lin'], createdBy: HUMAN_ID, lead: 'ag_tom' });
+  h.org.agents.get('ag_mara')!.managerId = 'ag_tom'; // Tom is the one top agent of this group
+  h.org.agents.get('ag_lin')!.managerId = 'ag_tom';
   const say = (body: string, extra: Record<string, unknown> = {}) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body, ...extra });
   const woken = () => h.wakeRows().map((row) => row.agent_id).sort();
   const clear = () => h.db.run('DELETE FROM wakes');
@@ -47,7 +39,7 @@ test('1:1: a human message wakes that agent now, keyed to the chat; a second one
   assert.deepEqual(h.wakeRows().map((row) => ({ ...row })), [{ agent_id: 'ag_tom', reason: 'message', conversation_id: chat.id, task_id: null, note: null, due_at: T0 }]);
 });
 
-test('group: @mentions wake only the mentioned agents; an un-addressed message wakes the lead', () => {
+test('group: @mentions wake only the mentioned agents; an un-addressed message wakes the top agent', () => {
   const t = team();
   t.say('@Mara and @Lin, please check the numbers');
   assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara']);
@@ -56,52 +48,16 @@ test('group: @mentions wake only the mentioned agents; an un-addressed message w
   assert.deepEqual(t.woken(), ['ag_tom']);
 });
 
-test('without a decision model agent messages wake only the agents they mention, never the author', () => {
+test('an agent message wakes only the agents it mentions, else the top agents – never the author', () => {
   const t = team();
   t.clear();
+  t.chats.send({ conversationId: t.chat.id, authorId: 'ag_mara', body: 'Draft is done.' });
+  assert.deepEqual(t.woken(), ['ag_tom'], "Mara's un-addressed line: the top agent");
+  t.clear();
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: 'Draft is done.' });
-  assert.deepEqual(t.woken(), []);
+  assert.deepEqual(t.woken(), [], "the top agent's own line: its reports are not woken, nor is it itself");
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: '@Mara over to you, @Tom notes myself' });
   assert.deepEqual(t.woken(), ['ag_mara']);
-});
-
-test('decision: the picked responder is woken instead of the lead; names parse with "and", commas; a line of the person wakes one (D8)', async () => {
-  for (const [choice, expected] of [
-    ['Mara', ['ag_mara']],
-    ['Mara and Lin', ['ag_mara']],
-    ['Lin, Mara, Tom', ['ag_lin']],
-    ['Tom & Mara', ['ag_tom']],
-  ] as const) {
-    const fake = decisions(choose(choice));
-    const t = team({ decisions: fake.service });
-    t.say('Who can take the invoice question?');
-    await tick();
-    assert.deepEqual(t.woken(), expected, choice);
-    assert.ok(t.wakeRows().every((row) => row.due_at === T0), `${choice}: woken now`);
-    assert.ok(t.wakeRows().every((row) => row.note === PICKED_NOTE), `${choice}: C4-live – a picked agent is told the line is its to answer`);
-    assert.equal(fake.calls[0].purpose, 'responder');
-    assert.deepEqual(fake.calls[0].options, ['Lin', 'Mara', 'Tom', NOBODY], 'round 4: "nobody needs to reply" is an answer too');
-  }
-});
-
-test('decision fallbacks: low confidence, unknown names, no choice and a failing decision wake the lead', async () => {
-  const answers: Array<() => Promise<DecisionResult>> = [
-    choose('Mara', 0.3), choose('Nobody'), async () => ({ confidence: 0.9, by: 'fake' }), async () => { throw new Error('backend down'); },
-  ];
-  for (const [index, answer] of answers.entries()) {
-    const t = team({ decisions: decisions(answer).service });
-    t.say('Status?');
-    await tick();
-    assert.deepEqual(t.wakeRows().map((row) => [row.agent_id, row.due_at]), [['ag_tom', T0]], `answer ${index}`);
-  }
-});
-
-test('without an available decision backend the lead is woken at once and nothing is asked', () => {
-  const fake = decisions(choose('Mara'), false);
-  const t = team({ decisions: fake.service });
-  t.say('Status?');
-  assert.deepEqual(t.woken(), ['ag_tom']);
-  assert.equal(fake.calls.length, 0);
 });
 
 test('external messages wake like the person, pass their own rate guard and never interrupt', () => {
@@ -134,14 +90,11 @@ test('external messages never clear the agent loop guard; the person does', () =
   assert.deepEqual(t.woken(), ['ag_tom'], 'the person resets the guard');
 });
 
-test('priority important asks the dispatcher to interrupt the woken agents – after the decision, not for the provisional wake', async () => {
-  const t = team({ decisions: decisions(choose('Lin')).service });
+test('priority important asks the dispatcher to interrupt every agent of the chat, whoever is mentioned', () => {
+  const t = team();
   t.say('@Mara stop the upload', { priority: 'important' });
-  assert.deepEqual(t.urgent, [{ agentId: 'ag_mara', conversationId: t.chat.id }]);
-  t.say('Everyone: stop!', { priority: 'important' });
-  assert.equal(t.urgent.length, 1, 'nothing urgent while the decision runs');
-  await tick();
-  assert.deepEqual(t.urgent.at(-1), { agentId: 'ag_lin', conversationId: t.chat.id });
+  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_mara', 'ag_tom']);
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom']);
 });
 
 test('a message to an agent whose task waits on the person wakes it for that task with a note', () => {
