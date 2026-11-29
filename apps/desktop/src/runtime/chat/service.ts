@@ -23,8 +23,8 @@
 // B-078 D7: a 1:1 stays two – the owner's line in two agents' 1:1 is posted without joining it (members-change.ts
 // refuses every add). B-078 sub-chats (chat/children.ts): a deleted chat takes its threads along and puts its sub-chats
 // back on top; a deleted message's thread stays as a plain sub-chat of that chat (keepThreadOf).
-// 13.11.2026: no run is a row in the history – who works for a chat is its live bar (chat/live.ts, the summary's `live`),
-// and what a run says reaches a chat as a plain message carrying its runId. F07: send()'s runtime-only `deliver: false`
+// 13.11.2026: no run is a row in the history – who works for a chat is told by the running runs (chat/live.ts: each run's
+// `chats`, heard as agent.activity), and what a run says reaches a chat as a plain message carrying its runId. F07: send()'s runtime-only `deliver: false`
 // (the first run's start line, onboarding/service.ts) stores and announces a message without delivering it – no wake,
 // no notification, no chat title from it; messages.send never sets it (its params are a fixed list). KI-Runde 17.11.2026:
 // a silent line (a status line, an agent's quiet line) leaves the chat's last_message_at and updated_at alone, so it
@@ -77,12 +77,12 @@ export class ChatServiceImpl implements ChatService {
   private readonly live: ChatLive;
   private readonly unwatch: () => void;
 
-  /** `liveGapMs`: at most one announcement of a chat's live bar per that many ms (chat/live.ts; tests pass 0). */
+  /** `liveGapMs`: at most one announcement of a step or chat of the running runs per that many ms (chat/live.ts; tests pass 0). */
   constructor(deps: ChatDeps, options: { liveGapMs?: number } = {}) {
     this.s = deps;
     this.convs = new ConversationRepo(deps.db);
     this.msgs = new MessageRepo(deps.db);
-    this.live = new ChatLive(deps.bus, (id) => this.emitConversation(id), options.liveGapMs, (activity) => handedChat(deps.db, activity));
+    this.live = new ChatLive(deps.bus, options.liveGapMs, (activity) => handedChat(deps.db, activity));
     this.unwatch = watchHumanTodos(this.core());
   }
 
@@ -333,7 +333,7 @@ export class ChatServiceImpl implements ChatService {
   // ------------------------------------------------------------- internals
 
   private repos() {
-    return { conversations: this.convs, messages: this.msgs, live: (id: string) => this.live.of(id) };
+    return { conversations: this.convs, messages: this.msgs };
   }
 
   private core(): ChatCore {

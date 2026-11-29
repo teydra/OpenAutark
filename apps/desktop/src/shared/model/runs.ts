@@ -75,14 +75,22 @@ export interface RunItem {
   createdAt: number;
 }
 
-/** Live activity shown in group headers and the agent row ("who is working"). */
+/**
+ * One running run – the one source of "who is working": an agent works exactly while it has one (the dispatcher's, from
+ * before routing and the subconscious to its end, whatever the end; or a run of another of the person's PCs). Windows,
+ * phones and the other PCs hear the list as agent.activity / agents.activity (runtime/chat/live.ts adds `step` and `chats`).
+ */
 export interface AgentActivity {
   agentId: string;
   runId: string;
-  conversationId?: string;
+  conversationId?: string; // the chat whose line woke it (a split part: its group's chat)
   taskId?: string;
   note: string; // short live status line
   startedAt: number;
+  /** What it does now: the agent's own sentence or its current step ("Reading invoices.pdf"); absent: none yet. */
+  step?: string;
+  /** The chats it works for – where it shows as working (runtime/chat/live.ts decides); absent or empty: none. */
+  chats?: string[];
   // B-048 E4.5 (ACTIVITY-UI): what the run runs on right now – set at route time and again after a
   // failover or a session renewal/rebuild (agents/turn.ts bindTurn → dispatch-runs.ts), absent while routing.
   model?: string; // catalog model id (RouteDecision.modelId)
@@ -101,6 +109,11 @@ export interface AgentActivity {
   deviceId?: string;
   /** 22.11.2026: the run is a context fold (none starts since 29.11.2026) – the live bar says so instead of its step. */
   fold?: true;
+}
+
+/** The running runs that work for `chatId` (their `chats`), in start order – the one rule for "working in this chat". */
+export function runsFor(active: readonly AgentActivity[], chatId: string): AgentActivity[] {
+  return active.filter((run) => run.chats?.includes(chatId)).sort((a, b) => a.startedAt - b.startedAt);
 }
 
 /** Addition (RT2): `Run.route.by` of a turn that the agent's own model.set request shaped (its

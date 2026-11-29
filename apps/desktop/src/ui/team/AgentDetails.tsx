@@ -39,7 +39,7 @@ import { isChatModel } from '../lib/model-fit.ts';
 import { modelShortName, nameWithSource } from '../lib/model-name.ts';
 import { modelLine, shownOf, temperatureTitle, withTemperature } from '../chat/live-text.ts';
 import { AUTO } from '../lib/route-preview.ts';
-import { liveByAgent } from './org-state.ts';
+import { ownRun, ownRuns } from '../lib/working.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { openFileTab, pathMenu } from '../workspace/file-tabs.ts';
@@ -77,7 +77,7 @@ type Route = Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'temperature
 function NowRow(props: { agent: Agent; readOnly: boolean }) {
   const { agent } = props;
   const agentId = agent.id;
-  const live = liveByAgent.value.get(agentId);
+  const live = ownRun(agentId);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string | undefined>(); // the model whose timing is being chosen ('' = Auto never gets here)
@@ -94,7 +94,7 @@ function NowRow(props: { agent: Agent; readOnly: boolean }) {
         const route: Route = { model: run.model, effort: run.effort, temperature: run.route?.temperature, temperatureSent: run.route?.temperatureSent };
         // while a live run shows, its route (the effect below) stays the newer one; otherwise the answer replaces it, so a
         // turn run while this page was disconnected shows after the reconnect
-        setLast((seen) => (liveByAgent.peek().get(agentId)?.model ? seen ?? route : route));
+        setLast((seen) => (ownRuns.peek().get(agentId)?.model ? seen ?? route : route));
       })
       .catch(() => undefined);
     return () => { alive = false; };

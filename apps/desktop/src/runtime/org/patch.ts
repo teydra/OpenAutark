@@ -14,7 +14,8 @@ import { cleanAvatar, cleanMode, cleanName, cleanObject, cleanSkills, cleanText,
 
 /** More PCs than a person links: agents.update takes 20 names and adds the PC the agent runs on. */
 const MAX_HOMES = 32;
-export const STATUSES: readonly AgentStatus[] = ['idle', 'working', 'waiting', 'paused', 'error'];
+/** The statuses a person sets: a pause, or none. Working is never set – an agent works while it has a running run. */
+export const STATUSES: readonly AgentStatus[] = ['idle', 'paused'];
 
 /** What an edit needs to know about the rest of the org. */
 export interface PatchRules {
@@ -58,9 +59,8 @@ export function patchedAgent(agent: Agent, patch: Partial<Agent>, rules: PatchRu
   if (has('deviceId')) next.deviceId = cleared('deviceId') ? undefined : cleanText(patch.deviceId, 'device', 80);
   if (has('homes')) next.homes = cleanHomes(patch.homes); // Umzug 21.11.2026: the PCs it is at home on; none = it waits for its PC
   if (has('voice')) next.voice = cleared('voice') || patch.voice === '' ? undefined : cleanVoice(patch.voice);
-  if (has('statusNote')) next.statusNote = cleared('statusNote') ? undefined : cleanText(patch.statusNote, 'status', 200);
   if (has('status')) {
-    if (!STATUSES.includes(patch.status as AgentStatus)) throw new WorkforceError('bad_request', 'Invalid agent status.');
+    if (!STATUSES.includes(patch.status as AgentStatus)) throw new WorkforceError('bad_request', 'An agent\'s status is \'paused\' or \'idle\'.');
     next.status = patch.status as AgentStatus;
   }
   if (has('spaceId')) {

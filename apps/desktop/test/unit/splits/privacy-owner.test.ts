@@ -76,7 +76,7 @@ test('a person sees split work only in their own chats', async (t) => {
   const mine = split('spl_people', hidden, theirs);
   r.dispatcher.active = [{ agentId: AGENT, runId: 'run_owner', conversationId: ours, note: 'Summing up', startedAt: 1 }, split('spl_owner', shown, ours), mine];
   const seen = await anna.client.call<AgentActivity[]>('agents.activity');
-  assert.deepEqual(seen, [{ agentId: AGENT, runId: 'run_owner', note: '', startedAt: 1 }, mine]);
+  assert.deepEqual(seen, [{ agentId: AGENT, runId: 'run_owner', note: '', startedAt: 1 }, { ...mine, chats: [theirs] }], 'their chat only, as the run\'s chats');
 });
 
 test('the owner sees every split and its run, the people\'s chats included', async (t) => {

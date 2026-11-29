@@ -135,9 +135,9 @@ export function externalMessage(message: Message): Message {
   };
 }
 
-/** C8: its chat as an external agent sees it – no chat settings, space, draft, read cursors or runs at work (B-075). */
+/** C8: its chat as an external agent sees it – no chat settings, space, draft or read cursors (runs at work are no part of a chat). */
 export function externalChat(chat: ConversationSummary): ConversationSummary {
-  const { settings: _settings, spaceId: _space, draft: _draft, importantUnread: _important, live: _live, ...rest } = chat;
+  const { settings: _settings, spaceId: _space, draft: _draft, importantUnread: _important, ...rest } = chat;
   return {
     ...rest, settings: {}, pinned: false, unread: 0,
     members: chat.members.filter((member) => member.leftAt === undefined).map((member) => ({ ...member, readSeq: 0 })),

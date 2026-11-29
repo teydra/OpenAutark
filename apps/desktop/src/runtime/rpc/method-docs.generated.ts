@@ -304,8 +304,8 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
 };
 
 export const TYPE_DOCS: Record<string, string> = {
-  "Agent": "interface Agent { id: string; name: string; role: string; avatar: Avatar; spaceId?: string; managerId?: string; team?: string; mode: string; skills: string[]; modelPolicy: ModelPolicy; deviceId?: string; homes?: string[]; status: AgentStatus; statusNote?: string; template?: string; voice?: string; createdBy: string; createdAt: number; updatedAt: number; archivedAt?: number; }",
-  "AgentStatus": "type AgentStatus = 'idle' | 'working' | 'waiting' | 'paused' | 'error'",
+  "Agent": "interface Agent { id: string; name: string; role: string; avatar: Avatar; spaceId?: string; managerId?: string; team?: string; mode: string; skills: string[]; modelPolicy: ModelPolicy; deviceId?: string; homes?: string[]; status: AgentStatus; template?: string; voice?: string; createdBy: string; createdAt: number; updatedAt: number; archivedAt?: number; }",
+  "AgentStatus": "type AgentStatus = 'idle' | 'paused'",
   "Allow": "type Allow = 'yes' | 'ask'",
   "AppScope": "type AppScope = 'yes' | 'chosen' | 'ask'",
   "ApprovalAnswer": "type ApprovalAnswer = 'once' | 'setting' | 'place' | 'decline'",

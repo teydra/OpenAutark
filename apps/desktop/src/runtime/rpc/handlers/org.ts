@@ -155,8 +155,7 @@ export async function stopShown(services: StopServices, runId: string, shown?: {
   }
   if (refused) throw new WorkforceError('unavailable', 'The PC that runs it did not stop it. Stop again in a moment.');
   if (!shown && here !== 'ended') return false;
-  live?.drop(runId); // nothing of it runs any more: an entry still held for it goes, and the bar a moment behind hears so
-  if (shown) live?.refresh(shown.chatId);
+  live?.drop(runId); // nothing of it runs any more: an entry still held for it goes, and a bar a moment behind hears so
   return true;
 }
 

@@ -7,8 +7,8 @@
 // while open, a dot while an agent's new tab waits there – workspace/attention.ts), so nothing moves when the title, the
 // live line, the area or a panel changes; the open details panel's name and its X sit in the row above that panel (no
 // second header inside it). Phone: Back as the lead and the cells [call][chat tabs][feedback] at the row's end (the
-// feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line). Who works and what comes from the chat's live bar (the summary's live runs, live-text.ts
-// liveRuns) – the same line on every device –, a running split group as one entry (B-057).
+// feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line). Who works and what comes from the chat's running runs
+// (lib/working.ts runsIn) – the same line on every device –, a running split group as one entry (B-057).
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -23,7 +23,8 @@ import { chatAreaOpen, chatPanel, setChatPanel, toggleChatArea, toggleChatPanel,
 import { LiveLine } from './LiveLine.tsx';
 import { linesOpen, toggleLines } from './LiveBar.tsx';
 import { clock12 } from '../lib/format.ts';
-import { liveNames, liveRuns, liveShort, liveStatus, type LiveEntry } from './live-text.ts';
+import { liveNames, liveShort, liveStatus } from './live-text.ts';
+import { runsIn } from '../lib/working.ts';
 import { useCallCell } from './call/CallHeader.tsx';
 import { chatMenu } from './chat-actions.ts';
 import { chatAttention } from '../workspace/attention.ts';
@@ -40,13 +41,12 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const partner = chatPartner(chat);
   const solo = partner?.kind === 'agent' ? partner.memberId : undefined; // a 1:1 names only what its agent does
-  const entries: LiveEntry[] = liveRuns(chat);
-  const live = chat.working.length > 0 || entries.length > 0;
+  const runs = runsIn(chat.id);
   const nameOf = (id: string) => knownAgentMap.value.get(id)?.name;
-  const status = live ? liveStatus(chat, solo, entries, nameOf) : '';
+  const status = liveStatus(solo, runs, nameOf);
   const resting = status ? '' : chatSubtitle(chat);
   const open = chatPanel.value === 'details';
-  const runIds = (chat.live ?? []).map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
+  const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
   const menu = useContextMenu(() => chatMenu(chat));
   const page = partnerPage(partner);
   const onAvatar = page ? () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) : () => toggleChatPanel(chat.id, 'details');
@@ -62,7 +62,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
         </button>
         <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
           {status
-            ? <LiveLine text={status} short={liveShort(chat, solo, entries, nameOf)} names={liveNames(chat, solo, entries, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
+            ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
             : resting && <span class="chat-resting">{resting}</span>}
         </div>
       </div>

@@ -184,36 +184,14 @@ test('F14 / Eine-ID: a company started by connecting with an ID (--start=join) g
   assert.equal(main.match(/ensureSeed\(\)/g)?.length, 1, 'the one seed call');
 });
 
-test('setStatus emits agent.upserted and agent.activity (default and injected source)', () => {
+test('an agent\'s status is only the person\'s pause: paused or idle, anything else refused; the org never says who works', () => {
   const { org, of } = setup();
   const manager = org.ensureSeed()!;
-  org.setStatus(manager.id, 'working', 'planning launch');
-  const activity = of('agent.activity').at(-1) as { active: Array<{ agentId: string; note: string }> };
-  assert.deepEqual(activity.active.map((entry) => [entry.agentId, entry.note]), [[manager.id, 'planning launch']]);
-  assert.equal(org.get(manager.id)?.statusNote, 'planning launch');
-  org.setActivitySource(() => [{ agentId: manager.id, runId: 'run_1', note: 'live', startedAt: 1 }]);
-  org.setStatus(manager.id, 'idle');
-  assert.equal((of('agent.activity').at(-1) as { active: Array<{ runId: string }> }).active[0].runId, 'run_1');
-  assert.equal(org.get(manager.id)?.statusNote, undefined);
-  assert.throws(() => org.setStatus('ag_missing', 'idle'), code('not_found'));
-  assert.throws(() => org.setStatus(manager.id, 'dancing' as never), code('bad_request'));
-});
-
-test('phone traffic 18.11.: a new step note is agent.activity only – the whole agent (its SYSTEM.md) goes out when the status changes', () => {
-  const { org, of } = setup();
-  const manager = org.ensureSeed()!;
-  const upserts = () => of('agent.upserted').filter((agent) => (agent as { id: string }).id === manager.id).length;
-  const activities = () => of('agent.activity').length;
-  const start = upserts();
-  org.setStatus(manager.id, 'working', 'reading the brief');
-  assert.equal(upserts(), start + 1, 'idle → working announces the agent');
-  const [u, a] = [upserts(), activities()];
-  for (const step of ['running npm test', 'editing app.ts', 'thinking about the fix']) org.setStatus(manager.id, 'working', step);
-  assert.equal(upserts(), u, 'step notes of a running turn never resend the agent');
-  assert.equal(activities(), a + 3, 'each step note reaches the live rows');
-  assert.equal(org.get(manager.id)?.statusNote, 'thinking about the fix', 'the stored note is current');
-  org.setStatus(manager.id, 'idle');
-  assert.equal(upserts(), u + 1, 'working → idle announces the agent again');
+  assert.equal(org.update(manager.id, { status: 'paused' }).status, 'paused');
+  assert.equal(org.update(manager.id, { status: 'idle' }).status, 'idle');
+  for (const status of ['working', 'waiting', 'error']) assert.throws(() => org.update(manager.id, { status: status as never }), code('bad_request'), status);
+  assert.equal(of('agent.activity').length, 0, 'running work is the dispatcher\'s (agent.activity), never the org\'s');
+  assert.equal('statusNote' in org.get(manager.id)!, false, 'no stored step note');
 });
 
 test('spaces: create, update, archive', () => {

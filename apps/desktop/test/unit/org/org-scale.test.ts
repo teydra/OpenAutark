@@ -38,7 +38,7 @@ function build() {
   const studio = team('Studio agent', 4, lead.Bea.id, 'Studio', 1);
   const deep = hire('Studio agent 5', 'Editor', studio[0].id, 'Studio');
   const lab = team('Lab agent', 3, lead.Cy.id, 'Lab', 1);
-  const services = { db, org, settings: { get: () => ({ profile: { name: '', company: '', language: 'en', timezone: '' }, onboarding: { completed: false } }) } } as unknown as RuntimeServices;
+  const services = { db, org, dispatcher: { activity: () => [] }, settings: { get: () => ({ profile: { name: '', company: '', language: 'en', timezone: '' }, onboarding: { completed: false } }) } } as unknown as RuntimeServices;
   return { org, services, seed, lead, acme, studio, deep, lab };
 }
 

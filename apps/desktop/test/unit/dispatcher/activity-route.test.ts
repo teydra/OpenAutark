@@ -27,18 +27,20 @@ function rig() {
     runs: { get: () => ({ status: 'running' }), finish() {} },
   } as unknown as RuntimeServices;
   let turns!: RunningTurns;
-  const live = { awake() {}, status() {}, emit: () => emits.push(turns.activity().length) } as unknown as LiveStatus;
+  const live = { awake() {}, emit: () => emits.push(turns.activity().length) } as unknown as LiveStatus;
   let request!: TurnRequest;
   let release!: (outcome: TurnOutcome) => void;
   const execute = (next: TurnRequest) => { request = next; return new Promise<TurnOutcome>((resolve) => { release = resolve; }); };
   turns = new RunningTurns({ services: () => services, executor: { execute } }, live, () => {});
   const wake: Wake = { id: 'wk_1', agentId: 'ag_tom', reason: 'message', conversationId: 'cv_a', dueAt: 10, createdAt: 10, attempts: 0 };
   turns.start(services, { id: 'ag_tom' } as Agent, groupWakes([wake])[0]!);
-  return { turns, emits, request: () => request, release: (status: TurnOutcome['status'] = 'done') => release({ runId: request.runId, status }) };
+  const started = emits.splice(0); // the start's own announcement – the route reports are counted from here
+  return { turns, emits, started, request: () => request, release: (status: TurnOutcome['status'] = 'done') => release({ runId: request.runId, status }) };
 }
 
 test('a row has no model while the turn routes; the route report fills it and re-emits the activity', async () => {
   const r = rig();
+  assert.deepEqual(r.started, [1], 'the run is announced at its start – the agent works before it routes');
   await flush();
   const row = r.turns.activity()[0]!;
   for (const key of ['model', 'modelName', 'effort', 'engine'] as const) assert.equal(key in row, false, `no ${key} before routing`);
@@ -70,6 +72,7 @@ test('a report after the turn ended changes nothing', async () => {
   r.release();
   await flush();
   assert.equal(r.turns.size, 0);
+  assert.deepEqual(r.emits, [0], 'its end is announced: nobody works');
   request.onRoute?.(OPUS);
-  assert.deepEqual(r.emits, [], 'no activity for an ended run');
+  assert.deepEqual(r.emits, [0], 'no activity for an ended run');
 });

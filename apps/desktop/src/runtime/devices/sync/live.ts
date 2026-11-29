@@ -1,8 +1,9 @@
 // Live work between the CEO's own PCs (feedback F10, 16.11.2026: "Der arbeitet gerade, obwohl ich hier nichts vom
 // Arbeiten sehe"; owner 22.11.2026: "nur das, was eben neu ist … mit den IDs … kurzen Befehlen", a start notice that
 // gets through on a bad line, and no line that stays for minutes once no sign of work comes). Runs do not travel between
-// PCs (tables.ts); each PC tells its online 'ceo' links what it runs (chat/live.ts snapshot: each running run or split
-// part with its activity, step and chats) over the mesh method 'sync.live', in the short form of live-wire.ts:
+// PCs (tables.ts); each PC tells its online 'ceo' links its running runs – the one source of who is working
+// (chat/live.ts snapshot: each running run or split part with its step and chats) – over the mesh method 'sync.live', in
+// the short form of live-wire.ts:
 // - commands, each with this PC's counter `s` (+1 per change): start {s, a: the run}, change {s, i: its id, d: only the
 //   fields that changed}, end {s, e: its id} – the changes of GAP_MS gathered into one message, an end at once;
 // - a pulse {s, h: a short hash of the whole state} every LIVE_PULSE_MS while this PC has running work – in that round a
@@ -16,8 +17,8 @@
 // timer per PC, armed while it shows that PC's runs – and when the link goes (device.upserted not online). A PC on an older version (0.3.16) sends and expects the whole state {runs} and never repeats it: its
 // state stays until its next one or its link goes, it hears this PC's state in the answer as before, and it gets the
 // whole state on every change until it answers in this form (`v`) – the one branch for it.
-// What changes the live bar of a chat is announced there (ChatLive.setRemote) and on the bus as this PC's own activity
-// again – windows and phones hear it with the other PCs' runs added (rpc/server.ts, chat/live.ts allActivity). F21:
+// A PC's runs go to ChatLive.setRemote, which announces a change – windows and phones hear them beside this PC's own
+// (agent.activity, rpc/server.ts, chat/live.ts allActivity). F21:
 // 'sync.live.cancel' stops one run on the PC that runs it (runs.cancel forwards a run it does not have here –
 // cancelOn); 20.11.2026: with the bar's agent and chat, so a run that is over there by then stops the same agent's run
 // that chat shows there now (rpc/handlers/org.ts stopShown). A PC without either method is asked again after its next
@@ -26,11 +27,11 @@
 // 'ceo' link, stores anything, or sends more than the live bar's own fields (no tool input or output, no message text).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { GAP_MS, type ChatLive, type LiveShare } from '../../chat/live.ts';
+import { GAP_MS, type ChatLive } from '../../chat/live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { StopHere } from '../../rpc/handlers/org.ts';
 import { isCeoPc, links } from './home.ts';
-import { diffOf, pack, patched, shareOf, stateHash, unpack, validPacked, type Packed } from './live-wire.ts';
+import { diffOf, pack, patched, runOf, shareFrom, stateHash, unpack, validPacked, type LiveShare, type Packed } from './live-wire.ts';
 
 export const LIVE_METHOD = 'sync.live';
 export const CANCEL_METHOD = 'sync.live.cancel';
@@ -45,10 +46,10 @@ const CALL_MS = 15_000;
 
 /** One command: start (`a`), change (`i` + `d`) or end (`e`), with the sender's counter. */
 type Command = { s: number; a?: Packed; i?: string; d?: Packed; e?: string };
-type Live = Pick<ChatLive, 'snapshot' | 'onChange' | 'setRemote' | 'remoteActivity' | 'of'>;
+type Live = Pick<ChatLive, 'snapshot' | 'onChange' | 'setRemote' | 'all' | 'of'>;
 /** The live bar's Stop: the agent of its line and the chat it shows in. */
 export interface ShownStop { agentId: string; chatId: string }
-type Services = Pick<RuntimeServices, 'db' | 'devices' | 'bus' | 'log' | 'dispatcher'>;
+type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log'>;
 type Timer = ReturnType<typeof setTimeout>;
 /** What this PC holds of another PC: its runs as they came, the counter they are at (none from an older PC), the expiry. */
 interface From { s?: number; runs: Map<string, Packed>; timer?: Timer }
@@ -204,14 +205,11 @@ export class LiveSync {
     if (stateHash(before?.runs ?? new Map()) !== stateHash(runs)) this.show(from, runs);
   }
 
-  /** The live bars here show `runs` for `from` (none: that PC's runs leave). */
+  /** Who is working here shows `runs` for `from` (none: that PC's runs leave); ChatLive announces it. */
   private show(from: string, runs: Map<string, Packed>): void {
     const held = this.peers.get(from);
     if (held) held.runs = runs;
-    this.live.setRemote(from, runs.size ? this.shares(runs) : undefined);
-    try { this.s.bus.emit('agent.activity', { active: this.s.dispatcher.activity() }); } catch (error) {
-      this.s.log.warn('live work not announced', { error: errorText(error) });
-    }
+    this.live.setRemote(from, runs.size ? this.shares(runs).map(runOf) : undefined);
   }
 
   private shares(runs: ReadonlyMap<string, Packed>): LiveShare[] {
@@ -239,7 +237,7 @@ export class LiveSync {
 
   /** F21: the PC whose live state names this run (never this PC's own). */
   deviceOf(runId: string): string | undefined {
-    return this.live.remoteActivity().find((entry) => entry.runId === runId)?.deviceId;
+    return this.live.all().find((entry) => entry.runId === runId)?.deviceId;
   }
 
   /** F21: the Stop of a run `peer` runs – true when that PC stopped it or had it over; false when it did not answer or did not know it. */
@@ -258,14 +256,14 @@ export class LiveSync {
   /** This PC's runs now, in the normal form, by id. */
   private current(): Map<string, Packed> {
     const runs = new Map<string, Packed>();
-    for (const share of this.live.snapshot().map(shareOf)) if (share) runs.set(share.activity.runId, pack(share));
+    for (const share of this.live.snapshot().map(shareFrom)) if (share) runs.set(share.activity.runId, pack(share));
     return runs;
   }
 
   /** This PC's work changed: the changes of GAP_MS go together, a run's end at once. */
   private changed(): void {
     if (!this.off) return;
-    const ended = [...this.held.keys()].some((id) => !this.live.snapshot().some((share) => share.activity.runId === id));
+    const ended = [...this.held.keys()].some((id) => !this.live.snapshot().some((run) => run.runId === id));
     if (this.timer && !ended) return;
     if (this.timer) clearTimeout(this.timer);
     const wait = ended ? 0 : Math.max(0, this.sentAt + this.gapMs - Date.now());

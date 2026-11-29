@@ -7,14 +7,16 @@
 import type { Agent, AgentStatus, Space } from '../../shared/model/org.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { AgentActivity, RunItem } from '../../shared/model/runs.ts';
+import { doingText } from '../chat/live-text.ts';
 
 const DAY_MS = 86_400_000;
 
 export interface OrgEntry { agent: Agent; reports: OrgEntry[] }
 
-export const AGENT_STATUS_LABELS: Record<AgentStatus, string> = {
-  idle: 'Idle', working: 'Working', waiting: 'Waiting', paused: 'Paused', error: 'Error',
-};
+/** What an agent's ring and status say: working while a run of it runs (lib/working.ts), else the person's pause or idle. */
+export type ShownStatus = AgentStatus | 'working';
+
+export const AGENT_STATUS_LABELS: Record<ShownStatus, string> = { idle: 'Idle', working: 'Working', paused: 'Paused' };
 
 /**
  * "Most used" (G21 / desktop §18): the human's chats with an agent, weighted by recency with a
@@ -113,12 +115,12 @@ export function reportSpace(agent: Pick<Agent, 'spaceId'>, above: string, spaces
   return { name: own.id === above ? '' : own.name, context: own.id };
 }
 
-/** The Team page's one headline: "12 agents · 3 working · 1 waiting" (zero counts beyond the first are left out). */
-export function teamHeadline(agents: ReadonlyArray<Pick<Agent, 'id' | 'status' | 'archivedAt'>>, live: ReadonlyMap<string, unknown>): string {
+/** The Team page's one headline: "12 agents · 3 working · 1 paused" (zero counts beyond the first are left out); `working`: a run of it runs. */
+export function teamHeadline(agents: ReadonlyArray<Pick<Agent, 'id' | 'status' | 'archivedAt'>>, working: (agentId: string) => boolean): string {
   const active = agents.filter((agent) => !agent.archivedAt);
-  const working = active.filter((agent) => live.has(agent.id) || agent.status === 'working').length;
-  const waiting = active.filter((agent) => !live.has(agent.id) && agent.status === 'waiting').length;
-  return [`${active.length} ${active.length === 1 ? 'agent' : 'agents'}`, working ? `${working} working` : '', waiting ? `${waiting} waiting` : '']
+  const busy = active.filter((agent) => working(agent.id)).length;
+  const paused = active.filter((agent) => !working(agent.id) && agent.status === 'paused').length;
+  return [`${active.length} ${active.length === 1 ? 'agent' : 'agents'}`, busy ? `${busy} working` : '', paused ? `${paused} paused` : '']
     .filter(Boolean).join(' · ');
 }
 
@@ -134,17 +136,17 @@ export function matchesAgent(agent: Pick<Agent, 'name' | 'role' | 'team'>, query
   return agent.name.toLowerCase().includes(q) || agent.role.toLowerCase().includes(q) || (agent.team ?? '').toLowerCase().includes(q);
 }
 
-/** Effective status: a live run always means "working" (activity is the real source). */
-export function effectiveStatus(agent: Pick<Agent, 'status'>, live: AgentActivity | undefined): AgentStatus {
-  return live ? 'working' : agent.status;
+/** The shown status: "working" exactly while a run of the agent runs (`working`), else what the person set. */
+export function effectiveStatus(agent: Pick<Agent, 'status'>, working: boolean): ShownStatus {
+  return working ? 'working' : agent.status;
 }
 
-/** The one-line status under an agent's name: live note, else status note, else role. */
-export function agentStatusLine(agent: Pick<Agent, 'status' | 'statusNote' | 'role'>, live: AgentActivity | undefined): string {
-  if (live?.note) return live.note;
-  if (live) return AGENT_STATUS_LABELS.working;
-  if (agent.statusNote && agent.status !== 'idle') return agent.statusNote;
-  if (agent.status !== 'idle') return AGENT_STATUS_LABELS[agent.status];
+/** The one-line status under an agent's name: what its own run does now (live-text.ts doingText), "Working" while only
+ *  parts of it run, "Paused", else its role. */
+export function agentStatusLine(agent: Pick<Agent, 'status' | 'role'>, own: AgentActivity | undefined, working: boolean): string {
+  if (own) return doingText(own);
+  if (working) return AGENT_STATUS_LABELS.working;
+  if (agent.status === 'paused') return AGENT_STATUS_LABELS.paused;
   return agent.role;
 }
 

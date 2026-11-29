@@ -7,7 +7,8 @@
 // Every handler runs as its caller (rpc/caller.ts: the scope, and the address of a tokenless
 // call) so code further down can narrow what that caller's answer may do (DEV5B).
 // Owns: dispatch, per-connection state (topics, abort signal, in-flight cap), event fan-out
-// (incl. `run.item` → `runs:<agentId>`, and `agent.activity` with the other PCs' runs added – F10), the KEPT events'
+// (incl. `run.item` → `runs:<agentId>`, and `agent.activity` as chat/live.ts allActivity: each running run's step and
+// chats, the other PCs' runs added – F10), the KEPT events'
 // last state and closing connections of revoked devices. The
 // tokenless `POST /rpc` route is served by rpc/tokenless.ts on this server's table.
 // Roles: the owner and the owner's paired phones (scope kind 'device', the CEO's) see everything their
@@ -258,7 +259,7 @@ export class RpcServer {
     } else {
       topic = topicOf(event, data);
     }
-    // F10 (16.11.2026): windows and phones hear this PC's running runs with those of the person's other PCs (chat/live.ts).
+    // Windows and phones hear the running runs with their steps and chats, this PC's and the person's other PCs' (chat/live.ts).
     if (event === 'agent.activity') data = { active: allActivity(this.deps.services().bus, (data as { active: AgentActivity[] }).active) };
     const shared: { frame?: RpcEvent } = {};
     for (const client of this.clients) {

@@ -12,7 +12,7 @@
 // menu (chat-actions.ts). The other member's avatar → their page (an agent's insight, a person's page); B-078 any other
 // avatar → the chat with its details panel. A row with sub-chats has a caret in the row's left inset (it takes no room,
 // nothing moves) that shows or hides them; a sub-chat's row is indented (`child`) with a smaller avatar.
-// B-075: who works and what comes from the summary's live runs (the chat's streaming rows), as in the header.
+// Who works and what comes from the chat's running runs (lib/working.ts runsIn), as in the header.
 // Owns: the row markup. Never: list ordering (ChatList does).
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -26,19 +26,16 @@ import { Marked } from '../lib/mark.tsx';
 import { markRanges } from '../lib/mark-ranges.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { chatMenu } from './chat-actions.ts';
-import { liveRuns, liveStatus } from './live-text.ts';
+import { liveStatus } from './live-text.ts';
 import { rowPreview } from './row-preview.ts';
+import { runsIn } from '../lib/working.ts';
 
 /** The row's second line as shown: a draft first, else the last message (row-preview.ts); the list's search matches it too.
  *  While agents work on a message without text yet, the chat header's live line (live-text.ts) – one source for who works. */
 export function previewText(chat: ConversationSummary): string {
   const nameOf = (id: string) => knownAgentMap.value.get(id)?.name;
   const partner = chatPartner(chat);
-  const live = () => {
-    const entries = liveRuns(chat);
-    return entries.length ? liveStatus(chat, partner?.kind === 'agent' ? partner.memberId : undefined, entries, nameOf) : '';
-  };
-  return rowPreview(chat, nameOf, live);
+  return rowPreview(chat, nameOf, () => liveStatus(partner?.kind === 'agent' ? partner.memberId : undefined, runsIn(chat.id), nameOf));
 }
 
 /** A searched preview whose first match starts past this many characters (the row shows about 30) begins LEAD characters before it. */

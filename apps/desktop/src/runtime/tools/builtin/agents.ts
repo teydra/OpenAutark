@@ -1,6 +1,7 @@
 // Org tools: who is in the company and editing agents (hiring, templates and archiving: agents-org.ts; giving work to a
 // colleague is tasks.add / tasks.update for).
-// Owns: agents.list (each agent with its avatar kind and palette colour, B-044),
+// Owns: agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
+// has a running run – chat/live.ts allActivity –, else idle),
 // agents.update (including the PC an agent works on, `device`, B-044 its home project – `home`, agent-home.ts –, who a report reports to, its space,
 // its avatar colour, emoji or – B-044 – a portrait its own run made (rules: agent-avatar.ts), its speaking voice – MM3 – and a start model (`model`) checked against the
 // catalog: exact id, bare provider model id or name, stored as the catalog id, a model several
@@ -29,6 +30,7 @@ import type { Effort } from '../../../shared/model/providers.ts';
 import { paletteIndex } from '../../org/avatar.ts';
 import { homeElsewhere, isCeoPc, liveHomes, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
 import { moveRefused, movingMyself } from '../../agents/move.ts';
+import { allActivity } from '../../chat/live.ts';
 
 /** Review L3: what agents.update says when a part of my work tries to change my own PC. */
 export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from a part of my work – this part goes on where it is.';
@@ -53,10 +55,11 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
     const agents = ctx.services.org.list({ includeArchived: args.includeArchived }).filter((agent) => !args.team || agent.team === args.team);
     const spaceNames = new Map(ctx.services.org.spaces().map((space) => [space.id, space.name]));
     const severalPcs = otherPcs(ctx); // 21.11.2026: with another PC linked, every colleague names its PC – the same rule as the app's "Runs on"
+    const working = new Set(allActivity(ctx.services.bus, ctx.services.dispatcher.activity()).map((run) => run.agentId)); // a running run, here or on another own PC
     const local = agents.map((agent) => ({
       id: agent.id, name: agent.name, role: agent.role, team: agent.team, managerId: agent.managerId,
       spaceId: agent.spaceId, space: agent.spaceId ? spaceNames.get(agent.spaceId) : undefined,
-      mode: agent.mode, status: agent.status, note: agent.statusNote, me: agent.id === ctx.agent.id || undefined,
+      mode: agent.mode, status: agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : 'idle', me: agent.id === ctx.agent.id || undefined,
       worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
       avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
     }));

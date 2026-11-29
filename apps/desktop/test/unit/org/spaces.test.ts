@@ -27,7 +27,7 @@ function setup(templatesDir = path.join(RESOURCES, 'agents')) {
   const db = memoryDb();
   const settings = new SettingsStore({ db, bus: recorder.bus, clock: time, env: { locale: 'en-US', timezone: 'UTC' } });
   const org = new Org({ db, bus: recorder.bus, clock: time, templatesDir, companyName: () => settings.get().profile.company });
-  const services = { org, settings } as unknown as RuntimeServices;
+  const services = { org, settings, dispatcher: { activity: () => [] } } as unknown as RuntimeServices;
   return { org, settings, services, ...recorder };
 }
 

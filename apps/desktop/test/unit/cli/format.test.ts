@@ -13,8 +13,10 @@ import { pickAgent, pickChat } from '../../../src/runtime/wf-cli/resolve.ts';
 import { AT, agent, agentMember, chat, humanMember, message, task } from './fixtures.ts';
 
 const manager = agent({ id: 'ag_manager0001', name: 'Manager', role: 'Manager' });
-const editor = agent({ id: 'ag_editor00001', name: 'Video Editor', role: 'Editor', managerId: manager.id, status: 'working', statusNote: 'cutting intro' });
+const editor = agent({ id: 'ag_editor00001', name: 'Video Editor', role: 'Editor', managerId: manager.id });
 const name = namesOf([manager, editor]);
+/** The running runs (agents.activity): the editor's works for the launch chat. */
+const active = [{ agentId: editor.id, runId: 'run_1', note: '', step: 'Cutting intro', startedAt: AT, chats: ['ch_launch0001'] }];
 
 test('names: the person is "You", system lines "System", unknown ids stay ids', () => {
   assert.equal(name('human'), 'You');
@@ -30,12 +32,12 @@ test('clock: time only today, date and time on other days', () => {
 
 test('chats: a name line with counters and an id line with the last message; unnamed 1:1 chats use the agent name', () => {
   const lines = formatChats([
-    chat({ id: 'ch_launch0001', title: 'Launch', titleNamed: true, unread: 2, working: [manager.id], openTasks: 1, pinned: true, lastPreview: { authorId: manager.id, text: 'Echo: Hello\nteam', at: AT } }),
+    chat({ id: 'ch_launch0001', title: 'Launch', titleNamed: true, unread: 2, openTasks: 1, pinned: true, lastPreview: { authorId: manager.id, text: 'Echo: Hello\nteam', at: AT } }),
     chat({ id: 'ch_direct0001', members: [humanMember('ch_direct0001'), agentMember('ch_direct0001', editor.id)] }),
     chat({ id: 'ch_room000001', title: 'Research room', members: [agentMember('ch_room000001', editor.id)] }),
-  ], name, AT);
+  ], name, AT, active);
   assert.deepEqual(lines, [
-    'Launch · pinned · 2 unread · Manager working · 1 open task',
+    'Launch · pinned · 2 unread · Video Editor working · 1 open task',
     '  ch_launch0001 · Manager: Echo: Hello team (14:02)',
     'Video Editor',
     '  ch_direct0001 · no messages yet',
@@ -69,11 +71,13 @@ test('to-dos, tasks and agents: one line each with the id last', () => {
     'open  Draft plan · Manager · Launch · 1/3 to-dos · running · task_b',
     'open  Buy domain · You · Launch · at 14:02 · task_c',
   ]);
-  assert.deepEqual(formatAgents([manager, editor, agent({ id: 'ag_old', name: 'Old', archivedAt: AT })], name), [
+  assert.deepEqual(formatAgents([manager, editor, agent({ id: 'ag_old', name: 'Old', archivedAt: AT }), agent({ id: 'ag_rest', name: 'Rest', status: 'paused' })], name, active), [
     'Manager · idle · reports to You · ag_manager0001',
-    'Video Editor · Editor · working · cutting intro · reports to Manager · ag_editor00001',
+    'Video Editor · Editor · working · reports to Manager · ag_editor00001',
     'Old · archived · reports to You · ag_old',
+    'Rest · paused · reports to You · ag_rest',
   ]);
+  assert.equal(formatAgents([editor], name)[0], 'Video Editor · Editor · idle · reports to Manager · ag_editor00001', 'no running run: idle');
 });
 
 test('events: streams are skipped in human output, known events are summarised, others show id/name/status', () => {
@@ -84,6 +88,7 @@ test('events: streams are skipped in human output, known events are summarised, 
   assert.match(formatEvent('message.updated', message({ id: 'm', seq: 2, authorId: manager.id, body: 'Echo: hi' }), name, AT) ?? '', /^14:02:00  message\.updated  Manager: Echo: hi · final$/);
   assert.match(formatEvent('task.upserted', task({ id: 't', title: 'Draft plan', status: 'done' }), name, AT) ?? '', /task\.upserted  Draft plan · done$/);
   assert.match(formatEvent('agent.activity', { active: [{ agentId: manager.id, note: 'thinking' }] }, name, AT) ?? '', /Manager: thinking$/);
+  assert.match(formatEvent('agent.activity', { active }, name, AT) ?? '', /Video Editor: Cutting intro$/, 'its step before its note');
   assert.match(formatEvent('notify', { kind: 'done', title: 'Done', body: 'Plan ready' }, name, AT) ?? '', /notify  Done: Plan ready$/);
   assert.match(formatEvent('account.removed', { id: 'acc_1' }, name, AT) ?? '', /account\.removed  acc_1$/);
   assert.match(formatEvent('usage.updated', [{ a: 1 }], name, AT) ?? '', /usage\.updated  \[\{"a":1\}\]$/);

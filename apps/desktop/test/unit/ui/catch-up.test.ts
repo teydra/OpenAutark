@@ -18,7 +18,7 @@ function member(memberId: string, readSeq: number, extra: Partial<Member> = {}):
 function chat(unread: number, readSeq: number, extra: Partial<ConversationSummary> = {}): ConversationSummary {
   return {
     id: CHAT, title: 'Launch', titleNamed: true, createdBy: 'human', pinned: false, settings: {}, lastSeq: 0, createdAt: 0, updatedAt: 0,
-    members: [member('human', readSeq), member('ag_manager', 0)], unread, working: [], openTasks: 0, ...extra,
+    members: [member('human', readSeq), member('ag_manager', 0)], unread, openTasks: 0, ...extra,
   };
 }
 

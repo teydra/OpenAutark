@@ -89,8 +89,6 @@ export interface OrgService {
   avatarFileIds(): string[];
   templates(): AgentTemplate[];
   tree(): OrgNode[];
-  /** Live status line + ring ("working", "rendering intro"). Emits agent.activity. */
-  setStatus(id: string, status: Agent['status'], note?: string): void;
   /** Agents in the chain of command above `id` (direct manager first). */
   managers(id: string): Agent[];
   /** May `viewerId` ('human' or an agent) see/manage `targetId`? */

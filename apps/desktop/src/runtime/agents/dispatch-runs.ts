@@ -1,8 +1,9 @@
 // The dispatcher's running turns: at most one per agent, each with its bookkeeping record (RunEntry)
 // from the start to its settled wakes. start() builds the TurnRequest and runs the executor a
 // microtask later (never inside the caller's pump); at the end the claimed wakes are done (or go back
-// to the queue after a shutdown/urgent abort), the agent shows idle, the dispatcher hands the freed slot on
-// (onEnded) and only then the keep-awake lease follows.
+// to the queue after a shutdown/urgent abort), the run leaves the running map – whatever the end: done, failed, skipped,
+// stopped, cut, crashed or released – and with it the agent's "working" (dispatch-live.ts publishes the map; nothing
+// about running work is stored), the dispatcher hands the freed slot on (onEnded) and only then the keep-awake lease follows.
 // Every abort names its kind in TurnControl.stopKind and the abort reason's details.stopKind (the
 // first one decides; the fake engine reads it, engines/fake.ts): interrupt/cancelRun = the human
 // pressed Stop ('human', the task pauses), urgent = 'urgent', stop() = 'shutdown'. The person's Stop
@@ -16,7 +17,7 @@
 // has/get name it), a split's lane `<agentId>#<splitId>` (dispatch-lanes.ts starts it through launch()). A split lane counts
 // toward its agent's SPLIT_LIMITS.runningPerAgent (B-080: no global limit), every lane stops with haltAll/stop() and shows in the activity rows (AgentActivity.split and its parent's chat,
 // listed after the main lanes – consumers that want the agent's own turn in a chat skip split rows); a split lane has no
-// wakes, sets no agent status of its own while the main lane runs, and the agent shows idle only when its last lane ends.
+// wakes, and the agent works while any of its lanes runs.
 // A split turn that planned no run or crashed tells the split service (split-turn.ts turnEndedEarly), a crashed main run too –
 // a run a mail started as well (16.11.2026: it works with every tool and can split).
 // B-059 (dispatch-settle.ts): #17 a crashed turn's streaming bubble fails and its task gets its after-turn handling;
@@ -26,8 +27,8 @@
 // shutdown's cut it hears the hung turn's own late end.
 // Runde „Halb“ 21.11.2026: the wakes of groups riding along in a turn (TurnRequest.riders) are done only when it ended done –
 // every other end (failed, cut, skipped, crashed, released) leaves them due again, unspent, for a turn of their own.
-// Owns: the running map, RunEntry, abort kinds, settling a turn's wakes (done, released, or released for a retry),
-// closing a crashed run, live notes and the activity rows (with the route the turn reports,
+// Owns: the running map (from before routing and the subconscious to the run's end), RunEntry, abort kinds, settling a
+// turn's wakes (done, released, or released for a retry), closing a crashed run, live notes and the activity rows (with the route the turn reports,
 // B-048 E4.5 – B-080: also after a model switch inside the turn, setModelInTurn – and the origin, B-054; B-083: with the
 // turn's temperature and whether its engine sends it, turn-attempt.ts liveRoute).
 // Never: decides which agent or group runs next, holds the slot FIFO or urgent picks (dispatcher.ts).
@@ -189,8 +190,7 @@ export class RunningTurns {
     this.running.set(entry.lane, entry);
     armRelease(entry, this.deps.releaseMs ?? RELEASE_MS, () => this.release(entry)); // B-059 #18 (B-057: split lanes too)
     this.live.awake(true);
-    if (!entry.split || !this.has(entry.agentId)) this.live.status(entry.agentId, 'working');
-    else this.live.emit(); // B-057: the main lane keeps the agent's status line
+    this.live.emit(); // the agent works from now on, before routing and the subconscious
     const request: TurnRequest = {
       ...base, signal: entry.controller.signal, control: entry.control,
       onStatus: (note) => this.onStatus(entry, note),
@@ -272,11 +272,7 @@ export class RunningTurns {
         services.log.warn('wake bookkeeping failed', { agentId: entry.agentId, error: String(error) });
       }
     }
-    // B-057: idle only after the agent's last lane; its splits keep it working after the main turn.
-    const left = this.entries().filter((item) => item.agentId === entry.agentId);
-    if (!left.length) this.live.status(entry.agentId, 'idle');
-    else if (!this.has(entry.agentId) && !entry.split) this.live.status(entry.agentId, 'working');
-    else this.live.emit();
+    this.live.emit(); // B-057: its splits still running keep the agent working after the main turn
     this.onEnded(entry.agentId, entry.split !== undefined, entry);
     // After the hand-over, so a freed slot that is taken again does not flap the host lease.
     this.live.awake(this.running.size > 0);
@@ -314,8 +310,7 @@ export class RunningTurns {
     const clean = note.replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!clean || clean === entry.note || this.running.get(entry.lane) !== entry) return;
     entry.note = clean;
-    if (entry.split) this.live.emit(); // B-057: a split's note shows in its activity row only
-    else this.live.status(entry.agentId, 'working', clean);
+    this.live.emit();
   }
 
 }

@@ -140,7 +140,7 @@ test('B-080, one capacity rule: no global limit – with five agents at work an 
   await flush();
 });
 
-test('the agent shows idle only after its last lane; a split lane keeps the main lane\'s status line', async () => {
+test('the agent works until its last lane ends; a split\'s note is its own row\'s; nothing of it is stored on the agent', async () => {
   const h = withSplits();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   h.dispatcher.start();
@@ -153,20 +153,19 @@ test('the agent shows idle only after its last lane; a split lane keeps the main
   await flush();
   const [main, one, two] = tomCalls(h);
   one.request.onStatus?.('reading the docs');
-  assert.notEqual(h.org.get('ag_tom')?.statusNote, 'reading the docs', 'a split note shows in its activity row only');
   assert.equal(h.dispatcher.activity().find((row) => row.runId === one.request.runId)?.note, 'reading the docs');
-  const idle = () => h.statuses.filter((item) => item.id === 'ag_tom' && item.status === 'idle').length;
+  assert.equal(h.dispatcher.activity().find((row) => row.runId === main.request.runId)?.note, '', 'a split note shows in its activity row only');
   main.finish();
   await flush();
-  assert.equal(idle(), 0, 'splits still run');
-  assert.equal(h.org.get('ag_tom')?.status, 'working');
+  assert.ok(h.working('ag_tom'), 'splits still run');
   one.finish();
   await flush();
-  assert.equal(idle(), 0);
+  assert.ok(h.working('ag_tom'));
   two.finish();
   await flush();
-  assert.equal(idle(), 1, 'idle after the last lane');
-  assert.equal(h.org.get('ag_tom')?.status, 'idle');
+  assert.equal(h.working('ag_tom'), false, 'not working after the last lane');
+  assert.equal(h.org.get('ag_tom')?.status, 'idle', 'the stored status never changed');
+  assert.deepEqual(h.of('agent.activity').at(-1), { active: [] }, 'the last lane\'s end is announced');
 });
 
 test('haltAll stops every lane; under the work-stop a split is refused; lifting it fires onLaneFree', async () => {

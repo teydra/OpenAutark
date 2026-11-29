@@ -35,6 +35,7 @@
 import { HUMAN_ID } from '../ids.ts';
 import { callMember, callRecord, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
+import { runsFor } from '../model/runs.ts';
 import { MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, sentencesDone, speakable, spokenMeta } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
@@ -384,7 +385,7 @@ export class VoiceSessions {
     this.publish();
   }
 
-  /** The wait ends after the reply time – unless an agent of the chat still works (its row streams): then it goes on. */
+  /** The wait ends after the reply time – unless an agent still works for the chat (a running run: agents.activity): then it goes on. */
   private armTimer(chat: Chat): void {
     this.clearTimer(chat);
     chat.cancelTimer = this.deps.after(this.deps.replyTimeoutMs ?? REPLY_TIMEOUT_MS, () => {
@@ -394,7 +395,7 @@ export class VoiceSessions {
   }
 
   private async waitOn(chat: Chat): Promise<void> {
-    const working = await this.deps.rpc.call('chats.get', { id: chat.conversationId }).then((summary) => (summary.working?.length ?? 0) > 0, () => false);
+    const working = await this.deps.rpc.call('agents.activity').then((runs) => Array.isArray(runs) && runsFor(runs, chat.conversationId).length > 0, () => false);
     if (!chat.awaiting || chat.cancelTimer || !this.chats.includes(chat)) return;
     if (working) { this.armTimer(chat); return; }
     chat.awaiting = false; // no reply at all (nobody was addressed): listen again

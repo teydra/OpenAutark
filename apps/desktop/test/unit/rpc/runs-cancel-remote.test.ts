@@ -3,7 +3,7 @@
 // (sync.live.cancel); a run nobody has stays not_found; agents.activity and the agent.activity event windows hear list
 // the other PC's runs with its deviceId. 20.11.2026: a turn the dispatcher runs before its row exists stops; the bar's
 // Stop (agent and chat) of a run that is over stops what that chat shows now, here or on its PC; nothing running any
-// more is done and re-announced; a PC that does not stop it says so.
+// more is done and the running runs are announced again; a PC that does not stop it says so.
 // Owns: these assertions only. Never: a real mesh or engine.
 
 import { test } from 'node:test';
@@ -28,7 +28,7 @@ function setup() {
   const live = chatLiveOf(f.bus)!;
   bindLiveSync(f.services, new LiveSync(f.services, live, async () => undefined, 0));
   const remote: AgentActivity = { agentId: 'ag_ava', runId: 'run_there', conversationId: chat.id, note: 'editing', startedAt: 5 };
-  live.setRemote('pc_server', [{ activity: remote, chats: [chat.id] }]);
+  live.setRemote('pc_server', [{ ...remote, chats: [chat.id] }]);
   return { ...f, chat, calls, owner: new TestClient(f.server, OWNER) };
 }
 
@@ -90,15 +90,15 @@ test('a bar a moment behind with the run on another PC: that PC gets the run its
   assert.deepEqual(f.calls, [{ peer: 'pc_server', method: CANCEL_METHOD, params: { runId: 'run_there', agentId: 'ag_ava', chatId: f.chat.id } }]);
 });
 
-test('nothing of it runs any more: the Stop is done and the chat\'s bar is announced again', async (t) => {
+test('nothing of it runs any more: the Stop is done and the running runs are announced again', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   chatLiveOf(f.bus)!.setRemote('pc_server', []);
-  const heard: string[] = [];
-  f.bus.on('conversation.upserted', (summary) => { heard.push(summary.id); });
+  let heard = 0;
+  f.bus.on('agent.activity', () => { heard++; });
   assert.deepEqual(await f.owner.call('runs.cancel', { runId: 'run_gone', agentId: 'ag_ava', chatId: f.chat.id }), { ok: true });
   await settle();
-  assert.ok(heard.includes(f.chat.id), 'the bar hears it again');
+  assert.ok(heard > 0, 'a bar a moment behind hears it again');
   assert.equal((await f.owner.request('runs.cancel', { runId: 'run_gone' })).error?.code, 'not_found', 'without the bar\'s line an unknown run stays unknown');
 });
 
@@ -116,17 +116,17 @@ test('review 20.11.: an entry the bar still holds for a turn that is over leaves
   chatLiveOf(f.bus)!.setRemote('pc_server', []);
   const held: AgentActivity = { agentId: 'ag_ava', runId: 'run_held', conversationId: f.chat.id, note: '', startedAt: 7 };
   f.bus.emit('agent.activity', { active: [held] }); // the bar took it; the dispatcher no longer runs it (f.dispatcher.active is empty)
-  assert.deepEqual(f.chats.summary(f.chat.id).live?.map((run) => run.runId), ['run_held']);
+  assert.deepEqual(chatLiveOf(f.bus)!.of(f.chat.id).map((run) => run.runId), ['run_held']);
   assert.deepEqual(await f.owner.call('runs.cancel', { runId: 'run_held', agentId: 'ag_ava', chatId: f.chat.id }), { ok: true });
-  assert.equal(f.chats.summary(f.chat.id).live, undefined, 'the line goes now');
+  assert.deepEqual(chatLiveOf(f.bus)!.of(f.chat.id), [], 'the line goes now');
   assert.deepEqual(f.dispatcher.interrupts, [], 'nothing else was stopped');
 });
 
 test('review 20.11.: a run another PC had over or stopped leaves this PC\'s bar with the Stop, not with that PC\'s next state', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  assert.deepEqual(f.chats.summary(f.chat.id).live?.map((run) => [run.runId, run.deviceId]), [['run_there', 'pc_server']]);
+  assert.deepEqual(chatLiveOf(f.bus)!.of(f.chat.id).map((run) => [run.runId, run.deviceId]), [['run_there', 'pc_server']]);
   await f.owner.call('runs.cancel', { runId: 'run_there', agentId: 'ag_ava', chatId: f.chat.id });
-  assert.equal(f.chats.summary(f.chat.id).live, undefined);
+  assert.deepEqual(chatLiveOf(f.bus)!.of(f.chat.id), []);
   assert.deepEqual(allActivity(f.bus, []), [], 'windows no longer hear it either');
 });

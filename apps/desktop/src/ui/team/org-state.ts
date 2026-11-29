@@ -1,5 +1,6 @@
 // Org data the team views need beyond the store: spaces (loaded on demand, again after every session answer – i.e.
-// every reconnect – then kept fresh by 'space.upserted'), the live activity per agent, and the org tree ranked by
+// every reconnect – then kept fresh by 'space.upserted'), how many split parts each agent runs (who works at all:
+// lib/working.ts), and the org tree ranked by
 // the human's chat activity – with people as nodes (B-041 §8: an agent under a person sits under that person). F14: only
 // people who joined are nodes; the owner's invited ones are a list of their own (invitedPeople).
 // Owns: the spaces signal and these computed views. Never: polls or keeps agent copies (agents come from
@@ -7,7 +8,6 @@
 
 import { computed, effect, signal } from '@preact/signals';
 import type { Space } from '../../shared/model/org.ts';
-import type { AgentActivity } from '../../shared/model/runs.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { activity, agents, conversations, settings } from '../lib/store.ts';
@@ -41,15 +41,7 @@ export function ensureSpaces(): void {
   });
 }
 
-/** agent id → its live run (if any). B-057: a split's run is not the agent's main ring or status line
- *  (runningSplits counts those for the sidebar's split cell). */
-export const liveByAgent = computed(() => {
-  const map = new Map<string, AgentActivity>();
-  for (const entry of activity.value) if (!entry.split && !map.has(entry.agentId)) map.set(entry.agentId, entry);
-  return map;
-});
-
-/** B-057: agent id → how many of its split runs run now. */
+/** B-057: agent id → how many of its split runs run now (the sidebar's split cell). */
 export const runningSplits = computed(() => runningByAgent(activity.value));
 
 /** "Most used" ranking from the human's chats (30-day decay). Recomputed when chats change. */

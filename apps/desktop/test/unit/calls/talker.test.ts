@@ -409,25 +409,27 @@ test('the start of the call opens its voice\'s session; a call that left this PC
   assert.equal(h.fake.inputs.some((input) => input.startsWith('The call has ended')), false, 'no verdict, no hand-over from this PC');
 });
 
-test('the work line: who works and on which PC, from the chats\' live bars', async () => {
+test('the work line: who works and on which PC, from the running runs', async () => {
   const h = setup(() => 'Ok.');
   const device = (id: string, name: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
   new DevicesRepo(h.db).upsert(device('dev_book', 'laptop', { self: true }));
   new DevicesRepo(h.db).upsert(device('dev_server', 'office-pc'));
   h.org.add(agent('ag_ava', 'Ava', { role: 'Assistant', deviceId: 'dev_server' })); // at home on the other PC
-  h.bus.emit('agent.activity', { active: [
+  h.running.push(
     { agentId: 'ag_ava', runId: 'run_far', conversationId: h.solo.id, note: 'reading files', startedAt: 1 },
     { agentId: 'ag_ben', runId: 'run_ben', conversationId: h.group.id, note: 'searching', startedAt: 2 },
-  ] });
+  );
+  h.bus.emit('agent.activity', { active: [...h.running] });
   const work = (chat: string) => workLine(h.services as RuntimeServices, 'ag_ava', chat);
   assert.equal(work(h.solo.id), 'My work right now: busy in this chat (reading files) on office-pc.');
   assert.equal(work(h.group.id), 'My work right now: busy in another chat (reading files) on office-pc. At work in this chat: Ben in this chat (searching) on laptop.');
+  h.running.length = 0;
   h.bus.emit('agent.activity', { active: [] });
-  // Nothing streams: at home on another PC, a run there without a chat does not show here; at home here, nothing runs.
+  // Nothing runs that this PC hears of: at home on another PC, the line says where its turns run; at home here, nothing runs.
   h.org.add(agent('ag_jonas', 'Jonas', { deviceId: 'dev_server' }));
   h.org.add(agent('ag_dan', 'Dan'));
   const idle = (agentId: string) => workLine(h.services as RuntimeServices, agentId, h.solo.id);
-  assert.equal(idle('ag_jonas'), 'My work right now: no work of mine streams in a chat; my turns run on office-pc, and a run there without a chat does not show here.');
+  assert.equal(idle('ag_jonas'), 'My work right now: nothing of mine runs that this PC hears of; my turns run on office-pc.');
   assert.equal(idle('ag_dan'), 'My work right now: nothing is running.');
 });
 

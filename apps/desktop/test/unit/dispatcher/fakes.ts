@@ -1,12 +1,11 @@
 // Test setup for the dispatcher: the chat harness (real chats, delivery, wakes, scheduler on
-// fake timers) plus a controllable fake turn executor, fake runs/settings/host and
-// an org fake with setStatus. Owns: nothing in production. Never imported by src/.
+// fake timers) plus a controllable fake turn executor and fake runs/settings/host. Owns: nothing in production. Never
+// imported by src/.
 
 import { harness, tick } from '../chat/harness.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import type { TurnOutcome, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import type { RunJournal, SettingsService } from '../../../src/runtime/contracts.ts';
-import type { AgentStatus } from '../../../src/shared/model/org.ts';
 
 export interface FakeCall {
   request: TurnRequest;
@@ -52,16 +51,16 @@ export class FakeExecutor {
 
 export function setup() {
   const h = harness();
-  const statuses: Array<{ id: string; status: AgentStatus; note?: string }> = [];
   const org = Object.assign(h.org, {
-    setStatus(id: string, status: AgentStatus, note?: string) {
+    /** The person sets the agent's status (a pause, or none) – what agents.update does. */
+    setPaused(id: string, paused: boolean) {
       const agent = h.org.require(id);
-      agent.status = status;
-      agent.statusNote = note;
-      statuses.push({ id, status, note });
+      agent.status = paused ? 'paused' : 'idle';
       h.bus.emit('agent.upserted', agent);
     },
   });
+  /** True while the agent has a running run (any lane) – the one source of "working". */
+  const working = (agentId: string) => dispatcher.activity().some((run) => run.agentId === agentId);
   const runItems: Array<{ runId: string; kind: string; data: Record<string, unknown> }> = [];
   const finishedRuns: Array<{ runId: string; status?: string }> = [];
   const runStatus = new Map<string, string>();
@@ -77,7 +76,7 @@ export function setup() {
   const dispatcher = new DispatcherImpl({ services: () => h.services, executor });
   h.services.dispatcher = dispatcher;
   h.scheduler.start();
-  return { ...h, org, statuses, runItems, finishedRuns, runStatus, awake, executor, dispatcher };
+  return { ...h, org, working, runItems, finishedRuns, runStatus, awake, executor, dispatcher };
 }
 
 /** Lets microtasks, immediates and the fake executor's promise chains settle. */

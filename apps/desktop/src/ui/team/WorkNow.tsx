@@ -1,6 +1,6 @@
 // The agent's Work page, its top parts (AgentWork.tsx; owner feedback 16.11.2026 F11, Mika's draft):
-//   * Now – one card per run working right now (agent-work.ts nowCards, from the live activity the runtime pushes):
-//     what it does this moment (its live note, it changes with every step – a click jumps the log to that run's start),
+//   * Now – one card per run working right now (agent-work.ts nowCards, from the running runs the runtime pushes):
+//     what it does this moment (live-text.ts doingText, as the chat's live bar – a click jumps the log to that run's start),
 //     how long it runs (on one 30 s clock, as the chat's live bar), its own Stop (F20: runs.cancel, "Stopping…" until
 //     the run ends and its card goes), its chat and task as links, what started it when there is neither, model ·
 //     where it runs (F05) · effort; a split's running parts as lines that open their split page. Nothing running:
@@ -30,7 +30,7 @@ import { canOpenChat, openTaskDetail } from '../tasks/jump.ts';
 import { waitingLine } from '../tasks/waiting.ts';
 import { StopRun } from '../chat/StopRun.tsx';
 import { sinceText } from '../chat/LiveBar.tsx';
-import { modelLine, noteText, partsWorking, shownOf, withTemperature } from '../chat/live-text.ts';
+import { doingText, modelLine, partsWorking, shownOf, withTemperature } from '../chat/live-text.ts';
 import { partLabel } from '../splits/split-text.ts';
 import { activeTasks, planProgress, questLine, type NowCard } from './agent-work.ts';
 import { everyTask } from '../../shared/model/tasks.ts';
@@ -58,7 +58,7 @@ function Card(props: { card: NowCard; agentId: string; onJump: (runId: string) =
   const task = run?.taskId ? everyTask(tasks.value).get(run.taskId) : undefined; // a to-do in a quest too
   // "Opus 5.5 · Claude Code · High" – F05: where it runs after the name
   const model = run ? withTemperature(modelLine({ ...run, modelName: nameWithSource(run.modelName?.trim() || modelShortName(run.model) || '', run.model) }), shownOf(run)) : '';
-  const note = run ? noteText(run.note) : partsWorking(card.parts.length, card.parts[0]?.split?.of ?? card.parts.length);
+  const note = run ? doingText(run) : partsWorking(card.parts.length, card.parts[0]?.split?.of ?? card.parts.length);
   const target = logRunOf(card);
   return (
     <li class="work-card" data-run-id={run?.runId}>
@@ -83,7 +83,7 @@ function Card(props: { card: NowCard; agentId: string; onJump: (runId: string) =
           {card.parts.map((part) => (
             <li key={part.runId}>
               <button type="button" class="work-link" onClick={() => go.split(agentId, part.split!.id)}>{partLabel(part.split!)}</button>
-              <span class="work-part-note">{noteText(part.note)}</span>
+              <span class="work-part-note">{doingText(part)}</span>
             </li>
           ))}
         </ul>

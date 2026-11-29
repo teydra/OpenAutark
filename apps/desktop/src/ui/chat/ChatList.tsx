@@ -40,6 +40,7 @@ import { go, navigate } from '../lib/router.ts';
 import { messageMember } from './direct.ts';
 import { findAgents, teamLine } from './people-search.ts';
 import { RECENT_DAYS, splitRecent } from './recent.ts';
+import { runsIn } from '../lib/working.ts';
 import { focusMessage, newChatOpen } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
 import { canStartChat } from '../shell/gates.ts';
@@ -179,7 +180,7 @@ export function ChatList() {
   const matches = (chat: ConversationSummary) => !q || chatTitle(chat).toLowerCase().includes(q) || previewText(chat).toLowerCase().includes(q);
   const section = (name: ListSection) => order(all.filter((chat) => listSection(chat) === name && !isThread(chat) && matches(chat)));
   // Entwurf 2a: only what is being worked with stays on top; the rest waits in "Older" (recent.ts)
-  const { recent: main, older } = splitRecent(section('main'), Date.now(), agentMap.value);
+  const { recent: main, older } = splitRecent(section('main'), Date.now(), agentMap.value, (chatId) => runsIn(chatId).length > 0);
   const people = findAgents(agents.value, q);
 
   return (

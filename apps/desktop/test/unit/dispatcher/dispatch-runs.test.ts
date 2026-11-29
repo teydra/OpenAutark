@@ -32,13 +32,12 @@ function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
     wakes: { done: (ids: string[]) => events.push(`done:${ids.join(',')}`), release: (ids: string[]) => events.push(`release:${ids.join(',')}`) },
     runs: { get: () => ({ status: 'running' }), finish: (runId: string, patch: { status: string }) => finished.push({ runId, status: patch.status }) },
   } as unknown as RuntimeServices;
+  let turns!: RunningTurns;
   const live = {
     awake: (on: boolean) => events.push(`awake:${on}`),
-    status: (id: string, status: string, note?: string) => events.push(`status:${id}:${status}${note ? `:${note}` : ''}`),
-    emit: () => events.push('emit'),
+    emit: () => events.push(`emit:${turns.activity().map((row) => `${row.agentId}${row.note ? `:${row.note}` : ''}`).join(',')}`), // the running runs as announced
   } as unknown as LiveStatus;
   const ended: string[] = [];
-  let turns!: RunningTurns;
   turns = new RunningTurns({ services: () => services, executor: { execute } }, live, (agentId) => {
     ended.push(agentId);
     events.push(`ended:${agentId}:running=${turns.has(agentId)}`);
@@ -72,8 +71,8 @@ test('a turn runs a microtask after start, settles its wakes and hands the slot 
   release({ runId: entry.runId, status: 'done' });
   await entry.finished;
   assert.deepEqual(r.events, [
-    'awake:true', 'status:ag_tom:working', 'status:ag_tom:working:running tests',
-    'done:wk_1,wk_2', 'status:ag_tom:idle', 'ended:ag_tom:running=false', 'awake:false',
+    'awake:true', 'emit:ag_tom', 'emit:ag_tom:running tests',
+    'done:wk_1,wk_2', 'emit:', 'ended:ag_tom:running=false', 'awake:false',
   ]);
   assert.equal(r.turns.size, 0);
 });
