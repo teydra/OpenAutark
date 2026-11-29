@@ -13,6 +13,8 @@ import { fireSchedule } from '../../../src/runtime/schedules/fire.ts';
 import { agent, harness } from './harness.ts';
 
 const H = 3_600_000;
+/** A note once reads "I am awake again – … : <its words>" (schedules/fire.ts reminderNote): its words. */
+const words = (note: unknown): string => String(note).split(': ').at(-1)!;
 
 test('a reminder on a task moved by moveTaskChat wakes in the task\'s new chat; the schedule row moved with it, one set for another chat stays', () => {
   const h = harness();
@@ -35,10 +37,10 @@ test('a reminder on a task moved by moveTaskChat wakes in the task\'s new chat; 
   fireSchedule(h.scheduler.get(reminder.id)!, h.clock.now(), h.services);
   fireSchedule(h.scheduler.get(elsewhere.id)!, h.clock.now(), h.services);
   const wakes = h.wakeRows().filter((row) => row.reason === 'schedule');
-  assert.deepEqual(wakes.map((row) => [row.note, row.conversation_id]), [['Look again', room.id], ['Ask Lena', room.id]], 'a reminder wakes where its task is now');
+  assert.deepEqual(wakes.map((row) => [words(row.note), row.conversation_id]), [['Look again', room.id], ['Ask Lena', room.id]], 'a reminder wakes where its task is now');
   const free = h.scheduler.create({ ownerId: 'ag_konrad', conversationId: team.id, kind: 'reminder', title: 'Without a task', spec: { at }, payload: { note: 'Without a task' } });
   fireSchedule(h.scheduler.get(free.id)!, h.clock.now(), h.services);
-  assert.equal(h.wakeRows().find((row) => row.note === 'Without a task')!.conversation_id, team.id, 'without a task: where it was set');
+  assert.equal(h.wakeRows().find((row) => words(row.note) === 'Without a task')!.conversation_id, team.id, 'without a task: where it was set');
 });
 
 test('a reminder on a task whose chat its owner is not in wakes where it was set – a manager\'s reminder on a report\'s task', () => {
@@ -50,7 +52,7 @@ test('a reminder on a task whose chat its owner is not in wakes where it was set
   const task = h.tasks.create({ conversationId: konrads.id, title: 'Send the proposals', assigneeKind: 'agent', assigneeId: 'ag_konrad', createdBy: 'human' });
   const check = h.scheduler.create({ ownerId: 'ag_lena', conversationId: team.id, taskId: task.id, kind: 'reminder', title: 'Ask Konrad', spec: { at: h.clock.now() + H }, payload: { note: 'Ask Konrad' } });
   fireSchedule(h.scheduler.get(check.id)!, h.clock.now(), h.services);
-  const wake = h.wakeRows().find((row) => row.note === 'Ask Konrad')!;
+  const wake = h.wakeRows().find((row) => words(row.note) === 'Ask Konrad')!;
   assert.deepEqual([wake.agent_id, wake.conversation_id], ['ag_lena', team.id], 'not in Konrad\'s 1:1, which Lena is not in');
 });
 

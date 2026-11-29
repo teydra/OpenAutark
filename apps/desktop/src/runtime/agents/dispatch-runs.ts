@@ -27,6 +27,8 @@
 // shutdown's cut it hears the hung turn's own late end.
 // Runde „Halb“ 21.11.2026: the wakes of groups riding along in a turn (TurnRequest.riders) are done only when it ended done –
 // every other end (failed, cut, skipped, crashed, released) leaves them due again, unspent, for a turn of their own.
+// A main turn that ends done (or by the person's Stop) ends the agent's "not done" heartbeat unless it said it again
+// (wakes/not-done.ts endUnlessRenewed).
 // Owns: the running map (from before routing and the subconscious to the run's end), RunEntry, abort kinds, settling a
 // turn's wakes (done, released, or released for a retry), closing a crashed run, live notes and the activity rows (with the route the turn reports,
 // B-048 E4.5 – B-080: also after a model switch inside the turn, setModelInTurn – and the origin, B-054; B-083: with the
@@ -50,6 +52,7 @@ import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
 import type { TurnMemoryGate } from './dispatch-memory.ts';
+import { endUnlessRenewed } from '../wakes/not-done.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -225,6 +228,8 @@ export class RunningTurns {
       const outcome = await this.deps.executor.execute(request);
       // Finished work is never re-run, even when a shutdown/urgent abort arrived too late.
       if (outcome.status === 'done' || outcome.status === 'skipped') entry.settle = 'done';
+      // A main turn that ended done ends the agent's "not done" heartbeat unless it said it again; the person's Stop ends it.
+      if (!entry.split && (outcome.status === 'done' || entry.control.stopKind === 'human')) endUnlessRenewed(services.wakes, entry.agentId, entry.startedAt, entry.control.stopKind === 'human');
       entry.ridden = outcome.status === 'done'; // a skipped turn showed its riders nothing
       if (outcome.status === 'skipped' && entry.split) turnEndedEarly(services, entry.runId, entry.split, 'skipped'); // B-057: no run, no finish
       if (outcome.status === 'failed') {

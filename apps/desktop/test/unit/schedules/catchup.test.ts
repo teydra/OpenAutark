@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { SchedulerImpl, type SchedulerOptions } from '../../../src/runtime/schedules/scheduler.ts';
+import { SETTLE_MS, SchedulerImpl, type SchedulerOptions } from '../../../src/runtime/schedules/scheduler.ts';
+import { postKey } from '../../../src/runtime/schedules/fire.ts';
 import { ScheduleRepo } from '../../../src/runtime/schedules/repo.ts';
 import { MemoryLogger } from '../fakes.ts';
 import type { ScheduleSpec } from '../../../src/shared/model/tasks.ts';
@@ -143,6 +144,23 @@ test('one-off at: a time just passed still fires once; at after until never acti
   assert.equal(h.scheduler.get(late.id)!.active, false);
   const never = h.message({ at: NINE - 30_000, until: NINE - 60_000 }, 'Never');
   assert.equal(never.active, false);
+});
+
+test('after a start the person\'s posts wait SETTLE_MS for the sync; an agent\'s post does not wait; one occurrence is one message id', () => {
+  const h = setup();
+  h.scheduler.start();
+  const persons = h.scheduler.create({ ownerId: 'human', conversationId: h.chat.id, kind: 'message', title: 'Mine', spec: { at: NINE + H }, payload: { body: 'Mine' } });
+  h.message({ at: NINE + H }, 'Toms');
+  const { scheduler } = h.restart(2 * H); // off past both due times
+  assert.deepEqual(h.posts().map((post) => post.body), ['Toms'], 'the person\'s post waits');
+  assert.equal(h.timers.only().ms, SETTLE_MS, 'armed for the end of the wait');
+  h.clock.advance(SETTLE_MS);
+  h.timers.fire();
+  const mine = h.posts().find((post) => post.body === 'Mine')!;
+  assert.ok(mine, 'sent after the wait');
+  assert.equal(mine.id, h.chats.send({ conversationId: h.chat.id, body: 'Mine', authorId: 'human', clientId: postKey(persons.id, NINE + H) }).id, 'another PC sending the same occurrence writes the same message');
+  assert.equal(h.posts().length, 2);
+  scheduler.stop();
 });
 
 test('an occurrence fires once even when two processes tick the same database', () => {

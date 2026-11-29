@@ -24,7 +24,7 @@ export const BASE_CORE: Reasons = {
   'tasks.add': 'the four task commands: a to-do in a quest for me, a colleague or the person, or a new quest',
   'tasks.update': 'the four task commands: words, the person\'s time, owner, wait, done or dropped (turn-finish judges the task change)',
   'tasks.list': 'the four task commands: my quests, or one quest or to-do whole with its thread',
-  'tasks.remind': 'the four task commands: my own note at a time – the one look later I have',
+  'tasks.remind': 'the four task commands: my own time – a note at a time (also to wait) or "not done" with a check-in – the one look later I have',
   'chat.read': 'B-050 K10: a chat\'s lines again (the context compacts them; render.ts points to chat.read for a cut message) – ~120 tokens',
   'chat.direct': 'B-050 K10: the 1:1 with any member (agent, person, colleague) without a search first – ~120 tokens',
   'web.fetch': 'the environment web line names it: reading a page whose address I know',

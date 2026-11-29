@@ -23,7 +23,7 @@
 // logs nothing. One catch-up per PC at a time – an 'online' during a run (a link swap cut its calls) ends it before its
 // next step and runs it again at once – and a run whose link is gone ends before its next step (no step or page dials
 // for it). Removing a PC drops its cursors, so a new link begins with everything again. A link that comes up or goes
-// re-places the schedules' due times (one PC fires each). At link-up and each round one mesh ping measures the link's
+// re-places the schedules' due times (an agent's fires on one PC, tables.ts placeSchedules). At link-up and each round one mesh ping measures the link's
 // round trip and clock offset (devices/link-quality.ts – Settings › Devices and devices.list show it).
 // Owns: this wiring, the catch-up order and its rhythm. Never: decides what a link carries (home.ts) or logs content.
 

@@ -1,10 +1,13 @@
 // What a due schedule does, per kind (Quests round 20.11.2026: message and reminder – a repeat lives in the reminder's
 // spec, a person's ring in the to-do's own `at`):
-//  * message  → a normal chat post by the owner (as if typed then), meta.via 'schedule' ("Send later");
+//  * message  → a normal chat post by the owner (as if typed then), meta.via 'schedule' ("Send later"). Its id comes from
+//               the schedule and the occurrence (clientId `sch:<id>:<due time>`, chat/message-repo.ts messageIdFor), so every
+//               PC that fires the same occurrence writes the same message – one row after the sync, never a second post;
 //  * reminder → wakes the owning agent with its own first-person note (no chat post) – B-080 (live: 14 reminder runs
 //               in a chat its agent had left when B-078 D7 moved the task): in its task's chat while the agent is a
-//               member there, else the one it was set in. The note is the wake's; the quest as it stands comes with the
-//               turn (the agent's context reads the reminder's task).
+//               member there, else the one it was set in. The note is the wake's – a note once says "I am awake again"
+//               with when it was set and for when (reminderNote: how an agent waits); the quest as it stands comes with
+//               the turn (the agent's context reads the reminder's task).
 // B-044: also the one quiet "Scheduled" chat line when a post is created (announceCreated). Reminder wakes carry the
 // origin schedule:<id>.
 // Owns: those effects. Never: computes times or touches the schedules table.
@@ -13,6 +16,8 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Schedule } from '../../shared/model/tasks.ts';
 import { cleanOrigin, scheduleSource, type Origin } from '../../shared/model/origin.ts';
+import { displayZone, dueText } from '../context/time.ts';
+import { isOneOff } from './spec.ts';
 
 /** B-054: why a schedule's wake exists – 'Reminder', or 'Schedule' for a post. */
 export function scheduleOrigin(schedule: Pick<Schedule, 'id' | 'kind' | 'title'>): Origin {
@@ -23,6 +28,9 @@ export type FireDeps = Pick<RuntimeServices, 'chats' | 'tasks' | 'wakes'> & Part
 
 /** Thrown when a schedule can never fire again (its chat or owner is gone). */
 export class ScheduleGone extends Error {}
+
+/** The key a post's message id comes from: the schedule and its due time – the same on every PC that fires it. */
+export const postKey = (scheduleId: string, occurrence: number): string => `sch:${scheduleId}:${occurrence}`;
 
 /**
  * B-080: where a reminder wakes – its task's chat now (the work moved, e.g. B-078 D7) while its owner is a member there,
@@ -50,6 +58,7 @@ export function fireSchedule(schedule: Schedule, occurrence: number, s: FireDeps
         silent: schedule.payload.silent === true,
         authorId: schedule.ownerId,
         authorKind: ownerKind,
+        clientId: postKey(schedule.id, occurrence),
         taskId: schedule.taskId,
         meta: { via: 'schedule', scheduleId: schedule.id, plannedAt: occurrence, ...(schedule.payload.ultra === true && ownerKind === 'human' ? { ultra: true as const } : {}) }, // B-057: a person's suggestion only
       });
@@ -59,11 +68,19 @@ export function fireSchedule(schedule: Schedule, occurrence: number, s: FireDeps
       if (ownerKind !== 'agent') throw new ScheduleGone('reminders belong to agents');
       s.wakes.wake({
         agentId: schedule.ownerId, reason: 'schedule', conversationId: reminderChat(schedule, s), taskId: schedule.taskId,
-        note: schedule.payload.note ?? schedule.title, coalesceKey: `sch:${schedule.id}`, origin: scheduleOrigin(schedule),
+        note: reminderNote(schedule, occurrence), coalesceKey: `sch:${schedule.id}`, origin: scheduleOrigin(schedule),
       });
       return;
     }
   }
+}
+
+/** A note once is how an agent waits: it reads that it is awake again, when it set the note and for when; a repeating note is its words. */
+export function reminderNote(schedule: Pick<Schedule, 'createdAt' | 'spec' | 'payload' | 'title'>, occurrence: number): string {
+  const note = schedule.payload.note ?? schedule.title;
+  if (!isOneOff(schedule.spec)) return note;
+  const zone = displayZone(schedule.spec.tz);
+  return `I am awake again – at ${dueText(schedule.createdAt, zone, occurrence)} I set this note for ${dueText(occurrence, zone, occurrence)}: ${note}`;
 }
 
 /**

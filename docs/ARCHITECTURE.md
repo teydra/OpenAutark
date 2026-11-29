@@ -239,6 +239,14 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
 
 * **Wakes** (`wakes/queue.ts`): a durable queue of "agent X should look at Y". Event wakes are due now, retries
   later; wakes for the same agent and key coalesce into one.
+* **"Not done yet"** (`wakes/not-done.ts`, `tasks.remind {notDone, at?}`): an agent that ends a turn with its work still
+  open – after handing work on, while it waits on colleagues or its parts – arms ONE check-in wake per agent and thread
+  (key `not-done:<thread>`, origin `not-done`, default in 30 minutes): "I said I was not done: <reason>. Nothing woke me
+  since – I check where things stand." Another wake that comes first runs its turn as usual; every main turn that ends
+  done (or by the person's Stop) withdraws the check-in unless that turn said it again (`dispatch-runs.ts` →
+  `endUnlessRenewed`), so the heartbeat runs exactly while the agent keeps saying it, survives a restart (wakes table)
+  and travels with the agent's waiting wakes. Its live block shows it in **"## My calendar"** (`context/calendar.ts`: the
+  check-in and its schedules ahead – time and what, a repeating one with its rule – at most 6 lines, '' when none).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
@@ -502,7 +510,8 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   person is a notes paragraph ("Prepared by <name>: …").
 * **Per turn** (`context/quest-text.ts`, `context/prompt-volatile.ts`): `## My quests` – one line per open quest I own,
   hold an open to-do in or gave, no cap (`title · task_… · person: n open (next: …) · me: n · <colleague> n · next note
-  <when>`), then `Other:` my lone to-dos; the turn's own work as `## Current quest` or `## Current to-do` with the quest as
+  <when>`), then `Other:` my lone to-dos; `## My calendar` – my "not done" check-in and my notes and posts ahead (§4.1,
+  `context/calendar.ts`); the turn's own work as `## Current quest` or `## Current to-do` with the quest as
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
   hand-over of a `context.fold` is written by the agent itself (§5.1).
@@ -618,12 +627,24 @@ a quest or to-do – `taskId`; it wakes the agent with the note, and the turn re
 reminder is an agent's only "look again later"; a repeat lives in its spec, a person's ring in the to-do's own `at` –
 `routine` (tasks per fire, "Post as task") and `timer` are gone (migration 110 maps them: an agent's routine → a repeating reminder, a person's → a repeating message,
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
-exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`). Agents use `tasks.remind {text, at | repeat,
-about?, list?, cancel?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone);
-each result echoes the next runs. A schedule another PC fires shows its next run here too: `scheduler.ts` list/get fill
-a display `nextAt` (`firstFire`, never written), also in the synced `schedule.upserted`. The agent page lists active
-schedules by next run, paused ones under one closed "Paused (n)" fold, ended one-shots left off (one state rule for both
-lists, `ui/tasks/schedule-state.ts`); Chat details › Scheduled shows the two kinds (`ui/chat/details/Schedules.tsx`).
+exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`); an interval is stored anchored
+(`anchoredSpec`), so every PC computes the same runs – an older one without a start starts at its synced `createdAt`
+(bridge 0.3.21, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?, cancel?,
+notDone?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
+a note once is how an agent waits (it wakes with "I am awake again – at <set> I set this note for <time>: <note>",
+`fire.ts reminderNote`), `notDone` the heartbeat of §4.1; each result echoes the next runs. A schedule another PC fires
+shows its next run here too: `scheduler.ts` list/get fill a display `nextAt` (`firstFire`, never written), also in the
+synced `schedule.upserted`. **The agent page** (`ui/team/AgentDetails.tsx`) holds an agent's own schedules: the next three
+by next run, the rest (later ones, then the paused) under one "More (n)" fold, ended one-shots left off (one state rule
+for every list, `ui/tasks/schedule-state.ts`), each with Edit (the Settings dialog) and the schedule menu; Chat details ›
+Scheduled shows the two kinds (`ui/chat/details/Schedules.tsx`).
+**On every PC of the person's** (owner 29.11.2026: no device is "the PC"): an agent's schedule fires where the agent runs,
+the person's posts on every CEO PC that holds them (`devices/sync/home.ts scheduleFiresHere`, `tables.ts placeSchedules`)
+– whichever is online sends. A post's message id comes from the schedule and its due time (`fire.ts postKey` → clientId
+→ `chat/message-repo.ts messageIdFor`), so two PCs that send write one row after the sync; a PC that finds the post (or a
+later one) already in the chat only moves on (`scheduler.ts posted`), and after a start, a resume or a clock jump the
+person's posts wait `SETTLE_MS` (60 s) so the sync brings what another PC sent, paused or changed meanwhile. Schedules
+travel to the person's other CEO PCs (`tables.ts` `schedules`, due times per PC); an employee's PC gets none.
 
 **The person's side – the composer's schedule mode** (`ui/chat/composer/ScheduleBar.tsx`, `schedule-form.ts`,
 `schedule-rule.ts`, `schedule-next.ts`, `schedule-mode.ts`; dates and zones through `shared/text/when.ts`; it replaced the "Send later" dialog and
@@ -643,8 +664,8 @@ composer in schedule mode with the text and rule and saves through `schedules.up
 an interval keeps its anchor; the Ultra switch is inert while editing, `schedules.update` has no Ultra field); the draft
 that was in the field comes back afterwards.
 **Settings › Scheduled** (owner 21.11.2026, `ui/settings/ScheduledPage.tsx` + `ScheduleDialog.tsx`, pure part
-`ui/tasks/schedule-edit.ts`) lists every schedule of the company grouped by chat (the shared `schedules` signal, kept fresh
-by the schedule events): switch = pause/resume, Edit and Delete per row, "New message" = `messages.schedule`. The dialog
+`ui/tasks/schedule-edit.ts`) lists the person's own schedules grouped by chat – an agent's stand on its page – (the shared
+`schedules` signal, kept fresh by the schedule events): switch = pause/resume, Edit and Delete per row, "New message" = `messages.schedule`. The dialog
 reuses the composer's `ScheduleBar` (props `form`/`onChange` now, no × there) and `schedule-form.ts`. `schedules.update`
 takes `conversationId` (a message moves to a chat its author is in; `repo.save` writes `conversation_id`), and the person
 rewords every scheduled message – an agent's too, still posted under its name – and an agent's reminder note (`post.ts`).
@@ -915,7 +936,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   (B-075, every mode: "Companies on this PC: … (this one), … · Linked PCs: … (online|offline)", only with more than one
   company or a linked PC; `environment.ts` `companiesLine`, with how to act in another company where `tools.call` is
   offered), working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, pinned notes, and
-  (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, the turn's own work as
+  (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. A manager-mode turn also carries "## Team and models
   (live)" (`context/setup-facts.ts`: agents per space, accounts, usable strong models, and one line naming the models
   that answer decisions and search by meaning now – `usesLine`, §6); the longer setup checklist
@@ -2027,8 +2048,8 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   pull leaves the link-up incomplete. Not carried: the `models` table (each PC's own catalog), read cursors, calendar
   and media rows, browser extensions. **Home device**: a NULL `device_id` means this PC; an agent's turns run only on its home PC
   (dispatcher gate, §4.1), its due wakes are handed there (through the CEO PCs when the home is not known directly),
-  and each schedule fires on one PC (`placeSchedules`: where its agent runs – or where it would go on, below; the
-  person's on the CEO PC with the smallest id). The agent's record (`context_items`) travels too since 21.11.2026
+  and an agent's schedule fires on one PC (`placeSchedules`: where it runs – or where it would go on, below); the
+  person's posts on every CEO PC, each post with a fixed id (§4.6). The agent's record (`context_items`) travels too since 21.11.2026
   (next bullet); runs, wakes, splits and engine sessions stay per PC. Two rules of `rows.ts` (Umzug 21.11., `READ.md`):
   a wake goes to a PC only after the rows it names (`owed` PCs get a catch-up from their cursor first, else the wakes
   wait for the next link-up) – a wake ahead of its line found nothing new and was settled silently; and a row counts as
