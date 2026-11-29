@@ -52,7 +52,7 @@ const seed = await fetch(`${base}/admin/owners?updateMask.fieldPaths=emails`, { 
 if (!seed.ok) { console.log(`FAIL could not seed admin/owners: ${seed.status}`); process.exit(1); }
 
 const cases = [
-  // ── feedback mailbox: unchanged ──
+  // ── feedback mailbox: anyone may write ONE new row (create); nobody reads, updates or deletes ──
   ['feedback: v + sealed', () => create('11111111-1111-4111-8111-111111111111', { v: v1, sealed: { bytesValue: sealed(1000) } }), 200],
   ['feedback: with exp 30 d', () => create('22222222-2222-4222-8222-222222222222', { v: v1, sealed: { bytesValue: sealed(1000) }, exp: { timestampValue: new Date(Date.now() + 30 * 864e5).toISOString() } }), 200],
   ['feedback: exp 40 d', () => create('33333333-3333-4333-8333-333333333333', { v: v1, sealed: { bytesValue: sealed(10) }, exp: { timestampValue: new Date(Date.now() + 40 * 864e5).toISOString() } }), 403],
@@ -62,6 +62,7 @@ const cases = [
   ['feedback: public list', () => get('feedback'), 403],
   ['feedback: public get', () => get('feedback/11111111-1111-4111-8111-111111111111'), 403],
   ['feedback: public delete', () => del('feedback/11111111-1111-4111-8111-111111111111'), 403],
+  ['feedback: public patch of an existing row is an update, refused', () => patch('feedback/11111111-1111-4111-8111-111111111111', { sealed: { bytesValue: sealed(6) } }), 403],
   ['feedback: public overwrite', () => patch('feedback/11111111-1111-4111-8111-111111111111', { v: v1, sealed: { bytesValue: sealed(5) } }), 403],
   ['feedback: the owner cannot read either', () => get('feedback', { authorization: `Bearer ${ownerToken}` }), 403],
 

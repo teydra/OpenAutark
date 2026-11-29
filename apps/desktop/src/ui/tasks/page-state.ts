@@ -13,7 +13,7 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 import { back, formatRoute, navigate, route } from '../lib/router.ts';
 import { restoreView, type KeptView } from './day-strip.ts';
-import { NO_CHOICE, type PhraseChoice } from './input-model.ts';
+import { NO_CHOICE, type PhraseChoice } from '../../shared/model/task-line.ts';
 
 /** Where the page is drawn: the main zone (the route) or the side pane (its own state). */
 export type PageScope = 'main' | 'pane';

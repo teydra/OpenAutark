@@ -11,7 +11,8 @@
 // on that channel (B) makes B the page's (connection.ts moves new streams there). The way ends – and the page is back on
 // A at once – when the PC says end, the data channel closes, ICE fails or stays disconnected for 5 s, B breaks, or
 // nothing comes: 5 s without an answer to hello (an older PC), 15 s from the offer to ready.
-// RtcPlan says when to try: once per channel A, again after 30 s, 2 min, then 10 min, at once after a resume or a network
+// RtcPlan says when to try: once per channel A, again after the send pace (5 s doubling to 60 s, after a failed try or a
+// lost way; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts), at once after a resume or a network
 // change; never again on that A after the PC said no (off, version) or never answered, never again in this session after
 // it refused this phone's key on B. Framing on B exactly as the PC's rtc-socket.ts: text (the handshake) as a string, a
 // binary channel frame in pieces [flags u8][bytes], flags 1 (MORE) on every piece but the last, and such a piece carries
@@ -19,6 +20,7 @@
 // Owns: the signalling of one try (its limits and filters: rtc-signal.ts), the data channel as a Wire and the plan. Never: opens A, picks the
 // page's channel (connection.ts), names a STUN server itself, or logs anything (no address, no SDP, not even types).
 
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import { concat, utf8, type Bytes } from './bytes.ts';
 import { connectChannel, type SecureChannel, type Wire } from './channel.ts';
 import type { DeviceKey } from './crypto.ts';
@@ -29,8 +31,6 @@ export const TRY_MS = 15_000;
 export const LOST_MS = 5_000;
 /** A handshake on B that broke waits this long for the PC's end on A, which says why (refused: no more tries). */
 export const WORD_MS = 1_000;
-/** Pauses before the next try after a failed try or a lost way (a resume or a network change starts over). */
-export const AGAIN_MS = [30_000, 120_000, 600_000];
 /** Bytes of a frame per piece on the data channel. */
 export const PIECE = 16 * 1024;
 const MORE = 1;
@@ -388,7 +388,7 @@ export class RtcPlan {
     return Math.max(0, this.againAt - now);
   }
 
-  /** B carries: the next loss pauses 30 s again. */
+  /** B carries: the next loss pauses the first pace step again. */
   carried(): void { this.misses = 0; }
 
   /** The try or way on `a` ended with `outcome`. */
@@ -396,7 +396,7 @@ export class RtcPlan {
     if (outcome === 'refused') { this.refused = true; return; }
     if (outcome === 'off' || outcome === 'version' || outcome === 'old' || outcome === 'nooffer') { this.declinedOn = a; return; }
     if (outcome === 'closed' || outcome === 'moved') return; // A ended (or the page left its PC): a new A tries at once
-    this.againAt = now + AGAIN_MS[Math.min(this.misses++, AGAIN_MS.length - 1)];
+    this.againAt = now + againIn(++this.misses, PACE.send);
   }
 
   /** The app came back or the network changed: a try is due now, and the pauses start over. */

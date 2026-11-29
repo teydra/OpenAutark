@@ -155,7 +155,7 @@ test('wiring: the overlay is a modal over any dialog, Escape keeps the draft, ev
   assert.match(panel, /accept="image\/\*" multiple/, 'several photos at once');
   assert.match(panel, /addPhotos\(/, 'the + adds photos');
   assert.doesNotMatch(panel, /frozen\(/, 'a photo never replaces the window shot');
-  assert.match(panel, /flatten\(image\.src, image\.marks, budget\)/, 'each image flattened with its marks within its share');
+  assert.match(source('ui/feedback/report.ts'), /flat\(image\.src, image\.marks, budget\)/, 'each image flattened with its marks within its share (report.ts, the one draft → entry step)');
   const dialog = source('ui/lib/dialog.tsx');
   assert.match(dialog, /\{props\.open && modal && <DialogSlot \/>\}/);
   assert.match(dialog, /useLayoutEffect\(watchBackdropDim, \[\]\)/);

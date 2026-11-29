@@ -9,7 +9,7 @@ import type { Schedule, TaskView } from '../model/tasks.ts';
 import type { Account, ModelInfo, UsageSummary } from '../model/providers.ts';
 import type { Device, PwaState } from '../model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
-import type { FeedbackReport, Settings, UpdateState } from '../model/system.ts';
+import type { Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
 import type { MediaInfo } from '../model/media.ts';
 import type { Bridge } from '../model/bridges.ts';
@@ -71,7 +71,6 @@ export interface EventMap {
   /** F03 (16.11.2026): how the desktop broker's setup at this app's start ended (main/broker-setup.ts, forwarded from main);
    *  the computer tools say it while the secure desktop is out of reach (runtime/computer/broker.ts). */
   'broker.setup': { state: 'installed' | 'declined' | 'failed'; code?: number; script: string };
-  'feedback.upserted': FeedbackReport;
   'knowledge.upserted': KnowledgeItem;
   /** CTX5: items forgotten permanently – every version of the forgotten item's correction chain (topic: system). */
   'knowledge.removed': { ids: string[] };

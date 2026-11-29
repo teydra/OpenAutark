@@ -1,0 +1,106 @@
+// Topic holders (src/ui/lib/rpc.ts, Einfach-Runde 29.11.2026): subscribe/unsubscribe COUNT holders per topic – the PC hears
+// events.subscribe only when a topic goes from 0 to 1 holders and events.unsubscribe only from 1 to 0; a reconnect
+// subscribes every held topic once; an unsubscribe of a topic nobody holds says nothing.
+// Owns: these assertions only. Never: a real socket, browser, phone or runtime.
+
+import { mock, test } from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+
+interface Frame { id?: number; method?: string; params?: { topics?: string[] } }
+
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  readonly sent: Frame[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  constructor() { FakeSocket.all.push(this); }
+  send(data: string) { this.sent.push(JSON.parse(data) as Frame); }
+  close() { /* nothing */ }
+  /** The topic frames this socket was given (the empty-topic liveness probe left out). */
+  told(method: 'events.subscribe' | 'events.unsubscribe'): string[][] {
+    return this.sent.filter((frame) => frame.method === method && frame.params?.topics?.length).map((frame) => frame.params!.topics!);
+  }
+}
+
+type RpcModule = typeof import('../../../src/ui/lib/rpc.ts');
+
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+let instance = 0;
+
+async function page(t: TestContext) {
+  const globals = globalThis as Record<string, unknown>;
+  const keys = ['window', 'document', 'location', 'history', 'WebSocket'] as const;
+  const saved = keys.map((key) => [key, globals[key]] as const);
+  globals.window = { addEventListener: () => undefined };
+  globals.document = { visibilityState: 'visible', addEventListener: () => undefined };
+  globals.location = { protocol: 'https:', host: 'phone.test', hash: '', pathname: '/', search: '' };
+  globals.history = { replaceState: () => undefined };
+  globals.WebSocket = FakeSocket;
+  FakeSocket.all = [];
+  resetNativePort();
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.after(() => {
+    mock.timers.reset();
+    resetNativePort();
+    for (const [key, value] of saved) {
+      if (value === undefined) delete globals[key];
+      else globals[key] = value;
+    }
+  });
+  const mod = (await import(new URL(`../../../src/ui/lib/rpc.ts?topics-${instance++}`, import.meta.url).href)) as RpcModule;
+  mod.rpc.start();
+  const socket = () => FakeSocket.all[FakeSocket.all.length - 1];
+  const open = async () => { const current = socket(); current.onopen!(); await flush(); return current; };
+  return { rpc: mod.rpc, socket, open };
+}
+
+const chat = (id: string) => `chat:${id}` as never;
+
+test('the PC hears of a topic when its first holder comes and when its last holder goes', async (t) => {
+  const { rpc, open } = await page(t);
+  const socket = await open();
+  rpc.subscribe([chat('ch_a')]);
+  rpc.subscribe([chat('ch_a')]);
+  await flush();
+  assert.deepEqual(socket.told('events.subscribe'), [['chat:ch_a']], 'the second holder says nothing');
+  rpc.unsubscribe([chat('ch_a')]);
+  await flush();
+  assert.deepEqual(socket.told('events.unsubscribe'), [], 'one holder is left: the topic stays');
+  rpc.unsubscribe([chat('ch_a')]);
+  await flush();
+  assert.deepEqual(socket.told('events.unsubscribe'), [['chat:ch_a']], 'the last holder released it');
+  rpc.unsubscribe([chat('ch_a')]);
+  await flush();
+  assert.equal(socket.told('events.unsubscribe').length, 1, 'a topic nobody holds is not released again');
+});
+
+test('only the topics that went 0 to 1 are sent when a call mixes held and new ones', async (t) => {
+  const { rpc, open } = await page(t);
+  const socket = await open();
+  rpc.subscribe([chat('ch_a')]);
+  rpc.subscribe([chat('ch_a'), chat('ch_b')]);
+  await flush();
+  assert.deepEqual(socket.told('events.subscribe'), [['chat:ch_a'], ['chat:ch_b']]);
+  rpc.unsubscribe([chat('ch_a'), chat('ch_b')]);
+  await flush();
+  assert.deepEqual(socket.told('events.unsubscribe'), [['chat:ch_b']], 'ch_a still has a holder');
+});
+
+test('a reconnect subscribes every held topic once, however many hold it; a released one is not among them', async (t) => {
+  const { rpc, socket, open } = await page(t);
+  const first = await open();
+  rpc.subscribe([chat('ch_a')]);
+  rpc.subscribe([chat('ch_a'), chat('ch_b')]);
+  rpc.subscribe([chat('ch_c')]);
+  rpc.unsubscribe([chat('ch_c')]);
+  await flush();
+  first.onclose!({ code: 1006 });
+  mock.timers.tick(500);
+  assert.equal(FakeSocket.all.length, 2, 'the backoff connects again');
+  const second = await open();
+  assert.equal(second, socket());
+  assert.deepEqual(second.told('events.subscribe'), [['chat:ch_a', 'chat:ch_b']]);
+});

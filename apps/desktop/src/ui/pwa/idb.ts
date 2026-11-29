@@ -1,5 +1,6 @@
 // Tiny IndexedDB key/value store shared by the PWA page, the desktop window and the service worker.
-// Owns: the 'workforce-pwa' database with one 'kv' object store – the offline copy (offline-cache.ts) and the page's one
+// Owns: the 'workforce-pwa' database with one 'kv' object store – this device's copy (device-copy.ts: the
+// app snapshot 'offline' and each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it – and
 // (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
 // TAKE_MAX_AGE_MS).
@@ -54,6 +55,26 @@ export function idbSet(key: string, value: unknown): Promise<void> {
 
 export function idbDelete(key: string): Promise<void> {
   return write((store) => { store.delete(key); });
+}
+
+/** Every entry under `prefix` as [key, value] (one cursor pass). */
+export async function idbEntries(prefix: string): Promise<Array<[string, unknown]>> {
+  const db = await open();
+  try {
+    return await new Promise<Array<[string, unknown]>>((resolve, reject) => {
+      const entries: Array<[string, unknown]> = [];
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor(IDBKeyRange.bound(prefix, `${prefix}￿`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) { resolve(entries); return; }
+        entries.push([String(cursor.key), cursor.value]);
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 
 /** Deletes the entries under `prefix` that `drop` picks (one cursor pass). */

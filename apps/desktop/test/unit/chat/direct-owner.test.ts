@@ -44,7 +44,7 @@ function assertQuietDefault(h: ReturnType<typeof setup>, agentId: string): strin
   const summary = h.chats.summary(id);
   assert.equal(summary.unread, 0);
   assert.equal(summary.importantUnread, undefined);
-  assert.equal(summary.lastPreview, undefined);
+  assert.equal(summary.last, undefined);
   assert.equal(summary.lastMessageAt, undefined);
   return id;
 }

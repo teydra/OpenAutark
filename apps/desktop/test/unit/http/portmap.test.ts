@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { Socket } from 'node:dgram';
-import { guessGateways, pmpAnswer, pmpRequest, PortKeeper, PortMap, RENEW_RETRY_S, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
+import { guessGateways, pmpAnswer, pmpRequest, PortKeeper, PortMap, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
+import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { silentLog } from '../devices/fakes.ts';
 
 /** A UDP socket whose router answers NAT-PMP with `outside` (undefined: silent). */
@@ -131,9 +132,9 @@ test('a renewal the router does not answer is tried again on the one timer, and 
   t.mock.timers.tick(60_000); await flush();
   assert.equal(maps, 2, 'renewed at half the lease');
   assert.equal(keeper.url(), undefined);
-  t.mock.timers.tick(RENEW_RETRY_S[0] * 1000); await flush();
+  t.mock.timers.tick(againIn(1, PACE.work)); await flush();
   assert.equal(maps, 3, 'first retry');
-  t.mock.timers.tick(RENEW_RETRY_S[1] * 1000); await flush();
+  t.mock.timers.tick(againIn(2, PACE.work)); await flush();
   assert.equal(maps, 4, 'second retry');
   assert.equal(keeper.url(), 'http://198.51.100.7:47812');
   assert.deepEqual(urls, ['http://198.51.100.7:47812', undefined, 'http://198.51.100.7:47812']);

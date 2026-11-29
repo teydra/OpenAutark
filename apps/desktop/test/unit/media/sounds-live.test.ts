@@ -21,7 +21,7 @@ const ready = Boolean(DATA && soundTagger({ paths: { data: DATA } as never })?.i
 test('live: media.listen without a listening model tags real speech and music with CED Mini on this PC', { skip: ready ? false : 'set WF_TAGGER_DATA to a data folder with ced-mini installed' }, async () => {
   const t = await listenSetup({ accounts: (base) => [account('acc_local', 'vllm', 'local', base)], models: () => [model('vllm:llama-3.1-8b', 'acc_local')] });
   let transcribed = 0;
-  Object.assign(t.h.services, { paths: { temp: t.temp.dir, data: DATA }, stt: { state: () => 'ready', transcript: async () => { transcribed++; return 'Transcript from the speech service.'; } } });
+  Object.assign(t.h.services, { paths: { temp: t.temp.dir, data: DATA }, stt: { state: () => 'ready', hearFile: async () => { transcribed++; return { text: 'Transcript from the speech service.' }; } } });
   try {
     const song = await t.put(encodeWav(musicLoop(12), RATE), 'loop.wav');
     t.attach(t.chat.id, song);

@@ -6,16 +6,15 @@
 // burst lands on the burst. The "New messages" divider sits before the first new message since the
 // start ChatView captured; "↓ N new" counts new messages below the visible part and goes to the newest.
 // 13.11.2026: only real messages – who works shows in the live bar above the composer (LiveBar.tsx), never here.
-// Owner 24.11.2026: the person's unsent lines stand after the messages (PendingMessages.tsx) and a send scrolls to them; each
-// own message gets its ticks (receipts.ts, read from the chat's members and agent placement).
+// Owner 24.11.2026: the person's lines on their way stand after the messages and a send scrolls to them; each own message
+// gets its ticks (receipts.ts, read from the chat's members and agent placement). Einfach-Runde 29.11.2026: a line on its
+// way is an ordinary message of the list (state 'sending', store.ts) that MessageItem draws with the clock – no second renderer.
 // Owns: windowing, scroll anchoring, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
-import { agentMap, conversationMap, historyComplete, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
-import { PendingMessages } from './PendingMessages.tsx';
-import { pendingSends } from './pending-sends.ts';
+import { agentMap, conversationMap, historyComplete, isSending, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { receiptFor } from './receipts.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { Spinner } from '../lib/ui.tsx';
@@ -60,7 +59,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const known = agentMap.value;
   /** The agent runs on the PC this window talks to (no deviceId, or that PC's): a stored line has reached it. */
   const agentHere = (agentId: string) => { const agent = known.get(agentId); return !!self && !!agent && !agent.archivedAt && (!agent.deviceId || agent.deviceId === self); };
-  const unsent = pendingSends.value.filter((line) => line.conversationId === conversationId).length;
+  const unsent = list.filter(isSending).length;
   const unsentBefore = useRef(unsent);
   if (unsent > unsentBefore.current) atBottom.current = true; // a line just sent: the chat goes to it, as after any send
   unsentBefore.current = unsent;
@@ -200,7 +199,6 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
         {loadingOlder && <div class="older-loading"><Spinner size={14} /></div>}
         {props.loading && <div class="older-loading"><Spinner size={16} /></div>}
         {nodes}
-        <PendingMessages conversationId={conversationId} list={list} />
         <NewPill count={below} onClick={toNewest} />
       </div>
     </div>

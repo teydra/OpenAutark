@@ -2,8 +2,12 @@
 // events (any status – the store keeps only open tasks), the open-task snapshot and an
 // on-demand, de-duplicated `tasks.get`. Users are ref-counted, so a reconnect refreshes only
 // what is on screen and unused entries can be dropped.
-// Owns: the cache and useTask()/putTask(). Never: polls, or keeps a second task list
-// (the board and lists read the store; this only serves single-task views).
+// Einfach-Runde 29.11.2026: the details it holds are part of this device's copy (pwa/device-copy.ts – the one module that keeps
+// and restores the app snapshot, each chat's lines and these): `heldTasks()` gives the newest, `seedTasks()` puts the copy's
+// back (never over a view already loaded), `taskChanges` says when any view changed. A reconnect refreshes what is mounted and
+// forgets the rest, so a restored view lives until a PC answers.
+// Owns: the cache and useTask()/putTask(). Never: polls, keeps a second task list
+// (the board and lists read the store; this only serves single-task views), or touches storage itself.
 
 import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
@@ -26,6 +30,25 @@ const MAX_IDLE = 300;
 const entries = new Map<string, Entry>();
 let wired = false;
 
+/** Counts every change of a held view (device-copy.ts keeps the details current from it). */
+export const taskChanges = signal(0);
+const changed = (): void => { taskChanges.value = taskChanges.peek() + 1; };
+
+/** The newest `max` task details held (by their change time). */
+export function heldTasks(max: number): TaskView[] {
+  const views: TaskView[] = [];
+  for (const item of entries.values()) if (item.value.peek()) views.push(item.value.peek() as TaskView);
+  return views.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, max);
+}
+
+/** Puts this device's copy of task details back – only where no view is held yet. */
+export function seedTasks(views: readonly TaskView[]): void {
+  for (const view of views) {
+    const target = entry(view.id);
+    if (target.value.peek() === undefined) target.value.value = view;
+  }
+}
+
 /** Seed from the store without subscribing the caller to every task change (peek). */
 function known(id: string): TaskView | undefined {
   return tasks.peek().find((task) => task.id === id) ?? todos.peek().find((task) => task.id === id);
@@ -44,7 +67,7 @@ function load(id: string, target: Entry): void {
   if (target.loading) return;
   target.loading = true;
   rpc.call('tasks.get', { id })
-    .then((view) => { target.value.value = view; })
+    .then((view) => { target.value.value = view; changed(); })
     .catch((error) => { if (error instanceof RpcError && error.code === 'not_found') target.value.value = null; })
     .finally(() => { target.loading = false; });
 }
@@ -69,6 +92,7 @@ function wire(): void {
       const parent = entries.get(view.parentId);
       if (parent?.value.value) parent.value.value = withStep(parent.value.value, view);
     }
+    changed();
   });
   rpc.on('task.removed', ({ id }) => {
     const own = entries.get(id);
@@ -77,6 +101,7 @@ function wire(): void {
       const view = item.value.value;
       if (view?.steps.some((step) => step.id === id)) item.value.value = withoutStep(view, id);
     }
+    changed();
   });
   // Events may have been missed while disconnected: refresh what is mounted, forget the rest.
   rpc.onOpen(() => {
@@ -114,6 +139,7 @@ export function putTask(view: TaskView): void {
     const parent = entries.get(view.parentId);
     if (parent?.value.value) parent.value.value = withStep(parent.value.value, view);
   }
+  changed();
 }
 
 /** Fetches a task once (cached), e.g. to jump to its message. */
@@ -124,6 +150,7 @@ export async function fetchTask(id: string): Promise<TaskView | null> {
   try {
     const view = await rpc.call('tasks.get', { id });
     target.value.value = view;
+    changed();
     return view;
   } catch (error) {
     if (error instanceof RpcError && error.code === 'not_found') target.value.value = null;

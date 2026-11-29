@@ -13,10 +13,12 @@ import type { Attachment } from '../../../src/shared/model/chat.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import { ORIGINS } from '../../../src/shared/model/origin.ts';
 import { DICTATED } from '../../../src/runtime/context/attachments.ts';
-import { Dictation, dictated, RETRY_MS } from '../../../src/runtime/media/dictation.ts';
+import { Dictation, dictated } from '../../../src/runtime/media/dictation.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
+import { againIn, PACE } from '../../../src/shared/flow/again.ts';
+import { HEAR_TRIES } from '../../../src/runtime/voice/hear-file.ts';
 import { sttSetup, transcriptResponse } from './stt-fixture.ts';
-import { wav } from './fixtures.ts';
+import { voicedWav } from './fixtures.ts';
 
 type Setup = ReturnType<typeof sttSetup>;
 const asAttachment = (file: FileRef): Attachment => ({ fileId: file.id, name: file.name, mime: file.mime, size: file.size });
@@ -33,7 +35,7 @@ async function until(check: () => boolean, label: string): Promise<void> {
 test('a voice message becomes its own text, marked as dictation; the agents read that text, not the recording again', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('Please book the venue for Friday. The code is hunter2.') });
   try {
-    const file = await t.put(wav(2000), 'voice.wav', 'audio/wav');
+    const file = await t.put(voicedWav(2000), 'voice.wav', 'audio/wav');
     const message = voice(t, file);
     await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the transcript arrives in the body');
     const stored = t.h.chats.message(message.id)!;
@@ -53,7 +55,7 @@ test('a voice message becomes its own text, marked as dictation; the agents read
 test('B-082: the heard text is a plain body, its unsure places meta.marks; the agent reads them written in', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('Book ⟦?Teydra|60%|Tedra 30%⟧ for Friday.') });
   try {
-    const file = await t.put(wav(1000), 'voice.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'voice.wav', 'audio/wav');
     const message = voice(t, file);
     await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the transcript arrives in the body');
     const stored = t.h.chats.message(message.id)!;
@@ -70,9 +72,9 @@ test('a message with its own words, or without speech to text, stays as it is', 
   const t = sttSetup({ respond: () => transcriptResponse('heard') });
   const off = sttSetup({ stt: 'missing' });
   try {
-    const file = await t.put(wav(1000), 'note.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'note.wav', 'audio/wav');
     const typed = voice(t, file, 'listen to this');
-    const quiet = voice(off, await off.put(wav(1000), 'note.wav', 'audio/wav'));
+    const quiet = voice(off, await off.put(voicedWav(1000), 'note.wav', 'audio/wav'));
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(t.h.chats.message(typed.id)!.body, 'listen to this');
     assert.equal(off.h.chats.message(quiet.id)!.body, '');
@@ -84,7 +86,7 @@ test('a message with its own words, or without speech to text, stays as it is', 
 test('a recording that yields no words is marked as heard-nothing at once: the held line goes out, agents read the recording', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('   ') });
   try {
-    const file = await t.put(wav(1000), 'silence.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'silence.wav', 'audio/wav');
     const message = voice(t, file);
     await until(() => Boolean(t.h.chats.message(message.id)?.meta.dictation), 'the end is marked');
     const stored = t.h.chats.message(message.id)!;
@@ -98,7 +100,7 @@ test('a recording that yields no words is marked as heard-nothing at once: the h
 test('a quick task posted with only a recording gets its title and notes from the transcript', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('Call the printer about the flyers. They are late again.') });
   try {
-    const file = await t.put(wav(1000), 'memo.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'memo.wav', 'audio/wav');
     // B-080 F5: the quick task's files are on its own row (Task.files).
     const task = t.h.tasks.create({ title: 'memo.wav', origin: ORIGINS.intake, assigneeKind: 'human', createdBy: 'human', files: [asAttachment(file)] });
     await until(() => t.h.tasks.get(task.id)!.title !== 'memo.wav', 'the title follows the transcript');
@@ -111,7 +113,7 @@ test('a quick task posted with only a recording gets its title and notes from th
 test('a message another PC wrote is transcribed there: here its synced body is read as the text, nothing is pulled or heard', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('heard twice') });
   try {
-    const file = await t.put(wav(1000), 'far.wav', 'audio/wav');
+    const file = await t.put(voicedWav(1000), 'far.wav', 'audio/wav');
     const waits: number[] = [];
     let pulls = 0;
     const services = t.services;
@@ -135,6 +137,45 @@ test('a message another PC wrote is transcribed there: here its synced body is r
     assert.ok(delta.text.includes(`(${DICTATED})`));
     assert.equal(t.calls.count, 0, 'no second transcription');
     assert.equal(pulls, 0, 'no pull for a dictated recording');
-    assert.equal(RETRY_MS.length, 5);
+  } finally { t.temp.cleanup(); }
+});
+
+test('Einfach-Runde 29.11.2026: the hearing on arrival and an agent share one stored text – the chain runs once per file, whoever asks first', async () => {
+  const t = sttSetup({ respond: () => transcriptResponse('Please book the venue for Friday.') });
+  try {
+    const file = await t.put(voicedWav(2000), 'voice.wav', 'audio/wav');
+    const message = voice(t, file);
+    await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the transcript arrives in the body');
+    assert.equal(t.calls.count, 1);
+    const agent = await t.stt.hearFile(file.id, { purpose: 'file' }); // what media.transcribe asks
+    assert.equal(agent.text, 'Please book the venue for Friday.');
+    assert.equal(t.calls.count, 1, 'the agent was answered from the text stored with the file');
+
+    const other = await t.put(voicedWav(2100), 'second.wav', 'audio/wav'); // the other way round: an agent first, then the voice message
+    assert.equal((await t.stt.hearFile(other.id, { purpose: 'file' })).text, 'Please book the venue for Friday.');
+    assert.equal(t.calls.count, 2);
+    const later = voice(t, other);
+    await until(() => Boolean(t.h.chats.message(later.id)?.body), 'the voice message takes the stored text');
+    assert.equal(t.h.chats.message(later.id)!.body, 'Please book the venue for Friday.');
+    assert.equal(t.calls.count, 2, 'the arrival did not hear it again');
+  } finally { t.temp.cleanup(); }
+});
+
+test('Einfach-Runde 29.11.2026: a hearing that failed is tried again after PACE.work waits, each longer; after the last try the line goes on', async () => {
+  const t = sttSetup({ respond: () => { throw new TypeError('fetch failed'); } }); // no network: a failure that may pass
+  try {
+    const file = await t.put(voicedWav(1000), 'later.wav', 'audio/wav');
+    const waits: Array<{ fn: () => void; ms: number }> = [];
+    const dictation = new Dictation({ services: () => t.services, later: (fn, ms) => { waits.push({ fn, ms }); } });
+    const message = voice(t, file);
+    dictation.onMessage(message);
+    for (let tries = 1; tries <= HEAR_TRIES; tries++) {
+      await until(() => waits.length === tries, `wait number ${tries} is set`);
+      waits[tries - 1].fn();
+    }
+    await until(() => Boolean(t.h.chats.message(message.id)?.meta.dictation), 'the end is marked once the tries are used up');
+    assert.deepEqual(waits.map((wait) => wait.ms), Array.from({ length: HEAR_TRIES }, (_, i) => againIn(i + 1, PACE.work)));
+    assert.deepEqual(t.h.chats.message(message.id)!.meta.dictation, { fileId: file.id, failed: true });
+    assert.equal(t.h.chats.message(message.id)!.body, '');
   } finally { t.temp.cleanup(); }
 });

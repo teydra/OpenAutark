@@ -226,7 +226,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .message-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .important-marker { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .message-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); }
-.message-failure.state-stopped, .message-failure.state-waiting { color: var(--muted); }
+.message-failure.state-stopped { color: var(--muted); }
 .message-failure .text-button { padding: 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
 .message-failure .text-button:hover { color: var(--text); }
 .message.human:has(.message-failure) .message-failure { justify-content: flex-end; }

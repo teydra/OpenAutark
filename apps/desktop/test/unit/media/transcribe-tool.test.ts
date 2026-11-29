@@ -10,7 +10,7 @@ import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
-import { png, wav } from './fixtures.ts';
+import { png, voicedWav } from './fixtures.ts';
 import { sttSetup, transcriptResponse } from './stt-fixture.ts';
 
 const tool = mediaTools.find((entry) => entry.name === 'media.transcribe')!;
@@ -23,10 +23,10 @@ function ctxFor(t: Setup, agentId: string, signal = new AbortController().signal
 const textOf = (out: ToolOutput) => (out.content[0] as { text: string }).text;
 
 async function library(t: Setup) {
-  const brand = await t.put(wav(1000), 'brand-call.wav', 'audio/wav'); // Ada's chat
-  const ops = await t.put(wav(1200), 'ops-call.wav', 'audio/wav'); // Bo's chat
-  const loose = await t.put(wav(1400), 'loose.wav', 'audio/wav'); // global, nobody described it
-  const shared = await t.put(wav(1600), 'shared.wav', 'audio/wav'); // global, the person described it
+  const brand = await t.put(voicedWav(1000), 'brand-call.wav', 'audio/wav'); // Ada's chat
+  const ops = await t.put(voicedWav(1200), 'ops-call.wav', 'audio/wav'); // Bo's chat
+  const loose = await t.put(voicedWav(1400), 'loose.wav', 'audio/wav'); // global, nobody described it
+  const shared = await t.put(voicedWav(1600), 'shared.wav', 'audio/wav'); // global, the person described it
   const picture = await t.put(png(20, 10), 'logo.png');
   t.attach(t.chat.id, brand, picture);
   t.attach(t.other.id, ops);

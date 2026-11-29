@@ -6,7 +6,7 @@
 // Until the first answer the desktop window counts as the owner and a phone/browser as allowed nothing, so the
 // desktop view never changes and a phone never shows a control that would be refused. Sicher-Runde 19.11.2026 (D2): a
 // failed `session.info` (the socket opened, then died – a flaky tunnel) keeps the last answer – only an answer replaces
-// it – so the phone's tabs and controls stay; the offline copy (pwa/offline-cache.ts) brings it back after a restart.
+// it – so the phone's tabs and controls stay; the offline copy (pwa/device-copy.ts) brings it back after a restart.
 // X02: browser methods need HTTPS for 'todo' devices too.
 // Owns: the session signal, can()/secure and the gating notes.
 // Never: grants anything (the runtime checks every call) or reaches the transport itself –

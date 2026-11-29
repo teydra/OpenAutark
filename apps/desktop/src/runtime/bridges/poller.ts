@@ -1,17 +1,19 @@
 // One long-poll loop per Telegram bot: getUpdates (timeout 50 s) with an offset cursor, a first
-// start that skips the backlog, exponential backoff 1 s … 5 min on errors (retry_after on 429)
+// start that skips the backlog, the one waiting rule on errors (PACE.link, retry_after on 429 as its hint)
 // and a clean stop through an AbortController.
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts); the own 1 s … 5 min ladder is gone.
 // Owns: the loop and its single in-flight request. Never: polls on a timer (the next request
 // starts only when the previous one returned), interprets updates (the service does), logs the
 // token, or keeps retrying after Telegram rejected the token.
 
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import { TelegramError, scrub } from './telegram-api.ts';
 import type { TelegramApi, TgUpdate } from './telegram-api.ts';
 
 export const LONG_POLL_SECONDS = 50;
-export const MIN_BACKOFF_MS = 1000;
-export const MAX_BACKOFF_MS = 5 * 60_000;
+/** A long poll that came back empty sooner than this must not spin. */
+const EMPTY_POLL_MIN_MS = 1000;
 
 /** Waits `ms`, or less when the signal aborts. Injectable for tests. */
 export type Sleep = (ms: number, signal: AbortSignal) => Promise<void>;
@@ -22,11 +24,6 @@ export const sleep: Sleep = (ms, signal) => new Promise<void>((resolve) => {
   const timer = setTimeout(done, ms);
   signal.addEventListener('abort', done, { once: true });
 });
-
-/** 1 s, 2 s, 4 s … capped at 5 min. */
-export function backoffMs(failures: number): number {
-  return Math.min(MAX_BACKOFF_MS, MIN_BACKOFF_MS * 2 ** Math.max(0, failures - 1));
-}
 
 export interface PollerState {
   status: 'connected' | 'error';
@@ -95,7 +92,7 @@ export class TelegramPoller {
           break;
         }
         failures++;
-        const wait = failure?.retryAfterMs ?? backoffMs(failures);
+        const wait = againIn(failures, PACE.link, failure?.retryAfterMs);
         this.o.log.warn('telegram poll failed', { kind: failure?.kind ?? 'internal', detail: failure?.detail ?? scrub(String(error), this.o.token), retryInMs: wait });
         this.o.onState({ status: 'error', error: `${failure?.message ?? 'Reading Telegram updates failed.'} Retrying.` });
         await this.o.sleep(wait, signal);
@@ -119,7 +116,7 @@ export class TelegramPoller {
     this.o.onState({ status: 'connected' });
     if (!updates.length) {
       // A long poll that comes back empty at once (proxy, server hiccup) must not spin.
-      if (this.o.clock.now() - started < MIN_BACKOFF_MS) await this.o.sleep(MIN_BACKOFF_MS, signal);
+      if (this.o.clock.now() - started < EMPTY_POLL_MIN_MS) await this.o.sleep(EMPTY_POLL_MIN_MS, signal);
       return;
     }
     try {

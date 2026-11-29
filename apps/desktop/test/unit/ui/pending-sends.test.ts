@@ -3,7 +3,8 @@
 // answers, under a message id the page made; the stored message (that id) takes its place once, whether its event
 // comes before or after the answer; a line no PC answered waits and goes again with the same id at the next connect,
 // oldest first; only a refusal gives its text back to the field (beside newer text); a held dictation piece goes into
-// the line and is uploaded before it; the event settles a line whose answer was lost; Send again tries now.
+// the line and is uploaded before it; the event settles a line whose answer was lost; a line without an answer waits and goes again by itself
+// (every connect, and while connected after 5 s doubling to 60 s) – there is no "Send again".
 // Owns: these assertions. Never: a real runtime (rpc.call, rpc.on and rpc.onOpen are fakes).
 
 import { test } from 'node:test';
@@ -25,7 +26,7 @@ const created: Array<(message: Message) => void> = [];
 (rpc as unknown as { on: unknown }).on = (event: string, fn: (message: Message) => void) => { if (event === 'message.created') created.push(fn); return () => undefined; };
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
-const { addPending, pendingSends, startChatOutbox, unsentLines } = await import('../../../src/ui/chat/pending-sends.ts');
+const { addPending, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
@@ -43,11 +44,9 @@ function stored(conversationId: string, id: string, body: string, extra: Partial
 }
 const echo = (conversationId: string) => async (params: Record<string, unknown>) => stored(conversationId, String(params.clientId), String(params.body));
 
-/** What the chat shows now: its stored messages' bodies, then its unsent lines' (state in brackets). */
+/** What the chat shows now – one list: its stored messages' bodies, a line on its way with its state in brackets. */
 function shown(conversationId: string): string[] {
-  const list = messagesFor(conversationId).peek();
-  const lines = unsentLines(pendingSends.peek().filter((line) => line.conversationId === conversationId), list);
-  return [...list.map((message) => message.body), ...lines.map((line) => `${line.body} [${line.state}]`)];
+  return messagesFor(conversationId).peek().map((message) => (message.state === 'sending' ? `${message.body} [${message.meta.pending ?? 'sending'}]` : message.body));
 }
 const send = (conversationId: string, extra: { id?: string } = {}) =>
   sendDraft({ conversationId, body: draftFor(conversationId).peek().text, level: 'normal', mentions: () => [], ...extra });
@@ -84,11 +83,17 @@ test('the event with the stored message before the answer: no double while the a
   assert.deepEqual(shown('ch_echo'), ['server rewrote the text']);
 });
 
-test('an identical message with another id never hides a line', () => {
-  const list = [stored('ch_same', 'msg_other00000001', 'ok')];
-  const line = { id: 'msg_mine000000001', conversationId: 'ch_same', body: 'ok', attachments: [], createdAt: 2000, state: 'sending' as const };
-  assert.deepEqual(unsentLines([line], list), [line]);
-  assert.deepEqual(unsentLines([line], [...list, stored('ch_same', 'msg_mine000000001', 'anything')]), []);
+test('a line on its way is a message of the list: an identical message with another id never replaces it, the PC\'s row with its id does – in the place of the stored rows', () => {
+  messagesFor('ch_same').value = [stored('ch_same', 'msg_other00000001', 'ok')];
+  addPending({ id: 'msg_mine000000001', conversationId: 'ch_same', body: 'ok', attachments: [], state: 'transcribing' });
+  const line = messagesFor('ch_same').peek().find((message) => message.id === 'msg_mine000000001')!;
+  assert.deepEqual([line.state, line.seq, line.authorId], ['sending', 1, 'human'], 'it stands after the newest stored line, at its seq');
+  assert.deepEqual(shown('ch_same'), ['ok', 'ok [transcribing]']);
+  putMessage(stored('ch_same', 'msg_later000000001', 'later', { seq: 2 }));
+  assert.deepEqual(shown('ch_same'), ['ok', 'later', 'ok [transcribing]'], 'a row that arrives meanwhile stands before it');
+  putMessage(stored('ch_same', 'msg_mine000000001', 'anything', { seq: 3 }));
+  assert.deepEqual(shown('ch_same'), ['ok', 'later', 'anything'], 'the PC\'s row with the same id replaces the line (one id, one line)');
+  assert.deepEqual(messagesFor('ch_same').peek().map((message) => message.seq), [1, 2, 3]);
 });
 
 test('no answer: the line waits (the field stays free), goes again with the same id at the next connect, and leaves', async () => {
@@ -196,16 +201,56 @@ test('the stored message\'s event settles a line whose answer was lost, and a ke
   assert.equal(saved(), 2, 'one notice per line, though its event and its answer both came');
 });
 
-test('Send again gives the waiting line now, with the same id', async () => {
-  const { resendPending } = await import('../../../src/ui/chat/pending-sends.ts');
+test('a line that got no answer stays waiting and is given again by itself – no "Send again" – while connected, after a wait that doubles', async (t) => {
+  const { mock } = await import('node:test');
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const timesFor = (id: string) => calls.filter((call) => call.clientId === id).length;
   messagesFor('ch_again').value = [];
+  rpc.status.value = 'open';
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => { mock.timers.reset(); rpc.status.value = 'connecting'; });
   answer = async () => { throw lost(); };
   updateDraft('ch_again', { text: 'once more' });
-  await send('ch_again');
-  const line = pendingSends.peek().find((item) => item.conversationId === 'ch_again')!;
-  assert.equal(line.state, 'waiting');
+  assert.equal(await send('ch_again'), false);
+  const sendingOf = (conversationId: string) => messagesFor(conversationId).peek().find((item) => item.state === 'sending');
+  const line = sendingOf('ch_again')!;
+  assert.equal(line.meta.pending, 'waiting', 'no answer is no failure: it keeps its clock');
+  assert.equal(timesFor(line.id), 1);
+  mock.timers.tick(4_999);
+  await settle();
+  assert.equal(timesFor(line.id), 1, 'not before the first wait (5 s) is over');
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(timesFor(line.id), 2, 'given again by itself, with the same id');
+  assert.equal(sendingOf('ch_again')?.meta.pending, 'waiting', 'still no answer: still waiting, nothing warns');
+  mock.timers.tick(9_999);
+  await settle();
+  assert.equal(timesFor(line.id), 2, 'the second wait is twice as long (10 s)');
   answer = echo('ch_again');
-  assert.equal(await resendPending(line.id), true);
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(timesFor(line.id), 3);
+  assert.deepEqual(shown('ch_again'), ['once more'], 'a PC has it: the stored message took the line\'s place');
+  assert.equal(sendingOf('ch_again'), undefined);
+  mock.timers.tick(120_000);
+  await settle();
+  assert.equal(timesFor(line.id), 3, 'delivered: no further try');
+});
+
+test('no timer retries while the connection is not open; the next connect gives the line', async () => {
+  messagesFor('ch_down').value = [];
+  rpc.status.value = 'closed';
+  answer = async () => { throw lost(); };
+  updateDraft('ch_down', { text: 'offline line' });
+  assert.equal(await send('ch_down'), false);
+  const line = messagesFor('ch_down').peek().find((item) => item.state === 'sending')!;
+  assert.equal(line.meta.pending, 'waiting');
+  const before = calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls.length, before, 'no timer while closed');
+  answer = echo('ch_down');
+  await reconnect();
   assert.equal(calls.at(-1)!.clientId, line.id);
-  assert.deepEqual(shown('ch_again'), ['once more']);
+  assert.deepEqual(shown('ch_down'), ['offline line']);
+  rpc.status.value = 'connecting';
 });

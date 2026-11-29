@@ -6,8 +6,9 @@
 // fresh and once (checkWake). Then it answers, starts the app (an ordinary start – the person's, so a quit by the person
 // does not hold it back) and ends. Anything else gets a refusal. It ends as well when the meeting server hands its key to
 // another helper (close 4009) or when the app starts by itself (sleeper-main.ts watches run-state.json).
-// Reconnects with backoff (1 s … 1 min, one-shot timers); no ping from the server for 90 s ends the socket (re-armed by
+// Reconnects with backoff (1 s … 30 s, PACE.link, one-shot timers); no ping from the server for 90 s ends the socket (re-armed by
 // traffic – no polling).
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a copied ladder 1, 2, 5, 15, 30, 60 s.
 // Owns: the helper's server connection and its one decision. Never: tunnels data, answers anything but a wake, starts
 // anything but the app, or logs keys.
 
@@ -15,6 +16,7 @@ import type { KeyObject } from 'node:crypto';
 import { importPrivate, signEd25519, b64url } from './keys.ts';
 import { PAIR_INFO, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from './rendezvous/seal.ts';
 import { checkWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 
 /** The part of a `ws` WebSocket the helper uses. */
 export interface SleeperSocket {
@@ -38,7 +40,6 @@ export interface SleeperDeps {
   log?(line: string): void;
 }
 
-const BACKOFF_MS = [1_000, 2_000, 5_000, 15_000, 30_000, 60_000];
 const WATCHDOG_MS = 90_000;
 /** After the answer to a wake: the socket gets this long to send it before the helper ends. */
 const FLUSH_MS = 1_000;
@@ -136,7 +137,7 @@ export class Sleeper {
 
   private again(): void {
     if (this.ended || this.retry !== undefined) return;
-    const delay = BACKOFF_MS[Math.min(this.attempt, BACKOFF_MS.length - 1)];
+    const delay = againIn(this.attempt + 1, PACE.link);
     this.attempt++;
     this.retry = this.timers.set(() => { this.retry = undefined; this.connect(); }, delay);
   }

@@ -1,5 +1,7 @@
 // Media capture for the `record` widget and the composer's RecordBar (chat/composer/RecordBar.tsx, F23): microphone,
-// camera or screen → MediaRecorder → Blob.
+// camera or screen → MediaRecorder → Blob; Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts →
+// shared/voice/wav.ts), WAV only, silence checked once – so a microphone take is not a MediaRecorder's but the app's one capture
+// (pcm-recorder.ts: lib/microphone.ts's blocks as a 16 kHz mono WAV); MediaRecorder stays only for video and the screen.
 // States: idle → preparing → ready (preview live) → recording → recorded (playback) → retake.
 // Desktop arms the Electron media permission from the user gesture first; the PWA falls back
 // to the OS recorder (<input capture>) when getUserMedia/MediaRecorder are missing or denied.
@@ -21,12 +23,15 @@
 
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { openMicrophone } from '../../lib/microphone.ts';
 import { bridge, platform } from '../../lib/platform.ts';
 import { dropTake as dropStored, loadTake, saveTake } from '../../pwa/idb.ts';
 import type { StoredTake } from '../../pwa/idb.ts';
 import { deviceConstraint, holdTake, releaseTake, rememberedDevice, takeBusy, useDeviceChoice } from './media-devices.ts';
 import type { CaptureMode } from './media-devices.ts';
 import { openMediaStream } from './media-stream.ts';
+import { PcmRecorder } from './pcm-recorder.ts';
+import type { TakeRecorder } from './pcm-recorder.ts';
 
 export type RecordMode = 'audio' | 'video' | 'screen';
 export type RecorderState = 'idle' | 'preparing' | 'ready' | 'recording' | 'recorded' | 'error';
@@ -40,19 +45,18 @@ export interface Take {
 
 // VP8 before VP9: Chromium's software VP9 encoder took 2–7 s (longer on a busy PC) to its first
 // data – that long "Starting…" after Record – and far more CPU while recording; VP8 starts at once.
-const TYPES: Record<'audio' | 'video', string[]> = {
-  audio: ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'],
-  video: ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'],
-};
+const VIDEO_TYPES = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
 
-function pickType(kind: 'audio' | 'video'): string | undefined {
+function pickVideoType(): string | undefined {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return undefined;
-  return TYPES[kind].find((type) => MediaRecorder.isTypeSupported(type));
+  return VIDEO_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
 }
 
 /** True when this browser can record live; otherwise the widget offers the OS recorder. */
 export function canRecordLive(mode: RecordMode): boolean {
-  if (typeof MediaRecorder === 'undefined' || typeof navigator === 'undefined' || !navigator.mediaDevices) return false;
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices) return false;
+  if (mode === 'audio') return typeof AudioContext !== 'undefined' && typeof navigator.mediaDevices.getUserMedia === 'function'; // the app's capture, no MediaRecorder
+  if (typeof MediaRecorder === 'undefined') return false;
   if (mode === 'screen') return platform === 'desktop' || typeof navigator.mediaDevices.getDisplayMedia === 'function';
   return typeof navigator.mediaDevices.getUserMedia === 'function';
 }
@@ -76,9 +80,12 @@ export async function armMedia(kinds: CaptureMode[]): Promise<void> {
 }
 
 export async function openStream(mode: RecordMode, camera: string, device: string | undefined): Promise<MediaStream> {
-  await armMedia(mode === 'audio' ? ['audio'] : ['audio', 'video']);
+  if (mode === 'audio') { // the app's one microphone (it arms the gate itself); a missing chosen device falls back to the default
+    const audio = (value: MediaStreamConstraints) => openMicrophone(undefined, { constraints: typeof value.audio === 'object' ? value.audio : undefined }).then((mic) => mic.stream);
+    return openMediaStream(audio, { audio: deviceConstraint(device) });
+  }
+  await armMedia(['audio', 'video']);
   const open = (constraints: MediaStreamConstraints) => openMediaStream((value) => navigator.mediaDevices.getUserMedia(value), constraints);
-  if (mode === 'audio') return open({ audio: { ...deviceConstraint(device), echoCancellation: true, noiseSuppression: true } });
   if (mode === 'video') {
     // A chosen camera wins over the block's front/back hint; the microphone is the one chosen for audio.
     const facingMode = camera === 'back' ? 'environment' : camera === 'front' ? 'user' : undefined;
@@ -193,7 +200,7 @@ export function endUnsaved(recorder: RecorderLike): void {
 
 interface Live {
   stream: MediaStream | null;
-  recorder: MediaRecorder | null;
+  recorder: TakeRecorder | null;
   take: Take | null;
   timer: ReturnType<typeof setInterval> | null;
   gone: boolean;
@@ -321,10 +328,10 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     const current = live.current.stream;
     if (!current) return;
     const kind = mode === 'audio' ? 'audio' : 'video';
-    const mimeType = pickType(kind);
-    let recorder: MediaRecorder;
+    const mimeType = mode === 'audio' ? 'audio/wav' : pickVideoType();
+    let recorder: TakeRecorder;
     try {
-      recorder = new MediaRecorder(current, mimeType ? { mimeType } : undefined);
+      recorder = mode === 'audio' ? new PcmRecorder(current) : new MediaRecorder(current, mimeType ? { mimeType } : undefined);
     } catch (err) {
       setError(friendlyError(err));
       moveTo('error');
@@ -334,7 +341,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     let startedAt: number | null = null; // the time and maxSeconds count once the recorder records
     devices.chooser?.pause(); // no device switch mid-take
     live.current.stored = recordTake(recorder, {
-      key, type: mimeType || `${kind}/webm`,
+      key, type: mimeType || `${kind}/webm`, // an audio take is always audio/wav (pcm-recorder.ts)
       onStart: () => {
         startedAt = Date.now();
         if (!live.current.gone) setStarted(true);

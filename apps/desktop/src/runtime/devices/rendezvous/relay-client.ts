@@ -6,12 +6,13 @@
 // (rendezvous/tunnel.ts – the last fallback) and passes sealed connect requests for PCs found by
 // Remote ID (B-084: also by the IDs my chains prove – Eine-ID 22.11.2026: `chains` [company, me] go with hello and update,
 // `chain` the first of them for a server from before; a found entry counts when its
-// own ID or its chain proves the ID). Reconnects with backoff after a failure (1 s … 1 min, one-shot timers); a host resume
+// own ID or its chain proves the ID). Reconnects with backoff after a failure (1 s … 30 s, PACE.link, one-shot timers); a host resume
 // probes the connection once (nudge). The server pings every 30 s; no ping or message for 90 s ends
 // the connection (one watchdog timer, re-armed by traffic – no polling).
 // A malicious server can drop traffic or hand out wrong addresses (the pinned-key handshake refuses
 // them) but not make this PC hold much: incoming tunnels need the opener's signed ephemeral key and
 // are capped (2 per PC, 32 in all); a send buffer the server does not drain ends the tunnel.
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a copied ladder 1, 2, 5, 15, 30, 60 s.
 // Owns: the server connection, its requests and tunnels. Never: trusts a box key that its pinned
 // or registered device key did not sign, accepts a tunnel from an unpinned PC, or logs keys.
 
@@ -23,6 +24,7 @@ import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { PAIR_INFO, TUNNEL_INFO, boxSigned, boxText, fromSender, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Box } from './seal.ts';
 import { RelayTunnel } from './tunnel.ts';
+import { againIn, PACE } from '../../../shared/flow/again.ts';
 
 export interface RelayPeer { fp: string; pub: string }
 export interface RelayEntry { fp: string; pub: string; box: string; chain?: unknown }
@@ -49,7 +51,6 @@ export interface RelayClientDeps {
   now?: () => number;
 }
 
-const BACKOFF_MS = [1_000, 2_000, 5_000, 15_000, 30_000, 60_000];
 const WATCHDOG_MS = 90_000;
 const PROBE_MS = 5_000;
 const OPEN_TIMEOUT_MS = 10_000;
@@ -388,7 +389,7 @@ export class RelayClient {
     if (code === 4000) this.error = 'The meeting server refused this PC';
     else if (wasReady) this.error = 'Connection to the meeting server lost';
     else this.error ??= 'The meeting server is not reachable';
-    if (code === 4009) this.attempt = Math.max(this.attempt, 3); // another start of this PC took over
+    if (code === 4009) this.attempt = Math.max(this.attempt, 4); // another start of this PC took over: wait ≥ 16 s (PACE.link)
     this.failed(this.error);
   }
 
@@ -397,7 +398,7 @@ export class RelayClient {
     if (!this.url || this.stopped) { this.setStatus('off'); return; }
     this.setStatus('error');
     if (this.retry !== undefined) return;
-    const base = BACKOFF_MS[Math.min(this.attempt, BACKOFF_MS.length - 1)];
+    const base = againIn(this.attempt + 1, PACE.link);
     const delay = Math.round(base * (0.8 + 0.4 * (this.deps.random ?? Math.random)()));
     this.attempt++;
     this.retry = this.timers.set(() => { this.retry = undefined; this.connect(); }, delay);

@@ -1,6 +1,6 @@
 // UI composition root (desktop window and PWA – one bundle).
 // Order matters: on desktop the runtime connector is claimed before anything else, then appearance (no flash),
-// routing/layout, then – in the browser build – this device's copy of the last data (pwa/offline-cache.ts) and pairing (it
+// routing/layout, then – in the browser build – this device's copy of the last data and chats (pwa/device-copy.ts) and pairing (it
 // must finish before the first WebSocket Hello), then the first render (the frame), event wiring, the repair watch,
 // the person's theme.css, desktop bridge glue and finally the RPC connection.
 // Owns: startup order and the few global effects (theme-color, the theme.css style). Never: view logic, data
@@ -19,7 +19,7 @@ import { startRepairWatch } from './repair/repair-state.ts';
 import { rememberLastChat } from './shell/navigation.ts';
 import { theme, watchTheme } from './blocks/host.ts';
 import { startPwa } from './pwa/install.ts';
-import { restoreOfflineCopy } from './pwa/offline-cache.ts';
+import { restoreDeviceCopy } from './pwa/device-copy.ts';
 import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
@@ -59,7 +59,7 @@ async function boot(): Promise<void> {
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
   watchLayout();
   if (platform === 'pwa') {
-    void restoreOfflineCopy(); // 19.11.2026: the whole app with its last data until the PC answers (pwa/offline-cache.ts)
+    void restoreDeviceCopy(); // 19.11.2026: the whole app with its last data until the PC answers; 29.11.2026: each chat opens with its newest lines at once – one restore (pwa/device-copy.ts)
     await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
   }
   // The first paint is the frame (19.11.2026, D1) – after pairing, since a mounted view may call the PC (rpc.call starts

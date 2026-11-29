@@ -6,6 +6,8 @@
 // else is connected. A route that fails before
 // anything was made or charged (account, key, URL or model unusable – generate-http.ts mayFallBack) hands the
 // request to the fallback; one that may have been charged never does (no blind retry).
+// Einfach-Runde 29.11.2026: the route and its fallback are the two ways of flow/ways.ts tryWays (movesOn = mayFallBack and
+// not stopped); each route keeps its own deadline inside runRoute.
 // Owns: the route choice, the fallback rule and the run of a route. Never: stores files or books usage.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -15,6 +17,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { codexImage, codexImageAccount } from './codex-image.ts';
 import { DEADLINE_MS, generateMedia, mayFallBack, notSetUp, resolveTarget, type GenerateOptions, type GenerateServices, type MediaTarget } from './generate.ts';
 import { localVoiceReady, speakLocally } from './generate-local.ts';
+import { missOf, NoWay, tryWays, type Way } from '../flow/ways.ts';
 import type { Generated, GenerationKind, GenerationRequest } from './providers/types.ts';
 
 export type RouteServices = GenerateServices & Pick<RuntimeServices, 'engines' | 'paths' | 'log' | 'stt'>;
@@ -83,14 +86,18 @@ export async function runRoute(s: RouteServices, route: Route, request: Generati
  */
 export async function generateRouted(s: RouteServices, routes: Routes, request: GenerationRequest, options: GenerateOptions & { agentId?: string; onStatus?: (note: string) => void } = {}): Promise<Made & { note?: string }> {
   if (!routes.first) throw routes.error ?? new WorkforceError('unavailable', 'This kind of media cannot be made here.');
+  const first = routes.first;
+  const fallback = routes.fallback;
+  const ways: Way<Made>[] = [{ name: first.via, run: () => runRoute(s, first, request, options) }];
+  if (fallback && fallback.via !== 'model') {
+    ways.push({ name: fallback.via, run: () => { options.onStatus?.(`trying ${SOURCE[fallback.via]}`); return runRoute(s, fallback, request, options); } });
+  }
   try {
-    const made = await runRoute(s, routes.first, request, options);
-    return routes.note && routes.first.via !== 'model' ? { ...made, note: `${routes.note} Made with ${SOURCE[routes.first.via]} instead.` } : made;
+    // Each route keeps its own deadline inside runRoute (generate.ts DEADLINE_MS, the plan's, the local voice's by text length).
+    const { value, by, misses } = await tryWays(ways, { signal: options.signal, movesOn: (error) => mayFallBack(error) && !options.signal?.aborted });
+    if (by === first.via) return routes.note && first.via !== 'model' ? { ...value, note: `${routes.note} Made with ${SOURCE[first.via]} instead.` } : value;
+    return { ...value, note: `${(missOf(misses, first.via) as WorkforceError).message} Made with ${SOURCE[value.via as 'plan' | 'local']} instead.` };
   } catch (error) {
-    const fallback = routes.fallback;
-    if (!fallback || fallback.via === 'model' || !mayFallBack(error) || options.signal?.aborted) throw error;
-    options.onStatus?.(`trying ${SOURCE[fallback.via]}`);
-    const made = await runRoute(s, fallback, request, options);
-    return { ...made, note: `${(error as WorkforceError).message} Made with ${SOURCE[fallback.via]} instead.` };
+    throw error instanceof NoWay && error.cause !== undefined ? error.cause : error; // the last route's own error
   }
 }

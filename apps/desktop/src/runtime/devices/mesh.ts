@@ -38,7 +38,6 @@ import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
 import { sendWake, wakeKey, type Waker } from './wake.ts';
 
 export type { Timers };
-export { BACKOFF_MS } from './mesh-retry.ts';
 
 export interface MeshDeps {
   db: Db;

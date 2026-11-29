@@ -52,8 +52,8 @@ test('send: per-conversation monotonic seq, ordering across chats, events, previ
   h.chats.status(a.id, { type: 'note', text: 'Switched model' });
   const summary = h.chats.summary(a.id);
   assert.equal(summary.unread, 1);
-  assert.equal(summary.lastPreview?.text, 'Reply one');
-  assert.equal(summary.lastPreview?.authorId, 'ag_tom');
+  assert.equal(summary.last?.body, 'Reply **one**\nsecond line', 'the newest row whole, as messages.list returns it – no excerpt');
+  assert.equal(summary.last?.authorId, 'ag_tom');
   h.chats.markRead(a.id, 'human', 7);
   assert.equal(h.chats.summary(a.id).unread, 0);
   // Human writing marks the chat read.

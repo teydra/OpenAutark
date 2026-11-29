@@ -217,8 +217,10 @@ export class SplitServiceImpl implements SplitService {
     const notes = workerNotes(this.core.deps.runs, group, split, splits);
     const told = this.notes.get(splitId) ?? []; // B-083: what was told to it before it started
     this.notes.delete(splitId);
-    // Live test L7: an attempt after a restart's put-back is told why it runs again (before the recap of the cut attempt's calls).
-    return this.runner.restarted(splitId) ? [...notes, ...told, { text: RESTART_NOTE, at: this.core.now() }] : [...notes, ...told];
+    // Live test L7: an attempt after a restart's put-back is told why it runs again (before the recap of the cut attempt's calls);
+    // Einfach-Runde 29.11.2026: so is a part that waited for an account (holds.note) – one wording, agents/restart-note.ts.
+    const again = this.runner.restarted(splitId) ? RESTART_NOTE : this.runner.holds.note(splitId);
+    return again ? [...notes, ...told, { text: again, at: this.core.now() }] : [...notes, ...told];
   }
 
   noteFor(splitId: string, text: string): boolean {

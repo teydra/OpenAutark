@@ -135,6 +135,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
     bar,
     close: () => {
       if (keyed) electron.globalShortcut.unregister(FLOAT_KEYS);
+      bar.dispose(); // no retry timer outlives the window
       if (!win.isDestroyed()) win.destroy();
     },
   };

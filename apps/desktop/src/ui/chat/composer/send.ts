@@ -7,6 +7,8 @@
 // field empties at once and the draft is fresh for the next message (level back to normal); once the outbox holds the
 // line the saved draft is emptied too. The outbox gives the line to the PC and, on a refusal, back to the field – the
 // composer never waits on the network for it.
+// Einfach-Runde 29.11.2026: the draft becomes the outbox entry – the same object (`...saved`) with the id, the time and what
+// goes out added; no second copy of its fields is made.
 // The composer sends `silent: true` only for a silent message, never `silent: false`.
 // 16.11.2026: a key in the text is stored by the runtime before the message (runtime/secrets/text-capture.ts); the
 // message comes back with its handle, and one notice in the status line says so (message-keys.ts noteSavedKeys).
@@ -14,7 +16,6 @@
 
 import { newId } from '../../../shared/ids.ts';
 import type { MessageLevel } from '../../../shared/model/chat.ts';
-import type { ParamsOf } from '../../../shared/api/methods.ts';
 import { clearDraft, draftFor, emptyDraft } from './draft.ts';
 import { takeDraftSpeech } from './draft-speech.ts';
 import { marksFor } from './draft-marks.ts';
@@ -39,20 +40,11 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const body = send.body.trim();
   const speech = takeDraftSpeech(conversationId);
   const marks = marksFor(saved.text, saved.marks, body);
-  const params: ParamsOf<'messages.send'> = {
-    conversationId, body,
-    attachments: saved.attachments.length ? saved.attachments : undefined,
-    secrets: saved.secrets?.length ? saved.secrets : undefined,
-    mentions: send.mentions(body),
-    priority: level === 'important' ? 'important' : 'normal', ...(level === 'silent' ? { silent: true } : {}),
-    clientId: id, replyTo: saved.replyTo,
-    ...(speech ? { speech } : {}),
-    ...(marks ? { marks } : {}),
-  };
   const empty = emptyDraft(conversationId);
   return queueLine({
-    id, conversationId, at: Date.now(), params,
-    draft: { text: saved.text, secrets: saved.secrets, level: saved.level, replyTo: saved.replyTo, marks: saved.marks },
-    ...(speech ? { dictated: true as const } : {}),
+    ...saved,
+    id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level,
+    ...(speech ? { speech } : {}),
+    ...(marks ? { sentMarks: marks } : {}),
   }, () => { if (draftFor(conversationId).peek() === empty) clearDraft(conversationId); });
 }

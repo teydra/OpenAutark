@@ -19,7 +19,7 @@ import { rpc } from '../lib/rpc.ts';
 import { go, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
-import { agents, conversations, isMobile, removeById, upsertById } from '../lib/store.ts';
+import { agents, isMobile, removeById, upsertById, upsertChat } from '../lib/store.ts';
 import { dropPerson, upsertPerson } from '../lib/people.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { directReachable, messageMember, openDirect } from '../chat/direct.ts';
@@ -44,7 +44,7 @@ export async function exportAgent(agent: Agent): Promise<void> {
 async function connectTelegram(agent: Agent): Promise<void> {
   try {
     const chat = await rpc.call('chats.direct', { memberId: agent.id });
-    upsertById(conversations, chat);
+    upsertChat(chat);
     go.chat(chat.id);
     setChatPanel(chat.id, 'details');
   } catch (error) {

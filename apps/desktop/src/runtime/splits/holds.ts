@@ -4,16 +4,15 @@
 // makes every held part due at once; one timer per earliest due time pumps then (no polling). A part waits at most a day
 // in all (REDELIVERY_MAX_AGE_MS from its first hold); after that its end counts like any retryable failure. In memory: a
 // restart starts held parts again (reconcile pumps).
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – the pause is againIn(holds, PACE.work).
+// A held part's next attempt reads one line why it runs again (note(), agents/restart-note.ts; service.inputFor puts it in its input).
 // Owns: the due times of held parts and their wake-up. Never: starts a part (the runner pumps) or reads its runs.
 
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { REDELIVERY_MAX_AGE_MS } from '../agents/redelivery.ts';
 import { OutageTracker } from '../agents/outages.ts';
-
-/** The longest pause between two tries of a held part. */
-const RECHECK_MS = 30 * 60_000;
-/** The shortest hold (the first one; each further hold doubles it up to RECHECK_MS). */
-export const MIN_HOLD_MS = 60_000;
+import { restartNote } from '../agents/restart-note.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 
 export const WAIT_TEXT = 'No account can run it right now (a usage limit or an outage); it starts again when one can.';
 
@@ -32,16 +31,24 @@ export class SplitHolds {
     this.due = due;
   }
 
-  /** Holds a part – a minute, doubling with each hold up to RECHECK_MS; false once it has waited a day (then its end counts as usual). */
+  /** Holds a part – a minute, doubling with each hold up to 30 min (PACE.work); false once it has waited a day (then its end counts as usual). */
   hold(splitId: string, _accounts: readonly Account[]): boolean {
     const now = this.now();
     const first = this.since.get(splitId)?.at ?? now;
     if (now - first >= REDELIVERY_MAX_AGE_MS) { this.until.delete(splitId); return false; } // its day is kept: it never waits again
     const count = (this.since.get(splitId)?.count ?? 0) + 1;
     this.since.set(splitId, { at: first, count });
-    this.until.set(splitId, Math.min(now + Math.min(RECHECK_MS, MIN_HOLD_MS * 2 ** (count - 1)), first + REDELIVERY_MAX_AGE_MS));
+    this.until.set(splitId, Math.min(now + againIn(count, PACE.work), first + REDELIVERY_MAX_AGE_MS));
     this.arm();
     return true;
+  }
+
+  /**
+   * The line the part's next attempt reads when it was held for an account (agents/restart-note.ts, the one wording of a
+   * restart); undefined for a part that was never held. Kept until the part ends (clear).
+   */
+  note(splitId: string): string | undefined {
+    return this.since.has(splitId) ? restartNote({ cause: 'wait', part: true }) : undefined;
   }
 
   /** The part is held and not due yet. */

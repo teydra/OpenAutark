@@ -10,13 +10,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FeedbackService } from '../../../src/runtime/feedback/service.ts';
-import type { FeedbackPayload } from '../../../src/runtime/feedback/delivery.ts';
+import { sendFeedback } from '../../../src/runtime/feedback/report.ts';
+import type { FeedbackPayload } from '../../../src/shared/feedback/payload.ts';
 import { generateReceiverKeys, openReport } from '../../../src/runtime/feedback/seal.ts';
 import { coveredPng, fillBlack } from '../../../src/runtime/tools/builtin/feedback-cover.ts';
 import { blockRefusal } from '../../../src/runtime/tools/builtin/feedback-images.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
-import { FEEDBACK_TOOL, feedbackReport, feedbackTools } from '../../../src/runtime/tools/builtin/feedback.ts';
+import { FEEDBACK_TOOL, feedbackReport, feedbackTools, resetFiled } from '../../../src/runtime/tools/builtin/feedback.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agreementsSection } from '../../../src/runtime/security/agreements.ts';
 import { decodePng, encodePng, type RawImage } from '../../../src/runtime/computer/png.ts';
@@ -107,11 +107,14 @@ function setup(options: { mode?: SecurityMode; host?: boolean } = {}) {
     security: { current: () => ({ mode }) },
     tools: { get: (name: string) => (name === 'computer.screenshot' ? shotTool : undefined) },
   } as unknown as RuntimeServices;
-  const service = new FeedbackService({ services: () => s, receiver: { publicKey: team.publicKey, project: PROJECT, apiKey: API_KEY }, fetch: box.fetch, os: 'test' });
-  const tool = feedbackReport(() => service);
+  resetFiled();
+  const config = { publicKey: team.publicKey, project: PROJECT, apiKey: API_KEY };
+  const sent: string[] = [];
+  // the tool writes through the runtime's one command (report.ts), the very command the test also calls itself below
+  const tool = feedbackReport(async (services, row) => { const done = await sendFeedback(services, { ...row, os: 'test' }, config, box.fetch); sent.push(done.id); return done; });
   const ctx: ToolContext = { agent: { id: 'ag_1', name: 'Mira' } as ToolContext['agent'], runId: 'run_1', conversationId: 'cv_1', mode: 'general', services: s, signal: new AbortController().signal, status: () => undefined };
   const opened = (): FeedbackPayload[] => [...box.docs.values()].map((sealed) => JSON.parse(openReport(team.privateKey, sealed).toString('utf8')));
-  return { s, tool, ctx, box, opened, service, asked, reclaimed, workspace, setMode: (next: SecurityMode) => { mode = next; } };
+  return { s, tool, ctx, box, opened, sent, config, asked, reclaimed, workspace, setMode: (next: SecurityMode) => { mode = next; } };
 }
 
 const result = (output: ToolOutput) => JSON.parse(output.content[0].type === 'text' ? output.content[0].text : '{}') as Record<string, unknown>;
@@ -127,10 +130,9 @@ test('feedback.report sends at once: the covered screen and an image file, each 
   const answer = result(output);
   assert.equal(answer.ok, true, JSON.stringify(answer));
   assert.equal(answer.images, 2, JSON.stringify(answer));
-  const [report] = t.service.list();
-  assert.equal(report.status, 'sent');
-  assert.equal(answer.number, reportNumber(report.receiptId));
-  assert.equal(report.imageFileIds?.length, 2);
+  assert.equal(t.sent.length, 1);
+  assert.equal(answer.number, reportNumber(t.sent[0]), 'the number of the row\'s document id');
+  assert.deepEqual([...t.box.docs.keys()], t.sent, 'ONE new row, under that id');
   assert.deepEqual(t.asked.map((ask) => ask.cover), [[{ x: 0, y: 0, w: 0.5, h: 0.5 }], [{ x: 0, y: 0, w: 0.5, h: 0.5 }]], 'fractions of each image, as given');
   assert.ok(t.asked.every((ask) => ask.maxBytes === imageBudget(2)));
   const [letter] = t.opened();
@@ -141,7 +143,7 @@ test('feedback.report sends at once: the covered screen and an image file, each 
     assert.deepEqual(at(pixels, 0, 0), [0, 0, 0], 'covered');
     assert.deepEqual(at(pixels, pixels.width - 1, pixels.height - 1), [255, 255, 255], 'the rest stays');
   }
-  assert.equal(t.reclaimed.length, 2, 'the originals of the screen and the path are queued for clean-up');
+  assert.equal(t.reclaimed.length, 4, 'the originals of the screen and the path and the covered copies (only for this row) are queued for clean-up');
 });
 
 test('headless: a PNG is covered here; an image that cannot be covered is not sent and the answer says why', async () => {
@@ -218,15 +220,14 @@ test('the same text within 24 h is counted, not sent again; at most 5 new report
   const file = (text: string, screen = false) => t.tool.run({ kind: 'bug', text, ...(screen ? { screen } : {}) }, t.ctx);
   const first = result(await file('Key sk-proj-AbCdEfGhIjKlMnOpQrStUv123 shows in the log'));
   assert.equal(first.ok, true);
-  const [stored] = t.service.list();
-  assert.equal(stored.author, 'ag_1');
-  assert.equal(stored.context.runId, 'run_1');
+  const [stored] = t.opened();
+  assert.equal(stored.fromAgent, true, 'marked as an agent\'s');
   assert.equal(stored.text.includes('sk-proj-AbCd'), false);
   const again = result(await file('  KEY sk-proj-AbCdEfGhIjKlMnOpQrStUv123 shows IN the log ', true));
   assert.match(String(again.note), /Already reported/);
   assert.equal(again.number, first.number);
   assert.equal(t.box.docs.size, 1, 'one letter');
-  assert.equal(t.reclaimed.length, 2, 'the repeat\'s screen and its covered copy go to clean-up');
+  assert.equal(t.reclaimed.length, 0, 'a repeat takes no images');
   for (let index = 2; index <= 5; index += 1) assert.equal(result(await file(`Distinct problem number ${index}`)).ok, true);
   const sixth = await file('A sixth distinct problem');
   assert.equal(sixth.isError, true);
@@ -239,4 +240,26 @@ test('the person\'s "messages" switch gates it, as it gates the RPC path for the
   const action = tool.describe!({ kind: 'bug', text: 'Something is off' }, {} as ToolContext);
   assert.deepEqual(needsOf(tool, { kind: 'bug', text: 'Something is off' }, action, { agentId: 'ag_1' }), [{ capability: 'message' }]);
   assert.deepEqual(needsOf(tool, { kind: 'bug', text: 'x', paths: ['C:/shots/a.png'] }, action, { agentId: 'ag_1' }).map((need) => need.capability), ['message', 'read'], 'and a path is read');
+});
+
+test('the agent\'s tool writes through the same one command: a letter the page\'s builder reads alike, ONE new row, nothing kept, not sent when the mailbox is away', async () => {
+  const t = setup();
+  const answer = result(await t.tool.run({ kind: 'bug', text: 'The Tasks page stays empty after a restart' }, t.ctx));
+  assert.equal(answer.ok, true);
+  const [letter] = t.opened();
+  const keys = Object.keys(letter).sort();
+  assert.deepEqual(keys.filter((key) => !['company', 'view', 'diagnostics'].includes(key)), ['appVersion', 'createdAt', 'fromAgent', 'id', 'kind', 'os', 'text', 'v'], 'the one letter of shared/feedback/payload.ts');
+  const direct = await sendFeedback(t.s, { kind: 'idea', text: 'Direct call of the command', os: 'test' }, t.config, t.box.fetch);
+  assert.equal(t.box.docs.size, 2, 'the tool and the command write the same kind of row: one new document each');
+  assert.ok(t.box.docs.has(direct.id));
+  const away = feedbackReport(async (services, row) => sendFeedback(services, row, t.config, (async () => { throw new TypeError('offline'); }) as unknown as typeof fetch));
+  const failed = result(await away.run({ kind: 'bug', text: 'Another problem, offline' }, t.ctx));
+  assert.equal(failed.ok, false);
+  assert.match(String(failed.note), /Not sent yet.*try again later/);
+  assert.equal(t.box.docs.size, 2, 'no row; and no list of reports on this side to resend from');
+  assert.doesNotMatch(String(failed.note), /\b(the|your) PC\b/i);
+  const description = feedbackTools[0].description;
+  assert.match(description, /^I read this when something in Autark does not work/);
+  assert.match(description, /anonymous and without private data \(no names, e-mails, keys or file contents\)/);
+  assert.doesNotMatch(description, /\b(must|may|allowed|only if|you)\b/i);
 });

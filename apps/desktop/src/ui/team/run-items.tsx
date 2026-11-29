@@ -117,21 +117,15 @@ function remember(runId: string, items: RunItem[]): void {
   if (finished.size > CACHE_MAX) finished.delete(finished.keys().next().value!);
 }
 
-const held = new Map<Topic, number>();
-
-/** Subscribes `runs:<agentId>` for one more holder; the returned release unsubscribes after the last. */
+/** Subscribes `runs:<agentId>` for one more holder (rpc counts the holders); the returned release lets go once. */
 export function holdRunsTopic(agentId: string): () => void {
   const topic: Topic = `runs:${agentId}`;
-  const count = held.get(topic) ?? 0;
-  held.set(topic, count + 1);
-  if (!count) rpc.subscribe([topic]);
+  rpc.subscribe([topic]);
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    const left = (held.get(topic) ?? 1) - 1;
-    if (left > 0) held.set(topic, left);
-    else { held.delete(topic); rpc.unsubscribe([topic]); }
+    rpc.unsubscribe([topic]);
   };
 }
 

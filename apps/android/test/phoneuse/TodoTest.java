@@ -202,8 +202,8 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("deliver(link, text, post, requiredPicture(picture))")
-                && button.contains("deliver(link, text, quick, requiredPicture(picture))")
+        check(button.contains("deliver(link, text, post, requiredPicture(picture), voice)")
+                && button.contains("deliver(link, text, quick, requiredPicture(picture), audio)")
                 && button.contains("Nicht gesendet – kein Screenshot möglich."));
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
@@ -219,7 +219,7 @@ public final class TodoTest {
         check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
-        check(button.contains("String[] chat = deliver(link, text, post, requiredPicture(picture));") && button.contains("BubbleChat.send(target[0], text, attachments, from.clientId(), false)"));
+        check(button.contains("String[] chat = deliver(link, text, post, requiredPicture(picture), voice);") && button.contains("BubbleChat.send(target[0], text, attachments, from.clientId(), false)"));
         // task_cxs4s3pt: the bubble never makes a to-do – no tasks.quickCreate, the line goes to the chat ui.state names, no other is guessed
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\"") && !button.contains("chats.list"));
         String target = button.substring(button.indexOf("private String[] chatTarget("), button.indexOf("private List<String[]> upload("));

@@ -77,7 +77,7 @@ export interface TurnRequest {
   /** Runde „Halb“ 21.11.2026: other chats due at the turn's start, riding along – their notes; their unseen lines come with them (agents/turn-riders.ts). */
   riders?: Array<{ conversationId: string; notes: Array<{ text: string; at: number; reason?: WakeReason }> }>;
   /** An earlier attempt in this same run failed; the next input can explain its retry. */
-  interruption?: { at: number; reason: string };
+  interruption?: { at: number; reason: string; /** The restart line the retry reads (agents/restart-note.ts). */ note?: string };
   signal: AbortSignal;
   control: TurnControl;
   /** Short live status ("running tests"). */

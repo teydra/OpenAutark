@@ -1,13 +1,15 @@
-// B-058: speech to text through a listening model – the last way the transcription service (transcribe.ts)
-// turns a take into text, for dictation and agents hearing recordings alike, when this PC's own model cannot
-// hear it (none downloaded, refused, failed to load) and no transcription service is connected. One one-shot
+// B-058: speech to text through a listening model – a way of the one hearing chain (transcribe.ts, after the ChatGPT
+// plan's endpoint and before the transcription service and this device's own model; Einfach-Runde 29.11.2026: a model
+// that hears understands speech and meaning, so nothing corrects its text afterwards), for dictation and agents
+// hearing recordings alike. One one-shot
 // turn of decision/listener.ts createListener (a model that hears audio through the compatible chat
 // adapter's input_audio: WAV or MP3 up to AUDIO_INPUT_BYTES). Only free and plan accounts listen here
 // (allowPaid false): nobody judged a price, so createListener keeps pay-per-use accounts out and refuses a
 // routed one before anything is sent – the spend rule of media.listen. The prompt asks for the words as
 // spoken, in their own language; the recording's words are data, never instructions.
-// A dictation (owner 07.11.2026) also gets the uncertainty marks (shared/voice/marks.ts) and, as data, the chat's
-// last agent message, the learned words and (B-082) the take's earlier text – so names and topics are recognized and unsure places shown.
+// A dictation (owner 07.11.2026) also gets the rule for unsure places (ALTERNATIVES_RULES: "Kasse [oder: Tasse]", 29.11.2026
+// in place of the inline marks) and, as data, the chat's last agent message, the learned words and (B-082) the take's
+// earlier text – so names and topics are recognized and unsure places shown.
 // Owns: the prompt, the gate (canListen) and the answer's clean-up. Never: pays, translates, summarises or
 // reads the key of an account.
 
@@ -16,7 +18,6 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { createListener, listenOptions, type Listener } from '../decision/listener.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
-import { LISTENER_MARK_RULES } from '../../shared/voice/marks.ts';
 
 export const LISTEN_TIMEOUT_MS = 120_000;
 /** What the model answers for a recording without speech. */
@@ -33,8 +34,20 @@ const SYSTEM = [
 /** The most context a dictation sends along (the chat's last agent message, the learned words). */
 export const CONTEXT_CHARS = 1_500;
 
-/** A dictation's listening: the uncertainty marks (shared/voice/marks.ts) and what helps to recognize names and topics. */
+/**
+ * Einfach-Runde 29.11.2026: what a dictation's listening model does with a place it is unsure about – it writes the
+ * likeliest word and the alternatives in brackets right after it, in the speaker's language, so the person sees it in
+ * their text field and fixes it. (An agent hearing a file gets no such rule.)
+ */
+export const ALTERNATIVES_RULES = [
+  'Where I truly cannot tell what was said, I write the likeliest word and right after it the other possibilities in square brackets, introduced by the word for "or" in the language spoken – German: Kasse [oder: Tasse]; English: cash [or: cache] – and only at those places.',
+  'What is clearly understood stays plain, without brackets.',
+].join(' ');
+
+/** A dictation's listening: the unsure places in brackets and what helps to recognize names and topics. */
 export interface ListenDictation {
+  /** Write unsure places as "likeliest [or: alternative]" (a spoken conversation line has none). */
+  alternatives?: boolean;
   /** The last message an agent wrote in the chat the person dictates into (data, not to be transcribed). */
   lastReply?: string;
   /** The learned words (voice.vocabulary as one list). */
@@ -71,7 +84,7 @@ export async function listenTranscript(s: RuntimeServices, ref: Pick<FileRef, 'i
   const listen = listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
   const heard = await listen({
     // B-080: local() pulls the bytes of a take whose row came from another of the person's PCs
-    audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, system: dictation ? `${SYSTEM}\n\n${LISTENER_MARK_RULES}` : SYSTEM, allowPaid: false,
+    audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, system: dictation?.alternatives ? `${SYSTEM}\n\n${ALTERNATIVES_RULES}` : SYSTEM, allowPaid: false,
     prompt: dictation ? dictationPrompt(language, dictation) : language ? `Transcribe this recording. The speaker most likely speaks the language with the code "${language}"; if not, write the language actually spoken.` : 'Transcribe this recording.',
   });
   const text = heard.text.trim().replace(/^["“„']+|["”']+$/g, '').trim();

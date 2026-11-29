@@ -70,6 +70,7 @@ public final class PlanHearingTest {
         rests();
         missed();
         proof();
+        keeping();
         System.out.println("PlanHearingTest: " + assertions + " assertions passed");
     }
 
@@ -175,6 +176,97 @@ public final class PlanHearingTest {
         check("NHAmZpVGM9Iux17oMpmZVQhS8b6IzPZsrkIYi8qbOabNoAil2qgYaAbPepQM0xaOvJWGZBdlI9nJEHsyUQcjAg".equals(params.get("proof")), "the device key's signature: the PC test's vector");
         check(Long.valueOf(NOW).equals(params.get("at")) && "de".equals(params.get("language")) && Boolean.TRUE.equals(params.get("fresh")), "at, language and fresh go along");
         check(!PlanHearing.loginParams(seed, "dev_phone", NOW, null, false).containsKey("fresh"), "no fresh, no language: left out");
+    }
+
+    /** A fake keep: texts by place, every save/forget recorded; can throw. */
+    private static final class Kept implements PlanHearing.Keep {
+        final Map<String, String> texts = new LinkedHashMap<>();
+        final List<String> saved = new ArrayList<>();
+        final List<String> forgotten = new ArrayList<>();
+        boolean throwing;
+        @Override public String load(String place) { if (throwing) throw new IllegalStateException("keystore"); return texts.get(place); }
+        @Override public void save(String place, String value) { if (throwing) throw new IllegalStateException("keystore"); texts.put(place, value); saved.add(place); }
+        @Override public void forget(String place) { if (throwing) throw new IllegalStateException("keystore"); texts.remove(place); forgotten.add(place); }
+    }
+
+    private static String keptText(String asked, String token, long expires) {
+        return "{\"asked\":" + (asked == null ? "null" : "\"" + asked + "\"") + ",\"token\":\"" + token + "\",\"account\":\"acct-kept\",\"language\":\"de\",\"expires\":" + expires + "}";
+    }
+
+    private static void keeping() throws Exception {
+        // (a) a login from the PC is saved to the keep
+        PlanHearing.forgetAll();
+        Kept keep = new Kept();
+        Pc pc = new Pc(NOW + 3_600_000);
+        pc.place = "http://keep-a.localhost:1";
+        Http http = new Http().answer(200, "{\"text\":\"a\"}");
+        check("a".equals(new PlanHearing(pc, http, () -> NOW, keep).hear(WAV, "audio/wav", "de")), "heard with a keep");
+        check(keep.saved.equals(List.of(pc.place)) && keep.texts.get(pc.place).contains("tok-1") && keep.texts.get(pc.place).contains("\"asked\":\"de\""), "the PC's login was saved to the keep");
+
+        // (b) after a restart: a new place, the keep holds a valid login, the PC is gone
+        PlanHearing.forgetAll();
+        Kept holding = new Kept();
+        String place = "http://keep-b-" + System.nanoTime() + ".localhost:2";
+        holding.texts.put(place, keptText("de", "tok-kept", NOW + 3_600_000));
+        Pc gone = new Pc(NOW + 3_600_000);
+        gone.place = place;
+        gone.refuse = true;
+        Http viaKept = new Http().answer(200, "{\"text\":\"still here\"}");
+        check("still here".equals(new PlanHearing(gone, viaKept, () -> NOW, holding).hear(WAV, "audio/wav", "de")), "heard over the kept login without the PC");
+        check(gone.asks.isEmpty() && "Bearer tok-kept".equals(viaKept.headers.get(0).get("Authorization")) && "acct-kept".equals(viaKept.headers.get(0).get("ChatGPT-Account-Id")), "the PC was not asked; the kept token went");
+        viaKept.answer(200, "{\"text\":\"again\"}");
+        check("again".equals(new PlanHearing(gone, viaKept, () -> NOW, null).hear(WAV, "audio/wav", "de")) && gone.asks.isEmpty(), "the kept login is in memory afterwards");
+
+        // (c) expired, or for another language: not used
+        PlanHearing.forgetAll();
+        Kept expired = new Kept();
+        Pc ask = new Pc(NOW + 3_600_000);
+        ask.place = "http://keep-c1.localhost:3";
+        expired.texts.put(ask.place, keptText("de", "tok-old", NOW + PlanHearing.MARGIN_MS));
+        Http fresh1 = new Http().answer(200, "{\"text\":\"c1\"}");
+        check("c1".equals(new PlanHearing(ask, fresh1, () -> NOW, expired).hear(WAV, "audio/wav", "de")) && ask.asks.equals(List.of("de")), "an expired kept login: the PC is asked");
+        check("Bearer tok-1".equals(fresh1.headers.get(0).get("Authorization")), "the PC's login went, not the expired one");
+        PlanHearing.forgetAll();
+        Kept other = new Kept();
+        Pc ask2 = new Pc(NOW + 3_600_000);
+        ask2.place = "http://keep-c2.localhost:4";
+        other.texts.put(ask2.place, keptText("en", "tok-en", NOW + 3_600_000));
+        Http fresh2 = new Http().answer(200, "{\"text\":\"c2\"}");
+        check("c2".equals(new PlanHearing(ask2, fresh2, () -> NOW, other).hear(WAV, "audio/wav", "de")) && ask2.asks.equals(List.of("de")), "a kept login for another language: the PC is asked");
+        check("Bearer tok-1".equals(fresh2.headers.get(0).get("Authorization")), "the other language's token did not go");
+
+        // (d) a 401 forgets the kept login and asks the PC fresh
+        PlanHearing.forgetAll();
+        Kept rejected = new Kept();
+        Pc pc4 = new Pc(NOW + 3_600_000);
+        pc4.place = "http://keep-d.localhost:5";
+        rejected.texts.put(pc4.place, keptText("de", "tok-rejected", NOW + 3_600_000));
+        Http h4 = new Http().answer(401, "").answer(200, "{\"text\":\"d\"}");
+        check("d".equals(new PlanHearing(pc4, h4, () -> NOW, rejected).hear(WAV, "audio/wav", "de")), "after the refused kept login: heard");
+        check("Bearer tok-rejected".equals(h4.headers.get(0).get("Authorization")) && "Bearer tok-1".equals(h4.headers.get(1).get("Authorization")), "the kept token first, then the PC's");
+        check(rejected.forgotten.contains(pc4.place) && pc4.asks.equals(List.of("fresh de")), "the 401 forgot the kept login; the PC was asked fresh");
+        check(rejected.texts.get(pc4.place) != null && rejected.texts.get(pc4.place).contains("tok-1") && !rejected.texts.get(pc4.place).contains("tok-rejected"), "the fresh login replaced it in the keep");
+
+        // (e) a keep that throws or holds garbage reads as none kept
+        PlanHearing.forgetAll();
+        Kept broken = new Kept();
+        broken.throwing = true;
+        Pc pc5 = new Pc(NOW + 3_600_000);
+        pc5.place = "http://keep-e1.localhost:6";
+        Http h5 = new Http().answer(200, "{\"text\":\"e1\"}");
+        check("e1".equals(new PlanHearing(pc5, h5, () -> NOW, broken).hear(WAV, "audio/wav", "de")) && pc5.asks.equals(List.of("de")), "a throwing keep: none kept, the PC is asked, hearing works");
+        PlanHearing.forgetAll();
+        Pc pc6 = new Pc(NOW + 3_600_000);
+        pc6.place = "http://keep-e2.localhost:7";
+        for (String garbage : new String[] { "not json", "[1,2]", "{\"token\":5}", "{}", "" }) {
+            PlanHearing.forgetAll();
+            Kept bad = new Kept();
+            bad.texts.put(pc6.place, garbage);
+            pc6.asks.clear();
+            Http h6 = new Http().answer(200, "{\"text\":\"e2\"}");
+            check("e2".equals(new PlanHearing(pc6, h6, () -> NOW, bad).hear(WAV, "audio/wav", "de")) && pc6.asks.equals(List.of("de")), "garbage '" + garbage + "' reads as none kept");
+        }
+        PlanHearing.forgetAll();
     }
 
     private static void expectMissed(PlanHearing hearing, String mime, String what) throws InterruptedException {

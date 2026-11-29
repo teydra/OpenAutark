@@ -1,7 +1,7 @@
 // The iPhone web app's link to the company (B-078 follow-up, as Android's relay/PhoneConnection.java): one meeting-server
 // connection with every PC this phone knows pinned, and one encrypted channel to one of them that is online, with
 // the stream mux on it. The page holds all of it while it is visible (iOS gives a service worker no long-lived socket).
-// It reconnects with backoff (1, 2, 5, 15, 30, 60 s; one-shot timers, no polling) after the meeting server or the PC went
+// It reconnects with backoff (againIn(n, PACE.link): 1 s doubling to 30 s, Einfach-Runde 29.11.2026; one-shot timers, no polling) after the meeting server or the PC went
 // away and right away when a pinned PC comes online. nudge() on resume (visible, pageshow, online, a push's 'wf.wake'):
 // after more than 15 s hidden, or with no live connection, it dials again; otherwise one probe (3 s) checks the
 // connection, since JavaScript sees no pings. After each connect, phone.pcs (bearer POST /rpc) lists my PCs; the pins
@@ -17,6 +17,7 @@
 // PC, or talks to a PC it does not pin.
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import { fromB64url, fromUtf8, utf8, type Bytes } from './bytes.ts';
 import { connectChannel, type SecureChannel } from './channel.ts';
 import { fingerprint } from './crypto.ts';
@@ -27,7 +28,6 @@ import type { Saved } from './store.ts';
 import { StreamMux } from './streams.ts';
 import { wakeThrough } from './wake.ts';
 
-export const BACKOFF_MS = [1_000, 2_000, 5_000, 15_000, 30_000, 60_000];
 const HIDDEN_REDIAL_MS = 15_000;
 /** A channel that ends sooner than this counts as a failure (backoff, not an instant redial). */
 const SHORT_LIVED_MS = 5_000;
@@ -175,8 +175,7 @@ export class Connection {
 
   private schedule(): void {
     if (this.stopped || this.timer) return;
-    const delay = BACKOFF_MS[Math.min(this.attempt++, BACKOFF_MS.length - 1)];
-    this.timer = setTimeout(() => { this.timer = undefined; void this.run(); }, delay);
+    this.timer = setTimeout(() => { this.timer = undefined; void this.run(); }, againIn(++this.attempt, PACE.link));
   }
 
   private say(text: string, connected: boolean): void {

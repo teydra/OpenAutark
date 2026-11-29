@@ -70,7 +70,7 @@ export const SECTIONS: readonly SectionInfo[] = [
     'this pc', 'remote id', 'connect', 'connect a pc', 'connect a phone', 'connection', 'accept connection requests', 'requests', 'accept', 'devices', 'pairing', 'code', 'qr', 'scan', 'tailscale',
     'phone', 'pwa', 'web app', 'revoke', 'relay', 'meeting server', 'device name', 'nearby', 'invite a colleague',
   ] },
-  { id: 'feedback', title: 'Feedback', icon: 'megaphone', file: SETTINGS_FILE, requires: ['feedback.list'], keywords: [
+  { id: 'feedback', title: 'Feedback', icon: 'megaphone', file: SETTINGS_FILE, requires: ['feedback.status'], keywords: [
     'feedback', 'report', 'reports', 'bug', 'idea', 'from agents', 'inbox', 'watch how it works', 'tour',
   ] },
   { id: 'about', title: 'About', icon: 'info', file: SETTINGS_FILE, requires: [], keywords: [

@@ -2,15 +2,16 @@
 // outbox (lib/outbox.ts, 'dictation:<key>'), so it plays at once and survives a reload. flush() uploads the held
 // pieces, oldest first, once the link is back; each one uploaded leaves the store and is reported (composer/voice.ts
 // swaps its chip for the uploaded file). In a draft a held piece is an audio chip whose fileId is HELD_PREFIX + key
-// (no file id: the runtime never stores it in a draft) and whose type is the piece's own (a WAV, or Ogg Opus for a
-// compact piece). A chat line sent with a held chip takes the piece (take) into its own entry (chat/pending-sends.ts),
+// (no file id: the runtime never stores it in a draft) and whose type is the piece's own (a WAV – the one format, Einfach-
+// Runde 29.11.2026). A chat line sent with a held chip takes the piece (take) into its own entry (chat/pending-sends.ts),
 // which uploads it before the line goes, and drops it here once that entry is kept.
+// Einfach-Runde 29.11.2026: one send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
 // Owns: the held pieces and their object URLs. Never: hears, keeps a piece after it was uploaded or deleted, or holds
 // anything but dictation audio.
 
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
-import { Outbox, pageStorage, type KeyValue } from './outbox.ts';
+import { Outbox, pageStorage, type Delivered, type Delivery, type KeyValue } from './outbox.ts';
 
 /** A held piece's chip fileId starts with this ('/' never occurs in a file id). */
 export const HELD_PREFIX = 'held/';
@@ -24,7 +25,7 @@ export interface HeldTake {
   at: number;
   /** The draft whose chip it is; absent for a field that cannot hold a chip. */
   owner?: string;
-  /** The piece's type: audio/wav, or audio/ogg for a compact one (lib/dictation.ts). */
+  /** The piece's type: audio/wav (an older page may have held audio/ogg). */
   mime?: string;
 }
 
@@ -42,13 +43,17 @@ export class TakeStore {
   private readonly box: Outbox<Stored>;
   private readonly urls = new Map<string, string>();
   private readonly dropped = new Set<string>();
-  private flushing: Promise<void> | null = null;
+  private readonly delivery: Delivery;
+  /** How the last flush() said to upload and to report (the loop's own rounds use it; none before the first flush). */
+  private way: { upload: (blob: Blob, name: string) => Promise<FileRef>; onUploaded: (held: HeldTake, ref: FileRef) => void } | undefined;
   private seq = 0;
   private readonly now: () => number;
 
   constructor(kv: KeyValue | null, now: () => number = Date.now) {
     this.box = new Outbox({ prefix: KEY_PREFIX, key: (entry) => entry.key, at: (entry) => entry.at, valid }, kv);
     this.now = now;
+    // a dropped piece is passed by, and nothing is tried before a caller said how to upload and report
+    this.delivery = this.box.delivery((entry) => this.upload(entry), { list: async () => (this.way ? this.entries() : []) });
   }
 
   /** Holds a piece (memory at once, IndexedDB when it can). */
@@ -95,24 +100,25 @@ export class TakeStore {
 
   /**
    * Uploads the held pieces, oldest first; each uploaded one leaves the store and goes to `onUploaded` (unless it was
-   * deleted meanwhile). The first failed upload ends the round: the link is still down. One round at a time.
+   * deleted meanwhile). The first failed upload ends the round: the link is still down. One round at a time, by the
+   * outbox's one loop – which, once a caller has said how to upload, also runs it after every (re)connect and after a wait.
    */
   flush(upload: (blob: Blob, name: string) => Promise<FileRef>, onUploaded: (held: HeldTake, ref: FileRef) => void): Promise<void> {
-    this.flushing ??= (async () => {
-      try {
-        for (const entry of await this.entries()) {
-          if (this.dropped.has(entry.key)) continue;
-          let ref: FileRef;
-          try { ref = await upload(entry.blob, entry.name); } catch { return; }
-          if (this.dropped.has(entry.key)) continue;
-          await this.forget(entry.key);
-          onUploaded(view(entry), ref);
-        }
-      } finally {
-        this.flushing = null;
-      }
-    })();
-    return this.flushing;
+    this.way = { upload, onUploaded };
+    this.delivery.start();
+    return this.delivery.run();
+  }
+
+  /** One piece to the PC: 'sent' once uploaded (or deleted meanwhile), 'waiting' when the upload failed. */
+  private async upload(entry: Stored): Promise<Delivered> {
+    const way = this.way;
+    if (!way || this.dropped.has(entry.key)) return 'sent';
+    let ref: FileRef;
+    try { ref = await way.upload(entry.blob, entry.name); } catch { return 'waiting'; }
+    if (this.dropped.has(entry.key)) return 'sent';
+    await this.forget(entry.key);
+    way.onUploaded(view(entry), ref);
+    return 'sent';
   }
 
   private async entries(): Promise<Stored[]> {

@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CUE_LIMITS, parseCues, secondsOf } from '../../../src/shared/blocks/cues.ts';
-import { SampleTape, encodeWav, momentAt, paceHint, targetWpm, wavSeconds, wordCount } from '../../../src/ui/blocks/ui/voiceover.ts';
+import { encodeWav } from '../../../src/shared/voice/wav.ts';
+import { SampleTape, momentAt, paceHint, targetWpm, wavSeconds, wordCount } from '../../../src/ui/blocks/ui/voiceover.ts';
 
 const cues = [
   { text: 'Welcome to the drone test.', start: 0, end: 3 },

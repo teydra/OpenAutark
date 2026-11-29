@@ -50,7 +50,8 @@ function ownChat(s: RuntimeServices, person: Person, conversationId: string) {
 export function personSummary(s: RuntimeServices, person: Person, summary: ConversationSummary): ConversationSummary {
   const reads = chatAccess(s.db, person.id, summary);
   const from = reads?.from ?? 0;
-  return viewSummary(person.id, summary, { ...(reads?.member ? personUnreadCounts(s.db, person.id, summary.id, reads.member.readSeq, from) : { unread: 0 }), from });
+  return viewSummary(person.id, summary, { ...(reads?.member ? personUnreadCounts(s.db, person.id, summary.id, reads.member.readSeq, from) : { unread: 0 }), from },
+    (id) => s.people?.nameOf(id) ?? s.org.get(id)?.name);
 }
 
 /** Members a person adds: agents of their spaces, active people, the owner ('owner' in their view). */

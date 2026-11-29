@@ -10,7 +10,7 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
-import { agents, conversations, upsertById } from '../lib/store.ts';
+import { agents, upsertChat } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 
 export const teamSetupRequest = (): string => 'Help me set up an agent or import a team. I want to: ';
@@ -29,7 +29,7 @@ export async function setUpWithAi(request: string): Promise<void> {
   if (!manager) { pushToast({ title: 'No Manager yet', body: 'Hire a Manager first, then ask it to set this up.' }); return; }
   try {
     const chat = await rpc.call('chats.direct', { memberId: manager.id });
-    upsertById(conversations, chat);
+    upsertChat(chat);
     updateDraft(chat.id, { text: withRequest(draftFor(chat.id).peek().text, request) });
     go.chat(chat.id);
   } catch (error) {

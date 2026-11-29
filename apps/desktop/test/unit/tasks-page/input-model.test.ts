@@ -1,4 +1,5 @@
-// The input line's time rule (src/ui/tasks/input-model.ts; owner 20.11.2026: "morgen … dass am Freitag" must not be
+// The input line's time rule (src/shared/model/task-line.ts – Einfach-Runde 29.11.2026: one task door, the runtime runs it –
+// and its hint/patch in src/ui/tasks/input-model.ts; owner 20.11.2026: "morgen … dass am Freitag" must not be
 // read as Friday): a single phrase with a clock time is used at once and its × drops it; a day alone ("Freitag",
 // "morgen") or two or more phrases are offered until the person picks one; Enter makes one to-do per non-empty line,
 // each title without the used phrase when it stands in that line; a calendar slot gives every line its time (the used
@@ -10,7 +11,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findTimes } from '../../../src/shared/text/when.ts';
-import { NO_CHOICE, drop, lineHint, lineTodos, pick, timePatch, usedPhrase } from '../../../src/ui/tasks/input-model.ts';
+import { NO_CHOICE, drop, lineTodos, lineTodosOf, pick, usedPhrase } from '../../../src/shared/model/task-line.ts';
+import { lineHint, timePatch } from '../../../src/ui/tasks/input-model.ts';
 
 const TZ = 'Europe/Berlin';
 const H = 3_600_000;
@@ -63,6 +65,13 @@ test('several lines typed or pasted: one to-do per non-empty line, the used phra
   const slot = MIDNIGHT + 15 * H;
   assert.deepEqual(lineTodos('Eins\nZwei', undefined, slot).map((todo) => [todo.title, todo.at, todo.minutes]), [['Eins', slot, 30], ['Zwei', slot, 30]], 'a slot: every line at its time');
   assert.deepEqual(lineTodos('Milch kaufen Brot holen', undefined), [{ title: 'Milch kaufen Brot holen' }], 'one line (a dictation) stays one to-do');
+});
+
+test('lineTodosOf is the whole rule in one call: the times, the choice, the lines', () => {
+  const text = 'Milch kaufen\nAnna anrufen /18:00';
+  assert.deepEqual(lineTodosOf(text, NOW, TZ), [{ title: 'Milch kaufen' }, { title: 'Anna anrufen', at: MIDNIGHT + 18 * H }]);
+  const phrase = times(text)[0];
+  assert.deepEqual(lineTodosOf(text, NOW, TZ, drop(NO_CHOICE, phrase)), [{ title: 'Milch kaufen' }, { title: 'Anna anrufen /18:00' }], 'dropped: the words stay');
 });
 
 test('a calendar slot gives the time; Enter on an empty line makes nothing; the hint follows the line', () => {

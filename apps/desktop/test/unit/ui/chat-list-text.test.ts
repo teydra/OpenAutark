@@ -9,6 +9,7 @@ import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { plainPreview } from '../../../src/ui/lib/format.ts';
 import { markRanges } from '../../../src/ui/lib/mark-ranges.ts';
 import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
+import { messagesFor } from '../../../src/ui/lib/store.ts';
 import { hitSnippet } from '../../../src/ui/chat/search-snippet.ts';
 
 test('plainPreview: escapes resolved, underscores inside words kept, markup around words stripped', () => {
@@ -24,24 +25,33 @@ test('plainPreview: escapes resolved, underscores inside words kept, markup arou
 const NAMES: Record<string, string> = { ag_mira: 'Mira', ag_ava: 'Ava' };
 const nameOf = (id: string) => NAMES[id];
 
-function chat(over: Partial<ConversationSummary>): ConversationSummary {
+/**
+ * The chat's row as the list shows it: the preview is read from the chat's own line list
+ * (store.ts newestLine), so `last` – the newest line – is put there instead of into the summary (`text` '' is a streaming line).
+ */
+function chat(over: Partial<Omit<ConversationSummary, 'last'>> & { newest?: { text: string; authorId: string } } = {}): ConversationSummary {
+  const { newest: last, ...rest } = over;
+  messagesFor('c1').value = last ? [{
+    id: 'm1', conversationId: 'c1', seq: 1, authorId: last.authorId, authorKind: last.authorId === 'human' ? 'human' : 'agent', kind: 'text', body: last.text,
+    attachments: [], mentions: [], priority: 'normal', state: last.text ? 'final' : 'streaming', silent: false, meta: {}, createdAt: 1,
+  }] : [];
   const members = ['human', 'ag_mira', 'ag_ava'].map((memberId) => ({ memberId, kind: memberId === 'human' ? 'human' : 'agent' }));
-  return { id: 'c1', title: 'Launch', members, lastPreview: undefined, ...over } as unknown as ConversationSummary;
+  return { id: 'c1', title: 'Launch', members, ...rest } as unknown as ConversationSummary;
 }
 
 test('rowPreview: the sender in groups, never a bare "Name:" for a message without text yet', () => {
-  assert.equal(rowPreview(chat({ lastPreview: { text: 'Draft is **ready**', authorId: 'ag_mira', at: 1 } as never }), nameOf), 'Mira: Draft is ready');
-  assert.equal(rowPreview(chat({ lastPreview: { text: 'ok', authorId: 'human', at: 1 } as never }), nameOf), 'You: ok');
-  assert.equal(rowPreview(chat({ lastPreview: { text: '', authorId: 'ag_mira', at: 1 } as never }), nameOf), '', 'done without text: an empty line, no "Mira:"');
+  assert.equal(rowPreview(chat({ newest: { text: 'Draft is **ready**', authorId: 'ag_mira' } }), nameOf), 'Mira: Draft is ready');
+  assert.equal(rowPreview(chat({ newest: { text: 'ok', authorId: 'human' } }), nameOf), 'You: ok');
+  assert.equal(rowPreview(chat({ newest: { text: '', authorId: 'ag_mira' } }), nameOf), '', 'done without text: an empty line, no "Mira:"');
   assert.equal(rowPreview(chat({ draft: 'my _draft_' }), nameOf), 'Draft: my draft');
 });
 
 test('rowPreview: while agents work on a message without text, the chat header\'s live line (one source for who works)', () => {
   const live = () => 'Ava: running a command, Mira: running a command';
-  const empty = chat({ lastPreview: { text: '', authorId: 'ag_mira', at: 1 } as never });
+  const empty = chat({ newest: { text: '', authorId: 'ag_mira' } });
   assert.equal(rowPreview(empty, nameOf, live), 'Ava: running a command, Mira: running a command');
   assert.equal(rowPreview(empty, nameOf, () => ''), '', 'nobody works (the line from the running runs is empty): nothing');
-  assert.equal(rowPreview(chat({ lastPreview: { text: 'ok', authorId: 'ag_ava', at: 1 } as never }), nameOf, live), 'Ava: ok', 'a message with text stays the preview');
+  assert.equal(rowPreview(chat({ newest: { text: 'ok', authorId: 'ag_ava' } }), nameOf, live), 'Ava: ok', 'a message with text stays the preview');
 });
 
 test('markRanges: every query word (2+ characters, any case), merged and in order', () => {

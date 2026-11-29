@@ -7,7 +7,7 @@
 // when they look at them (the media.describe tool asks them to).
 // MM6: what still uses a file and deleting it on the person's request (media/delete.ts).
 // B-078: a probe whose blob is not here yet pulls it from a linked PC and tries again a few times, further apart
-// (dictation.ts RETRY_MS) until the blob exists; a person's recording becomes the message's text (dictation.ts).
+// (againIn with PACE.link, shared/flow/again.ts) until the blob exists; a person's recording becomes the message's text (dictation.ts).
 // B-080 F4: bytes a pull brings later are probed when they land (arrived, devices/sync/blobs.ts onArrival), and at
 // start every row still waiting for its probe whose bytes are here is probed once – no timer of its own.
 // 17.11.2026 (task_d4pdwppg): a heavy video gets a light preview copy in the background (media/preview.ts) once its probe knows its size.
@@ -30,10 +30,13 @@ import { blockFileIds } from './outputs.ts';
 import { countPdfPages, type PdfPageCounter } from './pdf-pages.ts';
 import { kindOf, needsProbe, probeFile } from './probe.ts';
 import { MediaRepo } from './repo.ts';
-import { blobHere, Dictation, RETRY_MS } from './dictation.ts';
+import { blobHere, Dictation } from './dictation.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 import { PreviewMaker } from './preview.ts';
 
 const FILE_ID = /^[a-f0-9]{64}$/;
+/** How often a probe waits for a missing blob (each wait longer, shared/flow/again.ts PACE.link). */
+const BLOB_TRIES = 5;
 
 // MM6 additions to the RPC side of the library (rpc/extras.ts MediaApi; handlers/media.ts).
 declare module '../rpc/extras.ts' {
@@ -235,10 +238,10 @@ export class MediaService implements MediaApi {
   /** A blob not here yet (stored on another PC): probed again later, further apart each time, a few times. */
   private waitForBlob(fileId: string): void {
     const tries = this.waits.get(fileId) ?? 0;
-    if (tries >= RETRY_MS.length) { this.waits.delete(fileId); return; }
+    if (tries >= BLOB_TRIES) { this.waits.delete(fileId); return; }
     this.waits.set(fileId, tries + 1);
     const later = this.deps.later ?? ((fn: () => void, ms: number) => { const timer = setTimeout(fn, ms); (timer as { unref?: () => void }).unref?.(); });
-    later(() => this.enqueue(fileId), RETRY_MS[tries]);
+    later(() => this.enqueue(fileId), againIn(tries + 1, PACE.link));
   }
 
   private safeLog(message: string, data: Record<string, unknown>): void {

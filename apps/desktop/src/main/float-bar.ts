@@ -5,22 +5,25 @@
 // screen edge; a tap brings the dot back). The first opening of a draft takes a screenshot of the display under the
 // button – the window is out of every capture (content protection), so the shot shows the screen, not us; closing and
 // opening again shows the draft as it was (owner 19.11.2026: one automatic shot per draft, the camera adds more). Send
-// uploads the shots (files.upload) and posts the words as one quick task (tasks.quickCreate, no target: Autark picks
-// the owner). Call does the same and starts the call in the picked agent's 1:1 in the app's page without bringing the
+// uploads the shots (files.upload) and posts the words through the one task door (tasks.addLine, no target: Autark picks
+// the owner; Einfach-Runde 29.11.2026: the same rule as the Tasks page's line – a time phrase gives the time). Call does the same and starts the call in the picked agent's 1:1 in the app's page without bringing the
 // window up (deps.call; owner 19.11.2026: "da kann ich direkt einfach sprechen"); a task without an agent opens the task.
 // While the page holds a call (setCall, from the page over IPC), the dot is the call pill: who, a live mark, the app
 // and End (one tap). A retried post keeps its clientId, so a lost answer never makes a second task. Dictation: the page
-// records a 16 kHz WAV, heard here through files.upload + voice.transcribe. The place, look and whether the bubble is
-// hidden are kept in float-bar.json. Hidden (right-click › Hide bubble, or the tray): nothing shows; the global
+// records a 16 kHz WAV, heard here through files.upload + voice.transcribe. Einfach-Runde 29.11.2026: a recording nobody
+// heard is kept, heard again by itself (float-held.ts, shared/flow/again.ts) and goes along as audio: Send attaches it as
+// dictation-<n>.wav (cleared after the post succeeded; a send may go without text then). The place, look and whether the
+// bubble is hidden are kept in float-bar.json. Hidden (right-click › Hide bubble, or the tray): nothing shows; the global
 // shortcut (FLOAT_KEYS) brings it back with the panel open, and otherwise opens or closes the panel.
 // Holding the dot is the quick task (owner 18.11.2026): the screen at the hold's start ('hold'), the words heard at
-// the release and posted at once ('quick'); nothing heard or a failed post opens the panel with both.
+// the release and posted at once ('quick', with held audio too); nothing heard or a failed post opens the panel with both.
 // Owns: the button's state, its actions and their RPC calls. Never: imports electron (the window comes from
 // float-bar-window.ts), keeps a shot after the post, runs the call (the app's page does) or decides who does the task.
 
 import { randomUUID } from 'node:crypto';
 import type { BubbleCall, NavigateRequest } from '../shared/api/desktop.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
+import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
 export const MAX_SHOTS = 6;
@@ -117,7 +120,13 @@ export class FloatBar {
   private done = false;
   private clientId = randomUUID();
   private busy = false;
-  private held: FloatShot | null = null;
+  private holdShot: FloatShot | null = null; // the screen at a hold's start (until the release)
+  /** Recordings nobody could hear yet, in order; heard again by itself, or sent along as audio. */
+  private readonly held = new HeldAudio({
+    later: (ms, fn) => this.later(ms, fn), hear: async (wav) => (await this.transcribe(wav)).trim(), busy: () => this.busy,
+    heard: (words) => this.addWords(words), log: (line) => this.deps.log(line),
+    settled: (left) => { if (!left) this.note = undefined; if (!this.hidden) this.window.redraw(); },
+  });
   /** This draft had its automatic screenshot (the first opening); a sent draft starts again. */
   private autoShot = false;
   private hidden = false;
@@ -152,6 +161,9 @@ export class FloatBar {
       ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(call ? { call } : {}),
     };
   }
+
+  /** The bar closes for good: no timer stays behind. */
+  dispose(): void { this.held.dispose(); this.stopCalling(); }
 
   /** Whether the bubble shows (the tray's Show/Hide entry). */
   get shown(): boolean { return !this.hidden; }
@@ -293,11 +305,17 @@ export class FloatBar {
   /** Call: the page starts it in the chat; the pill says "Calling…" until the page reports it, at most CALL_START_MS. */
   private startCall(conversationId: string): void {
     this.stopCalling();
-    const after = this.deps.after ?? ((ms: number, fn: () => void) => { const timer = setTimeout(fn, ms); timer.unref?.(); return () => clearTimeout(timer); });
-    const cancel = after(CALL_START_MS, () => { if (this.calling?.conversationId === conversationId) { this.calling = null; this.restyle(); } });
+    const cancel = this.later(CALL_START_MS, () => { if (this.calling?.conversationId === conversationId) { this.calling = null; this.restyle(); } });
     this.calling = { conversationId, cancel };
     this.deps.call(conversationId);
   }
+
+  private later(ms: number, fn: () => void): () => void {
+    const after = this.deps.after ?? ((wait: number, run: () => void) => { const timer = setTimeout(run, wait); timer.unref?.(); return () => clearTimeout(timer); });
+    return after(ms, fn);
+  }
+
+  private addWords(words: string): void { this.text = this.text.trim() ? `${this.text.trimEnd()} ${words}` : words; }
 
   private stopCalling(): void {
     this.calling?.cancel();
@@ -326,9 +344,9 @@ export class FloatBar {
   /** A hold on the dot began: the screen as it is now (the words follow at the release). */
   private async hold(): Promise<void> {
     try {
-      this.held = await this.deps.shot({ x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 });
+      this.holdShot = await this.deps.shot({ x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 });
     } catch (error) {
-      this.held = null;
+      this.holdShot = null;
       this.deps.log(`float bar hold shot failed: ${message(error)}`);
     }
   }
@@ -339,13 +357,13 @@ export class FloatBar {
    * opens with the shot and the words, so nothing is lost.
    */
   private async quick(wav: string): Promise<void> {
-    const shot = this.held;
-    this.held = null;
+    const shot = this.holdShot;
+    this.holdShot = null;
     const before = { shots: this.shots, text: this.text, clientId: this.clientId, autoShot: this.autoShot };
     this.shots = shot ? [shot] : [];
     this.text = '';
     await this.hear(wav);
-    if (this.text.trim()) {
+    if (this.text.trim() || this.held.list.length) { // words, or a recording that goes along as audio
       this.clientId = randomUUID();
       await this.send(this.text, false);
       if (this.done) { Object.assign(this, before); return; }
@@ -363,34 +381,44 @@ export class FloatBar {
     return ref.id;
   }
 
+  private async transcribe(data: Uint8Array): Promise<string> {
+    const fileId = await this.upload(`dictation-${Date.now()}.wav`, 'audio/wav', data);
+    return (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text;
+  }
+
   private async hear(wav: string): Promise<void> {
-    const take = this.hearing;
+    const take = this.hearing, data = Buffer.from(wav, 'base64');
+    if (data.length < 1000) return; // a tap, not a take
     try {
-      const data = Buffer.from(wav, 'base64');
-      if (data.length < 1000) return; // a tap, not a take
-      const fileId = await this.upload(`dictation-${Date.now()}.wav`, 'audio/wav', data);
-      const heard = await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000);
+      const words = (await this.transcribe(data)).trim();
       if (take !== this.hearing) return; // cancelled meanwhile
-      const words = heard.text.trim();
-      if (words) this.text = this.text.trim() ? `${this.text.trimEnd()} ${words}` : words;
+      if (words) this.addWords(words);
       this.note = undefined;
     } catch (error) {
-      if (take === this.hearing) this.note = 'Not heard: ' + message(error);
+      if (take !== this.hearing) return;
+      this.deps.log(`float bar hear failed: ${message(error)}`);
+      this.held.add(data); // kept: its words come as soon as it is heard
+      this.note = KEPT_NOTE;
     }
   }
 
   private async send(text: string, call: boolean): Promise<void> {
     if (this.busy) return;
     this.text = text.slice(0, 8000);
-    if (!this.text.trim() && !this.shots.length) { this.note = 'Type or say what should be done.'; return; }
+    if (!this.text.trim() && !this.shots.length && !this.held.list.length) { this.note = 'Type or say what should be done.'; return; }
     this.busy = true;
+    const audio = [...this.held.list]; // what goes along; a recording held while the post runs stays for the next send
     try {
       const attachments: Array<{ fileId: string; name: string }> = [];
       for (const [index, shot] of this.shots.entries()) {
         const name = `screen-${index + 1}.jpg`;
         attachments.push({ fileId: await this.upload(name, shot.mime, shot.data), name });
       }
-      const { task } = await this.deps.rpc.call('tasks.quickCreate', { text: this.text.trim(), attachments, clientId: this.clientId }, 60_000);
+      for (const [index, wav] of audio.entries()) {
+        const name = `dictation-${index + 1}.wav`;
+        attachments.push({ fileId: await this.upload(name, 'audio/wav', wav), name });
+      }
+      const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: this.text.trim(), attachments, clientId: this.clientId }, 60_000);
       if (call && task.assigneeKind === 'agent' && task.assigneeId) {
         const chat = await this.deps.rpc.call('chats.direct', { memberId: task.assigneeId });
         this.startCall(chat.id); // the window stays where it is: the pill shows the call
@@ -400,6 +428,7 @@ export class FloatBar {
       this.shots = [];
       this.text = '';
       this.note = undefined;
+      this.held.sent(audio); // cleared only now that the post succeeded
       this.clientId = randomUUID();
       this.autoShot = false;
       this.place('dot', false);

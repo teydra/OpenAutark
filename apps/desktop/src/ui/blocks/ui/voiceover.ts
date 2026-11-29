@@ -104,30 +104,5 @@ export class SampleTape {
   }
 }
 
-/** A 16-bit mono PCM WAV (44-byte header, little-endian) of `samples` (−1…1, clipped). */
-export function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(new ArrayBuffer(44 + samples.length * 2));
-  const view = new DataView(bytes.buffer);
-  const text = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
-  text(0, 'RIFF');
-  view.setUint32(4, 36 + samples.length * 2, true);
-  text(8, 'WAVE');
-  text(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // mono
-  view.setUint32(24, Math.round(sampleRate), true);
-  view.setUint32(28, Math.round(sampleRate) * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  text(36, 'data');
-  view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const value = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(44 + i * 2, value < 0 ? Math.round(value * 0x8000) : Math.round(value * 0x7fff), true);
-  }
-  return bytes;
-}
-
 /** Seconds a WAV of `frames` samples lasts. */
 export const wavSeconds = (frames: number, sampleRate: number): number => (sampleRate > 0 ? frames / sampleRate : 0);

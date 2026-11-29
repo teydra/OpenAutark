@@ -4,10 +4,11 @@
 // model (runtime/voice/transcribe.ts). While this PC's speech model still downloads and nothing else can
 // hear, dictationNote() says "Speech model downloading NN %" (the mic shows it). STIMME 21.11.2026: in the Android app a
 // piece is first heard by the phone itself at the person's plan (dictation-direct.ts; counts as the plan's), uploaded only after.
-// Compact pieces (owner 10.11.2026: "nicht so einer komplett großen, unkompakten Datei"): once the PC's ChatGPT plan
-// heard this page's last piece (voice.transcribe `by` 'plan', remembered across reloads), the next pieces go up as Ogg
-// Opus (ogg-opus.ts, about a tenth of the WAV), which the plan reads as it is. An answer from another way, a failed
-// piece or a PC that names no `by` sends WAVs again: every other way reads those as before.
+// Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once.
+// Every piece goes up as a 16 kHz mono PCM16 WAV – the one format every hearing stage reads (the plan, this PC's model, a
+// service, a listening model, the phone), none needs a decoder, a device without a window hears it too. (The compact Ogg Opus
+// pieces of 10.11.2026, switched by a remembered flag, are gone.) Whether a piece holds voice is asked once, when it is
+// cut (shared/voice/voiced.ts pcmHasVoice), before anything is uploaded or heard.
 // B-082: a long take is cut at pauses while it is recorded (take-pieces.ts); each piece is uploaded at once and heard
 // right away, one after the other, with the text heard before as context – after Stop only the last piece is left.
 // finish() joins the pieces' texts (marks moved along). Nothing is lost: a piece whose hearing failed comes back in
@@ -36,15 +37,14 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { languageHint } from '../../shared/voice/conversation.ts';
 import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
 import { pcmHasVoice } from '../../shared/voice/voiced.ts';
+import { pcm16Wav } from '../../shared/voice/wav.ts';
 import { pullPercent, running } from '../settings/speech-models-text.ts';
 import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
 import { directHearing, type DirectHearing } from './dictation-direct.ts';
-import { compactRefusedMemory, planHeardMemory } from './dictation-memory.ts';
 import { uploadRef } from './files.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone, SampleListener } from './microphone.ts';
-import { oggOpus } from './ogg-opus.ts';
-import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms, wavFile } from './pcm.ts';
+import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
 import { RpcError, rpc } from './rpc.ts';
 import { blockedNote } from './session.ts';
 import { models, settings } from './store.ts';
@@ -110,19 +110,9 @@ export interface DictationDeps {
   notice?(note: { title: string; body: string }): void;
   /** How a take is cut into pieces (absent: take-pieces.ts PieceCutter). */
   cutter?(): Cutter;
-  /** A piece's PCM16 as Ogg Opus, undefined when this page cannot encode it (absent: WAV only). */
-  compact?(pcm: readonly Uint8Array[]): Promise<Blob | undefined>;
-  /** Whether the PC's ChatGPT plan heard this page's last piece, kept across reloads (absent: this page's memory only). */
-  planHeard?: { get(): boolean; set(heard: boolean): void };
-  /** Until when (ms) pieces go as WAV because the plan missed a compact one – else a plan that does not take Ogg would
-   * get every other piece and the rest would fall to this PC's slower model (absent: compact whenever the plan hears). */
-  compactRefused?: { get(): number; set(until: number): void };
   /** The phone hears a piece itself first (absent: always the PC's way). */
   direct?: DirectHearing;
 }
-
-/** How long one compact piece the plan missed keeps the page on WAV. */
-export const COMPACT_REFUSED_MS = 24 * 60 * 60 * 1000;
 
 /** What cuts a take into pieces. */
 export type Cutter = Pick<PieceCutter, 'push' | 'flush'>;
@@ -147,11 +137,11 @@ export interface HearOptions {
 
 type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 
-/** A piece's file as it goes up: a WAV, or Ogg Opus once the plan hears this page (see the header). */
+/** A piece's file as it goes up: always a 16 kHz WAV (see the header). */
 interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
-interface TakePiece { file: Promise<TakeFile>; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'> }
+interface TakePiece { file: TakeFile; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'> }
 
 interface Take {
   mic: Microphone | null;
@@ -177,8 +167,6 @@ export class Dictation {
   /** F23: the latest take's pieces as they are heard (a start empties it). */
   readonly heardPieces = signal<readonly HeardPiece[]>([]);
   private heardTake: Take | null = null;
-  /** Whether the PC's ChatGPT plan heard this page's last piece (read once from deps.planHeard). */
-  private planHeard: boolean | undefined;
 
   constructor(deps: DictationDeps) {
     this.deps = deps;
@@ -274,35 +262,23 @@ export class Dictation {
 
   private addPiece(take: Take, piece: Piece, hear: boolean): void {
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
+    // The one silence check of a piece (voiced.ts), before anything is uploaded or heard.
     const entry: TakePiece = { file, lengthMs: piece.ms, owner: take.options.owner, tried: false, ...(pcmHasVoice(piece.pcm) ? {} : { voiceless: true as const }) };
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
     if (hear) this.queue(take, entry);
   }
 
-  /** The piece's file: Ogg Opus once the plan hears this page and the page can encode it, else a WAV (see the header). */
-  private async fileOf(pcm: readonly Uint8Array[], at: Date, index: number): Promise<TakeFile> {
-    const refused = (this.deps.compactRefused?.get() ?? 0) > Date.now();
-    const compact = this.planHears() && !refused ? await this.deps.compact?.(pcm).catch(() => undefined) : undefined;
-    const blob = compact ?? new Blob([wavFile(pcm).buffer as ArrayBuffer], { type: 'audio/wav' });
+  /** The piece's file: its PCM as a 16 kHz mono WAV, named by the take's start and the piece's number. */
+  private fileOf(pcm: readonly Uint8Array[], at: Date, index: number): TakeFile {
+    const blob = new Blob([pcm16Wav(pcm, PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' });
     const base = takeName(blob.type, at);
     return { blob, name: index === 1 ? base : base.replace(/(\.\w+)$/, ` (${index})$1`) };
   }
 
-  private planHears(): boolean {
-    return this.planHeard ??= this.deps.planHeard?.get() ?? false;
-  }
-
-  /** Every answered piece says whether the plan heard it; a failed one counts as not. */
-  private notePlan(heard: boolean): void {
-    if (this.planHears() === heard) return;
-    this.planHeard = heard;
-    this.deps.planHeard?.set(heard);
-  }
-
   /** The piece's upload, started on first need. */
   private storedOf(piece: TakePiece): Promise<Stored> {
-    return piece.stored ??= piece.file.then(({ blob, name }) => this.store(blob, name, piece.lengthMs, piece.owner));
+    return piece.stored ??= this.store(piece.file.blob, piece.file.name, piece.lengthMs, piece.owner);
   }
 
   /** Uploads a piece; with the link down (or the upload failing) a piece worth keeping is held in this page. */
@@ -324,11 +300,10 @@ export class Dictation {
     if (piece.voiceless) { piece.heard = { text: '' }; this.tell(take, { ms: piece.lengthMs, text: '' }); return; } // 24.11.2026: no recognizer hears a piece without voice (voiced.ts)
     const language = languageHint(take.options.language);
     if (this.deps.direct?.ready()) {
-      const text = await this.deps.direct.hear((await piece.file).blob, language).catch(() => undefined);
+      const text = await this.deps.direct.hear(piece.file.blob, language).catch(() => undefined);
       if (take.cancelled) return;
       if (text !== undefined) {
         piece.heard = { text };
-        this.notePlan(true);
         this.tell(take, { ms: piece.lengthMs, text });
         return;
       }
@@ -345,19 +320,14 @@ export class Dictation {
     try {
       const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
       piece.heard = markedOf(heard);
-      if (heard?.planMissed && heard.by && heard.by !== 'plan') {
-        piece.missedBy = heard.by;
-        if ((await piece.file).blob.type === 'audio/ogg') this.deps.compactRefused?.set(Date.now() + COMPACT_REFUSED_MS);
-      }
-      this.notePlan(heard?.by === 'plan');
+      if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
       this.tell(take, { ms: piece.lengthMs, text: piece.heard.text });
     } catch (error) {
       piece.error = error;
-      this.notePlan(false);
       this.tell(take, { ms: piece.lengthMs, error: errorText(error) });
       // Sent again once the connection is back, before the draft that holds the piece is saved.
       if (piece.lengthMs >= KEEP_TAKE_MS && this.deps.lost?.(error)) {
-        const { blob, name } = await piece.file;
+        const { blob, name } = piece.file;
         void this.deps.upload(blob, name).catch(() => undefined);
       }
     }
@@ -442,8 +412,5 @@ export const dictation = new Dictation({
   hold: (blob, name, owner) => takeStore.hold(blob, name, owner),
   drop: (key) => void takeStore.drop(key),
   notice: (note) => pushToast({ ...note, tone: 'info' }, 8000),
-  compact: (pcm) => oggOpus(pcm, PCM_RATE),
   direct: directHearing(),
-  planHeard: planHeardMemory,
-  compactRefused: compactRefusedMemory,
 });

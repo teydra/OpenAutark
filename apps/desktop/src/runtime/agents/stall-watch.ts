@@ -6,6 +6,8 @@
 // is our own engine process, so no account cools – accounts/failure.ts). One unref'd timer per
 // attempt, re-armed when it fires and when the last running call ends – never per event. B-080: quietMs is how long
 // the engine was silent at the cut (the run note says "silent 10 min", not the attempt's whole length).
+// Einfach-Runde 29.11.2026: the cut's error carries details.quietMs, so the restarted turn's one line (restart-note.ts) can say
+// how long the engine was silent.
 // B-059 #22: a timer that fires more than SLEEP_GAP_MS after it was due means the PC slept (or the process was
 // suspended) – the engine was not silent: the quiet time starts again instead of a cut and an account cooling.
 // B-059: overrun() – the turn grew past its ceiling (agents/repeat-watch.ts) – cuts the attempt through the same signal
@@ -46,8 +48,8 @@ export interface StallWatchDeps {
 }
 
 /** The error a stalled attempt ends with (code 'unavailable': an outage, not a model failure). */
-export function stallError(): WorkforceErrorData {
-  return { code: 'unavailable', message: STALL_MESSAGE, details: { stalled: true } };
+export function stallError(quietMs?: number): WorkforceErrorData {
+  return { code: 'unavailable', message: STALL_MESSAGE, details: { stalled: true, ...(quietMs !== undefined ? { quietMs } : {}) } };
 }
 
 export class StallWatch {
@@ -107,7 +109,7 @@ export class StallWatch {
   /** The error of the watch's own cut (silence: stallError; ceiling: the overrun's; switch-off); undefined while it has not cut. */
   get cutError(): WorkforceErrorData | undefined {
     if (this.off) return { code: 'unavailable', message: SWITCHED_OFF_MESSAGE, details: { switchedOff: true } };
-    if (this.fired) return stallError();
+    if (this.fired) return stallError(this.quiet);
     return this.overran && this.overrunError ? { code: 'internal', message: this.overrunError.message, details: { overlong: true } } : undefined;
   }
 
@@ -182,6 +184,6 @@ export class StallWatch {
     this.quiet = quiet;
     this.fired = true;
     this.ended = true;
-    this.cut.abort(new WorkforceError('unavailable', STALL_MESSAGE, { details: { stalled: true } }));
+    this.cut.abort(new WorkforceError('unavailable', STALL_MESSAGE, { details: { stalled: true, quietMs: quiet } }));
   }
 }

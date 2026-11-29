@@ -2,7 +2,7 @@
 // INBOX (EXAMINE: read-only); the server pushes EXISTS when mail arrives, the watcher leaves IDLE, reads the newest
 // envelope and calls target.onNewMail({count, from, subject}). IDLE is renewed every 25 minutes (servers end it
 // after 30 – a protocol keepalive, not a check for mail). A dropped connection is opened again with backoff
-// (1 min doubling to 30 min; a refused login waits 30 min). A server without IDLE gets no watcher at all.
+// (againIn(tries, PACE.work): 1 min doubling to 30 min; a refused login waits 30 min). A server without IDLE gets no watcher at all.
 // B-059: a high-water mark (UIDVALIDITY + the next unhandled UID, kept through target.mark – the app record – and in
 // memory) makes each new message count exactly once: after EXAMINE, UIDs at or above the mark are mail that came while
 // the watcher was away (sleep, restart, offline) and are reported once; the first connect or a new UIDVALIDITY only
@@ -12,6 +12,7 @@
 // then moves the mark past them: only a report with real, unread mail calls onNewMail. A failed
 // header read wakes anyway (fail open: a lost mail is worse than a wake without details); a connection that dropped
 // meanwhile leaves the mark where it was, so the reconnect reports those mails.
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts).
 // Owns: that connection, its timers and the mark's use. Never: polls, logs a message, or keeps the password.
 
 import type { MailMark, MailTarget } from '../types.ts';
@@ -23,10 +24,9 @@ import { AUTOMATIC_HEADERS, automaticMail } from './loops.ts';
 import type { MailSockets } from './socket.ts';
 import { ReconnectNeeded } from '../types.ts';
 import { messageId } from './mailbox.ts';
+import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
 
 export const REIDLE_MS = 25 * 60_000;
-export const BACKOFF_MIN_MS = 60_000;
-export const BACKOFF_MAX_MS = 30 * 60_000;
 /** New messages whose headers one report reads (the newest; older ones beyond count as real mail). */
 export const CHECK_MAX = 50;
 const ITEMS = `UID FLAGS ENVELOPE BODY.PEEK[HEADER.FIELDS (${AUTOMATIC_HEADERS.join(' ')})]`;
@@ -76,15 +76,18 @@ export class NewMailWatcher {
   private validity: number | undefined;
   private wake: (() => void) | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
-  private backoff: number;
+  /** Failed cycles in a row (reset by a session that got as far as IDLE-ready). */
+  private tries = 0;
 
   private readonly target: MailTarget;
   private readonly opts: WatcherOptions;
+  /** PACE.work; the options only move it for tests. */
+  private readonly pace: Pace;
 
   constructor(target: MailTarget, opts: WatcherOptions = {}) {
     this.target = target;
     this.opts = opts;
-    this.backoff = opts.backoffMinMs ?? BACKOFF_MIN_MS;
+    this.pace = { first: opts.backoffMinMs ?? PACE.work.first, max: opts.backoffMaxMs ?? PACE.work.max };
   }
 
   start(): void { void this.cycle(); }
@@ -126,9 +129,8 @@ export class NewMailWatcher {
     this.client = undefined;
     if (this.closed || this.state === 'unsupported') return;
     this.state = 'waiting';
-    const max = this.opts.backoffMaxMs ?? BACKOFF_MAX_MS;
-    const wait = refused ? max : this.backoff;
-    this.backoff = Math.min(max, this.backoff * 2);
+    this.tries++;
+    const wait = refused ? this.pace.max : againIn(this.tries, this.pace);
     this.retry = setTimeout(() => { this.retry = undefined; void this.cycle(); }, wait);
     this.retry.unref?.();
   }
@@ -148,7 +150,7 @@ export class NewMailWatcher {
     const examined = await client.command(['EXAMINE INBOX']);
     // What EXAMINE reported is the starting count, not new mail – only UIDs above the mark are (B-059 catch-up).
     this.grown = this.catchUp(codeNumber(examined, 'UIDVALIDITY'), codeNumber(examined, 'UIDNEXT'));
-    this.backoff = this.opts.backoffMinMs ?? BACKOFF_MIN_MS;
+    this.tries = 0;
     while (!this.closed && client.isOpen) {
       const idle = await client.idle();
       this.state = 'idle';

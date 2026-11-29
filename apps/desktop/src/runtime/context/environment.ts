@@ -14,10 +14,11 @@
 // Owner 15.11.2026: the agent lives in the Autark system ("im Autark-System drin … und nicht einfach nur in der App"), so
 // these lines say so; texts for people keep "app".
 // The lines speak as the agent, in the first person.
+// Einfach-Runde 29.11.2026: the live part opens with one "System:" line (all parts ok, or the first that is not + how many
+// more, and where <data>/STATUS.md says the rest) – built from the same facts as that page (root/status.ts), no second check.
 // Owns: these lines, their wording and caps. Never: times or counts in the stable part, a tool the mode does not
 // offer, e-mails, CLI homes, tokens or secret ids.
 
-import { statfsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
@@ -25,6 +26,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { EngineId, ProviderId, RouteDecision } from '../../shared/model/providers.ts';
 import { ROOT_README } from '../root/layout.ts';
+import { DISK_TELL_BYTES, freeBytes } from '../root/status.ts';
 import { MEMORY_ENTRY } from '../knowledge/memory-tree.ts';
 import { whereHint } from '../browser/place.ts'; // B-080: the person's own Chrome only beside computer.*
 import { cleanLabel, linkedPcs } from './setup-facts.ts';
@@ -313,12 +315,7 @@ export function appsLine(services: RuntimeServices, agent: Agent, offered: Reado
 }
 
 const GB = 1024 ** 3;
-const DISK_TELL_BYTES = 2 * GB;
-
-/** Free space is context for the agent, independent of whether a turn starts. */
-function freeBytes(dir: string): number | undefined {
-  try { const stats = statfsSync(dir); return Number(stats.bavail) * Number(stats.bsize); } catch { return undefined; }
-}
+// Free space is context for the agent, independent of whether a turn starts (freeBytes, DISK_TELL_BYTES: root/status.ts – STATUS.md tells it too).
 
 /**
  * B-080 (live 08.11.2026: the team stood still for hours on a nearly full disk until a person made room): below
@@ -341,6 +338,7 @@ export function diskLine(services: RuntimeServices, read: (dir: string) => numbe
 export function environmentNow(services: RuntimeServices, input: { agent: Agent; mode?: ModeInfo }, disk: (dir: string) => number | undefined = freeBytes): string {
   const offered = input.mode ? offeredTools(services, input.agent, input.mode) : new Set<string>();
   const lines = [
+    safe(() => services.status?.line(disk) ?? '', ''), // Einfach-Runde 29.11.2026: all parts ok, or the first that is not – the same facts as STATUS.md
     diskLine(services, disk), // B-080: the agent can make room while it keeps working
     enginesLine(services), // owner 15.11.2026: which engines the system has (the turn's own: "## Now")
     companiesLine(services, offered, input.agent), // B-075

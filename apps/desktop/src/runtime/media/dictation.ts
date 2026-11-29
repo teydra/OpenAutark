@@ -1,18 +1,21 @@
 // Dictation becomes text (B-078, live analysis 06.11.: voice messages kept an empty body, every agent transcribed
-// late on its own, one blob was never found): a person's message that is only a recording is transcribed once on
-// arrival (RuntimeServices.stt.transcript – one at a time, redacted, cached in the file row) and the transcript is
-// written into the message body, marked meta.dictation { fileId } – that mark travels with the row, so every linked PC's
-// agent context reads the stored text instead of the recording (context/attachments.ts, dictated()). Only the PC where
-// the message was written transcribes it: there the recording's bytes are stored before the message is posted, while a
-// PC that took the row by sync has only the files row (bytes come when first needed, devices/sync/blobs.ts) and gets
-// the body with the row. A busy decoder is tried again a few times, further apart each time (RETRY_MS, the steps the
-// media probe uses for a missing blob, service.ts). A recording that yields no transcript (silence, a failure, speech
-// to text not ready, the last busy try) is marked meta.dictation { fileId, failed } so nothing waits for it. A quick task posted with only a recording (origin intake, titled
+// late on its own, one blob was never found): a person's message that is only a recording is heard once on arrival
+// (RuntimeServices.stt.hearFile, purpose 'dictation' – the one hearing job of voice/transcribe.ts: its text is stored
+// with the file, redacted, and every later asker – an agent through media.transcribe included – gets that text) and the
+// transcript is written into the message body, marked meta.dictation { fileId } – that mark travels with the row, so every
+// linked device's agent context reads the stored text instead of the recording (context/attachments.ts, dictated()).
+// Only the device where the message was written hears it: there the recording's bytes are stored before the message is
+// posted, while a device that took the row by sync has only the files row (bytes come when first needed,
+// devices/sync/blobs.ts) and gets the body with the row. A hearing that failed is tried again a few times, each wait
+// longer (hear-file.ts hearAgainIn: shared/flow/again.ts againIn with PACE.work); a recording that yields no transcript
+// (silence, a failure that will not pass, speech to text not ready, the last try) is marked meta.dictation { fileId, failed }
+// so nothing waits for it. A quick task posted with only a recording (origin intake, titled
 // with the file's name) gets its title and notes from the transcript. B-082: the body is plain text; the hearing's unsure
 // places travel beside it as meta.marks (spans, shared/voice/marks.ts), and a failed one can be heard again on the
 // person's word (retry – RPC voice.retranscribe, rpc/handlers/voice-retry.ts).
-// Owns: those transcriptions and the body/title writes. Never: transcribes when speech to text is not ready or, on
-// arrival, a message another PC wrote (a retry pulls its bytes), overwrites a body or title someone already wrote, retries without end, or logs a transcript.
+// Einfach-Runde 29.11.2026: one hearing job (hearFile) on one chain; no correction pass – the ladder RETRY_MS is gone.
+// Owns: those hearings' timing and the body/title writes. Never: hears when speech to text is not ready or, on
+// arrival, a message another device wrote (a retry pulls its bytes), overwrites a body or title someone already wrote, retries without end, or logs a transcript.
 
 import { existsSync } from 'node:fs';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -21,14 +24,13 @@ import { ORIGINS } from '../../shared/model/origin.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { cleanMarks, spansFromInline, type MarkedText } from '../../shared/voice/marks.ts';
+import { cleanMarks, type MarkedText } from '../../shared/voice/marks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { needBlob } from '../devices/sync/blobs.ts';
 import { quickFiles } from '../tasks/quick.ts';
+import { HEAR_TRIES, hearAgainIn, mayPass } from '../voice/hear-file.ts';
 
-/** The waits before each further try while the decoder is busy (and, in service.ts, while a probed blob is missing). */
-export const RETRY_MS = [2_000, 10_000, 30_000, 120_000, 600_000];
 const MAX_BODY = 20_000;
 
 export interface DictationDeps {
@@ -112,7 +114,7 @@ export class Dictation {
     // Asked on a linked PC (the row came by sync), the bytes are pulled from the PC that holds them first.
     if (!(await blobHere(this.deps.services(), file.fileId))) { this.running.delete(key); return false; }
     return new Promise((resolve) => {
-      void this.attempt({ key, file, write: (heard) => this.writeBody(message.id, file.fileId, heard), chatId: message.conversationId, once: resolve }, RETRY_MS.length);
+      void this.attempt({ key, file, write: (heard) => this.writeBody(message.id, file.fileId, heard), chatId: message.conversationId, once: resolve }, HEAR_TRIES);
     });
   }
 
@@ -137,17 +139,18 @@ export class Dictation {
     let wrote = false;
     try {
       if (bytesHere(s, file.fileId)) {
-        // A voice message is heard as dictation: unsure places marked, its chat as a listener's context.
-        const raw = (await (job.chatId ? stt.transcript(file.fileId, { chatId: job.chatId }) : stt.transcript(file.fileId))).trim();
-        const heard = spansFromInline(raw); // B-082: plain text, the unsure places as spans beside it
-        if (heard.text.trim()) { write(heard); wrote = true; }
+        // A voice message is heard as dictation: unsure places shown, its chat as a listener's context; the text is stored with the file.
+        const heard = await stt.hearFile(file.fileId, { purpose: 'dictation', ...(job.chatId ? { chatId: job.chatId } : {}) });
+        const text = heard.text.trim();
+        // B-082: plain text, the unsure places as spans beside it (the hearing's spans point into its untrimmed text)
+        if (text) { write({ text: heard.text, ...(heard.marks?.length ? { marks: { uncertain: heard.marks } } : {}) }); wrote = true; }
       }
     } catch (error) {
-      again = error instanceof WorkforceError && error.code === 'conflict'; // the decoder was busy: later
+      again = mayPass(error); // busy, no network, a limit: later
       if (!again) s.log.debug('dictation not transcribed', { fileId: file.fileId, error: error instanceof WorkforceError ? error.code : 'failed' });
     }
-    if (!again || tries >= RETRY_MS.length) { this.finish(job, wrote); return; }
-    (this.deps.later ?? defaultLater)(() => { void this.attempt(job, tries + 1); }, RETRY_MS[tries]);
+    if (!again || tries >= HEAR_TRIES) { this.finish(job, wrote); return; }
+    (this.deps.later ?? defaultLater)(() => { void this.attempt(job, tries + 1); }, hearAgainIn(tries + 1));
   }
 
   private finish(job: Job, wrote: boolean): void {

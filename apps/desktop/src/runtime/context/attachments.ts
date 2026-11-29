@@ -7,16 +7,17 @@
 // needBlob: images and recordings too; B-080: all missing ones at once), extracts PDFs and transcribes recordings ahead of a turn. A PDF that was never extracted (or a
 // recording never transcribed) starts in the background (delta() then keeps that message
 // unseen so its text arrives with the next turn); a failure is remembered ("nothing readable",
-// or the reason a recording has no transcript) so it never retries in a loop – except a busy decoder
-// (conflict: several recordings at once), tried again by a turn after BUSY_RETRY_MS. Recordings are
+// or the reason a recording has no transcript) so it never retries in a loop – a failure is tried again by a later turn only after
+// a wait that grows with each failure (againIn with PACE.work, shared/flow/again.ts). Recordings are
 // transcribed only while speech to text is set up and not turned off, and (B-058 T2) when the app
 // can hear them – hear-any.ts hearable(): any format the desktop app decodes (voice messages,
 // mp3, m4a, ogg, a video's sound), judged by its length, never its container's bytes – or, on a
 // host that decodes nothing, when a transcription service takes the file as it is (≤ 25 MB).
 // B-078: a person's recording that media/dictation.ts transcribed into the message body is read as that text – the
 // attachment only says so, and no turn transcribes it again (decided by the row's meta.dictation, so on every linked PC).
-// Never: parses PDFs synchronously, reads more than 64 KB of a file here, transcribes itself
-// (RuntimeServices.stt does, one at a time, and caches the redacted text) or caches unbounded.
+// Einfach-Runde 29.11.2026: a recording is heard by the one job RuntimeServices.stt.hearFile (voice/transcribe.ts), whose text is stored
+// with the file and shared with every other asker (dictation on arrival, media.transcribe): no transcript cache of its own here.
+// Never: parses PDFs synchronously, reads more than 64 KB of a file here, transcribes itself or caches unbounded.
 
 import { closeSync, existsSync, openSync, readSync } from 'node:fs';
 import type { RuntimeServices, SpeechToText } from '../contracts.ts';
@@ -27,6 +28,7 @@ import { FileRepo } from '../store/files.ts';
 import { isTextMime } from '../files/mime.ts';
 import { officeKind } from '../files/office.ts';
 import { audioExtension, MAX_AUDIO_BYTES } from '../voice/transcribe.ts';
+import { hearAgainIn, mayPass, storedForAgent } from '../voice/hear-file.ts';
 import { hearable, hostDecodes } from '../media/hear-any.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { dictated } from '../media/dictation.ts';
@@ -38,9 +40,6 @@ export const FILE_TEXT_CHARS = 8000;
 const SYNC_READ_BYTES = 64 * 1024;
 const CACHE_ENTRIES = 48;
 const TRANSCRIPT_MORE = 'media.transcribe returns the whole transcript';
-/** B-058 review fix: a transcription refused only because the decoder was busy (conflict) is tried again after this. */
-export const BUSY_RETRY_MS = 60_000;
-
 export const NO_TRANSCRIPT = {
   missing: 'no transcript – speech to text is not set up',
   off: 'no transcript – speech to text is turned off',
@@ -81,11 +80,10 @@ function reasonOf(error: unknown): string {
 
 export class AttachmentTexts {
   private readonly services: () => RuntimeServices;
-  private readonly cache = new Map<string, string>(); // fileId → clipped text ('' = nothing readable)
+  private readonly cache = new Map<string, string>(); // fileId → clipped text of a document ('' = nothing readable); recordings are stored with the file
   private readonly inflight = new Set<string>();
   private readonly hearing = new Map<string, Promise<void>>(); // fileId → running transcription
-  private readonly failed = new Map<string, string>(); // fileId → why there is no transcript
-  private readonly busyUntil = new Map<string, number>(); // fileId → when a failure for a busy decoder ends (then: transcribed again)
+  private readonly failed = new Map<string, { note: string; tries: number; until: number }>(); // fileId → why there is no transcript, how often it failed, and when a later turn may try again
 
   constructor(services: () => RuntimeServices) {
     this.services = services;
@@ -147,17 +145,12 @@ export class AttachmentTexts {
   private recording(file: Attachment): AttachmentText | 'transcribe' {
     const s = this.services();
     if (dictated(s.db, file.fileId)) return { pending: false, note: DICTATED }; // B-078: its words are the message's own text
-    const known = this.cache.get(file.fileId);
-    if (known) return { text: known, pending: false };
-    let cached: string | undefined;
-    try { cached = new FileRepo(s.db).cachedText(file.fileId) || undefined; } catch { cached = undefined; }
-    // Also a transcript media.transcribe made after an earlier failure here.
-    if (cached) return { text: this.remember(file.fileId, cached, TRANSCRIPT_MORE), pending: false };
+    // The text stored with the file – by the hearing on arrival, media.transcribe or an earlier turn (voice/hear-file.ts).
+    const stored = storedForAgent(s.db, file.fileId);
+    if (stored) return { text: clip(stored, TRANSCRIPT_MORE), pending: false };
     if (this.hearing.has(file.fileId)) return { pending: true };
     const failed = this.failed.get(file.fileId);
-    const busy = this.busyUntil.get(file.fileId);
-    if (failed && !(busy !== undefined && now(s) >= busy)) return { pending: false, note: failed };
-    if (failed) { this.failed.delete(file.fileId); this.busyUntil.delete(file.fileId); } // the decoder was busy: once more
+    if (failed && now(s) < failed.until) return { pending: false, note: failed.note }; // else its wait is over: once more
     const unheard = this.unheard(file, s);
     if (unheard) return { pending: false, note: unheard };
     const stt: SpeechToText | undefined = s.stt; // test fakes may have none
@@ -183,19 +176,18 @@ export class AttachmentTexts {
     return `no transcript – ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;
   }
 
-  /** Transcribes once through RuntimeServices.stt; a failure is remembered with its reason. */
+  /** Hears the file through RuntimeServices.stt.hearFile (which stores the text); a failure is remembered with its reason. */
   private hear(fileId: string): Promise<void> {
     const running = this.hearing.get(fileId);
     if (running) return running;
     const s = this.services();
     const job = Promise.resolve()
-      .then(() => s.stt.transcript(fileId))
-      .then((text) => { this.remember(fileId, text, TRANSCRIPT_MORE); })
+      .then(() => s.stt.hearFile(fileId, { purpose: 'file' }))
+      .then(() => { this.failed.delete(fileId); })
       .catch((error: unknown) => {
-        this.boundedSet(this.failed, fileId, reasonOf(error)); // never "pending" again for this file …
-        // … unless only the decoder was busy (several recordings at once): a later turn tries again.
-        if (error instanceof WorkforceError && error.code === 'conflict') this.busyUntil.set(fileId, now(s) + BUSY_RETRY_MS);
-        else this.busyUntil.delete(fileId);
+        // never "pending" again for this file … unless the failure may pass (busy, no network, a limit): after its wait a later turn tries again (each wait longer).
+        const tries = (this.failed.get(fileId)?.tries ?? 0) + 1;
+        this.boundedSet(this.failed, fileId, { note: reasonOf(error), tries, until: mayPass(error) ? now(s) + hearAgainIn(tries) : Infinity });
         s.log.debug('attachment transcription failed', { fileId, error: String(error) });
       })
       .finally(() => this.hearing.delete(fileId));
@@ -211,7 +203,7 @@ export class AttachmentTexts {
   }
 
   /** Bounded insert: the oldest entry goes first. */
-  private boundedSet(map: Map<string, string>, key: string, value: string): void {
+  private boundedSet<T>(map: Map<string, T>, key: string, value: T): void {
     if (map.size >= CACHE_ENTRIES && !map.has(key)) map.delete(map.keys().next().value as string);
     map.set(key, value);
   }

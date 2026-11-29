@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAccessFlow, type AccessEnv } from '../../../src/ui/pwa/access.ts';
+import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import type { AccessWait } from '../../../src/shared/api/methods.ts';
 
 const TICKET = 't'.repeat(43);
@@ -134,7 +135,7 @@ test('the PC away: after five failed requests in a row the page stops trying and
     await tick();
     if (attempt < 5) {
       assert.equal(p.retries.length, 1, `retry ${attempt} is scheduled`);
-      assert.equal(p.retries[0].ms, 3000 * attempt, 'each retry waits longer');
+      assert.equal(p.retries[0].ms, againIn(attempt, PACE.send), 'each retry waits longer (the send pace: 5, 10, 20, 40 s)');
       p.retries.shift()!.fn();
       await tick();
     }

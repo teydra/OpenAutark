@@ -80,7 +80,7 @@ const PC_LOCAL: Record<string, string> = {
 /** The spec's tier lists (DEV2). */
 const CHAT = ['chats.update', 'chats.members', 'chats.archive', 'chats.direct' /* B-050 */, 'messages.edit', 'messages.delete', 'models.list',
   'usage.list', 'modes.list', 'spaces.list', 'agents.templates', 'knowledge.list',
-  'skills.list', 'media.describe', 'feedback.create', 'feedback.list', 'feedback.send', 'feedback.dismiss',
+  'skills.list', 'media.describe',
   'voice.transcribe', 'voice.retranscribe' /* B-082: my own failed recording heard again */, 'runs.items' /* C5: chat devices read run details */,
   'voice.localModels', 'voice.speak' /* B-047 D14: a phone reads answers in the PC's local voice */,
   'splits.list', 'splits.get' /* B-057: an agent's splits, with the runs.items rule through the group's parent run */];

@@ -5,9 +5,16 @@
 // blocked (private window, a test) it lives in memory only, until the page closes. Storage is per origin: an entry
 // written under one origin waits there and goes out the next time the page runs under that origin again.
 // Storage calls run one after another, and storage trouble never fails a write: the entry stays in memory.
-// Owns: the entries' storage. Never: delivers anything (each user gives its entries to a PC and removes them).
+// Einfach-Runde 29.11.2026: one send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts). Before, the chat,
+// the feedback reports and the dictation pieces each had their own loop and timer; now each gives `delivery` its one
+// `send` for one entry, and the loop does the rest: oldest first, one at a time, the first 'waiting' ends the round, a round
+// again after every (re)connect and `online`, and – while the link is open – after againIn(tries, PACE.send).
+// Owns: the entries' storage and the one send loop (order, rounds, when to try again). Never: knows what an entry is
+// or how it goes to a PC (each user's `send` does that and says what became of the entry).
 
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import { idbDelete, idbGet, idbSet, idbSweep } from '../pwa/idb.ts';
+import { rpc } from './rpc.ts';
 
 /** The storage underneath (IndexedDB in the page, a map in tests). */
 export interface KeyValue {
@@ -36,6 +43,27 @@ export interface OutboxKind<T> {
   key(entry: T): string;
   at(entry: T): number;
   valid(value: unknown): value is T;
+}
+
+/** What became of one entry: a PC has it, a PC will never take it (the user's code handles that), or no answer yet. */
+export type Delivered = 'sent' | 'refused' | 'waiting';
+
+export interface DeliveryOptions<T> {
+  /** The entries to try, oldest first (default: every entry; a user may drop expired or held ones here). */
+  list?(): Promise<T[]>;
+  /** The link to a PC is open: only then does a round that ended 'waiting' come back by itself (default: rpc is open). */
+  connected?(): boolean;
+  /** Runs `run` after every (re)connect (default: rpc.onOpen). */
+  onOpen?(run: () => void): void;
+  /** Runs `run` when the browser says the device is online again (default: window's `online`). */
+  onOnline?(run: () => void): void;
+}
+
+export interface Delivery {
+  /** A round now: one at a time – a call during a round runs one more round after it and gets the same promise. */
+  run(): Promise<void>;
+  /** Arms the reruns (after every (re)connect and `online`); once. */
+  start(): void;
 }
 
 export class Outbox<T> {
@@ -75,6 +103,60 @@ export class Outbox<T> {
   async remove(key: string): Promise<void> {
     this.memory.delete(key);
     await this.run((kv) => kv.remove(this.kind.prefix + key));
+  }
+
+  /**
+   * The one send loop for this outbox: `send` gives one entry to a PC. 'sent' and 'refused' remove the entry (what a
+   * refusal means – text given back, a toast – is `send`'s own business); the first 'waiting' ends the round. A round
+   * that ended 'waiting' comes back after againIn(tries, PACE.send) while connected (tries start again after any 'sent').
+   */
+  delivery(send: (entry: T) => Promise<Delivered>, options: DeliveryOptions<T> = {}): Delivery {
+    const list = options.list ?? (() => this.list());
+    const connected = options.connected ?? (() => rpc.status.peek() === 'open');
+    let round: Promise<void> | null = null;
+    let again = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let started = false;
+
+    const run = (): Promise<void> => {
+      if (round) { again = true; return round; }
+      clearTimeout(timer);
+      timer = undefined;
+      round = (async () => {
+        let waiting = false;
+        try {
+          do {
+            again = false;
+            waiting = false;
+            for (const entry of await list()) {
+              const outcome = await send(entry);
+              if (outcome !== 'waiting') await this.remove(this.kind.key(entry));
+              if (outcome === 'sent') tries = 0;
+              if (outcome === 'waiting') { waiting = true; break; }
+            }
+          } while (again);
+        } finally {
+          round = null;
+          if (waiting && !timer && connected()) {
+            timer = setTimeout(() => { timer = undefined; void run().catch(() => undefined); }, againIn(++tries, PACE.send));
+            (timer as { unref?: () => void }).unref?.(); // never keeps a test process alive
+          }
+        }
+      })();
+      return round;
+    };
+    const trigger = () => { void run().catch(() => undefined); };
+
+    return {
+      run,
+      start() {
+        if (started) return;
+        started = true;
+        (options.onOpen ?? ((fn) => { rpc.onOpen(fn); }))(trigger);
+        (options.onOnline ?? ((fn) => { if (typeof window !== 'undefined') window.addEventListener('online', fn); }))(trigger);
+      },
+    };
   }
 
   /** A storage call in line with the others; undefined when there is no storage or it failed. */

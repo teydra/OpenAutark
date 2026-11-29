@@ -53,7 +53,7 @@ test('feedback privacy is available before sending; the team inbox reads text an
   const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`) });
 
   await feedback.click(); await menu.waitFor();
-  await menu.getByText('Save keeps this report on your PC. Nothing is sent.', { exact: false }).waitFor();
+  await menu.getByText('Text, the screenshot you keep, and app/device details are sent encrypted to Teydra Lab.', { exact: false }).waitFor();
   assert.equal(await menu.getByRole('button', { name: 'Inbox', exact: true }).count(), 0, 'no team key: no inbox control');
   await menu.getByRole('button', { name: 'Feedback privacy', exact: true }).click();
   await privacy.waitFor(); await menu.waitFor({ state: 'detached' });
@@ -78,7 +78,10 @@ test('feedback privacy is available before sending; the team inbox reads text an
   await privacy.locator('.dialog-footer').getByRole('button', { name: 'Close', exact: true }).click(); await privacy.waitFor({ state: 'hidden' });
 
   await writeFile(delivery.receiverFile, receiver);
-  await rpc.call('feedback.setup', { project: delivery.project, apiKey: delivery.apiKey, serviceAccountPath: delivery.serviceAccountFile });
+  const setup = await rpc.call('feedback.setup', { project: delivery.project, apiKey: delivery.apiKey, serviceAccountPath: delivery.serviceAccountFile });
+  // Einfach-Runde 29.11.2026: no runtime creates or sends a report – other devices write their own rows; here the fake mailbox gets two sealed letters
+  const { sealReport } = await import('../../src/runtime/feedback/seal.ts');
+  const seed = (id, letter) => delivery.docs.set(id, sealReport(setup.publicKey, Buffer.from(JSON.stringify({ v: 1, id, createdAt: Date.now(), appVersion: 'test', os: 'test', ...letter }))));
   await feedback.click(); await menu.waitFor();
   await menu.getByText('Text, the screenshot you keep, and app/device details are sent encrypted to Teydra Lab.', { exact: false }).waitFor();
   await menu.getByRole('button', { name: 'Inbox', exact: true }).waitFor();
@@ -91,10 +94,8 @@ test('feedback privacy is available before sending; the team inbox reads text an
     const ctx = canvas.getContext('2d'); ctx.fillStyle = '#3050a0'; ctx.fillRect(0, 0, 48, 32);
     return canvas.toDataURL('image/png').split(',')[1];
   });
-  const file = await rpc.call('files.upload', { name: 'test-feedback.png', mime: 'image/png', dataBase64: image });
-  const report = await rpc.call('feedback.create', { kind: 'bug', text: 'A window test report with its screenshot.', screenshotFileId: file.id });
-  await rpc.call('feedback.send', { id: report.id });
-  assert.ok(delivery.log.some((entry) => entry.startsWith('create ')), 'the sender uploaded an encrypted report');
+  const report = { text: 'A window test report with its screenshot.' };
+  seed('fc-window-test-one', { kind: 'bug', text: report.text, images: [{ mime: 'image/png', base64: image }] });
   await feedback.click(); await menu.waitFor();
   await menu.getByRole('button', { name: 'Inbox', exact: true }).click();
   await inbox.waitFor(); await menu.waitFor({ state: 'detached' });
@@ -110,8 +111,8 @@ test('feedback privacy is available before sending; the team inbox reads text an
   await page.waitForFunction(() => !document.querySelector('.feedback-inbox-refresh')?.disabled);
   await shot('feedback-inbox-light');
 
-  const second = await rpc.call('feedback.create', { kind: 'idea', text: 'A second report without an attachment.' });
-  await rpc.call('feedback.send', { id: second.id });
+  const second = { text: 'A second report without an attachment.' };
+  seed('fc-window-test-two', { kind: 'idea', text: second.text });
   await expectStable(page, ['.feedback-inbox', '.feedback-inbox-list', '.feedback-inbox-refresh'], async () => {
     await inbox.getByRole('button', { name: 'Refresh', exact: true }).click();
     await inbox.locator('.feedback-inbox-row').filter({ hasText: second.text }).waitFor();

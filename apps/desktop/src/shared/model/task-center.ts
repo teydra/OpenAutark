@@ -44,8 +44,42 @@ export interface QuickTaskResult {
   assistantId?: string;
 }
 
+/**
+ * `tasks.addLine` (Einfach-Runde 29.11.2026: one task door): whatever a person sends as a task – the Tasks page's line, the
+ * floating to-do button, the Android bubble – as raw text. The runtime runs the line rule (shared/model/task-line.ts): one
+ * to-do per non-empty line, a used time phrase leaves the title and gives the time.
+ */
+export interface AddLineParams {
+  /** The raw text, as typed or said (up to 8000 characters); each non-empty line becomes a to-do. */
+  text: string;
+  /** Idempotency key of this send: line n stands under `${clientId}:${n}`, so a retried send makes nothing twice (up to 100 characters). */
+  clientId: string;
+  /** Files uploaded with files.upload; they go on the first to-do. */
+  attachments?: Array<{ fileId: string; name?: string }>;
+  quest?: string;
+  target?: QuickTaskTarget;
+  private?: boolean;
+  /** A click into a calendar slot: every line gets this time (and the default length). */
+  slotAt?: number;
+  /** The time phrase (its lower-cased words, as in the text) the person picked – used even when it is a day alone or one of several. */
+  picked?: string;
+  /** The time phrases (lower-cased words) the person removed with ×; they are not used on their own. */
+  dropped?: string[];
+}
+
+export interface AddLineResult {
+  /** The to-dos that stand, in the order of the lines. */
+  tasks: TaskView[];
+  /** The assistant that was woken to sort them, when one was. */
+  assistantId?: string;
+  /** The titles of the lines that did not stand (the others did; send those again). */
+  failed: string[];
+}
+
 declare module '../api/methods.ts' {
   interface Methods {
+    /** 'todo': the one task door – the raw text, one to-do per line, the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
+    'tasks.addLine': { params: AddLineParams; result: AddLineResult };
     /** 'tasks': the person's line (runtime/tasks/quick.ts) – their to-do now, their assistant woken to sort it ("Only me" too, never handed on). */
     'tasks.quickCreate': { params: QuickTaskParams; result: QuickTaskResult };
   }

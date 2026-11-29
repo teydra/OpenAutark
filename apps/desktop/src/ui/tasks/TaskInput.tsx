@@ -7,7 +7,9 @@
 // "morgen … dass am Freitag"), and a hint. Enter adds the line – each non-empty line its own to-do (Shift+Enter: a new
 // line; dictation stays one line and the assistant splits it); a click into a calendar slot adds it at that time
 // (submitLine with `slotAt`). After "+" in the quest column the line names a new quest.
-// Owns: the line's markup and its submit. Never: decides who does what (the assistant does; tasks.quickCreate wakes it).
+// Einfach-Runde 29.11.2026: one task door – Enter sends the raw text and the person's choice to tasks.addLine (the runtime
+// makes the to-dos); the marks shown here come from the same shared rule (shared/model/task-line.ts).
+// Owns: the line's markup and its submit. Never: decides who does what (the assistant does; tasks.addLine wakes it) or makes the to-dos itself.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -18,9 +20,10 @@ import { pushToast } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { targetLabel } from './center-model.ts';
 import { FieldMic } from './FieldMic.tsx';
-import { NO_CHOICE, drop, lineHint, lineTodos, phraseKey, pick, usedPhrase } from './input-model.ts';
+import { drop, phraseKey, pick, usedPhrase } from '../../shared/model/task-line.ts';
+import { lineHint } from './input-model.ts';
 import { ExtraChips, LinePlus, lineOnlyMe } from './LineExtras.tsx';
-import { addLines, addQuest } from './page-actions.ts';
+import { addQuest, sendLine } from './page-actions.ts';
 import { questHue } from './page-model.ts';
 import { clearLine, lineOf, openDetail, type PageScope } from './page-state.ts';
 import { recipientPeople } from './RecipientMenu.tsx';
@@ -41,16 +44,14 @@ export async function submitLine(scope: PageScope, quest?: string, slotAt?: numb
     openDetail(scope, made.id);
     return true;
   }
-  const used = usedPhrase(findTimes(text, Date.now(), dayZone.peek()), line.choice.peek());
-  const list = lineTodos(text, used, slotAt, dayZone.peek());
-  if (!list.length) return false;
+  if (!text.trim()) return false;
   const target = line.target.peek();
-  const failed = await addLines(list, { ...(quest ? { quest } : {}), ...(target ? { target } : {}), private: lineOnlyMe(line), files: line.files.peek() });
-  if (failed.length === list.length) return false;
+  const failed = await sendLine(text, line.choice.peek(), { ...(quest ? { quest } : {}), ...(target ? { target } : {}), private: lineOnlyMe(line), files: line.files.peek() }, slotAt);
+  if (!failed) return false; // the call failed whole: the line stays as it was
   const to = target ? targetLabel(target, agents.peek(), recipientPeople(true)) : undefined;
   if (to) pushToast({ title: `Sent to ${to}` }, 3000);
   clearLine(line);
-  if (failed.length) line.text.value = failed.map((todo) => todo.title).join('\n'); // what did not stand stays to try again
+  if (failed.length) line.text.value = failed.join('\n'); // what did not stand stays to try again
   return !failed.length;
 }
 

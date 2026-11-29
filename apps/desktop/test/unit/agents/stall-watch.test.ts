@@ -98,7 +98,7 @@ test('runAttempt: a silent engine is cut after 10 minutes, ends unavailable and 
     mock.timers.tick(STALL_IDLE_MS);
     const result = await attempt;
     assert.equal(result.result.stop, 'error');
-    assert.deepEqual(result.result.error, { code: 'unavailable', message: STALL_MESSAGE, details: { stalled: true } });
+    assert.deepEqual(result.result.error, { code: 'unavailable', message: STALL_MESSAGE, details: { stalled: true, quietMs: STALL_IDLE_MS } });
     assert.equal(accountFailure(result.result), 'overload', 'a short cooling for the account, not a sign-in');
     assert.equal(canFailover(result, new AbortController().signal), true, 'no tool ran: another account may take it');
     assert.ok(h.items.some((item) => item.kind === 'note' && (item.data as { stalled?: unknown }).stalled), 'the run journal names the cut');

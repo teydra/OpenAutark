@@ -1,31 +1,14 @@
-// RPC contract part: feedback reports, the app's look (<data>/theme.css, runtime/root/theme.ts), voice
+// RPC contract part: the app's look (<data>/theme.css, runtime/root/theme.ts), voice
 // transcription. Handlers: runtime/rpc/handlers/app.ts.
 // Merged into Methods by module augmentation (split from methods.ts by area, 23.10.).
 // Owns: these method shapes. Never: behaviour.
 
 import type { LocalSpeechModels, LocalSpeechPull, SpokenAudio } from '../model/local-speech-models.ts';
-import type { FeedbackKind, FeedbackReport, FeedbackVisibility } from '../model/system.ts';
 import type { SpanMark } from '../voice/marks.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
-    // ----------------------------------------------------------------- feedback, the app's look
-    /**
-     * A person's report, saved on this PC (feedback.send delivers it). 16.11.2026: `kind` optional; `clientId` (≤ 64,
-     * [A-Za-z0-9_-]) – the same id again returns the stored report; `client` – where it was written; `clientDiagnostics`
-     * – the device's own diagnostics; `dictated` – the text is a dictation's transcript (owner 20.11.2026: a report never
-     * carries a recording); `imageFileIds` – its images in order (≤ FEEDBACK_IMAGES_MAX, owner 21.11.2026).
-     */
-    'feedback.create': {
-      params: {
-        kind?: FeedbackKind; text: string; imageFileIds?: string[]; dictated?: boolean; view?: string; conversationId?: string;
-        clientId?: string; client?: string; clientDiagnostics?: string;
-      };
-      result: FeedbackReport;
-    };
-    'feedback.list': { params: void; result: FeedbackReport[] };
-    'feedback.send': { params: { id: string; visibility?: FeedbackVisibility }; result: FeedbackReport };
-    'feedback.dismiss': { params: { id: string }; result: FeedbackReport };
+    // ----------------------------------------------------------------- the app's look (feedback has no report methods since Einfach-Runde 29.11.2026: each device writes its own row)
     /** The CSS of <data>/theme.css ('' = none); open to every device – phones look the same. */
     'theme.get': { params: void; result: ThemeCss };
 

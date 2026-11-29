@@ -1,15 +1,16 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
 // (the chat's area when open – ChatArea.tsx, its tabs –, message list, the important-question strip – AskStrip.tsx,
 // B-078 –, the live bar of who works for the chat – LiveBar.tsx –, composer) and the optional details panel –
-// content below the header row, so opening either moves no header cell. Loads the newest page on open and
-// marks the chat read while visible. Chats the list leaves out (agent-only rooms, the To-do chat) are
+// content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
+// (lib/store.ts – on a phone its own copy, pwa/device-copy.ts), loads the newest page on open and marks the chat read
+// while visible. Chats the list leaves out (agent-only rooms, the To-do chat) are
 // fetched on demand. Before the first markRead it captures the person's read cursor (catch-up.ts), so
 // the list can show the "New messages" divider.
 // Owns: chat layout, read marking and the catch-up start. Never: message rendering details (MessageList/Item).
 
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { conversationMap, ensureConversation, loadMessages, messagesFor } from '../lib/store.ts';
+import { conversationMap, ensureConversation, listIsLive, loadMessages, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
@@ -63,16 +64,18 @@ export function ChatView(props: { conversationId: string }) {
     if (chat && start.peek() === undefined) start.value = captureStart(chat);
   }, [conversationId, missing]);
 
-  // Mark read when new messages arrive while the chat is visible.
+  // Mark read when new messages arrive while the chat is visible – once this connection's PC gave the lines (a phone
+  // shows its own copy first, whose seqs may be another PC's: lib/store.ts listIsLive).
   const lastSeq = list.value.length ? list.value[list.value.length - 1].seq : 0;
+  const live = !loading.value && listIsLive(conversationId);
   useEffect(() => {
-    if (!chat || !lastSeq) return;
+    if (!chat || !lastSeq || !live) return;
     const read = () => { if (chat.unread > 0) void rpc.call('chats.markRead', { id: conversationId, seq: lastSeq }).catch(() => undefined); };
     if (document.visibilityState === 'visible') read();
     const shown = () => { if (document.visibilityState === 'visible') read(); };
     document.addEventListener('visibilitychange', shown);
     return () => document.removeEventListener('visibilitychange', shown);
-  }, [conversationId, lastSeq, chat?.unread]);
+  }, [conversationId, lastSeq, chat?.unread, live]);
 
   if (!chat) {
     return (

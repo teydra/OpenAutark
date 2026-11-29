@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { PAUSED_REASON } from '../../../src/shared/model/tasks.ts';
+import { isRestartNote } from '../../../src/runtime/agents/restart-note.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
@@ -186,9 +187,23 @@ test('the watcher: an outage gets one retry wake later, brought forward when an 
   h.ownership.afterTurn({ agentId: 'ag_ida', taskId: task.id, runId: 'run_x', outcome: 'limit', progressed: false });
   const wake = h.wakesOf('ag_ida').find((row) => row.task_id === task.id);
   assert.ok(wake && Number(wake.due_at) > h.clock.now(), 'a retry later, not now');
-  assert.match(String(wake!.note), /did not run \(a usage limit\)/);
+  assert.match(String(wake!.note), /^My last turn on "Export" hit the plan's limit at \d\d:\d\d\. I am running again after the limit reset\.$/, 'the retry says what went wrong (restart-note.ts)');
+  assert.ok(isRestartNote(String(wake!.note)));
   h.ownership.afterTurn({ agentId: 'ag_ida', taskId: task.id, runId: 'run_y', outcome: 'done', progressed: true });
   assert.equal(h.wakesOf('ag_ida').filter((row) => row.task_id === task.id).length, 1, 'a finished turn plans nothing');
+});
+
+test('the watcher: a cut-off turn goes on now with one restart line; the stall says how long the engine was silent', () => {
+  const h = setup();
+  const task = h.tasks.create({ conversationId: h.chat.id, title: 'Export', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  h.db.run('DELETE FROM wakes');
+  h.ownership.afterTurn({ agentId: 'ag_ida', taskId: task.id, runId: 'run_x', outcome: 'interrupted', progressed: false });
+  const cut = h.wakesOf('ag_ida').find((row) => row.task_id === task.id);
+  assert.equal(String(cut?.note), 'My last turn on "Export" was cut off (a restart or a stop). I check what it already did, then continue.');
+  h.db.run('DELETE FROM wakes');
+  h.ownership.afterTurn({ agentId: 'ag_ida', taskId: task.id, runId: 'run_y', outcome: 'unavailable', progressed: false, note: 'The engine stopped responding.' });
+  const stalled = h.wakesOf('ag_ida').find((row) => row.task_id === task.id);
+  assert.match(String(stalled?.note), /^My last turn on "Export" stopped: the engine gave no output for a long time\. I run again with the same context\.$/);
 });
 
 test('FIXREAL 6a: a quest I make for myself wakes me never; a to-do I give myself still gets its bare wake', async () => {

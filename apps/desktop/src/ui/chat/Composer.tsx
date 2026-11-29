@@ -38,7 +38,7 @@ import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { draftFor, flushDraft, setReply, updateDraft } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
-import { addPending, pendingSends, removePending } from './pending-sends.ts';
+import { addPending, isTranscribing, removePending } from './pending-sends.ts';
 import { joinPieces } from '../lib/take-pieces.ts';
 import { dictation } from '../lib/dictation.ts';
 import { newId } from '../../shared/ids.ts';
@@ -181,7 +181,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
     preparingSend.current = true;
     setSending(true); // also while a dictation is transcribed first (a second tap sends nothing twice)
     // Owner 24.11.2026 (task_ec8e4ztn): a Send while the take is still heard shows the line at once – the typed text and
-    // the words heard so far (PendingMessages.tsx) – instead of an empty chat until the last piece is transcribed.
+    // the words heard so far (MessageItem.tsx draws it as a line on its way) – instead of an empty chat until the last piece is transcribed.
     const early = dictating.peek() === chat.id || transcribing.peek().has(chat.id) ? newId('msg') : undefined;
     if (early) addPending({
       id: early, conversationId: chat.id, body: draft.peek().text.trim(), attachments: draft.peek().attachments,
@@ -223,7 +223,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
       }
       await dispatch(body, sentLevel ?? draft.value.level);
     } finally {
-      if (early && pendingSends.peek().some((line) => line.id === early && line.state === 'transcribing')) removePending(early); // nothing went out
+      if (early && isTranscribing(chat.id, early)) removePending(chat.id, early); // nothing went out
       releasePreparation();
     }
   };

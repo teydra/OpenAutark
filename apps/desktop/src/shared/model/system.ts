@@ -182,49 +182,6 @@ export interface FileRef {
 }
 
 export type FeedbackKind = 'bug' | 'idea' | 'change' | 'praise';
-export type FeedbackVisibility = 'public' | 'private';
-
-export interface FeedbackReport {
-  id: string;
-  /** Agent reports always; a person's report only when one was chosen (16.11.2026: the menu no longer claims "bug"). */
-  kind?: FeedbackKind;
-  text: string;
-  author: string; // 'human' or agent id (agent reports are untrusted)
-  /**
-   * Owner 21.11.2026: the report's images in order (each as it goes – a person's marks are painted in). A row stored by an
-   * older build has its one image (the annotated screenshot, else the screenshot) here too (store/feedback.ts).
-   */
-  imageFileIds?: string[];
-  /** A person's report whose text was dictated: the text is the transcript (owner 20.11.2026: never a recording). */
-  dictated?: true;
-  /**
-   * `runId`: agent reports only – the run that filed the report. `version`/`os`: this PC's runtime. 16.11.2026:
-   * `client` – where the person wrote it (the writing page's own facts, redacted); `company` – this company's data
-   * folder ('first', 'company-2'); `clientId` – the writing device's id for the report (feedback.create dedupe);
-   * `clientDiagnostics` – that device's own diagnostics (an Android crash report), redacted.
-   */
-  context: {
-    view?: string; conversationId?: string; version: string; os: string; runId?: string;
-    client?: string; company?: string; clientId?: string; clientDiagnostics?: string;
-  };
-  /**
-   * B-055: 'sent' = the sealed report is in the team's mailbox (only the team can open it). Older states stay
-   * readable: queued = an older browser draft, received = an older receiver's receipt with GitHub pending.
-   */
-  status: 'draft' | 'queued' | 'sent' | 'received' | 'local' | 'dismissed';
-  url?: string; // older reports only: a created GitHub issue / prefilled url
-  createdAt: number;
-  sentAt?: number;
-  /** The mailbox document id of the sealed report (older reports: the receiver's receipt). */
-  receiptId?: string;
-  /** B-055: every report is sent 'private' (sealed for the team); 'public' only on older GitHub reports. */
-  visibility?: FeedbackVisibility;
-  /** The report arrived, but without something it had (SCREENSHOT_DROPPED in feedback-delivery.ts; older builds: a recording left behind). */
-  deliveryWarning?: string;
-  /** Agent reports: how often the same text was reported within 24 h (absent = once). */
-  count?: number;
-}
-
 export interface UpdateState {
   status: 'development' | 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'current' | 'error';
   version: string;

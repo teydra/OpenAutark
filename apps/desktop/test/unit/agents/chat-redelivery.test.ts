@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
-import { ChatRedelivery, REDELIVERY_LINE, REDELIVERY_NOTE, noteChatOutage, redeliverable } from '../../../src/runtime/agents/redelivery.ts';
+import { ChatRedelivery, REDELIVERY_LINE, noteChatOutage, redeliverable } from '../../../src/runtime/agents/redelivery.ts';
+import { RESTART_MAX, isRestartNote } from '../../../src/runtime/agents/restart-note.ts';
 import { COOLING_END_MARGIN_MS, ONLINE_SETTLE_MS, onlineDeliveryAt } from '../../../src/runtime/agents/outages.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
@@ -17,6 +18,9 @@ import { FakeTimers } from '../chat/harness.ts';
 import { setup, type Script } from './fixture.ts';
 
 const LOST: EngineTurnResult = { text: '', stop: 'error', error: { code: 'unavailable', message: 'The connection to Claude Code was lost.' } };
+/** The one restart line (agents/restart-note.ts) a re-delivered turn reads: what went wrong, then why it runs again. */
+const LOST_NOTE = /^My last turn stopped: .+ was not reachable at \d\d:\d\d \(The connection to Claude Code was lost\)\. I run again with the same context\.$/;
+const LIMIT_NOTE = /^My last turn hit the plan's limit at \d\d:\d\d\. I am running again after the limit reset\.$/;
 
 function rig(timers = new FakeTimers()) {
   const h = setup();
@@ -71,7 +75,8 @@ test('a lost connection: the chat turn is delivered again once the account is us
   assert.equal(h.retries().length, 0, 'still cooling: nothing yet');
   h.usable();
   assert.equal(h.retries().length, 1);
-  assert.equal(h.retries()[0].note, REDELIVERY_NOTE);
+  assert.match(String(h.retries()[0].note), LOST_NOTE);
+  assert.ok(isRestartNote(String(h.retries()[0].note)) && String(h.retries()[0].note).length <= RESTART_MAX);
   assert.equal(h.lines().length, 1);
   assert.equal(h.lines()[0].silent, true, 'a quiet line');
 
@@ -138,7 +143,7 @@ test('an API-key account (no monitor, no event when its cooling ends): after the
   h.clock.advance(240_000 + COOLING_END_MARGIN_MS);
   h.onlineTimers.fire();
   assert.equal(h.retries().length, 1);
-  assert.equal(h.retries()[0].note, REDELIVERY_NOTE);
+  assert.match(String(h.retries()[0].note), LOST_NOTE);
   assert.equal(h.lines().length, 1);
   h.online();
   assert.equal(h.onlineTimers.pending.length, 0, 'used: not armed again');
@@ -183,7 +188,7 @@ test('B-059 C9: a chat turn cut by a usage limit is delivered again once, when t
   assert.equal(h.retries().length, 0, 'still used up: nothing yet');
   h.usable(); // the monitor's reading after the reset (also an early one)
   assert.equal(h.retries().length, 1);
-  assert.equal(h.retries()[0].note, REDELIVERY_NOTE);
+  assert.match(String(h.retries()[0].note), LIMIT_NOTE, 'the retry says what went wrong: the plan\'s limit, and why it runs again');
   assert.equal(h.lines().length, 1);
   h.limited();
   h.usable();

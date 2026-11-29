@@ -3,7 +3,7 @@
 // that answered (an http(s) address or the meeting server's sealed route), shows the code here while
 // the other PC's person decides, and holds one long remote3 request at a time (<= 55 s, sent again
 // while open) that receives the decision. A network failure is retried with growing one-shot pauses
-// (<= 15 s) until the request expired on both sides; giving up tells the other PC (remoteCancel), so
+// (the link pace, <= 30 s; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts) until the request expired on both sides; giving up tells the other PC (remoteCancel), so
 // it never stores this PC alone. Accepted: the other PC is stored with its proven key and dialed
 // (mesh.add 'joiner'). The role – 'ceo' for my other device (B-078: no role of its own, a full mirror; the roster then
 // makes it whatever this PC is elsewhere) or 'employee' – is part of the transcript both codes cover.
@@ -26,6 +26,7 @@ import { randomBytes } from 'node:crypto';
 import type { JoinRole, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { mac, macOk, parseInfo, workingFirst, type PeerInfo } from '../devices/pair-proof.ts';
 import { belongs } from './code.ts';
@@ -36,7 +37,6 @@ import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, IDENTITY_FAILED, REQUEST_TTL_MS, WAIT
 import { bytes, commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } from './sas.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
-const MAX_PAUSE_MS = 15_000;
 const KNOWN_CODES: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'conflict', 'forbidden', 'rate_limited', 'unavailable']);
 
 export interface JoinDeps {
@@ -269,7 +269,7 @@ export class RemoteJoiner {
 
   /**
    * The long-request chain: one remote3 at a time until the other PC decides or the request ends.
-   * Network failures are retried (2, 4, 8, 15 … s) until the request expired there too.
+   * Network failures are retried (1, 2, 4 … 30 s, the link pace) until the request expired there too.
    */
   private async wait(out: Outgoing): Promise<void> {
     const deadline = out.view.expiresAt + DELIVERY_GRACE_MS;
@@ -285,7 +285,7 @@ export class RemoteJoiner {
         this.deps.log.warn('connect wait failed', { error: errorText(error) });
         if (this.deps.now() >= deadline) return this.giveUp(out);
         failures++;
-        await this.pause(Math.min(MAX_PAUSE_MS, 2_000 * 2 ** (failures - 1), Math.max(0, deadline - this.deps.now())), out.abort.signal);
+        await this.pause(Math.min(againIn(failures, PACE.link), Math.max(0, deadline - this.deps.now())), out.abort.signal);
         continue;
       }
       if (this.current !== out) return;

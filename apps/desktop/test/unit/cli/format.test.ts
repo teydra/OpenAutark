@@ -32,13 +32,13 @@ test('clock: time only today, date and time on other days', () => {
 
 test('chats: a name line with counters and an id line with the last message; unnamed 1:1 chats use the agent name', () => {
   const lines = formatChats([
-    chat({ id: 'ch_launch0001', title: 'Launch', titleNamed: true, unread: 2, openTasks: 1, pinned: true, lastPreview: { authorId: manager.id, text: 'Echo: Hello\nteam', at: AT } }),
+    chat({ id: 'ch_launch0001', title: 'Launch', titleNamed: true, unread: 2, openTasks: 1, pinned: true, last: message({ id: 'm_last', seq: 3, conversationId: 'ch_launch0001', authorId: manager.id, authorKind: 'agent', body: 'Echo: Hello\nteam', createdAt: AT }) }),
     chat({ id: 'ch_direct0001', members: [humanMember('ch_direct0001'), agentMember('ch_direct0001', editor.id)] }),
     chat({ id: 'ch_room000001', title: 'Research room', members: [agentMember('ch_room000001', editor.id)] }),
   ], name, AT, active);
   assert.deepEqual(lines, [
     'Launch · pinned · 2 unread · Video Editor working · 1 open task',
-    '  ch_launch0001 · Manager: Echo: Hello team (14:02)',
+    '  ch_launch0001 · Manager: Echo: Hello (14:02)', // the row's first line (previewText) – the summary carries the whole line
     'Video Editor',
     '  ch_direct0001 · no messages yet',
     'Research room · team room',

@@ -1,7 +1,7 @@
 // Pure audio helpers for the microphone paths:
 //   dictation        – microphone floats at any sample rate → 16 kHz mono PCM16 little-endian with a
 //                      windowed-sinc low-pass (`lowPass`), so 8–24 kHz content does not fold into the
-//                      speech band, and the take as a 16 kHz WAV (wavFile);
+//                      speech band (the take's WAV is written by shared/voice/wav.ts pcm16Wav);
 //   conversation     – the block level (rms) the turn detector (turn-detect.ts) and barge-in start from;
 //   realtime voice   – the same encoder at 24 kHz (`targetRate`) and PCM16 back to floats for playback;
 //   level meter      – block levels as 0..1 bars (meterLevel) in a fixed-size history (LevelHistory).
@@ -103,21 +103,6 @@ class SincResampler {
     this.position -= keep;
     return out;
   }
-}
-
-/** A 16 kHz mono PCM16 WAV file of the take's bytes (the runtime's speech model reads it without a codec). */
-export function wavFile(chunks: readonly Uint8Array[], sampleRate: number = PCM_RATE): Uint8Array {
-  const size = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
-  const out = new Uint8Array(44 + size);
-  const view = new DataView(out.buffer);
-  const text = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) out[offset + i] = value.charCodeAt(i); };
-  text(0, 'RIFF'); view.setUint32(4, 36 + size, true); text(8, 'WAVE');
-  text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  text(36, 'data'); view.setUint32(40, size, true);
-  let offset = 44;
-  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
-  return out;
 }
 
 /** A block's RMS as a 0..1 bar height on a dB scale (−60 dB → 0, −10 dB and louder → 1). */

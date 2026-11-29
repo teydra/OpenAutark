@@ -54,8 +54,7 @@ import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
 import { writeLastPrompt } from '../context/last-prompt.ts';
 import { contextText } from '../engines/shared.ts';
-import { INTERRUPTED_NOTE } from '../tasks/recover-notes.ts';
-import { REDELIVERY_NOTE } from './redelivery.ts';
+import { isRestartNote } from './restart-note.ts';
 import { fromPerson } from './publishing.ts';
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
@@ -363,9 +362,11 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const timezone = services.settings.get().profile.timezone;
   // A seeded split session holds its parent's context already.
   const recap = rebuilt ? undefined : previousAttempt(services, plan, request, { engine: engine.id, accountId: account.id, sessionNew: !session, stateless: !engine.caps.sessions }, timezone);
-  const cut = interruptionNote(services, plan, request, delta.lastSeq, timezone, recap);
-  // The cut-off note says what the recovery wake's and the redelivery's notes say: one note, not two.
-  const wakeNotes = cut ? request.notes.filter((wake) => wake.text !== INTERRUPTED_NOTE && wake.text !== REDELIVERY_NOTE) : request.notes;
+  // Einfach-Runde 29.11.2026: the restart line a wake carried (redelivery, recovery, a task's retry – restart-note.ts) is the cut-off
+  // note's line; it says what the wake's note says: one note, not two.
+  const carried = request.notes.find((wake) => isRestartNote(wake.text))?.text;
+  const cut = interruptionNote(services, plan, request, delta.lastSeq, timezone, recap, carried);
+  const wakeNotes = cut ? request.notes.filter((wake) => !isRestartNote(wake.text)) : request.notes;
   const results = splitResults(services, plan); // B-057 S6: the agent's own turn gets its settled splits' results once
   // B-049 F6: a resumed (not seeded) native session gets only the volatile sections changed since its last finished turn.
   const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id };

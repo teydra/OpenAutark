@@ -1,7 +1,10 @@
 // Client state as signals: snapshots loaded once per connection (loadAll – the model catalog with them), then kept fresh
 // by event deltas (store-events.ts). Every view reads from here; nothing keeps a second copy. A view that loads data of
 // its own reloads it on the same reconnect (lib/use-load.ts).
-// Owns: the data signals, loaders and small upsert helpers.
+// Einfach-Runde 29.11.2026: one source for the chat client – a chat's line list is the only place a chat's lines live: the
+// summary's newest line (`last`) is put into it and every preview is read from it (newestLine); a line on its way is a
+// normal Message in it with state 'sending' until the PC's row with the same id replaces it (chat/pending-sends.ts).
+// Owns: the data signals, loaders and small upsert helpers, and the chats' line lists.
 // Never: renders, or polls – freshness comes from events and reconnect reloads only.
 
 import { batch, computed, signal } from '@preact/signals';
@@ -22,6 +25,7 @@ import { loadPeople, personName } from './people.ts';
 import { loadDay } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
+import { byPlace, isSending, newestStoredSeq, withSending } from './chat-order.ts';
 
 export { route, isMobile };
 
@@ -53,10 +57,10 @@ export const drafts = signal<Record<string, string>>({});
 export const secretDrafts = signal<Record<string, string[]>>({});
 /** B-082: the saved files of each chat's draft (ui.state draftFiles) – a kept take comes back after a reload. */
 export const draftFiles = signal<Record<string, Attachment[]>>({});
-/** True once data is shown: a live load, or this device's saved copy (pwa/offline-cache.ts) before it. */
+/** True once data is shown: a live load, or this device's saved copy (pwa/device-copy.ts) before it. */
 export const loaded = signal(false);
 export const loadError = signal<string | null>(null);
-/** When the shown data was saved, while it is this device's copy (pwa/offline-cache.ts); null once the PC answered. */
+/** When the shown data was saved, while it is this device's copy (pwa/device-copy.ts); null once a PC answered. */
 export const cachedAt = signal<number | null>(null);
 
 export const agentMap = computed(() => new Map(agents.value.map((agent) => [agent.id, agent])));
@@ -90,38 +94,162 @@ export function removeById<T extends { id: string }>(list: Signal<T[]>, id: stri
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
 }
 
+/** Bumped when a chat's list appears or goes, so a reader of a chat that had none (newestLine) hears of it. */
+const listsVersion = signal(0);
+
 export function messagesFor(conversationId: string): Signal<Message[]> {
   let list = messages.get(conversationId);
   if (!list) {
     list = signal<Message[]>([]);
     messages.set(conversationId, list);
+    listsVersion.value = listsVersion.peek() + 1;
   }
   return list;
+}
+
+export { isSending, newestStoredSeq };
+/** The newest non-silent line of a chat's list – the one source of every preview (`last` of the summary, a line that came since, or a line on its way). Reactive, also before the list exists. */
+export function newestLine(conversationId: string): Message | undefined {
+  void listsVersion.value;
+  const list = messages.get(conversationId)?.value;
+  if (!list) return undefined;
+  for (let i = list.length - 1; i >= 0; i--) if (!list[i].silent) return list[i];
+  return undefined;
+}
+
+// ------------------------------------------------------------------ chat lines (Einfach-Runde 29.11.2026)
+// Owner 29.11.2026: a chat's list is the one place every view reads its lines from, and it is kept whole: the lines of every
+// chat this device sees arrive (store-events.ts holds all their topics), the newest page comes when a chat opens and after
+// every (re)connect for each chat whose newest line is missing, and a phone starts from its own copy (pwa/device-copy.ts).
+// `epoch` counts the connections: a list from an earlier one (perhaps another PC's seqs) is merged, then replaced by a fresh
+// page. The summary's `last` goes into the list by upsertChat (the conversations signal keeps no copy), and a line on its
+// way (state 'sending') stands after the newest stored line, outside every page and copy.
+
+/** The connection the lists' seqs are from (bumped by every loadAll). */
+let epoch = 0;
+const listEpoch = new Map<string, number>();
+/** Per chat whose newest page is on its way: the lines and removals (null) that arrived meanwhile – newer than the page. */
+const inFlight = new Map<string, Map<string, Message | null>>();
+const pageLoads = new Map<string, Promise<void>>();
+const listHooks = new Set<(conversationId: string) => void>();
+
+/** Called after any change of a chat's lines (pwa/device-copy.ts keeps this device's copy with it). */
+export function onListChange(fn: (conversationId: string) => void): () => void {
+  listHooks.add(fn);
+  return () => { listHooks.delete(fn); };
+}
+
+function listChanged(conversationId: string): void {
+  for (const fn of [...listHooks]) fn(conversationId);
 }
 
 /**
  * Inserts or replaces a message keeping seq order. D4/D5: a known message may come back with a new
  * seq (a run's answer moves to the end of the chat when it is finished): it is re-sorted, not kept in its old place.
+ * `create`: a new line of a chat this device holds no list of starts that list; an edit of a line never held here waits for
+ * the chat's page. `refresh` false: no news (the summary's `last` already held, a line on its way) – no page for an old list.
+ * A line on its way (state 'sending') stands after the newest stored line; the PC's row with its id replaces it.
  */
-export function putMessage(message: Message): void {
-  const list = messages.get(message.conversationId);
-  if (!list) return; // not loaded – the chat loads a fresh page when opened
+export function putMessage(message: Message, create = false, refresh = true): void {
+  const id = message.conversationId;
+  const sending = isSending(message);
+  let list = messages.get(id);
+  if (sending) message = { ...message, seq: newestStoredSeq(list?.peek() ?? []) };
+  if (!sending) inFlight.get(id)?.set(message.id, message); // a line on its way is no page's business (withSending keeps it)
+  if (!list && !create) return;
+  list ??= messagesFor(id);
+  if (!sending) {
+    if (!list.value.some((entry) => !isSending(entry))) listEpoch.set(id, epoch);
+    else if (refresh && listEpoch.get(id) !== epoch) refreshSoon(id); // its seqs are from an earlier connection
+  }
   const current = list.value;
   const index = current.findIndex((entry) => entry.id === message.id);
   if (index !== -1) {
     const next = current.slice();
-    const moved = current[index].seq !== message.seq;
+    const moved = current[index].seq !== message.seq || isSending(current[index]) !== sending;
     next[index] = message;
-    if (moved) next.sort((a, b) => a.seq - b.seq);
+    if (moved) next.sort(byPlace);
     list.value = next;
+    listChanged(id);
     return;
   }
   // C6: an unknown row below the loaded pages' floor (a tombstone or an edit of an unloaded message) waits for loadOlder – inserted now it would move the paging cursor (list[0].seq) past the rows between.
-  const floor = pageFloor.get(message.conversationId) ?? current[0]?.seq;
-  if (floor !== undefined && message.seq < floor && !historyComplete.has(message.conversationId)) return;
+  const floor = pageFloor.get(id) ?? current[0]?.seq;
+  if (!sending && floor !== undefined && message.seq < floor && !historyComplete.has(id)) return;
   const next = [...current, message];
-  if (current.length && current[current.length - 1].seq > message.seq) next.sort((a, b) => a.seq - b.seq);
+  const end = current[current.length - 1];
+  if (end && (end.seq > message.seq || (isSending(end) && !sending))) next.sort(byPlace);
   list.value = next;
+  listChanged(id);
+}
+
+/** A line the PC removed. */
+export function dropMessage(conversationId: string, id: string): void {
+  inFlight.get(conversationId)?.set(id, null);
+  const list = messages.get(conversationId);
+  if (!list?.value.some((message) => message.id === id)) return;
+  list.value = list.value.filter((message) => message.id !== id);
+  listChanged(conversationId);
+}
+
+/** A chat that is gone (removed, or no longer this device's): its lines go too. */
+export function forgetChat(conversationId: string): void {
+  if (!messages.delete(conversationId)) return;
+  listsVersion.value = listsVersion.peek() + 1;
+  listEpoch.delete(conversationId);
+  pageFloor.delete(conversationId);
+  historyComplete.delete(conversationId);
+  listChanged(conversationId);
+}
+
+/**
+ * This device's copy of a chat's lines (pwa/device-copy.ts) – shown until the PC's page replaces it, never over lines the PC
+ * gave. Lines on their way that are already there (the outbox's, put back at start) stay after them.
+ */
+export function restoreList(conversationId: string, list: readonly Message[]): void {
+  const here = messages.get(conversationId)?.value ?? [];
+  if (!list.length || here.some((line) => !isSending(line)) || listEpoch.has(conversationId)) return; // the PC was first
+  const sorted = list.filter((line) => !isSending(line)).sort((a, b) => a.seq - b.seq);
+  if (!sorted.length) return;
+  messagesFor(conversationId).value = withSending(sorted, here);
+  pageFloor.set(conversationId, sorted[0].seq);
+  historyComplete.delete(conversationId);
+  listEpoch.delete(conversationId); // from no connection: its first new line or its opening brings the PC's page
+}
+
+const refreshQueue: string[] = [];
+let refreshing = 0;
+/** Newest pages in the background, two at a time. */
+const REFRESH_PARALLEL = 2;
+/** The most chats one (re)connect refreshes; the others refresh when opened or when their next line comes. */
+const CATCH_UP_MAX = 20;
+
+/** The chat's newest page soon (deduplicated; a page already on its way counts). */
+function refreshSoon(conversationId: string): void {
+  if (pageLoads.has(conversationId) || refreshQueue.includes(conversationId)) return;
+  refreshQueue.push(conversationId);
+  pumpRefresh();
+}
+
+function pumpRefresh(): void {
+  while (refreshing < REFRESH_PARALLEL && refreshQueue.length) {
+    const id = refreshQueue.shift() as string;
+    refreshing += 1;
+    void loadMessages(id).catch(() => undefined).finally(() => { refreshing -= 1; pumpRefresh(); });
+  }
+}
+
+/** The PC's newest line of the chat (`last`) is newer than any line this device holds of it (lines on their way do not count). */
+function behind(list: readonly Message[], last: Message): boolean {
+  return list.some((message) => !isSending(message)) && !list.some((message) => !isSending(message) && message.createdAt >= last.createdAt);
+}
+
+/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
+export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
+  const { last, ...row } = chat;
+  upsertById(conversations, row);
+  if (last) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
+  return row;
 }
 
 export function agentName(id: string): string {
@@ -148,7 +276,7 @@ export function ensureConversation(id: string): Promise<ConversationSummary | un
   let request = fetching.get(id);
   if (!request) {
     request = rpc.call('chats.get', { id })
-      .then((chat) => { upsertById(conversations, chat); return chat; }, (error: unknown) => {
+      .then((chat) => upsertChat(chat), (error: unknown) => {
         if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) return undefined;
         throw error;
       })
@@ -167,20 +295,47 @@ function keepOpenChat(list: ConversationSummary[]): ConversationSummary[] {
   const open = activeConversationId.value;
   const held = open && !list.some((chat) => chat.id === open) ? conversationMap.value.get(open) : undefined;
   if (!held) return list;
-  rpc.call('chats.get', { id: held.id }).then((chat) => upsertById(conversations, chat), (error: unknown) => {
+  rpc.call('chats.get', { id: held.id }).then((chat) => { upsertChat(chat, false); }, (error: unknown) => {
     if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden')) removeById(conversations, held.id);
   });
   return [...list, held];
 }
 
-export async function loadMessages(conversationId: string): Promise<void> {
+/** The chat's newest page – one request per chat at a time (a second caller shares it). */
+export function loadMessages(conversationId: string): Promise<void> {
+  let load = pageLoads.get(conversationId);
+  if (!load) {
+    load = loadPage(conversationId).finally(() => { pageLoads.delete(conversationId); inFlight.delete(conversationId); });
+    pageLoads.set(conversationId, load);
+  }
+  return load;
+}
+
+async function loadPage(conversationId: string): Promise<void> {
+  const arrived = new Map<string, Message | null>();
+  inFlight.set(conversationId, arrived);
   const page = await rpc.call('messages.list', { conversationId, limit: PAGE });
   const sorted = page.slice().sort((a, b) => a.seq - b.seq);
-  messagesFor(conversationId).value = sorted;
   if (sorted.length) pageFloor.set(conversationId, sorted[0].seq);
   else pageFloor.delete(conversationId);
   if (page.length < PAGE) historyComplete.add(conversationId);
   else historyComplete.delete(conversationId);
+  // A line, change or removal that came while the page was on its way is newer than the page (C6: an edit of a line
+  // below the page waits for loadOlder, as in putMessage).
+  const byId = new Map(sorted.map((message) => [message.id, message]));
+  const floor = sorted[0]?.seq;
+  for (const [id, message] of arrived) {
+    if (!message) byId.delete(id);
+    else if (byId.has(id) || floor === undefined || message.seq >= floor || page.length < PAGE) byId.set(id, message);
+  }
+  messagesFor(conversationId).value = withSending([...byId.values()].sort((a, b) => a.seq - b.seq), messagesFor(conversationId).peek(), arrived);
+  listEpoch.set(conversationId, epoch);
+  listChanged(conversationId);
+}
+
+/** The chat's lines came from this connection's PC (so their seqs may be sent back to it, e.g. to mark read). */
+export function listIsLive(conversationId: string): boolean {
+  return listEpoch.get(conversationId) === epoch && messages.has(conversationId);
 }
 
 /** Loads one older page; returns how many messages were added. */
@@ -214,16 +369,17 @@ export async function loadModels(refresh = false): Promise<ModelInfo[]> {
  * waiting: the calendar window, the open chat's messages, system.info and – where this connection may – the model catalog.
  */
 export async function loadAll(): Promise<void> {
+  epoch += 1; // a (re)connect: the lines held here may carry another PC's seqs now
   try {
     await loadSession(rpc.call);
     void loadPeople(); // F-52: people of the organisation (only when this connection may read them)
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method) });
-    // Drafts: what this page holds wins (unsaved edits) – but not the device's old copy (pwa/offline-cache.ts): the PC's are newer.
+    // Drafts: what this page holds wins (unsaved edits) – but not the device's old copy (pwa/device-copy.ts): the PC's are newer.
     const fromCopy = cachedAt.peek() !== null;
     const merge = <T>(pc: Record<string, T> | undefined, here: Record<string, T>): Record<string, T> => (fromCopy ? { ...here, ...pc } : { ...pc, ...here });
     batch(() => {
       settings.value = snapshot.settings;
-      conversations.value = keepOpenChat(snapshot.chats);
+      conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row)); // `last` goes into the chat's list below
       agents.value = snapshot.agents;
       archivedAgents.value = snapshot.archivedAgents;
       activity.value = snapshot.activity;
@@ -240,9 +396,19 @@ export async function loadAll(): Promise<void> {
     });
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
     void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
-    // Refresh the open chat (events may have been missed while disconnected).
+    // Each chat's `last` goes into its list; lists lacking it are caught up – the open chat first, then at most CATCH_UP_MAX
+    // (the others get their page when opened or when their next line comes).
     const open = activeConversationId.value;
-    if (open && messages.has(open)) void loadMessages(open).catch(() => undefined);
+    if (open && messages.has(open)) refreshSoon(open);
+    const recent = snapshot.chats.filter((chat) => chat.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0));
+    let caught = 0;
+    for (const chat of recent) {
+      const last = chat.last as Message;
+      const list = messages.get(chat.id)?.peek();
+      const missing = !!list && behind(list, last);
+      putMessage(last, true, false);
+      if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
+    }
     void rpc.call('system.info').then((info) => { systemInfo.value = info; }).catch(() => undefined);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels().catch(() => undefined);

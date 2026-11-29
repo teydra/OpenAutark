@@ -62,7 +62,7 @@ test('SIGKILL mid-turn: after the restart the unknown effect is named, not repea
   const messages = await after.call('messages.list', { conversationId: chat.id });
   assert.ok(messages.some((message) => message.authorId === manager.id && /bash not started again: its effect is unknown/.test(message.body)), 'the agent verified instead of repeating');
   // agents/interruption-context.ts: one note first – when and why my last turn was cut off –, then what arrived since.
-  const continued = messages.find((message) => message.authorId === manager.id && /My last turn here was cut off/.test(message.body));
+  const continued = messages.find((message) => message.authorId === manager.id && /My last turn was cut off/.test(message.body));
   assert.ok(continued, 'the resumed engine received app-authored interruption context');
   assert.match(continued.body, /cut off at .*\(the app restarted\)/);
   assert.match(continued.body, /When you continue, preview the exported report first/);

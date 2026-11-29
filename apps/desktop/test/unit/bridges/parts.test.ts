@@ -8,7 +8,8 @@ import { DIAGRAM_LINE, INTERACTIVE_LINE, chunkText, toPlainText } from '../../..
 import { bodyOf, displayName, matchesChat, senderOf } from '../../../src/runtime/bridges/inbound.ts';
 import { TelegramApi, TelegramError, botIdOf, scrub } from '../../../src/runtime/bridges/telegram-api.ts';
 import type { TgMessage } from '../../../src/runtime/bridges/telegram-api.ts';
-import { TelegramPoller, backoffMs } from '../../../src/runtime/bridges/poller.ts';
+import { TelegramPoller } from '../../../src/runtime/bridges/poller.ts';
+import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { ManualClock } from '../fakes.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { TOKEN } from './fake-telegram.ts';
@@ -71,8 +72,9 @@ test('Bot API errors: kinds, retry_after, migration and fixed sentences without 
   assert.equal(scrub(`token ${TOKEN} and 55555:${'x'.repeat(30)}`), 'token ••• and •••');
 });
 
-test('backoff: 1 s doubling up to 5 min', () => {
-  assert.deepEqual([1, 2, 3, 10, 20].map(backoffMs), [1000, 2000, 4000, 300_000, 300_000]);
+test('backoff: the link pace (1 s doubling to 30 s), a longer retry_after wins', () => {
+  assert.deepEqual([1, 2, 3, 10, 20].map((n) => againIn(n, PACE.link)), [1000, 2000, 4000, 30_000, 30_000]);
+  assert.equal(againIn(1, PACE.link, 7000), 7000);
 });
 
 test('poller: network errors back off and recover; a fast empty answer waits instead of spinning; stop ends the loop', async () => {

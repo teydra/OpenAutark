@@ -33,6 +33,7 @@ function extension(mime: string): string {
   if (mime.includes('mp4')) return mime.startsWith('audio') ? 'm4a' : 'mp4';
   if (mime.includes('quicktime')) return 'mov';
   if (mime.includes('ogg')) return 'ogg';
+  if (mime.includes('wav')) return 'wav'; // Einfach-Runde 29.11.2026: a microphone take is a WAV (blocks/ui/pcm-recorder.ts)
   return 'webm';
 }
 

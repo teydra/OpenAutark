@@ -1,24 +1,26 @@
-// Feedback straight to the team (owner 18.11.2026: "das soll doch einfach direkt zu uns gehen"): a phone, a browser and
-// (24.11.2026) the desktop window seal their report themselves and creates the letter in the team's write-only mailbox – no PC on the way, so a team
-// member's phone and a phone whose PC is off send too. The same letter as the PC's (runtime/feedback/delivery.ts
-// FeedbackPayload, opened by the team's inbox, letter.ts): the same envelope as runtime/feedback/seal.ts ("WFB1" |
-// ephemeral X25519 key | nonce | AES-256-GCM ciphertext + tag; HKDF-SHA256, salt = ephemeral ‖ recipient key, info
-// "workforce-feedback v1"), here with Web Crypto, and the same create request as drop.ts (document id = the report's
-// clientId, so a retry whose first answer got lost finds its own letter: 409 = it arrived). The receiver (public key,
-// project, web API key) is built into the page (scripts/build.mjs from resources/feedback/receiver.json).
-// Text, view, place and the device's own diagnostics are redacted here (shared/secrets/redact-text.ts) – the PC's vault
-// never sees these words. Owner 20.11.2026: a report is its words – a dictated one goes as its transcript (`dictated`).
-// Owner 21.11.2026: its images go as `images`, in order.
-// Owner 24.11.2026 ("kein PC hat Vorrang, jeder PC ist gleich"): the desktop window sends the same way – itself, straight
-// to the mailbox, never through the runtime of the company it shows. What only that runtime knows (its log's last warnings,
-// the company's folder, the vault's values blacked out of the words: feedback.context) goes along when it answers within
-// a moment (outbox.ts runtimeContext); without it the letter goes at once, the page's own redaction only.
-// Owns: the payload, the seal and the create request of a page. Never: sends without a Send, sends anything but the
-// sealed bytes, reaches a host other than the mailbox, or waits for a runtime; null (the runtime route is the fallback)
-// where this page cannot seal.
+// The one command that sends a page's feedback (owner 18.11.2026: "das soll doch einfach direkt zu uns gehen"; owner
+// 29.11.2026: "es gibt nicht den PC" – a company is a set of equal devices, so a device sends its own feedback and never
+// through another one). A phone, a browser and the desktop window seal their report themselves and create ONE new row in
+// the team's write-only mailbox (Firestore feedback/<id>; its rules: anyone may write one new row, nobody reads, changes or
+// deletes one – apps/desktop/resources/feedback/firestore.rules). The row is the same letter the agent's tool writes
+// (runtime/feedback/report.ts): shared/feedback/payload.ts builds the JSON, the envelope is the one of runtime/feedback/seal.ts
+// ("WFB1" | ephemeral X25519 key | nonce | AES-256-GCM ciphertext + tag; HKDF-SHA256, salt = ephemeral ‖ recipient key,
+// info "workforce-feedback v1"), here with Web Crypto, and the create request is the one of runtime/feedback/drop.ts
+// (document id = the report's clientId, so a retry whose first answer got lost finds its own row: 409 = it arrived). The
+// receiver (public key, project, web API key) is built into the page (scripts/build.mjs from resources/feedback/receiver.json).
+// A report is its text (typed, or dictated – then its transcript, `dictated`) and its images: each one the screenshot or
+// photo flattened with the person's black marks painted in (outbox.ts), never the unpainted original beside it.
+// Text, view, place and the device's own diagnostics are redacted here (shared/secrets/redact-text.ts). The desktop window
+// may add what only its own runtime knows (outbox.ts runtimeContext: the log's last warnings, the company's folder, the vault's
+// values blacked out of the words) when that answers within a moment; without it the row goes at once.
+// Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row. The fallback through a PC (feedback.create
+// / feedback.send) is gone: a report this page cannot send yet waits in the page's outbox (outbox.ts) and goes by itself.
+// Owns: the payload, the seal and the create request of a page. Never: sends without a Send, sends anything but the sealed
+// bytes, reaches a host other than the mailbox, or goes through another device.
 
-import { FEEDBACK_CLIENT_DIAGNOSTICS_MAX, FEEDBACK_CLIENT_MAX, FEEDBACK_SEALED_LIMIT } from '../../shared/model/feedback-delivery.ts';
-import type { FeedbackContext } from '../../shared/model/feedback-delivery.ts';
+import { FEEDBACK_IMAGE_TYPES } from '../../shared/model/feedback-delivery.ts';
+import type { FeedbackContext, FeedbackImageType } from '../../shared/model/feedback-delivery.ts';
+import { letterJson, REPORT_TOO_LARGE } from '../../shared/feedback/payload.ts';
 import { redactText } from '../../shared/secrets/redact-text.ts';
 import { entryImages } from './outbox.ts';
 import type { OutboxEntry, ReportLine } from './outbox.ts';
@@ -33,11 +35,15 @@ const MAGIC = new TextEncoder().encode('WFB1');
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const LETTER_TTL_MS = 30 * 24 * 60 * 60 * 1000; // runtime/feedback/drop.ts
 const TIMEOUT_MS = 20_000;
-const SEAL_BYTES = 64;
 
 /** The receiver built into this page (none in a build without one). */
 export function builtInReceiver(): Receiver | null {
   try { return typeof __FEEDBACK_RECEIVER__ === 'object' && __FEEDBACK_RECEIVER__ ? __FEEDBACK_RECEIVER__ : null; } catch { return null; }
+}
+
+/** Can this page send feedback at all: the team's receiver is built in. (Where it is not, the feedback entry points are not offered.) */
+export function canSendFeedback(receiver: Receiver | null = builtInReceiver()): boolean {
+  return receiver !== null;
 }
 
 const base64 = (bytes: Uint8Array): string => {
@@ -69,28 +75,32 @@ export async function sealWeb(publicKey: string, bytes: Uint8Array<ArrayBuffer>,
 }
 
 /**
- * The letter's JSON bytes: the report as the team reads it. context: what the runtime added in time (its words with the
- * vault blacked out, its log's diagnostics, its company); every text is redacted here again.
+ * The letter's JSON bytes: the report as the team reads it (shared/feedback/payload.ts). context: what the window's runtime
+ * added in time (its words with the vault blacked out, its log's diagnostics, its company); every text is redacted here again.
+ * Only the images the page flattened are in it (entryImages: JPEG/PNG/WebP data URLs).
  */
-export async function letterOf(entry: OutboxEntry, version: string, context?: Partial<FeedbackContext>): Promise<Uint8Array<ArrayBuffer>> {
-  const clean = (value: string, max: number) => redactText(value).slice(0, max);
-  const payload: Record<string, unknown> = {
-    v: 1, id: entry.clientId, createdAt: entry.at, text: redactText(typeof context?.text === 'string' ? context.text : entry.text), appVersion: version.slice(0, 120),
-    os: clean(entry.client.split(' · ').slice(0, 2).join(' · '), 120), client: clean(entry.client, FEEDBACK_CLIENT_MAX),
-    ...(entry.where.view ? { view: clean(entry.where.view, 120) } : {}),
-    ...(entry.clientDiagnostics ? { clientDiagnostics: clean(entry.clientDiagnostics, FEEDBACK_CLIENT_DIAGNOSTICS_MAX) } : {}),
+export function letterOf(entry: OutboxEntry, version: string, context?: Partial<FeedbackContext>): Uint8Array<ArrayBuffer> {
+  const images = entryImages(entry)
+    .map((src) => /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(src))
+    .filter((image): image is RegExpExecArray => image !== null && (FEEDBACK_IMAGE_TYPES as readonly string[]).includes(image[1]))
+    .map((image) => ({ mime: image[1] as FeedbackImageType, base64: image[2] }));
+  const json = letterJson({
+    id: entry.clientId, createdAt: entry.at, text: typeof context?.text === 'string' ? context.text : entry.text, appVersion: version,
+    os: entry.client.split(' · ').slice(0, 2).join(' · '), client: entry.client,
+    ...(entry.where.view ? { view: entry.where.view } : {}),
+    ...(entry.clientDiagnostics ? { clientDiagnostics: entry.clientDiagnostics } : {}),
     ...(entry.dictated ? { dictated: true } : {}),
-    ...(context?.diagnostics ? { diagnostics: clean(context.diagnostics, 12_000) } : {}),
-    ...(context?.company ? { company: clean(context.company, 120) } : {}),
-  };
-  const images = entryImages(entry).map((src) => /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(src)).filter((image) => image !== null);
-  if (images.length) payload.images = images.map((image) => ({ mime: image[1], base64: image[2] }));
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  if (bytes.length + SEAL_BYTES > FEEDBACK_SEALED_LIMIT) throw new Error('This report is too large to send.');
-  return bytes;
+    ...(context?.diagnostics ? { diagnostics: context.diagnostics } : {}),
+    ...(context?.company ? { company: context.company } : {}),
+    images,
+  }, redactText);
+  return new TextEncoder().encode(json);
 }
 
-/** Why a direct send did not go: the mailbox refused it (the PC may try), or no connection or server (try again later). */
+/**
+ * Why a send did not go: the mailbox or this page refused the report for good (`refused`: it goes back into the form), or
+ * there is no connection or the server did not answer (it waits in the outbox and goes later).
+ */
 export class DirectFailed extends Error {
   readonly refused: boolean;
   constructor(message: string, refused: boolean) { super(message); this.refused = refused; }
@@ -117,20 +127,21 @@ export async function dropWeb(receiver: Receiver, id: string, sealed: Uint8Array
 }
 
 /**
- * Sends one outbox entry straight to the team: its report line (receipt = its clientId) when it went; null when this
- * page cannot (no receiver built in, no Web Crypto X25519 here – the PC sends it then); DirectFailed when it did not go.
+ * THE command: seals one outbox entry (text + images) and writes its row into the team's mailbox. Answers its report line
+ * (receipt = its clientId) once the row is there; throws DirectFailed when it did not go (refused: for good; else later).
  */
-export async function sendDirect(entry: OutboxEntry, receiver: Receiver | null = builtInReceiver(), run: typeof fetch = fetch, context?: Partial<FeedbackContext>): Promise<ReportLine | null> {
+export async function sendReport(entry: OutboxEntry, receiver: Receiver | null = builtInReceiver(), run: typeof fetch = fetch, context?: Partial<FeedbackContext>): Promise<ReportLine> {
+  if (!receiver) throw new DirectFailed('Sending feedback is not set up in this version.', true);
   const subtle = globalThis.crypto?.subtle;
-  if (!receiver || !subtle) return null;
+  if (!subtle) throw new DirectFailed('This browser cannot encrypt the report here.', true);
   const version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
   let sealed: Uint8Array;
   try {
-    sealed = await sealWeb(receiver.publicKey, await letterOf(entry, version, context), subtle);
+    sealed = await sealWeb(receiver.publicKey, letterOf(entry, version, context), subtle);
   } catch (error) {
-    if (error instanceof Error && /too large/.test(error.message)) throw new DirectFailed(error.message, true);
-    return null; // X25519 is not in this browser: the PC seals it
+    if (error instanceof Error && error.message === REPORT_TOO_LARGE) throw new DirectFailed(error.message, true);
+    throw new DirectFailed('This browser cannot encrypt the report here.', true); // X25519 is not in this browser
   }
   await dropWeb(receiver, entry.clientId, sealed, entry.at, run);
-  return { id: entry.clientId, status: 'sent', receiptId: entry.clientId };
+  return { id: entry.clientId, receiptId: entry.clientId };
 }

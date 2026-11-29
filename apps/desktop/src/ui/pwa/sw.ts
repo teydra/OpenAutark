@@ -1,6 +1,6 @@
 // Service worker of the Workforce PWA (served by the runtime at /sw.js, built to app/ui/sw.js).
 // Owns: app-shell caching, offline (and 5xx) fallback for navigation (the page then opens with this device's copy of
-// its last data, offline-cache.ts), Web Push display and notification clicks.
+// its last data, device-copy.ts), Web Push display and notification clicks.
 // The shell it precaches at install is index.html, main.js, main.css and – filled in by the build
 // (scripts/sw-precache.mjs → esbuild define) – every chunk main.js imports statically, under a
 // cache name that changes with them, so the app boots offline even if no page was controlled yet.

@@ -5,6 +5,7 @@
 // Owns: these gates. Never: the controls themselves or what they do.
 
 import { can, session } from '../lib/session.ts';
+import { canSendFeedback } from '../feedback/direct.ts';
 
 /** The palette's own actions (CommandPalette entry ids). */
 export type PaletteActionId = 'a:new-chat' | 'a:new-task' | 'a:tasks' | 'a:sidebar' | 'a:feedback' | 'a:work-stop' | 'a:work-resume';
@@ -20,7 +21,7 @@ export function paletteActions(chatId?: string | null): Set<PaletteActionId> {
   if (can('todos.list')) ids.push('a:tasks');
   if (canStartChat()) ids.push('a:new-chat');
   if (chatId && can('tasks.create')) ids.push('a:new-task');
-  if (can('feedback.create')) ids.push('a:feedback');
+  if (canSendFeedback()) ids.push('a:feedback');
   if (can('work.stop')) ids.push('a:work-stop'); // the emergency stop (shell/work-stop.ts)
   if (can('work.resume')) ids.push('a:work-resume');
   return new Set(ids);

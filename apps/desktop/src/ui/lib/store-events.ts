@@ -1,6 +1,8 @@
-// Event wiring: applies runtime deltas to the store signals and keeps the subscription set
-// in sync with the open chat. Called once from main.tsx.
-// Owns: event → signal mapping, the `chat:<id>` topic lifecycle, the one start notice (RC1), when a toast is
+// Event wiring: applies runtime deltas to the store signals and holds the `chat:<id>` topics of the listed chats
+// and the open one. Called once from main.tsx.
+// Einfach-Runde 29.11.2026: a chat's summary event puts its `last` into the chat's line list (store.ts upsertChat) – the
+// conversations signal keeps no copy of the line.
+// Owns: event → signal mapping, the chat list's `chat:<id>` topics, the one start notice (RC1), when a toast is
 // seen already (its chat or the Tasks page open), the For-you clock's timing (F04); the calendar's events are applied
 // by lib/day-store.ts (wireDay, called here). Who works for a chat arrives
 // with its summary (conversation.upserted, its `live` – the live bar); agent.activity still feeds `activity` for Team, tasks and the work stop
@@ -11,8 +13,8 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activeConversationId, activity, agents, archivedAgents, conversations, loadAll, messages, models, putMessage,
-  removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, usage,
+  accounts, activeConversationId, activity, agents, archivedAgents, conversations, dropMessage, forgetChat, loadAll, models,
+  putMessage, removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
@@ -22,6 +24,9 @@ import { dismissToastsWhere, toastNotification, toastStartNotice } from './toast
 import { wirePeople } from './people.ts';
 import { wireDay } from './day-store.ts';
 import { wireSplits } from '../splits/split-model.ts';
+
+/** The most chat topics this page holds for the chat list (the PC refuses more than 256 topics per connection). */
+const CHAT_TOPICS = 200;
 
 /** A start notice older than this is not news any more (a window opened much later). */
 const NOTICE_FRESH_MS = 6 * 60 * 60_000;
@@ -85,14 +90,11 @@ export function wireEvents(): void {
   rpc.onOpen(() => { void loadAll(); });
 
   // chats / messages
-  rpc.on('conversation.upserted', (chat) => upsertById(conversations, chat));
-  rpc.on('conversation.removed', ({ id }) => { removeById(conversations, id); messages.delete(id); });
-  rpc.on('message.created', putMessage);
-  rpc.on('message.updated', putMessage);
-  rpc.on('message.removed', ({ id, conversationId }) => {
-    const list = messages.get(conversationId);
-    if (list) list.value = list.value.filter((message) => message.id !== id);
-  });
+  rpc.on('conversation.upserted', (chat) => { upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
+  rpc.on('conversation.removed', ({ id }) => { removeById(conversations, id); forgetChat(id); });
+  rpc.on('message.created', (message) => putMessage(message, true));
+  rpc.on('message.updated', (message) => putMessage(message));
+  rpc.on('message.removed', ({ id, conversationId }) => dropMessage(conversationId, id));
 
   // tasks
   rpc.on('task.upserted', (task) => {
@@ -143,15 +145,25 @@ export function wireEvents(): void {
     toastStartNotice(notice);
   });
 
-  // Keep exactly the open chat's topic subscribed.
-  let current: Topic | null = null;
+  // Einfach-Runde 29.11.2026: the lines of every chat this device lists arrive, not only the open chat's – so a chat's
+  // list row and its lines come from the same events and a chat opens with its newest line already here. The open chat
+  // counts too (a chat the list leaves out). Newest activity first, at most CHAT_TOPICS (the PC takes 256 per connection).
+  const held = new Set<Topic>();
   effect(() => {
-    const id = activeConversationId.value;
-    const next: Topic | null = id ? `chat:${id}` : null;
-    if (next === current) return;
-    if (current) rpc.unsubscribe([current]);
-    if (next) rpc.subscribe([next]);
-    current = next;
+    const open = activeConversationId.value;
+    const wanted = new Set<Topic>();
+    if (open) wanted.add(`chat:${open}`);
+    const newest = conversations.value.slice().sort((a, b) => (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt));
+    for (const chat of newest) {
+      if (wanted.size >= CHAT_TOPICS) break;
+      wanted.add(`chat:${chat.id}`);
+    }
+    const gone = [...held].filter((topic) => !wanted.has(topic));
+    const fresh = [...wanted].filter((topic) => !held.has(topic));
+    for (const topic of gone) held.delete(topic);
+    for (const topic of fresh) held.add(topic);
+    if (gone.length) rpc.unsubscribe(gone);
+    if (fresh.length) rpc.subscribe(fresh);
   });
 
   // A toast goes once the person is where its Open leads, also when the window comes back to that view.

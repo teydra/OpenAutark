@@ -5,6 +5,7 @@
 
 import type { PromptTemplates } from '../context/templates.ts';
 import type { RootMaps } from '../root/readme.ts';
+import type { StatusMap } from '../root/status.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
@@ -12,6 +13,8 @@ declare module '../contracts.ts' {
     prompts?: PromptTemplates;
     /** <data>/README.md and agents/README.md, kept current. Missing = not wired (fakes). */
     rootMaps?: RootMaps;
+    /** <data>/STATUS.md, kept current; its facts also give the prompt's one "System:" line (root/status.ts). Missing = not wired (fakes). */
+    status?: StatusMap;
   }
   interface SettingsService {
     /** The quiet notice of <data>/settings.json (a section not used), when there is one (settings/service.ts). */
