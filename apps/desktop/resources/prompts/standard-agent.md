@@ -1,10 +1,10 @@
 <!--
-The standard SYSTEM.md of an agent who leads no one (org/standard.ts); an agent who leads – people report to it, or it
-was hired from the manager or head template – starts from standard-manager.md, its own frame. A new hire starts from
-this text with its role (org/hire.ts); from then on the file is the agent's own, its whole standing text, and the app
-keeps only the comment at its end current: this text, rendered. A change here wakes nobody: an agent whose own "# How I
-work" is still the standard its comment held gets the new one by code; an agent whose text differs gets the changed
-lines once, with its next turn. HTML comments never reach a model.
+The standard SYSTEM.md of an agent who leads no one (org/standard.ts, kinds: shared/model/agent-kind.ts); an agent who
+leads – people report to it, or it was hired from the manager or head template – starts from standard-manager.md, its
+own frame. A new hire starts from the role and "What I have here" parts of this text (org/hire.ts); its "# How I work"
+is not copied into the agent's file: the prompt reads it from here at every build, unless the agent wrote its own "# How
+I work" on top of its SYSTEM.md. A change here wakes nobody; every agent without an own one reads the new text with its
+next turn (the changed lines reach a resumed session as was / now). HTML comments never reach a model.
 Placeholders: {{role}}; {{owner}} and {{user_name}} (the person's name, "the person" without one). Kept apart on purpose:
 - the model line under Judgment says what the runtime does (CONTRACT 17.11.2026 decision 3: the model settles where a
   context starts, the subconscious sets only the effort per turn – routing/**); a change re-runs .local/b086;

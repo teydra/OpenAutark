@@ -6,6 +6,7 @@
 // Owns: the two pure selection rules. Never: reads signals, RPC or any store.
 
 import { HUMAN_ID } from '../ids.ts';
+import { isManager } from '../model/agent-kind.ts';
 import { directPair, isTaskThread, type ConversationSummary } from '../model/chat.ts';
 import type { Agent } from '../model/org.ts';
 import { chatSection } from './chat-sections.ts';
@@ -15,11 +16,11 @@ export type ManagerChatInput = Pick<ConversationSummary, 'id' | 'settings' | 'me
 
 /**
  * The first Manager – the person's personal manager: the seed agent (manager template first, B-078: a department head
- * in mode manager beside it is never taken for it; else mode manager), top of the org, oldest first.
+ * beside it is never taken for it; else any manager by model/agent-kind.ts), top of the org, oldest first.
  */
 export function managerAgent(list: readonly Agent[]): Agent | undefined {
   return list
-    .filter((agent) => !agent.archivedAt && (agent.template === 'manager' || agent.mode === 'manager'))
+    .filter((agent) => !agent.archivedAt && isManager(agent, list))
     .sort((a, b) => Number(a.template !== 'manager') - Number(b.template !== 'manager')
       || Number(Boolean(a.managerId)) - Number(Boolean(b.managerId)) || a.createdAt - b.createdAt)[0];
 }

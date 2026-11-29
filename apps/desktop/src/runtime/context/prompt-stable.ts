@@ -1,6 +1,6 @@
 // The STABLE system prompt, in reading order: (1) "# Who I am" (identity.md: facts of me and my place); (2) "# My SYSTEM.md"
-// (one line on its folder, then the file without its comments: my whole standing text – how I work, my role, what I have
-// here; org/standard.ts keeps the team's standard as a comment at its end); (3) "## My environment" (environment.ts);
+// (one line on its folder, then my whole standing text: the shipped standard's "# How I work" of my kind – read here, every
+// time, org/standard.ts – unless the file has its own, then the file without its comments: my role, what I have here); (3) "## My environment" (environment.ts);
 // (4) "## Skills" (skills.md and my main skills); (5) "## More tools": a shortlist of tools my mode offers beyond the engine's
 // direct ones, one line each (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
 // mode; (8) "## What <the person> and I agreed": the security mode and its texts (owner 19.11.2026,
@@ -32,6 +32,9 @@ import { UI_HELP_TOOL } from '../tools/builtin/ui.ts';
 import type { PromptTemplates } from './templates.ts';
 import '../contracts/people.ts';
 import { coreInstructions, mainSkillsSection, systemMdSection } from '../agent-core/prompt.ts';
+import { kindOf } from '../../shared/model/agent-kind.ts';
+import { standardHow } from '../org/standard.ts';
+import { ownHowIWork } from '../org/system-parts.ts';
 import { environmentSection, languageName, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
@@ -145,6 +148,18 @@ export function securitySection(services: RuntimeServices, name: string): string
   }, '');
 }
 
+/**
+ * My SYSTEM.md as the prompt reads it: the comments gone, and – unless the file begins with its own "# How I work" – the
+ * shipped standard's "# How I work" of my kind (org/standard.ts, agent-kind.ts) on top, read now, so a new release
+ * reaches me with my next turn.
+ */
+export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
+  const file = coreInstructions(services, agent);
+  if (ownHowIWork(file).how) return file;
+  const how = safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values), '');
+  return [how, file].filter(Boolean).join('\n\n');
+}
+
 /** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, human). */
 export interface StableSection { name: string; text: string }
 
@@ -153,7 +168,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   const { agent, mode, route } = input;
   const offered = offeredTools(services, agent, mode); // one offer for the skills line and the environment (the turn's own rule)
   const values = identityValues(services, agent);
-  const file = coreInstructions(services, agent);
+  const file = systemMdText(services, templates, agent, values);
   const sections: StableSection[] = [
     { name: 'identity', text: templates.render('identity', values) },
     { name: 'system-md', text: systemMdSection(services, agent, file ? safe(() => services.secrets.redact(file), file) : '') },

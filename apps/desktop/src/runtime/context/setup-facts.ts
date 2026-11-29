@@ -14,7 +14,8 @@
 // never writes anything.
 
 import type { RuntimeServices } from '../contracts.ts';
-import type { Agent, Space } from '../../shared/model/org.ts';
+import { isManager } from '../../shared/model/agent-kind.ts';
+import type { Space } from '../../shared/model/org.ts';
 import { DECISION_PROVIDER, type AccountState, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
 import type { BridgeStatus } from '../../shared/model/bridges.ts';
 import { chosenFor, useValue, USE_AUTO, USE_LOCAL, USE_OFF } from '../../shared/model/models-uses.ts';
@@ -104,10 +105,6 @@ const usesText = (uses: UseWords) => `Decisions: ${uses.decision} · Search by m
 /** The live line of these two uses, by model name (the manager's turn, app.status, models.list). */
 export function usesLine(services: RuntimeServices): string {
   return usesText(useWords(services));
-}
-
-function isManager(agent: Agent, active: Agent[]): boolean {
-  return agent.mode === 'manager' || active.some((other) => other.managerId === agent.id);
 }
 
 function agentFacts(services: RuntimeServices): NonNullable<SetupFacts['agents']> {

@@ -712,28 +712,38 @@ rewords every scheduled message – an agent's too, still posted under its name 
   or to the person; people of the organisation can be managers too, and a person can be a second CEO (co-CEO, §8). Spaces are the person's life areas
   (company, personal brand, private life, custom – `org/spaces.ts`). Templates: `resources/agents/*.md` (17, front
   matter + instructions). Agents get human first names (`org/first-names.ts`); the role says what they do.
+* **Kinds** (`shared/model/agent-kind.ts`, 29.11.2026): one rule says whether an agent is a `manager`, an `assistant` or a
+  `worker` – `kindOf(agent, agents)`, `isManager`, `isAssistant`. The template is the identity (what it was hired as), the
+  mode only how it works right now, so a borrowed mode never decides: template `manager` or `head` leads, `secretary` or
+  `ceo-assistant` assists; an agent without a template is what its mode says; any other agent with an active (not
+  archived) report is a manager, and one whose last report left is a worker again; an assistant stays one with reports.
+  Everyone asks it: the standard text (`org/standard.ts`), the routing tier (`routing/router.ts` → `routing/kind.ts`), who
+  takes over work and who is responsible (`tasks/owners.ts`), the first Manager (`shared/text/manager-chat.ts`), who signs
+  in (`accounts/relogin.ts`), a chat's lead (`chat/lead.ts`), the personal assistant (`day/assistant.ts`), the setup facts
+  and the prompt-update reviewer. The one exception is `devices/sync/rows.ts retireSeed`: it retires this PC's own
+  first-run Manager, defined by the seed's template, not by a kind.
 * **Hiring** (`org/hire.ts`, tool `agents.create`, up to six at once): **any agent may hire** into any team; the new
-  agent reports to its creator unless a manager is named; a taken name gets a number. **14.11.2026: SYSTEM.md is the
-  agent's whole standing text, the team's standard is its last comment** (owner 14.11., `.local/offen-einfach-20261114/`):
-  a hire starts from the standard of its kind – `prompts/standard-manager.md` for an agent who leads (B-092,
-  `org/standard.ts leads`: an active, not archived agent reports to it, or it was hired from the manager or head template;
-  its mode no longer decides – the one answer for the standard and for routing, §6), `prompts/standard-agent.md` for
-  everyone else; since the KI-Runde (texts v1, `.local/ki-runde-20261117/texts/v1/CHANGES.md`) the lead's text is its own
-  frame with "## Leading" first, not the agent's plus a section –
-  rendered with the person's name and the hire's role: "# How I work", "## My role" (role line, the line "I start from the
-  team's standard text … skill system-prompt", the template's or creator's text) and "## What I have here" (the fields the
-  person and the agent change as plain lines: this PC, money "the way my skill money does", what goes out under the
-  person's name, agreements with their day; nothing in code reads them). In its first turn the hire makes the file its own
-  (skill `system-prompt`); the creator's first line is the brief for that. `org/standard.ts` keeps one comment
-  `<!-- Autark standard: <kind> · <rev8>` with the rendered standard at the end of every SYSTEM.md (at start for every
-  agent at home here, then on each `agent.upserted`): missing or only re-rendered (a new person name) it comes back
-  quietly; another kind (leading ↔ not) or another standard text (rev = sha256 of the unrendered file) wakes nobody (B-092):
-  an own "# How I work" that still equals the one the comment held (whitespace apart) is swapped for the new one by code; an
-  own text that differs gets the standard's changed lines (was / now; past 6,000 characters one line naming the comment at
-  the end of its SYSTEM.md) once, as a note riding with its next turn (the repair-notes row `turn-finish.ts` hands on, kept
-  through a turn that fails before the model read it), with one sentence in its voice that it brings its own text in line
-  where it fits. A new report re-checks its manager at once. No comment reaches a
-  model (`agent-core/prompt.ts coreInstructions` strips every HTML comment). Only the home PC writes the comment.
+  agent reports to its creator unless a manager is named; a taken name gets a number. **SYSTEM.md is the agent's whole
+  own standing text; the team's standard is not in it** (owner 14.11., `.local/offen-einfach-20261114/`; since 29.11.2026
+  the standard no longer sits in the file as a comment): a hire starts from the role and "What I have here" parts of the
+  standard of its kind – `prompts/standard-manager.md` for a manager, `prompts/standard-agent.md` for everyone else –
+  rendered with the person's name and the hire's role: "## My role" (role line, the line "I start from the team's
+  standard text … skill system-prompt", the template's or creator's text) and "## What I have here" (the fields the person
+  and the agent change as plain lines: this PC, money "the way my skill money does", what goes out under the person's name,
+  agreements with their day; nothing in code reads them). Since the KI-Runde (texts v1,
+  `.local/ki-runde-20261117/texts/v1/CHANGES.md`) the lead's text is its own frame with "## Leading" first, not the
+  agent's plus a section. **The standard's "# How I work" is read at prompt time** (`context/prompt-stable.ts systemMdText`
+  → `org/standard.ts standardHow`: the shipped file or the person's own in `<data>/prompts`, rendered, of the agent's kind)
+  and stands on top of the agent's own text in "# My SYSTEM.md", unless the file begins with an own "# How I work" – then
+  that stands instead and no release changes it. A new release therefore reaches every agent with its next turn (the
+  changed lines reach a resumed session as the stable prompt's was / now delta), a changed kind (a first report, the last
+  one gone) the same way, and nothing wakes or rewrites anyone. In its first turn the hire makes the file its own (skill
+  `system-prompt`); the creator's first line is the brief for that. Files from before (each ended in one comment
+  `<!-- Autark standard: <kind> · <rev8>` holding the standard) need no migration: every HTML comment is dropped from what a
+  model reads (`agent-core/prompt.ts coreInstructions`), their old "# How I work" copy stays the agent's own text, and the
+  next write of the text drops the comment block (`org/standard.ts withoutOldStandard`, in `org/service.ts` update and
+  create). A text of nothing but that comment is not written at all, so a file holding only a comment can never become the
+  newer one for the file sync and replace the real text on a linked PC.
   `agents.create` returns the hire's own part (from "## My role" on) and the line on how the creator starts it; since
   B-092 it takes an optional `model` and `effort` (the colleague's start model with the creator's name on it), its
   `instructions` say who the colleague is and for whom, and the first piece of work is a task. Nothing
@@ -768,7 +778,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   on disk or a linked PC's file is simply the new text (`agentCore.changed`). Between PCs only the file travels (§8).
   A SYSTEM.md removed while the app runs is written again from the text read last (deleting it never drops the
   instructions; a removal the file sync brought travels back the same way); without a file on disk nothing writes one –
-  the standard comment (`org/standard.ts`) waits for it, since a comment-only file would be the newer one on every PC.
+  an edit of nothing but the old standard comment is not written either (`org/service.ts`), since such a file would be the newer one on every PC.
   The **home project** (`agent-core/home.ts`) is the folder its turns start in.
   `HUMAN.md` (`agent-core/human.ts`, owner 15.11.2026) holds the person's own lines to the agent – the person writes it
   (agent page "From you", `agents.setHuman`, or the file), the agent may change it, no standard or update rewrites it;
@@ -865,14 +875,14 @@ rewords every scheduled message – an agent's too, still posted under its name 
   left again in H1: no effect, and it sends agents at anything open) – and that the fewer the words, the more the person
   leaves to the agent. This was checked live (01.11.2026); with the Codex app note (below) Codex
   hires on "set everything up", but still reads it as setting up the work basis, not as the company's own work.
-* **Prompt updates**: an agent's SYSTEM.md follows its standard through the standard comment (`org/standard.ts`, §5);
+* **Prompt updates**: an agent reads the standard's `# How I work` fresh at every prompt build (`org/standard.ts`, §5);
   there is no one-time upgrader of older heads any more (Quests-Runde 20.11.2026) – data from before 0.3.9 updates
   through 0.3.14 first, then 0.3.20 (§3 Database). Global overrides in `prompts/` (`context/prompt-updates.ts`, kv `prompt-defaults`): untouched copies
   follow a shipped revision, custom versions get one durable review request for the team's reviewer (its manager, else
   the top agent, on the PC it runs on). Full reference texts live in `prompts/updates/<name>-<sha256>.md`; no custom
   prompt is automatically overwritten. A review can adopt, adapt or keep the current text.
 * **Fortbildungen / trainings** (B-086) are gone since 14.11.2026: a lesson for agents that already work is a change of
-  the standard (`prompts/standard-*.md`), and the standard comment (`org/standard.ts`, above) brings it to every agent
+  the standard (`prompts/standard-*.md`), and the prompt builder (`org/standard.ts`, above) brings it to every agent
   once with its next turn – becoming a lead too (since B-092 without a wake of its own). Mode files (`resources/modes/*.md`) stay the live channel for every
   agent of a mode; the manager mode's text moved into `standard-manager.md` ("## Leading").
 * **Briefing** (B-086, `resources/skills/briefing`): the craft of handing work on – the receiver makes the likeliest
@@ -1520,7 +1530,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   Work model, the runtime's helper calls the Decisions model, `routing/pins.ts`; for a helper call on `auto` the helper
   default on its qualifying plan accounts, `helper-default.ts`) → a pin that cannot run now gets a stand-in from the
   strongest tier at most at its list price → **Auto by kind** (`routing/kind.ts`): the model I am on while its tier is my
-  kind's tier, else my kind's default – an agent that leads (`org/standard.ts leads`) on the strongest tier's first choice
+  kind's tier, else my kind's default – an agent that leads (`shared/model/agent-kind.ts`) on the strongest tier's first choice
   (smarts against list price, `person-turn.ts firstChoice`), an agent that executes on the strong tier's best value; the
   person's Model choice shifts both (Best: everyone on the strongest tier, Cheaper: one tier lower); a model I am on only
   because mine could not run carries `standIn` (also a first turn's pick that differs from the kind's pick over the pool as
@@ -2968,7 +2978,7 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   "weak for the work" step and the person's request onto the strongest tier (§6); `model` and `from` on
   `tasks.create`/`tasks.give` (`askedRoute` in `tasks/give.ts`); `EVERY_MODE` and `ToolDef.anyMode` (§7.1); the standard's
   `review` wake (§5); the call voice's one structured call per line with `relay` none/next/now (§9); the duplicate
-  `leads()` in `routing/kind.ts` (one in `org/standard.ts`).
+  `leads()` in `routing/kind.ts` (one in `org/standard.ts`); the standard comment in every SYSTEM.md and its swap, was/now note and kind re-check (`org/standard.ts`, 29.11.2026: the standard is read at prompt time).
 * **Removed in the Quests-Runde (20.11.2026)**: My day and Work with their side-pane copies, the task center views and
   the task filter nav (one Tasks page, §4.7); the day planner, morning planner and briefing, focus timer, learned
   estimates, "Handed off", the stale-asks tidy, the Next card, the stored to-do blocks of the calendar, the per-task looks

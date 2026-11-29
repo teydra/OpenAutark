@@ -12,6 +12,7 @@ import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { systemMdValues } from '../../../src/runtime/org/hire.ts';
+import { standardName, type StandardKind } from '../../../src/runtime/org/standard.ts';
 import { FIRST_NAMES, freeFirstName } from '../../../src/runtime/org/first-names.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
@@ -26,7 +27,7 @@ settings.profile.name = 'Ada';
 const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
 
 function setup(core = true) {
-  const systemMd = (values: Readonly<Record<string, string>>, kind: 'manager' | 'agent' = 'agent') => prompts.renderText(`standard-${kind}`, { ...systemMdValues(settings), ...values });
+  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(standardName(kind), { ...systemMdValues(settings), ...values });
   const org = new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd });
   const agentCore = core ? { folder: (id: string) => path.join('/data', 'agents', id) } : undefined;
   const services = { org, settings: { get: () => settings }, modes: { list: () => [{ key: 'research', name: 'Research' }] }, agentCore } as unknown as RuntimeServices;
@@ -91,7 +92,8 @@ test('agents.create: a name given stands as given, a missing name becomes a firs
   assert.doesNotMatch(mara.system.text, /# How I work|<<|Still open|<!--/, 'no standard text and no slots in the result');
   assert.match(mara.system.next, /^Mara starts from the team's standard SYSTEM\.md with the "who you are" I gave under "## My role" \(above: that part\) and makes the file their own in their first turn \(skill system-prompt\)\. I start Mara now with the brief for it: a first line in our 1:1 \(chat\.direct\)/);
   assert.match(mara.system.next, /\(tasks\.add for Mara\)\. Then I read what they wrote/, 'the field tasks.add takes');
-  assert.match(org.instructions(mara.agentId), /^# How I work\n[\s\S]*\n\n## My role\nResearcher\./, 'the hire itself starts from the whole standard');
+  assert.match(org.instructions(mara.agentId), /^## My role\nResearcher\./, 'the hire starts from the standard\'s role part; its How I work is read from the shipped standard, not copied');
+  assert.doesNotMatch(org.instructions(mara.agentId), /# How I work|<!--/);
   const designer = org.get(team.results[2].agentId)!;
   assert.ok(FIRST_NAMES.includes(designer.name), `a free first name: ${designer.name}`);
   assert.equal(designer.role, 'Designer');
@@ -117,7 +119,7 @@ test('agents.create (B-078): a head stands beside me and reports to the person; 
   const text = org.instructions(head.agentId);
   assert.match(text, /## My role\nHead of programming\.\n[^\n]+\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\nI lead the software work\.\n\n## What I have here\n/, 'head.md stays, the creator\'s "who you are" below it');
   const own = data(await create({ template: 'head', name: 'Rosa', role: 'Head of design', instructions: '## My role\nHead of design.\n\nI lead the look.\n\n## What I have here\n- The Figma account.' }));
-  assert.match(org.instructions(own.agentId), /\n\n## My role\nHead of design\.\n\nI lead the look\.\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\n## What I have here\n- The Figma account\.$/, 'an own part with its headings keeps them; head.md goes into the role');
+  assert.match(org.instructions(own.agentId), /^## My role\nHead of design\.\n\nI lead the look\.\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\n## What I have here\n- The Figma account\.$/, 'an own part with its headings keeps them; head.md goes into the role');
   const under = data(await create({ template: 'head', name: 'Quinn', role: 'Head of video', managerId: manager.id }));
   assert.equal(org.get(under.agentId)!.managerId, manager.id);
 });

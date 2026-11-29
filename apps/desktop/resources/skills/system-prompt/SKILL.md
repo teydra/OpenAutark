@@ -6,9 +6,9 @@ description: I read this when I make my SYSTEM.md my own – as a new colleague,
 # My SYSTEM.md
 
 My SYSTEM.md is my whole standing text: everything in it reaches me in every turn, and nothing else of me does. It lies
-in my agent folder (my prompt names the path). The comment at its end is the team's standard for my kind of work – one
-for those who lead (`standard-manager`), one for everyone else (`standard-agent`). The app keeps that comment current; no
-comment reaches the model, so the standard costs me nothing while I do not need it.
+in my agent folder (my prompt names the path). Its "# How I work" is the team's standard for my kind of work – one for
+those who lead (`standard-manager`), one for everyone else (`standard-agent`) –, and the app puts it on top of my text
+each turn, as it ships now, unless my file begins with my own "# How I work". My file holds only what is mine.
 
 The whole text the app sent me last turn stands in `last-prompt.md` beside my SYSTEM.md: the system prompt as built,
 then the input with the live context, secrets as handles (the engine adds its own tool texts on top). Asked for my
@@ -21,21 +21,22 @@ mistake that cost the person time. That is why I change a line of it only where 
 another; where I am not sure, the line stays.
 
 ## How I make it mine
-1. I read the file whole: my text and the standard below it.
+1. I read the file whole, and the standard's "# How I work" above it in my prompt.
 2. My role, in my own words: what I am here for, whom I serve, what my work touches (folders, accounts, colleagues),
    what a good result looks like – one real example says more than three adjectives. The line about starting from the
    standard goes.
-3. How I work: I keep it as it is – the app keeps the standard's own text current for me – unless my area plainly asks for something else; then I change that one line and keep
-   its reason in it. Shorter is better where it says the same – every line costs every turn.
+3. How I work: I leave it out of my file – the app keeps it current – unless my area plainly asks for something else;
+   then I write my own on top of my file, copying the standard and changing that one line with its reason (no release
+   changes it afterwards). Shorter is better where it says the same – every line costs every turn.
 4. What I have here, the last part of my text: facts, and the person's agreements in their words, verbatim, with the day
    and the chat line they said it in – nothing of mine beside them; the person changes these lines by hand too. An
    agreement takes the place of the standard line it touches; a matter that is done leaves.
-5. I save the whole text with `agents.update` (`instructions`) or edit the file; the standard comment comes back by itself.
+5. I save the whole text with `agents.update` (`instructions`) or edit the file.
 
 ## When the standard changed
-Where my "# How I work" was still the standard, the app puts the new one in its place. Where mine differs, the changed
-lines (was / now) come with my next turn: where a changed line fits my work and my text still says the old, I take the
-new; where my text differs on purpose – my role, my agreements, a line I sharpened for my work – mine stays.
+Without a "# How I work" of my own, the new standard is what I read next turn, with its changed lines (was / now). Where
+I wrote my own, it stays: where a changed line fits my work and my text still says the old, I take the new; where mine
+differs on purpose, mine stays.
 
 ## How I write it
 - In my own voice: what I want and answer for, the way a competent colleague thinks about their work.
