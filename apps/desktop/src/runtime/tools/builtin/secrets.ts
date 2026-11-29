@@ -17,7 +17,7 @@
 // entries by id, route or all at once (the CEO's linked PCs follow through the device sync); "all" and a route leave the
 // app's own working credentials unless named (secrets/units.ts catalogUnits). Both return names, a path and counts only.
 // Sicher-Runde 19.11.2026 (REVIEW-2 1): in Secure mode an agent's export leaves the payment entries out (cards, the payment
-// route – spending money is closed there) and its note says so; the file it writes passes the write switch (tool-gate.ts).
+// route – spending money is closed there) and its note says so; the file it writes passes the write switch (its declared need).
 // secrets.list ranks by the catalog's word index (F19, secrets/metadata.ts rankSecrets: a named id, the most words held, bm25,
 // then use – the ones in use lead a listing without a query), shows at most LIST_MAX with how many fit and each entry's use
 // count; with a route, other routes' entries holding as many of the words as the route's best match come too; its note says
@@ -40,7 +40,7 @@ import { rankSecrets, SECRET_WHERE, type SecretHit } from '../../secrets/metadat
 import { ROOT_SECRETS } from '../../root/layout.ts';
 import { importSecrets, reviewBrief, reviewCount, storedCount } from '../../secrets/import.ts';
 import { GENERIC_EXPORT, MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts';
-import { exportSecrets } from '../../secrets/export.ts';
+import { exportSecrets, exportTarget } from '../../secrets/export.ts';
 import { catalogUnits } from '../../secrets/units.ts';
 
 /** Entries a listing shows at most; its count says how many fit (F19: the 128 entries of a live catalog were cut to ~6). */
@@ -88,6 +88,7 @@ const list = defineTool<{ query?: string; route?: string }>({
     query: { type: 'string', maxLength: 100, description: 'Words of name, id, description, tags or source; the best fit first.' }, route: { type: 'string', maxLength: 40 },
   }, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List the secrets catalog'),
   async run(args, ctx) {
     // F19 (16.11.2026): the word index's ranking (secrets/metadata.ts rankSecrets) – a named id first, the entries holding the
@@ -156,6 +157,7 @@ const save = defineTool<SaveArgs>({
     required: ['name', 'description', 'value'], additionalProperties: false,
   },
   category: 'write_local',
+  needs: { gate: 'accounts' },
   describe: (args) => internal(`Save the secret "${clip(args.name.replace(/["\s]+/g, ' '), 60)}" in the catalog${args.route ? ` (route ${clip(args.route, 40)})` : ''}`),
   async run(args, ctx) {
     const secrets = ctx.services.secrets;
@@ -209,6 +211,7 @@ const generate = defineTool<GenerateArgs>({
     additionalProperties: false,
   },
   category: 'write_local',
+  needs: { gate: 'accounts' },
   describe: (args) => internal(`Create a password for ${args.source ? clip(registrableDomain(args.source) ?? args.source, 80) : 'a new secret'}${args.username !== undefined || args.group ? ' (login)' : ''}`),
   async run(args, ctx: ToolContext) {
     const site = args.source?.trim() || undefined;
@@ -260,6 +263,7 @@ const importFile = defineTool<{ path: string }>({
     required: ['path'], additionalProperties: false,
   },
   category: 'write_local',
+  needs: { gate: 'accounts', files: ['path'] },
   describe: (args) => internal(`Import the secrets of ${clip(path.basename(args.path), 80)} into the secrets catalog`),
   async run(args, ctx) {
     const file = path.resolve(args.path);
@@ -289,6 +293,7 @@ const exportFile = defineTool<{ path?: string; ids?: string[]; route?: string }>
     }, additionalProperties: false,
   },
   category: 'secret',
+  needs: { gate: 'accounts', more: (args, ctx) => [{ capability: 'write', path: exportTarget(typeof args.path === 'string' && args.path.trim() ? args.path.trim() : undefined, ctx.data) }] }, // the file it writes, the default one too
   describe: (args) => internal(`Export ${args.ids?.length ? `${args.ids.length} ${args.ids.length === 1 ? 'entry' : 'entries'}` : args.route ? `the route ${clip(args.route, 40)}` : 'the secrets catalog'} to a file`),
   async run(args, ctx) {
     try {
@@ -324,6 +329,7 @@ const removeEntries = defineTool<{ ids?: string[]; route?: string; all?: boolean
     }, additionalProperties: false,
   },
   category: 'delete',
+  needs: { gate: 'accounts' },
   describe: (args) => ({ ...internal(`Delete ${args.ids?.length ? `${args.ids.length} ${args.ids.length === 1 ? 'secret' : 'secrets'}` : args.route ? `the secrets of route ${clip(args.route, 40)}` : 'every secret'} from the catalog`), reversible: false }),
   async run(args, ctx) {
     const vault = ctx.services.secrets;

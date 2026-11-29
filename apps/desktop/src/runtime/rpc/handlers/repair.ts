@@ -25,8 +25,8 @@ export function repairOf(ctx: Pick<HandlerContext, 'services'>): RepairService {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('repair.state', (_params, ctx) => repairOf(ctx).state());
-  table.add('repair.retry', (_params, ctx) => repairOf(ctx).retry());
-  table.add('repair.restore', (params, ctx) => repairOf(ctx).restore(params?.id));
-  table.add('repair.diagnostics', (_params, ctx) => repairOf(ctx).diagnostics());
+  table.add('repair.state', 'open', (_params, ctx) => repairOf(ctx).state());
+  table.add('repair.retry', 'setup', (_params, ctx) => repairOf(ctx).retry());
+  table.add('repair.restore', 'setup', (params, ctx) => repairOf(ctx).restore(params?.id));
+  table.add('repair.diagnostics', 'open', (_params, ctx) => repairOf(ctx).diagnostics());
 }

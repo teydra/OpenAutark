@@ -94,6 +94,7 @@ export const listTool = defineTool<{ id?: string; who?: string; search?: string;
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(args.id ? `Read ${args.id}` : 'List the work', args.id),
   async run(args, ctx) {
     if (args.id?.trim()) return text(whole(ctx, args.id.trim()));

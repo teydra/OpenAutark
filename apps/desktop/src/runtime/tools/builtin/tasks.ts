@@ -147,6 +147,7 @@ const addTool = defineTool<AddArgs>({
     required: ['title'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => internal(`${args.quest === 'new' ? 'Start quest' : 'Add to-do'} "${clip(args.title, 80)}"${args.for ? ` for ${args.for}` : ''}`, ctx.conversationId),
   async run(args, ctx) {
     const quest = args.quest?.trim() === 'new';
@@ -236,6 +237,7 @@ const updateTool = defineTool<UpdateArgs>({
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => {
     const id = args.id ?? turnTask(ctx)?.id;
     return internal(`${args.status === 'done' ? 'Finish' : args.status === 'dropped' ? 'Drop' : 'Update'} ${id ?? ''}`.trim(), id);

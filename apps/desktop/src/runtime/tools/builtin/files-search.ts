@@ -90,6 +90,7 @@ export function searchTool(deps: { resolve: (ctx: ToolContext, given: string | u
       required: ['query'], additionalProperties: false,
     },
     category: 'read',
+    needs: { gate: 'read', files: ['path'], home: true },
     describe: (args) => ({ summary: `Search ${args.content ? 'file contents' : 'file names'} for "${clip(args.query, 80)}" in ${args.path ?? 'the workspace and the home folder'}`, resource: args.path ?? '.', reversible: true, external: false }),
     async run(args, ctx) {
       if (ctx.fromPc !== undefined) return failure('files.search runs only for agents of this PC.');

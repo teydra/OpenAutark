@@ -139,6 +139,7 @@ export const tellTool = defineTool<Args>({
     required: ['to'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(clip(args.to === 'origin'
     ? `${TOLD_ORIGIN} ${args.text ?? ''}`
     : `To ${args.to === 'all' ? 'my other parts' : `my part #${args.to}`}: ${[args.stop ? 'stop' : '', tuneText(args), args.text ?? ''].filter(Boolean).join(' · ')}`, 300)),

@@ -169,6 +169,7 @@ export const listen = defineTool<{ fileId: string; question: string; start?: num
     required: ['fileId', 'question'], additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args, ctx) => listenAction(ctx, args),
   async run(args, ctx) {
     const found = readableMedia(ctx, args.fileId, 'listen to');

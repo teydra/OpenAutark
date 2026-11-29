@@ -24,6 +24,7 @@ const listModes = defineTool<{ key?: string }>({
   description: 'Lists the modes, or shows one whole with its instructions, skills and tools.',
   inputSchema: { type: 'object', properties: { key: { ...KEY, description: 'One mode to show whole.' } }, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: (args) => internal(args.key ? `Read mode ${args.key}` : 'List modes'),
   async run(args, ctx) {
     const modes = ctx.services.modes.list();
@@ -61,6 +62,7 @@ const saveMode = defineTool<ModeSaveInput>({
     required: ['key'], additionalProperties: false,
   },
   category: 'agents',
+  needs: { gate: 'setup' },
   describe: (args, ctx) => {
     const key = args.key.trim().toLowerCase();
     const current = ctx.services.modes.list().find((mode) => mode.key === key);

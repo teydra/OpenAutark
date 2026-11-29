@@ -83,7 +83,7 @@ interface SpendRow { id: string; agent_id: string; amount: number; currency: str
 export function register(table: HandlerTable): void {
   registerChatCapture(table);
   // ---------------------------------------------------------------- money
-  table.add('spend.list', (params, ctx) => {
+  table.add('spend.list', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['agentId', 'since']);
     const agentId = optId(o, 'agentId');
@@ -104,8 +104,8 @@ export function register(table: HandlerTable): void {
   }, PERMISSIONS);
 
   // ---------------------------------------------------------------- secrets (metadata only)
-  table.add('secrets.list', (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); }, PERMISSIONS);
-  table.add('secrets.save', async (params, ctx) => {
+  table.add('secrets.list', 'open', (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); }, PERMISSIONS);
+  table.add('secrets.save', 'accounts', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'label', 'kind', 'value', 'hint', 'route', 'tags', 'description']); // nobody restricts a secret to sites or agents
     const saved = await ctx.services.secrets.save({
@@ -120,7 +120,7 @@ export function register(table: HandlerTable): void {
     return publicSecret(saved);
   }, PERMISSIONS);
   // 29.10.2026: a browser's or password manager's export, read and stored in the runtime; the Manager gets the review task.
-  table.add('secrets.import', async (params, ctx) => {
+  table.add('secrets.import', 'accounts', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text', 'fileName']);
     const content = text(o, 'text', { max: MAX_IMPORT_CHARS, multiline: true });
@@ -135,12 +135,12 @@ export function register(table: HandlerTable): void {
     return startReview(ctx.services, result);
   }, PERMISSIONS);
   // B-044: the metadata files without a value ("value missing") and the files' quiet notices.
-  table.add('secrets.folder', (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }), PERMISSIONS);
-  table.add('secrets.delete', (params, ctx) => {
+  table.add('secrets.folder', 'open', (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }), PERMISSIONS);
+  table.add('secrets.delete', 'accounts', (params, ctx) => {
     ctx.services.secrets.remove(id(input(params)));
     return { ok: true };
   }, PERMISSIONS);
-  table.add('secrets.export', async (params, ctx) => {
+  table.add('secrets.export', 'person-secure', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['ids']);
     const chosen = optIds(o, 'ids', MAX_IMPORT_ROWS);
@@ -148,8 +148,8 @@ export function register(table: HandlerTable): void {
   }, PERMISSIONS);
 
   // ---------------------------------------------------------------- X05: grouped secrets (metadata only)
-  table.add('secrets.groups', (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.groups().map((group) => publicGroup(group, held)); }, PERMISSIONS);
-  table.add('secrets.saveGroup', async (params, ctx) => {
+  table.add('secrets.groups', 'open', (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.groups().map((group) => publicGroup(group, held)); }, PERMISSIONS);
+  table.add('secrets.saveGroup', 'accounts', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'label', 'kind', 'description', 'route', 'tags', 'fields', 'remove']);
     const fields = groupFields(o);
@@ -161,13 +161,13 @@ export function register(table: HandlerTable): void {
     });
     return { group: publicGroup(saved.group), fields: saved.fields.map((info) => publicSecret(info)) };
   }, PERMISSIONS);
-  table.add('secrets.deleteGroup', (params, ctx) => {
+  table.add('secrets.deleteGroup', 'accounts', (params, ctx) => {
     ctx.services.secrets.removeGroup(id(input(params)));
     return { ok: true };
   }, PERMISSIONS);
 
   // ---------------------------------------------------------------- B-078 (D20): Fill login in the person's browser
-  table.add('secrets.fillChoices', (params, ctx) => {
+  table.add('secrets.fillChoices', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['url']);
     const site = registrableDomain(pageUrl(o));
@@ -177,7 +177,7 @@ export function register(table: HandlerTable): void {
     });
     return choices.sort((a, b) => Number(Boolean(b.suggested)) - Number(Boolean(a.suggested)) || a.label.localeCompare(b.label)).slice(0, 500);
   });
-  table.add('secrets.fillLogin', async (params, ctx) => {
+  table.add('secrets.fillLogin', 'accounts', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'url']);
     // The values go to main's own link only (it types them into the page) – never to the window, the CLI or a loopback client.

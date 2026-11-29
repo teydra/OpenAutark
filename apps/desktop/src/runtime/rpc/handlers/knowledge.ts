@@ -44,7 +44,7 @@ function skillName(o: Record<string, unknown>): string {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- knowledge
-  table.add('knowledge.list', async (params, ctx) => {
+  table.add('knowledge.list', 'open', async (params, ctx) => {
     const o = input(params);
     const cursor = optText(o, 'cursor', { max: 12 });
     if (cursor !== undefined && !/^\d{1,9}$/.test(cursor)) bad('cursor', 'the cursor from the previous page');
@@ -63,7 +63,7 @@ export function register(table: HandlerTable): void {
     return { items, ...(rows.length > limit ? { next: String(offset + limit) } : {}), ...(kinds ? { kinds } : {}) };
   }, CHAT);
   // Owner only: deletes every version. Without confirm: true nothing happens.
-  table.add('knowledge.forget', (params, ctx) => {
+  table.add('knowledge.forget', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'confirm']);
     const itemId = id(o);
@@ -77,8 +77,8 @@ export function register(table: HandlerTable): void {
   });
 
   // ---------------------------------------------------------------- skills & modes
-  table.add('skills.list', (params, ctx) => (input(params).every === true ? ctx.services.skills.every?.() : undefined) ?? ctx.services.skills.list(), CHAT);
-  table.add('skills.open', (params, ctx) => {
+  table.add('skills.list', 'open', (params, ctx) => (input(params).every === true ? ctx.services.skills.every?.() : undefined) ?? ctx.services.skills.list(), CHAT);
+  table.add('skills.open', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     const skillId = text(o, 'id', { max: 64 });
@@ -86,7 +86,7 @@ export function register(table: HandlerTable): void {
     if (!ctx.services.skills.open) throw new WorkforceError('unavailable', 'This runtime has no skill library on disk.');
     return ctx.services.skills.open(skillId);
   }, SECURE_SETTINGS);
-  table.add('skills.save', (params, ctx) => {
+  table.add('skills.save', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name', 'description', 'body', 'ownerAgentId', 'modes']);
     return ctx.services.skills.save({
@@ -95,15 +95,15 @@ export function register(table: HandlerTable): void {
       modes: optStrings(o, 'modes', { maxItems: 30, max: 64 }), // CTX4: [] = every mode, absent keeps them (keys checked by the service)
     });
   }, MANAGE);
-  table.add('skills.delete', (params, ctx) => {
+  table.add('skills.delete', 'setup', (params, ctx) => {
     const name = skillName(input(params));
     if (!ctx.services.skills.get(name)) notFound('Skill', { name });
     ctx.services.skills.remove(name);
     return { ok: true };
   }, SECURE_MANAGE);
-  table.add('modes.list', (_params, ctx) => ctx.services.modes.list(), CHAT);
+  table.add('modes.list', 'open', (_params, ctx) => ctx.services.modes.list(), CHAT);
   // CTX8 (the owner and the owner's secure phone): fields left out keep the mode's values (or those of `from`); unknown skills are reported.
-  table.add('modes.save', (params, ctx) => {
+  table.add('modes.save', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['key', 'from', 'name', 'description', 'instructions', 'skills', 'tools', 'category', 'workspace', 'verifier', 'minTier', 'qualifiedTier']);
     return ctx.services.modes.save({
@@ -117,7 +117,7 @@ export function register(table: HandlerTable): void {
     });
   }, SECURE_MANAGE);
   // CTX8 (the owner and the owner's secure phone): deletes a user mode; a built-in mode of the same key comes back (`restored`).
-  table.add('modes.delete', (params, ctx) => {
+  table.add('modes.delete', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['key']);
     return { ok: true, ...ctx.services.modes.remove(text(o, 'key', { max: 64 })) };

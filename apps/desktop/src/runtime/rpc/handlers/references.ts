@@ -9,7 +9,7 @@ import { id, input, onlyKeys, optBool, optOneOf, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {
-  table.add('references.remember', (params, ctx) => {
+  table.add('references.remember', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['messageId', 'why', 'whyKind', 'keepExample', 'situation', 'audience']);
     return rememberWhy(ctx.services, {

@@ -46,6 +46,7 @@ const find = defineTool<{ words?: string; kind?: LibraryKind }>({
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(args.words ? `Search the public library for ${clip(args.words, 60)}` : 'Look at the public library'),
   async run(args, ctx) {
     try {
@@ -63,6 +64,7 @@ const open = defineTool<{ id: string }>({
   description: 'Reads one entry of the public library: its text, the files beside it, its license and what those who used it wrote.',
   inputSchema: { type: 'object', properties: { id: { type: 'string', minLength: 1, maxLength: 80 } }, required: ['id'], additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Read library entry ${clip(args.id, 60)}`),
   async run(args, ctx) {
     try {
@@ -112,6 +114,7 @@ const publish = defineTool<{ kind?: LibraryKind; name?: string; skill?: string; 
     additionalProperties: false,
   },
   category: 'publish',
+  needs: { gate: 'publish' },
   describe: (args) => ({ summary: `Share ${args.skill ?? args.memory ?? args.name ?? 'an entry'} in the public library`, resource: libraryUrl(), reversible: false, external: true }),
   async run(args, ctx) {
     const own = ownText(ctx, args);
@@ -138,6 +141,7 @@ const rate = defineTool<{ id: string; stars: number; note?: string }>({
     required: ['id', 'stars'], additionalProperties: false,
   },
   category: 'publish',
+  needs: { gate: 'publish' },
   describe: (args) => ({ summary: `Rate library entry ${clip(args.id, 60)} with ${args.stars}`, resource: libraryUrl(), reversible: true, external: true }),
   async run(args, ctx) {
     const note = args.note?.trim() ?? '';

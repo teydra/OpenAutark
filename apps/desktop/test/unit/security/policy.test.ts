@@ -9,6 +9,7 @@ import { effective, securityDefaults, type SecuritySettings } from '../../../src
 import os from 'node:os';
 import { decide, fingerprintOf, guardConfig, opened, placeOf, tempFolders, vaultRefusal, type Places } from '../../../src/runtime/security/policy.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
+import { realTool } from './declared.ts';
 
 const root = path.resolve('policy-root');
 const places: Places = {
@@ -179,34 +180,34 @@ test('a fingerprint ignores key order and tells arguments apart', () => {
 test('tool calls map to switches', () => {
   const action = (resource?: string) => ({ summary: 'x', external: false, ...(resource ? { resource } : {}) });
   const ctx = { agentId: 'ag_a' };
-  assert.deepEqual(needsOf({ name: 'files.read', category: 'read' }, { path: 'a' }, action(), ctx), [{ capability: 'read', path: 'a' }]);
-  assert.deepEqual(needsOf({ name: 'files.write', category: 'write_local' }, { path: 'a' }, action(), ctx), [{ capability: 'write', path: 'a' }]);
-  assert.deepEqual(needsOf({ name: 'shell.exec', category: 'write_system' }, { command: 'ls', cwd: 'C:/x' }, action(), ctx), [{ capability: 'commands' }, { capability: 'write', path: 'C:/x' }]);
-  assert.deepEqual(needsOf({ name: 'computer.click', category: 'device' }, {}, action('excel'), ctx), [{ capability: 'computer', app: 'excel' }]);
-  assert.deepEqual(needsOf({ name: 'computer.click', category: 'device' }, {}, action('this PC'), ctx), [{ capability: 'computer' }]);
-  assert.deepEqual(needsOf({ name: 'phone.tap', category: 'device' }, {}, action(), ctx), [{ capability: 'phone' }]);
-  assert.deepEqual(needsOf({ name: 'web.fetch', category: 'read' }, {}, action(), ctx), [{ capability: 'web' }]);
+  assert.deepEqual(needsOf(realTool('files.read'), { path: 'a' }, action(), ctx), [{ capability: 'read', path: 'a' }]);
+  assert.deepEqual(needsOf(realTool('files.write'), { path: 'a' }, action(), ctx), [{ capability: 'write', path: 'a' }]);
+  assert.deepEqual(needsOf(realTool('shell.exec'), { command: 'ls', cwd: 'C:/x' }, action(), ctx), [{ capability: 'commands' }, { capability: 'write', path: 'C:/x' }]);
+  assert.deepEqual(needsOf(realTool('computer.click'), {}, action('excel'), ctx), [{ capability: 'computer', app: 'excel' }]);
+  assert.deepEqual(needsOf(realTool('computer.click'), {}, action('this PC'), ctx), [{ capability: 'computer' }]);
+  assert.deepEqual(needsOf(realTool('phone.tap'), {}, action(), ctx), [{ capability: 'phone' }]);
+  assert.deepEqual(needsOf(realTool('web.fetch'), {}, action(), ctx), [{ capability: 'web' }]);
   // 25.11.2026: the site a call reaches; a search and work in an open tab name none
-  assert.deepEqual(needsOf({ name: 'web.fetch', category: 'read' }, { url: 'https://www.Example.com/a?b' }, action(), ctx), [{ capability: 'web', site: 'example.com' }]);
-  assert.deepEqual(needsOf({ name: 'browser.open', category: 'device' }, { url: 'example.org/x' }, action(), ctx), [{ capability: 'web', site: 'example.org' }]);
-  assert.deepEqual(needsOf({ name: 'browser.open', category: 'device' }, { url: 'http://[::1]:8080/' }, action(), ctx), [{ capability: 'web', site: '::1' }]);
-  const file = needsOf({ name: 'web.fetch', category: 'read' }, { url: 'file:///etc/passwd' }, action(), ctx);
+  assert.deepEqual(needsOf(realTool('web.fetch'), { url: 'https://www.Example.com/a?b' }, action(), ctx), [{ capability: 'web', site: 'example.com' }]);
+  assert.deepEqual(needsOf(realTool('browser.open'), { url: 'example.org/x' }, action(), ctx), [{ capability: 'web', site: 'example.org' }]);
+  assert.deepEqual(needsOf(realTool('browser.open'), { url: 'http://[::1]:8080/' }, action(), ctx), [{ capability: 'web', site: '::1' }]);
+  const file = needsOf(realTool('web.fetch'), { url: 'file:///etc/passwd' }, action(), ctx);
   assert.deepEqual(file[0], { capability: 'web' }, 'file: names no site and asks');
   assert.equal(file[1]?.capability, 'read', 'and is a read of that file besides');
-  assert.deepEqual(needsOf({ name: 'browser.open', category: 'device' }, { url: 'data:text/html,<b>x</b>' }, action(), ctx), [{ capability: 'web' }], 'data: asks');
-  assert.deepEqual(needsOf({ name: 'web.search', category: 'read' }, { query: 'x' }, action(), ctx), [{ capability: 'web', web: 'search' }]);
-  assert.deepEqual(needsOf({ name: 'browser.snapshot', category: 'device' }, {}, action(), ctx), [{ capability: 'web', web: 'tab' }]);
-  assert.deepEqual(needsOf({ name: 'browser.eval', category: 'device' }, { expression: 'fetch("https://x.io")' }, action(), ctx), [{ capability: 'web' }], 'eval can reach anywhere: asks');
-  assert.deepEqual(needsOf({ name: 'agents.update', category: 'agents' }, { name: 'Me' }, action(), ctx), [], 'its own SYSTEM.md is its own');
-  assert.deepEqual(needsOf({ name: 'agents.update', category: 'agents' }, { agentId: 'ag_b' }, action(), ctx), [{ capability: 'team' }]);
-  assert.deepEqual(needsOf({ name: 'agents.create', category: 'agents' }, {}, action(), ctx), [{ capability: 'team' }]);
-  assert.deepEqual(needsOf({ name: 'modes.save', category: 'agents' }, {}, action(), ctx), [{ capability: 'setup' }]);
-  assert.deepEqual(needsOf({ name: 'secrets.save', category: 'write_local' }, {}, action(), ctx), [{ capability: 'accounts' }]);
-  assert.deepEqual(needsOf({ name: 'library.publish', category: 'publish' }, {}, action(), ctx), [{ capability: 'publish' }]);
-  assert.deepEqual(needsOf({ name: 'telegram.connect', category: 'communicate' }, {}, action(), ctx), [{ capability: 'message' }]);
-  assert.deepEqual(needsOf({ name: 'gmail.send', category: 'write_system' }, {}, action('app://gmail'), ctx), [{ capability: 'message' }]);
-  assert.deepEqual(needsOf({ name: 'tasks.create', category: 'think' }, {}, action(), ctx), []);
+  assert.deepEqual(needsOf(realTool('browser.open'), { url: 'data:text/html,<b>x</b>' }, action(), ctx), [{ capability: 'web' }], 'data: asks');
+  assert.deepEqual(needsOf(realTool('web.search'), { query: 'x' }, action(), ctx), [{ capability: 'web', web: 'search' }]);
+  assert.deepEqual(needsOf(realTool('browser.snapshot'), {}, action(), ctx), [{ capability: 'web', web: 'tab' }]);
+  assert.deepEqual(needsOf(realTool('browser.eval'), { expression: 'fetch("https://x.io")' }, action(), ctx), [{ capability: 'web' }], 'eval can reach anywhere: asks');
+  assert.deepEqual(needsOf(realTool('agents.update'), { name: 'Me' }, action(), ctx), [], 'its own SYSTEM.md is its own');
+  assert.deepEqual(needsOf(realTool('agents.update'), { agentId: 'ag_b' }, action(), ctx), [{ capability: 'team' }]);
+  assert.deepEqual(needsOf(realTool('agents.create'), {}, action(), ctx), [{ capability: 'team' }]);
+  assert.deepEqual(needsOf(realTool('modes.save'), {}, action(), ctx), [{ capability: 'setup' }]);
+  assert.deepEqual(needsOf(realTool('secrets.save'), {}, action(), ctx), [{ capability: 'accounts' }]);
+  assert.deepEqual(needsOf(realTool('library.publish'), {}, action(), ctx), [{ capability: 'publish' }]);
+  assert.deepEqual(needsOf(realTool('telegram.connect'), {}, action(), ctx), [{ capability: 'message' }]);
+  assert.deepEqual(needsOf({ category: 'write_system' }, {}, action('app://gmail'), ctx), [{ capability: 'message' }]);
+  assert.deepEqual(needsOf({ category: 'think' }, {}, action(), ctx), []);
   const secrets = () => [{ id: 'sec_card', label: 'Visa', kind: 'text', route: 'payment', group: { id: 'g', label: 'Visa', kind: 'card' }, createdAt: 0 }, { id: 'sec_pw', label: 'pw', kind: 'password', createdAt: 0 }] as never;
-  assert.deepEqual(needsOf({ name: 'browser.act', category: 'device' }, { text: 'secret://sec_card' }, action(), ctx, secrets), [{ capability: 'money' }, { capability: 'web', web: 'tab' }, { capability: 'accounts' }]);
-  assert.deepEqual(needsOf({ name: 'shell.exec', category: 'write_system' }, { command: 'x', env: { P: 'secret://sec_pw' } }, action(), ctx, secrets), [{ capability: 'commands' }, { capability: 'accounts' }]);
+  assert.deepEqual(needsOf(realTool('browser.act'), { text: 'secret://sec_card' }, action(), ctx, secrets), [{ capability: 'money' }, { capability: 'web', web: 'tab' }, { capability: 'accounts' }]);
+  assert.deepEqual(needsOf(realTool('shell.exec'), { command: 'x', env: { P: 'secret://sec_pw' } }, action(), ctx, secrets), [{ capability: 'commands' }, { capability: 'accounts' }]);
 });

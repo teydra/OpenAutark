@@ -135,6 +135,7 @@ export function generationTool<A extends object>(spec: GenerationToolSpec<A>): T
     description: spec.description,
     inputSchema: spec.inputSchema,
     category: 'write_local',
+    needs: {},
     describe(args, ctx): ActionDescription {
       const summary = spec.summary(args);
       let usd: number | undefined;

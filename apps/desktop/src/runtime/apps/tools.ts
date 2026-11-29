@@ -14,6 +14,7 @@ import { APP_ID_PATTERN } from '../../shared/model/apps.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { failure, json } from '../tools/types.ts';
 import { safeRedact } from '../tools/outputs.ts';
+import { appNeeds } from '../security/needs.ts';
 import { handlesIn, maskValues } from '../secrets/handles.ts';
 import type { AppToolHost, Connector, McpCallResult, McpToolDef } from './types.ts';
 import { APP_TOOL_PREFIX, appLabel, appToolDescription, appToolNames, appToolSchema, cleanServerText } from './tools-schema.ts';
@@ -70,6 +71,7 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
     description: appToolDescription(connector.name, tool),
     inputSchema: schema,
     category: read ? 'read' : 'write_system',
+    needs: appNeeds(read), // the safe default: a write is a message out; its path arguments are files
     describe: () => ({ summary: `${label()}: ${title}`, resource: `app://${appId}`, external: !read }),
     async run(args, ctx): Promise<ToolOutput> {
       // A retained definition must not bypass a changed policy, even on an auth retry.

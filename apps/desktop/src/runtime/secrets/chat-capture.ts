@@ -31,7 +31,7 @@ async function capture(services: RuntimeServices, request: { conversationId: str
 }
 
 export function registerChatCapture(table: HandlerTable): void {
-  table.add('secrets.capture', async (params, ctx) => {
+  table.add('secrets.capture', 'accounts', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'value', 'description', 'clientId']);
     const request = { conversationId: id(o, 'conversationId'), clientId: id(o, 'clientId'), value: text(o, 'value', { max: 16_384, multiline: true }),

@@ -203,6 +203,7 @@ const update = defineTool<Args>({
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => internal(`Update chat${args.leave ? ' (leave)' : ''}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx): Promise<ToolOutput> {
     const chatId = resolveChat(ctx, args.chatId);

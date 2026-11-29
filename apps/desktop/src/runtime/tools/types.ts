@@ -1,11 +1,13 @@
 // Tool interface: what agents can do, exposed identically to every engine (Codex dynamic tools, Claude/ACP agents
 // via the MCP hub, HTTP engines via function calling); an engine gets its core set directly (core-sets.ts), the rest via tools.call.
-// Owns: tool definition, call context, output shape and the argument schemas several tools share.
+// Owns: tool definition (with its security needs, security/needs.ts), call context, output shape and the argument schemas
+// several tools share.
 
 import type { Agent } from '../../shared/model/org.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
+import type { ToolNeeds } from '../security/needs.ts';
 
 /** JSON Schema subset used for tool inputs. */
 export type JsonSchema = Record<string, unknown>;
@@ -119,6 +121,8 @@ export type ToolRequirement = 'device';
 
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   category: ActionCategory;
+  /** What a call needs from the security gate (security/needs.ts); every Autark tool declares it, a connector's gets appNeeds. */
+  needs?: ToolNeeds;
   /** Mode keys this tool is offered in (undefined = every mode). Masked, never removed mid-run. */
   modes?: string[];
   requires?: ToolRequirement;

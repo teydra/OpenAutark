@@ -83,6 +83,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: () => internal('Read the calendar'),
   async run(args, ctx) {
     const calendar = ctx.services.calendar;
@@ -130,6 +131,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
     required: ['action'], additionalProperties: false,
   },
   category: 'write_local',
+  needs: { gate: 'accounts' },
   describe: (args) => ({ summary: `Connected calendars: ${args.action}${args.label ? ` "${clip(args.label, 60)}"` : ''}`, reversible: true, external: args.action !== 'list' }),
   async run(args, ctx) {
     const sources = ctx.services.calendarSources;

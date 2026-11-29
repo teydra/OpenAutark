@@ -106,6 +106,7 @@ const logTool = defineTool<{ agentId?: string; before?: string; turns?: number }
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Read the activity log of ${args.agentId?.trim() || 'myself'}`),
   async run(args, ctx) {
     const agent = findAgent(ctx, args.agentId);

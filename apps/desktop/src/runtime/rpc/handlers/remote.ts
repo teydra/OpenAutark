@@ -24,27 +24,27 @@ function remoteOf(ctx: HandlerContext): RemoteApi {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('remote.state', (_params, ctx) => remoteOf(ctx).state(), DEVICE_ADMIN);
-  table.add('remote.connect', (params, ctx) => {
+  table.add('remote.state', 'open', (_params, ctx) => remoteOf(ctx).state(), DEVICE_ADMIN);
+  table.add('remote.connect', 'person-secure', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['target', 'name']);
     const name = optText(o, 'name', { max: 200, allowEmpty: true })?.trim();
     return remoteOf(ctx).connect({ target: text(o, 'target', { max: 200 }), ...(name ? { name } : {}) });
   }, DEVICE_ADMIN);
-  table.add('remote.name', async (params, ctx) => {
+  table.add('remote.name', 'person-secure', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name']);
     await remoteOf(ctx).rename(text(o, 'name', { max: 200, allowEmpty: true }));
     return { ok: true as const };
   }, DEVICE_ADMIN);
-  table.add('remote.confirm', (_params, ctx) => remoteOf(ctx).confirm(), DEVICE_ADMIN);
-  table.add('remote.cancel', (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; }, DEVICE_ADMIN);
-  table.add('remote.decide', async (params, ctx) => {
+  table.add('remote.confirm', 'person-secure', (_params, ctx) => remoteOf(ctx).confirm(), DEVICE_ADMIN);
+  table.add('remote.cancel', 'setup', (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; }, DEVICE_ADMIN);
+  table.add('remote.decide', 'person-secure', async (params, ctx) => {
     const { id, accept, personId, newPerson } = readDecide(params, (person) => Boolean(ctx.services.people?.get(person)));
     await remoteOf(ctx).decide(id, accept, personId, newPerson);
     return { ok: true as const };
   }, DEVICE_ADMIN);
-  table.add('remote.nearby', (params, ctx) => {
+  table.add('remote.nearby', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['refresh']);
     return remoteOf(ctx).nearby(optBool(o, 'refresh') ?? false);

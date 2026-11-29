@@ -9,10 +9,11 @@
 // the read-open folders are also `--add-dir` working directories (reads there pass even if a rule spelling were off).
 // Rule paths follow Claude Code's form for absolute paths: `//` + the POSIX spelling (Windows `C:\a` → `//c/a`); a folder
 // whose name holds a parenthesis gets no rule (its steps take the round trip, the gate answers at once).
-// Mapping: Read/Glob/Grep → read (the file or folder), Edit/Write/NotebookEdit → write (the file), Bash/PowerShell →
-// commands (what a command touches is not checkable), WebSearch → web (a search), WebFetch → web with its URL's site
-// (25.11.2026: web 'chosen' asks once per new site; the chosen sites are `WebFetch(domain:…)` rules), anything else → commands.
-// Owns: the Secure-mode start arguments and settings, the can_use_tool → GateRequest mapping and the host's answers
+// Which switch a tool passes is the shared native table's (security/native-needs.ts): Read/Glob/Grep → read (the file or
+// folder), Edit/Write/NotebookEdit → write (the file), Bash/PowerShell → commands (what a command touches is not
+// checkable), WebSearch → web (a search), WebFetch → web with its URL's site (web 'chosen' asks once per new site; the
+// chosen sites are `WebFetch(domain:…)` rules), anything else → commands with the files it names.
+// Owns: the Secure-mode start arguments and settings, the can_use_tool request → GateRequest (its files and line) and the host's answers
 // (control_response; a control_cancel_request stops the wait). Never: answers without the gate, widens a Trust-mode turn,
 // or touches helper turns (they keep `--permission-prompts none`).
 
@@ -22,11 +23,7 @@ import { siteOfUrl, type SecuritySwitch } from '../../../shared/model/security-s
 import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, type NativeTurn } from '../codex/native-gate.ts';
 import { isRecord, str } from '../shared.ts';
 import { HUB_SERVER } from './stream.ts';
-
-const READS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
-const WRITES = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit']);
-const SHELLS = new Set(['Bash', 'PowerShell']);
-const WEB = new Set(['WebSearch', 'WebFetch']);
+import { nativeNeed } from '../../security/native-needs.ts';
 
 /** A Secure-mode agent turn: its permission flags, its `--settings` text and the answer to one can_use_tool request. */
 export interface ClaudeSecure {
@@ -80,24 +77,22 @@ export function secureArgs(scope: FileScope): string[] {
 
 const clip = (text: string, max = 200) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-/** What a can_use_tool request is about: its switch, its files and one line for the person. */
+/** What a can_use_tool request is about – its switch from the shared native table (security/native-needs.ts), its files and one line for the person. */
 export function nativeStep(tool: string, input: Record<string, unknown>, blocked?: string): { capability: SecuritySwitch; paths: string[]; summary: string; site?: string; web?: 'search' } {
+  const need = nativeNeed('claude', tool) ?? { capability: 'commands' as const };
   const file = str(input.file_path) ?? str(input.notebook_path) ?? str(input.path) ?? blocked;
-  const paths = [file, blocked].filter((one, i, all): one is string => Boolean(one) && all.indexOf(one) === i);
+  const paths = need.files ? [file, blocked].filter((one, i, all): one is string => Boolean(one) && all.indexOf(one) === i) : [];
   const where = file ? ` in ${file}` : '';
-  if (READS.has(tool)) {
-    const summary = tool === 'Read' ? `Read ${file ?? 'a file'}` : `Search ${str(input.pattern) ?? 'files'}${where}`;
-    return { capability: 'read', paths, summary: clip(summary) };
-  }
-  if (WRITES.has(tool)) return { capability: 'write', paths, summary: clip(`${tool === 'Write' ? 'Write' : 'Edit'} ${file ?? 'a file'}`) };
-  if (SHELLS.has(tool)) return { capability: 'commands', paths: [], summary: clip(`Run: ${str(input.command) ?? tool}`) };
-  if (tool === 'WebSearch') return { capability: 'web', paths: [], summary: clip(`Search the web: ${str(input.query) ?? ''}`), web: 'search' };
-  if (WEB.has(tool)) {
+  if (need.capability === 'read') return { capability: 'read', paths, summary: clip(tool === 'Read' ? `Read ${file ?? 'a file'}` : `Search ${str(input.pattern) ?? 'files'}${where}`) };
+  if (need.capability === 'write') return { capability: 'write', paths, summary: clip(`${tool === 'Write' ? 'Write' : 'Edit'} ${file ?? 'a file'}`) };
+  if (need.web === 'search') return { capability: 'web', paths, summary: clip(`Search the web: ${str(input.query) ?? ''}`), web: 'search' };
+  if (need.web === 'url') {
     const url = str(input.url);
     const site = url ? siteOfUrl(url) : '';
-    return { capability: 'web', paths: [], summary: clip(`Open ${url ?? 'a page'}`), ...(site ? { site } : {}) };
+    return { capability: 'web', paths, summary: clip(`Open ${url ?? 'a page'}`), ...(site ? { site } : {}) };
   }
-  return { capability: 'commands', paths, summary: clip(`Use ${tool}`) };
+  // a shell names no files (what a command touches is not checkable); a tool the table does not know names its files
+  return { capability: need.capability, paths, summary: clip(need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`) };
 }
 
 /** Secure mode's part of an agent turn (its agent and run), from the service's current scope. */

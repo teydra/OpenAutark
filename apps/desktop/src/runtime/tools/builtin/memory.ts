@@ -94,6 +94,7 @@ const browse = defineTool<{ folder?: string }>({
   description: 'Shows a folder of the memory tree: its subfolders and newest files. Each file with title, kind, date and description.',
   inputSchema: { type: 'object', properties: { folder: { type: 'string', maxLength: 512, description: 'Default the top: company, branches, agents, references.' } }, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Browse memory ${clip(args.folder ?? '', 60)}`),
   async run(args, ctx) {
     try {
@@ -110,6 +111,7 @@ const read = defineTool<{ path: string }>({
   description: 'Reads one memory file with its title, description, kind, tags, date, source and text.',
   inputSchema: { type: 'object', properties: { path: PATH }, required: ['path'], additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Read memory ${clip(args.path, 60)}`, args.path),
   async run(args, ctx) {
     try {
@@ -148,6 +150,7 @@ const write = defineTool<WriteArgs>({
     required: ['title', 'text', 'description'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(`Write memory "${clip(args.title, 60)}"`),
   async run(args, ctx) {
     const now = ctx.services.clock.now();
@@ -177,6 +180,7 @@ const forget = defineTool<{ path: string }>({
   description: 'Deletes a memory file for good, with its old versions.',
   inputSchema: { type: 'object', properties: { path: PATH }, required: ['path'], additionalProperties: false },
   category: 'think',
+  needs: {},
   describe: (args) => internal(`Forget memory ${clip(args.path, 60)}`, args.path),
   async run(args, ctx) {
     try {

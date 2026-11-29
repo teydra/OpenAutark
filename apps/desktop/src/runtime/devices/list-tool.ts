@@ -51,6 +51,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
     description: link ? DESCRIPTION + LINK_HINT : DESCRIPTION,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'read',
+    needs: {},
     describe: () => ({ summary: 'List linked PCs', reversible: true, external: false }),
     async run(_args, ctx) {
       const service = ctx.services.devices;

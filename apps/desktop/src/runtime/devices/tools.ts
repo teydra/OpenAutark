@@ -129,7 +129,7 @@ export async function runRemoteTool(services: RuntimeServices, params: unknown, 
   let summary = tool.name;
   try { summary = tool.describe?.(call.args, ctx).summary || summary; } catch { /* the name says what it is */ }
   await gateOtherPcs(services, { // Umzug: what calls from agents on my other PCs get here
-    agentId: call.agentId, agentName: agent.name, summary, fingerprint: needFingerprint(tool.name, { capability: 'otherPcs' }, call.args),
+    agentId: call.agentId, agentName: agent.name, summary, fingerprint: needFingerprint(tool, { capability: 'otherPcs' }, call.args),
     chatId: call.conversationId, taskId: call.taskId, signal,
   }, from);
   await gateForwarded(tool, call.args, ctx); // Sicher-Runde: this PC's gate for the calling agent; a refusal travels back

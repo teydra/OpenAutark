@@ -9,7 +9,7 @@ import { callerDeviceName } from '../device-name.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {
-  table.add('work.state', (_params, ctx) => workStopOf(ctx.services).current(), { capability: 'todo' });
-  table.add('work.stop', (_params, ctx) => workStopOf(ctx.services).stop(callerDeviceName(ctx)), { capability: 'todo' });
-  table.add('work.resume', (_params, ctx) => workStopOf(ctx.services).resume(callerDeviceName(ctx)), { capability: 'manage' });
+  table.add('work.state', 'open', (_params, ctx) => workStopOf(ctx.services).current(), { capability: 'todo' });
+  table.add('work.stop', 'open', (_params, ctx) => workStopOf(ctx.services).stop(callerDeviceName(ctx)), { capability: 'todo' });
+  table.add('work.resume', 'setup', (_params, ctx) => workStopOf(ctx.services).resume(callerDeviceName(ctx)), { capability: 'manage' });
 }

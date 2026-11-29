@@ -14,8 +14,8 @@ const MANAGE = { capability: 'manage' } as const;
 const SPACES_MAX = 400_000;
 
 export function register(table: HandlerTable): void {
-  table.add('tabs.get', (_params, ctx) => paneTabs(ctx.services), MANAGE);
-  table.add('tabs.set', (params, ctx) => {
+  table.add('tabs.get', 'open', (_params, ctx) => paneTabs(ctx.services), MANAGE);
+  table.add('tabs.set', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['spaces', 'closed']);
     const spaces = obj(o, 'spaces');
@@ -23,11 +23,11 @@ export function register(table: HandlerTable): void {
     setPaneTabs(ctx.services, spaces, optStrings(o, 'closed', { maxItems: 200, max: 700 }) ?? []);
     return { ok: true as const };
   }, MANAGE);
-  table.add('tabs.position', (params, ctx) => {
+  table.add('tabs.position', 'open', (params, ctx) => {
     const position = positionOf(params);
     if (!position) bad('params', 'a tab position {tab, fraction, line?, time?, from}');
     tabPositions(ctx.services).report(position);
     return { ok: true as const };
   }, MANAGE);
-  table.add('tabs.positions', (_params, ctx) => tabPositions(ctx.services).list(), MANAGE);
+  table.add('tabs.positions', 'open', (_params, ctx) => tabPositions(ctx.services).list(), MANAGE);
 }

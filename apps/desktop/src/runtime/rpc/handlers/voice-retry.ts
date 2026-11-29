@@ -13,7 +13,7 @@ import type { HandlerTable } from '../table.ts';
 const CHAT = { capability: 'chat' } as const;
 
 export function register(table: HandlerTable): void {
-  table.add('voice.retranscribe', async (params, ctx) => {
+  table.add('voice.retranscribe', 'open', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['messageId']);
     const messageId = id(o, 'messageId');

@@ -59,13 +59,13 @@ async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sl
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
-  table.add('devices.list', (_params, ctx) => ctx.services.devices.list(), DEVICE_ADMIN);
-  table.add('devices.rename', (params, ctx) => {
+  table.add('devices.list', 'open', (_params, ctx) => ctx.services.devices.list(), DEVICE_ADMIN);
+  table.add('devices.rename', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'name']);
     return ctx.extras.mesh.rename(id(o), text(o, 'name', { max: 60 }));
   }, DEVICE_ADMIN);
-  table.add('devices.revoke', async (params, ctx) => {
+  table.add('devices.revoke', 'setup', async (params, ctx) => {
     const deviceId = id(input(params));
     const device = ctx.services.devices.list().find((entry) => entry.id === deviceId);
     if (!device) throw new WorkforceError('not_found', 'Device not found.');
@@ -74,8 +74,8 @@ export function register(table: HandlerTable): void {
     else ctx.extras.mesh.revoke(deviceId);
     return { ok: true };
   }, DEVICE_ADMIN);
-  table.add('devices.bye', (params, ctx) => bye(params, ctx));
-  table.add('devices.wake', async (params, ctx) => {
+  table.add('devices.bye', 'setup', (params, ctx) => bye(params, ctx));
+  table.add('devices.wake', 'setup', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     const wake = meshOf(ctx).wake;
@@ -85,22 +85,22 @@ export function register(table: HandlerTable): void {
   }, DEVICE_ADMIN);
 
   // ---------------------------------------------------------------- phone / browser access
-  table.add('pwa.state', (_params, ctx) => ctx.extras.pwa.state());
-  table.add('pwa.enable', (params, ctx) => {
+  table.add('pwa.state', 'open', (_params, ctx) => ctx.extras.pwa.state());
+  table.add('pwa.enable', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['enabled', 'bind']);
     const enabled = optBool(o, 'enabled');
     if (enabled === undefined) bad('enabled', 'true or false');
     return ctx.extras.pwa.enable({ enabled, bind: optOneOf(o, 'bind', BINDS) });
   });
-  table.add('pwa.link', (params, ctx) => {
+  table.add('pwa.link', 'person', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name', 'route']);
     const route = optText(o, 'route', { max: 210 });
     if (route !== undefined && !isPhoneRoute(route)) bad('route', 'an app route such as #/tasks or #/chat/<id>');
     return ctx.extras.pwa.link({ name: optText(o, 'name', { max: 60 }), ...(route ? { route } : {}) });
   });
-  table.add('pwa.pushSubscribe', (params, ctx) => {
+  table.add('pwa.pushSubscribe', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['subscription']);
     const subscription = o.subscription as { endpoint?: unknown } | null | undefined;
@@ -111,9 +111,9 @@ export function register(table: HandlerTable): void {
     ctx.extras.pwa.pushSubscribe(subscription, ctx.scope);
     return { ok: true };
   }, 'any');
-  table.add('pwa.pushConfig', (params, ctx) => ctx.extras.pwa.pushConfig(ctx.scope, pushEndpoint(params)), 'any');
-  table.add('pwa.pushUnsubscribe', (params, ctx) => ({ ok: true, removed: ctx.extras.pwa.pushUnsubscribe(ctx.scope, pushEndpoint(params)) }), 'any');
-  table.add('pwa.exchange', (params, ctx) => {
+  table.add('pwa.pushConfig', 'open', (params, ctx) => ctx.extras.pwa.pushConfig(ctx.scope, pushEndpoint(params)), 'any');
+  table.add('pwa.pushUnsubscribe', 'setup', (params, ctx) => ({ ok: true, removed: ctx.extras.pwa.pushUnsubscribe(ctx.scope, pushEndpoint(params)) }), 'any');
+  table.add('pwa.exchange', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['secret', 'name']);
     const secret = text(o, 'secret', { max: 200 });
@@ -122,12 +122,12 @@ export function register(table: HandlerTable): void {
   }, 'any');
 
   // ---------------------------------------------------------------- computer use
-  table.add('computer.preview', (params, ctx) => {
+  table.add('computer.preview', 'computer', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['deviceId', 'display']);
     return ctx.extras.computer.preview({ deviceId: optId(o, 'deviceId'), display: optNum(o, 'display', { min: 0, max: 16 }) });
   });
-  table.add('computer.activity', (_params, ctx) => computerActivityOf(ctx.services).current(), { capability: 'todo' });
-  table.add('computer.stop', (_params, ctx) => computerActivityOf(ctx.services).stop(callerDeviceName(ctx)), { capability: 'todo' });
-  table.add('computer.resume', (_params, ctx) => computerActivityOf(ctx.services).resume(), { capability: 'todo' });
+  table.add('computer.activity', 'open', (_params, ctx) => computerActivityOf(ctx.services).current(), { capability: 'todo' });
+  table.add('computer.stop', 'open', (_params, ctx) => computerActivityOf(ctx.services).stop(callerDeviceName(ctx)), { capability: 'todo' });
+  table.add('computer.resume', 'computer', (_params, ctx) => computerActivityOf(ctx.services).resume(), { capability: 'todo' });
 }

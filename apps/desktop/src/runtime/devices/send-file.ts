@@ -81,6 +81,7 @@ export const sendFile = defineTool<{ to: string; path: string; at?: string }>({
     },
   },
   category: 'write_local', remote: true,
+  needs: { files: ['path'] },
   describe: (args) => ({ summary: `Send ${clip(args.path, 80)} to ${clip(args.to, 40)}${args.at ? ` (${clip(args.at, 60)})` : ''}`, resource: args.path, reversible: true, external: false }),
   async run(args, ctx) {
     const target = resolveDevice(ctx.services, args.to);

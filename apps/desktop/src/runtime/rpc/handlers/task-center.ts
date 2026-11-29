@@ -23,7 +23,7 @@ function targetOf(o: Obj): QuickTaskTarget | undefined {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('tasks.quickCreate', (params, ctx) => {
+  table.add('tasks.quickCreate', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text', 'attachments', 'at', 'minutes', 'quest', 'private', 'clientId', 'target', 'priority', 'spaceId']);
     const priority = optNum(o, 'priority', { min: 0, max: 2 });

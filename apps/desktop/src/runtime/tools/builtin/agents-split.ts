@@ -107,6 +107,7 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     required: ['goal', 'parts'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => {
     const parts = Array.isArray(args.parts) ? args.parts : [];
     return internal(clip(`Split into ${plural(parts.length, 'part')}: ${parts.map((part) => part.title).join(', ')}`, 200));
@@ -149,6 +150,7 @@ const results = defineTool<{ groupId?: string; idx?: number; steps?: number }>({
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Read ${args.steps ? 'the steps of my parts' : 'split results'}${args.groupId ? ` of ${args.groupId}` : ''}${args.idx ? ` #${args.idx}` : ''}`),
   async run(args, ctx) {
     const splits = ctx.services.splits;

@@ -31,6 +31,7 @@ export function patternTools(library: PatternLibrary) {
     description: 'Lists team patterns: example teams I can load with patterns.load and adapt.',
     inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 200 } }, additionalProperties: false },
     category: 'read',
+    needs: {},
     describe: (args) => internal(args.query ? `Find team patterns: ${clip(args.query, 60)}` : 'List team patterns'),
     async run(args) {
       const words = (args.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -49,6 +50,7 @@ export function patternTools(library: PatternLibrary) {
     description: 'Loads a team pattern: its roles, reporting lines and suggested instructions.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', minLength: 1, maxLength: 128 } }, required: ['id'], additionalProperties: false },
     category: 'read',
+    needs: {},
     describe: (args) => internal(`Load team pattern ${clip(args.id, 60)}`),
     async run(args) {
       try {

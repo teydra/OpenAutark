@@ -47,6 +47,7 @@ const splitMergeTool = defineTool<Args>({
     required: ['groupId', 'idx', 'action'], additionalProperties: false,
   },
   category: 'write_local',
+  needs: {},
   describe: (args, ctx) => {
     const { split, rec } = partOf(ctx, args);
     const what = `part #${split.idx} "${clip(split.title, 60)}" (${rec.branch}, ${splitStat(rec)})`;

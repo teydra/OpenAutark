@@ -42,6 +42,7 @@ export function telegramTools(host: TelegramToolHost): ToolDef[] {
       required: ['botToken'], additionalProperties: false,
     },
     category: 'communicate',
+    needs: { gate: 'message' },
     describe: () => ({ summary: 'Connect a chat to Telegram', external: true }),
     async run(args, ctx) {
       const conversationId = args.chatId ?? ctx.conversationId ?? ctx.split?.parentConversationId;

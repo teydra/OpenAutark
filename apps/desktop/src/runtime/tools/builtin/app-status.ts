@@ -19,6 +19,7 @@ const appStatus = defineTool<Record<string, never>>({
   description: "Shows this app's state: agents, accounts, models, linked PCs, phones and bridges. It is the one-call overview; devices.list, models.list and spaces.list hold the detail.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal("Read the app's state"),
   async run(_args, ctx) {
     const facts = collectSetupFacts(ctx.services);

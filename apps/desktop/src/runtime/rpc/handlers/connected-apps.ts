@@ -77,12 +77,12 @@ function rejectPhoneLocalCommands(ctx: HandlerContext, entries: Array<{ name: st
 }
 
 export function register(table: HandlerTable): void {
-  table.add('apps.list', (params, ctx) => {
+  table.add('apps.list', 'open', (params, ctx) => {
     onlyKeys(input(params), []);
     return appsOf(ctx).list().map((app) => appForScope(app, ctx));
   }, SETTINGS);
 
-  table.add('apps.reconnect', (params, ctx) => {
+  table.add('apps.reconnect', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'name', 'transport']);
     if (typeof o.id !== 'string' || !APP_ID_PATTERN.test(o.id)) bad('id', 'an app id');
@@ -92,7 +92,7 @@ export function register(table: HandlerTable): void {
     return appsOf(ctx).reconnect(o.id, expected).then((app) => appForScope(app, ctx));
   }, SETTINGS);
 
-  table.add('apps.setEnabled', (params, ctx) => {
+  table.add('apps.setEnabled', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'name', 'transport', 'enabled']);
     const selected = target(o);
@@ -100,7 +100,7 @@ export function register(table: HandlerTable): void {
     appsOf(ctx).mutate({ kind: 'setEnabled', ...selected, enabled: o.enabled });
   }, SETTINGS);
 
-  table.add('apps.remove', (params, ctx) => {
+  table.add('apps.remove', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'name', 'transport']);
     const selected = target(o);
@@ -111,7 +111,7 @@ export function register(table: HandlerTable): void {
     appsOf(ctx).mutate({ kind: 'remove', ...selected, ...(selected.transport === 'mail' ? { allowMailRemoval: true } : {}) });
   }, SETTINGS);
 
-  table.add('apps.setToken', (params, ctx) => {
+  table.add('apps.setToken', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'name', 'transport', 'secretId']);
     const selected = target(o);
@@ -119,13 +119,13 @@ export function register(table: HandlerTable): void {
     appsOf(ctx).mutate({ kind: 'setToken', id: selected.id, name: selected.name, transport: 'http', secretId: o.secretId });
   }, SETTINGS_AND_SECRETS);
 
-  table.add('apps.validateAdd', (params, ctx) => {
+  table.add('apps.validateAdd', 'open', (params, ctx) => {
     const entries = addEntries(params);
     rejectPhoneLocalCommands(ctx, entries);
     requireSecretsAccess(ctx, entries);
     return appsOf(ctx).validateAdd(entries);
   }, SETTINGS);
-  table.add('apps.add', (params, ctx) => {
+  table.add('apps.add', 'accounts', (params, ctx) => {
     const entries = addEntries(params);
     rejectPhoneLocalCommands(ctx, entries);
     requireSecretsAccess(ctx, entries);

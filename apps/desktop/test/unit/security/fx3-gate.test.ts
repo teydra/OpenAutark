@@ -16,8 +16,9 @@ import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { exportSecrets, exportTarget } from '../../../src/runtime/secrets/export.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
-import { connectText, gateToolCall, needsOf, peerGates } from '../../../src/runtime/security/tool-gate.ts';
-import { methodNeed } from '../../../src/runtime/security/rpc-map.ts';
+import { gateToolCall, needsOf, peerGates } from '../../../src/runtime/security/tool-gate.ts';
+import { connectText } from '../../../src/runtime/devices/connect-tool.ts';
+import { declaredNeed, methodNeed, realTool } from './declared.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { RemotePaths } from '../../../src/runtime/devices/sync/paths.ts';
@@ -95,7 +96,7 @@ test('REVIEW-2 1: an agent\'s secrets.export in Secure mode leaves every payment
 });
 
 test('REVIEW-2 1: secrets.export needs write for the file it writes – the default one in Downloads too', () => {
-  const tool = { name: 'secrets.export', category: 'secret' } as const;
+  const tool = realTool('secrets.export');
   const action = { summary: 'Export', external: false };
   const downloads = path.join(os.homedir(), 'Downloads', 'autark-secrets.csv');
   assert.deepEqual(needsOf(tool, {}, action, { agentId: 'ag_tom' }), [{ capability: 'accounts' }, { capability: 'write', path: downloads }]);
@@ -107,7 +108,7 @@ test('REVIEW-2 1: secrets.export needs write for the file it writes – the defa
 });
 
 test('REVIEW-2 2: devices.connect is closed in Secure mode with my text; in Trust AI mode it passes the gate as before', async () => {
-  const tool = { name: 'devices.connect', category: 'device' } as unknown as ToolDef;
+  const tool = realTool('devices.connect');
   const ctx = (security: unknown) => ({ agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_1', services: { security, settings: { get: () => ({ profile: { name: 'Mia' } }) }, paths: { data: path.resolve('fx3-data') }, secrets: { list: () => [] } } }) as unknown as ToolContext;
   const secure = fakeSecurity('secure');
   const refused = await gateToolCall(secure.security as never, tool, { target: '123456789' }, { summary: 'Ask PC 123456789 to link', external: true }, ctx(secure.security));
@@ -137,7 +138,7 @@ test('REVIEW-2 5/11: links that mint a person session are the person\'s in every
     db: { get: (_sql: string, args: unknown[]) => (args[0] === 'tk_apr' ? { client_id: 'apr:req_1' } : { client_id: null }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, declaredNeed(method), (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));

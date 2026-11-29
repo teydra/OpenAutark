@@ -62,6 +62,7 @@ const list = defineTool<Record<string, never>>({
   description: "Lists the companies on this PC: this one and the person's others. Each with the person's role there and its linked PCs; I act in one with tools.call and company.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List the companies on this PC'),
   async run(_args, ctx) {
     const app = ctx.services.host.app;

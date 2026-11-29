@@ -21,7 +21,7 @@ function fileIdList(o: Record<string, unknown>): string[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('media.list', (params, ctx) => {
+  table.add('media.list', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'fileIds', 'kind', 'text', 'limit']);
     const filter: MediaFilter = {};
@@ -38,7 +38,7 @@ export function register(table: HandlerTable): void {
     return ctx.extras.media.list(filter);
   }, CHAT);
 
-  table.add('media.describe', (params, ctx) => {
+  table.add('media.describe', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['fileId', 'description', 'tags']);
     const patch: MediaPatch = {};
@@ -51,13 +51,13 @@ export function register(table: HandlerTable): void {
 
   // MM6: what still uses a file, and deleting it for good (with the confirmed messages that
   // show it). Owner only – like deleting a chat, removing stored files stays on the PC.
-  table.add('media.uses', (params, ctx) => {
+  table.add('media.uses', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['fileId']);
     return ctx.extras.media.uses(fileId(o));
   });
 
-  table.add('media.delete', async (params, ctx) => {
+  table.add('media.delete', 'open', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['fileId', 'messageIds']);
     const id = fileId(o);

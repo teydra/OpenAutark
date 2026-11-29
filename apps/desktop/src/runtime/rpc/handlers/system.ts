@@ -33,6 +33,7 @@ import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-
 import { isTopic, maySubscribe } from '../scopes.ts';
 import { scopeHas } from '../table.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { settingsNeed } from '../../security/rpc-needs.ts';
 
 const TODO = { capability: 'todo' } as const;
 const CHAT = { capability: 'chat' } as const;
@@ -159,10 +160,10 @@ function draftAttachments(value: unknown): Attachment[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('system.info', (_params, ctx) => ctx.extras.system.info(), TODO);
-  table.add('system.resources', (_params, ctx) => ctx.extras.system.resources());
-  table.add('system.restartReadiness', (_params, ctx) => ctx.extras.system.restartReadiness());
-  table.add('system.prepareRestart', async (params, ctx) => {
+  table.add('system.info', 'open', (_params, ctx) => ctx.extras.system.info(), TODO);
+  table.add('system.resources', 'open', (_params, ctx) => ctx.extras.system.resources());
+  table.add('system.restartReadiness', 'open', (_params, ctx) => ctx.extras.system.restartReadiness());
+  table.add('system.prepareRestart', 'setup', async (params, ctx) => {
     // 16.11.2026: an agent's update script paused its own company here and the pause cut off the agent's turn with it.
     if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', PREPARE_RESTART_MAIN_ONLY);
     const o = input(params);
@@ -170,25 +171,25 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
   // B-080: a build installed the way an update installs (tasks/recover-notes.ts installBuild; owner only: this PC's program).
-  table.add('system.install', async (params, ctx) => {
+  table.add('system.install', 'setup', async (params, ctx) => {
     const record = await installBuild(ctx.services, text(input(params), 'installer', { max: 1024 }));
     return { ok: true, from: record.from, ...(record.to ? { to: record.to } : {}) };
   });
 
   // Feedback 1b136d01 (19.11.2026): this PC's Update button, or with `device` a linked own PC's – the official update only.
-  table.add('system.update', (params, ctx) => {
+  table.add('system.update', 'setup', (params, ctx) => {
     const o = input(params);
     const device = o.device === undefined ? undefined : id(o, 'device');
     return updateOn(ctx.services, device);
   }, SECURE_SETTINGS);
 
-  table.add('events.subscribe', (params, ctx) => subscribe(params, ctx), TODO);
-  table.add('events.unsubscribe', (params, ctx) => {
+  table.add('events.subscribe', 'open', (params, ctx) => subscribe(params, ctx), TODO);
+  table.add('events.unsubscribe', 'open', (params, ctx) => {
     for (const topic of topicsOf(params)) ctx.topics.delete(topic);
     return { ok: true };
   }, TODO);
 
-  table.add('todos.speechLanguage', (_params, ctx) => {
+  table.add('todos.speechLanguage', 'open', (_params, ctx) => {
     const value = ctx.services.settings.get().profile.language;
     const raw = typeof value === 'string' && value.length <= 64 ? value.trim().replaceAll('_', '-') : '';
     if (!raw || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(raw)) return { language: null };
@@ -200,12 +201,12 @@ export function register(table: HandlerTable): void {
       return { language: null };
     }
   }, TODO);
-  table.add('settings.get', (_params, ctx) => ctx.services.settings.get(), TODO);
-  table.add('settings.update', (params, ctx) => updateSettings(params, ctx), SETTINGS);
-  table.add('settings.securityLog', (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)), SETTINGS);
+  table.add('settings.get', 'open', (_params, ctx) => ctx.services.settings.get(), TODO);
+  table.add('settings.update', settingsNeed, (params, ctx) => updateSettings(params, ctx), SETTINGS);
+  table.add('settings.securityLog', 'open', (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)), SETTINGS);
 
-  table.add('ui.state', (_params, ctx) => uiState(ctx), TODO);
-  table.add('ui.saveDraft', (params, ctx) => {
+  table.add('ui.state', 'open', (_params, ctx) => uiState(ctx), TODO);
+  table.add('ui.saveDraft', 'open', (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
@@ -216,10 +217,10 @@ export function register(table: HandlerTable): void {
 
   // MM7: Settings › About › Backup – the restore's state and the in-app restart (paths and the runtime of this PC; 16.11.2026
   // the owner's own phone on a secure transport too, like system.backup).
-  table.add('system.restoreStatus', (_params, ctx) => restoreStatus(ctx.services), SECURE_SETTINGS);
-  table.add('system.restartRuntime', (_params, ctx) => restartRuntime(ctx.services), SECURE_SETTINGS);
+  table.add('system.restoreStatus', 'open', (_params, ctx) => restoreStatus(ctx.services), SECURE_SETTINGS);
+  table.add('system.restartRuntime', 'setup', (_params, ctx) => restartRuntime(ctx.services), SECURE_SETTINGS);
   // B-044: where <data> and its generated README.md map are (paths of this PC – 16.11.2026 for whoever reads its paths:
   // the owner and the phone's pane, PATH_RULE). B-081: with `device` that
   // linked CEO PC's (files.path 'root', devices/sync/paths.ts) – the new-tab page's Files cell of that PC.
-  table.add('system.root', (params, ctx) => onDevice(ctx, params, 'root', async () => rootInfo(ctx.services)), PATH_RULE);
+  table.add('system.root', 'open', (params, ctx) => onDevice(ctx, params, 'root', async () => rootInfo(ctx.services)), PATH_RULE);
 }

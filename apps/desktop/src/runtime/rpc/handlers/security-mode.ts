@@ -25,13 +25,13 @@ export const SAVE_TOPIC_PERSON_ONLY = 'security.saveTopic is the person\'s own s
   + 'in Secure mode the texts are theirs and the app keeps them closed to me.';
 
 export function register(table: HandlerTable): void {
-  table.add('security.topics', (params, ctx) => {
+  table.add('security.topics', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['mode']);
     return securityTopics(ctx.services).list(oneOf(o, 'mode', SECURITY_MODES));
   }, SETTINGS);
 
-  table.add('security.saveTopic', (params, ctx) => {
+  table.add('security.saveTopic', 'person', (params, ctx) => {
     if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', SAVE_TOPIC_PERSON_ONLY);
     const o = input(params);
     onlyKeys(o, ['mode', 'topic', 'text']);
@@ -43,7 +43,7 @@ export function register(table: HandlerTable): void {
     return securityTopics(services).save(mode, topic, value, by);
   }, SECURE_SETTINGS);
 
-  table.add('security.saveTrustAgreement', (params, ctx) => {
+  table.add('security.saveTrustAgreement', 'setup', (params, ctx) => {
     requireTrustAgreementActor(ctx);
     const o = input(params);
     onlyKeys(o, ['topic', 'text']);

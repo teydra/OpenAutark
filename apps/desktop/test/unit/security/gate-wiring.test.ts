@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { declaredNeed } from './declared.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
@@ -70,7 +71,7 @@ test('rpc: an agent\'s wf never changes the security section, saves topics or an
   const table = new HandlerTable();
   const calls: string[] = [];
   for (const method of ['settings.update', 'security.saveTopic', 'security.answer', 'secrets.save', 'secrets.list'] as const) {
-    table.add(method, (() => { calls.push(method); return { ok: true }; }) as never, 'owner');
+    table.add(method, declaredNeed(method), (() => { calls.push(method); return { ok: true }; }) as never, 'owner');
   }
   const run = (method: string, params: unknown, agentId?: string) => Promise.resolve(table.get(method)!.handler(params as never, agentCtx(h.services, agentId)));
   await assert.rejects(run('settings.update', { security: securityDefaults('trust') }, 'ag_tom'), /The security mode and its switches are Mia's/);

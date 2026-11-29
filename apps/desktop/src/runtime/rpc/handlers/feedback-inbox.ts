@@ -27,32 +27,32 @@ function reportId(o: Obj): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('feedback.inboxList', (params, ctx) => {
+  table.add('feedback.inboxList', 'open', (params, ctx) => {
     onlyKeys(input(params), []);
     return inbox(ctx).list();
   }, SECURE_SETTINGS);
-  table.add('feedback.inboxFetch', (params, ctx) => {
+  table.add('feedback.inboxFetch', 'open', (params, ctx) => {
     onlyKeys(input(params), []);
     return inbox(ctx).fetch();
   }, SECURE_SETTINGS);
-  table.add('feedback.inboxRemove', (params, ctx) => {
+  table.add('feedback.inboxRemove', 'message', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     return inbox(ctx).remove(reportId(o));
   }, SECURE_SETTINGS);
-  table.add('feedback.inboxMark', (params, ctx) => {
+  table.add('feedback.inboxMark', 'message', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'as']);
     const as = o.as;
     if (as !== null && as !== 'done' && as !== 'irrelevant') bad('as', '"done", "irrelevant" or null');
     return inbox(ctx).mark(reportId(o), as as 'done' | 'irrelevant' | null);
   }, SECURE_SETTINGS);
-  table.add('feedback.inboxImage', (params, ctx) => {
+  table.add('feedback.inboxImage', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'index']);
     return inbox(ctx).image(reportId(o), num(o, 'index', { integer: true, min: 0, max: FEEDBACK_IMAGES_MAX - 1 }));
   }, SECURE_SETTINGS);
-  table.add('feedback.setup', (params, ctx) => {
+  table.add('feedback.setup', 'message', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['project', 'apiKey', 'serviceAccountPath', 'rotate']);
     const setup = ctx.extras.feedback.setup;
