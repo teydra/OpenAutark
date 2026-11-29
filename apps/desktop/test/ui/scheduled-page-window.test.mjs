@@ -1,6 +1,6 @@
-// Real Electron UI, isolated demo profile (owner 21.11.2026): Settings › Scheduled – the person's own messages by chat on
-// top, "Set up by agents" below with a search; Show opens an agent's own schedules underneath, editable. Schedules are
-// injected at the MessagePort boundary (schedules.list) – the layout, not the runtime, is under test here.
+// Real Electron UI, isolated demo profile (owner 21.11.2026): Settings › Scheduled – the person's own messages by chat;
+// what an agent set up for itself stands on that agent's page (team/AgentDetails.tsx), not here. Schedules are injected
+// at the MessagePort boundary (schedules.list) – the layout, not the runtime, is under test here.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +31,7 @@ function scheduleTransport() {
   } });
 }
 
-test('Scheduled page: yours by chat, agents below, Show opens an agent', { timeout: 240_000 }, async (t) => {
+test('Scheduled page: yours by chat; an agent\'s own are not listed here', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-scheduled-ui-'));
   const shots = path.resolve(process.env.SCREENSHOTS ?? path.join(profile, 'shots'));
   await mkdir(shots, { recursive: true });
@@ -48,15 +48,8 @@ test('Scheduled page: yours by chat, agents below, Show opens an agent', { timeo
   await size(1280, 820);
   await page.evaluate(() => { location.hash = '#/settings/scheduled'; });
   await page.getByText('How did the week go?').waitFor({ timeout: 20_000 });
-  await page.getByText('Set up by agents', { exact: false }).first().waitFor();
-  assert.equal(await page.getByText('The draft is ready for review.').count(), 0, 'an agent\'s own stay closed until Show');
-  await page.screenshot({ path: path.join(shots, 'scheduled-closed.png') });
-  const show = page.getByRole('button', { name: /Show/ }).first();
-  const box = await page.getByText('How did the week go?').boundingBox();
-  await show.click();
-  await page.getByText('The draft is ready for review.').waitFor();
-  await page.getByText('Check the feedback on the draft.').waitFor();
-  assert.deepEqual(await page.getByText('How did the week go?').boundingBox(), box, 'nothing above moves');
+  assert.equal(await page.getByText('Set up by agents', { exact: false }).count(), 0, 'no agents\' part here');
+  assert.equal(await page.getByText('The draft is ready for review.').count(), 0, 'an agent\'s own stand on its page');
   for (const [width, height, scheme, name] of [[1280, 820, 'light', 'scheduled-light'], [1280, 820, 'dark', 'scheduled-dark'], [640, 480, 'light', 'scheduled-640'], [390, 844, 'dark', 'scheduled-phone']]) {
     await size(width, height);
     await page.emulateMedia({ colorScheme: scheme });
@@ -66,9 +59,8 @@ test('Scheduled page: yours by chat, agents below, Show opens an agent', { timeo
   }
   await size(1280, 820);
   await page.emulateMedia({ colorScheme: 'light' });
-  if (!(await page.getByText('The draft is ready for review.').count())) await page.getByRole('button', { name: /Show/ }).first().click(); // the phone layout remounted the page
-  await page.getByText('The draft is ready for review.').click({ button: 'right' });
+  await page.getByText('How did the week go?').click({ button: 'right' });
   const edit = page.getByRole('menuitem', { name: /Edit/ }).first();
-  if (await edit.count()) { await edit.click(); await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'scheduled-agent-edit.png') }); await page.keyboard.press('Escape'); }
+  if (await edit.count()) { await edit.click(); await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'scheduled-edit.png') }); await page.keyboard.press('Escape'); }
   assert.deepEqual(errors, []);
 });

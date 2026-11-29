@@ -1,12 +1,12 @@
 // Settings › Scheduled (owner 21.11.2026), the pure part (src/ui/tasks/schedule-edit.ts): schedules grouped by chat in the
-// order of their soonest run, the agents that set up their own (by name, found by the words typed), the text a schedule says, and an edit becoming a schedules.update with only what changed –
-// a new text or chat takes its @mentions along, a reminder only its note and rule.
+// order of their soonest run, the text a schedule says, and an edit becoming a schedules.update with only what changed –
+// a new text or chat takes its @mentions along, a reminder only its note and rule (the agent page edits the same way).
 // Owns: these assertions. Never: the DOM, rpc or a store.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Schedule } from '../../../src/shared/model/tasks.ts';
-import { agentEntries, editParams, groupByChat, levelOf, scheduleText } from '../../../src/ui/tasks/schedule-edit.ts';
+import { editParams, groupByChat, levelOf, scheduleText } from '../../../src/ui/tasks/schedule-edit.ts';
 
 const schedule = (id: string, extra: Partial<Schedule> = {}): Schedule => ({
   id, ownerId: 'human', conversationId: 'cv_a', kind: 'message', title: id, spec: { at: 1_000 }, payload: { body: `${id} body` },
@@ -45,20 +45,4 @@ test('an edit sends only what changed', () => {
 test('a reminder changes its note and rule, never a chat or level', () => {
   const reminder = schedule('r', { kind: 'reminder', ownerId: 'ag_ava', payload: { note: 'Look' } });
   assert.deepEqual(editParams(reminder, { body: 'Look again', level: 'important', conversationId: 'cv_b', mentions: [] }), { id: 'r', body: 'Look again' });
-});
-
-test('the agents that set up their own: by name, counted, the soonest run of the running ones, found by the words typed', () => {
-  const list = [
-    schedule('h1'),
-    schedule('a1', { ownerId: 'ag_ava', nextAt: 500 }), schedule('a2', { ownerId: 'ag_ava', nextAt: 100, active: false, pausedBy: 'human' }),
-    schedule('b1', { ownerId: 'ag_bob', kind: 'reminder', nextAt: 300 }),
-  ];
-  const names: Record<string, string> = { ag_ava: 'Ava Stone', ag_bob: 'Bob' };
-  const nameOf = (id: string) => names[id];
-  assert.deepEqual(agentEntries(list, nameOf), [
-    { agentId: 'ag_ava', name: 'Ava Stone', count: 2, nextAt: 500 }, // the paused one's run does not count
-    { agentId: 'ag_bob', name: 'Bob', count: 1, nextAt: 300 },
-  ]);
-  assert.deepEqual(agentEntries(list, nameOf, '  sto ava ').map((entry) => entry.agentId), ['ag_ava']);
-  assert.deepEqual(agentEntries(list, nameOf, 'zed'), []);
 });

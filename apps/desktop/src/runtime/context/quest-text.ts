@@ -1,7 +1,8 @@
 // Quests as the agent reads them (Quests round 20.11.2026, CONTRACT "AI" and "Against forgetting and invented dates"):
 // "## My quests" – one line per open quest I own, hold an open to-do in or gave, without a cap (title · id · the person's
 // open to-dos with the next one · mine · each colleague's count · my next note), then "Other:" my open to-dos without a
-// quest and the lone ones I gave (five and a count), and one line for my notes and posts outside them; the quest as it
+// quest and the lone ones I gave (five and a count) – my notes and posts with their times stand in "## My calendar"
+// (calendar.ts); the quest as it
 // stands now (the snapshot: done-when, every owner's open to-dos with their waits and since when, the person's done ones
 // counted, the thread lines since my last line there) – for the turn's own work, the morning pass, tasks.list and under a
 // reminder's note (reminderSnapshot); the person's lines a turn starts from (personLinesOf) and "## Related open work" –
@@ -55,18 +56,17 @@ export function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; oth
   return { quests, other };
 }
 
-/** My active reminders by the task they are about (the next time each fires), and the rest of my active schedules. */
-function myNotes(s: QuestDeps, agentId: string): { byTask: Map<string, number>; rest: Schedule[] } {
+/** My active reminders by the task they are about (the next time each fires); all my times stand in "## My calendar". */
+function myNotes(s: QuestDeps, agentId: string): Map<string, number> {
   const byTask = new Map<string, number>();
-  const rest: Schedule[] = [];
   let all: Schedule[] = [];
   try { all = s.scheduler?.list({ ownerId: agentId }).filter(stillRuns) ?? []; } catch { all = []; }
   for (const schedule of all) {
     if (schedule.kind === 'reminder' && schedule.taskId && schedule.nextAt !== undefined) {
       byTask.set(schedule.taskId, Math.min(byTask.get(schedule.taskId) ?? Infinity, schedule.nextAt));
-    } else rest.push(schedule);
+    }
   }
-  return { byTask, rest };
+  return byTask;
 }
 
 /** The open to-do the person does next: the earliest time, else the oldest – "title, Tue 24 Nov 11:00". */
@@ -127,26 +127,19 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
   const names = namesFor(s, zone);
   const { quests, other } = myWork(s, agentId);
   const notes = myNotes(s, agentId);
-  const covered = new Set<string>();
   const lines = quests.map((quest) => {
     const ids = [quest.id, ...quest.steps.map((todo) => todo.id)];
-    ids.forEach((id) => covered.add(id));
-    const next = Math.min(...ids.map((id) => notes.byTask.get(id) ?? Infinity));
+    const next = Math.min(...ids.map((id) => notes.get(id) ?? Infinity));
     return questLine(quest, agentId, names, now, Number.isFinite(next) ? next : undefined, showAge);
   });
   if (other.length) {
     lines.push('Other:');
     for (const task of other.slice(0, OTHER_MAX)) {
-      covered.add(task.id);
       const owner = ownerOf(task);
       lines.push(`- ${task.id} · ${owner === agentId ? '' : `${names.nameOf(owner)} · `}${todoState(task, names, now)} · ${excerpt(task.title, 100)}${showAge ? ` · ${taskAge(task, zone, now)}` : ''}${checklistSuffix(task)}`);
     }
     if (other.length > OTHER_MAX) lines.push(`(+${other.length - OTHER_MAX} more – tasks.list)`);
   }
-  for (const task of other) covered.add(task.id);
-  const rest = [...notes.rest.map((schedule) => schedule.nextAt), ...[...notes.byTask].filter(([id]) => !covered.has(id)).map(([, at]) => at)]
-    .filter((at): at is number => at !== undefined);
-  if (rest.length) lines.push(`My other notes and posts: ${rest.length}, the next ${dueText(Math.min(...rest), zone, now)} (tasks.remind list).`);
   return ['## My quests', ...(lines.length ? lines : ['Nothing open of mine.'])].join('\n');
 }
 

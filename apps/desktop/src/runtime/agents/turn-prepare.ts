@@ -45,7 +45,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
-import { MAIN_THREAD } from '../../shared/model/origin.ts';
+import { MAIN_THREAD, ORIGINS } from '../../shared/model/origin.ts';
 import { hasTrace, type SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -246,13 +246,13 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
 
 /**
  * Each note under the one label (note-label.ts) with its own subject: the turn's task (a reminder about a quest or to-do
- * names it), else my schedule for a schedule's note. `snapshot` – the task's quest as it stands now – follows the last
+ * names it), else my schedule for a schedule's note ("my check-in" for my "not done" one). `snapshot` – the task's quest as it stands now – follows the last
  * schedule's note (a reminder's), in the note's own text – buildTurn gives it when this turn's live block leaves the
  * quest's "## Current quest" out (a resumed session whose section did not change; FIXREAL 5), so it comes once.
  */
 export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title'>, scheduleTitle?: string, snapshot?: string): string[] {
   const id = request.origin?.source.startsWith('schedule:') ? request.origin.source.slice('schedule:'.length) : undefined;
-  const schedule = scheduleSubject(id, scheduleTitle);
+  const schedule = request.origin?.source === ORIGINS.notDone.source ? 'my check-in' : scheduleSubject(id, scheduleTitle);
   const reminder = task && snapshot ? request.notes.findLastIndex((note) => (note.reason ?? request.reason) === 'schedule') : -1;
   return request.notes.map((note, index) => {
     const subject = task ? taskSubject(task) : (note.reason ?? request.reason) === 'schedule' ? schedule : undefined;
