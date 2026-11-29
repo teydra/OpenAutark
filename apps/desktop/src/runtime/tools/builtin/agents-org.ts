@@ -126,7 +126,7 @@ function hireLabel(hire: Hire, ctx: ToolContext): string {
 function systemFile(agent: Agent, ctx: ToolContext): SystemFile {
   let folder: string | undefined;
   try { folder = ctx.services.agentCore?.folder(agent.id); } catch { folder = undefined; }
-  const own = ownHowIWork(coreInstructions(ctx.services, agent)).rest; // the standard's "# How I work" above and the comment below are the same for every hire
+  const own = ownHowIWork(coreInstructions(ctx.services, agent)).rest; // an own "# How I work" on top is the same for every hire, so it is left out
   const text = own.length > SYSTEM_TEXT_MAX ? `${own.slice(0, SYSTEM_TEXT_MAX - 1)}…` : own;
   return { ...(folder ? { path: path.join(folder, SYSTEM_FILE) } : {}), text, next: startLine(agent.name) };
 }

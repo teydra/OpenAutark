@@ -3,6 +3,7 @@
 // agent → the most senior agent (shortest chain of command) → the first agent.
 // Owns: that rule only. Never: writes to the DB (the chat service stores the member role).
 
+import { isManager } from '../../shared/model/agent-kind.ts';
 import type { OrgService } from '../contracts.ts';
 
 export function pickLead(input: { agentIds: string[]; createdBy: string; explicit?: string; org?: OrgService }): string | undefined {
@@ -11,11 +12,12 @@ export function pickLead(input: { agentIds: string[]; createdBy: string; explici
   if (explicit && agentIds.includes(explicit)) return explicit;
   if (agentIds.length === 1) return agentIds[0];
   if (org) {
-    // A manager of another member, or an agent in manager mode.
+    // A manager of another member, or any other manager (agent-kind.ts).
     const managerOfMember = agentIds.find(id => agentIds.some(other => other !== id && org.get(other)?.managerId === id));
     if (managerOfMember) return managerOfMember;
-    const managerMode = agentIds.find(id => org.get(id)?.mode === 'manager');
-    if (managerMode) return managerMode;
+    const all = org.list();
+    const manager = agentIds.find(id => { const agent = org.get(id); return agent !== undefined && isManager(agent, all); });
+    if (manager) return manager;
   }
   if (agentIds.includes(createdBy)) return createdBy;
   if (org) {

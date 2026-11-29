@@ -89,7 +89,7 @@ const updateAgent = defineTool<UpdateArgs>({
     type: 'object',
     properties: {
       agentId: { type: 'string' }, name: { type: 'string', minLength: 1, maxLength: 60 }, role: { type: 'string', maxLength: 120 },
-      instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: "# How I work", my role and what I have here (the app keeps the standard comment at its end).' },
+      instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: my role and what I have here (the app puts the standard "# How I work" on top of it each turn; my own "# How I work" as its first part stands instead).' },
       mode: { type: 'string', description: 'Default mode.' }, skills: { type: 'array', items: { type: 'string' }, maxItems: 50, description: "Skills beyond its mode's." },
       team: { type: 'string' },
       effort: { type: 'string', enum: ['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'], description: "For all its turns; auto: each turn's work sets it. One hard step or task I raise with model.set." },

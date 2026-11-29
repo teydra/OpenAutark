@@ -25,7 +25,6 @@ import { sendUpdateNote } from './system/update-note.ts';
 import { AgentRepo } from './store/agents.ts'; // B-059 #21
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewPromptOverrides } from './context/prompt-updates.ts';
-import { startStandards } from './org/standard.ts';
 import { runSecureWeb1125 } from './bridge/secure-web-1125.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
@@ -107,7 +106,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   runSecureWeb1125(s); // 25.11.2026: Secure mode's web 'yes' becomes 'chosen' once (deleted with the bridge)
   reviewPromptOverrides(s); // an own prompt file follows the release while untouched; an edited one gets one review
   s.prompts?.invalidate();
-  const offStandards = startStandards(s); // every SYSTEM.md keeps the team's standard as its last comment (owner 14.11.2026)
   // Demo/test mode: one account served by the deterministic fake engine, so the app works offline.
   if (options.fakeEngine && !s.accounts.list().some((account) => account.provider === 'compatible')) {
     await s.accounts.add({ provider: 'compatible', label: 'Demo engine', baseUrl: 'http://127.0.0.1:9/v1', demoEngine: true });
@@ -163,7 +161,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       powerOff();
       offCliUpdate();
       offDirects();
-      offStandards();
       offPeerOpened();
       sync.stop();
       offBackWake();

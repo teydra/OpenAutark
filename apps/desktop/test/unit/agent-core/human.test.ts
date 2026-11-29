@@ -1,14 +1,13 @@
 // HUMAN.md (owner 15.11.2026, agent-core/human.ts): the person's lines to an agent, beside SYSTEM.md.
 // - a hire starts without a HUMAN.md and shows an empty field (the "I'm not a robot" line is the security topic captcha.md);
 // - the person writes it (setHuman / agents.setHuman), agents.core shows it;
-// - an edit of the instructions and a new standard (org/standard.ts) leave it as it is.
+// - an edit of the instructions leaves it as it is.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { humanFile } from '../../../src/runtime/agent-core/human.ts';
-import { syncStandard } from '../../../src/runtime/org/standard.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { coreFixture } from './fixture.ts';
 
@@ -31,7 +30,7 @@ test('a hire starts without a HUMAN.md; the person writes it and empties it', ()
   } finally { f.cleanup(); }
 });
 
-test('an edit of the instructions and a new standard leave HUMAN.md as the person wrote it', () => {
+test('an edit of the instructions leaves HUMAN.md as the person wrote it', () => {
   const f = coreFixture();
   try {
     f.core.start();
@@ -39,16 +38,6 @@ test('an edit of the instructions and a new standard leave HUMAN.md as the perso
     const wes = f.org.create({ name: 'Wes', instructions: 'Write tight.', createdBy: HUMAN_ID });
     f.core.setHuman(wes.id, 'Mine, not the app\'s.');
     f.org.update(wes.id, { instructions: 'Write tighter.' }, { by: wes.id, reason: 'agents.update' });
-    let standard = 'Standard one.';
-    const s = {
-      db: f.db, org: f.org, log: f.log, agentCore: f.core, clock: { now: () => 1 },
-      settings: { get: () => ({ profile: { name: 'Ada' }, permissions: {} }) },
-      prompts: { text: () => standard },
-    } as unknown as Parameters<typeof syncStandard>[0];
-    assert.equal(syncStandard(s, f.org.require(wes.id)), 'quiet');
-    standard = 'Standard two.';
-    assert.equal(syncStandard(s, f.org.require(wes.id)), 'noted');
-    assert.match(f.org.instructions(wes.id), /Standard two\./);
     assert.equal(readFileSync(humanFile(f.data, wes.id), 'utf8'), 'Mine, not the app\'s.\n');
   } finally { f.cleanup(); }
 });

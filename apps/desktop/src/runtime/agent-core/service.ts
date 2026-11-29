@@ -7,14 +7,14 @@
 //     refused before that: agents.update `base`, root/text-doc.ts staleBase); the same text writes nothing;
 //   - an edit on disk (an editor, a script, a linked PC's file through devices/sync/files.ts) is simply the new text;
 //     the data folder watcher (watch.ts → runtime/root/watcher.ts, the owner of <data>/agents) tells
-//     'agentCore.changed', so the agent page and the standard comment (org/standard.ts) follow;
+//     'agentCore.changed', so the agent page follows;
 //   - a too large, non-UTF-8, unreadable or linked SYSTEM.md leaves the text read last while the app runs in use with a
 //     quiet notice (store.ts); one that was removed is written again from that text when the watcher hands the removal
 //     over (putBack: deleting the file never drops the instructions – a removal the file sync brought from a linked PC
 //     neither, the file travels back there). Without a text read in this run (removed or a problem file while the app
 //     was closed, a linked PC's file still on its way) there are none until the file is usable, and nothing writes one
-//     for it: the standard comment (org/standard.ts asks inUse) is kept only in a SYSTEM.md in use – a file holding the
-//     comment alone would be the newer one and replace the real text on every linked PC, or push a problem file aside;
+//     for it (an edit of nothing but the old standard comment is not written either, org/service.ts: such a file would
+//     be the newer one and replace the real text on every linked PC, or push a problem file aside);
 //   - an id that cannot name a folder has no instructions (no app id is one).
 // Main Skills (<folder>/skills) belong to the skill library (skills/service.ts mainRoots); a change on disk
 // invalidates it, then 'skills.changed' tells every listener. A watcher an error stopped is armed again on the next use

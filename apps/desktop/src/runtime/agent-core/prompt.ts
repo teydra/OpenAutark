@@ -29,7 +29,7 @@ export const HOME_SKILLS = 12;
 const HOME_DESCRIPTION_CHARS = 160;
 const oneLine = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
 
-/** What a model reads of a SYSTEM.md: every HTML comment gone (org/standard.ts keeps the team's standard in one). */
+/** What a model reads of a SYSTEM.md: every HTML comment gone (files from before the standard left the file carry it in one). */
 export function withoutComments(text: string): string {
   return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -76,7 +76,7 @@ export function systemMdSection(services: RuntimeServices, agent: Agent, text: s
   try { if (services.agentCore && isCoreFolderName(agent.id)) folder = services.agentCore.folder(agent.id); } catch { folder = ''; }
   if (!folder && !text.trim()) return '';
   const where = folder ? `, in my folder ${folder} beside my main skills (skills/)` : '';
-  return ['# My SYSTEM.md', `My whole standing text${where}; the team's standard stands as a comment at its end. I rewrite it as I learn the work.`, text.trim()].filter(Boolean).join('\n');
+  return ['# My SYSTEM.md', `My whole standing text${where}. Its "# How I work" is the team's standard as the app ships it now, until I write my own under that heading; the rest is mine, and I rewrite it as I learn the work.`, text.trim()].filter(Boolean).join('\n');
 }
 
 /**

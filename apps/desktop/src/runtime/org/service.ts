@@ -27,7 +27,7 @@ import type { AgentActivity } from '../../shared/model/runs.ts';
 import { AgentRepo } from '../store/agents.ts';
 import { avatarFiles } from './avatar-files.ts';
 import { hiredAgent, type CreateInput } from './hire.ts';
-import type { StandardKind } from './standard.ts';
+import { withoutOldStandard, type StandardKind } from './standard.ts';
 import { patchedAgent, STATUSES } from './patch.ts';
 import { restoredAgent } from './restore.ts';
 import { loadTemplates } from './templates.ts';
@@ -46,8 +46,7 @@ export interface OrgDeps {
   templatesDir: string; // <resources>/agents
   /** Live activity source (the dispatcher). Default: derived from agents with status 'working'. */
   activity?: () => AgentActivity[];
-  /** The new agent's SYSTEM.md template (org/hire.ts; compose/services.ts renders prompts/system-md.md with the person's name plus `values`: the hire's role). */
-  /** The standard SYSTEM.md of `kind` rendered for a hire (org/standard.ts; `values`: its role). */
+  /** The standard SYSTEM.md of `kind` rendered for a hire (org/standard.ts; `values`: its role); a hire takes its role and "What I have here" parts. */
   systemMd?: (values: Readonly<Record<string, string>>, kind: StandardKind) => string | undefined;
   /** The person's company name (settings.json profile.company) – the company space's name; absent: "Company". */
   companyName?: () => string | undefined;
@@ -316,8 +315,12 @@ export class Org implements OrgService {
     });
     next.updatedAt = this.deps.clock.now();
     if (Object.hasOwn(patch, 'instructions')) {
-      const text = cleanText(instructions ?? '', 'instructions', MAX_SYSTEM_MD);
-      if (this.coreFiles) this.coreFiles.write(id, text); else this.texts.set(id, text);
+      const given = cleanText(instructions ?? '', 'instructions', MAX_SYSTEM_MD);
+      const text = withoutOldStandard(given); // the next write drops the comment older files carry (org/standard.ts)
+      // A text of nothing but that comment is no text: it is not written, or it would be the newer file on a linked PC.
+      if (text.trim() !== '' || given.trim() === '') {
+        if (this.coreFiles) this.coreFiles.write(id, text); else this.texts.set(id, text);
+      }
     }
     this.agents.save(next);
     const saved = this.require(id);
