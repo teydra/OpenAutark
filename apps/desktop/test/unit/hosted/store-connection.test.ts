@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { b64url, utf8 } from '../../../src/ui/hosted/bytes.ts';
 import { newDeviceKey, sign } from '../../../src/ui/hosted/crypto.ts';
-import { BACKOFF_MS, Connection } from '../../../src/ui/hosted/connection.ts';
+import { PACE, againIn } from '../../../src/shared/flow/again.ts';
+import { Connection } from '../../../src/ui/hosted/connection.ts';
 import { newDeviceId, phoneName } from '../../../src/ui/hosted/pair.ts';
 import { HostedStore, keepsKeys, memoryBackend, pcEntry } from '../../../src/ui/hosted/store.ts';
 import { verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
@@ -73,7 +74,7 @@ test('reconnecting backs off 1 s, 2 s … with one-shot timers; a resume redials
     socket: () => { dials++; throw new Error('The meeting server is not reachable.'); },
     status: (text) => statuses.push(text),
   });
-  assert.deepEqual(BACKOFF_MS, [1_000, 2_000, 5_000, 15_000, 30_000, 60_000]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map((tries) => againIn(tries, PACE.link)), [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
   connection.start();
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(dials, 1);

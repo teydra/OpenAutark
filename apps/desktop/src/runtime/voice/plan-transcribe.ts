@@ -14,7 +14,8 @@
 // request, kept in memory only and sent nowhere but to chatgpt.com, the issuer – and, since STIMME 21.11.2026 (owner:
 // "transcribing via Codex does not have to go over the PC"), to the person's own paired phone over its secure link
 // (phoneLogin, RPC voice.planLogin: the access token, the account id and the token's own expiry, never the refresh
-// token), whose app sends a dictation to the same endpoint itself and keeps the login in memory until it expires. The
+// token), whose app sends a dictation to the same endpoint itself and keeps the login until it expires – in memory and,
+// encrypted with a key of the Android Keystore, between its starts (apps/android phoneuse/KeptLogins.java, 29.11.2026). The
 // app never refreshes a token itself (refresh tokens rotate, a second client would log Codex out): on a rejection – here
 // or on the phone, which then asks for a fresh login – the account's own Codex server is asked to refresh (account/read
 // refreshToken) and the file is read once more.

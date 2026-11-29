@@ -99,13 +99,46 @@ export function messagesFor(conversationId: string): Signal<Message[]> {
   return list;
 }
 
+// ------------------------------------------------------------------ chat lines (Einfach-Runde 29.11.2026)
+// Owner 29.11.2026: the preview showed an agent's newest line, the opened chat did not, and opening waited behind a grey
+// spinner. Now a chat's list here is the one place every view reads its lines from, and it is kept whole: the lines of
+// every chat this device sees arrive (store-events.ts holds all their topics, not only the open chat's), the newest page
+// comes when a chat opens and after every (re)connect for each chat whose newest line is missing here, and a phone starts
+// from its own copy (pwa/chat-copies.ts). A list's seqs are those of the PC that sent them: `epoch` counts the
+// connections, and a list from an earlier one (perhaps another PC's seqs) is merged and then replaced by a fresh page.
+
+/** The connection the lists' seqs are from (bumped by every loadAll). */
+let epoch = 0;
+const listEpoch = new Map<string, number>();
+/** Per chat whose newest page is on its way: the lines and removals (null) that arrived meanwhile – newer than the page. */
+const inFlight = new Map<string, Map<string, Message | null>>();
+const pageLoads = new Map<string, Promise<void>>();
+const listHooks = new Set<(conversationId: string) => void>();
+
+/** Called after any change of a chat's lines (pwa/chat-copies.ts keeps this device's copy with it). */
+export function onListChange(fn: (conversationId: string) => void): () => void {
+  listHooks.add(fn);
+  return () => { listHooks.delete(fn); };
+}
+
+function listChanged(conversationId: string): void {
+  for (const fn of [...listHooks]) fn(conversationId);
+}
+
 /**
  * Inserts or replaces a message keeping seq order. D4/D5: a known message may come back with a new
  * seq (a run's answer moves to the end of the chat when it is finished): it is re-sorted, not kept in its old place.
+ * `create`: a new line of a chat this device holds no list of starts that list (so its chat opens with it at once); an
+ * edit of a line never held here waits for the chat's page.
  */
-export function putMessage(message: Message): void {
-  const list = messages.get(message.conversationId);
-  if (!list) return; // not loaded – the chat loads a fresh page when opened
+export function putMessage(message: Message, create = false): void {
+  const id = message.conversationId;
+  inFlight.get(id)?.set(message.id, message);
+  let list = messages.get(id);
+  if (!list && !create) return;
+  list ??= messagesFor(id);
+  if (!list.value.length) listEpoch.set(id, epoch);
+  else if (listEpoch.get(id) !== epoch) refreshSoon(id); // its seqs are from an earlier connection
   const current = list.value;
   const index = current.findIndex((entry) => entry.id === message.id);
   if (index !== -1) {
@@ -114,14 +147,72 @@ export function putMessage(message: Message): void {
     next[index] = message;
     if (moved) next.sort((a, b) => a.seq - b.seq);
     list.value = next;
+    listChanged(id);
     return;
   }
   // C6: an unknown row below the loaded pages' floor (a tombstone or an edit of an unloaded message) waits for loadOlder – inserted now it would move the paging cursor (list[0].seq) past the rows between.
-  const floor = pageFloor.get(message.conversationId) ?? current[0]?.seq;
-  if (floor !== undefined && message.seq < floor && !historyComplete.has(message.conversationId)) return;
+  const floor = pageFloor.get(id) ?? current[0]?.seq;
+  if (floor !== undefined && message.seq < floor && !historyComplete.has(id)) return;
   const next = [...current, message];
   if (current.length && current[current.length - 1].seq > message.seq) next.sort((a, b) => a.seq - b.seq);
   list.value = next;
+  listChanged(id);
+}
+
+/** A line the PC removed. */
+export function dropMessage(conversationId: string, id: string): void {
+  inFlight.get(conversationId)?.set(id, null);
+  const list = messages.get(conversationId);
+  if (!list?.value.some((message) => message.id === id)) return;
+  list.value = list.value.filter((message) => message.id !== id);
+  listChanged(conversationId);
+}
+
+/** A chat that is gone (removed, or no longer this device's): its lines go too. */
+export function forgetChat(conversationId: string): void {
+  if (!messages.delete(conversationId)) return;
+  listEpoch.delete(conversationId);
+  pageFloor.delete(conversationId);
+  historyComplete.delete(conversationId);
+  listChanged(conversationId);
+}
+
+/** This device's copy of a chat's lines (pwa/chat-copies.ts) – shown until the PC's page replaces it, never over lines the PC gave. */
+export function restoreList(conversationId: string, list: readonly Message[]): void {
+  if (!list.length || messages.get(conversationId)?.value.length || listEpoch.has(conversationId)) return; // the PC was first
+  const sorted = list.slice().sort((a, b) => a.seq - b.seq);
+  messagesFor(conversationId).value = sorted;
+  pageFloor.set(conversationId, sorted[0].seq);
+  historyComplete.delete(conversationId);
+  listEpoch.delete(conversationId); // from no connection: its first new line or its opening brings the PC's page
+}
+
+const refreshQueue: string[] = [];
+let refreshing = 0;
+/** Newest pages in the background, two at a time. */
+const REFRESH_PARALLEL = 2;
+/** The most chats one (re)connect refreshes; the others refresh when opened or when their next line comes. */
+const CATCH_UP_MAX = 20;
+
+/** The chat's newest page soon (deduplicated; a page already on its way counts). */
+function refreshSoon(conversationId: string): void {
+  if (pageLoads.has(conversationId) || refreshQueue.includes(conversationId)) return;
+  refreshQueue.push(conversationId);
+  pumpRefresh();
+}
+
+function pumpRefresh(): void {
+  while (refreshing < REFRESH_PARALLEL && refreshQueue.length) {
+    const id = refreshQueue.shift() as string;
+    refreshing += 1;
+    void loadMessages(id).catch(() => undefined).finally(() => { refreshing -= 1; pumpRefresh(); });
+  }
+}
+
+/** The PC's list row names a newer line than this device holds for the chat. */
+function behind(list: readonly Message[], chat: ConversationSummary): boolean {
+  const at = chat.lastPreview?.at;
+  return at !== undefined && !list.some((message) => message.createdAt >= at);
 }
 
 export function agentName(id: string): string {
@@ -173,14 +264,41 @@ function keepOpenChat(list: ConversationSummary[]): ConversationSummary[] {
   return [...list, held];
 }
 
-export async function loadMessages(conversationId: string): Promise<void> {
+/** The chat's newest page – one request per chat at a time (a second caller shares it). */
+export function loadMessages(conversationId: string): Promise<void> {
+  let load = pageLoads.get(conversationId);
+  if (!load) {
+    load = loadPage(conversationId).finally(() => { pageLoads.delete(conversationId); inFlight.delete(conversationId); });
+    pageLoads.set(conversationId, load);
+  }
+  return load;
+}
+
+async function loadPage(conversationId: string): Promise<void> {
+  const arrived = new Map<string, Message | null>();
+  inFlight.set(conversationId, arrived);
   const page = await rpc.call('messages.list', { conversationId, limit: PAGE });
   const sorted = page.slice().sort((a, b) => a.seq - b.seq);
-  messagesFor(conversationId).value = sorted;
   if (sorted.length) pageFloor.set(conversationId, sorted[0].seq);
   else pageFloor.delete(conversationId);
   if (page.length < PAGE) historyComplete.add(conversationId);
   else historyComplete.delete(conversationId);
+  // A line, change or removal that came while the page was on its way is newer than the page (C6: an edit of a line
+  // below the page waits for loadOlder, as in putMessage).
+  const byId = new Map(sorted.map((message) => [message.id, message]));
+  const floor = sorted[0]?.seq;
+  for (const [id, message] of arrived) {
+    if (!message) byId.delete(id);
+    else if (byId.has(id) || floor === undefined || message.seq >= floor || page.length < PAGE) byId.set(id, message);
+  }
+  messagesFor(conversationId).value = [...byId.values()].sort((a, b) => a.seq - b.seq);
+  listEpoch.set(conversationId, epoch);
+  listChanged(conversationId);
+}
+
+/** The chat's lines came from this connection's PC (so their seqs may be sent back to it, e.g. to mark read). */
+export function listIsLive(conversationId: string): boolean {
+  return listEpoch.get(conversationId) === epoch && messages.has(conversationId);
 }
 
 /** Loads one older page; returns how many messages were added. */
@@ -214,6 +332,7 @@ export async function loadModels(refresh = false): Promise<ModelInfo[]> {
  * waiting: the calendar window, the open chat's messages, system.info and – where this connection may – the model catalog.
  */
 export async function loadAll(): Promise<void> {
+  epoch += 1; // a (re)connect: the lines held here may carry another PC's seqs now
   try {
     await loadSession(rpc.call);
     void loadPeople(); // F-52: people of the organisation (only when this connection may read them)
@@ -240,9 +359,18 @@ export async function loadAll(): Promise<void> {
     });
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
     void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
-    // Refresh the open chat (events may have been missed while disconnected).
+    // Catch up on what was missed while disconnected, only where something is missing (owner 29.11.2026): the open chat
+    // first, then each chat held here whose newest line its list row names and this device does not have.
     const open = activeConversationId.value;
-    if (open && messages.has(open)) void loadMessages(open).catch(() => undefined);
+    if (open && messages.has(open)) refreshSoon(open);
+    const recent = snapshot.chats.filter((chat) => chat.lastPreview).sort((a, b) => (b.lastPreview?.at ?? 0) - (a.lastPreview?.at ?? 0));
+    let caught = 0;
+    for (const chat of recent) {
+      const list = messages.get(chat.id)?.peek();
+      if (!list?.length || !behind(list, chat)) continue;
+      refreshSoon(chat.id);
+      if (++caught >= CATCH_UP_MAX) break;
+    }
     void rpc.call('system.info').then((info) => { systemInfo.value = info; }).catch(() => undefined);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels().catch(() => undefined);

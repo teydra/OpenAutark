@@ -8,9 +8,12 @@
 // The login stays in this process's memory, one per PC origin, until it expires (or the language asked changes); a 401
 // asks the PC once for a fresh one (Codex refreshes it there) and tries again; a fresh login rejected too rests the
 // direct way of that PC for REST_MS. Every other failure is Missed: the caller sends the piece the PC's way as before.
-// Pure Java (the PC and HTTP behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
-// Never: logs, shows or stores on disk a token or an account id; sends the audio or the token anywhere but the one
-// endpoint; follows a redirect; refreshes a token itself.
+// Einfach-Runde 29.11.2026 (owner: the bubble said "PC not connected" while the plan could hear it): the login is also
+// kept between process starts (Keep – KeptLogins, encrypted with a key of the Android Keystore), so a phone whose app
+// Android restarted hears at its plan without its PC until the token expires; a rejected login leaves the keep too.
+// Pure Java (the PC, HTTP and the keep behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
+// Never: logs or shows a token or an account id, or stores one on disk other than through Keep; sends the audio or the
+// token anywhere but the one endpoint; follows a redirect; refreshes a token itself.
 package com.teydralab.autark.android.phoneuse;
 
 import com.teydralab.autark.android.relay.Crypto;
@@ -58,6 +61,13 @@ public final class PlanHearing {
     /** One POST and its answer. */
     interface Http { Reply post(String url, Map<String, String> headers, String contentType, byte[] body, int timeoutMs) throws IOException; }
 
+    /** Where a PC's login outlives this process (one opaque text per PC origin); every failure reads as "none kept". */
+    interface Keep {
+        String load(String place);
+        void save(String place, String value);
+        void forget(String place);
+    }
+
     static final class Reply {
         final int status;
         final String body;
@@ -79,11 +89,15 @@ public final class PlanHearing {
     private final Pc pc;
     private final Http http;
     private final LongSupplier clock;
+    /** Null: the login lives in memory only. */
+    private final Keep keep;
 
-    PlanHearing(Pc pc, Http http, LongSupplier clock) { this.pc = pc; this.http = http; this.clock = clock; }
+    PlanHearing(Pc pc, Http http, LongSupplier clock) { this(pc, http, clock, null); }
 
-    /** The real endpoint and clock for the PC `pc` (UseLink.hearing: the phone's link to its PC). */
-    static PlanHearing of(Pc pc) { return new PlanHearing(pc, PlanHearing::https, System::currentTimeMillis); }
+    PlanHearing(Pc pc, Http http, LongSupplier clock, Keep keep) { this.pc = pc; this.http = http; this.clock = clock; this.keep = keep; }
+
+    /** The real endpoint and clock for the PC `pc` (UseLink.hearing: the phone's link to its PC), its login kept in `keep`. */
+    static PlanHearing of(Pc pc, Keep keep) { return new PlanHearing(pc, PlanHearing::https, System::currentTimeMillis, keep); }
 
     /** The piece's text ("" when no words were heard), heard by the plan from this phone; Missed otherwise. Not the main thread. */
     public String hear(byte[] audio, String mime, String language) throws Missed, InterruptedException {
@@ -112,12 +126,17 @@ public final class PlanHearing {
         return text(reply, login.token);
     }
 
-    /** The cached login of this PC for this language, or a new one from the PC (`fresh`: Codex refreshes first). */
+    /** The cached login of this PC for this language (memory, then the keep), or a new one from the PC (`fresh`: Codex refreshes first). */
     private Login login(String place, String asked, boolean fresh, long now) throws Missed, InterruptedException {
         if (!fresh) {
             synchronized (PlanHearing.class) {
                 Login known = logins.get(place);
-                if (known != null && known.expires - now > MARGIN_MS && same(known.asked, asked)) return known;
+                if (usable(known, asked, now)) return known;
+            }
+            Login kept = kept(place);
+            if (usable(kept, asked, now)) {
+                synchronized (PlanHearing.class) { logins.put(place, kept); }
+                return kept;
             }
         }
         Map<String, Object> answer = pc.login(asked, fresh);
@@ -126,11 +145,37 @@ public final class PlanHearing {
         if (token == null || token.isEmpty() || !token.trim().equals(token) || token.matches(".*\\s.*") || expires - now <= MARGIN_MS) throw new Missed("no usable login");
         Login login = new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), expires);
         synchronized (PlanHearing.class) { logins.put(place, login); }
+        if (keep != null) {
+            try { keep.save(place, Json.write(Json.map("asked", asked, "token", token, "account", login.account, "language", login.language, "expires", expires))); }
+            catch (RuntimeException unkept) { /* memory still has it */ }
+        }
         return login;
     }
 
-    private static void forget(Login login) {
+    private static boolean usable(Login login, String asked, long now) {
+        return login != null && login.expires - now > MARGIN_MS && same(login.asked, asked);
+    }
+
+    /** The keep's login of this PC, or null (none, unreadable, or no keep). */
+    private Login kept(String place) {
+        if (keep == null) return null;
+        try {
+            String text = keep.load(place);
+            if (text == null) return null;
+            Map<String, Object> map = Json.object(text);
+            String token = Json.str(map, "token");
+            if (token == null || token.isEmpty()) return null;
+            return new Login(place, Json.str(map, "asked"), token, Json.str(map, "account"), Json.str(map, "language"), Json.num(map, "expires", -1));
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    private void forget(Login login) {
         synchronized (PlanHearing.class) { if (logins.get(login.place) == login) logins.remove(login.place); }
+        if (keep != null) {
+            try { keep.forget(login.place); } catch (RuntimeException ignored) { /* it is refused again next time */ }
+        }
     }
 
     private Reply send(Login login, byte[] audio, String mime, String name) throws Missed {

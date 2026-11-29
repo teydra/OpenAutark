@@ -10,7 +10,7 @@
 // 18.11.2026 (owner: "das soll doch einfach direkt zu uns gehen"): a Send goes straight to the team's mailbox (direct.ts) –
 // the runtime is only the way where this page cannot seal it, or when the mailbox refused it. Such a report is not kept on
 // the PC; it waits in this page until the mailbox has it (flushed at start, on every (re)connect, when the device is online
-// again and every FLUSH_EVERY_MS).
+// again and – by lib/outbox.ts's one loop, 5 s doubling to 60 s (Einfach-Runde 29.11.2026) – while it stays held).
 // Owner 24.11.2026 (after a lost connection to the runtime the dock said "Not sent" and nothing helped; "kein PC hat Vorrang,
 // jeder PC ist gleich"): the desktop window sends the same way – it always sends itself, straight to the mailbox, whatever
 // state the link to the company's runtime is in; that runtime route stays only the fallback and never blocks. What only the
@@ -18,6 +18,7 @@
 // within CONTEXT_WAIT_MS (runtimeContext); late or missing, the report goes without it at once. The mailbox's document id is the
 // clientId and the runtime's letter of the same report uses it too (runtime/feedback/delivery.ts), so a report that went by
 // both routes is one letter (409 = it is there).
+// Einfach-Runde 29.11.2026: one send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
 // Owns: the outbox entries, the kept draft and their delivery. Never: sends a report without the person's Send/Save, or
 // keeps an entry after the PC holds its report.
 
@@ -28,7 +29,7 @@ import type { FeedbackContext } from '../../shared/model/feedback-delivery.ts';
 import { errorText, RpcError, rpc } from '../lib/rpc.ts';
 import { uploadRef } from '../lib/files.ts';
 import { pushToast } from '../lib/toasts.ts';
-import { Outbox, pageStorage, type KeyValue } from '../lib/outbox.ts';
+import { Outbox, pageStorage, type Delivery, type KeyValue } from '../lib/outbox.ts';
 import { dataUrlToBlob } from './bridge.ts';
 import { builtInReceiver, sendDirect } from './direct.ts';
 import { bridge } from '../lib/platform.ts';
@@ -44,8 +45,6 @@ const DRAFT_KEY = 'feedback-draft';
 export const OUTBOX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** The draft is kept this long after the last change (typing does not write every key). */
 export const DRAFT_SAVE_MS = 400;
-/** A report that waits in this page is tried again this often, besides every (re)connect (owner 24.11.2026). */
-export const FLUSH_EVERY_MS = 60_000;
 /** How long a direct send waits for the runtime's part (feedback.context) before it goes without it. */
 export const CONTEXT_WAIT_MS = 1500;
 
@@ -93,6 +92,8 @@ export interface OutboxDeps {
   direct?(entry: OutboxEntry): Promise<ReportLine | null>;
   /** The link to the PC is open now. */
   online(): boolean;
+  /** A held report is tried again by itself while this is true (default: while the link to the PC is open). */
+  retries?(): boolean;
   now(): number;
 }
 
@@ -161,11 +162,22 @@ export class FeedbackOutbox {
   private readonly deps: OutboxDeps;
   private readonly box: Outbox<OutboxEntry>;
   private readonly busy = new Set<string>();
-  private flushing: Promise<void> | null = null;
+  private readonly delivery: Delivery;
+  private onOutcome: (outcome: Outcome, entry: OutboxEntry) => void = () => undefined;
 
   constructor(deps: OutboxDeps) {
     this.deps = deps;
     this.box = new Outbox({ prefix: ENTRY_PREFIX, key: (entry) => entry.clientId, at: (entry) => entry.at, valid: validEntry }, deps.kv);
+    this.delivery = this.box.delivery(async (entry) => {
+      const outcome = await this.deliver(entry);
+      if (outcome.kind === 'held') return 'waiting';
+      this.onOutcome(outcome, entry);
+      return outcome.kind === 'refused' ? 'refused' : 'sent';
+    }, {
+      // an entry on its way already (the form's own Send), or held for words, is passed by; the old ones are deleted
+      list: async () => (await this.pending()).filter((entry) => !this.busy.has(entry.clientId) && !wordless(entry)),
+      connected: deps.retries ?? deps.online,
+    });
   }
 
   /** Keeps an entry (memory at once, storage when it can) – before anything goes out. */
@@ -228,21 +240,15 @@ export class FeedbackOutbox {
     }
   }
 
-  /** Delivers the waiting entries, oldest first; the first held one ends the round (the PC is still away). */
+  /** Delivers the waiting entries through the outbox's one loop: oldest first; the first held one ends the round (the PC is still away). */
   flush(onOutcome: (outcome: Outcome, entry: OutboxEntry) => void): Promise<void> {
-    this.flushing ??= (async () => {
-      try {
-        for (const entry of await this.pending()) {
-          if (this.busy.has(entry.clientId) || wordless(entry)) continue; // on its way already (the form's own Send), or held for words
-          const outcome = await this.deliver(entry);
-          if (outcome.kind === 'held') return;
-          onOutcome(outcome, entry);
-        }
-      } finally {
-        this.flushing = null;
-      }
-    })();
-    return this.flushing;
+    this.onOutcome = onOutcome;
+    return this.delivery.run();
+  }
+
+  /** Flushes again after every (re)connect and when the device is online again (once). */
+  watch(): void {
+    this.delivery.start();
   }
 
   /** A held wordless entry (an older build's recording-only report), taken out of the outbox to go back into the form. */
@@ -338,6 +344,7 @@ export const feedbackOutbox = new FeedbackOutbox({
   },
   upload: async (blob, name) => (await uploadRef(blob, name)).id,
   online,
+  retries: () => true, // the report goes straight to the mailbox, whatever state the PC link is in (owner 24.11.2026)
   now: () => Date.now(),
 });
 
@@ -379,9 +386,7 @@ export function startFeedbackOutbox(): Promise<void> {
       timer = setTimeout(() => { timer = undefined; void feedbackOutbox.saveDraft(draft); }, DRAFT_SAVE_MS);
     });
   })();
-  rpc.onOpen(() => { void flushFeedback(); });
-  if (typeof window !== 'undefined') window.addEventListener('online', () => { void flushFeedback(); });
-  if (typeof setInterval === 'function') setInterval(() => { void flushFeedback(); }, FLUSH_EVERY_MS);
+  feedbackOutbox.watch(); // flushes after every (re)connect and `online`; the shared loop's wait (PACE.send) replaces the flat 60 s interval
   void flushFeedback();
   return restored;
 }

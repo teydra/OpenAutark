@@ -1,6 +1,7 @@
 // Mailbox upkeep of the connectors service: a connected mailbox is held open so its IDLE watcher reports
-// new mail; a server that cannot be reached is tried again after 1 min, doubling up to 30 min; a
+// new mail; a server that cannot be reached is tried again after againIn(tries, PACE.work) – 1 min, doubling up to 30 min; a
 // mailbox's servers are its entry's, else looked up once from its address (autoconfig).
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts).
 // Owns: holding, the retry timers, the servers cache, the new-mail notice. Never: sets a connector's
 // status itself (needsSignIn does), connects outside connections.use, or polls.
 
@@ -11,11 +12,8 @@ import type { Timers } from '../schedules/scheduler.ts';
 import type { AppConnections, NewMailInfo } from './connections.ts';
 import type { MailAutoconfig } from './deps.ts';
 import { clip } from './texts.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 import { McpAuthRequired, McpTransportError, ReconnectNeeded, type Connector } from './types.ts';
-
-/** A held mailbox that could not open is tried again after 1 min, doubling up to 30 min. */
-export const MAIL_RETRY_MS = 60_000;
-export const MAIL_RETRY_MAX_MS = 30 * 60_000;
 
 type Servers = { imap: MailServer; smtp: MailServer; user?: string };
 
@@ -36,7 +34,7 @@ export interface MailUpkeepDeps {
 
 export class MailUpkeep {
   private readonly d: MailUpkeepDeps;
-  private readonly retries = new Map<string, { handle?: unknown; delay: number }>();
+  private readonly retries = new Map<string, { handle?: unknown; tries: number }>();
   private readonly found = new Map<string, Servers>();
 
   constructor(deps: MailUpkeepDeps) { this.d = deps; }
@@ -94,8 +92,9 @@ export class MailUpkeep {
   private retry(id: string): void {
     if (this.d.stopped()) return;
     const prev = this.retries.get(id);
-    const delay = prev ? Math.min(prev.delay * 2, MAIL_RETRY_MAX_MS) : MAIL_RETRY_MS;
-    const entry: { handle?: unknown; delay: number } = { delay };
+    const tries = (prev?.tries ?? 0) + 1;
+    const delay = againIn(tries, PACE.work);
+    const entry: { handle?: unknown; tries: number } = { tries };
     entry.handle = this.d.timers.set(() => { entry.handle = undefined; this.hold(id); }, delay);
     this.retries.set(id, entry);
   }

@@ -10,7 +10,7 @@
 // last write – agents' activity changes on every step, so it is never written while the page is in use. A phone the
 // PC removed (4403) drops its copy.
 // Owns: the copy's shape, its check on reading, applying it to the signals and keeping it current. Never: holds tokens or
-// secret values (settings and accounts carry secret ids only), messages or files, writes while the shown data is the
+// secret values (settings and accounts carry secret ids only), messages (each chat's lines: chat-copies.ts) or files, writes while the shown data is the
 // copy itself, or runs in the desktop window (its runtime is local).
 
 import { batch, effect } from '@preact/signals';

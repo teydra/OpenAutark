@@ -176,7 +176,7 @@ public final class UseLink implements WebSocketClient.Listener {
                 return map;
             }
             @Override public String place() { return origin; }
-        });
+        }, KeptLogins.of(context)); // 29.11.2026: kept between starts, encrypted – the plan hears without the PC
     }
 
     /** Whether the PC answers within `ms` (on a non-main thread): any answer, also a refusal of an older PC, shows a living socket;

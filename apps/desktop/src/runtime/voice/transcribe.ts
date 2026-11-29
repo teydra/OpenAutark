@@ -31,6 +31,9 @@
 // `live` (a spoken conversation line) goes the same way and is never marked. F27 (16.11.2026, "ein inkonsistentes
 // System"): the answer names who heard it (`by`) and whether the plan was asked first and gave no text (`planMissed`),
 // so the person learns why a dictation came back marked (ui/lib/dictation.ts).
+// Einfach-Runde 29.11.2026: the order is one chain (flow/ways.ts tryWays: plan, local, service, listener); a service
+// error no longer ends it – the listener is tried after it. The last reason: this PC's model's error, else the last
+// other error, else "turned off" / "not set up".
 // Owns: that order, the transcript cache in the file's text column (secret-redacted, one agent transcription at a
 // time) and user-safe errors. Never: logs or returns the key or the provider's raw error body, or sends audio
 // anywhere but the one endpoint or listener.
@@ -57,6 +60,7 @@ import type { Listener } from '../decision/listener.ts';
 import { planMissing, planReady, planTranscribe, type PlanTranscription } from './plan-transcribe.ts';
 import { planHears } from '../../shared/model/models-uses.ts';
 import { correctDictation } from './correct-dictation.ts';
+import { missOf, NoWay, tryWays, type WaysResult, type Way } from '../flow/ways.ts';
 import { helperOf } from '../day/helper.ts';
 import type { StructuredRunner } from '../decision/types.ts';
 
@@ -202,72 +206,93 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const local = this.deps.local;
     const model = local?.sttModel();
     const decodes = local?.hostDecodes() ?? false;
-    const hearLocal = () => local!.hear({ fileId: input.fileId, mime: ref.mime, name: ref.name, language: input.language, dictation });
     // 21.11.2026: the plan first while nothing is picked or the plan is (routing.stt "auto" / "codex"); "local" or a model: that one
     const picked = !planHears((() => { try { return s.settings.get().routing; } catch { return undefined; } })()); // a stub without settings: nothing picked
     const plan = dictation && !picked ? this.deps.plan ?? (planReady(s) ? planTranscribe : undefined) : undefined;
     // A dictation without the plan says why: a weak transcript is otherwise unexplained (16.11.2026).
     if (dictation && !plan) s.log?.info('plan transcription skipped', { reason: picked ? 'other_choice' : planMissing(s) }); // ?.: service stubs without a log
-    let planMissed = false;
-    if (plan) { // B-088: whenever the plan's login is here, one request; its text is the text
-      const asked = Date.now();
-      const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' }; // a compact piece is ogg (ui/lib/ogg-opus.ts)
-      try {
-        const heard = await plan(s, ref, serviceLanguage(input.language, this.systemLocale()), this.deps.fetch);
-        s.log.info('plan transcription heard', { ms: Date.now() - asked, chars: heard.text.length, ...upload }); // measured, never the words
-        return { ...heard, by: 'plan' };
-      } catch (error) {
-        planMissed = true;
-        s.log.info('plan transcription falls back', { code: error instanceof WorkforceError ? error.code : 'internal', ms: Date.now() - asked, ...upload });
-      }
-    }
-    /** The answer of another way than the plan, named (and whether the plan was asked first). */
-    const by = (way: HeardBy, heard: Heard) => ({ ...heard, by: way, ...(planMissed ? { planMissed: true as const } : {}) });
-    let failed: WorkforceError | undefined; // this PC's model could not hear the take
-    if (model && !readsTake(model, ref.mime, ref.name, decodes)) {
-      failed = new WorkforceError('bad_request', decodes ? "This PC's speech model cannot read this recording format." : "This PC's speech model reads WAV recordings only; this recording is compressed.");
-    }
-    else if (local && model) {
-      let heard: Heard | undefined;
-      try {
-        heard = await hearLocal();
-      } catch (error) {
-        if (!(error instanceof WorkforceError)) throw error;
-        failed = error;
-        s.log.info('local transcription falls back', { code: error.code });
-      }
-      if (heard) {
-        // No words heard is no failure to fall back after (silence must not go on to a paid service).
-        if (!heard.text && !dictation) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
-        if (!dictation || !heard.text) return by('local', heard);
-        const marked = markUncertainWords(heard.text, heard.words);
-        if (input.live) return by('local', { ...heard, text: marked }); // a spoken conversation line waits for no second model
-        // 16.11.2026: this PC's small model mishears names and terms; a text model reads it once with the chat in mind
-        const asked = Date.now();
-        const corrected = await correctDictation(this.corrector(s), marked, this.dictationContext(s, input.chatId, input.before), serviceLanguage(input.language, this.systemLocale()));
-        s.log?.info('local dictation correction', { corrected: corrected !== undefined, ms: Date.now() - asked }); // never the words
-        // the corrected text no longer matches the model's word times, so they do not go along with it
-        return by('local', corrected ? { text: corrected, ...(heard.partial ? { partial: heard.partial } : {}) } : { ...heard, text: marked });
-      }
-    }
+    const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' }; // a compact piece is ogg (ui/lib/ogg-opus.ts)
     const status = functionStatus(s, 'stt');
     const hint = serviceLanguage(input.language, this.systemLocale()); // no 'en' for speech of another language
-    if (status.choice && !status.off) return by('service', await this.endpoint(s, ref, status.choice, hint, dictation));
-    if (!status.off && canListen(s, ref)) {
-      try {
-        const text = await listenTranscript(s, ref, hint, this.deps.listener, dictation ? this.dictationContext(s, input.chatId, input.before) : undefined);
-        if (!text && !dictation) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
-        return by('listener', { text });
-      } catch (error) {
-        if (!failed) throw error;
-        s.log.info('listening fallback failed', { code: error instanceof WorkforceError ? error.code : 'internal' });
-      }
+    // Each way keeps its own limit inside (plan 45 s, the endpoint's timeoutMs 120 s, the listener 120 s).
+    const ways: Way<Heard>[] = [
+      { // B-088: whenever the plan's login is here, one request; its text is the text
+        name: 'plan',
+        skip: () => (plan ? undefined : 'no plan transcription'),
+        run: async () => {
+          const asked = Date.now();
+          try {
+            const heard = await plan!(s, ref, hint, this.deps.fetch);
+            s.log.info('plan transcription heard', { ms: Date.now() - asked, chars: heard.text.length, ...upload }); // measured, never the words
+            return heard;
+          } catch (error) {
+            s.log.info('plan transcription falls back', { code: error instanceof WorkforceError ? error.code : 'internal', ms: Date.now() - asked, ...upload });
+            throw error;
+          }
+        },
+      },
+      {
+        name: 'local',
+        skip: () => (local && model ? undefined : 'no local speech model'),
+        run: async () => {
+          if (!readsTake(model!, ref.mime, ref.name, decodes)) {
+            throw new WorkforceError('bad_request', decodes ? "This PC's speech model cannot read this recording format." : "This PC's speech model reads WAV recordings only; this recording is compressed.");
+          }
+          try {
+            return await local!.hear({ fileId: input.fileId, mime: ref.mime, name: ref.name, language: input.language, dictation });
+          } catch (error) {
+            if (error instanceof WorkforceError) s.log.info('local transcription falls back', { code: error.code });
+            throw error;
+          }
+        },
+      },
+      {
+        name: 'service',
+        skip: () => (status.off ? 'turned off' : status.choice ? undefined : 'no speech-to-text model chosen'),
+        run: () => this.endpoint(s, ref, status.choice!, hint, dictation),
+      },
+      {
+        name: 'listener',
+        skip: () => (status.off ? 'turned off' : canListen(s, ref) ? undefined : 'no listening model'),
+        run: async () => {
+          const text = await listenTranscript(s, ref, hint, this.deps.listener, dictation ? this.dictationContext(s, input.chatId, input.before) : undefined);
+          if (!text && !dictation) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
+          return { text };
+        },
+      },
+    ];
+    let won: WaysResult<Heard>;
+    try {
+      // This PC's model answering with a non-WorkforceError (a bug) ends the chain; every other failure moves on.
+      won = await tryWays(ways, { movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
+    } catch (error) {
+      if (!(error instanceof NoWay)) throw error;
+      const failed = missOf(error.misses, 'local'); // the local model's reason (memory, blocked engine) is the one the person can act on
+      if (failed) throw failed;
+      // the plan's miss is told by the log and `planMissed`, not as the reason nothing is set up
+      const last = [...error.misses].reverse().find((miss) => miss.error !== undefined && miss.way !== 'plan');
+      if (last) throw last.error;
+      if (status.off) throw new WorkforceError('unavailable', 'Speech to text is turned off (routing.stt in settings.json).');
+      throw new WorkforceError('unavailable', status.settingUnavailable
+        ? 'The chosen speech-to-text model is not available. Connect its account again or choose another one (routing.stt in settings.json).'
+        : NOT_SET_UP);
     }
-    if (failed) throw failed; // the local model's reason (memory, blocked engine) is the one the person can act on
-    if (status.off) throw new WorkforceError('unavailable', 'Speech to text is turned off (routing.stt in settings.json).');
-    throw new WorkforceError('unavailable', status.settingUnavailable
-      ? 'The chosen speech-to-text model is not available. Connect its account again or choose another one (routing.stt in settings.json).'
-      : NOT_SET_UP);
+    const heard = won.value;
+    if (won.by === 'plan') return { ...heard, by: 'plan' };
+    /** The answer of another way than the plan, named (and whether the plan was asked first). */
+    const by = (way: HeardBy, answer: Heard) => ({ ...answer, by: way, ...(missOf(won.misses, 'plan') !== undefined ? { planMissed: true as const } : {}) });
+    if (won.by !== 'local') return by(won.by as HeardBy, heard);
+    // No words heard is no failure to fall back after (silence must not go on to a paid service).
+    if (!heard.text && !dictation) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
+    if (!dictation || !heard.text) return by('local', heard);
+    const marked = markUncertainWords(heard.text, heard.words);
+    if (input.live) return by('local', { ...heard, text: marked }); // a spoken conversation line waits for no second model
+    // 16.11.2026: this PC's small model mishears names and terms; a text model reads it once with the chat in mind
+    const asked = Date.now();
+    const corrected = await correctDictation(this.corrector(s), marked, this.dictationContext(s, input.chatId, input.before), hint);
+    s.log?.info('local dictation correction', { corrected: corrected !== undefined, ms: Date.now() - asked }); // never the words
+    // the corrected text no longer matches the model's word times, so they do not go along with it
+    return by('local', corrected ? { text: corrected, ...(heard.partial ? { partial: heard.partial } : {}) } : { ...heard, text: marked });
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */

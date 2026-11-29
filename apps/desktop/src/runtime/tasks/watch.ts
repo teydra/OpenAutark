@@ -3,8 +3,9 @@
 //  - a row without an owner (an older PC's "team" row) gets one now (tasks/give.ts pickOwner);
 //  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
 //  - the follow-up of an owner's turn on its task (afterTurn): the person's Stop pauses it; a cut-off turn goes on now; an
-//    outage (a usage limit, no model or account) gets one retry wake – at its retry-after, else OUTAGE_RETRY_MS later –
-//    that comes forward when an account or a model comes back or the host is online again;
+//    outage (a usage limit, no model or account) gets one retry wake – againIn(its consecutive outage retries, PACE.work,
+//    retry-after): 1 min, doubling to 30 min, counted per task in kv (tasks/outageTries:<id>), reset by a turn that was not
+//    an outage – that comes forward when an account or a model comes back or the host is online again;
 //  - at start (recover): the tasks and chats whose turn was cut off woken, the install receipt;
 //  - the person's ring: a person's to-do whose `at` is reached pushes them once (kv mark: rings sent up to when, from the first start on; a day
 //    without a time at the start of that working day) – on the
@@ -12,6 +13,7 @@
 //    synced row says what rang, so the PC that comes back does not ring it again), never on a PC that joined as an employee;
 //  - a wait with until: follow up once when the date arrives (tasks/follow-up.ts);
 //  - the morning pass (tasks/morning.ts): once a day an agent hears of its quests and eligible standalone to-dos without a next note.
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a flat 30 min per outage.
 // Where: an agent's tasks on the PC it runs on (devices/sync/home.ts).
 // Owns: those passes and their timers. Never: calls a model (except the owner pick), writes "working", plans a look, or
 // wakes a paused task.
@@ -33,11 +35,10 @@ import { followUpPass } from './follow-up.ts';
 import { MorningPass } from './morning.ts';
 import { nextWorkStart, ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 
 const HOUR_MS = 3600_000;
 const DAY_MS = 24 * HOUR_MS;
-/** An outage's retry when the route names no retry-after: this much later (an account or model coming back brings it forward). */
-export const OUTAGE_RETRY_MS = 30 * 60_000;
 /** kv: the person's rings are sent up to this time. */
 export const RINGS_KV = { ns: 'tasks', key: 'ringsTo' } as const;
 
@@ -69,12 +70,25 @@ export class TaskWatcher implements OwnershipService {
   afterTurn(input: TurnInput): void {
     const task = this.t.repo.get(input.taskId);
     if (!task || isFinished(task.status) || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
+    if (!isOutage(input.outcome)) this.outageTries(task.id, 0); // a turn that was not an outage ends the run of retries
     if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }
     if (isPaused(task)) return;
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
     if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, conversationId: task.conversationId, note: INTERRUPTED_NOTE });
-    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + (input.retryAfterMs ?? OUTAGE_RETRY_MS));
+    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + againIn(this.outageTries(task.id, 1), PACE.work, input.retryAfterMs));
+  }
+
+  /** The task's consecutive outage retries (kv, so a restart keeps the count): `add` 1 counts one more and returns it, 0 resets. */
+  private outageTries(taskId: string, add: 0 | 1): number {
+    try {
+      const kv = new KvRepo(this.s.db);
+      const key = `outageTries:${taskId}`;
+      const had = kv.get<number>('tasks', key) ?? 0;
+      if (add === 0) { if (had) kv.delete('tasks', key); return 0; }
+      kv.set('tasks', key, had + 1, this.s.clock.now());
+      return had + 1;
+    } catch { return 1; }
   }
 
   /** The one retry wake of a task whose turn hit an outage. */
@@ -242,7 +256,7 @@ export class TaskWatcher implements OwnershipService {
     for (const agent of this.s.org.list()) {
       if (agent.archivedAt !== undefined) continue;
       for (const wake of this.s.wakes.list(agent.id)) {
-        if (wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + OUTAGE_RETRY_MS) continue;
+        if (wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + PACE.work.max) continue;
         this.s.wakes.wake({ agentId: agent.id, reason: 'retry', taskId: wake.taskId, ...(wake.conversationId ? { conversationId: wake.conversationId } : {}), dueAt: at, coalesceKey: `task:${wake.taskId}`, note: wake.note });
       }
     }

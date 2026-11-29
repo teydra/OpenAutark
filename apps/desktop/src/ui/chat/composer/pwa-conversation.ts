@@ -12,7 +12,6 @@
 // Owns: the page side (capture, speaking, wake lock, hide, the chat topics it holds). Never: audio processing beyond
 // the capture, API keys (the runtime transcribes), or messages the loop did not send.
 
-import { effect } from '@preact/signals';
 import { newId } from '../../../shared/ids.ts';
 import type { Topic } from '../../../shared/api/protocol.ts';
 import { VoiceSessions } from '../../../shared/voice/conversation.ts';
@@ -21,7 +20,7 @@ import { recordingProblem } from '../../lib/dictation.ts';
 import { platform } from '../../lib/platform.ts';
 import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { activeConversationId, agentMap, settings } from '../../lib/store.ts';
+import { agentMap, settings } from '../../lib/store.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
 import type { CaptureDeps } from './conversation-audio.ts';
@@ -177,23 +176,14 @@ export class PageConversation {
 
 // ------------------------------------------------------------------ browser defaults
 
-/**
- * Holds `chat:<id>` while talking. store-events keeps only the open chat's topic and drops this
- * one when the person opens another chat – it is taken back right after that change (a
- * microtask, after every effect of the navigation ran); on release it stays when that chat is open.
- */
+/** Holds `chat:<id>` while talking (rpc counts the holders: the chat list's hold and this one never drop each other). */
 export function holdChatTopic(topic: Topic): () => void {
   let held = true;
   rpc.subscribe([topic]);
-  const dispose = effect(() => {
-    void activeConversationId.value;
-    queueMicrotask(() => { if (held) rpc.subscribe([topic]); });
-  });
   return () => {
     if (!held) return;
     held = false;
-    dispose();
-    if (`chat:${activeConversationId.peek()}` !== topic) rpc.unsubscribe([topic]);
+    rpc.unsubscribe([topic]);
   };
 }
 

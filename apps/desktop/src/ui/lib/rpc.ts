@@ -2,7 +2,7 @@
 //   desktop     – MessagePort posted by the preload after `window.workforce.connect()`, owner scope
 //   PWA/web     – WebSocket to `/ws`, first frame is a Hello with the device token (inside the iPhone web app the
 //                 shell's tunnel socket, window.autarkHosted – pwa/hosted.ts)
-// Auto-reconnects with backoff (on desktop also as soon as the bridge reports the runtime 'up'
+// Auto-reconnects with backoff (Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts – PACE.page, 0.5 s doubling to 10 s; on desktop also as soon as the bridge reports the runtime 'up'
 // again after a restart), re-subscribes topics, rejects pending calls on disconnect. A socket the
 // runtime closes on purpose (4401: token refused, this device is no longer paired, 4403: this device
 // was removed) is remembered in `refused` until the runtime answers again, so the app can say so
@@ -32,6 +32,7 @@
 import { signal } from '@preact/signals';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import { PROTOCOL_VERSION, SILENT_MS, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import { hostedShell } from '../pwa/hosted.ts';
@@ -65,10 +66,11 @@ const refusals = new RefusalMemory();
 const pending = new Map<number, Pending>();
 const queue = new CallQueue(); // requests issued while not connected
 const listeners = new Map<string, Set<(data: unknown) => void>>();
-const topics = new Set<Topic>();
+/** Every topic this page holds, with how many holders hold it (Einfach-Runde 29.11.2026: one count here, so no holder drops another's topic). */
+const topics = new Map<Topic, number>();
 let transport: Transport | null = null;
 let nextId = 1;
-let retryDelay = 500;
+let retries = 0; // reconnects tried since the runtime last answered (againIn(retries, PACE.page): 0.5 s doubling to 10 s)
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let started = false;
 let connecting = false; // one connect attempt at a time
@@ -88,7 +90,7 @@ export const NOT_SENT = platform === 'desktop' ? NOT_SENT_DESKTOP : NOT_SENT_PHO
 const epochs = new RuntimeEpochs();
 
 function handleFrame(raw: unknown): void {
-  retryDelay = 500; // the runtime answered: this connection was accepted
+  retries = 0; // the runtime answered: this connection was accepted
   if (refused.peek() !== null) { refused.value = null; refusals.answered(); }
   let frame = raw;
   if (typeof raw === 'string') {
@@ -114,7 +116,7 @@ function onOpen(next: Transport): void {
   transport = next;
   status.value = 'open';
   everOpen = true;
-  if (topics.size) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: [...topics] } });
+  if (topics.size) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: [...topics.keys()] } });
   for (const request of queue.take()) next.send(request);
   emitLocal('rpc.open');
 }
@@ -130,8 +132,7 @@ function onClosed(): void {
 
 function scheduleReconnect(): void {
   if (retryTimer) return;
-  retryTimer = setTimeout(() => { retryTimer = null; void connect(); }, retryDelay);
-  retryDelay = Math.min(retryDelay * 2, 10_000);
+  retryTimer = setTimeout(() => { retryTimer = null; void connect(); }, againIn(++retries, PACE.page));
 }
 
 async function connectPort(): Promise<void> {
@@ -233,7 +234,7 @@ function reconnectNow(): void {
     try { stale.close(); } catch { /* already closed */ }
   }
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-  retryDelay = 500;
+  retries = 0;
   void connect();
 }
 
@@ -311,18 +312,27 @@ function onOpenEvent(fn: () => void): () => void {
   return () => { set.delete(fn); };
 }
 
+/** Holds each topic once more; the PC hears only about topics no one held before. Every subscribe has its one unsubscribe. */
 function subscribe(next: Topic[]): void {
-  const fresh = next.filter((topic) => !topics.has(topic));
-  if (!fresh.length) return;
-  for (const topic of fresh) topics.add(topic);
-  if (transport && status.value === 'open') void call('events.subscribe', { topics: fresh }).catch(() => undefined);
+  const fresh: Topic[] = [];
+  for (const topic of new Set(next)) {
+    const held = topics.get(topic) ?? 0;
+    topics.set(topic, held + 1);
+    if (!held) fresh.push(topic);
+  }
+  if (fresh.length && transport && status.value === 'open') void call('events.subscribe', { topics: fresh }).catch(() => undefined);
 }
 
+/** Releases one hold of each topic; the PC hears only about topics the last holder released. */
 function unsubscribe(next: Topic[]): void {
-  const known = next.filter((topic) => topics.has(topic));
-  if (!known.length) return;
-  for (const topic of known) topics.delete(topic);
-  if (transport && status.value === 'open') void call('events.unsubscribe', { topics: known }).catch(() => undefined);
+  const gone: Topic[] = [];
+  for (const topic of new Set(next)) {
+    const held = topics.get(topic);
+    if (held === undefined) continue;
+    if (held > 1) topics.set(topic, held - 1);
+    else { topics.delete(topic); gone.push(topic); }
+  }
+  if (gone.length && transport && status.value === 'open') void call('events.unsubscribe', { topics: gone }).catch(() => undefined);
 }
 
 /** Starts the connection once (idempotent). Reconnects when the network or the page comes back. */

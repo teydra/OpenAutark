@@ -2,13 +2,16 @@
 // 16 kHz PCM, every SpokenAudio.PIECE_MS a piece is cut at a quiet moment and goes to the PC at once, the rest when the
 // take finishes; each piece is uploaded (files.upload) and heard by the PC (voice.transcribe in the person's language,
 // the text so far as context) – one after another on a worker thread, so the texts join in order. The take's whole text
-// (or, after a failure, what was heard plus one line why) comes back once on the main thread. A take that was pure
+// comes back once on the main thread (the pieces nobody heard wait in held()). A take that was pure
 // digital silence says that Android kept the microphone from the bubble. A take that reaches TAKE_MAX_MS tells its owner
 // (`full`, main thread), who finishes it the usual way. Used by the panel's mic and the dot's hold
 // (TodoButton). STIMME 21.11.2026: a piece is first heard by the person's ChatGPT plan from the phone itself (PlanHearing,
-// the plan login from the PC); only a piece that gave nothing there goes to the PC as above. 24.11.2026: a piece is
-// heard from just before its first to just after its last voice, and one without voice by nobody (SpokenAudio.voicedSpan).
-// Never: keeps audio beyond its request, sends a piece twice, or answers twice.
+// the plan login from the PC – kept encrypted between starts, KeptLogins); only a piece that gave nothing there goes to the
+// PC as above. 24.11.2026: a piece is heard from just before its first to just after its last voice, and one without voice
+// by nobody (SpokenAudio.voicedSpan). Einfach-Runde 29.11.2026: a piece neither the plan nor the PC heard is no failure –
+// it waits in the take's HeldAudio (later pieces behind it, so the words keep their order), the owner takes it over with
+// the text (held()) and hears it again later or sends it as audio; the take is never cut short or thrown away for it.
+// Never: keeps audio the owner did not take over, sends a piece twice, or answers twice.
 package com.teydralab.autark.android.phoneuse;
 
 import android.content.Context;
@@ -19,7 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class Dictation {
-    /** The take's end (main thread, once): its text ("" when nothing was heard) and a line for the person, or null. */
+    /** The take's end (main thread, once): its text ("" when nothing was heard yet) and a line for the person, or null. */
     interface Done { void heard(String text, String problem); }
 
     private static final long UPLOAD_MS = 60_000;
@@ -29,8 +32,6 @@ final class Dictation {
     static final int TAKE_MAX_MS = 15 * 60_000;
 
     private final Mic mic;
-    private final UseLink link;
-    private final String language;
     private final Done done;
     private final Runnable full;
     private final boolean german = "de".equals(Locale.getDefault().getLanguage());
@@ -46,19 +47,41 @@ final class Dictation {
     private long total;
     private boolean loud;
     private boolean finished;
-    // The worker's own: the text so far, a failure, how many pieces went.
+    // The worker's own: the text so far, the pieces nobody heard yet (handed to the owner with the text).
     private String text = "";
-    private String problem;
-    private int pieces;
+    private final HeldAudio held = new HeldAudio();
+    private final HeldAudio.Hearer hearer;
     private volatile boolean cancelled;
 
     /** `full` runs on the main thread when the take reached TAKE_MAX_MS or the microphone went; the owner then finishes it. */
     Dictation(Context context, UseLink link, String language, Done done, Runnable full) {
         this.mic = new Mic(context);
-        this.link = link;
-        this.language = language;
         this.done = done;
         this.full = full;
+        this.hearer = hearer(link, language);
+    }
+
+    /** The take's pieces nobody could hear (read after done: the owner keeps them with the text). */
+    HeldAudio held() { return held; }
+
+    /**
+     * The one hearing of a bubble piece (a worker thread): the person's plan from this phone first, then the PC (upload and
+     * voice.transcribe in the person's language, the words before it as context); Unheard when neither could hear it now.
+     */
+    static HeldAudio.Hearer hearer(UseLink link, String language) {
+        int[] pieces = { 0 };
+        return (wav, before) -> {
+            if (link == null) throw new HeldAudio.Unheard("no link");
+            try { return link.hearing().hear(wav, "audio/wav", language); }
+            catch (PlanHearing.Missed missed) { /* the PC hears it */ }
+            try {
+                String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, ++pieces[0]), UPLOAD_MS));
+                if (fileId == null) throw new HeldAudio.Unheard("the PC did not take the recording");
+                return SpokenAudio.text(link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, before, null), HEAR_MS));
+            } catch (UseLink.Refused refused) {
+                throw new HeldAudio.Unheard(refused.late ? "the PC did not answer in time" : "the PC did not hear it");
+            }
+        };
     }
 
     /** Starts recording (main thread); false when the microphone could not be opened. */
@@ -84,8 +107,8 @@ final class Dictation {
         if (count > 0) send(rest, count);
         boolean silent = !anything;
         run(() -> {
-            String line = problem;
-            if (line == null && text.isEmpty() && silent && recorded > SpokenAudio.samples(500)) {
+            String line = null;
+            if (text.isEmpty() && held.isEmpty() && silent && recorded > SpokenAudio.samples(500)) {
                 line = german ? "Android gibt der Blase gerade kein Mikrofon – öffne die App und diktiere dort." : "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
             String heard = text;
@@ -129,25 +152,16 @@ final class Dictation {
         if (limit) main.post(() -> { if (!cancelled) full.run(); });
     }
 
-    /** One piece to the PC (the worker, in order): uploaded, heard, its text joined to the take's. */
+    /** One piece (the worker, in order): it waits behind any piece not heard yet, then the plan or the PC hears it (hearer). */
     private void send(short[] pcm, int count) {
         // 24.11.2026: only the voiced part goes to a recognizer, a piece without voice to none (SpokenAudio.voicedSpan)
         int[] voiced = SpokenAudio.voicedSpan(pcm, 0, count);
         if (voiced == null) return;
         byte[] wav = SpokenAudio.wav(pcm, voiced[0], voiced[1]);
         run(() -> {
-            if (problem != null || cancelled) return;
-            if (link == null) { problem = german ? "Gerade nicht mit deinem PC verbunden." : UseLink.UNLINKED; return; }
-            try { text = SpokenAudio.join(text, link.hearing().hear(wav, "audio/wav", language)); return; }
-            catch (PlanHearing.Missed missed) { /* the PC hears it */ }
-            try {
-                String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, ++pieces), UPLOAD_MS));
-                if (fileId == null) { problem = german ? "Der PC hat die Aufnahme nicht angenommen." : "The PC did not take the recording."; return; }
-                Object heard = link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, text, null), HEAR_MS);
-                text = SpokenAudio.join(text, SpokenAudio.text(heard));
-            } catch (UseLink.Refused refused) {
-                problem = refused.late ? (german ? "Der PC hat nicht rechtzeitig zugehört." : "The PC did not answer in time.") : refused.getMessage();
-            }
+            if (cancelled) return;
+            held.add(wav);
+            text = SpokenAudio.join(text, held.hear(hearer, text));
         });
     }
 

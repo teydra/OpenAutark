@@ -6,9 +6,12 @@
 // the request's deadline (timeoutMs) and its caller's stop (signal), and what a choice answer means (outcome).
 // Never: throws for "no backend" (returns confidence 0, by 'none') or sends secret values.
 // B-089 (11.11.2026): an answer after a failed backend logs which way answered ('decision answered by another way').
+// Einfach-Runde 29.11.2026: the backends are the ways of flow/ways.ts tryWays (skip where unavailable, 30 s each, the
+// request's deadline over all); the hand-made loop and its deadline race are gone.
 
 import type { DecisionOutcome, DecisionRequest, DecisionResult, DecisionService, Logger } from '../contracts.ts';
 import { NONE_OPTION, type DecisionBackend } from './types.ts';
+import { NoWay, tryWays, type Way } from '../flow/ways.ts';
 
 const MAX_CONTEXT_CHARS = 12_000;
 /** From this confidence on a choice is 'choice' and a picked "none" is 'none_fit'; below it 'unsure'. */
@@ -68,25 +71,28 @@ export class DecisionHub implements DecisionService {
 
   private async single(request: DecisionRequest, original: string[], deadline?: AbortSignal): Promise<DecisionResult> {
     const startedAt = performance.now();
-    const failed: string[] = [];
-    for (const backend of this.options.backends) {
-      if (deadline?.aborted) return TIMED_OUT;
-      if (!backend.available()) continue;
-      try {
-        // A request with its own deadline has that time (a tool timeout review on a CLI that took 35 s to start aborted the running command after 30 s, q2m live 02.11.2026).
-        const attempt = AbortSignal.timeout(request.timeoutMs ?? this.options.timeoutMs ?? 30_000);
-        const signal = deadline ? AbortSignal.any([attempt, deadline]) : attempt;
+    const ways: Way<DecisionResult>[] = this.options.backends.map((backend) => ({
+      name: backend.id,
+      skip: () => (backend.available() ? undefined : 'not available'),
+      run: async (signal) => {
         const left = request.timeoutMs === undefined ? request : { ...request, timeoutMs: Math.max(1, Math.round(request.timeoutMs - (performance.now() - startedAt))) };
-        const result = this.validate(await untilAborted(backend.decide(left, signal), deadline), request, original);
-        if (failed.length) this.options.log?.info('decision answered by another way', { purpose: request.purpose, failed, by: result.by }); // B-089
-        return result;
-      } catch (error) {
-        if (deadline?.aborted) return TIMED_OUT;
-        failed.push(backend.id);
-        this.options.log?.warn('decision backend failed', { backend: backend.id, purpose: request.purpose, error: String(error) });
+        return this.validate(await backend.decide(left, signal), request, original);
+      },
+    }));
+    try {
+      // A request with its own deadline has that time per attempt (a tool timeout review on a CLI that took 35 s to start aborted the running command after 30 s, q2m live 02.11.2026).
+      const { value, misses } = await tryWays(ways, { signal: deadline, perWayMs: request.timeoutMs ?? this.options.timeoutMs ?? 30_000 });
+      const failed = misses.filter((miss) => miss.error !== undefined);
+      for (const miss of failed) this.options.log?.warn('decision backend failed', { backend: miss.way, purpose: request.purpose, error: String(miss.error) });
+      if (failed.length) this.options.log?.info('decision answered by another way', { purpose: request.purpose, failed: failed.map((miss) => miss.way), by: value.by }); // B-089
+      return value;
+    } catch (error) {
+      if (error instanceof NoWay) {
+        for (const miss of error.misses) if (miss.error !== undefined) this.options.log?.warn('decision backend failed', { backend: miss.way, purpose: request.purpose, error: String(miss.error) });
+        return NO_ANSWER;
       }
+      return TIMED_OUT; // the request's deadline or its caller's stop ended the chain (decide maps a stop to STOPPED)
     }
-    return NO_ANSWER;
   }
 
   private validate(raw: DecisionResult, request: DecisionRequest, original: string[]): DecisionResult {
@@ -123,15 +129,4 @@ function deadlineOf(timeoutMs: number | undefined, stop: AbortSignal | undefined
   const timer = setTimeout(() => controller.abort(new Error(`decision timed out after ${timeoutMs} ms`)), timeoutMs);
   (timer as { unref?: () => void }).unref?.();
   return { signal: stop ? AbortSignal.any([controller.signal, stop]) : controller.signal, clear: () => clearTimeout(timer) };
-}
-
-/** The backend's answer, or a rejection as soon as the deadline passes (a backend that ignores its signal cannot hold the request). */
-function untilAborted<T>(work: Promise<T>, deadline: AbortSignal | undefined): Promise<T> {
-  if (!deadline) return work;
-  return new Promise<T>((resolve, reject) => {
-    const stop = () => reject(deadline.reason);
-    if (deadline.aborted) return stop();
-    deadline.addEventListener('abort', stop, { once: true });
-    work.then(resolve, reject).finally(() => deadline.removeEventListener('abort', stop));
-  });
 }

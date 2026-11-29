@@ -1,5 +1,5 @@
 // Feedback 16.11.2026 (owner: "dass das Feedback verloren geht … wäre sehr schlecht"): a report whose sealed letter is
-// still to go is sent again by itself – at start, after a send that went through, once RESEND_AFTER_MS after a send that
+// still to go is sent again by itself – at start, after a send that went through, once againIn(rounds, PACE.send) after a send that
 // found no connection – never a refused letter. 21.11.2026: whoever wrote it (an agent's report is sealed only when its
 // tool sent it); an older build's agent report without a letter waits as it is. feedback.create: the device's clientId
 // returns the stored report, `client`/`clientDiagnostics` bounded and redacted, the company's folder from the runtime,
@@ -9,7 +9,8 @@
 import { after, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { RESEND_AFTER_MS, START_FETCH_DELAY_MS, FeedbackService, companySlot, feedbackOpen } from '../../../src/runtime/feedback/service.ts';
+import { againIn, PACE } from '../../../src/shared/flow/again.ts';
+import { START_FETCH_DELAY_MS, FeedbackService, companySlot, feedbackOpen } from '../../../src/runtime/feedback/service.ts';
 import { OUTBOX, type FeedbackPayload, type OutboxEntry } from '../../../src/runtime/feedback/delivery.ts';
 import { generateReceiverKeys, openReport, sealReport } from '../../../src/runtime/feedback/seal.ts';
 import { register as registerApp } from '../../../src/runtime/rpc/handlers/app.ts';
@@ -76,7 +77,7 @@ test('a report that found no connection goes by itself at the next start – an 
   assert.equal(new KvRepo(env.s.db).get<OutboxEntry>(OUTBOX, refused.id)?.refused, undefined);
 });
 
-test('after a send that found no connection one timer tries again RESEND_AFTER_MS later; a send that goes through sends the rest', async (t) => {
+test('after a send that found no connection one timer tries again after the send pace; a send that goes through sends the rest', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { box, feedback, status } = setup();
   box.state.create = 'throw';
@@ -85,7 +86,8 @@ test('after a send that found no connection one timer tries again RESEND_AFTER_M
   await assert.rejects(feedback.send(first.id));
   await assert.rejects(feedback.send(second.id));
   box.state.create = null;
-  t.mock.timers.tick(RESEND_AFTER_MS - 1);
+  const FIRST_MS = againIn(1, PACE.send);
+  t.mock.timers.tick(FIRST_MS - 1);
   assert.equal(status(first.id), 'local', 'not before its time');
   t.mock.timers.tick(1);
   assert.equal(await feedback.resendPending(), 2, 'both went in one pass');
@@ -99,7 +101,7 @@ test('after a send that found no connection one timer tries again RESEND_AFTER_M
   await feedback.resendPending();
   assert.equal(status(third.id), 'sent', 'the waiting report went along without waiting for the timer');
   const posts = box.calls.filter((call) => call.method === 'POST').length;
-  t.mock.timers.tick(RESEND_AFTER_MS);
+  t.mock.timers.tick(FIRST_MS);
   await feedback.resendPending();
   assert.equal(box.calls.filter((call) => call.method === 'POST').length, posts, 'nothing waits: no further try');
 });

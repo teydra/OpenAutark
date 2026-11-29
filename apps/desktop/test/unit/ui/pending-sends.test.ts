@@ -3,7 +3,8 @@
 // answers, under a message id the page made; the stored message (that id) takes its place once, whether its event
 // comes before or after the answer; a line no PC answered waits and goes again with the same id at the next connect,
 // oldest first; only a refusal gives its text back to the field (beside newer text); a held dictation piece goes into
-// the line and is uploaded before it; the event settles a line whose answer was lost; Send again tries now.
+// the line and is uploaded before it; the event settles a line whose answer was lost; a line without an answer waits and goes again by itself
+// (every connect, and while connected after 5 s doubling to 60 s) – there is no "Send again".
 // Owns: these assertions. Never: a real runtime (rpc.call, rpc.on and rpc.onOpen are fakes).
 
 import { test } from 'node:test';
@@ -196,16 +197,55 @@ test('the stored message\'s event settles a line whose answer was lost, and a ke
   assert.equal(saved(), 2, 'one notice per line, though its event and its answer both came');
 });
 
-test('Send again gives the waiting line now, with the same id', async () => {
-  const { resendPending } = await import('../../../src/ui/chat/pending-sends.ts');
+test('a line that got no answer stays waiting and is given again by itself – no "Send again" – while connected, after a wait that doubles', async (t) => {
+  const { mock } = await import('node:test');
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const timesFor = (id: string) => calls.filter((call) => call.clientId === id).length;
   messagesFor('ch_again').value = [];
+  rpc.status.value = 'open';
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => { mock.timers.reset(); rpc.status.value = 'connecting'; });
   answer = async () => { throw lost(); };
   updateDraft('ch_again', { text: 'once more' });
-  await send('ch_again');
+  assert.equal(await send('ch_again'), false);
   const line = pendingSends.peek().find((item) => item.conversationId === 'ch_again')!;
-  assert.equal(line.state, 'waiting');
+  assert.equal(line.state, 'waiting', 'no answer is no failure: it keeps its clock');
+  assert.equal(timesFor(line.id), 1);
+  mock.timers.tick(4_999);
+  await settle();
+  assert.equal(timesFor(line.id), 1, 'not before the first wait (5 s) is over');
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(timesFor(line.id), 2, 'given again by itself, with the same id');
+  assert.equal(pendingSends.peek().find((item) => item.id === line.id)?.state, 'waiting', 'still no answer: still waiting, nothing warns');
+  mock.timers.tick(9_999);
+  await settle();
+  assert.equal(timesFor(line.id), 2, 'the second wait is twice as long (10 s)');
   answer = echo('ch_again');
-  assert.equal(await resendPending(line.id), true);
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(timesFor(line.id), 3);
+  assert.deepEqual(shown('ch_again'), ['once more'], 'a PC has it: the stored message took the line\'s place');
+  assert.equal(pendingSends.peek().some((item) => item.id === line.id), false);
+  mock.timers.tick(120_000);
+  await settle();
+  assert.equal(timesFor(line.id), 3, 'delivered: no further try');
+});
+
+test('no timer retries while the connection is not open; the next connect gives the line', async () => {
+  messagesFor('ch_down').value = [];
+  rpc.status.value = 'closed';
+  answer = async () => { throw lost(); };
+  updateDraft('ch_down', { text: 'offline line' });
+  assert.equal(await send('ch_down'), false);
+  const line = pendingSends.peek().find((item) => item.conversationId === 'ch_down')!;
+  assert.equal(line.state, 'waiting');
+  const before = calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls.length, before, 'no timer while closed');
+  answer = echo('ch_down');
+  await reconnect();
   assert.equal(calls.at(-1)!.clientId, line.id);
-  assert.deepEqual(shown('ch_again'), ['once more']);
+  assert.deepEqual(shown('ch_down'), ['offline line']);
+  rpc.status.value = 'connecting';
 });

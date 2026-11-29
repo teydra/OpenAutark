@@ -8,7 +8,7 @@
 
 import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import { activeConversationId, conversationMap, ensureConversation, loadMessages, messagesFor } from '../lib/store.ts';
+import { conversationMap, ensureConversation, loadMessages, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { toastError } from '../lib/toasts.ts';
@@ -31,13 +31,12 @@ export function ThreadPanel(props: { threadId: string; slim?: boolean }) {
     loadMessages(threadId).catch((error) => toastError(error, 'Thread could not be loaded')).finally(() => { loading.value = false; });
   }, [threadId]);
 
-  // The thread's own topic while it shows (store-events.ts keeps only the open chat's): new lines, live run rows,
-  // edits and deletes arrive here too. The open chat's topic is the store's to keep or drop.
+  // The thread's own topic while it shows (a thread is never in the chat list, whose topics store-events.ts holds): new
+  // lines, edits and deletes arrive here too. rpc counts the holders, so this hold and the store's never drop each other.
   useEffect(() => {
     const topic = `chat:${threadId}` as const;
-    if (activeConversationId.peek() === threadId) return;
     rpc.subscribe([topic]);
-    return () => { if (activeConversationId.peek() !== threadId) rpc.unsubscribe([topic]); };
+    return () => rpc.unsubscribe([topic]);
   }, [threadId]);
 
   const lastSeq = list.value.length ? list.value[list.value.length - 1].seq : 0;

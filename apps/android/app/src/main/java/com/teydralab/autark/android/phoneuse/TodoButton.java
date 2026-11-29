@@ -88,6 +88,9 @@ final class TodoButton {
     /** How long one upload or call may take before the panel says it failed. */
     private static final long CALL_MS = 60_000;
     private static final long DONE_MS = 900;
+    /** Held dictation audio is heard again after this long, doubling up to HELD_MAX_MS while it waits. */
+    private static final long HELD_FIRST_MS = 15_000;
+    private static final long HELD_MAX_MS = 120_000;
     private static final int BG = Color.argb(235, 32, 36, 34);
     /** A press this long without moving is the quick task (owner 18.11.2026: ~350 ms). */
     private static final long HOLD_MS = 350;
@@ -153,6 +156,16 @@ final class TodoButton {
     private String holdWords;
     private String holdProblem;
     private FutureTask<TodoPost.Shot> holdShot;
+    /** The hold take's pieces nobody heard (it goes along as audio, or waits in the panel with the words). */
+    private HeldAudio holdHeld;
+    /**
+     * Einfach-Runde 29.11.2026 (owner: "geht nicht, PC ist nicht connected", the recording gone): dictated audio nobody
+     * could hear yet stays with the draft. It is heard again by itself (HELD_FIRST_MS, doubling up to HELD_MAX_MS) and
+     * its words land at the end of the field; what still waits at Send goes along as audio files the PC hears.
+     */
+    private final HeldAudio held = new HeldAudio();
+    private long heldDelay = HELD_FIRST_MS;
+    private final Runnable heldRetry = this::retryHeld;
     /** The language the PC hears the person in: the Autark profile's (validated, cached for the PC it came from), else the phone's. */
     private volatile String profileLanguage;
     /** The link whose profile language was asked for; one ask per link (a failed ask lets the next sync ask again). */
@@ -184,7 +197,7 @@ final class TodoButton {
         UseLink.onLinked(null);
         work.shutdownNow();
         sendCapture.shutdownNow();
-        main.post(() -> { closed = true; dropDictation(); dropHold(); remove(); });
+        main.post(() -> { closed = true; main.removeCallbacks(heldRetry); dropDictation(); dropHold(); remove(); });
     }
 
     // ------------------------------------------------------------------ screenshot frame (a worker thread)
@@ -625,6 +638,7 @@ final class TodoButton {
 
     private void holdHeard(String text, String problem) {
         if (holdTake == null) return;
+        holdHeld = holdTake.held();
         holdTake = null;
         holdWords = text.trim();
         holdProblem = problem;
@@ -639,6 +653,7 @@ final class TodoButton {
         holdProblem = null;
         holdLink = null;
         holdShot = null;
+        holdHeld = null;
         hold.reset();
         if (dotRound != null) dotRound.setStroke(0, Color.TRANSPARENT);
     }
@@ -650,21 +665,25 @@ final class TodoButton {
         String problem = holdProblem;
         UseLink link = holdLink;
         FutureTask<TodoPost.Shot> picture = holdShot;
+        HeldAudio voice = holdHeld;
         holdShot = null; // the send now owns the image
         dropHold();
-        if (text.isEmpty() || problem != null || link != UseLink.linked()) {
+        boolean waits = voice != null && !voice.isEmpty(); // nobody heard part of it: it goes along as audio
+        if ((text.isEmpty() && !waits) || problem != null || link != UseLink.linked()) {
             if (picture != null) picture.cancel(true);
+            keepHeld(voice);
             holdToPanel(text, null, problem != null ? problem
                     : link != UseLink.linked() ? unreachableLine()
                     : german ? "Nichts gehört – schreib es hier." : "Nothing heard – type it here.");
             return;
         }
         TodoPost quick = new TodoPost();
+        List<byte[]> audio = waits ? voice.wavs() : new ArrayList<>();
         busy = true;
         run(() -> {
             String note;
             try {
-                String[] chat = deliver(link, text, quick, requiredPicture(picture));
+                String[] chat = deliver(link, text, quick, requiredPicture(picture), audio);
                 main.post(() -> { holdSent(); sentTo(chat); });
                 return;
             } catch (Unreachable error) {
@@ -676,7 +695,7 @@ final class TodoButton {
                 note = german ? "Senden ging nicht." : "Sending failed.";
             }
             String line = note;
-            main.post(() -> { busy = false; holdToPanel(text, quick.clientId(), line); });
+            main.post(() -> { busy = false; keepHeld(voice); holdToPanel(text, quick.clientId(), line); });
         });
     }
 
@@ -948,14 +967,15 @@ final class TodoButton {
             String next = SpokenAudio.join(now, text);
             if (field != null) setText(next); else draft = next;
         }
-        say(problem != null ? problem : text.isEmpty() ? (german ? "Nichts verstanden." : "Didn't catch that.") : null);
+        boolean waits = keepHeld(take.held());
+        say(problem != null ? problem : waits ? heldLine() : text.isEmpty() ? (german ? "Nichts verstanden." : "Didn't catch that.") : null);
         FutureTask<TodoPost.Shot> picture = sendAfter;
         UseLink link = sendLink;
         sendAfter = null;
         sendLink = null;
         if (picture == null) return;
         String words = field == null ? "" : field.getText().toString().trim();
-        if (problem != null || (words.isEmpty() && post.shots().isEmpty()) || link != UseLink.linked()) {
+        if (problem != null || (words.isEmpty() && post.shots().isEmpty() && held.isEmpty()) || link != UseLink.linked()) {
             picture.cancel(true);
             setBusy(false);
             if (problem == null && link != UseLink.linked()) waitForPc(words, link);
@@ -964,9 +984,55 @@ final class TodoButton {
         submit(words, link, picture);
     }
 
+    /** A take's unheard pieces join the draft's (and are heard again soon); true when any audio of the draft waits now. */
+    private boolean keepHeld(HeldAudio from) {
+        if (from != null && !from.isEmpty()) {
+            held.addAll(from);
+            heldDelay = HELD_FIRST_MS;
+            scheduleHeld();
+        }
+        return !held.isEmpty();
+    }
+
+    private void scheduleHeld() {
+        main.removeCallbacks(heldRetry);
+        if (!closed && !held.isEmpty()) main.postDelayed(heldRetry, heldDelay);
+    }
+
+    /** The draft's waiting audio, heard again (the plan first, then the PC) – not while a send or a take runs. */
+    private void retryHeld() {
+        if (closed || held.isEmpty()) return;
+        heldDelay = Math.min(heldDelay * 2, HELD_MAX_MS);
+        if (busy || dictation != null) { scheduleHeld(); return; }
+        UseLink link = UseLink.linked();
+        String language = language();
+        String before = field != null ? field.getText().toString() : draft;
+        run(() -> {
+            String words = held.hear(Dictation.hearer(link, language), before);
+            main.post(() -> heardLater(words));
+        });
+    }
+
+    /** Words of waiting audio, heard later: at the end of the field (or the draft); more waiting is heard again later. */
+    private void heardLater(String words) {
+        if (closed) return;
+        if (!words.isEmpty()) {
+            String now = field != null ? field.getText().toString() : draft;
+            String next = SpokenAudio.join(now, words);
+            if (field != null) setText(next); else draft = next;
+            if (!busy) say(held.isEmpty() ? (german ? "Aufnahme geschrieben." : "Recording transcribed.") : heldLine());
+        }
+        scheduleHeld();
+    }
+
+    private String heldLine() {
+        return german ? "Aufnahme gespeichert – der Text kommt, sobald dein Abo oder PC sie hört. Sendest du vorher, geht sie als Sprachaufnahme mit."
+                : "Recording kept – its words come as soon as your plan or PC hears it. Send before that and it goes along as audio.";
+    }
+
     /** The take is dropped (the window goes, the link went): nothing more is sent. */
     private void dropDictation() {
-        if (dictation != null) dictation.cancel();
+        if (dictation != null) { keepHeld(dictation.held()); dictation.cancel(); } // what nobody heard yet stays with the draft
         dictation = null;
         transcribing = false;
         if (sendAfter != null) { sendAfter.cancel(true); setBusy(false); }
@@ -998,7 +1064,7 @@ final class TodoButton {
     private void submit() {
         if (busy || calling != null) return;
         String text = field.getText().toString().trim();
-        if (dictation == null && text.isEmpty() && post.shots().isEmpty()) {
+        if (dictation == null && text.isEmpty() && post.shots().isEmpty() && held.isEmpty()) {
             say(german ? "Schreib oder sag etwas." : "Type or say something.");
             return;
         }
@@ -1017,11 +1083,12 @@ final class TodoButton {
 
     private void submit(String text, UseLink link, FutureTask<TodoPost.Shot> picture) {
         post.clientIdFor(text); // a fresh automatic shot alone never changes a retry's id
+        List<byte[]> voice = held.wavs(); // what nobody heard yet goes along as audio (the PC hears it)
         say(german ? "Wird gesendet …" : "Sending …");
         run(() -> {
             try {
-                String[] chat = deliver(link, text, post, requiredPicture(picture));
-                main.post(() -> { sent(); sentTo(chat); });
+                String[] chat = deliver(link, text, post, requiredPicture(picture), voice);
+                main.post(() -> { held.drop(voice); if (held.isEmpty()) main.removeCallbacks(heldRetry); sent(); sentTo(chat); });
             } catch (Unreachable error) {
                 main.post(() -> { setBusy(false); waitForPc(text, link); });
             } catch (Failed error) {
@@ -1034,11 +1101,18 @@ final class TodoButton {
     }
 
     /** The worker thread (task_cxs4s3pt): the chat the person used last (BubbleChat), every shot of `from` up (each once),
-     *  then one line there with the words, the shots and the post's client id – never a to-do. {chatId, agentId, agent's
-     *  name or null}; Failed with a line for the person when there is no such chat (nothing goes out then). */
-    private String[] deliver(UseLink link, String text, TodoPost from, TodoPost.Shot currentPage) throws Failed, InterruptedException {
+     *  the dictated audio nobody heard yet (`voice`, 29.11.2026: the PC hears it there), then one line there with the words,
+     *  the files and the post's client id – never a to-do. {chatId, agentId, agent's name or null}; Failed with a line for
+     *  the person when there is no such chat (nothing goes out then). */
+    private String[] deliver(UseLink link, String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice) throws Failed, InterruptedException {
         String[] target = chatTarget(link);
         List<String[]> attachments = upload(link, from.shotsWith(currentPage));
+        for (byte[] wav : voice) {
+            Map<String, Object> params = SpokenAudio.upload(wav, attachments.size() + 1);
+            String id = TodoPost.fileId(answer(link, "files.upload", params));
+            if (id == null) throw new Failed(german ? "Der PC hat die Sprachaufnahme nicht angenommen." : "The PC did not take the recording.");
+            attachments.add(new String[] { id, String.valueOf(params.get("name")) });
+        }
         Object sent = answer(link, "messages.send", BubbleChat.send(target[0], text, attachments, from.clientId(), false));
         if (BubbleChat.messageId(sent) == null) throw new Failed(german ? "Der PC hat die Nachricht nicht angenommen." : "The PC did not take the message.");
         return new String[] { target[0], target[1], agentName(link, target[1]) };

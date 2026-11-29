@@ -6,6 +6,7 @@
 // turn writes one quiet Paused line per outage (agents/outage-line.ts pausedLine, on the first) instead of a red bubble.
 // B-083: the entry's cursor is at least the agent's read cursor there (a cursor that moved on meanwhile keeps the retry),
 // and only a wake that is claimed or due now stands in for the retry (one due hours later does not).
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – the wait is againIn(attempts, PACE.work, retryAfterMs).
 // Owns: those entries, events, timer and quiet retry line.
 // Never: retries unknown tool effects or setup/cancelled errors, polls, or runs the agent itself.
 
@@ -18,6 +19,7 @@ import { turnAccounts, turnAccountUsable } from '../accounts/failure.ts';
 import { blockedUntil, isHealthy } from '../accounts/candidates.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 
 export const REDELIVERY_LINE = 'Retrying interrupted work';
 export const REDELIVERY_NOTE = 'My last turn here was cut off before it answered; this is the next try.';
@@ -66,7 +68,7 @@ export function noteChatOutage(services: Services, input: { agentId: string; con
     const newest = newestInput(services, input.agentId, input.conversationId, cursor);
     const now = services.clock.now();
     const attempts = prior?.cursor === cursor && newest <= (prior.input ?? Number.MAX_SAFE_INTEGER) ? (prior.attempts ?? 1) + 1 : 1;
-    const delay = Math.max(Math.min(60_000 * 2 ** Math.min(attempts - 1, 5), 30 * 60_000), input.error?.retryAfterMs ?? 0);
+    const delay = againIn(attempts, PACE.work, input.error?.retryAfterMs);
     kv.set(NS, key, { agentId: input.agentId, conversationId: input.conversationId, cursor, input: newest, runId: input.runId, at: now, attempts, nextAt: now + delay } satisfies Entry, now);
     return attempts;
   } catch (error) {

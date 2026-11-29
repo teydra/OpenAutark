@@ -31,7 +31,7 @@ interface SetupOptions {
   /** B-058: the profile and OS language; a failure of the local model; a listening model (free, or only on a paid key); the host's decoder. */
   profile?: string; system?: string; fail?: Error; listener?: true | 'paid'; listenerAnswer?: string; hostDecode?: boolean;
   /** Review (B-058): the listener fails; the service's answer text. */
-  listenerFails?: boolean; serviceText?: string;
+  listenerFails?: boolean; serviceText?: string; serviceFails?: boolean;
   /** B-088: the ChatGPT plan writes the dictation down (its text) or fails. */
   planText?: string; planFails?: boolean;
   /** 16.11.2026: the text model that corrects this PC's dictation (its answer, or a failure). */
@@ -72,7 +72,11 @@ function setup(options: SetupOptions = {}) {
   } as unknown as RuntimeServices;
   const requests: string[] = [];
   const bodies: FormData[] = [];
-  const fetch: FetchFn = async (url, init) => { requests.push(url); bodies.push(init.body as FormData); return new Response(JSON.stringify({ text: options.serviceText ?? 'from the service' }), { status: 200 }); };
+  const fetch: FetchFn = async (url, init) => {
+    requests.push(url); bodies.push(init.body as FormData);
+    if (options.serviceFails) return new Response(JSON.stringify({ error: { message: 'boom' } }), { status: 500 });
+    return new Response(JSON.stringify({ text: options.serviceText ?? 'from the service' }), { status: 200 });
+  };
   const engine = new LocalSpeechEngine({ dataDir: () => data.dir, log: quietLog, addon: () => fake.addon, freeMemoryMb: () => 4_000 });
   if (options.fail) { const failure = options.fail; engine.transcribe = async () => { throw failure; }; }
   const local = new LocalSpeech({ services: () => services, engine, systemLocale: () => options.system ?? 'de-AT' });
@@ -251,6 +255,21 @@ test('review B-058: silence the local model heard is not sent on to the service;
   try {
     await assert.rejects(listenerOnly.transcriber.transcribe({ fileId: FILE_ID }), /could not listen/, 'nothing else ran: the listener says why');
   } finally { listenerOnly.data.done(); }
+});
+
+test('Einfach-Runde 29.11.2026: a service error moves on to the listener; when the listener fails too, its error (the last) is the reason', async () => {
+  const t = setup({ installed: false, voice: { localStt: '' }, endpoint: true, serviceFails: true, listener: true, listenerAnswer: 'Vom Zuhörer.' });
+  try {
+    const heard = await t.transcriber.transcribe({ fileId: FILE_ID });
+    assert.equal(t.requests.length, 1, 'the service was asked first');
+    assert.equal(t.listened.length, 1, 'regression: a service error ended the chain, the listener was never tried');
+    assert.deepEqual([heard.text, heard.by], ['Vom Zuhörer.', 'listener']);
+  } finally { t.data.done(); }
+  const both = setup({ installed: false, voice: { localStt: '' }, endpoint: true, serviceFails: true, listener: true, listenerFails: true });
+  try {
+    await assert.rejects(both.transcriber.transcribe({ fileId: FILE_ID }), /could not listen/, 'the last error');
+    assert.equal(both.listened.length, 1);
+  } finally { both.data.done(); }
 });
 
 test('review B-058 G3: a service or listener gets no English hint on a German PC (it detects the language), else the hint', async () => {

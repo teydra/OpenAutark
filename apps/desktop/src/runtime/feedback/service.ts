@@ -5,8 +5,9 @@
 // and the feedback log lines (B-085): at start whether sending is set up, then one line per sent (id, receipt) or
 // failed (id, code, reason, status) report.
 // 16.11.2026 (owner: "dass das Feedback verloren geht, … wäre sehr schlecht"): a report whose sealed letter is still to
-// go is sent again by itself – at start, after any send that went through, and once RESEND_AFTER_MS after a send that
-// found no connection or server (one unref'd timer, only while such a report waits). 21.11.2026: whoever wrote it – an
+// go is sent again by itself – at start, after any send that went through, and once againIn(failed rounds, PACE.send) –
+// 5 s doubling to 1 min – after a send that found no connection or server (one unref'd timer, only while such a report
+// waits; a send that goes through starts the count again). Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts). 21.11.2026: whoever wrote it – an
 // agent's report is sealed only when its own tool sent it (Trust AI mode), so an older build's agent report that waits
 // under Settings › Feedback › From agents has no letter and stays as it is; an agent's waiting letter goes only while
 // the company is in Trust AI mode (feedbackOpen – switched to Secure, it waits). A letter the mailbox refused never
@@ -34,14 +35,13 @@ import type { DropReason } from './drop.ts';
 import { FeedbackInbox } from './inbox.ts';
 import { readReceiver, receiverPath, type ReceiverConfig } from './receiver.ts';
 import { setupReceiver, type SetupInput } from './setup.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 
 const KINDS: readonly FeedbackKind[] = ['bug', 'idea', 'change', 'praise'];
 const MAX_TEXT = 20_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** New reports one agent may file per 24 h (repeats of the same text only raise `count`). */
 export const AGENT_REPORTS_PER_DAY = 5;
-/** After a send that found no connection or server, the reports still to go are tried again once this much later. */
-export const RESEND_AFTER_MS = 10 * 60 * 1000;
 /** Why a send may go by itself later; 'refused' and 'not_set_up' wait for a person. */
 const PASSING: readonly DropReason[] = ['offline', 'timeout', 'server'];
 
@@ -133,6 +133,8 @@ export class FeedbackService implements FeedbackApi {
   /** The running resend pass (one at a time) and the one timer of the next try after a failed send. */
   private resending: Promise<number> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  /** Failed resend rounds in a row (a timer armed each); a send that went through starts again at the first wait. */
+  private tries = 0;
   /** The team inbox (owner only, RPC feedback.inbox*); empty on every PC without the team's key. */
   readonly inbox: FeedbackInbox;
 
@@ -161,7 +163,7 @@ export class FeedbackService implements FeedbackApi {
 
   /**
    * Sends every report again whose sealed letter is still to go (oldest first); answers how many went. A
-   * pass that finds no connection stops there and tries once more RESEND_AFTER_MS later. One pass at a time.
+   * pass that finds no connection stops there and tries once more later (PACE.send). One pass at a time.
    */
   resendPending(): Promise<number> {
     this.resending ??= this.resendOnce()
@@ -186,6 +188,7 @@ export class FeedbackService implements FeedbackApi {
         if (passing(error)) return sent; // no connection: the timer send() armed tries again
       }
     }
+    this.tries = 0;
     if (this.retry) { clearTimeout(this.retry); this.retry = undefined; } // nothing that can go by itself waits now
     return sent;
   }
@@ -193,7 +196,8 @@ export class FeedbackService implements FeedbackApi {
   /** The one timer of the next resend, armed after a failed send while no other waits. */
   private retryLater(): void {
     if (this.retry) return;
-    this.retry = setTimeout(() => { this.retry = undefined; void this.resendPending(); }, RESEND_AFTER_MS);
+    this.tries += 1;
+    this.retry = setTimeout(() => { this.retry = undefined; void this.resendPending(); }, againIn(this.tries, PACE.send));
     this.retry.unref?.();
   }
 
@@ -290,6 +294,7 @@ export class FeedbackService implements FeedbackApi {
           repo.save(sent);
           s.bus.emit('feedback.upserted', sent);
           s.log.info('feedback sent', { id, receipt: sent.receiptId });
+          this.tries = 0;
           void this.resendPending(); // the way out works again: what else waits goes too
           return sent;
         }, (error: unknown) => {

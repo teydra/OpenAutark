@@ -1,6 +1,6 @@
 // B-087 the link fixes of devices/mesh.ts: a dial never reaches this PC itself (its own addresses are left out; one that
 // still leads here is no refusal), a link that closes soon after a trigger found it live gets one retry on the larger
-// id too (it no longer waits for the other PC's backoff after a sleep), at 5 s – the smaller id's own 1 s dial comes
+// id too (it no longer waits for the other PC's backoff after a sleep), at 4 s – the smaller id's own 1 s dial comes
 // first and ends it, so both PCs never dial at once – while an old trigger arms nothing, a PC that is off stays
 // 'offline' while it is redialed, and the smaller id's link survives only one dial of the other PC in the race window –
 // a second one replaces it (live 09.11. 11:29: 20 dials closed in 10 s while nothing synced), and only a kept link is
@@ -50,7 +50,7 @@ test('B-087 a link a trigger found live gets one retry on the larger id too when
   low.silence!(); // the link turns out dead (the keepalive's cut, or a reset answering the ping after the wake)
   await settle();
   assert.equal(high.timers.count(), 1, 'one retry on the larger id too');
-  assert.deepEqual([low.timers.delays.at(-1), high.timers.delays.at(-1)], [1_000, 5_000], 'after the smaller id\'s own first step');
+  assert.deepEqual([low.timers.delays.at(-1), high.timers.delays.at(-1)], [1_000, 4_000], 'after the smaller id\'s own first step');
   high.timers.fire(); // the smaller id did not dial (it sits in its backoff)
   await settle();
   assert.ok(linkedBoth(low, high));
@@ -94,7 +94,7 @@ test('B-087 a slow dial of the smaller id that opens after the other PC linked d
   low.hold = new Promise((resolve) => { release = resolve; }); // the smaller id's dial hangs (its direct addresses time out)
   low.timers.fire(1_000);
   await settle();
-  high.timers.fire(); // the larger id's one retry at 5 s links first
+  high.timers.fire(); // the larger id's one retry at 4 s links first
   await settle();
   assert.ok(linkedBoth(low, high));
   const before = lines.length;

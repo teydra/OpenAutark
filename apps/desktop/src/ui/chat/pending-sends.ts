@@ -5,19 +5,22 @@
 // - the chat shows the line at its end as sending (PendingMessages.tsx) from the tap until its stored message is there;
 // - it is given to the connected PC now and again after every (re)connect, oldest first, until a PC has it;
 // - it leaves when a PC answers with the stored message or that message arrives as an event – never by time;
-// - no answer (the link went, nothing was sent, 'unavailable') keeps it: it shows why, and Send again tries now;
+// - no answer (the link went, nothing was sent, 'unavailable') is no failure – the PC may well have it (owner 29.11.2026:
+//   "noch nicht gesendet", while it was on the PC): the line keeps its clock and goes again by itself, after every
+//   (re)connect and, while connected, after a short wait (PACE.send, 5 s doubling to 60 s – the outbox's one loop); nothing warns;
 // - a refusal (the PC answered with any other error: wrong, not allowed, chat gone, the id taken) is final: the entry
 //   leaves and its text, files, secrets and reply go back into the field (beside what is there now) with the reason;
 // - a held dictation piece (lib/take-store.ts) moves into the entry on Send and is uploaded before each try (a try may
 //   reach another PC); a file uploaded before stays its file id (a PC that lacks it refuses the line, which comes back).
 // - after a reload the waiting lines show again, and a saved draft that is such a line's own text leaves the field.
 // A line still being transcribed shows from memory only ('transcribing') until its words are there and it is sent.
+// Einfach-Runde 29.11.2026: one send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
 // Owns: the chat outbox entries, their delivery and the unsent lines' state. Never: renders, or reads the composer.
 import { batch, effect, signal, untracked } from '@preact/signals';
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { uploadFile } from '../lib/files.ts';
-import { Outbox } from '../lib/outbox.ts';
+import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, errorText, rpc } from '../lib/rpc.ts';
 import { cachedAt, drafts, loaded, messagesFor, putMessage } from '../lib/store.ts';
 import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
@@ -33,7 +36,7 @@ export interface PendingSend {
   body: string;
   attachments: readonly Attachment[];
   createdAt: number;
-  /** 'waiting': the last try got no answer – it goes again by itself. */
+  /** 'waiting': the last try got no answer (the PC may have it) – it goes again by itself; it shows like 'sending'. */
   state: 'transcribing' | 'sending' | 'waiting';
   preview?: () => string;
   error?: string;
@@ -130,10 +133,17 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   toastError(error, 'Message not sent');
 }
 
-type Outcome = 'sent' | 'refused' | 'waiting';
+/** What became of the lines a queueLine call still waits to hear about. */
+const outcomes = new Map<string, Delivered>();
 
-/** One try (only flush calls it, so never two of the same line at once). */
-async function deliver(line: OutboxLine): Promise<Outcome> {
+/** One try of one line (the outbox's loop calls it, so never two of the same line at once). */
+async function tryLine(line: OutboxLine): Promise<Delivered> {
+  const outcome = await attempt(line);
+  if (outcomes.has(line.id)) outcomes.set(line.id, outcome);
+  return outcome;
+}
+
+async function attempt(line: OutboxLine): Promise<Delivered> {
   const known = storedOf(line);
   if (known) { settle(line, known); return 'sent'; }
   updatePending(line.id, { state: 'sending', error: undefined });
@@ -149,30 +159,9 @@ async function deliver(line: OutboxLine): Promise<Outcome> {
   }
 }
 
-let flushing: Promise<void> | null = null;
-let again = false;
-/** What became of the lines a queueLine call still waits to hear about. */
-const outcomes = new Map<string, Outcome>();
-
-/** Gives the waiting lines to the PC, oldest first, one at a time (the chat keeps their order); a line without an answer ends the round. */
-function flush(): Promise<void> {
-  if (flushing) { again = true; return flushing; }
-  flushing = (async () => {
-    try {
-      do {
-        again = false;
-        for (const line of await box.list()) {
-          const outcome = await deliver(line);
-          if (outcomes.has(line.id)) outcomes.set(line.id, outcome);
-          if (outcome === 'waiting') break;
-        }
-      } while (again);
-    } finally {
-      flushing = null;
-    }
-  })();
-  return flushing;
-}
+/** The lines go to the PC through the outbox's one loop: oldest first, a line without an answer ends the round (the chat keeps their order). */
+const delivery = box.delivery(tryLine);
+const flush = (): Promise<void> => delivery.run();
 
 /** The held chips' pieces for the line (they leave the take store once the outbox holds the line – queueLine). */
 async function heldOf(files: readonly Attachment[]): Promise<Record<string, Blob> | undefined> {
@@ -203,12 +192,6 @@ export async function queueLine(line: Omit<OutboxLine, 'held'>, kept?: () => voi
   return outcome === 'sent';
 }
 
-/** Send again: the waiting lines go now. */
-export async function resendPending(id: string): Promise<boolean> {
-  await flush();
-  return !pendingSends.peek().some((line) => line.id === id);
-}
-
 export function unsentLines(pending: readonly PendingSend[], list: readonly Message[]): PendingSend[] {
   return pending.filter((line) => line.state === 'transcribing' || !list.some((message) => message.id === line.id));
 }
@@ -237,7 +220,7 @@ let started = false;
 export function startChatOutbox(): void {
   if (started) return;
   started = true;
-  rpc.onOpen(() => { void flush(); });
+  delivery.start();
   rpc.on('message.created', (message) => {
     if (pendingSends.peek().some((line) => line.id === message.id)) void box.get(message.id).then((line) => { if (line) settle(line, message); else removePending(message.id); });
   });

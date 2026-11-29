@@ -73,8 +73,9 @@ test('the desktop window sends itself like a phone: no bridge condition on direc
   assert.doesNotMatch(outbox, /bridge \? \{\}/, 'direct is not left to the runtime in the window');
   assert.match(outbox, /direct: async \(entry: OutboxEntry\) =>/);
   assert.doesNotMatch(outbox, /!bridge\) window\.addEventListener/);
-  assert.match(outbox, /window\.addEventListener\('online'/);
-  assert.match(outbox, /setInterval\(\(\) => \{ void flushFeedback\(\); \}, FLUSH_EVERY_MS\)/);
+  assert.match(readFileSync(new URL('../../../src/ui/lib/outbox.ts', import.meta.url), 'utf8'), /window\.addEventListener\('online'/, 'the shared loop listens for `online`');
+  assert.match(outbox, /feedbackOutbox\.watch\(\)/, 'every (re)connect and `online` flush, by the outbox\'s one loop');
+  assert.doesNotMatch(outbox, /setInterval/, 'no flat interval of its own: the loop waits by shared/flow/again.ts');
   assert.doesNotMatch(outbox, /if \(online\(\) \|\| !bridge\) void flushFeedback\(\)/, 'the window flushes at start whether or not the runtime answers');
   const delivery = read('delivery.ts');
   assert.match(delivery, /const sendsItself = builtInReceiver\(\) !== null;/, 'Send, not Save, without asking the runtime');

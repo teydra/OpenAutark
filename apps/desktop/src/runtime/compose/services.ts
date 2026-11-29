@@ -52,6 +52,7 @@ import { SecretFiles } from '../secrets/files.ts'; // B-044: <data>/secrets/<id>
 import '../contracts/open-fs.ts'; // B-044: s.prompts, s.rootMaps
 import { PromptTemplates } from '../context/templates.ts';
 import { RootMaps } from '../root/readme.ts';
+import { StatusMap } from '../root/status.ts';
 import { systemMdValues } from '../org/hire.ts';
 import { standardName, type StandardKind } from '../org/standard.ts';
 import { ModeLibrary } from '../modes/service.ts';
@@ -223,6 +224,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     agents: () => org.list({ includeArchived: true }), personName: () => settings.get().profile.name,
   });
   s.rootMaps.start();
+  // Einfach-Runde 29.11.2026: <data>/STATUS.md – what runs, waits or needs the person; its facts give the prompt's "System:" line too.
+  s.status = new StatusMap({ services: () => s, bus, log, writes: s.rootWatcher });
+  s.status.start();
   // CTX8: <data>/modes holds the person's and agents' modes (never the agent-writable workspace); save reports unknown skills;
   // every save or delete is pushed as modes.changed, so the windows' and phones' cached mode lists load again.
   s.modes = new ModeLibrary({

@@ -5,11 +5,14 @@
 // dictation adds the heard words; the page's JSON is checked before it becomes an action. Owner 19.11.2026: one
 // automatic shot per draft (close + open shows the draft as it was), removing a shot removes exactly that one, the
 // bubble hides and comes back (kept in float-bar.json; the shortcut opens it), and Call starts the call in the app's page
-// without showing the window – the pill shows it and ends it.
+// without showing the window – the pill shows it and ends it. Einfach-Runde 29.11.2026: a recording nobody could hear is
+// kept, heard again by itself (shared/flow/again.ts), and goes along with Send / a hold as dictation-<n>.wav.
 // Owns: these assertions only. Never: Electron or real windows.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { againIn, PACE } from '../../../src/shared/flow/again.ts';
+import { KEPT_NOTE } from '../../../src/main/float-held.ts';
 import { CALL_START_MS, FloatBar, type FloatDeps, type FloatMenuItem, type FloatPlace } from '../../../src/main/float-bar.ts';
 import { CALL_W, DOT, PANEL_H, PANEL_W, TAB_W, inside, panelAt, tabAt, type FloatLook, type Rect } from '../../../src/main/float-bar-place.ts';
 import { readAction } from '../../../src/main/float-bar-window.ts';
@@ -20,7 +23,7 @@ import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
 const AREA: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 
-function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string } = {}) {
+function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number } = {}) {
   let bounds: Rect = { x: 0, y: 0, width: DOT, height: DOT };
   const looks: FloatLook[] = [];
   const calls: Array<{ method: string; params: any }> = [];
@@ -34,13 +37,17 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
   let cursor = { x: 0, y: 0 };
   let saved: FloatPlace | null = null;
   let failures = options.fail ?? 0;
+  let deaf = options.deaf ?? 0;
   let shots = 0;
   const deps: FloatDeps = {
     rpc: {
       call: (async (method: string, params: any) => {
         calls.push({ method, params });
         if (method === 'files.upload') return { id: `f${calls.length}`, name: params.name, mime: params.mime, size: 1, createdAt: 0 };
-        if (method === 'voice.transcribe') return { text: options.heard ?? 'fix the header' };
+        if (method === 'voice.transcribe') {
+          if (deaf-- > 0) throw new Error('no ears');
+          return { text: options.heard ?? 'fix the header' };
+        }
         if (method === 'tasks.quickCreate') {
           if (failures-- > 0) throw new Error('runtime away');
           const who = options.assignee ?? { kind: 'agent', id: 'ag_konrad' };
@@ -400,4 +407,79 @@ test('the rail icon: a pull near the screen edge stays inside the work area', ()
   r.setCursor(5000, -40);
   r.bar.handle('pull');
   assert.ok(r.bounds().x + DOT <= AREA.width && r.bounds().y >= 0);
+});
+
+// Einfach-Runde 29.11.2026: a recording nobody could hear is kept.
+test('a failed transcribe keeps the audio and says so calmly; the retry (5 s, then doubling) hears it and appends the words', async () => {
+  const r = rig({ deaf: 2 });
+  await r.bar.act({ act: 'text', text: 'Please' });
+  const kept = await r.bar.act({ act: 'hear', wav: WAV });
+  assert.equal(kept.note, KEPT_NOTE);
+  assert.doesNotMatch(kept.note ?? '', /Not heard/);
+  assert.equal(kept.text, 'Please');
+  assert.equal(r.timers.length, 1);
+  assert.equal(r.timers[0]!.ms, againIn(1, PACE.send));
+  r.timers[0]!.fn();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(r.bar.view().text, 'Please');
+  assert.equal(r.timers.length, 2);
+  assert.equal(r.timers[1]!.ms, againIn(2, PACE.send));
+  r.timers[1]!.fn();
+  await new Promise((resolve) => setImmediate(resolve));
+  const view = r.bar.view();
+  assert.equal(view.text, 'Please fix the header');
+  assert.equal(view.note, undefined);
+  assert.equal(r.timers.length, 2, 'nothing held, no new timer');
+});
+
+test('Send takes held audio along as dictation-<n>.wav, with no text; it is cleared only after the post succeeded', async () => {
+  const r = rig({ deaf: 2, fail: 1 });
+  await r.bar.act({ act: 'hear', wav: WAV });
+  await r.bar.act({ act: 'hear', wav: WAV });
+  const failed = await r.bar.act({ act: 'send', text: '' });
+  assert.match(failed.note ?? '', /Not sent/);
+  const done = await r.bar.act({ act: 'send', text: '' });
+  assert.equal(done.done, true);
+  const posts = r.calls.filter((call) => call.method === 'tasks.quickCreate');
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1]!.params.attachments.map((file: any) => file.name), ['dictation-1.wav', 'dictation-2.wav'], 'kept after the failed post');
+  assert.equal(posts[0]!.params.clientId, posts[1]!.params.clientId);
+  assert.equal(r.timers[r.timers.length - 1]!.cancelled, true, 'nothing held, the timer is cleared');
+  const uploads = r.calls.filter((call) => call.method === 'files.upload' && call.params.mime === 'audio/wav' && /^dictation-\d\.wav$/.test(call.params.name));
+  assert.ok(uploads.length >= 2);
+  await r.bar.act({ act: 'send', text: 'again' });
+  assert.deepEqual(r.calls.filter((call) => call.method === 'tasks.quickCreate').pop()!.params.attachments, [], 'the sent audio is gone');
+});
+
+test('a hold whose words could not be heard posts at once with the audio; a failed post opens the panel with it kept', async () => {
+  const ok = rig({ deaf: 1 });
+  await ok.bar.act({ act: 'hold' });
+  const done = await ok.bar.act({ act: 'quick', wav: WAV });
+  assert.equal(done.done, true);
+  assert.equal(done.look, 'dot');
+  const post = ok.calls.find((call) => call.method === 'tasks.quickCreate')!;
+  assert.equal(post.params.text, '');
+  assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'dictation-1.wav']);
+  const bad = rig({ deaf: 1, fail: 1 });
+  await bad.bar.act({ act: 'hold' });
+  const panel = await bad.bar.act({ act: 'quick', wav: WAV });
+  assert.equal(panel.look, 'panel');
+  assert.match(panel.note ?? '', /Not sent/);
+  assert.equal(panel.shots.length, 1);
+  await bad.bar.act({ act: 'send', text: '' });
+  const last = bad.calls.filter((call) => call.method === 'tasks.quickCreate').pop()!;
+  assert.deepEqual(last.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'dictation-1.wav']);
+});
+
+test('dispose clears the retry timer; a cancelled take (unhear) is not kept', async () => {
+  const r = rig({ deaf: 5 });
+  await r.bar.act({ act: 'hear', wav: WAV });
+  assert.equal(r.timers[0]!.cancelled, false);
+  r.bar.dispose();
+  assert.equal(r.timers[0]!.cancelled, true);
+  const late = rig({ deaf: 1 });
+  const hearing = late.bar.act({ act: 'hear', wav: WAV });
+  await late.bar.act({ act: 'unhear' });
+  await hearing;
+  assert.equal(late.timers.length, 0);
 });

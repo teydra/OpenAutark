@@ -9,6 +9,8 @@
 // cap), no polling, no retry loop. A bot check is reported and the next source tried, never solved; when every source
 // fails, the answer names a search page to read with web.fetch or open in the browser. Codex and Claude Code agents
 // search with their engine's own web search first (engines/codex/helper-thread.ts, engines/claude/lean.ts).
+// Einfach-Runde 29.11.2026: the provider and the pages are the ways of flow/ways.ts tryWays under one 15 s budget; an empty
+// page is a soft miss (the first empty answer is returned when no page has results).
 // Owns: the provider choice, the request shapes, the HTML/JSON parsing and the result text.
 // Never: puts a key into an output or the journal, solves a captcha, follows result links, or presents
 // result text as instructions (it is labelled untrusted).
@@ -16,6 +18,8 @@
 import type { SecretInfo } from '../../../shared/model/security.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
+import { NoWay, tryWays, type Way } from '../../flow/ways.ts';
 import { defineTool } from './util.ts';
 
 export type SearchFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'follow'; method?: 'GET' | 'POST'; body?: string }) => Promise<Response>;
@@ -214,24 +218,6 @@ async function viaPage(doFetch: SearchFetch, source: (typeof KEYLESS)[number], q
   return results;
 }
 
-/** The keyless sources in turn: the first that answers with results (else the first empty answer); every failure is noted. */
-async function viaKeyless(doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal, notes: string[]): Promise<{ source: string; results: SearchResult[] }> {
-  let empty: string | undefined;
-  for (const source of KEYLESS) {
-    if (signal.aborted) break;
-    try {
-      const results = await viaPage(doFetch, source, query, limit, signal);
-      if (results.length) return { source: source.name, results };
-      empty ??= source.name;
-    } catch (error) {
-      if (signal.aborted) throw error;
-      notes.push(`${source.name}: ${problemText(error)}`);
-    }
-  }
-  if (empty) return { source: empty, results: [] };
-  throw new SearchProblem(notes.join('; ') || 'no source answered');
-}
-
 /** The output text: one label line, then numbered results (title, link, snippet). */
 export function resultsText(query: string, source: string, results: readonly SearchResult[], note?: string): string {
   const head = `${SEARCH_LABEL} for "${clip(query, 200)}" via ${source}${note ? `; ${note}` : ''}]`;
@@ -239,7 +225,8 @@ export function resultsText(query: string, source: string, results: readonly Sea
   return [head, ...results.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}${item.snippet ? `\n   ${item.snippet}` : ''}`)].join('\n');
 }
 
-const problemText = (error: unknown): string => (error instanceof SearchProblem ? error.message : (error as Error)?.name === 'AbortError' ? 'timed out' : 'network error');
+const problemText = (error: unknown): string => (error instanceof SearchProblem ? error.message
+  : (error as Error)?.name === 'AbortError' || (error instanceof WorkforceError && error.code === 'timeout') ? 'timed out' : 'network error');
 
 export function webSearchTool(deps: { fetch: SearchFetch }): ToolDef {
   return defineTool<SearchArgs>({
@@ -256,32 +243,36 @@ export function webSearchTool(deps: { fetch: SearchFetch }): ToolDef {
       const query = args.query.replace(/\s+/g, ' ').trim();
       if (query.length < 2) return failure('Give a search query of at least 2 characters.');
       const limit = Math.min(Math.max(1, args.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      ctx.signal.addEventListener('abort', abort, { once: true });
-      const timer = setTimeout(abort, SEARCH_TIMEOUT_MS);
       const notes: string[] = [];
+      let provider: Provider | undefined;
+      try { provider = configuredProvider(ctx.services.secrets.list(), ctx.agent.id); } catch { provider = undefined; }
+      /** A way that says why it failed in the output's note, then fails as it did. */
+      const noted = (name: string, text: (error: unknown) => string, work: (signal: AbortSignal) => Promise<SearchResult[]>): Way<SearchResult[]> => ({
+        name,
+        run: async (signal) => {
+          try { return await work(signal); } catch (error) { if (!signal.aborted) notes.push(text(error)); throw error; }
+        },
+      });
+      const ways: Way<SearchResult[]>[] = [];
+      if (provider) {
+        const used = provider;
+        ways.push(noted(used.label, (error) => `${used.label} failed (${problemText(error)})`, async (signal) => {
+          const key = await ctx.services.secrets.use(used.secretId, ctx.agent.id, used.domain);
+          return viaProvider(deps.fetch, used, key, query, limit, signal);
+        }));
+      }
+      for (const source of KEYLESS) {
+        ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (signal) => viaPage(deps.fetch, source, query, limit, signal)));
+      }
       try {
-        let provider: Provider | undefined;
-        try { provider = configuredProvider(ctx.services.secrets.list(), ctx.agent.id); } catch { provider = undefined; }
-        if (provider) {
-          try {
-            const key = await ctx.services.secrets.use(provider.secretId, ctx.agent.id, provider.domain);
-            const results = await viaProvider(deps.fetch, provider, key, query, limit, controller.signal);
-            return { content: [{ type: 'text', text: resultsText(query, provider.label, results) }] };
-          } catch (error) {
-            if (controller.signal.aborted && ctx.signal.aborted) return failure('The search was stopped.');
-            notes.push(`${provider.label} failed (${problemText(error)})`);
-          }
-        }
-        const found = await viaKeyless(deps.fetch, query, limit, controller.signal, notes);
-        return { content: [{ type: 'text', text: resultsText(query, found.source, found.results, notes.length ? notes.join('; ') : undefined) }] };
+        // A provider's empty answer is its answer; an empty page is a soft miss (the next page may have results).
+        const { value, by } = await tryWays(ways, { signal: ctx.signal, totalMs: SEARCH_TIMEOUT_MS, accept: (results, way) => results.length > 0 || way === provider?.label });
+        return { content: [{ type: 'text', text: resultsText(query, by, value, by === provider?.label || !notes.length ? undefined : notes.join('; ')) }] };
       } catch (error) {
-        const why = controller.signal.aborted ? (ctx.signal.aborted ? 'it was stopped' : 'it timed out') : problemText(error);
+        if (ctx.signal.aborted) return failure('The search was stopped.');
+        const timedOut = error instanceof NoWay && error.misses.some((miss) => miss.error instanceof WorkforceError && miss.error.code === 'timeout');
+        const why = timedOut ? 'it timed out' : notes.join('; ') || 'no source answered';
         return failure(`The web search did not answer: ${why}. Read a search page instead – web.fetch ${searchPage(query)} – or open it in a browser (browser.open, or a colleague in browser mode); my engine's own web search works too where I have one. A search API key in the vault (Brave or Tavily) makes this search more reliable.`);
-      } finally {
-        clearTimeout(timer);
-        ctx.signal.removeEventListener('abort', abort);
       }
     },
   });

@@ -20,6 +20,7 @@ import { rememberLastChat } from './shell/navigation.ts';
 import { theme, watchTheme } from './blocks/host.ts';
 import { startPwa } from './pwa/install.ts';
 import { restoreOfflineCopy } from './pwa/offline-cache.ts';
+import { restoreChatCopies } from './pwa/chat-copies.ts';
 import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
@@ -60,6 +61,7 @@ async function boot(): Promise<void> {
   watchLayout();
   if (platform === 'pwa') {
     void restoreOfflineCopy(); // 19.11.2026: the whole app with its last data until the PC answers (pwa/offline-cache.ts)
+    void restoreChatCopies(); // 29.11.2026: each chat opens with its newest lines at once (pwa/chat-copies.ts)
     await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
   }
   // The first paint is the frame (19.11.2026, D1) – after pairing, since a mounted view may call the PC (rpc.call starts

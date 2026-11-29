@@ -18,6 +18,7 @@ import { RpcError, checkAlive, rpc } from '../lib/rpc.ts';
 import { cachedAt, conversations, loaded } from '../lib/store.ts';
 import { parseRoute, route } from '../lib/router.ts';
 import { watchOfflineCopy } from './offline-cache.ts';
+import { keepChatCopies } from './chat-copies.ts';
 import { watchPersonMark } from './person-access.ts';
 import { startBack } from './back.ts';
 import { hostedPath, hostedShell } from './hosted.ts';
@@ -286,6 +287,7 @@ export async function startPwa(): Promise<void> {
   watchInstallPrompt();
   void registerServiceWorker();
   watchOfflineCopy(); // 19.11.2026: the whole app opens without the PC, with its last data
+  keepChatCopies(); // 29.11.2026: and each chat with its newest lines (chat-copies.ts)
   watchPersonMark(); // F-52: a person's token – a removed person sees their own screen (AccessRequest.tsx)
   startBack(); // B-078: one Back layer by layer (the Android app calls window.autarkBack, the iPhone app an edge swipe)
   watchReadNotices();

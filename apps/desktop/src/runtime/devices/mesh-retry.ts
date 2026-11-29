@@ -5,18 +5,19 @@
 // row is retried by both sides (the mesh's keeps()), not only by the smaller deviceId. B-087: the close a trigger leads
 // to (TRIGGER_MS) gets one retry on the larger id too, at TRIGGER_STEP – after the smaller id's own first step, whose
 // link cancels it (both PCs dialing at once swapped the link and ran the link-up twice).
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – the backoff is againIn(step + 1, PACE.link): 1, 2, 4, 8, 16, 30 s.
 // Owns: the timers per linked PC (armed only by events: a close, a failed dial, a refusal), the backoff steps and the
 // windows above. Never: dials itself (the mesh's `run` does), polls, or keeps a timer after `cancel`/`clear` (after
 // `clear` – the mesh closed – a refusal or failure of a dial still in flight arms none).
 
 import type { Timers } from '../schedules/scheduler.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 
 export const realTimers: Timers = {
   set: (fn, ms) => { const t = setTimeout(fn, ms); (t as { unref?: () => void }).unref?.(); return t; },
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-export const BACKOFF_MS = [1_000, 2_000, 5_000, 15_000, 30_000];
 /** A row this new is retried by both sides. */
 export const FRESH_MS = 60_000;
 /** A refusal this soon after the row was stored is the race, not an unlink. */
@@ -28,7 +29,7 @@ export const RACE_RETRY_MS = 2_000;
  * that died while this PC slept closes on the keepalive's first on-time round, within about 75 s (http/keepalive.ts).
  */
 export const TRIGGER_MS = 90_000;
-/** The backoff step (5 s) of the larger id's one retry after that close: later than the smaller id's first step (1 s). */
+/** The backoff step (4 s) of the larger id's one retry after that close: later than the smaller id's first step (1 s). */
 export const TRIGGER_STEP = 2;
 
 /** The row was stored (pairedAt) less than `windowMs` ago. */
@@ -55,7 +56,7 @@ export class MeshRetries {
     if (this.stopped) return;
     const state = this.backoff.get(deviceId) ?? { attempt: 0 };
     if (state.handle !== undefined) return;
-    const delay = BACKOFF_MS[Math.min(Math.max(state.attempt, fromStep), BACKOFF_MS.length - 1)];
+    const delay = againIn(Math.max(state.attempt, fromStep) + 1, PACE.link);
     state.handle = this.timers.set(() => {
       state.handle = undefined;
       state.attempt++;

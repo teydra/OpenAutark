@@ -137,6 +137,7 @@ its own company. The uninstaller removes the other companies' launcher tasks too
 | `settings.json` | **The only settings store**, written whole: JSON with comments (profile, preferences, notifications, voice, routing = "Models", onboarding, feedback, pwa, devices, day, calendar). Every key is present with its current value and a comment line above it naming its purpose, options or range and default; `null` means the default | `settings/schema.ts` (the one table), `read.ts`, `service.ts`, `validate.ts`, `defaults.ts` |
 | `settings.schema.json` | JSON Schema (draft-07) of the same table for editors and scripts: enums, ranges, patterns, defaults, descriptions; written by the app once per start – never edit | `settings/schema.ts` (`schemaText()`), `settings/service.ts` |
 | `theme.css` | The app's look: CSS applied live on top of the shipped styles (tokens such as `--surface`, `--text`; dark mode `:root[data-theme=dark]`). Delete it to go back | `root/theme.ts` |
+| `STATUS.md` | How the system is now: one line per part (`ok` / `fallback` / `waits` / `needs you`) and the last 20 warnings and errors; written by the app, an edit is overwritten (§13) | `root/status.ts` |
 | `agents/<id>/` | `SYSTEM.md` (the agent's instructions – authoritative), `HUMAN.md` (the person's own lines near the end of its prompt; only "for every agent" from `settings.json` follows, §5), `skills/<name>/SKILL.md` (its Main Skills), `agent.json`, `avatar.png/jpg` copy; `agents/README.md` says who is who | `agent-core/*` |
 | `memory/` | **The memory tree** (§5.2): one Markdown file per entry in folders by who it is for – `company/`, `branches/<space>/`, `agents/<id>/`, `references/<person>/`, `chats/<chat>/` and any topic subfolder (`_folder.md` describes a folder). The files are the truth; anyone may edit them; writing or changing one makes it findable with `knowledge.find` (by words; where a person chose an embedding model, meaning re-ranks them, §5.3) | `knowledge/memory-*.ts`, `tools/builtin/memory.ts` |
 | `prompts/` | Own versions of the shipped prompts (`identity`, `rules`, `skills`, `compaction`, `onboarding`, `agent-default`, `subconscious`) – a file here replaces the shipped one | `context/templates.ts` |
@@ -371,7 +372,18 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
   id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored
   by 0.3.20 or older (a random id, its key in `client_id`) is still recognised when its sender repeats it
-  (`MessageRepo.sent`); after a reload a saved draft that is a waiting line's own text leaves the field.
+  (`MessageRepo.sent`); after a reload a saved draft that is a waiting line's own text leaves the field. No answer is no
+  failure (Einfach-Runde 29.11.2026: the phone said "not on a PC yet" for lines the PC had): the line keeps its clock and
+  goes again after every reconnect and, while connected, after 5 s doubling to a minute – no warning, no "Send again".
+* **A chat's lines on a device** (Einfach-Runde 29.11.2026, `ui/lib/store.ts`): one list per chat is the only place a view
+  reads lines from, and every view of the chat – its row in the list and the open chat – is fed by the same events: the
+  page holds the `chat:<id>` topics of every listed chat (newest first, at most 200; `rpc.subscribe` counts holders per
+  topic), so a new line of any chat lands in its list, and a chat opens with it. The newest page comes when a chat opens
+  and, after every (re)connect, for the open chat and up to 20 chats whose list row names a newer line than the device
+  holds (two at a time, one request per chat; lines that arrive meanwhile win over the page). A list from an earlier
+  connection (maybe another PC's seqs) is refreshed by its first new line; read marks go only from lines of this
+  connection. On a phone or in a browser `ui/pwa/chat-copies.ts` keeps each chat's newest 60 lines in IndexedDB and
+  gives the 40 chats written last back at start, so a chat opens at once without its PC.
 * **What an agent reads** (13.11.2026, `context/render.ts` lineLabel): every chat line it receives – delta, fold,
   chat.read, chat.search, the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
   author "(quiet)", a system line without author); its volatile prompt has "## My chats" (`context/chat-overview.ts`:
@@ -2491,6 +2503,12 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
     * Hidden by dropping it on a ✕ at the bottom. Back by pulling the round icon left of a tab's title out of the
       app's header (`ui/pwa/bubble-handle.tsx`, `bubble-pull.ts` → `bubble.pull/move/drop`, `NativePort`,
       `phoneuse/BubblePull.java`). One bubble at a time.
+    * Dictation (`phoneuse/Dictation.java`, Einfach-Runde 29.11.2026 – the bubble had said "not connected to your PC"
+      and the recording was gone): each piece is heard by the person's plan from the phone first (`PlanHearing`, its
+      login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder), else by the
+      PC. A piece neither hears waits in `HeldAudio` (later ones behind it, so the words keep their order); the bubble
+      hears it again by itself (15 s doubling to 2 min) and appends its words, and what still waits at Send goes along
+      as WAV attachments the PC hears. No take is cut short or thrown away for a missing PC.
     * The call runs in the bubble with no app (`phoneuse/BubbleCall.java`): SpeechRecognizer → first line via
       `tasks.quickCreate` (routing) → `calls.start` in the agent's direct chat → lines as `messages.send` with speech
       meta → agent rows of `chat:<id>` over `UseLink` read by `PhoneSpeech`.
@@ -3022,6 +3040,23 @@ named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
 * One concern per file, about 300 lines at most, a short header comment: what the file owns and what it never does
   (`Owns: … Never: …`) – kept current. English identifiers and UI texts.
 * Simplicity first: delete before adding; no settings knob the owner did not ask for; no layer that only guards.
+* **Three building blocks between parts** (Einfach-Runde 29.11.2026; owner: no fix built for one bug, one mechanism for
+  the whole class). Whatever passes between parts is one of three things, and new code uses the shared block instead of
+  its own: **waiting** before a next try is `againIn(tries, PACE.page | link | send | work)` (`shared/flow/again.ts` –
+  `first × 2^(tries−1)`, capped, a longer retry-after wins; replaced about twenty hand-made ladders and flat waits);
+  **a chain** of ways – hearing, generating, searching, deciding – is `tryWays` (`runtime/flow/ways.ts`: skip with a
+  reason, move on or stop per error, soft misses, per-way and total limits; after a stop the stopped way's own error is
+  the answer; when no way works the caller turns the misses into a try later, never into a dead end); **delivery** of
+  something a person made is an entry with a fixed id in a durable outbox that goes out until its receiver has it – on
+  the page `ui/lib/outbox.ts` `delivery()` (one loop for chat lines, reports and dictation pieces), in the runtime the
+  `wakes` table; a resend is harmless by its id, and waiting is a clock, never a warning. The agent turn's own engine
+  failover keeps its loop (unknown tool effects are never repeated, the context is rebuilt) but shares the
+  classification of `accounts/failure.ts`.
+* **One place says how the system is** (Einfach-Runde 29.11.2026): `runtime/root/status.ts` writes `<data>/STATUS.md`
+  from the signals the parts already have – one line per part, `ok` / `fallback` / `waits` / `needs you`, and the last 20
+  warnings and errors (`system/log.ts` problem ring) – at start and on their events (gathered 1.5 s, written only when
+  changed). The agent prompt carries one line from the same facts ("System: all parts ok" or the first part that is not),
+  and the shipped skill `system-doctor` says how to find a cause and what an agent repairs itself.
 * Constructor injection for everything that touches processes, time, network or disk (tests use fakes); no global
   singletons except the composition roots (`runtime/main.ts`, `main/index.ts`, `ui/main.tsx`). Late binding through
   `services: () => RuntimeServices`. Test helpers live in `test/`, never in `src` (Quests-Runde 20.11.2026): ManualClock,
