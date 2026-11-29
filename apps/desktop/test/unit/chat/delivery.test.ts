@@ -55,7 +55,8 @@ test('an agent message wakes only the agents it mentions, else the top agents â€
   assert.deepEqual(t.woken(), ['ag_tom'], "Mara's un-addressed line: the top agent");
   t.clear();
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: 'Draft is done.' });
-  assert.deepEqual(t.woken(), [], "the top agent's own line: its reports are not woken, nor is it itself");
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara'], "the manager's own line: the agents right under it, not itself");
+  t.clear();
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: '@Mara over to you, @Tom notes myself' });
   assert.deepEqual(t.woken(), ['ag_mara']);
 });

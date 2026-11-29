@@ -123,7 +123,8 @@ export class DeliveryRouter {
     const split = replyModeSplit(this.s.chats, conversationId, agents);
     const pickable = split?.pickable ?? agents;
     if (split?.always.length) this.wakeAll(message, split.always, { note: GROUP_NOTE });
-    const tops = topAgents(this.s.org, memberAgents);
+    // The tops of the chat without the author: a manager's own line reaches the agents right under it.
+    const tops = topAgents(this.s.org, memberAgents.filter(id => id !== message.authorId));
     const woken = tops.length ? tops.filter(id => pickable.includes(id)) : pickable.length ? [this.fallback(conversationId, pickable)] : [];
     this.wakeAll(message, woken, { note: GROUP_NOTE });
   }

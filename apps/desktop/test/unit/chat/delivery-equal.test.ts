@@ -68,7 +68,7 @@ test('rule 3: no top found (a cycle) wakes the chat lead', () => {
   assert.deepEqual(t.woken(), ['ag_tom']);
 });
 
-test('rule 7: an agent\'s un-addressed line wakes the tops minus its author; a lone top author wakes nobody', () => {
+test('rule 7: an agent\'s un-addressed line wakes the tops minus its author; a manager own line wakes its reports', () => {
   const t = team();
   t.clear();
   t.post('ag_mara', 'Draft is done.');
@@ -76,7 +76,8 @@ test('rule 7: an agent\'s un-addressed line wakes the tops minus its author; a l
   const hier = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
   hier.clear();
   hier.post('ag_tom', 'Draft is done.');
-  assert.deepEqual(hier.woken(), [], 'Tom is the only top and wrote it: its reports hear it only when mentioned');
+  assert.deepEqual(hier.woken(), ['ag_lin', 'ag_mara'], 'Tom is the top and wrote it: the agents right under it are woken (they may stay silent), never Tom');
+  hier.clear();
   hier.post('ag_lin', 'Done too.');
   assert.deepEqual(hier.woken(), ['ag_tom'], 'a report\'s line reaches its top');
 });

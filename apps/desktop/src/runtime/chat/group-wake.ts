@@ -1,6 +1,7 @@
 // Who hears an un-addressed normal line in a chat with two or more agents: the chat's top agents – the agent members
 // whose manager is not a member of this chat. Several tops → all of them; none (a cycle, an unknown org) → the caller's
-// fallback, the chat lead. No model call: the same rule for every author (chat/delivery-route.ts removes the author).
+// fallback, the chat lead. No model call: the same rule for every author – chat/delivery-route.ts asks without the author,
+// so a manager's own line reaches the agents right under it.
 // Owns: that selection and the note a woken agent reads with it. Never: wakes anyone, or looks at the author or reply modes.
 
 import type { OrgService } from '../contracts.ts';

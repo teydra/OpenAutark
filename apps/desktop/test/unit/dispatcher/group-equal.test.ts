@@ -26,7 +26,7 @@ function scene(flat = false) {
   return { ...h, room, turnsOf, say };
 }
 
-test('in a work group of three a line that @mentions nobody wakes the top agent – after the sender\'s turn, never the sender', async () => {
+test('in a work group of three a line that @mentions nobody wakes the top agent or the agents under the manager – never the sender', async () => {
   const h = scene();
   h.dispatcher.start();
   const direct = h.chats.create({ agentIds: ['ag_mgr'], createdBy: 'human' });
@@ -36,19 +36,17 @@ test('in a work group of three a line that @mentions nobody wakes the top agent 
   h.say(manager, 'Shortlist: Notelo, Jotnest. Which one fits a note app?');
   manager.finish();
   await flush();
-  assert.deepEqual([h.turnsOf('ag_mira').length, h.turnsOf('ag_tom').length, h.turnsOf('ag_mgr').length], [0, 0, 0], "the manager is the top agent and wrote the line: its reports are not woken");
-  const asker = h.say('ag_mira', 'Notelo – short and clear.');
+  assert.deepEqual([h.turnsOf('ag_mira').length, h.turnsOf('ag_tom').length, h.turnsOf('ag_mgr').length], [1, 1, 0], "the manager wrote the line: the agents right under it are woken, not the manager");
+  const [mira] = h.turnsOf('ag_mira');
+  h.say(mira, 'Notelo – short and clear.');
+  mira.finish();
   await flush();
   const [back] = h.turnsOf('ag_mgr');
   assert.ok(back, "Mira's un-addressed line reaches the manager, the chat's top agent");
   assert.equal(back.request.reason, 'message');
-  assert.equal(h.turnsOf('ag_tom').length, 0, 'not her colleague');
-  assert.ok(asker);
-  h.say(back, 'Notelo it is. Thanks!');
-  back.finish();
-  await flush();
-  assert.deepEqual([h.turnsOf('ag_mgr').length, h.turnsOf('ag_mira').length, h.turnsOf('ag_tom').length], [1, 0, 0], 'the manager\'s closing line wakes nobody');
-  assert.deepEqual(openWakes(h.db), []);
+  assert.equal(h.turnsOf('ag_mira').length, 1, 'never her own line back to her');
+  const { ended } = await discuss(h, (call, n) => `${call.request.agentId}: thought ${n}`);
+  assert.ok(ended, 'the back-and-forth ends (loop guard)');
   await h.dispatcher.stop();
 });
 

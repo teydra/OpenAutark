@@ -41,10 +41,10 @@ function pair() {
   return { ...h, chat, post, statusLines };
 }
 
-test("a manager's urgent message in a 1:1 with its report wakes and steers the report; a normal one wakes nobody", () => {
+test("a manager's urgent message in a 1:1 with its report wakes and steers the report; a normal one only wakes with the group note", () => {
   const p = pair();
   p.post('ag_mia', 'How is the upload going?');
-  assert.deepEqual(p.wakeRows(), [], 'a normal agent message without a mention still wakes nobody');
+  assert.deepEqual(p.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'a normal manager line wakes its report, not urgently');
   assert.deepEqual(p.urgent, []);
   p.post('ag_mia', 'Stop the upload, the file is wrong.', { priority: 'important' });
   assert.deepEqual(p.wakeRows().map((row) => [row.agent_id, row.reason, row.conversation_id]), [['ag_tom', 'message', p.chat.id]]);
@@ -101,7 +101,7 @@ test('important brake: the 6th important message of one agent in a chat within 1
   p.db.run('DELETE FROM wakes');
   p.post('ag_mia', 'Now 5', { priority: 'important' });
   assert.equal(p.urgent.length, 5, 'no steering');
-  assert.deepEqual(p.wakeRows(), [], 'treated as a normal agent message: no mention, nobody woken');
+  assert.deepEqual(p.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'treated as a normal line: the report, no steering');
   assert.equal(p.notified.at(-1)?.kind, 'reply', 'the person is notified as for a normal reply');
   assert.deepEqual(p.statusLines(), ['Important messages from Mia count as normal for now: more than 5 in 10 minutes']);
   p.post('ag_mia', '@Tom now 6', { priority: 'important' });
