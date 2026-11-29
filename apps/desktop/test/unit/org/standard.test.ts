@@ -72,3 +72,13 @@ test('an edit of an older file drops its comment; an edit of nothing but the com
   const hired = o.create({ name: 'Ida', role: 'Editor', instructions: `## My role\nEditor.\n\n${OLD}`, createdBy: HUMAN_ID });
   assert.ok(!o.instructions(hired.id).includes('<!--'), 'a hire from an older text starts without it');
 });
+
+test('one-time conversion: an untouched copy of the standard goes with its comment, an edited one stays', () => {
+  const held = '# How I work\nI own outcomes.\n\n## Judgment\n- A --> B';
+  const block = `<!-- Autark standard: agent · 0123abcd\nThe team's standard.\n\n${held.replaceAll('-->', '-- >')}\n-->`;
+  const role = '## My role\nWriter.';
+  assert.equal(withoutOldStandard(`# How I work\nI own   outcomes.\n\n## Judgment\n- A --> B\n\n${role}\n\n${block}`), role, 'equal (whitespace apart): the shipped standard applies now');
+  const edited = `# How I work\nI own outcomes, sharpened.\n\n${role}`;
+  assert.equal(withoutOldStandard(`${edited}\n\n${block}`), edited, 'edited: stays the agent\'s own, only the comment goes');
+  assert.equal(withoutOldStandard(block), '', 'a comment alone is nothing (and is never written)');
+});

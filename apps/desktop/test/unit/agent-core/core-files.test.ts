@@ -194,7 +194,7 @@ test('no usable SYSTEM.md on disk (removed or a problem file while the app was c
   try {
     f.org.setCoreFiles(f.core);
     const writer = f.org.create({ name: 'Writer', instructions: 'Mine.', createdBy: 'human' });
-    const comment = '<!-- Autark standard: agent · 0123abcd\nThe standard text.\n-->';
+    const comment = '<!-- Autark standard: agent · 0123abcd\nThe standard.\n\n# How I work\nThe standard text.\n-->';
     rmSync(f.file(writer.id));
     const again = f.restart(); // nothing read in this run
     f.org.setCoreFiles(again);

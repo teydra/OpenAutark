@@ -26,9 +26,20 @@ export function standardHow(prompts: Pick<PromptTemplates, 'renderText'>, kind: 
 }
 
 /** Every old standard comment, wherever it stands (an agent may have copied one into its text). */
-const OLD_COMMENT = /\n*<!-- Autark standard: (?:manager|agent) · [0-9a-f]{8}\n[\s\S]*?-->[ \t]*/g;
+const OLD_COMMENT = /\n*<!-- Autark standard: (?:manager|agent) · [0-9a-f]{8}\n[^\n]*\n\n([\s\S]*?)\n-->[ \t]*/g;
+const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
-/** `text` without the standard comments older files carry; what else it holds is untouched. */
+/**
+ * one-time conversion of SYSTEM.md files written before the standard left the file; remove in the release after next.
+ * `text` without its old standard comments. A visible "# How I work" that equals (whitespace apart) the standard the last
+ * comment held is an untouched copy and goes with it, so the shipped standard applies from now on; a differing one was
+ * edited and stays as the agent's own.
+ */
 export function withoutOldStandard(text: string): string {
-  return text.includes('<!-- Autark standard:') ? text.replace(OLD_COMMENT, '').trimEnd() : text;
+  if (!text.includes('<!-- Autark standard:')) return text;
+  let held = '';
+  const own = text.replace(OLD_COMMENT, (_all, body: string) => { held = body.replaceAll('-- >', '-->'); return ''; }).trimEnd();
+  const heldHow = ownHowIWork(held).how;
+  const mine = ownHowIWork(own);
+  return heldHow !== '' && mine.how !== '' && sameText(mine.how, heldHow) ? mine.rest : own;
 }

@@ -19,6 +19,7 @@ import type { ProjectFile } from '../skills/project-files.ts';
 import { externalMarker } from '../../shared/text/external.ts';
 import { describedText } from '../knowledge/describe.ts';
 import { isCoreFolderName } from './layout.ts';
+import { withoutOldStandard } from '../org/standard.ts';
 
 const DESCRIPTION_CHARS = 300;
 /** An instruction file up to this size stands whole in "Home project"; all of them together at most PROJECT_CHARS. */
@@ -37,7 +38,7 @@ export function withoutComments(text: string): string {
 /** The instructions the prompt (and every other reader that acts on them: a voice call's brief, a saved pattern) uses: SYSTEM.md (org.instructions) without comments. */
 export function coreInstructions(services: Pick<RuntimeServices, 'org'>, agent: Pick<Agent, 'id'>): string {
   try {
-    return withoutComments(services.org.instructions(agent.id));
+    return withoutComments(withoutOldStandard(services.org.instructions(agent.id))); // an untouched old standard copy is converted here too (org/standard.ts)
   } catch {
     return '';
   }
