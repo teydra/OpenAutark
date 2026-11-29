@@ -347,11 +347,16 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
 * One conversation type for 1:1s, groups and agent-only rooms (`chat/service.ts`). Every pair has one default 1:1
   (`chat/direct.ts`); the owner always has a 1:1 with every agent.
 * **Who is woken** (`chat/delivery.ts`, `delivery-route.ts`): in a room of two, a message wakes the other member if
-  it is an agent (agent ↔ agent too); in a group, @mentions wake the mentioned agents, otherwise the responder pick
-  (`chat/responders.ts`, a decision call: up to two agents or nobody) – without an answer a person's message wakes
-  the chat's lead. Reply modes per agent and group: auto, mentions, all (`chat/reply-modes.ts`). Everyone else reads
-  the message later through their read cursor (`context/delta.ts`) – no paid turn. An agent's push line reaches every
-  other agent of the chat at once; an @mention reaches exactly that member, from a quiet line too (the person as a push).
+  it is an agent (agent ↔ agent too). In a group the rule is the same for every author (person, colleague, agent) and
+  the author is never woken by its own line: @mentions wake the mentioned agents; an important line (a person's
+  `/important`, an agent's push) wakes or steers every agent of the chat and rings every human member; a normal line
+  that mentions nobody wakes the chat's top agents – the agent members whose manager is not a member, else the lead
+  (`chat/group-wake.ts`, no model call) – with a note that nobody is obliged to answer; in a chat with one agent that
+  agent is woken; a silent line wakes and rings nobody. Reply modes per agent and group: auto, mentions, all
+  (`chat/reply-modes.ts`). Everyone else reads the message later through their read cursor (`context/delta.ts`) – no
+  paid turn. Every human member (owner and people of the organisation, not the author) is notified by one rule
+  (`delivery.ts` notifyHumans: the owner through the notification service, a person as a `person.notice` that
+  `pwa/person-push.ts` sends to their devices). An @mention reaches exactly that member, from a quiet line too.
 * **Levels**: the person sends normal, important (`/important`) or silent (`/silent`; a silent line wakes nobody it
   does not @mention – `chat/quiet-pickup.ts` lets the agent pick a person's quiet line up when idle). Agents write
   `<chat>` blocks (§4.1 "Output only where addressed"); an agent's quiet line is nobody's to pick up. There is no

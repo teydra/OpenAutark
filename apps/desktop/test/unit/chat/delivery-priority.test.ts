@@ -1,9 +1,6 @@
 // Tests for priority in chat delivery (T10: src/runtime/chat/delivery.ts, loop-guard.ts
-// ImportantBrake): an agent's important message reaches every other
-// group's agents at once (13.11.2026: a push line, wake plus urgent) – while a normal one still wakes nobody,
-// mentions win, a message that mentions only the person addresses no agent and the lead's own
-// reaches nobody; the person's important message also steers agents already running in that chat
-// (at once, also while the decision model picks, never twice; a normal one does not); the brake:
+// ImportantBrake): an important message of anyone – a person's or an agent's push line – reaches every other agent of
+// the chat at once (wake plus urgent, idle ones too), whoever is mentioned; a normal one wakes the top agents; the brake:
 // the 6th important message of one agent in one chat within 10 minutes counts as normal (no wake
 // without mention, no urgent, notified as a reply) with exactly one status line, per author and
 // chat, until the window has room again; the owner is never braked; a person of the organisation
@@ -13,16 +10,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { DecisionResult, DecisionService } from '../../../src/runtime/contracts.ts';
 import { ImportantBrake } from '../../../src/runtime/chat/loop-guard.ts';
-import { agent, harness, tick } from './harness.ts';
+import { agent, harness } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
 const MIN = 60_000;
-
-function decide(choice: string): DecisionService {
-  return { available: () => true, decide: async (): Promise<DecisionResult> => ({ choice, confidence: 0.9, by: 'fake' }) };
-}
 
 /** Tom (lead), Mara and Lin in a group with the person. */
 function team(options: Parameters<typeof harness>[0] = {}) {
@@ -49,10 +41,10 @@ function pair() {
   return { ...h, chat, post, statusLines };
 }
 
-test("a manager's urgent message in a 1:1 with its report wakes and steers the report; a normal one wakes nobody", () => {
+test("a manager's urgent message in a 1:1 with its report wakes and steers the report; a normal one only wakes with the group note", () => {
   const p = pair();
   p.post('ag_mia', 'How is the upload going?');
-  assert.deepEqual(p.wakeRows(), [], 'a normal agent message without a mention still wakes nobody');
+  assert.deepEqual(p.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'a normal manager line wakes its report, not urgently');
   assert.deepEqual(p.urgent, []);
   p.post('ag_mia', 'Stop the upload, the file is wrong.', { priority: 'important' });
   assert.deepEqual(p.wakeRows().map((row) => [row.agent_id, row.reason, row.conversation_id]), [['ag_tom', 'message', p.chat.id]]);
@@ -70,7 +62,7 @@ test('a two-agent room without the person works the same way', () => {
   assert.deepEqual(h.notified, [], 'an agent-only room never notifies');
 });
 
-test("13.11.2026: an agent's push line reaches every other agent of the group at once; a normal one stays mention-only", () => {
+test("an agent's push line reaches every other agent of the group at once; a normal one wakes the top agents, not its author", () => {
   const t = team();
   t.clear();
   t.post('ag_mara', 'The build is broken for everyone.', { priority: 'important' });
@@ -79,35 +71,26 @@ test("13.11.2026: an agent's push line reaches every other agent of the group at
   assert.equal(t.notified.at(-1)?.kind, 'important', 'the person gets a push');
   t.clear();
   t.post('ag_mara', 'The build is green again.');
-  assert.deepEqual(t.woken(), [], 'a normal message without mentions stays mention-only');
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_tom'], 'a normal line: the other top agents, with no urgency');
+  assert.deepEqual(t.urgent, []);
+  t.clear();
   t.post('ag_mara', '@Lin the build is green again.');
   assert.deepEqual(t.woken(), ['ag_lin'], 'an @mention reaches exactly that agent');
 });
 
-test("the person's important message also steers agents already running in that chat – after the addressed ones, never twice", () => {
+test("the person's important message wakes and steers every agent of the chat – idle ones too, never twice; a normal one steers nobody", () => {
   const t = team();
   const other = t.chats.create({ agentIds: ['ag_lin'], createdBy: HUMAN_ID });
   t.clear();
   t.runs(['ag_mara', t.chat.id], ['ag_lin', other.id]);
   t.post(HUMAN_ID, 'Stop, the client cancelled!', { priority: 'important' });
-  assert.deepEqual(t.woken(), ['ag_tom'], 'the lead answers');
-  assert.deepEqual(t.urgent, [{ agentId: 'ag_tom', conversationId: t.chat.id }, { agentId: 'ag_mara', conversationId: t.chat.id }],
-    'Mara works in this chat and is steered; Lin works elsewhere and is not');
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom']);
+  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_mara', 'ag_tom']);
   t.clear();
   t.post(HUMAN_ID, 'Just so you know: the meeting is at 3.');
-  assert.deepEqual(t.urgent, [], 'a normal message steers nobody');
+  assert.equal(t.urgent.length, 0, 'a normal message steers nobody');
   t.post(HUMAN_ID, '@Mara stop the upload', { priority: 'important' });
-  assert.deepEqual(t.urgent, [{ agentId: 'ag_mara', conversationId: t.chat.id }], 'an addressed running agent is asked once');
-});
-
-test("with a responder decision the person's important message steers running agents at once and the picked one after (D8: one)", async () => {
-  const t = team({ decisions: decide('Tom and Mara') });
-  t.clear();
-  t.runs(['ag_mara', t.chat.id], ['ag_lin', t.chat.id]);
-  t.post(HUMAN_ID, 'Everyone: stop!', { priority: 'important' });
-  assert.deepEqual(t.urgent.map((item) => item.agentId), ['ag_mara', 'ag_lin'], 'before the decision returns');
-  await tick();
-  assert.deepEqual(t.urgent.map((item) => item.agentId), ['ag_mara', 'ag_lin', 'ag_tom'], 'the picked Tom; Mara was steered already');
+  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_mara', 'ag_tom'], 'a mention does not narrow an important line');
 });
 
 test('important brake: the 6th important message of one agent in a chat within 10 minutes counts as normal, with one status line', () => {
@@ -118,7 +101,7 @@ test('important brake: the 6th important message of one agent in a chat within 1
   p.db.run('DELETE FROM wakes');
   p.post('ag_mia', 'Now 5', { priority: 'important' });
   assert.equal(p.urgent.length, 5, 'no steering');
-  assert.deepEqual(p.wakeRows(), [], 'treated as a normal agent message: no mention, nobody woken');
+  assert.deepEqual(p.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'treated as a normal line: the report, no steering');
   assert.equal(p.notified.at(-1)?.kind, 'reply', 'the person is notified as for a normal reply');
   assert.deepEqual(p.statusLines(), ['Important messages from Mia count as normal for now: more than 5 in 10 minutes']);
   p.post('ag_mia', '@Tom now 6', { priority: 'important' });
