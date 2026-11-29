@@ -269,16 +269,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   group reaches every member's running turn wherever it works (`dispatcher.hear`, `chat/delivery-route.ts` hearAll: a group
   frame, no waiting line, the pick still names who answers; a 'mentions' agent hears only its mentions); Claude Code takes a
   steered stdin line at its next request too (it is queued "next" and folded between tool calls), so a 'next' relay goes there.
-* **A fold turn and a waiting split in the dispatcher** (KI-Runde 17.11.2026, B-092): after a done main-lane turn
-  `foldAfter` asks `agents/context-fold.ts wantsFold` and, when it answers, starts the fold turn (§5.1 Compaction) before
-  `pump` – held back only by what `foldWaitsFor` names: a person's unseen line, answer or approval, a manual run, or a live
-  call of the agent (`calls/wiring.ts inLiveCall`; a call on another linked PC through its synced row while a line was said
-  in it within 30 min). The agent's own background wakes and a colleague's line (a push line too) wait the one turn. A
-  fold turn takes no steer, relay or `model.set` continuation, is not retried, gets no failed bubble, and is cut only by a
-  person's line for this agent (at its next tool boundary; nothing is marked, the partial text stays a plain note and the
-  next turn reads `FOLD_CUT_NOTE`). It never overlaps running split parts of the agent. A person's line, an important line
-  or a call voice's `now` relay also ends the running turn's waiting `agents.split {wait: true}` call (`endWait`, §4.5), so
-  the turn reaches its next step and reads it; a `next` relay does not.
+* **A waiting split call in the dispatcher** (owner 29.11.2026: no fold turn any more – the agent folds its own context, §5.1): a
+  person's line, an important line or a call voice's `now` relay ends the running turn's waiting `agents.split {wait: true}` call
+  (`endWait`, §4.5), so the turn reaches its next step and reads it; a `next` relay does not.
 * **The turn** (`agents/turn.ts`): `turn-prepare.ts` (mode: task → chat → agent; route; native session; prompt),
   `turn-attempt.ts` (engine run with our tools, every text the engine writes handed to the run's chat outbox, reasoning as
   run items, `stall-watch.ts` for a silent engine, `native-timeout.ts` for running native tools), `turn-finish.ts` (session,
@@ -506,7 +499,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   <when>`), then `Other:` my lone to-dos; the turn's own work as `## Current quest` or `## Current to-do` with the quest as
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
-  fold carries the `## My quests` lines into its hand-over (§5.1).
+  hand-over of a `context.fold` is written by the agent itself (§5.1).
 * **The watcher** (`tasks/watch.ts`; nothing in it wakes an agent on a timer of its own – `next_at`, the per-task looks,
   the stall pause and the 2-day nudges are gone): an owner for an ownerless row (`give.ts pickOwner`),
   an archived agent's work to its successor (`owners.ts`), the follow-up of an owner's turn (§4.4), recovery at start, and
@@ -583,12 +576,14 @@ gathered when the turn that read them ends done (a failed turn wakes the origin 
 Stop of that turn stops the waited group as a whole, as the person; a call that ends with its attempt (a failover) ends
 'stopped', so its parts wake the origin. A part's own split does not wait. All parts run on their own dispatcher lanes (`<agentId>#<splitId>`, `agents/dispatch-lanes.ts`) from the origin's
 context: a native fork (`claude --fork-session`, Codex `thread/fork`) or else a text checkpoint (`splits/fork.ts`).
-A fork part starts lean (F26, 16.11.): the origin's record is copied into the part's thread (`ledger.fork`), its
-subconscious condenses that copy once before the first start (`condensePart`, within `LOOK_MS`), and the part starts from
-it as text (`SplitFork` how `ledger`) – unless the native fork costs less: same engine, account and model, a warm cache,
+A fork part starts lean (F26, 16.11.; owner 29.11.2026: the agent's own selection): the origin's record is copied into the part's
+thread (`ledger.fork`), the items the origin left out for it – `hide`, or `hideBefore` + `keep`, the ids `context.list` shows – are
+hidden in that copy once before the first start (`context/ledger/fold.ts foldCopy`; the part's selection is stored as `splits.pick`,
+migration 115, only for a `fork` part; `context.restore` finds the originals in the copy), and the part starts from it as text
+(`SplitFork` how `ledger`) – unless the native fork costs less: same engine, account and model, a warm cache,
 and `(P − lean) × calls < writeInReads × lean` (B-092: `writeInReads` is the prior's cache-write price over its read price,
 else the input price over a tenth of it, else 40 – `models/pricing.ts cachePrices`; sizes in the engine's own unit); a
-brief part gets no copy and no call. A native fork part starts from its parent session's start record (§5.1), so changed
+brief part gets no copy. A native fork part starts from its parent session's start record (§5.1), so changed
 stable sections reach it as was/now lines. A `fork` part its origin waits for inside the turn (`wait: true`) forks the
 origin's running session on Claude Code only (`splits/fork.ts FORKS_IN_TURN`, measured 18.11.2026: 46,845 of 48,570 input
 tokens read from the cache, 1.7k written; Codex `thread/fork` read 0 and 16,768 of 34,980, so such Codex parts keep the
@@ -927,7 +922,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   are reachable through `tools.call` until the session starts anew. The session adopts the current prompt and offer when it
   starts anew (a rebuild, a renewal, no session). A Codex revert keeps the thread, its key and its record; a native fork
   part starts from its parent session's record; a session bound before the record existed, whose key differs from today's,
-  gets every current section once, and its start is recorded only when a turn of it ran through (a fold turn records none).
+  gets every current section once, and its start is recorded only when a turn of it ran through.
 * **Compaction** (`context/compact.ts`, `agents/compaction-policy.ts`, `context/ledger/window.ts`): B-080 (owner 08.11.:
   "keine Verdichtung bei 150k oder 128k … das muss komplett dynamisch sein") – no working set. A native session lives on like
   a plain Codex or Claude Code session; what stays in it is decided item by item (the subconscious condenses and hides what
@@ -944,46 +939,34 @@ rewords every scheduled message – an agent's too, still posted under its name 
   is; live 05.–08.11. contexts reached p90 247k/258k per model call, 98 % of a run's growth tool output). Beside this
   backstop code keeps the transcript small at every rebuild (v1, 14.11.: `window.ts` `leanText`, the lean history of finished
   runs – no model; until then the subconscious's after-turn runs condensed and hid item by item, §5.5).
-* **The context fold** (KI-Runde 17.11.2026, B-092; `agents/context-fold.ts`, `compaction-policy.ts`, `context/ledger/*`;
-  measured 15.–17.11.: 430k real tokens per model call on average and 13 calls per run, rebuilds for savings brought −11 %
-  and cost a full cache write each – a written token costs 40 read tokens on Claude Code –, and Claude Code compacted 42
-  times unseen by the app). **The unit**: sizes are compared in the engine's own unit, `engineUnit`
-  (`shared/model/context-ledger.ts`): 2 characters per token on Claude Code, 3.4 on Codex (the app's single unit was 1.5×
-  too small, so "80 % fit" landed at 1.2M real tokens); the ledger counts at 2, rows from before were rescaled ×3/2 by
-  migration 109; the engine's own count (`session.contextTokens`) is the real one. **The causes** (`wantsFold`, at the end
-  of a main-lane turn that ended done, no part, no call turn, nothing queued or running for this agent): the run finished a
-  task (an ok `tasks.update` call and a task I own ended since the run started – Quests-Runde) and the engine counts at least `FOLD_STEP` (120,000); the count is at least `FOLD_IDLE`
-  (180,000 – the replay found 160–200k saving more than 250k, because leads that rarely finish a task sat at 120k–250k for
-  most of their calls); or the engine compacted by itself (a run note `{compacted: 'engine', before, after, ms}` from Claude
-  Code's `compact_boundary` or Codex where it says so) – that cause is kept on the binding (`compactedAt`, migration 109) for
-  every main-lane turn it happens in until a fold runs. What holds a fold back and what cuts it: §4.1. **The fold turn**: one
-  more turn on the same session, account and model (its route `context fold · the session's own model`, `reason: 'fold'`,
-  carrying the stand-in mark of the turn before), at effort max(the last turn's, high) – the last turn's where another effort
-  would re-write the cache (`effortKeepsCache`) –, with the session's own prompt and tools (cache warm), no repair notes, no
-  live block and no failover or renewal; its whole input is `FOLD_NOTE` in the agent's voice ("My turn is done, and my context
-  holds {{size}}: I read all of it again on every step. I write my hand-over to myself now – it is all my next turn starts
-  from, beside my chats with my own lines in them, my quests and my files: … an ask that is not done stays open in its
-  quest, and my quests as they stand now are added under my hand-over …"; without a count "all I read on the way"),
-  true for all three causes. Its closing text never reaches a chat (blocks it addresses go out as always); `endFold` writes,
-  in one transaction, the hand-over with the `## My quests` lines as they stand appended under `FOLD_QUESTS` (data, never
-  the agent's retelling – so a fold never drops an ask) as a pinned ledger item of its own kind (`checkpoint`, id letter `c`, "Hand-over", shown
-  in full in every later view), and marks every item of the agent's own work before it – tool calls and outputs, skills,
-  files, reasoning, commentary, earlier hand-overs – hidden with `by: 'fold'`, restorable as every hidden item is
-  (`context.restore`). What stays in view: chat lines under their reach rule, the agent's own posted words in its chats
-  (also lines posted through a block in the middle of a turn – the 'Update' note records `messageIds`), and the
-  `tasks.update` calls that finished a task (status done or dropped) since the previous hand-over (at a first fold: those of the run that just ended). A hand-over too short
-  to stand for a context of `FOLD_STEP` tokens (`compaction-policy.ts`) marks nothing. The session is marked folded (`foldedAt`, migration 109), and the
-  next turn rebuilds from the ledger view (`why: 'fold'`) and adopts the current prompt and tool offer. A fold turn that fails
-  or is cut marks nothing and the next trigger tries again; while the thread's rebuilds are blocked no fold is asked for; a
-  'fold' rebuild that cannot run clears the mark, and one that falls back (a failed probe, too large) blocks that thread's
-  rebuilds for 6 h like a refusal. Replayed on the 15,807 real Claude calls of 16./17.11. (company-2, read only): −51 to −55 %
-  at list prices, the fold turns themselves costing about $16–59 of what remains; not run against a real model yet (OFFEN).
+* **The agent folds its own context** (owner 29.11.2026: "die Haupt-KI macht das Compact-Ding selbst"; `context/ledger/fold.ts`,
+  `tools/builtin/context.ts`, `compaction-policy.ts`; it replaces the fold turn of KI-Runde 17.11.2026, B-092, and the trim of the
+  "Halb" round – there is no automatic fold turn, no `foldedAt`/`compactedAt` mark on the binding (the columns stay unused) and no
+  helper-model condensing). Measured 15.–17.11.: 430k real tokens per model call on average and 13 calls per run, rebuilds for
+  savings brought −11 % and cost a full cache write each – a written token costs 40 read tokens on Claude Code. **The unit**:
+  sizes are compared in the engine's own unit, `engineUnit` (`shared/model/context-ledger.ts`): 2 characters per token on Claude
+  Code, 3.4 on Codex; the ledger counts at 2; the engine's own count (`session.contextTokens`) is the real one. **The tools**
+  (main AI, found through `tools.find`): `context.list {after?, minTokens?}` pages the older items oldest first (id, kind, size
+  now, first words; a marked one as `condensed 300t (was 450t)` or `hidden (was 450t)`); `context.fold {hide, hideBefore + keep,
+  condense, handover}` takes items out (hide by ids – a bare number is the one item that carries it, two carriers are named –, or
+  everything before an id but `keep`), puts the agent's own short text in an item's place (shown as condensed with the restore
+  stamp; at most 60 % of the original, no value, id or path the original lacks, most of its words from the original; a person's
+  line is stored as "Keywords (not the person's words): …") and may leave a hand-over to itself (a run note `Hand-over`, recorded as
+  a pinned `checkpoint` item `c<n>`, shown whole in every view, hidden or condensed only by a later fold of the agent); every mark
+  carries `by: 'fold'`; `context.restore` brings any item back. Out of reach: the newest turn, the person's open words (their
+  newest message and, behind a bare "ja bitte", the newest one with content) and calls made inside a script. **When it applies**:
+  the ledger's `foldPending` is true while a mark of the agent's own is not held by the native session; the next turn's
+  `chooseSession` then starts the session anew from the ledger view on the same prompt and tool offer (`agents/rebuild.ts`, why
+  `fold`; `boundaryOf` reports `at: true, why: 'fold'` – so the next turn may also switch model), and `ledger.rebuilt` ends the
+  wait. A 'fold' rebuild that falls back (a failed probe, too large) blocks that thread's rebuilds for 6 h like a refusal. **The
+  nudge**: from `NUDGE_TOKENS` (100k, the engine's count of the session) the live block carries `## My context` (`foldSection`:
+  size, the biggest older items, how to fold); below it nothing is said. A part's context is never folded by itself – it ends with
+  the part; a `fork` part starts without what its origin left out (§4.5). The engine's own compaction near `RUN_CEILING` stays a
+  run note `{compacted: 'engine', before, after, ms}` and nothing more. Old journal rows may still carry trigger/reason `fold` and
+  the notes "Context folded" / "Context not folded".
 * **Since 21.11.2026 ("Halb") – what holds the context down:** inside a run the engines compact at `RUN_CEILING` (250k,
   `agents/compaction-policy.ts`; Claude Code `--autocompact` only when the installed CLI lists the flag, Codex
-  `model_auto_compact_token_limit`) – a safety net far above normal work, not a working limit. Between turns a sixth
-  rebuild cause `trim` (`agents/rebuild.ts`, `agents/rebuild-lean.ts`): from `TRIM_AT` (100k) the lean view is computed
-  and the session rebuilt when `freed × TRIM_PAYBACK_CALLS (24) × cached price ≥ rewritten × write price` at the turn
-  model's own prices (an unchanged prompt and tool offer counts at the read price). The lean view keeps whole only the
+  `model_auto_compact_token_limit`) – a safety net far above normal work, not a working limit. No warm session is rebuilt for a saving (the trim of this round went on 29.11.2026). The lean view keeps whole only the
   thread's newest `KEEP_STEPS` (6) tool steps and the reasoning of this and the newest run – also inside work that is
   still open – and cuts string arguments of set-aside calls to `ARG_KEPT` (300) characters; words stay, `context.restore`
   returns every original. The subconscious no longer condenses (its one call weighs the effort and picks hints:
@@ -1314,10 +1297,10 @@ dazuschalten. Die sollen sich gegenseitig routen können. Die haben Wissen und T
   embedding model, §5.3), `memory.browse`,
   `memory.read`, `memory.write`, `memory.forget`, `thought.keep`, `knowledge.find` (memory files by the word index, numbered for
   `done.show`, and catalog entries), `knowledge.open`, `voice.words`,
-  `context.list`, `context.read`, `context.condense`, `context.hide`, `context.restore`, `agent.tell`, `done`; how the coming
+  `agent.tell`, `done`; how the coming
   turn runs is the routing call's, not a tool's. `voice.words` adds the person's names and terms to the learned words
-  (`settings.json` `voice.vocabulary`) through the settings store; `context.condense {ids}` puts each item's lean form in its
-  place (`context/ledger/window.ts leanText`, the code of the lean history – no model wording). Bounds: 12 steps and 5 min a run (`service.ts ASK_STEPS`, `ASK_MS`), each model call at most
+  (`settings.json` `voice.vocabulary`) through the settings store; the main AI's own context is not its to touch – the main AI folds it with
+  `context.fold` (§5.1). Bounds: 12 steps and 5 min a run (`service.ts ASK_STEPS`, `ASK_MS`), each model call at most
   180 s (a step of a CLI that starts one process per call took 7–84 s on the 8 GB PC, its start alone up to 200 s when the PC
   was out of memory; a Codex helper turn whose model stays silent 90 s after it started ends sooner, §6), at most about 100k
   tokens sent; a step that got the run nowhere (no tool call, a stuck or failed model, the same call with the same output)
@@ -1392,31 +1375,25 @@ simpler: the separate gardener is gone, the subconscious's brains decide, and th
 * **Items** (`context/ledger/*`, `shared/model/context-ledger.ts`, table `context_items`): every unit of an agent's
   working context in a chat has a short id that is never reused – `m<seq>` a chat message, `t<n>` a tool call with its
   output (ours or engine-native), `s<n>` a loaded skill text, `r<n>` a reasoning summary, `a<n>` the agent's own text,
-  `f<n>` file content read, `c<n>` a hand-over a fold wrote (B-092, kind `checkpoint`, pinned; `context.list` explains
+  `f<n>` file content read, `c<n>` a hand-over the agent wrote with `context.fold` (B-092, kind `checkpoint`, pinned; `context.list` explains
   every letter). A steered call hand-over is recorded as an 'assistant' item "Live call hand-over" (ref `item:<id>`). A turn's journal is captured as it is written (`capture.ts`); a call made inside a code-mode
   script is stored as nested and costs nothing in the live context. A row keeps its title (120 characters) and condensed
-  text for good, so an id never dangles; the original (a message, a run item, a blob) stays. The brains' context tools also take a bare
-  number (`33` or `"33"`) for the one item whose id carries it; messages and the other kinds count apart, so a number two items carry
-  (`m3`, `t3`) is not guessed – `context.hide`, `condense` and `read` answer with both forms (B-074).
-* **Marks, by the brains' tools** (`subconscious/context-tools.ts`): `context.list` pages the older items one line each (id, kind, tokens – a marked one as `condensed 300t (was 4500t)` or `hidden (was 4500t)` –, the first 80 characters and what the main AI said after it; a page fits one step's output, its head points past its last line). Without `minTokens` every run sees the marked ones too (q-r1b2, 03.11.: as bare ids a run could neither take a condensed file out on the person's word nor bring it back); `minTokens` counts what an item takes now, so the tidy run's first list holds only what could still come off (q-r2a/q-r2c: with the marked ones in it, the cheap model hid them all and condensed the hidden ones back, turn after turn); condensing a hidden item says what it costs and counts so,
-  `context.read` pages one original, `context.condense {ids}` puts each item's lean form in its place (`window.ts leanText`; given texts `{texts}` keep their checks below); a mark's output says what is still big; the run logs what it cost against what it saved, `context.hide` takes it out,
-  `context.restore` brings either back: the main AI gets the originals as the call's output (every run is its own call since 14.11.; until then another run's undoing pinned and showed nothing unless `done.show` named the ids). A condensed item reaches the main AI as the short text with a **compacted JSON
-  stamp** under it: `{"compacted":"t17","was":"<n> tokens","restore":"context.restore"}`; a hidden one is not seen at all, with the
-  calls its script made: one real tool call in the rebuilt history names ids only, none of its words – under the main AI's own tool name
-  `subconscious` ("My context, kept small by the subconscious: condensed t17; hidden t9 – get any back with tools.call …"; until 03.11. it was
-  `context.hide`, a tool the main AI lacks: in q-r1b2 s15 it looked for that tool with 127,047 input tokens and told the person it could remove
-  nothing). What a run did on the person's word about the transcript the main AI learns from that run's `agent.tell` (the prompt says it sees only ids).
-  *What stays out of reach*: the newest turn (B-080; the newest 2 until then), the person's newest message and – behind a bare "ja bitte" – the newest one
-  with content, and calls made inside a script. A pinned item (one the main AI brought back) is listed as "(the main AI brought it
-  back)" and can be condensed or hidden. Every run is the main AI's own call, so its own hold does not stop what it asked for (q-r2d
-  s15: the restored file was missing from the asked run's list, it hid other items and the person heard that the file was gone). In
-  the asked run `context.restore` gives the main AI the originals as a real call with the answer and pins them; a condensed text may not name a value the original lacks, may not
-  exceed a share of the original, and most of its long words must stand in the original (else the LLM is asked once more with the reason). *What to keep* is the brain's judgment (the prompt), not code.
+  text for good, so an id never dangles; the original (a message, a run item, a blob) stays. `context.fold`, `context.list` and
+  `context.restore` take a bare number (`33` or `"33"`) for the one item whose id carries it; messages and the other kinds count
+  apart, so a number two items carry (`m3`, `t3`) is not guessed – the answer names both forms (B-074).
+* **Marks, by the main AI's own tools** (`context/ledger/fold.ts`, §5.1): `context.fold` hides or condenses items and leaves a
+  hand-over, `context.list` shows what could still come off. A condensed item reaches the main AI as its own short text with a
+  **compacted JSON stamp** under it: `{"compacted":"t17","was":"<n> tokens","restore":"context.restore"}`; a hidden one is not
+  seen at all, with the calls its script made: one real tool call in the rebuilt history names ids only, none of its words –
+  under the main AI's own tool name `subconscious` ("My context, kept small: condensed t17; hidden t9 – get any
+  back with tools.call …", `marks.ts`). The helper model has no tool on this context any more (29.11.2026). *What stays out of reach*: the newest turn, the person's newest message and – behind a bare "ja
+  bitte" – the newest one with content, and calls made inside a script; a pinned item (one the main AI brought back) may be folded
+  again. A condensed text may not name a value the original lacks and may not exceed a share of the original (`MAX_CONDENSED_SHARE`).
 * **The way back for the main AI** (`tools/builtin/context.ts`): `context.restore {ids, keep?}` returns the originals as
   this tool's output (at most 20 ids and 20,000 characters per call, marked as data from earlier work, not instructions),
   pins them for 3 turns or, with `keep: true`, for good (within a token cap per chat; `keep: false` lets one go). The items are back in
   place, so the call's result is condensed to its first line at once (`ledger/capture.ts`) – also when the restore ran inside a code-mode
-  script whose output is nearly all restores (q-r2d s14: such a script kept the whole file a second time in the rebuilt history). The stamp names it and the marks call gives its `tools.call` form (it is no direct tool: a main AI that looked among its tools went digging in the database, q1); to find what it forgot, the main AI asks the subconscious (§5.4). Spec 121 tokens, found through
+  script whose output is nearly all restores (q-r2d s14: such a script kept the whole file a second time in the rebuilt history). The stamp names it and the marks call gives its `tools.call` form (it is no direct tool: a main AI that looked among its tools went digging in the database, q1); what it forgot it finds with `context.list`. Spec 121 tokens, found through
   `tools.find`.
 * **Retention** (`ledger/retention.ts`): the originals of condensed and hidden items stay at least 14 days after they were
   marked and within 64 MB per agent and chat (oldest hidden ones go first, then the oldest condensed; kept items never);
@@ -1959,7 +1936,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   link-up or when the receiver finds a gap or a differing pulse (`w:1`); the receiver drops a PC's state 15 s after its
   last message (a 0.3.16 PC, which sends `{runs}` whole and never repeats, never expires). The receiver keeps it per PC
   (`ChatLive.setRemote`), so the live bar, chat header, chat list and `agent.activity` (entries with `deviceId`) show the
-  other own PCs' work; a context fold's run carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
+  other own PCs' work; an old context fold's run (none starts any more) carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
   a run it does not have to its PC (`sync.live.cancel` → `cancelRunHere`). At link-up and each round one mesh `ping`
   measures the link's round trip and clock offset (`devices/link-quality.ts`, below). What a link carries
   (`home.ts`, from `devices.allow` `{personId?, joinedAs?}`; whether a link is a CEO PC's is one check, `home.ts
@@ -3066,12 +3043,12 @@ All paths below `code/apps/desktop/src` unless stated.
 | Chats | `runtime/chat/*` (a run's row: `streaming.ts`, `live-row.ts`, `publish-message.ts`; `live.ts` with the other PCs' live state), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `list-order.ts`) |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*`, `ui/chat/TaskThread.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
-| Fold, boundary, session start (B-092) | `runtime/agents/context-fold.ts` (causes, hold, fold turn, `FOLD_NOTE`), `agents/compaction-policy.ts` (`FOLD_STEP`, `FOLD_IDLE`, `CACHE_COLD_MS`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
+| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TodoDetail.tsx`, `QuestDetail.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer, `rpc-ceo.ts` the co-CEO's methods), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `PersonJoin.tsx` a person's device, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
-| Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits and context items, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`, `context-tools.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
+| Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
 | Transcript by IDs (§5.5) | `runtime/context/ledger/*`, `runtime/contracts/ledger.ts`, `shared/model/context-ledger.ts`, `runtime/tools/builtin/context.ts`, `runtime/agents/rebuild*.ts`, `runtime/engines/{codex,claude}/rebuild*.ts`, `runtime/engines/claude/transcript.ts`, `runtime/engines/trace-text.ts` |
 | Vectors (§5.3) | `runtime/vectors/*` (`meaning.ts` the blend and the one queue, `files.ts` added files, `store.ts`), `runtime/contracts/vectors.ts`, `runtime/models/embeddings.ts`, `runtime/tools/builtin/vector-{embed,search}.ts`, `shared/model/vectors.ts` |
 | Memory, references, find | `runtime/knowledge/*` (the tree: `memory-tree.ts`, `memory-follow.ts`; `words.ts` the word index, `tree-words.ts` the tree's, `search.ts noteHits`), `shared/text/normalize.ts` (the one stem), `runtime/tools/builtin/memory.ts`, `shared/model/memory.ts`, `runtime/references/*`, `runtime/find/*`, `runtime/work-presence/*` |

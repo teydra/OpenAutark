@@ -1,7 +1,7 @@
 // Context ledger (B-048 E1, back 01.11.2026): every unit of an agent's working context in a thread (13.11.2026: its main
 // thread spans every chat) has a short, stable id – m<n> a chat message it saw, t<n> a tool call with its output (ours or engine-native), s<n> a loaded
 // skill text, r<n> a reasoning summary, a<n> the agent's own text (commentary or answer), f<n> file content
-// read, c<n> a checkpoint: the hand-over the agent wrote to itself when its context was folded (agents/context-fold.ts) –
+// read, c<n> a checkpoint: the hand-over the agent wrote to itself when its context was folded (runtime/context/ledger/fold.ts) –
 // pinned, shown whole in every view, and everything of its own work before it is hidden by 'fold'.
 // <n> counts per (agent, thread) – messages on their own, t/s/r/a/f/c together – and is never reused. A row keeps its title and its
 // condensed text for good, so an id never dangles; the original (a message, a run item, a blob) is kept

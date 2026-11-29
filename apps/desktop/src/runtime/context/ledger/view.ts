@@ -118,7 +118,7 @@ export function viewItem(deps: ViewDeps, row: LedgerRow): LedgerViewItem | undef
     if (row.kind !== 'message') return { ...base, role: 'assistant', text, stamp };
     const message = messageOf(deps, row);
     if (message?.authorId === row.agent_id) return { ...base, role: 'assistant', text, stamp };
-    // The person's own line: its text says it is not the person's words (subconscious/context-tools.ts). Anyone
+    // The person's own line: its text says it is not the person's words (context/ledger/fold.ts). Anyone
     // else's line (a colleague agent or person, an external contact, the system) keeps its speaker's header.
     const owner = message?.authorId === HUMAN_ID && message.authorKind === 'human';
     return { ...base, role: 'user', text: message && !owner ? `${condensedLine(deps, row, message, condensed)}\n${stamp}` : text, stamp };

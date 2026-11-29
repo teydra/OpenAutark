@@ -25,7 +25,7 @@ export type WakeReason =
   | 'manual'
   | 'event' // B-054: something outside happened (a new mail, a connector or webhook push) – the origin says what
   | 'split' // B-057: the run of a split (shared/model/splits.ts) – never a queued wake
-  | 'fold'; // KI-Runde 17.11.2026: the run in which an agent writes its hand-over when its context is folded (runtime/agents/context-fold.ts) – never a queued wake
+  | 'fold'; // KI-Runde 17.11.2026: the run in which an agent writes its hand-over when its context was folded – no run of this kind starts any more (owner 29.11.2026: the agent folds itself, context/ledger/fold.ts); old journal rows still carry it
 
 export interface Run {
   id: string;
@@ -99,7 +99,7 @@ export interface AgentActivity {
   toolCalls?: number;
   /** F10 (16.11.2026): the run is on another of the person's PCs (devices/sync/live.ts) – only in what windows and phones hear; absent: on this PC. */
   deviceId?: string;
-  /** 22.11.2026: the run is a context fold (agents/context-fold.ts) – the live bar says so instead of its step. */
+  /** 22.11.2026: the run is a context fold (none starts since 29.11.2026) – the live bar says so instead of its step. */
   fold?: true;
 }
 

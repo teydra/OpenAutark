@@ -34,13 +34,6 @@
 // lines, their tasks' results) goes back to the queue and the agent waits for those turns – when one ended,
 // handOver() pumps it (event-driven, `awaiting`); an urgent pick never waits. A hand-over or follow-up group (handoff, retry or review
 // only) of a finished task is settled without a turn, and a hand-over the agent already answered in its chat without it carries answeredNote.
-// KI-Runde 17.11.2026 (the context fold, agents/context-fold.ts): a main-lane turn that ended done and whose session calls for a
-// fold (RunEntry.fold) is followed by the fold's turn, before the agent's own queued work – it waits only for a wake a person
-// caused or a call the agent takes part in (foldWaitsFor), for its parts and for the person's Stop of that turn (foldAfter); a
-// fold that cannot start now is not kept, the next turn's end asks again. While a fold's turn runs it takes no line: a person's
-// line for the agent cuts it at its next tool boundary and runs as its own turn (nothing is marked then); a person's line for
-// someone else, a colleague's line (a push line too) and an urgent task wait the one turn it takes, and no live voice is
-// relayed into it.
 // Linked PCs (owner 31.10.2026): an agent runs on its home PC – one whose home is another CEO PC starts no turn and no
 // quiet pickup here; its due wakes go there (devices/sync/home.ts homeElsewhere, rows.ts hands them over). Umzug 21.11.2026:
 // leave() ends what an agent runs here once it moved to another PC (agents/move.ts); one that just came here starts no
@@ -70,8 +63,6 @@ import { homeElsewhere } from '../devices/sync/home.ts';
 import { fromEmployer } from '../devices/sync/employee.ts';
 import { noteAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
-import type { FoldWhy } from './compaction-policy.ts';
-import { foldWaitsFor } from './context-fold.ts'; // KI-Runde 17.11.2026: what holds a context fold back
 
 export class DispatcherImpl implements Dispatcher {
   private readonly deps: TurnDeps;
@@ -95,7 +86,7 @@ export class DispatcherImpl implements Dispatcher {
   constructor(deps: TurnDeps) {
     this.deps = deps;
     this.live = new LiveStatus(deps.services, () => this.activity());
-    this.runs = new RunningTurns(deps, this.live, (agentId, split, ended) => this.handOver(agentId, split, ended));
+    this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split));
     this.lanes = new SplitLanes({
       services: deps.services, runs: this.runs,
       gate: () => (this.halted ? 'refused' : !this.started || this.paused ? 'busy' : 'ok'),
@@ -211,7 +202,7 @@ export class DispatcherImpl implements Dispatcher {
     if (lane?.split) return lane.agentId === agentId && !lane.controller.signal.aborted && target !== undefined // B-083: inside its turn or not at all
       && switchLane(this.deps.services(), lane, target, (text) => { void this.tell(agentId, runId, text); });
     const entry = this.runs.get(agentId);
-    if (!entry || entry.runId !== runId || entry.controller.signal.aborted || !entry.conversationId || entry.reason === 'fold') return false; // a context fold's turn stays on its session's model: nothing continues it elsewhere
+    if (!entry || entry.runId !== runId || entry.controller.signal.aborted || !entry.conversationId) return false;
     if (target && entry.route?.model === target.modelId && (target.effort === undefined || target.effort === entry.route.effort)) return true; // B-080 wave 3: already on it – no switch, no cut; the stored request stays
     const conversationId = entry.conversationId;
     const cut = () => entry.boundary.at(() => {
@@ -239,7 +230,7 @@ export class DispatcherImpl implements Dispatcher {
     const cut = () => {
       if (!entry || entry.controller.signal.aborted || this.runs.get(agentId) !== entry) return;
       const { conversationId, taskId } = entry;
-      if (entry.reason !== 'fold') this.deps.services().wakes.wake({ agentId, reason: entry.reason, conversationId, taskId, note, coalesceKey: `moved:${conversationId ?? ''}:${taskId ?? ''}` });
+      this.deps.services().wakes.wake({ agentId, reason: entry.reason, conversationId, taskId, note, coalesceKey: `moved:${conversationId ?? ''}:${taskId ?? ''}` });
       abortTurn(entry, 'I moved to another PC.', 'urgent', 'release');
     };
     if (entry && entry.runId === ownRun) entry.boundary.at(cut);
@@ -342,38 +333,15 @@ export class DispatcherImpl implements Dispatcher {
   }
 
   /** A turn of `agentId` ended and its wakes are settled (dispatch-runs.ts): its next turn and the colleagues it answered; every lane's end starts waiting splits (there are no global places; a split whose start failed is tried again). */
-  private handOver(agentId: string, split: boolean, ended: RunEntry): void {
+  private handOver(agentId: string, split: boolean): void {
     if (split) { this.lanes.fire(); return; }
     const stopped = this.stopped.delete(agentId);
     const answering = this.awaiting.get(agentId); // B-050: the colleagues its turn wrote to answer now
     this.awaiting.delete(agentId);
-    // The fold runs before the agent's own background work: that work then reads the small context (KI-Runde 17.11.2026).
-    if (stopped || ended.fold === undefined || !this.foldAfter(ended, ended.fold)) this.pump(agentId);
+    this.pump(agentId);
     for (const id of answering ?? []) this.pump(id);
     if (!stopped && !this.runs.has(agentId)) this.idle(agentId);
     this.lanes.fire(); // B-080 review: also the retry for a split whose start failed with 'busy' (no other lane may end soon)
-  }
-
-  /**
-   * KI-Runde 17.11.2026: the context fold after a turn whose session calls for one – it runs before the agent's own queued
-   * work, and waits only for a wake a person caused or a call the agent takes part in (context-fold.ts foldWaitsFor) and for
-   * its parts. True when it started; else nothing is kept and the next turn's end asks again.
-   */
-  private foldAfter(ended: RunEntry, why: FoldWhy): boolean {
-    const agentId = ended.agentId;
-    if (!this.started || this.paused || this.halted || this.runs.has(agentId) || this.runs.lanes(agentId).length) return false;
-    const services = this.deps.services();
-    try {
-      const agent = services.org.get(agentId);
-      if (!agent || agent.archivedAt || agent.status === 'paused' || homeElsewhere(services, agentId)) return false;
-      const waits = foldWaitsFor(services, agentId);
-      if (waits) return false; // a person's line, answer or approval, or a live call: that goes first
-      this.runs.fold(services, ended, why);
-      return true;
-    } catch (error) {
-      services.log.warn('the context fold did not start', { agentId, error: String(error) });
-      return false;
-    }
   }
 
   /** K4: the agent finished and nothing is due for it – the person's quiet lines it has not seen get a review wake (chat/quiet-pickup.ts), `delayMs` later. */

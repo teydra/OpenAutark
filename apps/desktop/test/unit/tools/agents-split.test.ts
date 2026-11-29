@@ -166,9 +166,9 @@ test('agents.split_tell stop ends only the agent\'s own parts: one by number, or
 test('lean, teaching when and how, found by tools.find, and its steps read "Split into N parts"', () => {
   const split = splitTools.find((tool) => tool.name === 'agents.split')!;
   const spec = JSON.stringify({ name: split.name, description: split.description, inputSchema: split.inputSchema });
-  // Lean: the description stays ≤ 900 characters, the spec under ~600 tokens with its argument meanings in the schema.
+  // Lean: the description stays ≤ 900 characters, the spec under ~700 tokens with its argument meanings in the schema (29.11.2026: +hide, hideBefore, keep).
   assert.ok(split.description.length <= 900, `${split.description.length} characters of description`);
-  assert.ok(spec.length / 4 < 600, `${spec.length} characters of spec`);
+  assert.ok(spec.length / 4 < 700, `${spec.length} characters of spec`);
   // The owner's 13.11. wording: parts of me that come back into me (one being).
   assert.match(split.description, /^Splits my work into parts of me that run in parallel and come back into me\. /);
   assert.match(split.description, /They start when my turn ends, so I end it/);

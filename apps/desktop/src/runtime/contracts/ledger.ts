@@ -41,12 +41,12 @@ export interface ContextLedger {
   /** Unknown ids are skipped; the subconscious never marks a pinned item; 'restore' pins for PIN_TURNS turns, or for good with keep (KEEP_PIN, within KEEP_TOKENS per agent and chat); keep: false ends a pin for good; a plain restore never shortens a longer pin. */
   mark(agentId: string, conversationId: string, marks: LedgerMark[]): void;
   /**
-   * Addition (KI-Runde 17.11.2026, the fold): the hand-over `runId` wrote – its checkpoint items – is pinned for good and everything of
-   * the agent's own work before it is hidden by 'fold' (the chat lines, the tasks.update calls that finished a task since the hand-over before it
-   * and pinned items stay); returns the checkpoint's ids and how many items it hid, undefined when the run left no checkpoint
-   * (nothing is marked then).
+   * Addition (owner 29.11.2026, the agent's own fold – context/ledger/fold.ts): the hand-over `runId` wrote – its checkpoint
+   * items – is pinned for good, so no window lean touches it; returns their ids (none: the run left no checkpoint).
    */
-  fold?(agentId: string, conversationId: string, runId: string): { checkpoint: string[]; hidden: number } | undefined;
+  handover?(agentId: string, conversationId: string, runId: string): string[];
+  /** Addition (owner 29.11.2026): a mark the agent set itself ('fold') that its native session does not hold yet – its next turn starts the session anew (agents/rebuild.ts). */
+  foldPending?(agentId: string, conversationId: string): boolean;
   /**
    * Addition (KI-Runde 17.11.2026): the thread's chat lines in order – the others' lines and the agent's own words it posted in
    * a chat; they share one reach (context/ledger/window.ts oldChatLines).

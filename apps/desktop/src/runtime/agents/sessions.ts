@@ -9,11 +9,7 @@
 // KI-Runde 17.11.2026 (package C): the engine's running cost total at the thread's last turn with the session ref it counts
 // (costTotal – Claude Code's total_cost_usd counts the whole session; agents/turn-cost.ts turnOwnCost takes the difference);
 // only setCostTotal writes it, a save leaves it, and it counts only for the ref it names.
-// KI-Runde 17.11.2026 (package S1): when the session's context was folded (foldedAt – agents/context-fold.ts sets it once the
-// fold turn's hand-over stands in the ledger) and when the engine compacted it by itself (compactedAt – the cause of a fold
-// that is still to come). Both hold while the session keeps its ref and generation, so the next turn starts it anew from the folded
-// record and no second fold runs on it; the fold clears the compaction's mark. newest(): the agent's newest session of a
-// thread on any engine.
+// newest(): the agent's newest session of a thread on any engine.
 // B-048 E2: a ref replaced by another (renewal, rebuild, account switch) or removed is recorded as superseded
 // (kv 'superseded-sessions': who, which engine/account/ref, when) – only refs of rows the app wrote, i.e. sessions
 // it created; agents/session-sweep.ts deletes them later. A newly bound ref tells the db's bind listeners.
@@ -71,10 +67,6 @@ export interface SessionBinding {
   mode?: string;
   /** Package C: the engine's running cost total (USD) at the thread's last turn and the session ref it counts; only setCostTotal writes it. */
   costTotal?: { ref: string; usd: number };
-  /** Package S1: when this session's context was folded (its hand-over stands in the ledger and waits to be replayed); only folded() writes it. */
-  foldedAt?: number;
-  /** Package S1: when the engine compacted this session by itself – the cause of a fold until one ran; only compacted() and folded() write it. */
-  compactedAt?: number;
   updatedAt: number;
 }
 
@@ -83,7 +75,6 @@ interface Row {
   cursor_seq: number; generation: number; context_tokens: number | null; context_window: number | null; model: string | null;
   prompt_key: string | null; mode: string | null; updated_at: number;
   cost_total?: number | null; cost_ref?: string | null; // package C (migration 108)
-  folded_at?: number | null; compacted_at?: number | null; // package S1 (migration 109)
 }
 
 export class SessionStore {
@@ -99,8 +90,6 @@ export class SessionStore {
       contextTokens: row.context_tokens ?? undefined, contextWindow: row.context_window ?? undefined,
       model: row.model ?? undefined, promptKey: row.prompt_key ?? undefined, mode: row.mode ?? undefined, updatedAt: Number(row.updated_at),
       ...(typeof row.cost_total === 'number' && row.cost_ref ? { costTotal: { ref: row.cost_ref, usd: row.cost_total } } : {}), // package C
-      ...(typeof row.folded_at === 'number' ? { foldedAt: row.folded_at } : {}), // package S1
-      ...(typeof row.compacted_at === 'number' ? { compactedAt: row.compacted_at } : {}),
     };
   }
 
@@ -121,9 +110,7 @@ export class SessionStore {
          cursor_seq = excluded.cursor_seq, generation = excluded.generation, context_tokens = excluded.context_tokens,
          context_window = CASE WHEN excluded.context_window IS NOT NULL THEN excluded.context_window
            WHEN engine_sessions.model IS excluded.model THEN engine_sessions.context_window END,
-         model = excluded.model, prompt_key = excluded.prompt_key, mode = excluded.mode, updated_at = excluded.updated_at,
-         folded_at = CASE WHEN engine_sessions.session_ref = excluded.session_ref AND engine_sessions.generation = excluded.generation THEN engine_sessions.folded_at END,
-         compacted_at = CASE WHEN engine_sessions.session_ref = excluded.session_ref AND engine_sessions.generation = excluded.generation THEN engine_sessions.compacted_at END`,
+         model = excluded.model, prompt_key = excluded.prompt_key, mode = excluded.mode, updated_at = excluded.updated_at`,
       [binding.agentId, binding.conversationId, binding.engine, binding.accountId ?? null, binding.ref, binding.cursorSeq,
         binding.generation, binding.contextTokens ?? null, binding.contextWindow ?? null, binding.model ?? null,
         binding.promptKey ?? null, binding.mode ?? null, binding.updatedAt],
@@ -157,21 +144,6 @@ export class SessionStore {
   setCostTotal(agentId: string, thread: string | undefined, engine: EngineId, total: { ref: string; usd: number }): void {
     this.db.run('UPDATE engine_sessions SET cost_total = ?, cost_ref = ? WHERE agent_id = ? AND conversation_id = ? AND engine = ?',
       [total.usd, total.ref, agentId, thread ?? '', engine]);
-  }
-
-  /** Package S1: the bound session's context was folded at `at` – it holds until the session gets a new generation (a rebuild) or goes, and the compaction that may have caused it is answered. */
-  folded(agentId: string, thread: string | undefined, engine: EngineId, at: number): void {
-    this.db.run('UPDATE engine_sessions SET folded_at = ?, compacted_at = NULL WHERE agent_id = ? AND conversation_id = ? AND engine = ?', [at, agentId, thread ?? '', engine]);
-  }
-
-  /** Package S1: the engine compacted the bound session by itself at `at` – the cause of a fold until one ran (folded()) or the session starts anew. */
-  compacted(agentId: string, thread: string | undefined, engine: EngineId, at: number): void {
-    this.db.run('UPDATE engine_sessions SET compacted_at = ? WHERE agent_id = ? AND conversation_id = ? AND engine = ?', [at, agentId, thread ?? '', engine]);
-  }
-
-  /** Package S1: the fold this session carried is answered or gone – its hand-over waits in the ledger for the next rebuild that runs (agents/rebuild.ts). */
-  unfolded(agentId: string, thread: string | undefined, engine: EngineId): void {
-    this.db.run('UPDATE engine_sessions SET folded_at = NULL WHERE agent_id = ? AND conversation_id = ? AND engine = ?', [agentId, thread ?? '', engine]);
   }
 
   /** Records the context window an engine reported for the bound session's model. */

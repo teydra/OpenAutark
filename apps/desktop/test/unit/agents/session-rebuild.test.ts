@@ -9,7 +9,7 @@
 // KI-Runde 17.11.2026: a session starts anew only where it does anyway (an engine switch, no session, a fold, past the fit, a cold
 // cache) – marks ride on that rebuild and are no reason for one; the cases about marks and the revert path let the session rest
 // past CACHE_COLD_MS; past the fit the engine's own count calibrates the room, and a record nothing brings under the limit
-// renews the session with the record as text (the lean history is in rebuild-lean.test.ts, the fold in context-fold.test.ts).
+// renews the session with the record as text (the lean history is in rebuild-lean.test.ts, the fold in context/fold.test.ts).
 
 import { PROJECTION } from '../../../src/runtime/context/projection.ts';
 import { test } from 'node:test';

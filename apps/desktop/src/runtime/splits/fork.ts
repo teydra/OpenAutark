@@ -1,10 +1,10 @@
 // Seeding a split's native session (B-057 S4): a 'fork' part starts as its parent with the context the parent had at the
 // split, tried in this order – the first that works wins, a failure falls to the next and is recorded:
-// (0) F26 (owner 16.11.2026: "das Unterbewusstsein vom neuen Agent … komprimiert alles weg"): the part's record starts as a copy of
-//     mine up to the splitting run (ledger.fork – never my record itself); at that first start its subconscious condenses there, with
-//     its brief as what wakes it, what this piece will not read again (subconscious/service.ts condensePart; the stamp brings each
-//     original back). With items condensed the part starts from that record as text ('ledger') – unless my native fork costs less:
-//     on the same engine, account and model while my cache is warm it re-reads my session cached on each call (forkPays);
+// (0) F26 (owner 16.11.2026; 29.11.2026: the agent's own selection): the part's record starts as a copy of mine up to the splitting
+//     run (ledger.fork – never my record itself); there the items I left out (agents.split part hide / hideBefore + keep, Split.pick)
+//     are hidden (context/ledger/fold.ts foldCopy; context.restore brings each back). With items hidden the part starts from that
+//     record as text ('ledger') – unless my native fork costs less: on the same engine, account and model while my cache is warm it
+//     re-reads my session cached on each call (forkPays);
 // (a) a native engine fork – the worker's routed engine has caps.fork, the parent's splitting run ran on that engine and
 //     account, and the session my main self's splitting turn ended with (B-080: recorded when the group started –
 //     recordedParent, SplitGroup.parentSession – so a later turn of the parent that renews or moves its binding changes
@@ -44,6 +44,7 @@ import { priorFor } from '../models/catalog-merge.ts';
 import { cachePrices } from '../models/pricing.ts';
 import { Priors } from '../models/priors.ts';
 import { tokensOf } from '../context/ledger/window.ts';
+import { foldCopy } from '../context/ledger/fold.ts';
 import { engineUnit } from '../../shared/model/context-ledger.ts';
 import { turnCwd } from '../git/records.ts';
 import { quoteHeaders } from '../context/projection.ts';
@@ -85,9 +86,9 @@ export interface SeedArgs {
   /** The worker's folder (its worktree, else the parent's). */
   cwd?: string;
   runId: string;
-  /** F26: the part's first input (its brief) – what wakes its subconscious's condense call. */
+  /** The part's first input (its brief); the part's selection (Split.pick) decides what its copy starts without, not this. */
   brief?: string;
-  /** F26: the turn's stop; it ends that call too. */
+  /** The turn's stop. */
   signal?: AbortSignal;
 }
 
@@ -102,7 +103,7 @@ export interface SeedResult {
   parentRef?: string;
   /** B-057 C: why the earlier ways did not seed it ("native: …"). */
   fellBack?: string[];
-  /** F26: how many items of its copy of my record the part's subconscious condensed before it started. */
+  /** F26: how many items of its copy of my record were hidden for it before it started (Split.pick). */
   condensed?: number;
 }
 
@@ -200,7 +201,7 @@ function textSeed(s: RuntimeServices, args: SeedArgs, fellBack: string[]): SeedR
     catch (error) { fellBack.push(`checkpoint: ${reason(error)}`); }
   }
   const budget = Math.floor(fitLimit(windowOf(s, args)) / 2 * engineUnit(args.route.engine.id)); // the window's tokens in the record's unit
-  // F26: the part's copy of my record (its subconscious's marks applied), else mine
+  // F26: the part's copy of my record (what I left out of it hidden), else mine
   const record = historyText(s, agentId, splitThread(args.split.splitId), budget) ?? historyText(s, agentId, args.split.parentThread, budget) ?? '';
   if (!checkpoint.trim() && !record.trim()) return { how: 'fresh' };
   const parts = [TEXT_HEAD, checkpoint && `My state:\n${checkpoint}`, record];
@@ -209,23 +210,21 @@ function textSeed(s: RuntimeServices, args: SeedArgs, fellBack: string[]): SeedR
 
 /**
  * F26 (0): my record copied into the part's thread (ledger.fork, only while it holds none – a later seeding of the same part keeps
- * its copy and makes no call); on that copy the part's subconscious condenses, with its brief, what this piece will not read again.
- * How many it condensed; 0 without a copy, a brief or a model, and on any failure.
+ * its copy); on that copy the items I left out for this part are hidden (Split.pick, context/ledger/fold.ts foldCopy). How many
+ * it hid; 0 without a copy or a selection, and on any failure.
  */
 async function condenseCopy(s: RuntimeServices, args: SeedArgs): Promise<number> {
   const { agent } = args.plan;
   const thread = splitThread(args.split.splitId);
   try {
     if (!s.ledger?.fork?.(agent.id, args.split.parentThread, thread, args.split.parentRunId)) return 0;
-    if (!args.brief?.trim() || !s.subconscious?.condensePart) return 0;
-    const conversationId = args.split.chat ?? args.split.parentConversationId;
-    return await s.subconscious.condensePart({ agent, thread, ...(conversationId ? { conversationId } : {}), brief: args.brief, ...(args.signal ? { signal: args.signal } : {}) });
+    const { hide, hideBefore, keep } = args.split.pick ?? {};
+    return foldCopy(s, agent.id, thread, { hide, hideBefore, keep });
   } catch (error) {
-    s.log.warn("the part's record was not condensed; it starts as before", { splitId: args.split.splitId, error: reason(error) });
+    s.log.warn("the part's record was not folded; it starts as before", { splitId: args.split.splitId, error: reason(error) });
     return 0;
   }
 }
-
 /** What a cache write costs in cached reads where the price table knows no price for that model (measured on Claude Code 15.–17.11.2026: about 40). */
 const WRITE_IN_READS = 40;
 

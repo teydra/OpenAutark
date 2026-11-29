@@ -22,11 +22,8 @@
 // "## From my memory"), not as an opened entry: that stood whole in the context, read again on every later model call.
 // On a slow lane the call runs beside a turn that started already (`beside`, service.ts): it sets no effort and only picks
 // hits for the next turn, and a `probe` runs it with none, so the lane is measured.
-// The condense call beside each turn went (its marks only took effect at a rebuild; code sets old output aside better and for
-// nothing – context/ledger/window.ts). condensePart stays for a forked part's first start, with its own system prompt
-// (PART_SYSTEM): there the context is all the part's coming work reads; a done item is condensed – it does not hide (measured
-// 15.11.: every value and critical item it lost beyond code's was a hide), one yes or no per item (17.11.: with one list to
-// condense, 35 were condensed although the note said to keep them).
+// The condense call beside each turn went (its marks only took effect at a rebuild); a forked part's first start no longer asks it
+// either – the part's own selection does (context/ledger/fold.ts foldCopy).
 // What another effort costs (effortCost): measured, an effort change keeps the cache on Claude Code and Codex, whose cache
 // lives an hour; on our own API engines the effort shapes the rendered prompt, so while their five-minute cache lives
 // (cacheLife) another effort writes the context into it again – the line says so with the price table's write and read
@@ -52,7 +49,7 @@ import { cachePrices } from '../models/pricing.ts';
 import { Priors } from '../models/priors.ts';
 import { languageName } from '../context/environment.ts';
 import { askContext } from './exchange.ts';
-import { contextItems, hintsOf, hitLines, itemLines, markItems, searchHits } from './look.ts';
+import { hintsOf, hitLines, searchHits } from './look.ts';
 import { HINT_CHARS, type MemoryHint } from './hints.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 
@@ -65,14 +62,6 @@ What the person said about how to work – in this chat or in the agent's standi
 A word search ran over the agent's knowledge – its memory, skills, references, documents and the secrets catalog (names and handles, never values) – with the words of what wakes the turn; its hits stand below with how each begins. A hit I pick reaches the main AI as one line of mine: what it changes in this turn, in a sentence – a fact it would otherwise not think of, a wish or rule of the person, a way that worked or failed here, the login or key it will work with. The main AI opens the entry itself when it needs the rest. A line costs almost nothing and a missing one can cost a wrong path, so I pick every hit that could change what the turn does and leave those that only share its topic.
 
 I answer with the JSON asked for. Each field is one question and I answer each on its own: the hardest step in a few words, whether its way is fixed, whether a miss in it would show by itself, whether several things have to fit together in it at once, the effort, and why – how heavy this turn is for the main AI, in one short sentence the person reads in the run log; and the hits I pick, each with my line for the main AI.`;
-
-/**
- * The system prompt of the call at a forked part's first start (condensePart): the context it starts from is all its coming work
- * reads, so the call says for each of the biggest items whether its job is done there.
- */
-export const PART_SYSTEM = `I am the main AI's subconscious. A part of the main AI starts now from its context and works on one piece alone, and I keep that context lean for it. Everything in it is paid again on every later model call and dilutes its attention; the biggest items still whole in it stand below. An item is still needed while the coming work will read it again or act on something that stands only there. Its job is done once what it was for went into what came after – the main AI's answer, a file it wrote, a later status that replaced it, a step that is done –, however long the task it belongs to still runs: that its topic is still open does not tell. A done item is condensed: in its place stays my note of what still matters from it – a result, a decision, an open point, in a few words –, code adds every id, path, file name and link in it, and a stamp brings the original back, so nothing I set aside loses what later work may look up. A skill or instruction the coming work still follows is not done.
-
-I answer with the JSON asked for: for every item shown whether its job is done, with my note for a done one.`;
 
 const PROMPT_CHARS = 4000;
 const WHY_CHARS = 200;
@@ -302,42 +291,5 @@ export async function routeTurn(services: RuntimeServices, runner: StructuredRun
   } catch (error) {
     try { services.log.debug('subconscious look failed', { error: String(error) }); } catch { /* nothing to report to */ }
     return undefined;
-  }
-}
-
-/** What the call at a part's first start did: how many items it condensed, and what the call used (absent: no call ran). */
-export interface Tidy extends Partial<CallUse> { condensed: number }
-
-/**
- * The call at a forked part's first start (F26, 16.11.2026; service.ts condensePart): the biggest items still whole in the
- * part's copy of the record (look.ts contextItems); the answer says for every one of them whether its job is done, and the done
- * ones are marked with its note (look.ts markItems, which checks the note's values against the item and against this prompt –
- * what the call was shown). Runde „Halb“ 21.11.2026: before an agent's own turn no such call runs any more – code sets old
- * output aside there (context/ledger/window.ts). Returns how many it condensed (0 without items or on failure). Never throws.
- */
-export async function condensePart(services: RuntimeServices, runner: StructuredRunner, input: { agent: Agent; conversationId?: string; thread?: string; said: string; from?: keyof typeof WAKE_LABEL; signal?: AbortSignal; deadlineMs: number }): Promise<Tidy> {
-  try {
-    const thread = input.thread ?? MAIN_THREAD;
-    const items = contextItems(services, input.agent.id, thread);
-    if (!items.length || input.signal?.aborted) return { condensed: 0 };
-    const ids = items.map((entry) => entry.item.itemId);
-    const prompt = [...promptHead(services, input, ''), '', itemLines(items, services.clock.now())].join('\n');
-    const item = {
-      type: 'object', required: ['id', 'done', 'note'], additionalProperties: false,
-      properties: {
-        id: { type: 'string', enum: ids },
-        done: { type: 'boolean', description: 'Did what this item was for go into what came after – is its job done?' },
-        note: { type: 'string', description: 'For a done item: what still matters from it, in a few words? Else empty.' },
-      },
-    };
-    const schema = { type: 'object', properties: { items: { type: 'array', description: 'Every item shown, one entry each.', items: item } }, required: ['items'], additionalProperties: false };
-    const reply = await runner({ purpose: 'subconscious', system: PART_SYSTEM, prompt, schema, effort: 'low', deadlineMs: input.deadlineMs, ...(input.signal ? { signal: input.signal } : {}) });
-    const use = { by: reply.by, ...(reply.usage ? { usage: reply.usage } : {}) };
-    if (input.signal?.aborted) return { condensed: 0, ...use }; // stopped
-    const answer = (reply.structured ?? JSON.parse(reply.text)) as { items?: unknown };
-    return { condensed: markItems(services, input.agent.id, thread, items, answer.items, prompt), ...use };
-  } catch (error) {
-    try { services.log.debug('subconscious condense failed', { error: String(error) }); } catch { /* nothing to report to */ }
-    return { condensed: 0 };
   }
 }

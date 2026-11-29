@@ -2,12 +2,12 @@
 // and the fit of the window hides the oldest tool work –
 // never a chat line, the newest turn, a pin or a nested call – and nothing at all when hiding could not bring the history in.
 // KI-Runde 17.11.2026: sizes are in tokensOf at 2 characters per token (measured against the engines' own counts: at 3 a history
-// estimated at 787,902 passed as fitting a 1M window and was 1.2M real tokens); the fold's choice (foldHides).
+// estimated at 787,902 passed as fitting a 1M window and was 1.2M real tokens).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CHARS_PER_TOKEN, CHAT_DAYS, CHAT_REASON, CHAT_TOKENS, FIT_REASON, FOLD_REASON, entryTokens, fitHides, foldHides, oldChatLines, tokensOf } from '../../../src/runtime/context/ledger/window.ts';
+import { CHARS_PER_TOKEN, CHAT_DAYS, CHAT_REASON, CHAT_TOKENS, FIT_REASON, entryTokens, fitHides, oldChatLines, tokensOf } from '../../../src/runtime/context/ledger/window.ts';
 import { fitLimit } from '../../../src/runtime/agents/compaction-policy.ts';
 import type { LedgerItem, LedgerViewItem } from '../../../src/shared/model/context-ledger.ts';
 
@@ -69,20 +69,4 @@ test('the measured case: the history that was estimated at 787,902 and passed as
   assert.equal(total, 1_181_856);
   const hidden = fitHides(entries, total - fitLimit(1_000_000), { newestRun: 'r12', pinned: new Set() });
   assert.deepEqual(hidden, ['t1', 't2', 't3', 't4'], 'four of the twelve go: 4 × 98,488 covers the 381,856 above the fit');
-});
-
-test('a fold hides my own work before the hand-over – never a chat line, a finishing tasks.update call, what I brought back or what is hidden already', () => {
-  const row = (itemId: string, kind: LedgerItem['kind'], order: number, extra: Partial<LedgerItem> = {}) =>
-    ({ itemId, kind, order, createdAt: 0, tokens: 10, state: 'keep', title: itemId, origin: {}, ...extra }) as LedgerItem;
-  const rows = [
-    row('m1', 'message', 1), row('t2', 'tool', 2), row('s3', 'skill', 3), row('f4', 'file', 4), row('r5', 'reasoning', 5), row('a6', 'assistant', 6),
-    row('t7', 'tool', 7), // a tasks.update call that finished a task
-    row('t8', 'tool', 8, { nested: true }), row('t9', 'tool', 9, { pinnedUntil: 99 }), row('t10', 'tool', 10, { state: 'hidden' }),
-    row('t11', 'tool', 11, { state: 'condensed', condensed: 'short' }), row('c12', 'checkpoint', 12, { pinnedUntil: Number.MAX_SAFE_INTEGER }),
-    row('m13', 'message', 13), row('c14', 'checkpoint', 14), row('a15', 'assistant', 15),
-  ];
-  assert.deepEqual(foldHides(rows, 14, new Set(['t7'])), ['t2', 's3', 'f4', 'r5', 'a6', 't8', 't11', 'c12'],
-    'tools (the inner call of a script too), skills, files, reasoning, my own words, a condensed item and the earlier hand-over go; lines, the finish call, the pinned and the hidden stay; nothing from the hand-over on');
-  assert.deepEqual(foldHides(rows, 1, new Set()), [], 'nothing before the first item');
-  assert.match(FOLD_REASON, /hand-over/);
 });

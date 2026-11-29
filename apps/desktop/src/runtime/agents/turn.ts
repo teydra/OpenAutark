@@ -9,8 +9,7 @@
 //   failover on limit/unavailable (renewal only when no tool ran; failover also after tool calls whose effects are all known – PR3: the
 //   continuation gets them as "What I already did then" (in the cut-off note); finish then judges and books every attempt:
 //   tools, plan, tokens and cost – mergeAttempts; B-083: again after each account that fails, every failed account of the
-//   turn left out, until routing has no other or tools with unknown effects ran; a context fold's turn has neither renewal nor
-//   failover – it folds the session it resumes or nothing, agents/context-fold.ts) → finish (message, blocks, cursor, ownership …)
+//   turn left out, until routing has no other or tools with unknown effects ran) → finish (message, blocks, cursor, ownership …)
 //   → the engine-reported context window is kept with the session. A turn that cannot start
 //   (routing or preparation failed) ends as a failed run; for a task, no model or account to run
 //   on is the ownership outcome 'unavailable' and a limit 'limit' (no stall), anything else
@@ -158,13 +157,13 @@ export class TurnExecutor {
       ...(plan.split ? { splitId: plan.split.splitId } : {}), // B-057: the run of a split (runs.split_id)
     });
     services.usage?.touch(); // 25.11.2026: an agent's turn here is "in use" for the hourly count (runtime/usage)
-    const repairNotes = plan.fold ? [] : takeRepairNotes(services, plan.agent.id, plan.thread); // a fold's turn reads one note; the others wait for my next turn
+    const repairNotes = takeRepairNotes(services, plan.agent.id, plan.thread);
 
     let turn: RoutedTurn;
     try {
       let route: RouteDecision;
       try {
-        route = plan.fold?.route ?? await services.router.route(routeRequest(plan)); // a fold resumes its session where it is (agents/context-fold.ts)
+        route = await services.router.route(routeRequest(plan));
       } catch (error) {
         // Images are a preference, not a requirement: without a model that can read them the
         // turn runs on the text and the agent is told. Failing instead would block the chat –
@@ -191,8 +190,7 @@ export class TurnExecutor {
 
     // Renew once (compaction + fresh session with the full projection) in the same run – only when
     // nothing external happened yet (else it is forgotten below); another folder: no chat line.
-    // A fold turn is never renewed or routed elsewhere: it exists to fold the session it resumes (agents/context-fold.ts).
-    if (sessionEnded(attempt) && attempt.toolCalls === 0 && !request.signal.aborted && !plan.fold) {
+    if (sessionEnded(attempt) && attempt.toolCalls === 0 && !request.signal.aborted) {
       const folder = attempt.result.error?.details?.folder === true;
       const retry = { ...request, interruption: { at: services.clock.now(), reason: attempt.result.error?.message ?? 'The previous session ended.' } };
       try { request.onStatus?.('starting a fresh session'); } catch { /* cosmetic */ }
@@ -212,7 +210,7 @@ export class TurnExecutor {
     // B-083: every account that failed in this turn stays out of the next route; it ends when routing has no other account
     // (the route throws or names a failed one) or when tools with unknown effects ran (canFailover).
     const failedAccounts: string[] = [];
-    while (!plan.fold && canFailover(attempt, request.signal, attempt.toolCalls > 0 && effectsKnown(services, request.runId, attempt.toolCalls))) {
+    while (canFailover(attempt, request.signal, attempt.toolCalls > 0 && effectsKnown(services, request.runId, attempt.toolCalls))) {
       const afterTools = attempt.toolCalls;
       const failed = turn;
       const first = attempt;

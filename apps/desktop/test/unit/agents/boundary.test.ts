@@ -1,7 +1,6 @@
-// KI-Runde 17.11.2026 – the boundary of an agent's session (agents/boundary.ts) and the binding's fold mark (agents/sessions.ts,
-// migration 109): `on` is the route of the agent's newest session of the thread on any engine; `at` is true without a session,
-// while a fold waits to be replayed, and once the session rested past CACHE_COLD_MS. The fold mark holds while the session
-// keeps its generation (every ordinary save) and goes with a new generation (a rebuild) or the row.
+// KI-Runde 17.11.2026 – the boundary of an agent's session (agents/boundary.ts): `on` is the route of the agent's newest session of
+// the thread on any engine; `at` is true without a session, while the agent's own fold waits to be replayed (ledger foldPending,
+// 29.11.2026) and once the session rested past CACHE_COLD_MS.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,9 +25,10 @@ test('boundaryOf: no session, a warm one, a folded one, a cold one – and the m
   assert.deepEqual(boundaryOf(h.services, 'ag_tom', 'main'), { at: false, on: { engine: 'claude', modelId: 'claude:opus', accountId: 'acc_1' } }, 'warm: the turn stays on the model its session is on');
   assert.deepEqual(boundaryOf(h.services, 'ag_tom', 'split:sp_1'), { at: true, why: 'no_session' }, 'per thread');
 
-  store.folded('ag_tom', 'main', 'claude', now);
+  (h.services as { ledger?: unknown }).ledger = { foldPending: () => true }; // a mark the agent set itself waits for its session
   assert.deepEqual(boundaryOf(h.services, 'ag_tom', 'main'), { at: true, why: 'fold', on: { engine: 'claude', modelId: 'claude:opus', accountId: 'acc_1' } });
 
+  (h.services as { ledger?: unknown }).ledger = { foldPending: () => false };
   // the newest session of the thread decides, whatever its engine
   h.clock.advance(60_000);
   store.save(binding({ engine: 'codex', ref: 'thr_1', model: 'codex:sol', accountId: 'acc_2', updatedAt: h.clock.now() }));
@@ -42,29 +42,6 @@ test('boundaryOf: no session, a warm one, a folded one, a cold one – and the m
 
   store.save(binding({ engine: 'codex', ref: 'thr_2', generation: 2, model: undefined, accountId: undefined, updatedAt: h.clock.now() }));
   assert.deepEqual(boundaryOf(h.services, 'ag_tom', 'main'), { at: false }, 'a session that names no model: no `on`');
-});
-
-test('the fold mark holds while the session stays the same one and goes with another ref or a new generation', () => {
-  const h = harness();
-  const store = new SessionStore(h.db);
-  store.save(binding());
-  assert.equal(store.get('ag_tom', 'main', 'claude')?.foldedAt, undefined);
-  store.folded('ag_tom', 'main', 'claude', 1234);
-  assert.equal(store.get('ag_tom', 'main', 'claude')?.foldedAt, 1234);
-
-  store.save(binding({ contextTokens: 310_000, updatedAt: 5 })); // a turn's end on the same session
-  assert.equal(store.get('ag_tom', 'main', 'claude')?.foldedAt, 1234, 'an ordinary save keeps it');
-  store.save(binding({ ref: 's1-by-id', updatedAt: 6 })); // another session under the same generation is not the folded one
-  assert.equal(store.get('ag_tom', 'main', 'claude')?.foldedAt, undefined, 'another ref starts unfolded');
-
-  store.folded('ag_tom', 'main', 'claude', 2345);
-  store.save(binding({ ref: 'r1', generation: 2, contextTokens: 40_000, updatedAt: 7 })); // the rebuild from the folded record
-  assert.equal(store.get('ag_tom', 'main', 'claude')?.foldedAt, undefined, 'a new generation starts unfolded');
-
-  store.folded('ag_tom', 'main', 'claude', 99);
-  store.remove('ag_tom', 'main', 'claude');
-  store.save(binding({ ref: 's2', generation: 2, updatedAt: 8 })); // a fresh session after a renewal, same generation number as the row before
-  assert.equal(store.get('ag_tom', 'main', 'claude')?.foldedAt, undefined, 'a removed row takes its mark along');
 });
 
 test('what a person and an agent read of a fold in the run log: its trigger and its notes', () => {

@@ -28,7 +28,6 @@ import '../contracts/vectors.ts';
 import { folderText } from '../tools/builtin/memory.ts';
 import { searchByMeaning } from '../tools/builtin/vector-search.ts';
 import { loadedSkillText } from '../tools/builtin/skills.ts';
-import { contextTools } from './context-tools.ts';
 import { thoughtTool } from './thoughts.ts';
 import { catalogLine, findInCatalog, markerLines } from '../knowledge/find.ts';
 import { findSecretLines } from '../secrets/metadata.ts';
@@ -69,7 +68,7 @@ export const SUBCONSCIOUS_ID = 'subconscious';
 const SNIPPET_CHARS = 400;
 /** Memory files and catalog entries one knowledge.find shows each (within what a step keeps of an output, flow.ts OUTPUT_CHARS). */
 const FIND_HITS = 5;
-/** One page of a memory file or a skill's text: within what a step keeps of an output (flow.ts OUTPUT_CHARS), like context.read. */
+/** One page of a memory file or a skill's text: within what a step keeps of an output (flow.ts OUTPUT_CHARS). */
 const PAGE_CHARS = 3600;
 const BROWSE_CHARS = 3000;
 const EMBED_BUDGET_MS = 20_000;
@@ -306,7 +305,7 @@ const flowTools: FlowTool[] = [
 ];
 
 /** Every tool of the flow, in the order the prompt lists them. */
-export const FLOW_TOOLS: FlowTool[] = [...vectorTools, ...memoryTools, thoughtTool, ...skillTools, ...voiceTools, ...contextTools, ...flowTools];
+export const FLOW_TOOLS: FlowTool[] = [...vectorTools, ...memoryTools, thoughtTool, ...skillTools, ...voiceTools, ...flowTools];
 
 /** The tool list of the prompt, generated from the tools. */
 export function toolList(tools: readonly FlowTool[]): string {

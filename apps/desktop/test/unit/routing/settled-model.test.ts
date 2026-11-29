@@ -185,7 +185,7 @@ test('a stand-in taken while my model could not run is no model of mine: at my n
   // a model of my own in my kind's tier is no stand-in and stays
   const own = await w.route(w.felix, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
   assert.deepEqual([own.modelId, own.standIn], [SONNET, undefined]);
-  // a fold turn on the stand-in carries the mark like any turn there (agents/context-fold.ts planFold), and my next
+  // a fold turn on the stand-in carries the mark like any turn there (a run of trigger 'fold' in an old journal), and my next
   // boundary reads it from that newest run (review 2, 17.11.2026: an unmarked fold run settled the stand-in for good)
   const fold = run({ trigger: 'fold', model: stood.modelId, effort: 'high', route: { reason: 'context fold', by: 'request', category: 'chat', standIn: true } });
   assert.equal(returnChoice([fold, ran], undefined, { on: stood.modelId })?.standIn, true);

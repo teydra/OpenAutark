@@ -58,7 +58,7 @@ export const ringsOf = (services: object): Rings | undefined => rings.get(servic
 
 /**
  * KI-Runde 17.11.2026: whether this agent is in a call running on this PC right now (CallLog.inCall). The context fold
- * starts no fold turn while it is (agents/context-fold.ts); without a call log there is no call either.
+ * has no part in the agent's own fold (context/ledger/fold.ts); without a call log there is no call either.
  */
 export const inLiveCall = (services: object, agentId: string): boolean => logs.get(services)?.inCall(agentId) ?? false;
 

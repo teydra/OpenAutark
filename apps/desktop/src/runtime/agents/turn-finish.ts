@@ -33,11 +33,6 @@
 // (split-turn.ts). Unterbewusstsein v1 (14.11.2026): nothing of the subconscious runs after a turn.
 // B-083: the run names what the turn really ended on – its route after an in-turn switch – and its temperature; B-089: its
 // cached input, model calls and where the effort came from.
-// KI-Runde 17.11.2026 (the context fold, agents/context-fold.ts): a main-lane turn that ended done says in its outcome when its
-// session calls for a fold (wantsFold – the dispatcher starts it); a fold's own turn that ended done leaves its closing text as
-// the hand-over in the ledger instead of an 'Answer' (endFold) – it has no chat, so nothing of it is posted – and writes no
-// last-run.md (that file stays the agent's last piece of work); one that was cut or failed leaves its partial text as a plain
-// note, never as my words, and its session's next turn hears that nothing was folded (FOLD_CUT_NOTE).
 // Owns: those end-of-turn posts, repair notes, run status and outcome mapping.
 // Never: advances the cursor for failed/stopped turns (their input is delivered again), counts account limits,
 // sign-in/connection problems or user interrupts as model failures, lets a block that cannot become a to-do fail the turn
@@ -65,7 +60,6 @@ import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
-import { endFold, FOLD_CUT_NOTE, wantsFold } from './context-fold.ts'; // KI-Runde 17.11.2026
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
 
@@ -239,10 +233,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
   }
   const visibility: AnswerVisibility = finalMessage || out?.posted.length ? 'notify' : 'internal';
-  if (plan.fold) {
-    endFold(services, plan, turn, request, answer, stop === 'done'); // the hand-over, and what it folds; a cut one is no answer of mine
-    if (stop !== 'done' && result.session) saveRepairNotes(services, agentId, thread, [FOLD_CUT_NOTE]); // the session holds the fold note
-  } else journalAnswer(services, request.runId, answer, visibility, finalMessage?.id);
+  journalAnswer(services, request.runId, answer, visibility, finalMessage?.id);
 
   const status = runStatus(stop);
   const cost = priceTurn(services, turn, attempt, request.runId);
@@ -260,7 +251,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
 
   // B-076: what the agent did on this turn, readable beside last-prompt.md (context/last-run.ts) – the main lane only, so the
   // two files describe the same turn (a split's parts run beside it; they stay in the run log).
-  if (!plan.split && !plan.fold) try {
+  if (!plan.split) try {
     writeLastRun(services.paths?.data, agentId, {
       runId: request.runId, trigger: request.reason, model: turn.route.modelId, effort: turn.route.effort, temperature, status, endedAt: services.clock.now(),
       input: turn.input.map((part) => (part.type === 'text' ? part.text : `[image: ${part.mime}]`)).join('\n\n'),
@@ -289,8 +280,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
-  const fold = wantsFold(services, plan, turn, attempt); // the session as this turn left it calls for a fold
-  return { runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' ? result.error?.message : undefined, ...(fold ? { fold } : {}) };
+  return { runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' ? result.error?.message : undefined };
 }
 
 /** B-083: the engine error for the chat retry, without its retry hint (the account's cooling holds it, accounts/failure.ts). */

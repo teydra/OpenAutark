@@ -9,8 +9,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, view } from './rebuild-harness.ts';
-import { leanKeep, trimWeight, writeInReads } from '../../../src/runtime/agents/rebuild-lean.ts';
-import { CACHE_COLD_MS, KEEP_STEPS, TRIM_AT, TRIM_PAYBACK_CALLS, trimPays } from '../../../src/runtime/agents/compaction-policy.ts';
+import { leanKeep } from '../../../src/runtime/agents/rebuild-lean.ts';
+import { CACHE_COLD_MS, KEEP_STEPS } from '../../../src/runtime/agents/compaction-policy.ts';
 import { ARG_KEPT, LEAN_REASON, LEAN_TEXT, entryTokens, leanArgs, leanCall, leanCost, leanMarks, leanText } from '../../../src/runtime/context/ledger/window.ts';
 import { compactStamp, type LedgerItem, type LedgerViewItem } from '../../../src/shared/model/context-ledger.ts';
 
@@ -93,28 +93,6 @@ test('leanKeep (Runde "Halb" 21.11.2026): the thread\'s newest KEEP_STEPS tool s
     'the open task\'s older output is set aside too (t1 pinned), its reasoning before the newest run hidden; the newest steps, the newest reasoning and the words stay');
 });
 
-test('trimPays: what is set aside, read TRIM_PAYBACK_CALLS times at the cached price, against writing the rest once', () => {
-  assert.equal(TRIM_PAYBACK_CALLS, 24);
-  assert.equal(trimPays(0, 0, 40), false, 'nothing freed: nothing to rebuild for');
-  assert.equal(trimPays(100_000, 60_000, 40), true, '2.4M reads saved ≥ 60k × 40');
-  assert.equal(trimPays(100_000, 61_000, 40), false);
-  assert.equal(trimPays(11_000, 89_000, 10), false, 'an 11 % saving never pays, not even on Codex');
-  assert.equal(trimPays(50_000, 60_000, 10), true, 'Codex (no write surcharge): a tail rewritten for a large saving pays');
-});
-
-test('trimWeight (Round 2): the same prompt key reads the prompt and tools from the cache; a changed one writes them; a revert writes the tail and the live block', () => {
-  const s = { catalog: { get: () => undefined } } as never; // no price known: 40
-  const entries = [entry('t1', 'tool', 20_000, { runId: 'r' }), entry('t2', 'tool', 20_000, { runId: 'r' })];
-  const lean = [{ itemId: 't2', state: 'condensed' as const, saves: 9_000 }];
-  const base = { revert: false, modelId: 'claude:opus', volatile: 'v'.repeat(10_000), promptKey: 'k1', overhead: 30_000 };
-  const same = trimWeight(s, { ...base, sessionKey: 'k1' }, entries, lean, undefined, 11_000);
-  assert.deepEqual([same.samePrefix, same.rewritten, same.writeInReads], [true, Math.round(11_000 + 5_000 + 25_000 / 40), 40], 'history + live block written, the 25k prefix read');
-  const changed = trimWeight(s, { ...base, sessionKey: 'k0' }, entries, lean, undefined, 11_000);
-  assert.deepEqual([changed.samePrefix, changed.rewritten], [false, 11_000 + 5_000 + 25_000]);
-  const revert = trimWeight(s, { ...base, revert: true, sessionKey: 'k0' }, entries, lean, { since: 1, saves: 1_000 }, 11_000);
-  assert.deepEqual([revert.freed, revert.rewritten], [10_000, entryTokens(entries[0]) + entryTokens(entries[1]) - 9_000 + 5_000], 'from the first change (order 1) on, minus what is set aside, plus the live block');
-});
-
 test('leanArgs (Round 2): a set-aside call\'s long strings keep their start and say what they left out; keys, short fields and the shape stay', () => {
   const write = { file_path: 'C:\\work\\report.md', content: 'x'.repeat(8_800) };
   const cut = leanArgs(write) as typeof write;
@@ -195,7 +173,7 @@ test('a switch rebuilds with the lean history: the finished run leaves its outpu
   assert.equal(native.tokens, lean.after);
 });
 
-test('the same engine, warm: a saving that does not pay back its cache write within TRIM_PAYBACK_CALLS rebuilds nothing – not for the lean history, not with waiting marks; nothing is written or noted', async () => {
+test('the same engine, warm: a saving of old output rebuilds nothing – not for the lean history, not with waiting marks; nothing is written or noted', async () => {
   const h = setup();
   condensing(h);
   h.codex.state.reply = () => ({ usage: { inputTokens: 250_000, outputTokens: 10 }, contextTokens: 120_000 }); // two calls of ~120k
@@ -211,9 +189,8 @@ test('the same engine, warm: a saving that does not pay back its cache write wit
     ['t20', 'tool', 'tool', work(30_000), { name: 'shell.exec', args: {}, callId: 'c20', output: work(30_000) }], ['a21', 'assistant', 'assistant', 'Built.'],
   ]).map((item) => ({ ...item, runId: item.itemId === 't20' || item.itemId === 'a21' ? 'run_newest' : 'run_old' })); // 144,000 tokens of finished output
   // Until 17.11.2026 this saving ("worth nine re-sends over the run's calls") rebuilt the warm session at once; measured, such
-  // rebuilds took 11 % off and each paid a full cache write – a written token costs 40 read ones. The trim (21.11.2026) weighs
-  // that ratio: the newest six steps stay whole, so 7 outputs (~83k, ×24 calls) would go against ~76k written anew (×40) – it does not pay, nor with 20k of marks waiting.
-  assert.ok(TRIM_AT <= 120_000, 'the session is large enough to be weighed at all');
+  // rebuilds took 11 % off and each paid a full cache write – a written token costs 40 read ones. Since 29.11.2026 no trim either:
+  // the agent folds its own context (context.fold), and the lean history waits for a rebuild that happens anyway.
   h.ledgerState.need = undefined;
   h.send('Next');
   await h.turn('codex');
@@ -234,37 +211,6 @@ test('the same engine, warm: a saving that does not pay back its cache write wit
   assert.equal(native.why, 'cold');
   assert.equal((native.lean as { condensed: number }).condensed, 7, 'every output before the newest six steps set aside at once');
   assert.ok((native.lean as { after: number }).after < 80_000, JSON.stringify(native.lean));
-});
-
-test('the same engine, warm, at TRIM_AT or more: a lean view that pays back its write starts anew (cause trim), and the next turn does not trim again', async () => {
-  const h = setup();
-  condensing(h);
-  h.codex.state.reply = () => ({ usage: { inputTokens: 150_000, outputTokens: 10 }, contextTokens: 150_000 }); // within the fit of an unknown window (160k)
-  h.send('Hello');
-  await h.turn('codex');
-  const seen = h.cursor();
-  const old = Array.from({ length: 40 }, (_, index) => {
-    const id = `t${index + 2}`;
-    return [id, 'tool', 'tool', work(24_000), { name: 'shell.exec', args: { command: `step ${index}` }, callId: id, output: work(24_000) }] as const;
-  });
-  h.ledgerState.view = view([
-    [`m${seen}`, 'message', 'user', '[09:00] Alex: Hello'], ...old.map((row) => [...row] as Parameters<typeof view>[0][number]),
-    ['t50', 'tool', 'tool', work(30_000), { name: 'shell.exec', args: {}, callId: 'c50', output: work(30_000) }], ['a51', 'assistant', 'assistant', 'Built.'],
-  ]).map((item) => ({ ...item, runId: item.itemId === 't50' || item.itemId === 'a51' ? 'run_newest' : 'run_old' })); // 495,000 tokens, most of it output
-  h.ledgerState.need = undefined;
-  h.send('Next');
-  await h.turn('codex');
-  assert.equal(h.codex.rebuilds.length, 1, 'the session sheds most of itself: the write pays within a dozen calls');
-  const native = h.notes('run_2').find((note) => note.rebuild === 'native')!;
-  assert.equal(native.why, 'trim');
-  const trim = native.trim as { freed: number; rewritten: number; writeInReads: number };
-  assert.equal(trim.writeInReads, writeInReads(h.s, 'codex:sol'), 'at the turn model\'s own prices');
-  assert.ok(trim.freed * TRIM_PAYBACK_CALLS >= trim.rewritten * trim.writeInReads && trim.freed > 380_000, JSON.stringify(trim));
-  assert.equal((native.lean as { condensed: number }).condensed, 35, 'all but the newest six steps');
-
-  h.send('Then');
-  await h.turn('codex');
-  assert.equal(h.codex.rebuilds.length, 1, 'just rebuilt: nothing left to set aside, so no second trim – the session goes on');
 });
 
 test('a cold session with a lean saving alone starts anew; one with nothing to set aside and no marks goes on as it is', async () => {

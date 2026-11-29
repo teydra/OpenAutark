@@ -19,9 +19,8 @@
 // FIXES-3 D2 (real calls 18.11.2026: a line the call voice handed over waited 2.2–5.9 s for the call): a turn of a running
 // call (BeforeTurn.callId, agents/turn-prepare.ts – a task's turn too) starts at once the same way, whatever the lane's pace.
 // Runde „Halb“ 21.11.2026: the second call beside each turn that condensed its context items went – code sets old output aside
-// (context/ledger/window.ts leanText). F26 (16.11.2026): condensePart() – a forked part's first start, on the part's own copy of
-// the record, with its brief as what wakes it (route-turn.ts condensePart); that part waits for it (at most LOOK_MS), as it
-// starts from what the call leaves (splits/fork.ts).
+// (context/ledger/window.ts leanText); 29.11.2026: a forked part's condense call (condensePart) went too – the agent's own
+// selection does it (context/ledger/fold.ts foldCopy, splits/fork.ts).
 // Each call leaves one info event with the model that answered and its tokens. Nothing runs after a turn. ask() – the main AI's own call (the subconscious tool):
 // the loop (flow.ts), its answer is the tool output. A trace kept in kv – put back by a turn that never reached its engine,
 // the timeout decisions a native turn could not take in (agents/native-timeout.ts), or left by runs before v1 – is handed to
@@ -30,7 +29,7 @@
 // is the engines' structured runner, one per call, its use booked on the agent it works for (a check of a person's task on
 // the subconscious itself) – none while no model is connected.
 // Owns: which call happens with which budget, whether a turn waits for it, the kept trace and failure isolation. Never: makes
-// a turn wait longer than ROUTE_WAIT_MS (a forked part's first start: LOOK_MS), judges an agent's answer, or turns memory into
+// a turn wait longer than ROUTE_WAIT_MS, judges an agent's answer, or turns memory into
 // instructions.
 
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
@@ -44,7 +43,7 @@ import '../contracts/vectors.ts';
 import type { StructuredRunner } from '../decision/types.ts';
 import { askContext, type AskContext } from './exchange.ts';
 import { runFlow, type FlowInput } from './flow.ts';
-import { condensePart, requestHolds, routeTurn, type CallUse } from './route-turn.ts';
+import { requestHolds, routeTurn, type CallUse } from './route-turn.ts';
 import { forgetHints, keepHints, startHints, turnHints, type MemoryHint } from './hints.ts';
 import { cachedInput } from '../engines/shared.ts';
 import { SUBCONSCIOUS_ID } from './tools.ts';
@@ -77,13 +76,11 @@ export const RECENT_CALLS = 20;
  * A probe that answers under FAST_MS ends the slow stretch – the lane's earlier times were another lane's speed.
  */
 export const PROBE_TURNS = 5;
-/** The limit of a call beside a started turn and of a part's condense call (15.11. in codex exec up to ~28 s with 12 items). */
+/** The limit of a call beside a started turn (15.11. in codex exec up to ~28 s with 12 items). */
 export const LOOK_MS = 60_000;
 const PENDING_NS = 'subconscious_trace';
 /** A kept note or hit older than this is about something else by now: it is dropped, not shown. */
 const KEPT_MS = 24 * 60 * 60_000;
-/** F26: what the condense call of a forked part reads before its brief – the piece is all its coming work. */
-const PART_WAKE = 'The main AI split itself: this part starts now with the context so far and works on its one piece alone, so an item this piece will not read again has done its job here.';
 /** The calls that age: what a run told or found for the main AI, and an entry opened before 21.11.2026 still kept for a turn that never ran. */
 const ABOUT_NOW: ReadonlySet<string> = new Set([NOTE_CALL, 'vector.search', 'knowledge.open']);
 
@@ -240,37 +237,6 @@ export class SubconsciousImpl implements Subconscious {
     }
   }
 
-  /**
-   * F26 (owner 16.11.2026: "das Unterbewusstsein vom neuen Agent … komprimiert alles weg, dann braucht er nur das, was er wirklich
-   * braucht"): a forked part's first start – route-turn.ts condensePart on the part's own copy of its record (`thread`, splits/fork.ts), with its
-   * brief as what wakes it. The part starts from what this call leaves, so it waits for it: at most LOOK_MS, its turn's stop ends it.
-   * One info event, like the calls before a turn. Returns how many items it condensed. Never throws.
-   */
-  async condensePart(input: { agent: Agent; thread: string; conversationId?: string; brief: string; signal?: AbortSignal }): Promise<number> {
-    try {
-      const services = this.deps.services();
-      if (input.signal?.aborted || !hasContent(input.brief)) return 0;
-      const runner = this.decisionRunner(services, input.agent.id);
-      if (!runner) return 0;
-      const started = Date.now();
-      const wait = new AbortController();
-      const timer = setTimeout(() => wait.abort(), LOOK_MS);
-      (timer as { unref?: () => void }).unref?.();
-      const signal = input.signal ? AbortSignal.any([input.signal, wait.signal]) : wait.signal;
-      const call = condensePart(services, runner, {
-        agent: input.agent, ...(input.conversationId ? { conversationId: input.conversationId } : {}), thread: input.thread,
-        said: `${PART_WAKE}\n${input.brief}`, from: 'task', signal, deadlineMs: LOOK_MS,
-      });
-      this.track(call);
-      const done = await call.finally(() => clearTimeout(timer));
-      this.logRoute(input.agent.id, 'part', 'condensed', Date.now() - started, { condensed: done.condensed }, done);
-      return done.condensed;
-    } catch (error) {
-      this.log('subconscious part condense failed', error);
-      return 0;
-    }
-  }
-
   /** A call in flight until it settles (settle waits for them at the app's stop). */
   private track(call: Promise<unknown>): void {
     this.routing.add(call);
@@ -282,7 +248,7 @@ export class SubconsciousImpl implements Subconscious {
    * The counts sit under `use` with keys the log's safety net leaves alone: a key with "token" in its name is written as
    * '[redacted]' (system/log.ts SECRET_KEY) – measured 18.11.2026 on the first real run, every count of this line was.
    */
-  private logRoute(agentId: string, wake: string, outcome: string, ms: number, did: { hints?: number; condensed?: number }, use: Partial<CallUse>): void {
+  private logRoute(agentId: string, wake: string, outcome: string, ms: number, did: { hints?: number }, use: Partial<CallUse>): void {
     const tokens = use.usage ? { use: { input: use.usage.inputTokens, cached: cachedInput(use.usage), output: use.usage.outputTokens } } : {};
     try { this.deps.services().log.info('subconscious route', { agentId, wake, outcome, ...did, ...(use.by ? { model: use.by } : {}), ...tokens, ms }); } catch { /* nothing to report to */ }
   }

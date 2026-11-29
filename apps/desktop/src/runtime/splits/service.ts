@@ -199,6 +199,7 @@ export class SplitServiceImpl implements SplitService {
       ...(cwd ? { cwd } : {}), ...(split.model ? { model: split.model } : {}), ...(split.effort ? { effort: split.effort } : {}),
       ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
       ...(split.chat ? { chat: split.chat } : {}), // 13.11.2026: the chat its run is for
+      ...(split.pick ? { pick: split.pick } : {}), // 29.11.2026: what a fork part's copy starts without (fork.ts)
       ...(group.parentSession ? { parentSession: group.parentSession } : {}), // B-080: what a 'fork' part forks (fork.ts)
       // S4: every run of a part may seed its session from the parent – the pipeline does so only when this attempt has no
       // session of its own for the engine and account it routes to (session-choice.ts chooseSession), so a retry resumes

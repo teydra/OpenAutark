@@ -8,46 +8,19 @@
 // entry in the trace – that stood whole in the context and was read again on every later model call. Measured 15.11. on 39
 // hand-labelled live messages: with how each begins and the call's sentence it chose 2.4 entries a message (9/13 helping, 2/26
 // wrong; v2/RESULTS-V2.md). An entry hinted to an agent in this runtime is not offered again in the same version.
-// Context (a forked part's first start only, route-turn.ts condensePart): the biggest items still whole in the part's copy of the
-// record (the context ledger) – tool, file and skill items of every run but the newest finished one, at least ITEM_TOKENS each –,
-// read with how they start. The call says for every item whether its job is done (17.11.2026: one yes or no per
-// item – with a single list to condense, items it only wanted to say "keep" about were condensed); a done one keeps its note of
-// what still matters – checked against the item and the text the call was shown –, then window.ts leanText of the original
-// (every id, path, file name and link: the net under the note) and the restore stamp. The call does not hide: on the 12 hard E2
-// cases under these conditions all its lost values and critical cuts came from hiding (net 0.77 with, 0.88 without; code alone
-// 0.89; v2/RESULTS-V2.md). The part starts from the record as the call leaves it (splits/fork.ts).
-// Owns: which hits and items the call reads, how they read, the chosen hits' lines and writing the chosen marks. Never: chooses
-// itself, shows an entry the agent cannot open, hides anything, marks a message, a pinned or nested item, or the newest finished run's work.
+// Owns: which hits the call reads, how they read and the chosen hits' lines. Never: chooses itself or shows an entry the agent cannot open.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import type { LedgerItem, LedgerKind, LedgerMark } from '../../shared/model/context-ledger.ts';
-import '../contracts/ledger.ts';
 import { findService, type FindCaller } from '../find/service.ts';
 import type { Found } from '../find/candidates.ts';
-import { leanText } from '../context/ledger/window.ts';
 import { HINT_CHARS, HINTS, type MemoryHint } from './hints.ts';
-import { ageText } from '../knowledge/age.ts';
-import { inventedValues } from './context-tools.ts';
 
 /** Hits the call reads at most (find's own cap is 20). */
 export const HITS = 10;
-/** Context items the condensing call reads at most: the biggest still whole (nobody waits for it; 12 took up to ~28 s on 15.11.). */
-export const ITEMS = 12;
-/** An item below this many tokens stays: a note in its place costs about as much as it saves. */
-export const ITEM_TOKENS = 1000;
-/** The kinds of item the call reads: work the agent did or loaded – never a chat line, its own words or its reasoning (code hides that). */
-const LISTED: ReadonlySet<LedgerKind> = new Set(['tool', 'file', 'skill']);
 const DESCRIPTION_CHARS = 200;
 /** How much of a hit's text the call reads (a note's or reference's first words). */
 const HIT_HEAD_CHARS = 200;
-const HEAD_CHARS = 240;
-/** The call's note on a condensed item at most; leanText's values follow it. */
-export const NOTE_CHARS = 400;
-/** The reason a mark of the call carries (its note stands in the condensed text). */
-export const LOOK_REASON = 'set aside before a turn: its job was done';
-/** Runs looked at for the newest finished one. */
-const RECENT_RUNS = 20;
 
 /** A hit with how it begins (a note's or reference's first words; a skill shows its description). */
 export type Hit = Found & { head?: string };
@@ -58,9 +31,6 @@ export interface Looked {
   mode?: string;
   thread: string;
 }
-
-/** An item the call reads, with how it starts (redacted). */
-export interface ContextItem { item: LedgerItem; head: string }
 
 const shown = new WeakMap<object, Map<string, string>>();
 const shownTo = (services: RuntimeServices): Map<string, string> => {
@@ -130,66 +100,4 @@ export function hintsOf(services: RuntimeServices, agentId: string, chosen: read
     seen.set(`${agentId}|${id}`, hit.version);
   }
   return [...out.values()];
-}
-
-/** The newest finished run of the agent's own lane: its work stays whole (the coming message often goes on from it). */
-function newestFinished(services: RuntimeServices, agentId: string): string | undefined {
-  try { return services.runs.list(agentId, RECENT_RUNS).find((run) => !run.splitId && run.endedAt)?.id; } catch { return undefined; }
-}
-
-/** The ITEMS biggest items still whole in the agent's record, oldest first, each with how it starts; none without a ledger. */
-export function contextItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
-  const ledger = services.ledger;
-  if (!ledger) return [];
-  try {
-    const newest = newestFinished(services, agentId);
-    const open = ledger.items(agentId, thread).filter((row) => row.state === 'keep' && !row.nested && row.pinnedUntil === undefined && LISTED.has(row.kind)
-      && row.tokens >= ITEM_TOKENS && !(newest && row.runId === newest));
-    const out: ContextItem[] = [];
-    for (const item of open.sort((a, b) => b.tokens - a.tokens)) {
-      if (out.length >= ITEMS) break;
-      const original = ledger.original(agentId, thread, item.itemId);
-      if (!original || original.pruned) continue;
-      out.push({ item, head: redact(services, flat(original.text, HEAD_CHARS)) });
-    }
-    return out.sort((a, b) => a.item.order - b.item.order);
-  } catch {
-    return [];
-  }
-}
-
-/** The items as the call reads them: id · kind · tokens · age · title – how it starts. */
-export function itemLines(items: readonly ContextItem[], now: number): string {
-  if (!items.length) return '';
-  const lines = items.map(({ item, head }) => `- ${item.itemId} · ${item.kind} · ${item.tokens.toLocaleString('en-US')} tokens · ${ageText(item.createdAt, now)} · ${flat(item.title, 120)}${head ? ` – starts: ${head}` : ''}`);
-  return ['The biggest items still whole in the main AI\'s context (id · kind · tokens · age · title – how it starts), oldest first:', ...lines].join('\n');
-}
-
-/**
- * The call's marks. `answers` holds one entry per item it was shown ({id, done, note}); an item whose job it calls done is
- * condensed – its note, then leanText of the original –, every other one stays whole. The note stays unless it names a value
- * that stands neither in the original nor in `shown`, the text the call read (context-tools.ts inventedValues; measured
- * 15.–17.11.2026: 418 of 2,472 notes were dropped for a value the call had taken from the chat it was shown). Only items it
- * was shown. Returns how many.
- */
-export function markItems(services: RuntimeServices, agentId: string, thread: string, items: readonly ContextItem[], answers: unknown, shown = ''): number {
-  const ledger = services.ledger;
-  const listed = new Map(items.map((entry) => [entry.item.itemId, entry.item]));
-  const condense = Array.isArray(answers) ? answers.filter((entry) => (entry as { done?: unknown } | null)?.done === true) : [];
-  if (!ledger || !condense.length) return 0;
-  const marks: LedgerMark[] = [];
-  const done = new Set<string>();
-  for (const entry of condense) {
-    const id = String((entry as { id?: unknown })?.id ?? '');
-    if (!listed.has(id) || done.has(id)) continue;
-    const original = ledger.original(agentId, thread, id);
-    if (!original || original.pruned) continue;
-    const source = original.args ? `${original.args}\n${original.text}` : original.text;
-    const said = flat(String((entry as { note?: unknown }).note ?? ''), NOTE_CHARS);
-    const note = said && !inventedValues(`${source}\n${shown}`, said).length ? said : '';
-    marks.push({ itemId: id, state: 'condensed', condensed: redact(services, [note, leanText(source)].filter(Boolean).join('\n')), by: 'subconscious', reason: LOOK_REASON });
-    done.add(id);
-  }
-  if (marks.length) ledger.mark(agentId, thread, marks);
-  return marks.length;
 }

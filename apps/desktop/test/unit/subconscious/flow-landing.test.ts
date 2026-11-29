@@ -1,7 +1,6 @@
-// What makes a run land (subconscious/flow.ts, tools.ts, context-tools.ts, service.ts, live findings of 02.11.2026): a repeated call gets no
+// What makes a run land (subconscious/flow.ts, tools.ts, service.ts, live findings of 02.11.2026): a repeated call gets no
 // second answer, a stuck model call ends a step and the run keeps what it did, what the run noticed travels with what it shows, memory holds what
-// was said here in the language of the exchange, the person's name is no part of the routing call before a turn, a tidy run sees a compact
-// view and what it costs against what it saves, and the prompt orders no search and carries nothing of a test or one engine's files.
+// was said here in the language of the exchange, the person's name is no part of the routing call before a turn, and the prompt orders no search and carries nothing of a test or one engine's files.
 // Owns: these assertions only. Never: real models or network.
 
 import { test } from 'node:test';
@@ -12,11 +11,9 @@ import { ledgerSetup } from '../context/ledger-fixture.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import { runFlow } from '../../../src/runtime/subconscious/flow.ts';
-import { contextTools, WORTH_TOKENS } from '../../../src/runtime/subconscious/context-tools.ts';
 import { knownShare } from '../../../src/runtime/subconscious/text.ts';
 import { createEngineRunner } from '../../../src/runtime/decision/engine-runner.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
-import type { FlowRun } from '../../../src/runtime/subconscious/tools.ts';
 import type { RouteRequest, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Engine, EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import type { VectorSearchInput } from '../../../src/shared/model/vectors.ts';
@@ -192,32 +189,6 @@ test('the routing call before a turn sees a neutral label, no name and no place 
   assert.ok(!/memory\/company|memory\/chats/.test(after.prompts[0]), 'folders to write in, no place to search');
 });
 
-test('a tidy run: the view is compact and shows only what is left, the mark says what is still big, the run counts what it costs against what it saves', async () => {
-  const t = ledgerSetup();
-  try {
-    await fourTurns(t);
-    t.services.prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
-    const decision = brain([{ tool: 'context.list', args: { minTokens: WORTH_TOKENS } }, { tool: 'context.condense', args: { ids: ['t1'] } }, { tool: 'context.hide', args: { ids: ['t2'] } }, { tool: 'done', args: { answer: 'Aufgeräumt.' } }], { inputTokens: 1000, outputTokens: 50 });
-    const result = await runFlow(t.services, decision.runner, { agent: t.tom, conversationId: t.chat.id, thread: 'main' });
-    assert.equal(result.end, 'done');
-    assert.match(decision.prompts[1], /context\.list \{"minTokens":500\}\n\d+ older items in full/);
-    assert.match(decision.prompts[2], /condensed t1: about \d+ tokens saved at the main AI's next turn\nStill big: t2 \d+t, t3 \d+t\./);
-    assert.match(decision.prompts[3], /hidden: t2\nStill big: t3 \d+t\./);
-    assert.equal(result.used, 4 * 1050, 'the condensation is built by code: no model call of its own');
-    assert.ok(result.saved > 2 * WORTH_TOKENS, String(result.saved));
-    // q-r2c (03.11.2026): a tidy run's list holds what could still come off – with the marked items in it, the cheap model hid them all and
-    // condensed the hidden ones back, turn after turn.
-    const tidy = String(await contextTools.find((tool) => tool.name === 'context.list')!.run({ minTokens: WORTH_TOKENS }, runOf(t)));
-    assert.doesNotMatch(tidy, /\nt[12] tool/, 'what takes less than minTokens now is not offered');
-    // q-r1b2 (03.11.2026): marked items as bare ids – a run could not take a condensed file out on the person's word, nor bring it back.
-    const again = String(await contextTools.find((tool) => tool.name === 'context.list')!.run({}, runOf(t)));
-    // q-r2a: with its old size a hidden item read as big and was condensed again: a marked item says what it takes now.
-    assert.match(again, /\nt1 tool condensed \d+t \(was \d+t\) shell\.exec/, 'a marked item stands with its state, its size now and its words – the main AI looking for what is gone sees it');
-    assert.match(again, /\nt2 tool hidden \(was \d+t\) shell\.exec/);
-    assert.doesNotMatch(again, /Already condensed or hidden/);
-  } finally { t.cleanup(); }
-});
-
 test('an engine\'s usage reaches the flow through the runner', async () => {
   const f = fixture();
   const engine = { run: async (_input: EngineTurnInput) => ({ text: '', structured: { tool: 'done', args: '{}' }, stop: 'done' as const, usage: { inputTokens: 5100, outputTokens: 40 } }) } as unknown as Engine;
@@ -252,18 +223,3 @@ test('the prompt orders no search, names no place and carries nothing of a test 
   assert.doesNotMatch(text, /LLM|two brains|route/, 'one model, no second brain');
   assert.ok(text.length < 6800, String(text.length)); // B-083: +~330, before-turn weighs how the coming turn runs first and the short paragraph on the turn tool (the subconscious routes the coming turn, owner 08.11.; 6,719 after the live test 23:21 showed "done at once" kept it from routing); B-079: +~250, lasting vs passing as a reference (live 05.–08.11.: memory files like "Jonas's update on the build" in English) and "German when they write German"; 4,992 + the before-turn skill tip (B-066 wish 1) + what they want to see first (B-072) + B-078 D14: own thoughts, the one catalog, the main AI's prompt below (6,124)
 });
-
-/** Four finished turns, each with one long tool output: t1, t2 and t3 are older than the newest turn. */
-async function fourTurns(t: ReturnType<typeof ledgerSetup>): Promise<void> {
-  for (let index = 1; index <= 4; index++) {
-    const run = t.turn(t.say(`Step ${index} please, with some words.`).seq);
-    t.ourCall(run, 'shell.exec', { command: `build ${index}` }, `build ${index} finished in 40${index} seconds\n${'log line\n'.repeat(1500)}`, `c${index}`);
-    t.done(run);
-    t.clock.advance(1000);
-  }
-  await t.journal.settled();
-}
-
-function runOf(t: ReturnType<typeof ledgerSetup>): FlowRun {
-  return { services: t.services, agent: t.tom, conversationId: t.chat.id, thread: 'main', signal: new AbortController().signal, hits: new Map(), searches: [], show: () => {}, finish: () => {} } as unknown as FlowRun;
-}
