@@ -18,8 +18,8 @@
 // (one handler for every caller, point 22 – it works through who calls, rpc/actor.ts) or with an external variant
 // (`addExternal`: messages.send, files.upload), which the table then serves it.
 // F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods registered `person` (the
-// same one handler) or with a person variant (`addPerson`: the tasks, the shared pane, speech, push, chats.direct,
-// messages.send); everything else is closed to people. F13: `ceo` is open only to a person whose scope carries the role
+// same one handler) or with a person variant (`addPerson`: the tasks, the shared pane, speech and messages.send with rules
+// of their own; push and chats.direct with the owner's same body); everything else is closed to people. F13: `ceo` is open only to a person whose scope carries the role
 // 'ceo' (people/service.ts authenticate), over a secure transport where it says `personSecure` (people.invite and
 // people.closeInvite: the link and code travel in the answer).
 // Owns: handler/registration types, the call rule and its check (scopeDenial). Never: business logic (handlers delegate to

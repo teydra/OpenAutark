@@ -2366,7 +2366,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   Person devices call the methods registered for people (`person: 'member' | 'ceo'`, `rpc/table.ts`) – one handler for
   every caller that works through who calls (`rpc/actor.ts` `actorOf`: the member it acts as, the chat it reads, ids in
   its view; Einfach-Runde 2, point 22) – and the person variants still left (`people/rpc-*.ts`: tasks, the shared pane,
-  speech, push, `chats.direct`, `messages.send`), and see the chats they are members of and their own
+  speech, `messages.send`; push and `chats.direct` register the owner's same body), and see the chats they are members of and their own
   to-dos (`people/access.ts`, `perspective.ts`). The owner sees everything. A new message in a chat reaches the
   devices of every person who is a member by push (`pwa/person-push.ts`). Team › Add › Person is a page
   (`#/team/person/new`, `ui/team/PersonNew.tsx`): name, title, reports to, role (owner only), this PC's connect QR and
@@ -3210,8 +3210,9 @@ named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` de
 `capabilities` list for interfaces before 0.3.24; the person- and connector-variant RPC handlers not yet folded into their
 method's one handler (Einfach-Runde 2 point 22: a registration says `person`/`external` and the body works through
 `rpc/actor.ts` – done for the base, chats and messages, notes, files, calendars, the CEO's methods, pointers and the
-connector's chats.get/messages.list; left: the tasks (tasks rebuild), the shared pane, push, `chats.direct` (their owner
-handlers are in modules the people tests' table does not load), speech, a person's and a connector's `messages.send` and
+connector's chats.get/messages.list; push and `chats.direct` have the owner's one body but are still registered as person
+variants (the people tests' table loads neither `devices.ts` nor `chat-files.ts`); left: the tasks (tasks rebuild), the
+shared pane (thin wrappers of the owner's handlers, same reason), speech, a person's and a connector's `messages.send` and
 `files.upload` (their own rules); `test/unit/rpc/caller-kinds.test.ts` pins who reaches what); the emptied `settings` table; an old
 `<data>/custom` folder on existing installs; the inactive Guard class in `windows-helper.ps1`/`linux_guard.py`;
 a deleted agent's `agent:<id>` space
