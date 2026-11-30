@@ -96,3 +96,20 @@ test('Claude stream: a full assistant text without deltas after a streamed messa
   await out.done();
   assert.deepEqual(mine(mineChat.id), ['Zwischen den Schritten.', 'Zum Schluss.']);
 });
+
+test('a to-do step that throws after the send does not call the block lost, and a repeat adds nothing', async () => {
+  const { h, mineChat, mine, told, out } = room();
+  const send = h.chats.send.bind(h.chats);
+  h.services.chats.send = ((input: Parameters<typeof send>[0]) => {
+    const sent = send(input);
+    return { ...sent, get body(): string { throw new Error('to-do step broke'); } };
+  }) as typeof send;
+  const text = `<chat to="${mineChat.id}">Ist angekommen.</chat>`;
+  out.segment(text);
+  await out.done();
+  out.segment(text);
+  await out.done();
+  assert.deepEqual(mine(mineChat.id), ['Ist angekommen.']);
+  assert.deepEqual(told, []);
+  assert.deepEqual(out.notes, []);
+});

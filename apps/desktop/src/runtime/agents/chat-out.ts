@@ -213,7 +213,9 @@ export class ChatOutbox {
         this.delivered.add(target);
         this.posted.push(conversationId);
         this.sent.set(key, [...(this.sent.get(key) ?? []), message.id]);
-        todos(this.services, message);
+        // The message is out: a failing to-do step is only logged, never told as a block that did not arrive.
+        try { todos(this.services, message); }
+        catch (error) { this.services.log.warn('chat block to-dos failed', { runId: this.runId, messageId: message.id, error: String(error) }); }
       } catch (error) {
         this.failed.add(key);
         this.services.log.warn('chat block not posted', { runId: this.runId, error: String(error) });
