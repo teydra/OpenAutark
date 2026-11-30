@@ -506,7 +506,7 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(inbox.chats(), [ChatRef(id: "c_1", title: "Stanislaus", pinned: true, lastAt: 9)])
         let first = try inbox.put(chat: ChatRef(id: "c_1", title: "Stanislaus"), text: "Link: https://example.com", files: [], now: 1)
         _ = try inbox.put(chat: ChatRef(id: "c_2", title: "Konrad"), text: "", files: [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])], now: 2)
-        XCTAssertEqual(inbox.posts().map { $0.chat.id }, ["c_1", "c_2"])
+        XCTAssertEqual(inbox.posts().map { $0.chat?.id }, ["c_1", "c_2"])
         XCTAssertEqual(inbox.files(of: inbox.posts()[1]), [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])])
         XCTAssertEqual(inbox.posts()[1].files.first?.stored, "0-Bild_1_.._x.jpg")
         let failing = FakeCaller()
@@ -517,5 +517,61 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(inbox.sendAll(caller), 2)
         XCTAssertEqual(inbox.posts(), [])
         XCTAssertEqual(Json.str(caller.calls[0].1, "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
+    }
+
+    /// Einfach-Runde 2 point 23: a quick way in without a chosen chat is a task through tasks.addLine {text, clientId, attachments}.
+    func testATaskGoesThroughTheOneTaskDoor() throws {
+        let caller = FakeCaller()
+        caller.answers["tasks.addLine"] = ["tasks": [["id": "ta_1"] as JSONObject] as [Any], "failed": [] as [Any]] as JSONObject
+        let shot = OutFile(name: "screenshot.png", mime: "image/png", data: [1, 2, 3])
+        try QuickSend.post(caller, text: "  Was steht hier?  ", files: [shot], clientId: "ios-7")
+        XCTAssertEqual(caller.calls.map { $0.0 }, ["files.upload", "tasks.addLine"])
+        let line = try XCTUnwrap(caller.calls.last?.1)
+        XCTAssertEqual(Set(line.keys), ["text", "clientId", "attachments"], "only the keys tasks.addLine takes")
+        XCTAssertEqual(Json.str(line, "text"), "Was steht hier?")
+        XCTAssertEqual(Json.str(line, "clientId"), "ios-7")
+        XCTAssertNil(Json.str(caller.calls[0].1, "conversationId"), "a task's file goes into no chat")
+        XCTAssertThrowsError(try QuickSend.post(FakeCaller(), text: " ", files: [], clientId: "x"))
+    }
+
+    /// The dictation: a 16 kHz WAV is heard first and the to-do carries its words; heard by nobody it carries the recording.
+    func testADictationGoesAsItsWordsOrAsTheRecording() throws {
+        let wav = OutFile(name: QuickSend.dictationName(seconds: 42), mime: "audio/wav", data: Bytes(repeating: 0, count: 100))
+        XCTAssertEqual(wav.name, "Dictation, 42 s.wav")
+        XCTAssertEqual(QuickSend.dictationName(seconds: 65), "Dictation, 1 min 5 s.wav")
+        let heard = FakeCaller()
+        heard.answers["voice.transcribe"] = ["text": " Ruf den Steuerberater an "] as JSONObject
+        try QuickSend.post(heard, text: "", files: [wav], clientId: "ios-d1")
+        XCTAssertEqual(heard.calls.map { $0.0 }, ["files.upload", "voice.transcribe", "tasks.addLine"])
+        XCTAssertEqual(Json.write(heard.calls.last?.1), #"{"clientId":"ios-d1","text":"Ruf den Steuerberater an"}"#, "the words, the recording stays out")
+        let deaf = FakeCaller()
+        deaf.failOn = "voice.transcribe"
+        try QuickSend.post(deaf, text: "", files: [wav], clientId: "ios-d1")
+        let line = try XCTUnwrap(deaf.calls.last?.1)
+        XCTAssertEqual(deaf.calls.last?.0, "tasks.addLine")
+        XCTAssertEqual(Json.str(line, "text"), "")
+        XCTAssertEqual(((line["attachments"] as? [Any])?.first as? JSONObject).flatMap { Json.str($0, "name") }, "Dictation, 42 s.wav", "heard by nobody: the recording")
+    }
+
+    /// The inbox keeps a task (no chat) with the client id it was given and sends it through tasks.addLine; one put while a run goes
+    /// is sent by that run.
+    func testTheInboxSendsATaskWithItsFixedClientId() throws {
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("autark-inbox-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inbox = ShareInbox(folder: folder)
+        let wav = OutFile(name: "Dictation, 3 s.wav", mime: "audio/wav", data: [0, 0, 0])
+        let kept = try inbox.put(chat: nil, text: "", files: [wav], now: 1, clientId: "ios-take-1")
+        XCTAssertNil(inbox.posts().first?.chat)
+        XCTAssertEqual(inbox.posts().first?.clientId, "ios-take-1", "the client id made when the take was recorded")
+        let offline = FakeCaller()
+        offline.failOn = "tasks.addLine"
+        XCTAssertEqual(inbox.sendAll(offline), 0)
+        XCTAssertEqual(inbox.posts().map { $0.id }, [kept.id], "not taken: it stays")
+        let caller = FakeCaller()
+        caller.answers["voice.transcribe"] = ["text": ""] as JSONObject
+        XCTAssertEqual(inbox.sendAll(caller), 1)
+        XCTAssertEqual(inbox.posts(), [])
+        XCTAssertEqual(caller.calls.filter { $0.0 == "tasks.addLine" }.map { Json.str($0.1, "clientId") }, ["ios-take-1"], "the same id on the resend")
+        XCTAssertFalse(caller.calls.contains { $0.0 == "messages.send" }, "a task is no chat line")
     }
 }

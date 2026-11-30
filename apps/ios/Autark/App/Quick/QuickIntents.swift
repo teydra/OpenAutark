@@ -3,7 +3,8 @@
 // screenshot of the photo library), "Antwort an Autark senden" (text), "Diktat an Autark" (opens the dictation) and "Autark öffnen"
 // (a chat or home) – each with the chat as a parameter (ChatEntity: the PC's chats.list, kept in the App Group folder), and the
 // AppShortcutsProvider that lists them under "Autark" without any setup. The sending ones run in the app's process without opening
-// it: QuickCenter starts the connection, waits for the PC and sends (QuickSend).
+// it: QuickCenter starts the connection, waits for the PC and sends (QuickSend). Einfach-Runde 2 point 23: a screenshot without a
+// chosen chat is a task (tasks.addLine, kept in the inbox until it went); with a chat, and a reply, it stays a chat line.
 // Never: sends to a chat the person did not pick or use last.
 import AppIntents
 import Foundation
@@ -63,9 +64,14 @@ struct SendScreenshotIntent: AppIntent {
         } else {
             file = try await QuickCenter.newestScreenshot()
         }
-        let target = try await QuickCenter.sendTarget(chat?.id)
-        try await QuickCenter.send(chat: target, text: text ?? "", files: [file])
-        return .result(dialog: "An \(target.title) gesendet.")
+        if let chosen = chat { // a share into a chosen chat stays a chat line
+            let target = try await QuickCenter.sendTarget(chosen.id)
+            try await QuickCenter.send(chat: target, text: text ?? "", files: [file])
+            return .result(dialog: "An \(target.title) gesendet.")
+        }
+        // else a task through the one task door
+        if try await QuickCenter.post(text: text ?? "", files: [file]) { return .result(dialog: "Als Aufgabe an Autark gesendet.") }
+        return .result(dialog: "Auf dem Handy gesichert – geht an Autark, sobald die App verbunden ist.")
     }
 }
 

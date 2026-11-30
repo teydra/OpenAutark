@@ -1,7 +1,8 @@
 // Owns: the app's dictation sheet (DictateIntent, the Control Center's "Diktat", autark://dictate): it records with the microphone
-// (AVAudioRecorder, AAC in .m4a), and on "Senden" the recording goes to the PC (files.upload), the PC transcribes it
-// (voice.transcribe, the same as the phone page and Android's Dictation) and the text goes as a dictated message into the chosen chat
-// (messages.send with speech {source: 'endpoint'}); when the PC cannot transcribe, the recording itself goes as an attachment.
+// (AVAudioRecorder, 16 kHz mono 16-bit WAV – the format every PC hears locally, as the Android bubble's pieces; AAC/m4a only a PC
+// with a window could hear) under a client id made when the take starts, and on "Senden" the take becomes a TASK through the one task
+// door (Einfach-Runde 2 point 23, 30.11.2026): a post in the inbox (ShareInbox, kept until the PC took it, also over a restart), sent
+// with tasks.addLine – the PC hears the WAV first (voice.transcribe) and the to-do carries the words; heard by nobody, the recording.
 // Recording starts in the app's foreground: iOS lets an App Intent record from the Lock Screen only as an AudioRecordingIntent with a
 // Live Activity that the app started in the foreground (Apple's AudioRecordingIntent documentation and forums, iOS 18), so the
 // dictation opens the app. While it records or sends, the screen does not lock by itself (owner 29.11.2026: the phone went
@@ -24,7 +25,9 @@ final class Dictation: ObservableObject {
     private func keepAwake() { UIApplication.shared.isIdleTimerDisabled = recording || busy }
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
-    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("autark-dictation.m4a")
+    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("autark-dictation.wav")
+    /// The take's client id, made when it starts recording: every send of this take carries it, so the PC makes one to-do of it.
+    private var clientId = QuickSend.clientId()
 
     func toggle() { recording ? stop() : start() }
 
@@ -36,11 +39,12 @@ final class Dictation: ObservableObject {
                     let session = AVAudioSession.sharedInstance()
                     try session.setCategory(.record, mode: .spokenAudio)
                     try session.setActive(true)
-                    let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
-                                                   AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue]
-                    let next = try AVAudioRecorder(url: self.file, settings: settings)
+                    let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+                                                   AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+                    let next = try AVAudioRecorder(url: self.file, settings: settings) // .wav: a WAVE file
                     guard next.record() else { self.line = "The microphone did not start."; return }
                     self.recorder = next
+                    self.clientId = QuickSend.clientId() // a new take, a new to-do
                     self.recording = true
                     self.seconds = 0
                     self.line = "Listening…"
@@ -62,33 +66,20 @@ final class Dictation: ObservableObject {
         line = seconds > 0 ? "Recorded \(seconds) s. Send it, or tap the microphone again." : "Tap the microphone to speak."
     }
 
-    /// Sends the recording to `chat`: transcribed text when the PC can, else the recording itself. True when it went.
-    func send(to chat: ChatRef) async -> Bool {
+    /// The take as a task: kept in the inbox with the take's client id (the recording file goes; the inbox holds its copy), sent at
+    /// once when the PC answers. True when it is kept (sent now or waiting for the link).
+    func send() async -> Bool {
         if recording { stop() }
-        guard let data = try? Data(contentsOf: file), !data.isEmpty else { line = "Nothing recorded yet."; return false }
+        guard let data = try? Data(contentsOf: file), data.count > 44 else { line = "Nothing recorded yet."; return false } // more than a WAV header
         busy = true
         defer { busy = false }
-        line = "Sending to " + chat.title + "…"
+        line = "Sending to Autark…"
         do {
-            let link = try await QuickCenter.caller()
-            let audio = OutFile(name: "dictation.m4a", mime: "audio/mp4", data: Bytes(data))
-            try await Task.detached {
-                let stored = try QuickSend.store(link, audio, chat: chat.id)
-                let id = QuickSend.clientId()
-                if let fileId = stored["fileId"] as? String,
-                   let heard = try? link.request("voice.transcribe", ["fileId": fileId, "chatId": chat.id], timeoutMs: 60_000) as? JSONObject,
-                   let text = Json.str(heard, "text"), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    var params = QuickSend.message(chat: chat.id, text: text, attachments: [], clientId: id)
-                    params["speech"] = ["source": "endpoint"] as JSONObject
-                    _ = try link.request("messages.send", params, timeoutMs: QuickSend.callMs)
-                } else {
-                    _ = try link.request("messages.send", QuickSend.message(chat: chat.id, text: "", attachments: [stored], clientId: id), timeoutMs: QuickSend.callMs)
-                }
-            }.value
-            QuickCenter.lastChat = chat
+            let audio = OutFile(name: QuickSend.dictationName(seconds: seconds), mime: "audio/wav", data: Bytes(data))
+            let went = try await QuickCenter.post(text: "", files: [audio], clientId: clientId)
             try? FileManager.default.removeItem(at: file)
             seconds = 0
-            line = "Sent to " + chat.title + "."
+            line = went ? "Sent to Autark as a task." : QuickCenter.keptNote
             return true
         } catch {
             line = (error as? AutarkError)?.message ?? error.localizedDescription
@@ -105,16 +96,10 @@ final class Dictation: ObservableObject {
 struct DictationView: View {
     @ObservedObject var model: AppModel
     @StateObject private var dictation = Dictation()
-    @State private var chats = [ChatRef]()
-    @State private var chat: ChatRef?
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                Picker("Chat", selection: $chat) {
-                    ForEach(chats) { one in Text(one.title).tag(Optional(one)) }
-                }
-                .pickerStyle(.menu)
                 Spacer()
                 Button(action: dictation.toggle) {
                     Image(systemName: dictation.recording ? "stop.circle.fill" : "mic.circle.fill")
@@ -133,18 +118,14 @@ struct DictationView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dictation.drop(); model.dictating = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Senden") {
-                        guard let chat = chat else { return }
-                        Task { if await dictation.send(to: chat) { model.dictating = false } }
+                        Task { if await dictation.send() { model.dictating = false } }
                     }
-                    .disabled(chat == nil || dictation.busy)
+                    .disabled(dictation.busy)
                 }
             }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false } // a sheet swiped away never keeps the screen on
             .task {
-                chats = await QuickCenter.chats()
-                chat = QuickCenter.lastChat.flatMap { last in chats.first { $0.id == last.id } } ?? chats.first
-                if chats.isEmpty { dictation.line = "Autark could not list your chats – is the PC online?" }
-                else if !dictation.recording { dictation.start() } // the person asked to dictate: it listens at once
+                if !dictation.recording { dictation.start() } // the person asked to dictate: it listens at once
             }
         }
     }

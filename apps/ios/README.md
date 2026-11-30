@@ -145,11 +145,11 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
   - „Diktat an Autark“: öffnet die App.
   - „Autark öffnen“: mit einem Chat oder auf Heute.
   
-  Der Chat ist jeweils ein Parameter (`ChatEntity` aus `chats.list`). Die sendenden Intents laufen ohne App-Fenster: `QuickCenter` startet die Verbindung, wartet bis 20 s auf den PC und sendet mit `files.upload` (bis 2 MiB, darüber `files.uploadChunk` in 2-MiB-Stücken) und `messages.send {conversationId, body, attachments, clientId}`.
-- **Steuerzentrale** (iOS 18, `ControlWidget`): „Autark öffnen“, „Screenshot senden“ (öffnet die App und sendet den neuesten Screenshot in den letzten Chat) und „Diktat“.
+  Der Chat ist jeweils ein Parameter (`ChatEntity` aus `chats.list`). Die sendenden Intents laufen ohne App-Fenster: `QuickCenter` startet die Verbindung, wartet bis 20 s auf den PC und sendet mit `files.upload` (bis 2 MiB, darüber `files.uploadChunk` in 2-MiB-Stücken). Einfach-Runde 2 Punkt 23 (30.11.2026): ohne gewählten Chat ist es eine **Aufgabe** durch die eine Aufgaben-Tür `tasks.addLine {text, clientId, attachments}` – erst als Beitrag ohne Chat in der `ShareInbox` gesichert, dann gesendet, sobald der Socket steht; mit Chat und „Antwort an Autark“ bleibt es `messages.send {conversationId, body, attachments, clientId}`.
+- **Steuerzentrale** (iOS 18, `ControlWidget`): „Autark öffnen“, „Screenshot senden“ (öffnet die App und gibt den neuesten Screenshot als Aufgabe) und „Diktat“.
 - **Sperrbildschirm-Widgets**: rund öffnet es die App, breit hat es die Knöpfe „Shot“ und „Diktat“.
 - **Share-Extension** `AutarkShare` für Bilder, Text und Links: Chat wählen, eine Zeile dazu, „Send“. Sie legt den Beitrag in die App Group `group.com.teydralab.autark` (`ShareInbox`), und die App sendet ihn, sobald ihr Socket steht.
-- **Diktat**: Die App nimmt auf (AAC). Der PC schreibt es mit (`voice.transcribe`), der Text geht als diktierte Nachricht (`speech:{source:'endpoint'}`) in den Chat. Kann der PC nicht transkribieren, geht die Aufnahme selbst.
+- **Diktat**: Die App nimmt als 16-kHz-WAV auf (jeder PC hört das lokal, wie die Stücke der Android-Blase), unter einer `clientId`, die beim Aufnehmen entsteht. „Senden“ legt es als Aufgabe in die `ShareInbox`; beim Senden schreibt der PC es mit (`voice.transcribe`) und die Aufgabe trägt die Worte. Kann ihn niemand hören, trägt sie die Aufnahme. Ein Wiederholen nach verlorener Antwort ergibt keine zweite Aufgabe.
 - **Links**: `autark://open`, `autark://chat/<id>`, `autark://dictate`, `autark://shot` (fragt vor dem Senden nach: jede App und jede Webseite kann den Link öffnen).
 
 **Ziele.** `AutarkWidgets` (Widget-Erweiterung, **iOS 18**: eine WidgetBundle mit `#available` stürzt unter iOS 17 ab, Apple-Forum 759670/762688) und `AutarkShare` (Share-Extension, iOS 17) liegen in `Autark.app/PlugIns`. Unter iOS 17 läuft die App ohne Live Activity, Widgets und Steuerelemente.
