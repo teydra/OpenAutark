@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { readPiece } from '../../../src/runtime/devices/sync/file-io.ts';
+import { readPiece } from '../../../src/runtime/devices/files/index.ts';
 import { DEVICE_TOKEN, fixture, request } from './fixture.ts';
 
 const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({

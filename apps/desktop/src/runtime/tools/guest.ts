@@ -80,7 +80,7 @@ export function admit(services: RuntimeServices, tool: ToolDef | undefined, call
   if (META_TOOLS.includes(tool.name)) return { error: `Name the tool to run in this company, not ${tool.name}.` };
   const { [DEVICE_ARG]: device, ...args } = call.args;
   if (device === undefined) return { args };
-  const pc = tool.remote && typeof device === 'string' ? resolveDevice(services, device) : undefined;
+  const pc = tool.remote ? resolveDevice(services, device) : undefined; // identity-sync P4: a PC's number (tools/placement.ts)
   if (!pc || 'error' in pc || !pc.self) return { error: 'A call from another PC or company runs on this PC, so it takes no other device.' };
   return { args };
 }

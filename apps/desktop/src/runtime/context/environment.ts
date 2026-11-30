@@ -2,7 +2,8 @@
 // the agent's own mode. Two parts:
 // KI-Runde 17.11.2026: every tool is in reach from every mode through tools.call, so no line here sends screen or web
 // work to another mode or another agent; a line names what this turn's offer really holds.
-// - stable (environmentSection): this PC (OS, name, the app's language), how the shells on Windows handle text
+// - stable (environmentSection): this PC (OS, name, the app's language), the numbers legend (identity-sync P4: users and
+//   devices by number, runtime/numbers – it changes only with a hire, a person or a device), how the shells on Windows handle text
 //   (windowsShellLine), profile.notes, the workspace, the person's own files, the data folder and memory (constant paths), how
 //   the agent searches the web (its engine's own search first), its screen tools and the one line on instruction files.
 //   The same agent, mode, engine and PC give the same text – nothing here moves by itself.
@@ -161,6 +162,7 @@ export function environmentSection(services: RuntimeServices, input: { agent: Ag
   const lines = [
     ENVIRONMENT_HEADER,
     `This PC: ${osName(system)}, named "${system.hostname}" – I run inside the Autark system on it, whose language is set to ${language}.`,
+    safe(() => services.numbers?.legend() ?? '', ''), // identity-sync P4: who user n and device n are – ids like 1.3.58 and device: 3 read as-is
     windowsShellLine(system.platform, process.env, tools.has('shell.exec')), // B-080: what the shells on Windows do with text
     notesLine(profile?.notes),
     workspaceLine(workspace),
@@ -246,7 +248,7 @@ export function companiesLine(services: RuntimeServices, offered: ReadonlySet<st
   const moves = !agent ? '' : ` – my record goes with me to the PC I work on; while mine is off ${agent.homes?.length
     ? 'a PC I am at home on goes on with me from my complete record'
     : 'I wait for it – agents.update homes names the PCs that go on with me'}`;
-  if (pcs.length) parts.push(`Linked PCs: ${named(pcs.map((pc) => `${cleanLabel(pc.name)} (${pc.online ? 'online' : 'offline'})`))}${moves}`);
+  if (pcs.length) parts.push(`Linked PCs: ${named(pcs.map((pc) => `${pc.n !== undefined ? `${pc.n} ` : ''}${cleanLabel(pc.name)} (${pc.online ? 'online' : 'offline'})`))}${moves}`);
   return `${parts.join(' · ')}.`;
 }
 

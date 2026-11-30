@@ -15,6 +15,7 @@
 // Owns: schedule CRUD, timing and firing. Never: runs agents (the dispatcher claims wakes).
 
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
+import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { RuntimeServices, Scheduler } from '../contracts.ts';
@@ -152,7 +153,8 @@ export class SchedulerImpl implements Scheduler {
     if (input.kind === 'reminder' && input.ownerId === HUMAN_ID) throw new WorkforceError('bad_request', 'Reminders belong to agents; the person keeps a time as a to-do (its at).');
     if (input.ownerId !== HUMAN_ID && this.repo.activeCount(input.ownerId) >= this.o.maxAgentSchedules) throw new WorkforceError('conflict', 'Too many active schedules for this agent.');
     const schedule: Schedule = {
-      id: newId('sch', now), ownerId: input.ownerId, kind: input.kind, title: input.title.trim() || input.kind, spec: anchoredSpec(input.spec, now),
+      // identity-sync P4: a new schedule's id is this device's next stamp of its owner (runtime/numbers syncedId)
+      id: syncedId(this.s.db, 'sch', now, input.ownerId), ownerId: input.ownerId, kind: input.kind, title: input.title.trim() || input.kind, spec: anchoredSpec(input.spec, now),
       payload: input.payload ?? {}, runs: 0, active: input.active ?? true, createdAt: now,
     };
     if (input.conversationId) schedule.conversationId = input.conversationId;

@@ -11,6 +11,7 @@ import {
 } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
+import { isStamp } from '../../shared/stamp.ts';
 
 /** The two modes, as the About card and the Security page name them, with the About card's sentence. */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
@@ -253,7 +254,8 @@ type ChangeOrigin =
 export function changeOrigin(by: SecurityActor): ChangeOrigin {
   if (by.kind !== 'other') {
     const origin: ChangeOrigin = { kind: 'actor', role: ACTOR_ROLES[by.kind], name: by.name };
-    if (by.kind === 'agent' && by.id?.startsWith('ag_')) origin.href = `#/team/${encodeURIComponent(by.id)}`;
+    // A team agent's id is an old ag_ id or a stamp (identity-sync P4); an external agent's is neither.
+    if (by.kind === 'agent' && by.id && (by.id.startsWith('ag_') || isStamp(by.id))) origin.href = `#/team/${encodeURIComponent(by.id)}`;
     return origin;
   }
   switch (by.name) {

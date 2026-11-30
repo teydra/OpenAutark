@@ -157,7 +157,8 @@ sockets at once.
 ### 3.1 Two number lists and one ID shape
 - **Users**: one list, next free number forever – CEO = 1; employees and AI agents are users too (one org tree, "the same
   system"). Table `users(n, kind human|ai, name, title, manager → users.n, role ceo|member, status)`; person and agent
-  details stay in their tables keyed by `n`. Agent folders become `agents/<n>/`.
+  details stay in their tables keyed by `n`. Agent folders become `agents/<n>/`. (Built differently, §4 "Built": person
+  and agent rows keep their ids and folders; `users.ref` names the row.)
 - **Devices**: one list – `devices(n, user, kind pc|phone|web, name, key, commOnly, addedBy, addedAt, removedAt)`.
   Every device of a person is technically identical. Phones, a person's browser, push subscriptions and ADB phones stop
   being separate stores: ADB phones stay caps of the PC they hang on.
@@ -284,6 +285,68 @@ peers hear "update". Version N+1 removes the converter. Steps:
 6. **One fallback for everything** (a device that missed N, a conflicting table, a failed apply): keep the device key,
    drop the synced data, pull the company fresh; local-only rows (runs, wakes, read marks) are lost, logged once in
    STATUS.md. No second ID format and no translation table survive N.
+
+### Built 30.11.2026 (P4) – users and devices get numbers, nothing else is renumbered
+
+**Decision.** Steps 2–4 above are not built. Users and devices get their numbers (what stamps, vectors, the legend and
+`device: 3` need); existing chats, tasks, messages, agents and people keep their ids for ever (the tasks plan §2.2/§4);
+every new synced thing gets a stamp from its birth. Why, by the owner's rules:
+1. *One id per thing.* An id that never changes is one id. Renumbering gives every old entry a second id at the moment of
+   conversion, and every place that holds the old one outside the tables – agent memory files and SYSTEM.md, notes, a task
+   id the person wrote down, an exported chat.json, a bridge's link, a phone's outbox – then points nowhere or needs the
+   translation table the rules forbid.
+2. *Short numbers used as-is.* A stamp is used as-is from its birth, an old id as-is too; both are opaque text and
+   nothing branches on the form (`isStamp` only where an outside value must be told apart, e.g. a notification's tag).
+3. *Least risk to the real data.* Company-2 alone (1.6 GB) holds 15,545 messages, 751,260 run items and 382,262 context
+   items; a renumber would rewrite most of them plus folders and memory files, on devices that first have to agree on one
+   table (freeze, table, spread). The converter as built writes two small lists (26 users and 14 devices at most on the
+   owner's data) and no other row.
+4. *Simplest robust mechanism.* No freeze, no spread, nothing to delete in N+1: the converter is the function every start
+   runs for rows without a number (`runtime/numbers/ensure.ts`), and two devices' lists meet by the one rule that also
+   settles two acceptances made while apart (§3.1, `merge.ts`).
+
+**How.** Migration 120: `users(n, ref, kind, added_at, added_by)` (name, title, manager, role and status are read from
+the person's or agent's own row – no copy), `devices.n / user_n / added_by / added_at / comm_only`, `stamp_counters`
+(this device's counter per user, local, written before a stamp leaves). Migration 121, one transaction, idempotent:
+numbers the existing rows in an order every device of a company computes alike – users: the owner (`human`) 1, then
+people and agents by creation time (id on ties; archived and invited ones too, numbers are for ever); devices: the PCs by
+the time their id carries (`newId('dev')` at a PC's first start, so the company's first PC is 1), then phones and browsers
+by pairing time; removed rows and an employer's PC (`joinedAs: 'employee'`, another company) get none. Numbers then come
+in at the doors where users and devices come in today: `DevicesRepo.upsert` (pairing, a phone or browser accepted, the
+roster, this device's own row), a hire (`Org.create`), a person added (`PeopleService.save`, `ensureOwner`). New agents,
+spaces, schedules and chats take `syncedId` – this device's next stamp of the acting user – **once P6 switches it on**
+(`createNumbers({ stampIds: true })`, off until then): before the sync takes the lists first, two linked devices can hold
+the same number for a while – a PC that joins numbers itself 1 at its first start, an employee's PC numbers its own
+company – and today's sync would merge two different chats both called `1.1.1` into one row (the unit test of an
+employee's PC hit exactly that, `UNIQUE constraint failed: conversations.id`). With the lists taken first at every link,
+the later device moves and re-stamps before any other unit travels. Until then those ids keep the old shape.
+
+**Example (company-2, the owner's main company).** Users 1 = `human` (CEO), 2 = `ag_n032ch2x` (Lukas, the first Manager),
+3 = Clara … 26; devices 1 = teydra-server, 2 = teydra-notebook – both PCs compute the same two numbers, since both hold the
+same two PC ids – and 3–14 the phones by pairing. Lukas keeps `ag_n032ch2x`, his folder `agents/ag_n032ch2x/` and every
+line and chat he wrote; the legend says "2 Lukas (AI, Persönlicher Manager · …)". The first chat made on the server after
+the update (with stamps on) is `1.1.1`; a chat Lukas starts on the notebook is `2.2.1`; a phone known only to the notebook that also took
+3 there moves to the next free number at the two PCs' first link and re-stamps nothing (phones make no stamps before P8).
+
+**Where two devices still differ** (phones known to one PC only, an agent made on one PC while the other still ran the old
+version, a device paired twice while its acceptors were apart), the lists settle at the devices' first link: `numbers.take`
+merges a whole exchange (the same entry keeps one number; of two entries with one number the earlier `addedAt` keeps it,
+the other takes the next free number above both lists), and `numbers.put` – the way P6 keeps the lists, as units keyed by
+number – stores one entry that won by the version order, the local holder of that number moving to the next free one.
+Every number given or moved is announced as `numbers.changed`, so the sync sends it on; a moved PC or user re-stamps its
+stamp ids and every reference to them, whole or quoted in JSON (`restamp.ts`). Only stamps that are some row's id are rewritten: a CLI
+version "2.1.332" in `managed_paths` and `kv` – found on the owner's data – looks like a stamp and stays.
+
+**Fallback.** The device key is never touched; `db/upgrade.ts` makes its pre-update copy before 120/121 run; while a
+device has no number (a failed numbering, a fake) `syncedId` hands out an old-shape id and nothing waits; a wrong list is
+set right by the next `take` from any linked device of the company – the lists are pulled fresh, no data is dropped.
+
+**Proven** on copies of the owner's four databases (schema 114 → 121): 120 + 121 took 412 ms on company-2 (1.6 GB) and
+25 / 13 / 11 ms on companies 3–5; every table besides `meta` is byte-identical by a content hash of all its rows; a second
+run numbers 0 users and 0 devices; a worst-case re-stamp (user 2 and device 1 moved) changes 0 values on all four
+(251 ms on company-2, rolled back). Not switched to stamps yet: messages (the page makes a line's id – the one-id rule of
+the chat store – until pages and phones stamp themselves, P8), tasks (after the tasks lane's "nothing branches on the id's
+form"), people (`isPersonId` is a form check in ~60 files), knowledge items, accounts and calendar rows.
 
 ## 5. Implementation packages (in order)
 

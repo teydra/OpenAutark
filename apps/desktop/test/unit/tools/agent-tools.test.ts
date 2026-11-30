@@ -31,9 +31,10 @@ function rig() {
     runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined },
     db: { get: () => undefined },
     devices: {
-      self: () => ({ id: 'dev_self', name: 'This PC', kind: 'pc', status: 'active' }),
-      list: () => [{ id: 'dev_self', name: 'This PC', kind: 'pc', status: 'active' }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'active' }],
+      self: () => ({ id: 'dev_self', name: 'This PC', kind: 'pc', status: 'active', n: 1 }),
+      list: () => [{ id: 'dev_self', name: 'This PC', kind: 'pc', status: 'active', n: 1 }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'active', n: 2 }],
     },
+    numbers: { device: (n: number) => (n === 5 ? { n: 5, name: 'Attic', removedAt: 1 } : undefined) }, // a removed PC is no longer in devices.list
     secrets: { redact: (text: string) => text },
     log: { debug() {}, info() {}, warn() {}, error() {} },
   } as unknown as RuntimeServices;
@@ -77,13 +78,13 @@ test('a team of three is one call with results per hire, all reporting to the ma
 
 test('agents.create takes a home device like agents.update', async () => {
   const { org, manager, run } = rig();
-  const away = await run(manager, 'agents.create', { name: 'Tara', role: 'Render worker', device: 'Tower' });
+  const away = await run(manager, 'agents.create', { name: 'Tara', role: 'Render worker', device: 2 }); // identity-sync P4: PCs by number
   assert.equal(away.failed, false, away.text);
   assert.equal(away.data.worksOn, 'Tower');
   assert.equal(org.get(away.data.agentId as string)?.deviceId, 'dev_tower', 'it runs on its home PC');
-  const here = await run(manager, 'agents.create', { name: 'Hana', role: 'Helper', device: 'this' });
+  const here = await run(manager, 'agents.create', { name: 'Hana', role: 'Helper', device: 1 });
   assert.equal(org.get(here.data.agentId as string)?.deviceId, undefined, 'this PC is the default');
-  assert.match((await run(manager, 'agents.create', { name: 'Ivo', role: 'Helper', device: 'Attic' })).text, /No linked PC is called "Attic"/);
+  assert.match((await run(manager, 'agents.create', { name: 'Ivo', role: 'Helper', device: 5 })).text, /Attic \(5\) was removed/);
   assert.ok(!org.list().some((agent) => agent.name === 'Ivo'), 'nothing hired for an unknown PC');
 });
 

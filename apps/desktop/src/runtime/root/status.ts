@@ -65,6 +65,8 @@ export interface StatusFacts {
   /** Only when the disk is low. */
   disk?: { freeGb: number };
   boot?: { phase: string; attempts: number; lastError?: string; repair?: string };
+  /** identity-sync P4: this device's number and its user's (runtime/numbers); {} while it has none. */
+  numbers?: { device?: number; user?: number };
   problems: Problem[];
 }
 
@@ -183,6 +185,12 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
     else out.push(line('ok', 'Settings', 'settings.json applied'));
   }
   for (const file of facts.files ?? []) out.push(line('needs you', 'Open files', `${file.label}: ${excerpt(file.problem, 100)} – its last good state stays in use until the file is fixed`));
+  if (facts.numbers) {
+    const { device, user } = facts.numbers;
+    out.push(device !== undefined && user !== undefined
+      ? line('ok', 'Numbers', `this device is ${device}, its user ${user} – new chats, agents, spaces and schedules take stamps ${user}.${device}.n`)
+      : line('fallback', 'Numbers', 'this device has no number yet – new things take old-shape ids until a start or a link gives one (runtime/numbers)'));
+  }
   if (facts.disk) out.push(line('needs you', 'Disk', `only ${facts.disk.freeGb.toFixed(1)} GB free on this PC – make room (temp files, caches, build output)`));
   return out;
 }
@@ -276,6 +284,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
     return { ...(notice ? { notice } : {}), held };
   });
   facts.files = quiet(() => { const list = openFileProblems.list().map(({ label, problem }) => ({ label, problem })); return list.length ? list : undefined; });
+  facts.numbers = quiet(() => (s.numbers ? s.numbers.self() ?? {} : undefined));
   facts.disk = quiet(() => {
     const free = (sources.disk ?? freeBytes)(s.paths.data);
     return free !== undefined && free < DISK_TELL_BYTES ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;

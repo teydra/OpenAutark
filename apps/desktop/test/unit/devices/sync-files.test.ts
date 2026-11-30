@@ -23,7 +23,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { FileSync } from '../../../src/runtime/devices/sync/files.ts';
-import { replaceWithSync } from '../../../src/runtime/devices/sync/file-io.ts';
+import { putInPlaceSync } from '../../../src/runtime/devices/files/index.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { needBlob, onArrival } from '../../../src/runtime/devices/sync/blobs.ts';
 import { settingsPatch } from '../../../src/runtime/devices/sync/settings.ts';
@@ -463,9 +463,9 @@ test('B-087: the same bytes with a later time are kept; a big copy waits for its
   const target = path.join(b.data, 'big.bin');
   const busy = () => { throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }); };
   await writeFile(temp, Buffer.alloc(5 * 1024 * 1024));
-  assert.throws(() => replaceWithSync(temp, target, busy), /EBUSY/, 'over 4 MiB: no long synchronous copy');
+  assert.throws(() => putInPlaceSync(temp, target, busy), /EBUSY/, 'over 4 MiB: no long synchronous copy');
   await writeFile(temp, 'small');
-  replaceWithSync(temp, target, busy);
+  putInPlaceSync(temp, target, busy);
   assert.equal(await readFile(target, 'utf8'), 'small', 'a small one is copied over');
 });
 

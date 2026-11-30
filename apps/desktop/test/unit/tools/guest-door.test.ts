@@ -29,7 +29,7 @@ function rig() {
   const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   services.runs = runs as unknown as RuntimeServices['runs'];
   services.modes = { get: () => GENERAL } as unknown as RuntimeServices['modes'];
-  services.devices = { self: () => ({ id: 'dev_desk', name: 'Desk' }), list: () => [{ id: 'dev_desk', name: 'Desk', kind: 'pc', status: 'online', self: true }, { id: 'dev_note', name: 'Notebook', kind: 'pc', status: 'online', self: false }] } as unknown as RuntimeServices['devices'];
+  services.devices = { self: () => ({ id: 'dev_desk', name: 'Desk' }), list: () => [{ id: 'dev_desk', name: 'Desk', kind: 'pc', status: 'online', self: true, n: 1 }, { id: 'dev_note', name: 'Notebook', kind: 'pc', status: 'online', self: false, n: 2 }] } as unknown as RuntimeServices['devices'];
   const registry = new Registry({ services: () => services });
   services.tools = registry;
   const ran: Array<{ args: Record<string, unknown>; agent: string; runId: string; fromPc?: string }> = [];
@@ -108,8 +108,8 @@ test('a guest refusal before the tool runs is journaled and thrown: nothing ran'
   const bad = journal(guestRunId({ runId: 'run_bad' }, { kind: 'pc', id: 'dev_note' }));
   assert.deepEqual(bad.map((item) => item.kind), ['tool_call', 'tool_result'], 'the refusal is journaled');
   await assert.rejects(runRemoteTool(services, { name: 'no.such', args: {}, agentId: 'ag_far', runId: 'run_bad', callId: 'b2' }, 'dev_note', signal()), /no\.such does not run on another PC/);
-  await assert.rejects(runCompanyTool(services, { name: 'shell.exec', args: { command: 'x', device: 'Notebook' }, agentId: 'ag_x', runId: 'run_x', from: 'Side Shop' }, signal()), /runs on this PC, so it takes no other device/);
-  const here = await runCompanyTool(services, { name: 'shell.exec', args: { command: 'x', device: 'this' }, agentId: 'ag_x', runId: 'run_x', from: 'Side Shop' }, signal());
-  assert.equal(textOf(here), 'ran x #1', 'a device naming this PC is no other one');
+  await assert.rejects(runCompanyTool(services, { name: 'shell.exec', args: { command: 'x', device: 2 }, agentId: 'ag_x', runId: 'run_x', from: 'Side Shop' }, signal()), /runs on this PC, so it takes no other device/);
+  const here = await runCompanyTool(services, { name: 'shell.exec', args: { command: 'x', device: 1 }, agentId: 'ag_x', runId: 'run_x', from: 'Side Shop' }, signal());
+  assert.equal(textOf(here), 'ran x #1', 'this PC by its number (identity-sync P4) is no other one');
   assert.equal(ran.length, 1);
 });

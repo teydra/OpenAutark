@@ -3,10 +3,12 @@
 // of this system's own disks, no part of the app's data, the folder (or the one above it – then it is made) is there
 // and changing files in it is open to the agent under this PC's security rules; else it says why, and the agent hears
 // that once on the PC it runs on (share.ts). One mirror per folder (round 3): agents with the same home project share
-// it, and it reaches every PC one of them is at home on. Each PC remembers every file as it last saw it and, per home
-// PC, the version both agreed on (share-tree.ts). A change goes at once (a watch on the folder, gathered for LOOK_MS)
-// and at link-up as the whole list in numbered pages; what the other PC holds is taken by share-take.ts.
-// Round 3 (review R3): the folder has an identity (share-tree.ts rootId). Before and after every look this PC checks
+// it, and it reaches every PC one of them is at home on. The folder is the root home:<agent> of the one file engine
+// (devices/files/roots.ts: which paths travel; files/scan.ts: the walk, the look and the link guard; pieces served by
+// files/engine.ts readPiece). Each PC remembers every file as it last saw it and, per home PC, the version both agreed
+// on (share-tree.ts). A change goes at once (a watch on the folder, gathered for LOOK_MS) and at link-up as the whole
+// list in numbered pages; what the other PC holds is taken by share-take.ts.
+// Round 3 (review R3): the folder has an identity (files/scan.ts rootId). Before and after every look this PC checks
 // that the folder is still there and still that one (alive); if not, the mirror stops, nothing it saw is told – a
 // missing folder never reads as its files deleted – and the agent hears it once. It starts again when a folder is
 // there (another one starts fresh: nothing counts as deleted on either side). A file that cannot be read stays as it
@@ -23,9 +25,11 @@ import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { localAbsolute } from '../landing.ts';
-import { readPiece } from './file-io.ts';
 import { haveOf, take, type ListPage, type Mirror, type TakeCtx } from './share-take.ts';
-import { Guard, carried, forgetIndex, freshIndex, inside, look, readIndex, rootId, walk, writeIndex, type Have } from './share-tree.ts';
+import { Guard, ROOTS, inside, look, readPiece, rootId, walk } from '../files/index.ts';
+import { forgetIndex, freshIndex, readIndex, writeIndex, type Have } from './share-tree.ts';
+
+const HOME = ROOTS.home;
 
 const PAGE = 500;
 /** Changes the watch reports gather this long before they are looked at. */
@@ -205,7 +209,7 @@ export class ProjectShare {
   // ---------------------------------------------------------------- this PC's changes
 
   private soon(mirror: Mirror, rel: string): void {
-    if (rel && !carried(rel)) return;
+    if (rel && !HOME.carries(rel)) return;
     mirror.queued.add(rel);
     mirror.timer ??= unref(setTimeout(() => { mirror.timer = undefined; void this.run(mirror, () => this.lookQueued(mirror)); }, LOOK_MS));
   }
@@ -215,7 +219,7 @@ export class ProjectShare {
     const queued = [...mirror.queued];
     mirror.queued.clear();
     if (!queued.length || !this.alive(mirror)) return;
-    const guard = new Guard(mirror.root);
+    const guard = new Guard(mirror.root, HOME);
     const rels = new Set<string>();
     if (queued.includes('')) for (const rel of await this.all(mirror)) rels.add(rel);
     else {
@@ -223,15 +227,15 @@ export class ProjectShare {
       for (const rel of queued) {
         rels.add(rel);
         for (const key of known) if (key.startsWith(`${rel}/`)) rels.add(key);
-        const folder = inside(mirror.root, rel)!;
-        if (realDir(folder) && await guard.ok(`${rel}/x`)) for (const below of await walk(folder)) rels.add(`${rel}/${below}`);
+        const folder = inside(mirror.root, rel, HOME)!;
+        if (realDir(folder) && await guard.ok(`${rel}/x`)) for (const below of await walk(folder, HOME)) rels.add(`${rel}/${below}`);
       }
     }
     this.announce(mirror, await this.changed(mirror, rels, guard));
   }
 
   private async all(mirror: Mirror): Promise<Set<string>> {
-    return new Set([...await walk(mirror.root), ...Object.keys(mirror.index.files)]);
+    return new Set([...await walk(mirror.root, HOME), ...Object.keys(mirror.index.files)]);
   }
 
   /**
@@ -313,7 +317,7 @@ export class ProjectShare {
     if (!this.s.devices.online(peer)) return;
     void this.run(mirror, async () => {
       if (!this.alive(mirror)) return;
-      this.announce(mirror, await this.changed(mirror, await this.all(mirror), new Guard(mirror.root)));
+      this.announce(mirror, await this.changed(mirror, await this.all(mirror), new Guard(mirror.root, HOME)));
       if (this.mirrors.get(mirror.key) !== mirror) return;
       const entries = Object.entries(mirror.index.files).map(([rel, seen]) => haveOf(rel, seen));
       const id = randomUUID();
@@ -352,8 +356,8 @@ export class ProjectShare {
     if (!this.of(agentId)) this.refresh();
     const mirror = this.of(agentId);
     if (p.op === 'get') {
-      const file = mirror && typeof p.rel === 'string' && typeof p.offset === 'number' ? inside(mirror.root, p.rel) : undefined;
-      const piece = file && await new Guard(mirror!.root).ok(p.rel as string) ? await readPiece(file, p.offset as number) : undefined; // never through a link
+      const file = mirror && typeof p.rel === 'string' && typeof p.offset === 'number' ? inside(mirror.root, p.rel, HOME) : undefined;
+      const piece = file && await new Guard(mirror!.root, HOME).ok(p.rel as string) ? await readPiece(file, p.offset as number) : undefined; // never through a link
       if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
       return piece;
     }
@@ -364,7 +368,7 @@ export class ProjectShare {
     }
     if (p.op === 'want') { this.offer(mirror, from); return { ok: true }; }
     if (p.op !== 'have' || !Array.isArray(p.entries)) throw new WorkforceError('bad_request', 'Unknown home project request.');
-    const entries = (p.entries as Array<Partial<Have>>).filter((entry): entry is Have => typeof entry?.rel === 'string' && typeof entry.sha === 'string' && typeof entry.mtime === 'number' && carried(entry.rel))
+    const entries = (p.entries as Array<Partial<Have>>).filter((entry): entry is Have => typeof entry?.rel === 'string' && typeof entry.sha === 'string' && typeof entry.mtime === 'number' && HOME.carries(entry.rel))
       .map((entry) => ({ rel: entry.rel, sha: entry.sha, size: Number(entry.size) || 0, mtime: entry.mtime }));
     const list: ListPage | undefined = typeof p.list === 'string' && Number.isInteger(p.page) && (p.page as number) >= 0 ? { id: p.list, page: p.page as number, end: p.end === true, first: p.first === true } : undefined;
     // Answered at once: the sender never waits inside its own queue. Before anything is written, this PC's rules and

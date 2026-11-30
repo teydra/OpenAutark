@@ -1,0 +1,131 @@
+// Lists from another device (identity-sync §3.1 "who gives numbers"): `take` merges a whole list exchange (merge.ts) and
+// `put` stores one entry that won by the sync's version order (P6 keeps the lists as units keyed by number). Either way a
+// local entry that held the number moves to the next free number above both, an entry known here under another number
+// takes the arriving one, and every stamp whose user or PC number moved is rewritten (restamp.ts) – one transaction; an
+// agent whose stamp id moved takes its folders along (after the commit).
+// Owns: those two ways in and the folder move. Never: decides which entry wins (merge.ts, the sync's version order).
+
+import { createHash } from 'node:crypto';
+import { existsSync, renameSync } from 'node:fs';
+import path from 'node:path';
+import type { Db } from '../db/database.ts';
+import type { Logger } from '../contracts.ts';
+import { fingerprintOf, fromB64url } from '../devices/keys.ts';
+import { deviceEntries } from './entries.ts';
+import { mergeNumbers } from './merge.ts';
+import { restamp } from './restamp.ts';
+import { deviceRow, moveNumbers, nextDeviceNumber, nextUserNumber, userByNumber, userByRef, userRows, type DeviceRow } from './store.ts';
+import type { DeviceEntry, Renumbered, UserEntry } from './types.ts';
+
+type Announce = (list: 'users' | 'devices', n: number) => void;
+
+const deviceIdentity = (entry: Pick<DeviceEntry, 'key' | 'ref'>): string => (entry.key ? `key:${entry.key}` : `ref:${entry.ref ?? ''}`);
+const isPc = (row: DeviceRow | undefined) => row?.kind === 'pc';
+
+/** Numbers.take (types.ts): merge both lists, move my numbers, add what I lacked, re-stamp – one transaction. */
+export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, ownerN: number): Renumbered {
+  return db.tx(() => {
+    const users = mergeNumbers(userRows(db).map((row) => ({ id: row.ref, n: row.n, at: row.addedAt })), theirs.users.map((entry) => ({ id: entry.ref, n: entry.n, at: entry.addedAt ?? 0 })));
+    const myDevices = deviceEntries(db, ownerN, true);
+    const devices = mergeNumbers(myDevices.map((entry) => ({ id: deviceIdentity(entry), n: entry.n, at: entry.addedAt })), theirs.devices.filter((entry) => entry.key || entry.ref).map((entry) => ({ id: deviceIdentity(entry), n: entry.n, at: entry.addedAt })));
+    moveNumbers(db, 'users', users.mine);
+    moveNumbers(db, 'devices', devices.mine);
+    // Their numbers → the merged ones, for the user and the acceptor of a device I did not have.
+    const map = { user: (n: number) => users.numbers.get(theirs.users.find((user) => user.n === n)?.ref ?? '') ?? n,
+      device: (n: number) => devices.numbers.get(deviceIdentity(theirs.devices.find((device) => device.n === n) ?? { key: '' })) ?? n };
+    for (const ref of users.added) {
+      const entry = theirs.users.find((user) => user.ref === ref)!;
+      db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [users.numbers.get(ref)!, ref, entry.kind, entry.addedAt ?? 0]);
+    }
+    let addedDevices = 0;
+    for (const id of devices.added) {
+      const entry = theirs.devices.find((device) => deviceIdentity(device) === id)!;
+      if (addDevice(db, entry, devices.numbers.get(id)!, map)) addedDevices++;
+    }
+    // Phones and browsers make no stamps of their own yet (their lines are made by a PC, P8 changes that): their moves
+    // re-stamp nothing, so a version-like "2.4.1" in some text is never touched for them.
+    const pcMoves = new Map([...devices.mine].filter(([from]) => myDevices.find((entry) => entry.n === from)?.kind === 'pc'));
+    const restamped = restamp(db, users.mine, pcMoves);
+    return { users: [...users.mine], devices: [...devices.mine], added: { users: users.added.length, devices: addedDevices }, restamped: restamped.changed, ids: [...restamped.moved] };
+  });
+}
+
+/**
+ * Numbers.put (P6, types.ts): one entry that won by the sync's version order. Returns the stamp ids that moved (for the
+ * folder move) and announces every number that changed here, the arriving one too.
+ */
+export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }, announce: Announce): Array<[string, string]> {
+  const changed: Array<['users' | 'devices', number]> = [];
+  const ids = db.tx(() => {
+    if (input.list === 'users') {
+      const { entry } = input;
+      const holder = userByNumber(db, entry.n);
+      const free = Math.max(nextUserNumber(db), entry.n + 1);
+      const moved = new Map<number, number>();
+      if (holder && holder.ref !== entry.ref) { moved.set(holder.n, free); changed.push(['users', free]); }
+      const mine = userByRef(db, entry.ref);
+      if (mine && mine.n !== entry.n) moved.set(mine.n, entry.n);
+      moveNumbers(db, 'users', moved);
+      if (!mine) db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [entry.n, entry.ref, entry.kind, entry.addedAt ?? 0]);
+      changed.push(['users', entry.n]);
+      return restamp(db, moved, new Map()).moved;
+    }
+    const { entry } = input;
+    const row = (entry.key ? deviceRow(db, 'public_key', entry.key) : undefined) ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined);
+    const holder = deviceRow(db, 'n', entry.n);
+    const moved = new Map<number, number>();
+    const pcs = new Map<number, number>();
+    const free = Math.max(nextDeviceNumber(db), entry.n + 1);
+    if (holder && holder.id !== row?.id) { moved.set(holder.n!, free); if (isPc(holder)) pcs.set(holder.n!, free); changed.push(['devices', free]); }
+    if (row?.n !== undefined && row.n !== entry.n) { moved.set(row.n, entry.n); if (isPc(row)) pcs.set(row.n, entry.n); }
+    moveNumbers(db, 'devices', moved);
+    if (row) {
+      db.run(`UPDATE devices SET n = ?, user_n = ?, name = ?, comm_only = ?, added_by = ?, added_at = ?, revoked_at = COALESCE(?, revoked_at) WHERE id = ?`,
+        [entry.n, entry.user, entry.name, entry.commOnly ? 1 : 0, entry.addedBy ?? null, entry.addedAt, entry.removedAt ?? null, row.id]);
+    } else {
+      addDevice(db, entry, entry.n, { user: (n) => n, device: (n) => n });
+    }
+    changed.push(['devices', entry.n]);
+    return restamp(db, new Map(), pcs).moved;
+  });
+  for (const [list, n] of changed) announce(list, n);
+  return [...ids];
+}
+
+/**
+ * A device of the other side's list that this device had no number for: a row I keep without one (removed before it got
+ * one) takes the merged number; else it is stored as that list says (status offline). Until P5 a device row needs its
+ * link id (`ref`): an entry without one is left to the next exchange that names it. True when a row was added.
+ */
+function addDevice(db: Db, entry: DeviceEntry, n: number, map: { user(n: number): number; device(n: number): number }): boolean {
+  const fields = [n, map.user(entry.user), entry.addedBy === undefined ? null : map.device(entry.addedBy), entry.addedAt] as const;
+  const kept = (entry.key ? deviceRow(db, 'public_key', entry.key) : undefined) ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined);
+  if (kept) {
+    db.run('UPDATE devices SET n = ?, user_n = ?, added_by = ?, added_at = ? WHERE id = ? AND n IS NULL', [...fields, kept.id]);
+    return false;
+  }
+  const id = entry.ref;
+  if (!id) return false;
+  const kind = entry.kind === 'web' ? 'browser' : entry.kind;
+  const fingerprint = entry.key ? fingerprintOf(fromB64url(entry.key)) : createHash('sha256').update(id).digest('hex');
+  db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, status, self, paired_at, revoked_at, n, user_n, added_by, added_at, comm_only)
+          VALUES (?, ?, ?, ?, ?, ?, 'offline', 0, ?, ?, ?, ?, ?, ?, ?)`,
+  [id, entry.name, kind, kind === 'pc' ? 'home' : 'client', fingerprint, entry.key || null, entry.addedAt, entry.removedAt ?? null, ...fields, entry.commOnly ? 1 : 0]);
+  return true;
+}
+
+/**
+ * An agent whose stamp id moved takes its folders along: <data>/agents/<id> (SYSTEM.md, agent.json, its skills) and
+ * <workspace>/agents/<id> (agent-core/layout.ts, skills/service.ts). Best effort after the commit; a failure is logged.
+ */
+export function moveFolders(roots: string[], ids: Array<[string, string]>, log?: Logger): void {
+  for (const root of roots) {
+    for (const [from, to] of ids) {
+      const source = path.join(root, 'agents', from);
+      const target = path.join(root, 'agents', to);
+      try { if (existsSync(source) && !existsSync(target)) renameSync(source, target); } catch (error) {
+        log?.warn('numbers: an agent folder did not move with its id', { from, to, error: String((error as Error)?.message ?? error) });
+      }
+    }
+  }
+}

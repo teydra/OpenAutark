@@ -39,8 +39,8 @@ export interface ToolOutput {
  */
 export const DEVICE_ARG = 'device';
 export const DEVICE_PROPERTY: JsonSchema = Object.freeze({
-  type: 'string', minLength: 1, maxLength: 120,
-  description: "A PC from devices.list or 'this'; default the PC I work on.",
+  type: 'integer', minimum: 1,
+  description: "A PC's number (legend, devices.list); default the PC I work on.",
 });
 
 /** Shared argument schemas: one text per meaning, used by every tool that takes that argument. */

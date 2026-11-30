@@ -36,6 +36,7 @@ import { checkPersonManager } from './manager.ts';
 import { offboard } from './offboard.ts';
 import { PeopleRepo, activePerson, cleanScopes } from './repo.ts';
 import { PersonTokens } from './tokens.ts';
+import { giveUser } from '../numbers/index.ts';
 
 export interface PeopleDeps {
   db: Db;
@@ -82,6 +83,7 @@ export class PeopleService {
       scopes: { spaces: 'all', startChats: true, assignAgents: true }, createdAt: now, updatedAt: now, joinedAt: now,
     };
     this.repo.save(owner);
+    giveUser(this.deps.db, HUMAN_ID, 'human', now); // the CEO is user 1 of a company made here (runtime/numbers)
     return this.withName(owner);
   }
 
@@ -150,6 +152,7 @@ export class PeopleService {
     next.updatedAt = now;
     this.deps.db.tx(() => {
       this.repo.save(next);
+      if (!current) giveUser(this.deps.db, id, 'human', now); // identity-sync P4: a person added is a user with the next free number
       const changed = Object.keys(input).filter((key) => key !== 'id');
       this.repo.audit(id, now, by, current ? 'updated' : 'created', { fields: changed });
     });

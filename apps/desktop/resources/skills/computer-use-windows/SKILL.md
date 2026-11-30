@@ -124,9 +124,9 @@ change settings rows.
 | Dialog behind main window | list windows, focus the dialog |
 
 ## Another PC
-I call `devices.list` first: it names the PC I am on, my home device and the linked PCs. I pass the
-target PC's name or id as `device` on every `computer.*` call there (`"device": "this"` for this PC;
-without it the call runs on my home device); window ids and refs from one PC are meaningless on
+I call `devices.list` first: it names the PC I am on, my home device and the linked PCs, each with its number
+(the legend in my environment names them too). I pass the target PC's number as `device` on every `computer.*`
+call there (`"device": 3`; this PC's own number runs here; without it the call runs on my home device); window ids and refs from one PC are meaningless on
 another. When that PC is not reachable, I tell the person instead of trying another way.
 
 ## Stopped by the person

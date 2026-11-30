@@ -51,11 +51,12 @@ test('files.read of a long file: the window fits under the tool-output cap, so i
 
 test('a cut output names the stored text and the files.read call that goes on after the shown lines', async () => {
   const long = numbered(600); // ~40k characters, as a shell.exec output
-  const { output, blobIds } = await finalizeOutput({ content: [{ type: 'text', text: long }] }, { secrets, files: store() }, 'shell.exec');
+  // identity-sync P4: the stored copy lies on this PC – the note names it by its number (device: 3).
+  const { output, blobIds } = await finalizeOutput({ content: [{ type: 'text', text: long }] }, { secrets, files: store(), numbers: { self: () => ({ user: 1, device: 3 }) } }, 'shell.exec');
   const shown = textOf(output);
   assert.equal(blobIds.length, 1);
   assert.ok(shown.length < 7_000);
-  const note = /\[output truncated: (\d+) chars, the first (\d+) shown; all (\d+) lines are stored – files\.read path: ("[^"]+"), device: "this", fromLine: (\d+)\]$/.exec(shown);
+  const note = /\[output truncated: (\d+) chars, the first (\d+) shown; all (\d+) lines are stored – files\.read path: ("[^"]+"), device: 3, fromLine: (\d+)\]$/.exec(shown);
   assert.ok(note, shown.slice(-300));
   const [, total, head, lines, stored, from] = note!;
   assert.deepEqual([Number(total), Number(lines)], [long.length, 600]);
@@ -68,7 +69,7 @@ test('a short first line and one line far past the cap: the first 6,000 characte
   const long = `Status: 200\n${'y'.repeat(100_000)}`;
   const { output } = await finalizeOutput({ content: [{ type: 'text', text: long }] }, { secrets, files: store() }, 'shell.exec');
   const shown = textOf(output);
-  const note = /\[output truncated: (\d+) chars, the first (\d+) shown; all (\d+) lines are stored – files\.read path: "[^"]+", device: "this", fromLine: (\d+)\]$/.exec(shown);
+  const note = /\[output truncated: (\d+) chars, the first (\d+) shown; all (\d+) lines are stored – files\.read path: "[^"]+", fromLine: (\d+)\]$/.exec(shown); // no number here yet: no device part
   assert.ok(note, shown.slice(-300));
   assert.equal(Number(note![2]), 6_000, 'not just "Status: 200"');
   assert.ok(shown.startsWith(long.slice(0, 6_000)));

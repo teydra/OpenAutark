@@ -1,7 +1,7 @@
 // 0.3.20 (Konrad #830): a new agent (agents.create tool and RPC) starts at home on all of the person's own PCs.
 // Umzug part 2, 21.11.2026 – Agent.homes (migration 113): the PCs an agent is at home on. Absent by default (column
 // '[]'); an edit stores the list of PC ids, each once, and [] clears it (org/patch.ts, store/agents.ts). agents.update
-// {homes} takes names or ids of the person's own PCs, stores their ids with the PC the agent runs on, answers with the
+// {homes} takes the numbers of the person's own PCs (identity-sync P4), stores their ids with the PC the agent runs on, answers with the
 // names, and says which name is none of those PCs; a move leaves the list as it is.
 // Owns: these assertions only. Never: the network, real timers or engines.
 
@@ -55,18 +55,18 @@ function rig() {
   return { org, manager, update, ctx };
 }
 
-test('agents.update {homes}: names of my own PCs become their ids, with the PC I run on; the answer names them; [] clears', async () => {
+test('agents.update {homes}: the numbers of my own PCs become their ids, with the PC I run on; the answer names them; [] clears', async () => {
   const { org, manager, update, ctx } = rig();
-  assert.equal(update.describe!({ homes: ['notebook'] } as never, ctx()).summary, `Update agent ${manager.name}: at home on Notebook`);
+  assert.equal(update.describe!({ homes: [2] } as never, ctx()).summary, `Update agent ${manager.name}: at home on Notebook`);
   assert.equal(update.describe!({ homes: [] } as never, ctx()).summary, `Update agent ${manager.name}: waits for its own PC`);
 
-  const out = await update.run({ homes: ['notebook'] } as never, ctx());
+  const out = await update.run({ homes: [2] } as never, ctx());
   assert.equal(out.isError, undefined);
   assert.deepEqual((out.structured as { homes?: string[] }).homes, ['Tower', 'Notebook']);
   assert.deepEqual(org.get(manager.id)?.homes, ['dev_t', 'dev_n'], 'ids, the PC I run on counted in');
 
-  await update.run({ homes: ['Tower', 'dev_n', 'this'] } as never, ctx());
-  assert.deepEqual(org.get(manager.id)?.homes, ['dev_t', 'dev_n'], 'each PC once, by name, id or "this"');
+  await update.run({ homes: [1, 2, 1] } as never, ctx());
+  assert.deepEqual(org.get(manager.id)?.homes, ['dev_t', 'dev_n'], 'each PC once, by its number (identity-sync P4)');
 
   const cleared = await update.run({ homes: [] } as never, ctx());
   assert.deepEqual((cleared.structured as { homes?: string[] }).homes, []);
@@ -75,18 +75,18 @@ test('agents.update {homes}: names of my own PCs become their ids, with the PC I
 
 test('agents.update {homes}: a PC that is not one of the person\'s own, or no PC at all, changes nothing and says so', async () => {
   const { org, manager, update, ctx } = rig();
-  const guest = await update.run({ homes: ['Notebook', 'Guest'] } as never, ctx());
+  const guest = await update.run({ homes: [2, 3] } as never, ctx());
   assert.equal(guest.isError, true);
   assert.equal((guest.content[0] as { text: string }).text, 'I am at home on the person\'s own PCs; Guest is not one of them.');
-  const unknown = await update.run({ homes: ['Attic'] } as never, ctx());
+  const unknown = await update.run({ homes: [9] } as never, ctx());
   assert.equal(unknown.isError, true);
-  assert.match((unknown.content[0] as { text: string }).text, /^No linked PC is called "Attic"\./);
+  assert.match((unknown.content[0] as { text: string }).text, /^No device has the number 9\./);
   assert.equal(org.get(manager.id)?.homes, undefined);
 });
 
 test('agents.update {device, homes} in one call: at home on the PC I move to and the ones I name; a later move keeps the list', async () => {
   const { org, manager, update, ctx } = rig();
-  await update.run({ agentId: manager.id, device: 'Notebook', homes: ['Tower'] } as never, { ...ctx(), agent: { ...ctx().agent, id: 'ag_other' } } as ToolContext);
+  await update.run({ agentId: manager.id, device: 2, homes: [1] } as never, { ...ctx(), agent: { ...ctx().agent, id: 'ag_other' } } as ToolContext);
   assert.equal(org.get(manager.id)?.deviceId, 'dev_n');
   assert.deepEqual(org.get(manager.id)?.homes, ['dev_n', 'dev_t']);
   org.update(manager.id, { deviceId: undefined });
@@ -105,7 +105,7 @@ test('agents.create: a hire is at home on this PC and the linked own PC, not on 
   assert.equal(mara.deviceId, undefined, 'it still runs here (no deviceId)');
   assert.equal(org.get(manager.id)?.homes, undefined, 'the agent that existed keeps what it has: no migration');
 
-  const moved = await create.run({ name: 'Nico', role: 'Research', device: 'Notebook' } as never, ctx());
+  const moved = await create.run({ name: 'Nico', role: 'Research', device: 2 } as never, ctx());
   assert.equal(moved.isError, undefined, JSON.stringify(moved.content));
   const nico = org.get((moved.structured as { agentId: string }).agentId)!;
   assert.equal(nico.deviceId, 'dev_n');
@@ -118,7 +118,7 @@ test('agents.create: a hire is at home on this PC and the linked own PC, not on 
 
 test('agents.update {device}: moving an agent to another PC does not write homes for it – only a new agent starts with them', async () => {
   const { org, manager, update, ctx } = rig();
-  await update.run({ device: 'Notebook' } as never, ctx());
+  await update.run({ device: 2 } as never, ctx());
   assert.equal(org.get(manager.id)?.deviceId, 'dev_n');
   assert.equal(org.get(manager.id)?.homes, undefined, 'the existing agent\'s homes come with 0.3.21 (ledger)');
 });
