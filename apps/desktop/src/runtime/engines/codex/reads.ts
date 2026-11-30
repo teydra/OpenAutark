@@ -7,14 +7,18 @@
 // `localAudio` (turn.ts codexInput; a turn with a recording lists once more when no listing in this process named
 // its model – after a restart the catalog may not re-list for 10 min). The owner's plan models were text+image only
 // on 29.10.2026 (live).
-// Owns: parsing these answers and the set of listed models that hear audio. Never: starts or stops a server,
-// stores accounts or limits (AccountService does), or reads token files.
+// Einfach-Runde 2 (30.11.2026, point 2): the account check is a reading through the ways (checkCodexAccount) – the running
+// server, else a process for that reading alone (server.ts reading()); it never makes a start/stop cycle.
+// Owns: parsing these answers, the order of the account check's ways and the set of listed models that hear audio.
+// Never: starts or stops a server itself (server.ts does), stores accounts or limits (AccountService does), or reads token files.
 
 import type { AccountCheck, EngineModel } from '../types.ts';
 import type { RpcClient } from './rpc.ts';
+import type { CodexServer } from './server.ts';
 import { isRecord, normalizeEffort, str } from '../shared.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { readRateLimits } from './limits-read.ts';
+import { tryWays } from '../../flow/ways.ts';
 
 /** Codex models the last listings reported with audio input (model ids are the same on every account). */
 const HEARING = new Set<string>();
@@ -60,12 +64,29 @@ export async function listCodexModels(rpc: Pick<RpcClient, 'request'>, efforts: 
   return out.filter((m) => !m.hidden);
 }
 
+type AccountRead = { details: boolean; now: () => number; seen: (rateLimits: unknown) => void };
+
+/**
+ * The account check, first way that runs:
+ * 1. the running server – free, and its account/rateLimits/updated pushes keep the numbers current meanwhile;
+ * 2. no reading without a process: auth.json holds only the login (never read here), the rollouts only Autark's own turns;
+ * 3. a process for this reading alone, which ends right after it by closing its input (server.ts reading()).
+ * Throws when Codex cannot start.
+ */
+export async function checkCodexAccount(server: Pick<CodexServer, 'running' | 'reading'>, input: AccountRead): Promise<AccountCheck> {
+  const read = (rpc: RpcClient) => readCodexAccount(rpc, input);
+  return (await tryWays<AccountCheck>([
+    { name: 'running server', skip: () => (server.running ? undefined : 'none runs'), run: () => server.reading(read) },
+    { name: 'own process', run: () => server.reading(read) },
+  ])).value;
+}
+
 /**
  * The account check on a running server: signed in or not, plan and email, and a ChatGPT plan's limits
  * (`details`: the reset credits' details too; `seen` gets the raw rate limits for later retry hints).
  * Limits are optional – a failed limits read leaves them out; no answer at all is 'error'.
  */
-export async function readCodexAccount(rpc: Pick<RpcClient, 'request'>, input: { details: boolean; now: () => number; seen: (rateLimits: unknown) => void }): Promise<AccountCheck> {
+export async function readCodexAccount(rpc: Pick<RpcClient, 'request'>, input: AccountRead): Promise<AccountCheck> {
   try {
     const read = await rpc.request<{ account?: unknown; requiresOpenaiAuth?: boolean }>('account/read', { refreshToken: false });
     const info = isRecord(read?.account) ? read.account : undefined;

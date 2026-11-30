@@ -101,7 +101,7 @@ export class AcpEngine implements Engine {
   /** A throwaway session that shows whether the agent is signed in and what it offers. */
   private async probe(account: Account): Promise<{ proc: AcpProcess; config?: SessionConfig; error?: unknown }> {
     const proc = await this.process(account);
-    const end = proc.beginTurn();
+    const end = proc.hold();
     try {
       const result = await proc.conn.request('session/new', { cwd: this.deps.cwd, mcpServers: [] }, 60_000);
       const config = parseConfig(result);
@@ -143,7 +143,7 @@ export class AcpEngine implements Engine {
     const proc = await this.process(account);
     const id = methodId ?? proc.info.authMethods[0]?.id;
     if (!id || !proc.info.authMethods.some((method) => method.id === id)) return false;
-    const end = proc.beginTurn();
+    const end = proc.hold();
     try {
       await proc.conn.request('authenticate', { methodId: id }, 5 * 60_000);
       this.offers.delete(account.id);

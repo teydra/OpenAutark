@@ -7,7 +7,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AccountServiceImpl, type AccountServiceDeps } from '../../../src/runtime/accounts/service.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
-import { AccountMonitor, REFRESH_MS, isStale, usageSummaries } from '../../../src/runtime/accounts/monitor.ts';
+import { AccountMonitor, QUIET_MS, REFRESH_MS, STALE_MS, isStale, usageSummaries } from '../../../src/runtime/accounts/monitor.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
@@ -208,7 +208,7 @@ test('usage.list while a stale reading is read again: what it answers is sent, s
   h.service.monitor.start();
   await h.settle();
   const sent = h.usage.length;
-  h.clock.advance(13 * MIN); // the PC slept or a read was late: past the quiet cadence's stale age
+  h.clock.advance(QUIET_MS + STALE_MS + MIN); // the PC slept or a read was late: past the quiet cadence's stale age
   let release!: () => void;
   h.holds.set('acc_c', new Promise<void>((resolve) => { release = resolve; }));
   h.answers.set('acc_c', { state: 'ok', plan: 'max', email: 'c@example.test', limits: { windows, readAt: h.clock.now() } });

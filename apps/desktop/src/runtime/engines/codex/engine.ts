@@ -39,7 +39,7 @@ import { ERR, ToolNames, nearestEffort, sameFolder, str } from '../shared.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { consumeResetCredit } from './reset-credit.ts';
-import { listCodexModels, readCodexAccount } from './reads.ts';
+import { checkCodexAccount, listCodexModels } from './reads.ts';
 
 export { threadGone } from './rpc.ts'; // Wave 2 (it lives with RpcError's codes)
 
@@ -60,7 +60,6 @@ export interface CodexEngineDeps {
   env?: NodeJS.ProcessEnv;
   /** A warning for the runtime log (CodexServer: why a connection closed). */
   log?: (message: string, data: Record<string, unknown>) => void;
-  lifecycle?: (message: string, data: Record<string, unknown>) => void;
   /** The real path of a thread's cwd (one more spelling to mark untrusted); default fs.realpath. */
   realpath?: (dir: string) => Promise<string>;
   /** Variables every agent shell gets (I02: gitSafeEnv; applied after Codex's KEY/SECRET/TOKEN excludes). */
@@ -115,7 +114,7 @@ export class CodexEngine implements Engine {
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
         onLimits: (params) => this.limitsPushed(account.id, params),
         onExit: () => { this.loaded.delete(account.id); },
-        log: this.deps.log, lifecycle: this.deps.lifecycle,
+        log: this.deps.log,
       });
       this.servers.set(account.id, server);
     }
@@ -130,16 +129,15 @@ export class CodexEngine implements Engine {
     for (const watcher of this.watchers.get(accountId) ?? []) watcher(limits, params.rateLimits);
   }
 
+  /** A reading (the catalog lists every 30 min): the running server, else a process of its own that ends right after. */
   async listModels(account: Account): Promise<EngineModel[]> {
-    const rpc = await (await this.server(account)).rpc();
-    return listCodexModels(rpc, this.efforts);
+    return (await this.server(account)).reading((rpc) => listCodexModels(rpc, this.efforts));
   }
 
+  /** The account and its limits – a reading that costs no process cycle (reads.ts checkCodexAccount, Einfach-Runde 2). */
   async checkAccount(account: Account, options: { details?: boolean } = {}): Promise<AccountCheck> {
-    let rpc;
-    try { rpc = await (await this.server(account)).rpc('account-check'); }
+    try { return await checkCodexAccount(await this.server(account), { details: options.details === true, now: this.now, seen: (raw) => this.lastLimits.set(account.id, raw) }); }
     catch { return { state: 'error', message: 'Codex is not installed or could not start.' }; }
-    return readCodexAccount(rpc, { details: options.details === true, now: this.now, seen: (raw) => this.lastLimits.set(account.id, raw) });
   }
 
   /** B-044: redeems one banked reset (reset-credit.ts – key per attempt, outcome as sent); a Codex that cannot start refuses with 'unavailable'. */

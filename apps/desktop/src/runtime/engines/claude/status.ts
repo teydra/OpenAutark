@@ -30,6 +30,7 @@ import { normalizeClaudeUsage } from '../../accounts/limits.ts';
 import { childEnv } from '../codex/server.ts';
 import { isRecord, tryJson } from '../shared.ts';
 import { parseInitialize, type ClaudeInit } from './models.ts';
+import { tryWays } from '../../flow/ways.ts';
 
 /**
  * Load only the account's user settings (`<CLAUDE_CONFIG_DIR>/settings.json`; managed policy always
@@ -59,8 +60,11 @@ const PROBE_REQUESTS = control('init', { subtype: 'initialize' }) + control('usa
 const PROBE_IDS = ['init', 'usage'];
 /** `auth status` and the probe: a cold Claude Code start (~290 MB binary) took 5–30 s on a loaded 8 GB PC (audit 23.10.); at 30 s three probes in a row got no answer, nothing was listed and the person read "No model is connected" (q2m3, live 02.11.2026). On a quiet PC about 1 s. */
 export const CHECK_TIMEOUT_MS = 90_000;
-/** A background check reuses a signed-in `auth status` this long, as long as its probe reads the limits (the monitor's quiet cadence). */
-export const STATUS_REUSE_MS = 10 * 60_000;
+/**
+ * A background check reuses a signed-in `auth status` this long, as long as its probe reads the limits through that sign-in.
+ * Four quiet readings an hour (monitor.ts QUIET_MS) ask it once: five CLI starts an hour instead of twelve (Einfach-Runde 2).
+ */
+export const STATUS_REUSE_MS = 60 * 60_000;
 type ClaudeAuthStatus = ReturnType<typeof parseClaudeStatus>;
 
 /**
@@ -128,18 +132,37 @@ export class ClaudeStatus {
     return childEnv(this.env, { ...NO_CLI_CRON, CLAUDE_CONFIG_DIR: account.home });
   }
 
-  /** `background` (the monitor's own reads): see STATUS_REUSE_MS – a sign-in, a new connection or a used reset always asks `auth status`. */
+  /**
+   * The account check, first way that runs (Einfach-Runde 2, point 2: an idle reading is one process, not two):
+   * 1. no running Claude process can be asked – each turn is a process of its own, and a running one pushes its limits;
+   * 2. no process for the sign-in: in a background check (the monitor's own reads), the `auth status` that said signed in
+   *    less than STATUS_REUSE_MS ago, when the probe reads limits through that same sign-in on the same plan;
+   * 3. `auth status` and the probe – a sign-in, a new connection or a used reset always asks it.
+   * Each process ends right after its answer (the probe's input closes; accounts/cli.ts runCli).
+   */
   async check(exe: Executable, account: Account, options: { background?: boolean } = {}): Promise<AccountCheck> {
-    const known = options.background ? this.signedIn.get(account.id) : undefined;
-    if (known && this.now() - known.at < STATUS_REUSE_MS) {
-      const probe = await this.probe(exe, account);
-      const email = probe.init?.account?.email;
-      // read through this sign-in, the same one on the same plan: no second process; else `auth status` decides (the probe
-      // stays cached) – a switch to Free (no plan the probe names) or another plan shows at the next reading, not 10 min later
-      if (!probe.failed && probe.usage.limits && (!email || !known.status.email || email === known.status.email) && samePlan(known.status.plan, probe.usage.plan)) {
-        return this.reading(known.status, probe);
-      }
-    }
+    const known = this.signedIn.get(account.id);
+    return (await tryWays<AccountCheck>([
+      {
+        name: 'known sign-in',
+        skip: () => (!options.background ? 'a check whose result shows' : !known || this.now() - known.at >= STATUS_REUSE_MS ? 'no recent sign-in' : undefined),
+        run: async () => {
+          const probe = await this.probe(exe, account);
+          const email = probe.init?.account?.email;
+          // read through this sign-in, the same one on the same plan: no second process; else `auth status` decides (the probe
+          // stays cached) – a switch to Free (no plan the probe names) or another plan shows at this reading
+          if (!probe.failed && probe.usage.limits && (!email || !known!.status.email || email === known!.status.email) && samePlan(known!.status.plan, probe.usage.plan)) {
+            return this.reading(known!.status, probe);
+          }
+          throw new Error('the probe did not read this sign-in');
+        },
+      },
+      { name: 'auth status', run: () => this.withStatus(exe, account) },
+    ])).value;
+  }
+
+  /** `auth status`, then the probe of a signed-in account. */
+  private async withStatus(exe: Executable, account: Account): Promise<AccountCheck> {
     // `auth status` takes no --setting-sources: it runs in temp so no project settings (apiKeyHelper, env) apply.
     const status = await runCli(this.supervisor, exe, ['auth', 'status', '--json'], {
       env: this.envFor(account), cwd: this.tempDir, timeoutMs: this.timeoutMs, owner: `claude-status:${account.id}`, graceMs: this.graceMs, group: claudeLogin(account.id),

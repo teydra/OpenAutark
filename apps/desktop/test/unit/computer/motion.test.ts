@@ -9,7 +9,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clickPath, dragPath, flatSteps, MAX_PATH_STEPS, movePath, pathTimeout, retime, wheelPath } from '../../../src/runtime/computer/motion.ts';
+import { clickPath, dragPath, flatSteps, MAX_PATH_STEPS, movePath, retime, wheelPath } from '../../../src/runtime/computer/motion.ts';
+import { deadlineOf } from '../../../src/runtime/computer/protocol.ts';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import { computerTools } from '../../../src/runtime/computer/tools.ts';
 import { isPresenceRefusal } from '../../../src/runtime/computer/presence.ts';
@@ -27,13 +28,13 @@ import { planMotion } from '../../../src/shared/model/pointer-motion.ts';
 import { POINTER_PATH_MAX } from '../../../src/shared/model/pointers.ts';
 import { agent } from '../chat/harness.ts';
 
-type Call = { op: HelperOp; args: Record<string, unknown>; timeoutMs?: number };
+type Call = { op: HelperOp; args: Record<string, unknown>; inputMs?: number };
 
 class FakeHelper implements HelperClient {
   calls: Call[] = [];
   answers: Partial<Record<HelperOp, (args: Record<string, unknown>) => unknown>> = {};
-  async call<T>(op: HelperOp, args: Record<string, unknown> = {}, options: { timeoutMs?: number } = {}): Promise<T> {
-    this.calls.push({ op, args, timeoutMs: options.timeoutMs });
+  async call<T>(op: HelperOp, args: Record<string, unknown> = {}, options: { inputMs?: number } = {}): Promise<T> {
+    this.calls.push({ op, args, inputMs: options.inputMs });
     const answer = this.answers[op];
     return (answer ? answer(args) : { done: true }) as T;
   }
@@ -85,7 +86,7 @@ test('click, move and wheel paths: from where the pointer was, the style\'s hold
   assert.deepEqual(triples(human.args.steps).at(-1)!.slice(0, 2), [600, 400]);
   const travel = triples(human.args.steps).at(-1)![2];
   assert.equal(human.ms, travel + human.args.dwellMs! + 2 * human.args.pressMs! + human.args.gapMs!);
-  assert.equal(pathTimeout(human), human.ms + 10_000);
+  assert.equal(deadlineOf('path', human.ms), Math.round(human.ms) + 10_000, 'the helper\'s deadline: the path\'s length plus the op\'s own (protocol.ts DEADLINE_MS)');
   const glide = clickPath({ x: 10, y: 10 }, { x: 600, y: 400 }, 'glide');
   assert.deepEqual([glide.args.pressMs, glide.args.dwellMs, glide.args.count, glide.args.button], [25, 20, 1, 'left'], 'a glide presses briefly after a short beat');
   assert.ok(triples(glide.args.steps).at(-1)![2] <= 420);
@@ -121,7 +122,7 @@ test('ComputerService: a glide click reads the pointer, then replays the whole p
   const steps = triples(path.args.steps as number[]);
   assert.ok(steps.length > 3 && steps[0]![2] > 0);
   assert.deepEqual(steps.at(-1)!.slice(0, 2), [640, 360]);
-  assert.ok(path.timeoutMs! >= steps.at(-1)![2] + 10_000, 'the helper gets the path\'s time plus a margin');
+  assert.ok(path.inputMs! >= steps.at(-1)![2], 'the call names the path\'s time; its deadline adds the op\'s own (protocol.ts)');
   assert.deepEqual([done.x, done.y, done.window], [640, 360, 77]);
 
   await r.computer.click({ x: 640, y: 360, motion: 'instant' });
@@ -166,7 +167,7 @@ test('an element click travels to the observed element; the helper bends the pat
   const path = act.args.path as { steps: number[]; from: number[]; count: number; end: string };
   assert.deepEqual([act.args.action, act.args.expectName, path.from, path.count], ['double_click', 'Export', [100, 100], 2]);
   assert.deepEqual(triples(path.steps).at(-1)!.slice(0, 2), [440, 315], 'planned to the observed centre');
-  assert.ok(act.timeoutMs! > 30_000, 'the path\'s time on top');
+  assert.ok(act.inputMs! > 0, 'the path\'s time on top of the act deadline');
   await r.computer.act({ ref: 'e2', action: 'click', caller: ada, motion: 'instant', settleMs: 0 });
   assert.equal(r.helper.last('act').args.path, undefined, 'instant: the helper jumps as before');
   await r.computer.act({ ref: 'e2', action: 'invoke', caller: ada, settleMs: 0 });

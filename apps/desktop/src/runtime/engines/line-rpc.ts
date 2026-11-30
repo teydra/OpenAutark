@@ -1,11 +1,13 @@
 // The one newline-delimited JSON-RPC client over a child's stdio: the Codex app-server's (codex/rpc.ts RpcClient) and an
 // ACP agent's (acp/protocol.ts AcpConnection). They differ only in their wire (LineRpcWire): the error each end of a
 // request becomes, the JSON-RPC 2.0 tag and the longest line.
-// Owns: request/response matching, notification fan-out, peer→client requests (answered by `handler`; without one -32601),
-// timeouts (0 = none: the request waits until answered or closed) and connection failure.
+// Owns: the wire (JSON lines, answer matching by id), notification fan-out, peer→client requests (answered by `handler`;
+// without one -32601) and connection failure. The waiting requests, their timeouts (0 = none: the request waits until
+// answered or closed) and their end at a close are the one request/answer block (shared/flow/pending.ts, Einfach-Runde 2).
 // Never: knows threads, sessions or turns, or logs message bodies.
 
 import type { ChildLike } from '../system/supervisor.ts';
+import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
 import { isRecord, readJsonLines } from './shared.ts';
 
 export interface RpcNote { method: string; params: Record<string, unknown> }
@@ -25,21 +27,22 @@ export interface LineRpcWire {
   codeOf(error: unknown): number | undefined;
 }
 
-type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout> };
-
 export class LineRpc {
   private readonly child: ChildLike;
   private readonly wire: LineRpcWire;
-  private readonly pending = new Map<number, Pending>();
+  private readonly calls: PendingCalls<string>;
   private readonly listeners = new Set<(note: RpcNote) => void>();
   private readonly closeListeners = new Set<(error: Error) => void>();
-  private sequence = 0;
   private closed: Error | undefined;
   handler: PeerRequestHandler | undefined;
 
   constructor(child: ChildLike, wire: LineRpcWire) {
     this.child = child;
     this.wire = wire;
+    this.calls = pendingCalls<string>({
+      timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+      timeout: (method) => wire.timeout(method),
+    });
     if (!child.stdout || !child.stdin) throw wire.closed('no piped stdio');
     const fail = (reason: string) => this.close(wire.closed(reason));
     readJsonLines(child.stdout, (message) => this.receive(message), fail, wire.lineMax);
@@ -64,16 +67,7 @@ export class LineRpc {
   /** `timeoutMs` 0 = no timer: it waits until answered or closed (a turn's own wait ends it, or an ACP prompt waits for approvals). */
   request<T = unknown>(method: string, params: unknown = {}, timeoutMs = 20_000): Promise<T> {
     if (this.closed) return Promise.reject(this.closed);
-    const id = ++this.sequence;
-    return new Promise<T>((resolve, reject) => {
-      const entry: Pending = { resolve: resolve as (value: unknown) => void, reject };
-      if (timeoutMs > 0) {
-        entry.timer = setTimeout(() => { this.pending.delete(id); reject(this.wire.timeout(method)); }, timeoutMs);
-        entry.timer.unref?.();
-      }
-      this.pending.set(id, entry);
-      try { this.write({ id, method, params }); } catch (error) { clearTimeout(entry.timer); this.pending.delete(id); reject(error as Error); }
-    });
+    return this.calls.call<T>((id) => this.write({ id, method, params }), { meta: method, deadline: timeoutMs });
   }
 
   /** Throws when the connection is gone. */
@@ -84,8 +78,7 @@ export class LineRpc {
   close(error: Error = this.wire.closed()): void {
     if (this.closed) return;
     this.closed = error;
-    for (const entry of this.pending.values()) { clearTimeout(entry.timer); entry.reject(error); }
-    this.pending.clear();
+    this.calls.close(error);
     for (const listener of this.closeListeners) { try { listener(error); } catch { /* isolate */ } }
     this.closeListeners.clear();
   }
@@ -108,12 +101,8 @@ export class LineRpc {
       return;
     }
     if (typeof id !== 'number') return;
-    const entry = this.pending.get(id);
-    if (!entry) return;
-    this.pending.delete(id);
-    clearTimeout(entry.timer);
-    if (isRecord(message.error)) entry.reject(this.wire.remote(message.error));
-    else entry.resolve(message.result);
+    if (isRecord(message.error)) this.calls.refuse(id, this.wire.remote(message.error));
+    else this.calls.answer(id, message.result); // the answer of a request that timed out is dropped
   }
 
   private async answer(id: unknown, method: string, params: Record<string, unknown>): Promise<void> {

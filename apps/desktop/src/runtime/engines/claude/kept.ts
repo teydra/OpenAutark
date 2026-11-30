@@ -12,7 +12,8 @@
 import type { Lease, Supervisor } from '../../system/supervisor.ts';
 import type { WorkforceErrorData } from '../../../shared/errors.ts';
 import type { EngineEvent } from '../types.ts';
-import { readJsonLines, isRecord } from '../shared.ts';
+import { idleShutdown, readJsonLines, isRecord } from '../shared.ts';
+import type { IdleStop } from '../../../shared/flow/lazy.ts';
 import { ClaudeStreamParser } from './stream.ts';
 
 /** A stopped line's process gets this long to answer the interrupt before it is let go. */
@@ -33,7 +34,8 @@ interface Proc {
   line?: { parser: ClaudeStreamParser; done: () => void };
   queue: Promise<unknown>;
   dead: boolean;
-  idle?: ReturnType<typeof setTimeout>;
+  /** Held while a line runs; IDLE_MS after the last one the process is closed (shared/flow/lazy.ts idleStop). */
+  idle: IdleStop;
   /** Runs once when the first line ended or the process did (the prompt file is read by then). */
   read?: () => void;
 }
@@ -54,13 +56,16 @@ export class ClaudeKept {
 
   /** Starts the process of a new conversation; `ref` is the session id it was started with, `read` runs once its prompt is read. */
   start(ref: string, accountId: string, spawn: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }, read?: () => void): void {
-    const lease = this.deps.supervisor.spawn({ ...spawn, owner: `claude:kept:${ref}`, kind: 'heavy', stdio: ['pipe', 'pipe', 'ignore'] });
-    const proc: Proc = { ref, accountId, lease, queue: Promise.resolve(), dead: false, read };
+    const lease = this.deps.supervisor.spawn({ ...spawn, owner: `claude:kept:${ref}`, kind: 'heavy', turn: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const proc: Proc = {
+      ref, accountId, lease, queue: Promise.resolve(), dead: false, read,
+      idle: idleShutdown(IDLE_MS, () => { if (this.procs.get(ref) === proc) this.close(ref); }),
+    };
     this.procs.set(ref, proc);
     const gone = () => {
       proc.dead = true;
       if (this.procs.get(ref) === proc) this.procs.delete(ref);
-      if (proc.idle) clearTimeout(proc.idle);
+      proc.idle.clear();
       proc.line?.done();
       this.read(proc);
     };
@@ -102,7 +107,7 @@ export class ClaudeKept {
   private async line(proc: Proc, parser: ClaudeStreamParser, content: Array<Record<string, unknown>>, signal: AbortSignal): Promise<KeptLine> {
     if (proc.dead) return { parser, interrupted: false, broken: true };
     if (signal.aborted) return { parser, interrupted: true, broken: false };
-    if (proc.idle) clearTimeout(proc.idle);
+    const held = proc.idle.hold();
     let interrupted = false;
     let stopTimer: ReturnType<typeof setTimeout> | undefined;
     const finished = new Promise<void>((resolve) => { proc.line = { parser, done: resolve }; });
@@ -121,10 +126,7 @@ export class ClaudeKept {
       if (stopTimer) clearTimeout(stopTimer);
       proc.line = undefined;
       this.read(proc);
-    }
-    if (!proc.dead && this.procs.get(proc.ref) === proc) {
-      proc.idle = setTimeout(() => this.close(proc.ref), IDLE_MS);
-      proc.idle.unref?.();
+      if (proc.dead) proc.idle.clear(); else held(); // the wait for the next line starts (a closed process waits for nothing)
     }
     return { parser, interrupted, broken: !parser.state.done };
   }
@@ -137,7 +139,7 @@ export class ClaudeKept {
 
   private end(proc: Proc): void {
     proc.dead = true;
-    if (proc.idle) clearTimeout(proc.idle);
+    proc.idle.clear();
     try { proc.lease.child.stdin?.end(); } catch { /* gone */ }
     void proc.lease.releaseAfter(this.deps.graceMs);
     proc.line?.done();

@@ -1,7 +1,7 @@
 // Wire protocol of the persistent Windows helper (resources/computer/windows-helper.ps1):
 // one JSON object per line on stdin (requests) and stdout (ready line + responses).
-// Owns: message shapes, ASCII-safe encoding (non-ASCII escaped as \uXXXX so the console code
-// page can never corrupt text that is typed) and a tolerant line decoder.
+// Owns: message shapes, each op's deadline (DEADLINE_MS), ASCII-safe encoding (non-ASCII escaped as \uXXXX so the console
+// code page can never corrupt text that is typed) and a tolerant line decoder.
 // Never: spawns processes or interprets results (helper.ts / service.ts do).
 
 /**
@@ -30,6 +30,33 @@ export type HelperOp =
   | 'focused'
   // Lets go of mouse buttons and Ctrl/Shift/Alt/Win keys Windows reports held (after a Stop); never presses anything.
   | 'release';
+
+/**
+ * How long the helper may take to answer each op – the one place a deadline is chosen (Einfach-Runde 2, point 9; before,
+ * every call site picked its own: 5, 10, 20, 25, 40, 60 s, "30 s + movement"). A call names only the length of the input it
+ * plans (a pointer path, an element click's path, typed text – `inputMs`), which deadlineOf adds. It counts from the moment
+ * the request is sent (a helper's own start has its limit in helper.ts). A hung request restarts the helper, so a deadline is
+ * how long one op may block every later one.
+ */
+export const DEADLINE_MS: { readonly [op in HelperOp]: number } = {
+  ping: 5_000, presence: 5_000, cursor: 5_000, // the person's priority and the pointer: cheap reads, asked before input
+  focused: 10_000,
+  config: 20_000, screens: 20_000, windows: 20_000, focus_window: 20_000,
+  click: 20_000, move: 20_000, scroll: 20_000, key: 20_000,
+  type: 10_000, path: 10_000, // + their input's own length
+  screenshot: 25_000,
+  act: 32_000, // UI Automation's invoke plus the 2 s verification read (element-act.ts VERIFY_MS) + an approach path
+  tree: 40_000, find: 40_000, ocr: 40_000, // a large window's UI Automation walk, Windows OCR
+  release: 60_000, // after a Stop, on a fresh helper: lets go of every held button and key
+};
+
+/** About how long the helper types one character (windows-helper.ps1 SendInput pace): typed text's `inputMs`. */
+export const TYPE_MS_PER_CHAR = 20;
+
+/** The deadline of one request: the op's own (DEADLINE_MS) plus the input it plans. */
+export function deadlineOf(op: HelperOp, inputMs = 0): number {
+  return DEADLINE_MS[op] + Math.max(0, Math.round(inputMs));
+}
 
 export interface HelperRequest {
   id: number;

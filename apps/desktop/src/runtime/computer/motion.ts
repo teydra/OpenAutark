@@ -108,11 +108,6 @@ export function dragPath(pointer: Point | undefined, from: Point, to: Point, sty
   return { args, path: [...lead, ...held.map((step) => ({ ...step, t: step.t + pathMs(lead) + dwell + DRAG_DOWN_MS }))], ms: pathMs(lead) + dwell + DRAG_DOWN_MS + pathMs(held) + DRAG_SETTLE_MS };
 }
 
-/** How long the helper may take for a planned path: its length plus a margin for a slow PC. */
-export function pathTimeout(planned: Pick<PlannedPath, 'ms'>): number {
-  return Math.round(planned.ms) + 10_000;
-}
-
 function pathMs(path: readonly MotionStep[]): number {
   return Math.max(0, Math.round(path.at(-1)?.t ?? 0));
 }

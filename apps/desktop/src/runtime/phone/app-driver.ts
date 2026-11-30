@@ -13,8 +13,8 @@
 // The phone's refusals reach the AI in its own words; an app older than 0.3.15 that does not know `say` gets OLD_APP_SAY.
 // A type step brings back what the field reads afterwards (`text`, chat sweep 16.11.: extra words in a field show at once).
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
-// Owns: the attached phones, the request/answer pairing, the runs that used each phone, and turning answers into
-// PhoneDriver values.
+// Owns: the attached phones, the request/answer pairing (its waiting steps: the one request/answer block,
+// shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
 // Never: reaches a phone that is not attached, or keeps a request beyond its timeout.
 
 import { randomBytes } from 'node:crypto';
@@ -22,6 +22,7 @@ import type { Bus } from '../bus.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseReply } from '../../shared/api/methods-phone.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
+import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import type { PhoneDriver, PhoneOpenTarget, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 
@@ -54,7 +55,8 @@ export interface AppPhonesDeps {
 }
 
 interface Attached { model?: string; screen?: { width: number; height: number }; ready: boolean; sockets: number }
-interface Pending { deviceId: string; job?: string; resolve(value: unknown): void; reject(error: Error): void; timer: unknown; off?: () => void }
+/** What a step waiting for its phone keeps: the phone asked (only it may answer) and the run it belongs to. */
+interface Step { deviceId: string; job?: string }
 
 /** Without a phone step of its run for this long (and none waiting), the phone hears 'done' – the AI is thinking or finished (owner 24.11.2026). */
 export const PHONE_IDLE_MS = 15_000;
@@ -69,7 +71,8 @@ const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidd
 export class AppPhones implements PhoneDriver {
   private readonly deps: AppPhonesDeps;
   private readonly attached = new Map<string, Attached>();
-  private readonly pending = new Map<string, Pending>();
+  /** The steps waiting for their phone (shared/flow/pending.ts); a step that ends lets its run's phone hear 'done' soon. */
+  private readonly steps: PendingCalls<Step>;
   /** Runs that sent a step, and the phones they used: each hears 'done' when its run ends. */
   private readonly jobs = new Map<string, Set<string>>();
   private readonly idle = new Map<string, unknown>();
@@ -77,6 +80,11 @@ export class AppPhones implements PhoneDriver {
 
   constructor(deps: AppPhonesDeps) {
     this.deps = deps;
+    this.steps = pendingCalls<Step>({
+      timers: deps.timers ?? realTimers,
+      timeout: (_step, ms) => new WorkforceError('timeout', `The phone did not answer within ${Math.round(ms / 1000)} s (the app may be closed by the system, or the screen locked).`),
+      settled: ({ job }) => { if (job) this.idleSoon(job); },
+    });
     this.offs = [
       deps.bus.on('phoneUse.attached', (event) => this.attach(event)),
       deps.bus.on('phoneUse.reply', (reply) => this.answer(reply)),
@@ -86,7 +94,7 @@ export class AppPhones implements PhoneDriver {
 
   stop(): void {
     for (const off of this.offs.splice(0)) off();
-    for (const [id, entry] of [...this.pending]) this.settle(id, entry, new WorkforceError('unavailable', 'Autark is shutting down.'));
+    this.steps.close(new WorkforceError('unavailable', 'Autark is shutting down.'));
     for (const job of [...this.idle.keys()]) this.unidle(job);
   }
 
@@ -191,22 +199,13 @@ export class AppPhones implements PhoneDriver {
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
-    if (step?.signal?.aborted) return Promise.reject(new WorkforceError('cancelled', 'Cancelled.'));
-    const id = `pu_${randomBytes(8).toString('hex')}`;
-    const timers = this.deps.timers ?? realTimers;
-    const ms = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
-    return new Promise((resolve, reject) => {
-      const entry: Pending = { deviceId, ...(step?.job ? { job: step.job } : {}), resolve, reject, timer: undefined };
-      entry.timer = timers.set(() => this.settle(id, entry, new WorkforceError('timeout', `The phone did not answer within ${Math.round(ms / 1000)} s (the app may be closed by the system, or the screen locked).`)), ms);
-      if (step?.signal) {
-        const cancel = () => this.settle(id, entry, new WorkforceError('cancelled', 'Cancelled.'));
-        step.signal.addEventListener('abort', cancel, { once: true });
-        entry.off = () => step.signal?.removeEventListener('abort', cancel);
-      }
-      this.pending.set(id, entry);
+    return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); this.unidle(step.job); }
-      this.deps.bus.emit('phoneUse.request', { deviceId, id, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}) });
+      this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}) });
+    }, {
+      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}) },
+      deadline: limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
     });
   }
 
@@ -229,15 +228,6 @@ export class AppPhones implements PhoneDriver {
     if (this.jobs.size > JOBS_KEPT) this.jobs.delete(this.jobs.keys().next().value as string);
   }
 
-  private settle(id: string, entry: Pending, error?: Error, value?: unknown): void {
-    if (this.pending.get(id) !== entry) return;
-    this.pending.delete(id);
-    (this.deps.timers ?? realTimers).clear(entry.timer);
-    entry.off?.();
-    if (entry.job) this.idleSoon(entry.job);
-    if (error) entry.reject(error); else entry.resolve(value);
-  }
-
   private unidle(job: string): void {
     const handle = this.idle.get(job);
     if (handle === undefined) return;
@@ -248,13 +238,12 @@ export class AppPhones implements PhoneDriver {
   /** A step of this run ended: when no other step of it waits and none follows within PHONE_IDLE_MS, the phone hears 'done'. */
   private idleSoon(job: string): void {
     this.unidle(job);
-    for (const other of this.pending.values()) if (other.job === job) return;
+    if (this.steps.waiting().some(({ meta }) => meta.job === job)) return;
     this.idle.set(job, (this.deps.timers ?? realTimers).set(() => { this.idle.delete(job); this.finished(job); }, this.deps.idleMs ?? PHONE_IDLE_MS));
   }
 
   private answer(reply: PhoneUseReply & { deviceId: string }): void {
-    const entry = this.pending.get(reply?.id);
-    if (!entry || entry.deviceId !== reply.deviceId) return; // only the phone that was asked answers its request
+    if (this.steps.metaOf(reply?.id)?.deviceId !== reply?.deviceId) return; // only the phone that was asked answers its request
     if (reply.error) {
       const code = reply.error.code === 'off' ? 'unavailable' : KNOWN.has(reply.error.code) ? reply.error.code : 'conflict';
       // 'off' keeps the phone's own reason (no consent yet, a build without phone use) – only its bare "off" becomes PHONE_USE_OFF.
@@ -262,10 +251,10 @@ export class AppPhones implements PhoneDriver {
       const message = reply.error.code === 'off'
         ? (!said || said.startsWith('Phone use is off') ? PHONE_USE_OFF : said.slice(0, 300))
         : String(reply.error.message ?? 'The phone refused this step.').slice(0, 300);
-      this.settle(reply.id, entry, new WorkforceError(code as ErrorCode, message));
+      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message));
       return;
     }
-    this.settle(reply.id, entry, undefined, reply.result);
+    this.steps.answer(reply.id, reply.result);
   }
 
   private attach(event: PhoneUseAttach & { deviceId: string; on: boolean }): void {
@@ -275,7 +264,7 @@ export class AppPhones implements PhoneDriver {
       current.sockets--;
       if (current.sockets > 0) return;
       this.attached.delete(event.deviceId);
-      for (const [id, entry] of [...this.pending]) if (entry.deviceId === event.deviceId) this.settle(id, entry, new WorkforceError('unavailable', 'The phone went offline.'));
+      this.steps.close(new WorkforceError('unavailable', 'The phone went offline.'), (step) => step.deviceId === event.deviceId);
       return;
     }
     this.attached.set(event.deviceId, {

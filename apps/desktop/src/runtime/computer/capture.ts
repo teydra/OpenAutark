@@ -37,7 +37,7 @@ export async function helperShot(helper: HelperClient, input: HelperShotInput, a
   const quality = Math.min(95, Math.max(30, Math.round(input.quality ?? 70)));
   const result = await helper.call<{ data: string; mime?: string; width: number; height: number; x: number; y: number; srcWidth: number; covered?: boolean }>('screenshot', {
     ...target, maxEdge: input.maxEdge, quality, format: 'jpeg', secretLabel: SECRET_LABEL.source, // 22.11.2026: card, code and password fields painted black
-  }, { timeoutMs: 25_000, signal: input.signal });
+  }, { signal: input.signal });
   const shot: Screenshot = {
     data: new Uint8Array(Buffer.from(String(result.data ?? ''), 'base64')),
     mime: result.mime ?? 'image/jpeg',
@@ -50,7 +50,7 @@ export async function helperShot(helper: HelperClient, input: HelperShotInput, a
     ...(result.covered === true ? { covered: true } : {}),
   };
   if (input.ocr) {
-    const ocr = await helper.call<{ lines?: Array<{ text?: string; rect?: number[] }> }>('ocr', target, { timeoutMs: 40_000, signal: input.signal });
+    const ocr = await helper.call<{ lines?: Array<{ text?: string; rect?: number[] }> }>('ocr', target, { signal: input.signal });
     shot.ocr = (ocr?.lines ?? [])
       .filter((line) => typeof line.text === 'string' && Array.isArray(line.rect) && line.rect.length === 4)
       .map((line) => ({ text: line.text!, rect: line.rect as [number, number, number, number] }));

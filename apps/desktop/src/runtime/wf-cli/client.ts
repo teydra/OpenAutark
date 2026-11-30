@@ -5,6 +5,7 @@
 // (effects must never repeat blindly), polls, prints, or keeps the token itself.
 
 import { isEvent, isResponse } from '../../shared/api/protocol.ts';
+import { pendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block (no deadline here)
 import type { Endpoint } from './discover.ts';
 import { CliError, closeError, fromRpcError } from './errors.ts';
 
@@ -44,9 +45,8 @@ export function connect(endpoint: Endpoint, options: { socket?: SocketFactory; t
   const factory = options.socket ?? defaultFactory();
   return new Promise((resolve, reject) => {
     const ws = factory(endpoint.url);
-    const pending = new Map<number, { method: string; resolve(value: unknown): void; reject(error: CliError): void }>();
+    const calls = pendingCalls<string>({}); // each waiting call keeps its method (a refusal names it)
     const listeners = new Set<(event: string, data: unknown) => void>();
-    let nextId = 1;
     let opened = false;
     let closedByUs = false;
     let failure: CliError | undefined;
@@ -69,8 +69,7 @@ export function connect(endpoint: Endpoint, options: { socket?: SocketFactory; t
         return;
       }
       failure = closeError(event.code);
-      for (const entry of pending.values()) entry.reject(failure);
-      pending.clear();
+      calls.close(failure);
       if (!closedByUs) markLost(failure);
     };
     ws.onmessage = (event) => {
@@ -82,11 +81,10 @@ export function connect(endpoint: Endpoint, options: { socket?: SocketFactory; t
         return;
       }
       if (!isResponse(frame)) return;
-      const entry = pending.get(frame.id);
-      if (!entry) return;
-      pending.delete(frame.id);
-      if (frame.error) entry.reject(fromRpcError(frame.error, entry.method));
-      else entry.resolve(frame.result ?? null);
+      const method = calls.metaOf(frame.id);
+      if (method === undefined) return;
+      if (frame.error) calls.refuse(frame.id, fromRpcError(frame.error, method));
+      else calls.answer(frame.id, frame.result ?? null);
     };
     ws.onopen = () => {
       clearTimeout(timer);
@@ -94,13 +92,9 @@ export function connect(endpoint: Endpoint, options: { socket?: SocketFactory; t
       ws.send(JSON.stringify(endpoint.hello())); // the runtime answers a refused token with close 4401
       resolve({
         call(method, params) {
-          return new Promise((done, fail) => {
-            if (failure) { fail(failure); return; }
-            if (ws.readyState !== OPEN) { fail(new CliError('unreachable', 'The connection to the runtime is closed.')); return; }
-            const id = nextId++;
-            pending.set(id, { method, resolve: done, reject: fail });
-            ws.send(JSON.stringify(params === undefined ? { id, method } : { id, method, params }));
-          });
+          if (failure) return Promise.reject(failure);
+          if (ws.readyState !== OPEN) return Promise.reject(new CliError('unreachable', 'The connection to the runtime is closed.'));
+          return calls.call((id) => ws.send(JSON.stringify(params === undefined ? { id, method } : { id, method, params })), { meta: method });
         },
         onEvent(listener) {
           listeners.add(listener);

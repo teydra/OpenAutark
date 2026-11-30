@@ -204,6 +204,6 @@ export function brokerLease(input: { pipe: string; key: Buffer; log: Logger; con
   const now = Date.now();
   return {
     id: connectionId, owner: 'computer:desktop-broker', kind: 'light', startedAt: now, lastActiveAt: now,
-    child: child as unknown as ChildLike, touch: () => undefined, release, releaseAfter: release, exited,
+    child: child as unknown as ChildLike, touch: () => undefined, release, releaseAfter: release, exited, carriesTurn: () => undefined,
   };
 }

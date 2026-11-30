@@ -1,5 +1,6 @@
 // Main's own JSON-RPC client to the runtime (over a MessagePortMain transferred like a renderer's).
-// Owns: request ids, timeouts, typed calls, event fan-out and re-subscription after reconnects.
+// Owns: typed calls, event fan-out and re-subscription after reconnects; the waiting calls with their ids and timeouts are
+// the one request/answer block (shared/flow/pending.ts, Einfach-Runde 2).
 // Never: holds business state – main asks the runtime and forgets. Never imports electron.
 
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
@@ -7,6 +8,7 @@ import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { isEvent, isResponse } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { pendingCalls } from '../../shared/flow/pending.ts';
 
 /** The subset of MessagePortMain the client needs (fakes in tests). */
 export interface PortLike {
@@ -17,18 +19,14 @@ export interface PortLike {
   close(): void;
 }
 
-interface Pending {
-  resolve(value: unknown): void;
-  reject(error: unknown): void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
 type Listener = (data: unknown) => void;
 
 export class RpcClient {
   private port: PortLike | null = null;
-  private nextId = 1;
-  private readonly pending = new Map<number, Pending>();
+  private readonly calls = pendingCalls<string>({
+    timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+    timeout: () => new WorkforceError('timeout', 'The runtime did not answer in time.'),
+  });
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly topics = new Map<Topic, number>(); // topic → subscriber count
   private readonly defaultTimeoutMs: number;
@@ -59,11 +57,7 @@ export class RpcClient {
     const port = this.port;
     this.port = null;
     try { port?.close(); } catch { /* already closed */ }
-    for (const [id, entry] of this.pending) {
-      clearTimeout(entry.timer);
-      entry.reject(error);
-      this.pending.delete(id);
-    }
+    this.calls.close(error instanceof Error ? error : new WorkforceError('unavailable', String(error)));
   }
 
   /** Resolves when a port is attached (or after `timeoutMs`, rejecting). */
@@ -82,15 +76,7 @@ export class RpcClient {
   call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs = this.defaultTimeoutMs): Promise<ResultOf<M>> {
     const port = this.port;
     if (!port) return Promise.reject(new WorkforceError('unavailable', 'The runtime is not running.'));
-    const id = this.nextId++;
-    return new Promise<ResultOf<M>>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new WorkforceError('timeout', 'The runtime did not answer in time.'));
-      }, timeoutMs);
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
-      port.postMessage(params === undefined ? { id, method } : { id, method, params });
-    });
+    return this.calls.call<ResultOf<M>>((id) => port.postMessage(params === undefined ? { id, method } : { id, method, params }), { meta: method, deadline: timeoutMs });
   }
 
   on<E extends EventName>(event: E, listener: (data: EventMap[E]) => void): () => void {
@@ -124,11 +110,7 @@ export class RpcClient {
       return;
     }
     if (!isResponse(frame) || typeof frame.id !== 'number') return;
-    const entry = this.pending.get(frame.id);
-    if (!entry) return;
-    this.pending.delete(frame.id);
-    clearTimeout(entry.timer);
-    if (frame.error) entry.reject(new WorkforceError(frame.error.code, frame.error.message, { retryAfterMs: frame.error.retryAfterMs, details: frame.error.details }));
-    else entry.resolve(frame.result);
+    if (frame.error) this.calls.refuse(frame.id, new WorkforceError(frame.error.code, frame.error.message, { retryAfterMs: frame.error.retryAfterMs, details: frame.error.details }));
+    else this.calls.answer(frame.id, frame.result);
   }
 }

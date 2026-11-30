@@ -11,14 +11,12 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ComputerActivityState } from '../../shared/model/computer.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import type { HelperClient } from './helper.ts';
+import type { CallOptions, HelperClient } from './helper.ts';
 import type { HelperOp } from './protocol.ts';
 
 export const STOPPED_BY_PERSON = 'Stopped by the person';
 export const ACTIVITY_EVERY_MS = 1000;
 export const ACTIVE_LINGER_MS = 10_000;
-/** The release after a Stop may start a fresh helper first (Add-Type compiles once per process). */
-const RELEASE_TIMEOUT_MS = 60_000;
 const KV = { ns: 'computer', key: 'stop' };
 /** Helper ops that move the mouse, type or change windows: refused while stopped, cut at Stop. */
 const INPUT_OPS: ReadonlySet<HelperOp> = new Set<HelperOp>(['focus_window', 'act', 'click', 'move', 'path', 'scroll', 'type', 'key']);
@@ -77,7 +75,7 @@ export class ComputerActivity {
   wrapHelper(inner: HelperClient): HelperClient {
     this.inner = inner;
     return {
-      call: async <T>(op: HelperOp, args?: Record<string, unknown>, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> => {
+      call: async <T>(op: HelperOp, args?: Record<string, unknown>, options: CallOptions = {}): Promise<T> => {
         if (!INPUT_OPS.has(op)) return inner.call<T>(op, args, options);
         this.guard();
         const stopper = this.stopper.signal;
@@ -149,7 +147,7 @@ export class ComputerActivity {
     if (!helper) return;
     try { await helper.dispose(); } catch { /* already gone */ }
     try {
-      await helper.call('release', {}, { timeoutMs: RELEASE_TIMEOUT_MS });
+      await helper.call('release'); // on a fresh helper (the call waits for its start); its deadline: protocol.ts DEADLINE_MS
     } catch (error) {
       try { this.services()?.log.warn('computer use: releasing held buttons and keys after Stop failed', { error: String(error) }); } catch { /* no logger */ }
     }

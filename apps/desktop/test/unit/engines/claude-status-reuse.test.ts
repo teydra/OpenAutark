@@ -45,6 +45,7 @@ test('a background check within STATUS_REUSE_MS of a signed-in auth status start
     assert.deepEqual([h.started('status'), h.started('probe')], [1, 1]);
     for (let minute = 1; minute <= 9; minute++) {
       h.later(61_000); // the probe's own cache (one minute) has run out, as at the monitor's working cadence
+      if (minute === 9) h.later(STATUS_REUSE_MS - 10 * 61_000); // the last one just inside the reuse window
       const next = await h.check(true);
       assert.equal(next.state, 'ok');
       assert.equal(next.email, 'a@example.test', 'the e-mail of the known sign-in');
@@ -55,6 +56,21 @@ test('a background check within STATUS_REUSE_MS of a signed-in auth status start
     h.later(STATUS_REUSE_MS); // the known status is too old: auth status again
     await h.check(true);
     assert.deepEqual([h.started('status'), h.started('probe')], [2, 11]);
+  } finally { await h.done(); }
+});
+
+test('Einfach-Runde 2, point 2: an idle hour (a reading every 15 min) starts five CLI processes, not eight – each ends by itself', async () => {
+  const h = harness();
+  try {
+    h.signIn({ email: 'a@example.test', limits: true });
+    for (let reading = 0; reading < 4; reading++) {
+      const check = await h.check(true);
+      assert.ok(check.limits?.windows.length, 'usage stays visible while Autark is idle');
+      h.later(15 * 60_000);
+    }
+    assert.deepEqual([h.started('status'), h.started('probe')], [1, 4], 'one auth status an hour, one probe per reading');
+    await h.check(true); // the next hour: its auth status once more
+    assert.deepEqual([h.started('status'), h.started('probe')], [2, 5]);
   } finally { await h.done(); }
 });
 

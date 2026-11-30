@@ -95,7 +95,7 @@ export async function elementAct(deps: ElementActDeps, input: ActInput): Promise
   let result: ActAnswer;
   try {
     if (planned && CLICKS.has(action)) deps.input.reportClick(input.caller, undefined, target?.rect, planned.path); // B-081: the drawn AI cursor travels with the move
-    result = await deps.helper().call<ActAnswer>('act', args, { timeoutMs: 30_000 + VERIFY_MS + (planned?.ms ?? 0), signal: input.signal });
+    result = await deps.helper().call<ActAnswer>('act', args, { inputMs: planned?.ms, signal: input.signal }); // its deadline holds VERIFY_MS (protocol.ts)
   } catch (error) {
     throw deps.input.humanRefusal(error);
   } finally {

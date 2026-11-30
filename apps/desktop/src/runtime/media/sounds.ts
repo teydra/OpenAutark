@@ -18,6 +18,7 @@ import vm from 'node:vm';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { AUDIO_TAGGER } from '../../shared/model/local-speech-models.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { sherpa, threadsFor } from '../voice/local/addon.ts';
 import { ensureTagger } from '../voice/local/auto.ts';
 import { installModel, type DownloadFetch, type InstallDeps } from '../voice/local/download.ts';
@@ -135,11 +136,18 @@ export class SoundTagger {
   private readonly deps: TaggerDeps;
   private value: TaggerHandle | null = null;
   private queue: Promise<unknown> = Promise.resolve();
-  private busy = 0;
-  private timer?: ReturnType<typeof setTimeout>;
+  /** Dropped IDLE_MS after the last tagging ended (held while one runs) – the one idle block (shared/flow/lazy.ts). */
+  private readonly idle: IdleStop;
   private pulling?: Promise<void>;
 
-  constructor(deps: TaggerDeps) { this.deps = deps; }
+  constructor(deps: TaggerDeps) {
+    this.deps = deps;
+    this.idle = idleStop({
+      ms: deps.idleMs ?? IDLE_MS,
+      stop: () => { if (!this.value) return; this.unload(); this.deps.log.info('sound tagger unloaded (idle)', {}); },
+      timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+    });
+  }
 
   installed(): boolean {
     const dataDir = this.deps.dataDir();
@@ -169,10 +177,9 @@ export class SoundTagger {
 
   /** Drops the model now when nothing uses it. */
   unload(): void {
-    if (this.busy || !this.value) return;
+    if (this.idle.busy || !this.value) return;
     this.value = null;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
+    this.idle.clear();
     (this.deps.collect ?? collectGarbage)();
   }
 
@@ -187,8 +194,7 @@ export class SoundTagger {
     const cells: Array<SoundSpan & { events: SoundEvent[] }> = [];
     let spent = 0;
     let partial = false;
-    this.busy++;
-    if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
+    const end = this.idle.hold();
     try {
       for (const window of plan.windows) {
         if (opts.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped before the sounds were recognised.');
@@ -204,8 +210,7 @@ export class SoundTagger {
         await new Promise<void>((resolve) => setImmediate(resolve)); // compute() blocks: let the runtime breathe between windows
       }
     } finally {
-      this.busy--;
-      this.idle();
+      end(); // the idle wait starts again
     }
     const endMs = partial ? (cells.at(-1)?.endMs ?? startMs) : startMs + ms(samples.length);
     return { startMs, endMs, labels: mergeSounds(cells, ms(plan.hop)), partial };
@@ -237,17 +242,6 @@ export class SoundTagger {
     return this.value;
   }
 
-  private idle(): void {
-    if (this.busy) return;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      if (this.busy || !this.value) return;
-      this.unload();
-      this.deps.log.info('sound tagger unloaded (idle)', {});
-    }, this.deps.idleMs ?? IDLE_MS);
-    (this.timer as { unref?: () => void }).unref?.();
-  }
 }
 
 /** What the local hearing reads: the data folder (the model), the log and – for the download's progress – the bus. */

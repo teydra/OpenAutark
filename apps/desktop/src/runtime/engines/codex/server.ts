@@ -5,9 +5,15 @@
 // It restarts between turns – never during one – when another codex.exe is to run, when PowerShell 7 arrived after it
 // started, or when its home's login file changed (a sign-in, a login from a linked PC or one taken again from the default
 // home), so it always runs on the login that is there.
+// Einfach-Runde 2 (30.11.2026, point 2): a reading (quota, model list – reading()) never makes a start/stop cycle. It uses the
+// running process; without one, a process starts for that reading alone and ends right after it – its input closes and Codex
+// exits by itself (killed only READING_GRACE_MS later, an info line) – unless work took it over meanwhile. Only work
+// (rpc('work'): turns, forks, rebuilds, a reset, a dictation, a warm-up) arms the idle shutdown. Before, the monitor's read every
+// 10 min started the server and the 10-min idle stop ended it 3 s before the next read: 603 of 615 cold starts in 4 days.
 // Owns: the process lease, the initialize handshake (and the Codex version its userAgent names), routing notifications and
-// server requests to the thread that owns them, the account-level limits push and the idle shutdown after 10 min without
-// turns. Never: reads CODEX_HOME files (only the login file's stamp) – the official CLI owns authentication.
+// server requests to the thread that owns them, the account-level limits push, the end of a reading's own process and the
+// idle shutdown after 10 min without turns. Never: reads CODEX_HOME files (only the login file's stamp) – the official CLI
+// owns authentication.
 
 import type { Supervisor, Lease } from '../../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
@@ -17,7 +23,8 @@ import { SERVER_CONFIG, WORKSPACE_FEATURES } from './isolation.ts';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { loginFiles } from '../../accounts/cli-homes.ts';
-import { IdleTimer, str } from '../shared.ts';
+import { idleShutdown, str } from '../shared.ts';
+import type { IdleStop } from '../../../shared/flow/lazy.ts';
 import { pwshDir, withTools } from '../wf-shim.ts';
 import { ENV_KEY_PROVIDERS } from '../../../shared/model/providers.ts';
 
@@ -55,8 +62,10 @@ export interface CodexServerOptions {
   onExit?: () => void;
   /** A warning for the runtime log (the reason a connection closed). */
   log?: (message: string, data: Record<string, unknown>) => void;
-  lifecycle?: (message: string, data: Record<string, unknown>) => void;
 }
+
+/** How long a process started for a reading alone may take to exit after its input closed before its tree is killed. */
+export const READING_GRACE_MS = 10_000;
 
 /** A file's stamp ("<mtime>:<size>"), '' when it is missing or unreadable. */
 export async function fileStamp(file: string): Promise<string> {
@@ -83,17 +92,19 @@ export class CodexServer {
   private client: RpcClient | undefined;
   private starting: Promise<RpcClient> | undefined;
   private readonly threads = new Map<string, ThreadHandler>();
-  private readonly idle: IdleTimer;
+  private readonly idle: IdleStop;
   private loginStamp: string | undefined; // the home's login file when the process started
+  /** Readings running on the current process. */
+  private readers = 0;
+  /** Connections only readings used: no idle timer; they end after their last reading, and their end (or failed start) warns nothing. */
+  private readonly quiet = new WeakSet<RpcClient>();
   /** The Codex version from initialize's userAgent (undefined until a start, or when it names none). */
   cliVersion: string | undefined;
 
   constructor(options: CodexServerOptions) {
     this.options = options;
     this.key = options.key;
-    this.idle = new IdleTimer(options.idleMs, () => void this.dispose(), options.lifecycle
-      ? (durationMs, end) => options.lifecycle?.('codex server without a turn hold', { account: this.key, durationMs, end })
-      : undefined);
+    this.idle = idleShutdown(options.idleMs, () => void this.dispose());
   }
 
   get running(): boolean { return Boolean(this.client && !this.client.isClosed); }
@@ -101,19 +112,32 @@ export class CodexServer {
   /** The open connection, if any – never starts or restarts the process (C4: "Stop all work" reaches only what runs). */
   get current(): RpcClient | undefined { return this.running ? this.client : undefined; }
 
-  async rpc(reason: 'account-check' | 'work' = 'work'): Promise<RpcClient> {
-    const running = this.client && !this.client.isClosed ? this.client : undefined;
-    // Restart between turns (a running turn is never cut): another codex.exe, PowerShell 7 arrived, or the login file changed.
-    if (running && !this.idle.busy && !this.starting && (this.restartDue || this.pwshArrived() || await this.loginChanged()) && this.client === running && !this.idle.busy) {
+  /** The connection; `work` (default) keeps the process for 10 min after its last turn, a `reading` never arms that (see reading()). */
+  async rpc(use: 'work' | 'reading' = 'work'): Promise<RpcClient> {
+    const running = this.current;
+    // Restart between turns (a running turn or reading is never cut): another codex.exe, PowerShell 7 arrived, or the login file changed.
+    if (running && !this.idle.busy && !this.readers && !this.starting && (this.restartDue || this.pwshArrived() || await this.loginChanged()) && this.client === running && !this.idle.busy && !this.readers) {
       this.restartDue = false;
       await this.dispose();
     }
-    if (this.client && !this.client.isClosed) return this.client;
-    if (!this.starting) this.starting = this.start().then((client) => {
-      this.options.lifecycle?.('codex server cold start', { account: this.key, reason });
-      return client;
-    }).finally(() => { this.starting = undefined; });
-    return this.starting;
+    const client = this.current ?? await (this.starting ??= this.start(use).finally(() => { this.starting = undefined; }));
+    if (use === 'work' && this.quiet.delete(client)) this.idle.touch(); // work takes a reading's process over
+    return client;
+  }
+
+  /**
+   * A reading (limits, models): on the running process, or on one started for it alone that ends right after – its input
+   * closes and Codex exits by itself, unless work took the process over meanwhile. No idle timer, so no start/stop cycle.
+   */
+  async reading<T>(use: (rpc: RpcClient) => Promise<T>): Promise<T> {
+    const rpc = await this.rpc('reading');
+    this.readers++;
+    try {
+      return await use(rpc);
+    } finally {
+      this.readers--;
+      if (!this.readers && this.client === rpc && this.quiet.has(rpc)) this.endReading();
+    }
   }
 
   /** The executable of the next start; a running process of another one ends between turns. */
@@ -128,8 +152,9 @@ export class CodexServer {
     return () => { if (this.threads.get(threadId) === handler) this.threads.delete(threadId); };
   }
 
-  /** Marks a turn as running (prevents idle shutdown). Returns the end function. */
+  /** Marks a turn as running (prevents idle shutdown; its process now counts as one that carried a turn). Returns the end function. */
   beginTurn(): () => void {
+    this.lease?.carriesTurn();
     return this.idle.hold();
   }
 
@@ -141,6 +166,16 @@ export class CodexServer {
     this.lease = undefined;
     this.threads.clear();
     await lease?.release();
+  }
+
+  /** The process of a reading alone ends: its input closes, Codex exits by itself; the next call starts afresh meanwhile. */
+  private endReading(): void {
+    const { client, lease } = this;
+    if (!client || !lease) return;
+    this.client = undefined;
+    this.lease = undefined;
+    try { lease.child.stdin?.end(); } catch { /* gone */ }
+    void lease.releaseAfter(READING_GRACE_MS);
   }
 
   /** This server's shells are 5.1 while a PowerShell 7 is there now. */
@@ -159,13 +194,13 @@ export class CodexServer {
     return file !== undefined && this.loginStamp !== undefined && await fileStamp(file) !== this.loginStamp;
   }
 
-  private async start(): Promise<RpcClient> {
+  private async start(use: 'work' | 'reading'): Promise<RpcClient> {
     const file = this.loginFile();
     this.loginStamp = file ? await fileStamp(file) : undefined;
-    return this.launch();
+    return this.launch(use);
   }
 
-  private async launch(): Promise<RpcClient> {
+  private async launch(use: 'work' | 'reading'): Promise<RpcClient> {
     const { executable, supervisor, home } = this.options;
     const off = [...UNSAFE_FEATURES, ...WORKSPACE_FEATURES];
     const args = [
@@ -181,14 +216,16 @@ export class CodexServer {
     });
     this.lease = lease;
     const client = new RpcClient(lease.child);
+    if (use === 'reading') this.quiet.add(client); // a reading's process – until work takes it over (rpc)
     client.handler = (method, params) => this.route(method, params);
     client.onNotification((note) => this.dispatch(note));
     client.onClose((closed) => {
       if (this.client === client) { this.idle.clear(); this.client = undefined; this.lease = undefined; }
       // 18.11.2026: the process of a closed connection ends with it. Before, the lease was only forgotten: every closed connection
       // left its app-server running (four at once on the server), the next call started another, and a thread delete found
-      // its thread "already has an active writer" in the one left behind.
+      // its thread "already has an active writer" in the one left behind. (A reading's process has exited by now: nothing to kill.)
       void lease.release().catch(() => undefined);
+      if (this.quiet.has(client)) return; // a reading's process (ended after it, or failed to start): no threads, no warning
       if (!/disposed/.test(closed.message)) this.options.log?.('codex connection closed', { account: this.key, reason: closed.message });
       for (const handler of this.threads.values()) handler.onNotification({ method: 'workforce/closed', params: {} });
       this.threads.clear();
@@ -209,7 +246,7 @@ export class CodexServer {
       throw error;
     }
     this.client = client;
-    this.idle.arm();
+    if (use === 'work') this.idle.touch();
     return client;
   }
 
