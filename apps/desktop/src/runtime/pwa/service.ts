@@ -10,7 +10,7 @@
 // reaches the PC's HTTP port (LAN/Tailscale browsers; the phone app comes through the meeting server to the loopback).
 // pairPhone stores a phone paired by Remote ID and code (rendezvous/phone-pair.ts) and issues its token – mine, or with a
 // personId an employee's person token (people/tokens.ts).
-// B-087: a phone's subscription made at another of my PCs and held here through the roster (devices/sync/held-push.ts)
+// B-087: a phone's subscription made at another of my PCs and held here through the sync (pwa/held.ts)
 // counts as on here too – this PC pushes to it – so the iPhone web app, which reaches whichever of my PCs is online, shows
 // "on" at each of them and never re-subscribes under this PC's key (that would cut off the PC where it was made).
 // Never: starts the HTTP server itself or exposes owner scope (an employee's phone never gets a device token).
@@ -28,7 +28,7 @@ import type { PushConfig, PwaState } from '../../shared/model/devices.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { DevicesRepo, publicDevice } from '../devices/repo.ts';
 import { fingerprintOf, fromB64url, sha256 } from '../devices/keys.ts';
-import { heldSubs } from '../devices/sync/held-push.ts';
+import { heldSubs } from './held.ts';
 import { PERSON_SUBSCRIPTIONS_PER_DEVICE, isPushServiceEndpoint, parseSubscription, type PushMessage, type PushService } from './push.ts';
 import { PeopleRepo } from '../people/repo.ts';
 import { PersonTokens } from '../people/tokens.ts';

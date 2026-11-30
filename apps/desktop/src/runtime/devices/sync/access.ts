@@ -2,7 +2,9 @@
 // link: `mayHave(kind, unit, to)` – a CEO user everything; a member their chats (from their join, or the whole history when
 // the chat shares it), their messages and tasks, every agent, the plans shared with the whole company (plan-peers.ts),
 // and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
-// secrets only CEO users' PCs (never a phone, never a member's device). `inWindow`: a
+// secrets, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
+// member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan (P6b: `beside`,
+// one rule both ways). `inWindow`: a
 // phone or browser keeps a window (recent lines, open tasks, people, devices) – older lines come by RPC (P8).
 // `claimable`: a device that holds only part of what the receiver may have claims only its own sources ("with these you
 // have everything I have" would hand the receiver an incomplete vector otherwise): a phone its own device's, a member's
@@ -22,6 +24,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { TABLE } from './tables.ts';
+import { planShared } from './plan-peers.ts';
 import { deviceOfSource, userOfSource } from './vector.ts';
 import { sourceOf } from '../../../shared/stamp.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
@@ -34,6 +37,8 @@ type Side = Pick<Peer, 'device' | 'user'>;
 export const WINDOW_MS = 14 * 24 * 60 * 60_000;
 /** Kinds whose origin a person's devices pass on to each other (employee.ts markOrigin). */
 const ORIGIN_KINDS = new Set(['conversations', 'tasks', 'agents', 'accounts']);
+/** Kinds only CEO users' PCs exchange (the company's secrets and setup). */
+const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'push', 'vapid']);
 
 const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;
@@ -59,12 +64,26 @@ export function inWindow(kind: string, state: State | null, now: number): boolea
   return true;
 }
 
+/**
+ * The kinds that are no table rows (identity-sync P6b): whether they go between `a` (this device) and `b` – the same rule
+ * both ways; undefined for a table's rows. The company's secrets, settings, data files and push subscriptions with their
+ * keys: between CEO users' PCs only; the side pane: a person's own PCs; plan readings and logins: the PCs that share the
+ * plan (plan-peers.ts planShared).
+ */
+function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Side): boolean | undefined {
+  if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
+  if (CEO_PCS.has(wire.k)) return ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
+  if (wire.k === 'tabs') return same(a, b) && !windowed(a.device) && !windowed(b.device);
+  if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);
+  return undefined;
+}
+
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (windowed(to.device) && !inWindow(wire.k, wire.s, s.clock.now())) return false;
   if (wire.k === 'users' || wire.k === 'devices') return true;
-  if (wire.k === 'reads') return same(self, to); // the owner's read marks: their own devices only (B-078)
-  if (wire.k === 'secrets') return ceo(self.user) && ceo(to.user) && !windowed(to.device); // the company's secrets: between CEO users' PCs only
+  const other = beside(s, wire, self, to);
+  if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
   if (!table) return false;
   if (same(self, to)) return true; // a person's own devices hold the same
@@ -109,9 +128,9 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): T
   const moves: StatusMove[] = [];
   if (windowed(from.device) && deviceOfSource(sourceOf(wire.v) ?? '') !== from.device.n) return undefined; // a phone forwards only its own entries
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
+  const other = beside(s, wire, self, from);
+  if (other !== undefined) return other ? { wire, moves, scoped: false } : undefined;
   const table = TABLE.get(wire.k);
-  if (wire.k === 'reads') return same(self, from) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === 'secrets') return ceo(self.user) && ceo(from.user) && !windowed(from.device) ? { wire, moves, scoped: false } : undefined;
   if (!table) return undefined;
   if (same(self, from)) {
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from

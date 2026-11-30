@@ -7,7 +7,7 @@
 // out signs that login out for every company. Each home carries the app's own note (.autark-login.json): the login's
 // e-mail and the sign-out mark. One e-mail can hold two plans (a personal and a business workspace): where the homes say
 // whose login they hold (whoseLogin), two that name different ones are two logins. It also names each CLI's default home
-// and the files that hold its login there (devices/sync/logins.ts copies those between PCs).
+// and the files that hold its login there (devices/sync/kinds/logins.ts copies those between PCs).
 // Codex runs only in homes of its own, so nothing of the person's own Codex set-up (config.toml, AGENTS.md, skills, MCP
 // servers) reaches an agent: a Codex login found in the default home (~/.codex) becomes an account whose home gets a copy
 // of that login (found – the home of that person's login here when another company made it already), and when that copy

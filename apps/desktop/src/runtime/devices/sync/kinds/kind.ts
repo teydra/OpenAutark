@@ -1,8 +1,10 @@
 // What a kind of unit tells the version-vector sync (identity-sync §3.5, P6): how its state is read as it leaves this
 // device, written when an arriving change wins, removed, announced, and which local events name a changed unit. Every
 // synced thing is a kind – users and devices (numbers.ts), the rows of the shared tables (rows.ts), the owner's read marks
-// (rows.ts 'reads'), the secrets (secrets.ts, read and written through the keychain) – so the engine has one way to stamp,
-// select, send and apply them all.
+// (rows.ts 'reads'), the secrets (secrets.ts, read and written through the keychain), the settings sections
+// (settings.ts), the side pane's spaces (tabs.ts), plan readings and logins (plans.ts, logins.ts), the data files' manifest
+// (files.ts), push subscriptions and their keys (push.ts) – so the engine has one way to stamp, select, send and apply
+// them all. A kind's merge rule lives in its write (Written 'kept').
 // Owns: the kind contract and the wire form of a unit. Never: versions, vectors or access (units.ts, vector.ts, access.ts).
 
 import type { RuntimeServices } from '../../../contracts.ts';
@@ -54,10 +56,16 @@ export interface Kind {
   has(key: string): boolean;
   /** Every key here – the first stamping of what was here before the sync. */
   keys(): string[];
-  /** Writes a change that won here; true when a reference it names is not here yet (it was left out). Throws: not applied. */
-  write(key: string, state: State, ctx: Ctx, existed: boolean): boolean | void | Promise<boolean | void>;
-  /** Removes the unit (a removal that won here). */
-  drop(key: string, ctx: Ctx): void;
+  /**
+   * Writes a change that won here; true when a reference it names is not here yet (it was left out); 'kept' when the
+   * kind's merge rule kept (part of) what was here – what is here now then travels back as this device's own change, to
+   * the sender too (a joiner's own websites, a login newer here, a file saved here while its pull ran). Throws: not applied.
+   */
+  write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
+  /** A kind read through files: looks at them again before a link-up selects (a scan); what changed is a local change. */
+  refresh?(changed: Changed): Promise<void>;
+  /** Removes the unit (a removal that won here); a kind that is `async` may return a promise. */
+  drop(key: string, ctx: Ctx): void | Promise<void>;
   /** The service event after a write. */
   emit(key: string, ctx: Ctx, existed: boolean): void;
   /** A unit that became one that stays here (read says undefined while it is here) is a removal for the other devices. */
@@ -74,3 +82,6 @@ export interface Kind {
 
 /** A local change of a unit, as the engine hears it. */
 export type Changed = (kind: string, key: string, gone?: boolean) => void;
+
+/** What a write says (Kind.write). */
+export type Written = boolean | void | 'kept';

@@ -15,7 +15,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import type { PeerInfo } from '../../../src/runtime/devices/pair-proof.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { heldSubs, localSubs, ownerHeld } from '../../../src/runtime/devices/sync/held-push.ts';
+import { localSubs, ownerHeld } from '../../../src/runtime/pwa/held.ts';
 import { RosterSync, ROSTER_METHOD, SIBLING_METHOD, type Roster } from '../../../src/runtime/devices/sync/roster.ts';
 import { makePc, Net, settle, type Pc } from './sync-net.ts';
 import { relayPhone } from '../../../src/runtime/devices/rendezvous/phone.ts';
@@ -138,19 +138,6 @@ test('a removal from before this PC kept a roster stays its own: it never cuts a
   assert.equal(sent.includes(id('fresh')), true, 'removed since: it travels');
 });
 
-test('held push subscriptions: another PC\'s are kept under its key and follow its own list; mine never', async () => {
-  const net = new Net();
-  const a = pc(net, 'alpha');
-  const b = pc(net, 'beta');
-  mine(a, b);
-  const sub = (n: number, k: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, data: { endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: 'p', auth: 'a' } }, key: k });
-  const base: Roster = { v: 1, devices: [], tokens: [], subs: [sub(1, 'KA'), sub(2, 'KA'), sub(3, 'KC')], keys: [{ pub: 'KA', priv: 'secret' }], vapid: 'KA' };
-  await b.roster.receive(base, a.id);
-  assert.deepEqual(heldSubs(b.h.db).map((s) => s.endpoint.slice(-1)).sort(), ['1', '2', '3']);
-  await b.roster.receive({ ...base, subs: [sub(1, 'KA')] }, a.id);
-  assert.deepEqual(heldSubs(b.h.db).map((s) => s.endpoint.slice(-1)).sort(), ['1', '3'], 'A dropped its 2: gone here; C\'s stays');
-});
-
 test('device.sibling: the company stores her other PC with her person and says so once; an employee\'s PC stores my company\'s other PC', async () => {
   const net = new Net();
   const company = pc(net, 'company');
@@ -261,9 +248,13 @@ test('my phones as the roster carries them: a removed person\'s or an expired ph
   assert.deepEqual(local.map((s) => s.endpoint.slice(-1)), ['1', '2', '5']);
   assert.equal(local.find((s) => s.endpoint.endsWith('5'))?.person, LENA);
 
-  const held = (n: number, deviceId?: string, person?: string) => ({ endpoint: `https://push.example/h${n}`, data: { endpoint: '', keys: { p256dh: 'p', auth: 'a' } }, key: 'KB', ...(deviceId ? { deviceId } : {}), ...(person ? { person } : {}) });
-  const targets = ownerHeld(db, [held(1), held(2, 'dev_phone00001'), held(3, 'dev_phone00002'), held(4, 'dev_phone00003'), held(5, 'dev_unknown001'), held(6, undefined, LENA)], now);
-  assert.deepEqual(targets.map((s) => s.endpoint.slice(-2)), ['h1', 'h2'], 'only the owner\'s own and live phones');
+  // Held from my other PCs (units of the sync, kinds/push.ts): the phone by its number in the one numbers list.
+  const held = (n: number, device?: number, person?: string) => ({ endpoint: `https://push.example/h${n}`, data: { endpoint: '', keys: { p256dh: 'p', auth: 'a' } }, key: 'KB', ...(device !== undefined ? { device } : {}), ...(person ? { person } : {}) });
+  const devices = new Map([[2, { user: 1 }], [3, { user: 1, removedAt: 5 }], [4, { user: 2 }]]);
+  const users = new Map([[1, { role: 'ceo' }], [2, { role: 'member' }]]);
+  const numbers = { device: (n: number) => devices.get(n), user: (n: number) => users.get(n) } as never;
+  const targets = ownerHeld({ numbers }, [held(1), held(2, 2), held(3, 3), held(4, 4), held(5, 9), held(6, undefined, LENA)]);
+  assert.deepEqual(targets.map((s) => s.endpoint.slice(-2)), ['h1', 'h2'], 'only the owner\'s own browser and phones the numbers list keeps');
 });
 
 test('B-078 (T6b.12): a paired app phone reaches my other PC with the same device id and key, so it pins it as a relay phone', async () => {

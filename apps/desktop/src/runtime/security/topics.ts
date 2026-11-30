@@ -10,8 +10,8 @@
 // edit of the file'); in Secure mode, and for the Secure texts (security/secure/) in every mode (FX1 H4: a text written
 // ahead in Trust AI mode would rule once the person switches), it is put back (owner: "Einfach die Runtime blockiert
 // es"): the edited text is kept once as <topic>.rejected.md and the accepted text written again (or the file removed).
-// isAccepted() tells file sync (devices/sync/files.ts) whether a file says what the app accepted – only that travels. A copy from a linked PC is accepted before it is put in place
-// (acceptSynced, devices/sync/files.ts). The first look records what is there. A file that cannot be read as text is
+// isAccepted() tells file sync (devices/sync/kinds/files.ts) whether a file says what the app accepted – only that travels. A copy from a linked PC is accepted before it is put in place
+// (acceptSynced, devices/sync/kinds/files.ts). The first look records what is there. A file that cannot be read as text is
 // moved aside the same way in both modes.
 // One instance per runtime (securityTopics): made, registered and reconciled on first use – the prompt, the RPC or a
 // synced copy, whichever comes first; the composition may call it at start.

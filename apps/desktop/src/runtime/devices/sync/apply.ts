@@ -21,7 +21,7 @@ import { moveStatus, takeSetup } from './employee.ts';
 import type { SyncEngine } from './engine.ts';
 import { hashOf } from './units.ts';
 import { only, vectorOf } from './vector.ts';
-import type { Ctx, Peer, State, Wire } from './kinds/kind.ts';
+import type { Ctx, Peer, State, Wire, Written } from './kinds/kind.ts';
 
 /** Units of one call at most (the sender's calls stay under ~1 MB). */
 const MAX_UNITS = 20_000;
@@ -63,7 +63,8 @@ export function receiveSeen(engine: SyncEngine, params: unknown, id: string): { 
   return { ok: true };
 }
 
-type Outcome = 'applied' | 'partial' | 'skipped';
+type Outcome = 'applied' | 'partial' | 'kept' | 'skipped';
+const outcomeOf = (written: Written): Outcome => (written === 'kept' ? 'kept' : written ? 'partial' : 'applied');
 
 /** 'sync.units': units (applied when they win, then passed on) and, with a complete batch, the sender's claim. */
 export async function receiveUnits(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }> }> {
@@ -87,6 +88,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
   };
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const partial: Array<{ took: Taken; ctx: Ctx }> = [];
+  const kept: Wire[] = [];
   for (const wire of arrived) {
     let took: Taken | undefined;
     try { took = taken(s, wire, self, peer); } catch (error) { fail(wire, errorText(error)); continue; }
@@ -100,6 +102,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     if (outcome === 'skipped') continue;
     applied.push({ took, existed, ctx });
     if (outcome === 'partial') partial.push({ took, ctx });
+    if (outcome === 'kept') kept.push(took.wire);
   }
   // A unit written without a reference that came later in the same batch is written again, once.
   for (const { took, ctx } of partial) {
@@ -109,6 +112,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
   for (const { took, existed, ctx } of applied) announce(engine, took, existed, ctx, self.id);
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
   for (const { took } of applied) engine.push(took.wire, id);
+  for (const wire of kept) engine.changed(wire.k, wire.id); // the merge kept something here: it goes back, to the sender too
   if (applied.some(({ took }) => took.wire.k === 'agents' && took.wire.f === 1 && peer.user.role === 'ceo')) retireSeed(engine, new DevicesRepo(s.db).get(id)?.pairedAt ?? s.clock.now());
   if (batch.seen !== undefined) {
     const claim = peer.foreign ? vectorOf(batch.seen) : only(vectorOf(batch.seen), claimable(peer, self)); // another company cut its claim to its own stamps itself
@@ -150,21 +154,22 @@ async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boole
   const keep = (state: State | undefined, gone: boolean) => { engine.units.put(wire.k, wire.id, { v, at: wire.at, gone, h: state ? hash(state) : '' }); if (restamp) { engine.vectors.note(restamp.device.n, v); engine.fromAbroad.set(key, { v, peer: ctx.from.id }); } };
   engine.quiet.add(key);
   try {
+    // 'kept': the version kept is the one that came – what is here now differs from it and goes back as this device's change.
     if (kind.async) {
-      if (wire.s === null) { if (existed) kind.drop(wire.id, ctx); keep(undefined, true); return 'applied'; }
-      const missing = await kind.write(wire.id, wire.s, ctx, existed);
-      keep((await kind.read(wire.id)) ?? wire.s, false);
-      return missing ? 'partial' : 'applied';
+      if (wire.s === null) { if (existed) await kind.drop(wire.id, ctx); keep(undefined, true); return 'applied'; }
+      const written = await kind.write(wire.id, wire.s, ctx, existed);
+      keep(written === 'kept' ? wire.s : (await kind.read(wire.id)) ?? wire.s, false);
+      return outcomeOf(written);
     }
     return engine.s.db.tx(() => {
       if (wire.s === null) {
-        if (existed) kind.drop(wire.id, ctx);
+        if (existed) void kind.drop(wire.id, ctx);
         keep(undefined, true);
         return 'applied' as const;
       }
-      const missing = kind.write(wire.id, wire.s, ctx, existed);
-      keep((kind.read(wire.id) as State | undefined) ?? wire.s, false);
-      return missing ? 'partial' as const : 'applied' as const;
+      const written = kind.write(wire.id, wire.s, ctx, existed) as Written;
+      keep(written === 'kept' ? wire.s! : (kind.read(wire.id) as State | undefined) ?? wire.s!, false);
+      return outcomeOf(written);
     });
   } catch (error) {
     return { failed: errorText(error) };

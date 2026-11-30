@@ -1,4 +1,4 @@
-// B-078 read anywhere, closed everywhere (pwa/read-clear.ts, devices/sync/held-push.ts): a chat whose notice this PC
+// B-078 read anywhere, closed everywhere (pwa/read-clear.ts, pwa/held.ts): a chat whose notice this PC
 // pushed gets one silent push {clear: 'chat:<id>'} once the owner's cursor reaches its end – to this PC's own owner
 // subscriptions under its own VAPID key and to the held ones of my other PCs under theirs; nothing for a to-do's
 // notice, a chat this PC never pushed, a chat still unread, or a person's device. Real encryption, a fake push service.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
 import { agent, harness } from '../chat/harness.ts';
 import type { NotificationChannel } from '../../../src/runtime/contracts.ts';
-import { keepKeys, keepSubs, type HeldSub } from '../../../src/runtime/devices/sync/held-push.ts';
+import { KEYS_NS, SUBS_NS, type HeldSub } from '../../../src/runtime/pwa/held.ts';
 import { isApplePush, startReadClear } from '../../../src/runtime/pwa/read-clear.ts';
 import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -55,8 +55,9 @@ test('a notice this PC pushed closes on every phone once the owner read the chat
   const other = vapid();
   const held = browser(2);
   phones.set(held.endpoint, held);
-  await keepKeys({ ...h.services, host } as never, [other], own.pub);
-  keepSubs(h.db, [{ endpoint: held.endpoint, data: held.data, key: other.pub } satisfies HeldSub, { endpoint: 'https://fcm.googleapis.com/fcm/send/9', data: held.data, key: other.pub, person: 'per_lena000001' }], 1);
+  // what the sync holds from the other PC (kinds/push.ts): its key sealed here, its subscriptions
+  new KvRepo(h.db).set(KEYS_NS, other.pub, { cipher: Buffer.from(await host.encrypt(other.priv)).toString('base64') }, 1);
+  for (const sub of [{ endpoint: held.endpoint, data: held.data, key: other.pub } satisfies HeldSub, { endpoint: 'https://fcm.googleapis.com/fcm/send/9', data: held.data, key: other.pub, person: 'per_lena000001' } satisfies HeldSub]) new KvRepo(h.db).set(SUBS_NS, sub.endpoint, sub, 1);
 
   const one = h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'One' });
   pushed();

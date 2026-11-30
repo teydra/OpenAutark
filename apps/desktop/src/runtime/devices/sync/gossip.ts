@@ -30,7 +30,10 @@ export class Gossip {
     const seen = vectorOf(answer?.seen);
     for (const [source, counter] of Object.entries(seen)) if ((link.theirs[source] ?? 0) < counter) link.theirs[source] = counter;
     if (!link.peer.foreign) { this.mine(seen); if (this.engine.vectors.raise(link.peer.device.n, seen)) this.grew(); } // another company's answer counts in its own numbers
-    if (Array.isArray(answer?.failed) && answer.failed.length) this.engine.s.log.warn('sync units not applied there', { peer: link.peer.id, failed: answer.failed.slice(0, 5) });
+    if (Array.isArray(answer?.failed) && answer.failed.length) {
+      this.engine.s.log.warn('sync units not applied there', { peer: link.peer.id, failed: answer.failed.slice(0, 5) });
+      this.engine.retry(link, answer.failed); // they go again after a pause
+    }
   }
 
   /** My own stamps seen in another device's vector: this device's counters never fall below them (numbers.atLeast – a reinstalled or restored device must not hand out a used counter). */

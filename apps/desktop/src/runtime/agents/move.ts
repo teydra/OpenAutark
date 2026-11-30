@@ -35,7 +35,6 @@ import type { LinkKind } from '../devices/mesh.ts';
 import { homeElsewhere, isCeoPc, linkOf, liveHomes, selfId } from '../devices/sync/home.ts';
 import { becameWriter, fetchOriginals, flushLedger } from '../devices/sync/ledger.ts';
 import { dropSessions } from '../devices/sync/ledger-branch.ts';
-import { loginsTo } from '../devices/sync/logins.ts';
 import { shareNow } from '../devices/sync/share.ts';
 import { announceWakes, goneLine, Takeover, type TakeoverDeps } from '../devices/sync/takeover.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
@@ -159,7 +158,6 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
       stayHome(s, agentId);
       await flushLedger(s, agentId);
       await shareNow(s, agentId);
-      await loginsTo(s, to); // Konrad 26.11.2026: to an employee's PC, the plans it shares go before the agent's first turn there
       s.log.info('agent moved away', { agentId, to, stopped });
     } catch (error) {
       s.log.warn('move away incomplete', { agentId, to, error: String(error) });

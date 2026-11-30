@@ -77,15 +77,13 @@ test('22.11.2026: a catch-up in rhythm looks at no project folder – the whole 
   assert.ok(lists() > 0);
 });
 
-test('a link-up shares after the logins and before the wakes', async () => {
+test('a link-up shares before the wakes (the logins came with its units)', async () => {
   const order: string[] = [];
-  const step = (name: string) => async () => { order.push(name); return true; };
   const parts: LinkUpParts = {
-    tabs: { catchUp: step('tabs') }, wakes: { resume: () => { order.push('wakes'); } }, ledger: { catchUp: async () => { order.push('ledger'); } },
-    secrets: { catchUp: step('secrets') }, logins: { catchUp: async () => { order.push('logins'); } }, share: { catchUp: async () => { order.push('share'); } }, files: { catchUp: step('files') },
+    wakes: { resume: () => { order.push('wakes'); } }, ledger: { catchUp: async () => { order.push('ledger'); return true; } }, share: { catchUp: async () => { order.push('share'); } },
   } as unknown as LinkUpParts;
   const run = linkUps({ clock: { now: () => 1 }, log: silentLog } as never, { pair: () => '', cursor: () => undefined, setCursor: () => {} }, parts, () => true);
   run('B');
-  await until(() => order.includes('files'));
-  assert.deepEqual(order, ['tabs', 'ledger', 'secrets', 'logins', 'share', 'wakes', 'files']);
+  await until(() => order.includes('wakes'));
+  assert.deepEqual(order, ['ledger', 'share', 'wakes']);
 });

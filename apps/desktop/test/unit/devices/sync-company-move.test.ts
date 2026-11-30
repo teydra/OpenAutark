@@ -1,5 +1,5 @@
 // Konrad 26.11.2026 (company move, ORENDA #854 point 2): a company agent the company moves to an employee's PC takes along
-// what it runs with – its setup (SETUP in its row), its record (ledger.ts) and the plans that PC shares (logins.ts) – and
+// what it runs with – its setup (SETUP in its row) and its record (ledger.ts); the plans that PC shares are units of the sync from the start (kinds/logins.ts) – and
 // what it writes there in the company's chats comes back to the company. Two simulated PCs: the company's (CEO) PC dev_a
 // and Lena's PC dev_e. Only for the agent moved there; a company PC or an employee's PC of an older release keeps working
 // as before (setup stripped, lines dropped quietly, no record, the move goes on).
@@ -15,7 +15,6 @@ import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { asPerson, takenFrom } from '../../../src/runtime/devices/sync/employee.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
 import { LedgerSync } from '../../../src/runtime/devices/sync/ledger.ts';
-import { LoginSync, loginsTo } from '../../../src/runtime/devices/sync/logins.ts';
 import { isArriving, noteMove, startMoves } from '../../../src/runtime/agents/move.ts';
 import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { loginFiles } from '../../../src/runtime/accounts/cli-homes.ts';
@@ -204,41 +203,4 @@ test('an older employee\'s PC: the move goes on, the company PC keeps working, n
   await settle();
   assert.equal(net.calls.slice(calls).length, 0, 'no live pushes to an employee\'s PC');
   assert.equal(systemMd(e, MIRA), SETUP, 'an older employee\'s PC takes the setup too');
-});
-
-test('login: a plan the company shares goes to her PC when an agent moves there – also after that PC refused it before', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'company-move-'));
-  const db = memoryDb();
-  const repo = new DevicesRepo(db);
-  repo.upsert(record('dev_a', { self: true }));
-  repo.upsert(record('dev_e', { personId: LENA }));
-  repo.upsert(record('dev_b'));
-  const home = path.join(root, 'accounts', 'codex', 'acc_codex');
-  await mkdir(home, { recursive: true });
-  const at = new Date().toISOString();
-  await writeFile(path.join(home, loginFiles('codex', 'win32')[0]), JSON.stringify({ OPENAI_API_KEY: null, tokens: { id_token: 'id', access_token: 'a', refresh_token: 'r1', account_id: 'org-1' }, last_refresh: at }));
-  const plan: Account = { id: 'acc_codex', provider: 'codex', label: 'Codex', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 0, home };
-  let refuse = true;
-  const sent: string[] = [];
-  const s = {
-    db, bus: recordingBus().bus, log: silentLog, paths: { accounts: path.join(root, 'accounts') },
-    accounts: { list: () => [plan], get: (id: string) => (id === plan.id ? plan : undefined) },
-    devices: {
-      online: () => true,
-      call: async (peer: string, _method: string, params: unknown) => {
-        sent.push(`${peer}:${((params as { logins: Array<{ account: string }> }).logins).map((login) => login.account).join(',')}`);
-        if (refuse && peer === 'dev_e') throw new WorkforceError('forbidden', 'Logins come only from this company\'s PCs.');
-        return { ok: true, applied: 1 };
-      },
-    },
-  } as unknown as RuntimeServices;
-  const sync = new LoginSync(s, { platform: 'win32', env: {}, homeDir: path.join(root, 'user') });
-  await sync.catchUp('dev_e');
-  await sync.catchUp('dev_e', true);
-  assert.deepEqual(sent, ['dev_e:acc_codex'], 'refused once, then held (login-refusals.ts)');
-  refuse = false;
-  await loginsTo(s, 'dev_e');
-  assert.deepEqual(sent, ['dev_e:acc_codex', 'dev_e:acc_codex'], 'the move is a reason to try again: the plan went');
-  await loginsTo(s, 'dev_b');
-  assert.equal(sent.length, 2, 'my own PCs get their logins on their own way');
 });

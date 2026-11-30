@@ -8,7 +8,8 @@
 // - scan.ts – the one scanner and manifest entry: walk (MAX_FILES), look, the link guard, a root folder's identity.
 // - writer.ts – the one writer: temp beside, rename (a copy where Windows refuses it), mode 0600 for a secret, free names.
 // - hooks.ts, cookies.ts – the conflict rules: newer wins, keep both, newer token, the cookie merge.
-// The wire of the mesh methods stays as it was ('sync.file', 'sync.share', 'sync.login', 'files.put'); the callers in
+// The data files' manifest and the plan logins are units of the version-vector sync (sync/kinds/files.ts, logins.ts); the
+// pieces go by 'sync.file' get and blob, the rest as it was ('sync.share', 'files.put'); the callers in
 // devices/sync/ and devices/ speak it and use this island for everything a file needs. Accounts' own whole-file writes
 // (accounts/login-file.ts, cli-homes.ts) import writer.ts and hooks.ts directly (roots.ts reads their login size).
 // Owns: this door. Never: anything of its own – it only names what the island offers.

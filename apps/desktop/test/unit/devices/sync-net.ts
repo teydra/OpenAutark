@@ -5,15 +5,17 @@
 // waits until its link-up is complete.
 // Owns: the rig. Never: a real channel or a real numbers island.
 
+import { EventEmitter } from 'node:events';
+import type { FSWatcher } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { harness } from '../chat/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { Stamps } from '../../../src/runtime/devices/sync/stamps.ts';
 import { SyncEngine, HAVE_METHOD, SEEN_METHOD, UNITS_METHOD } from '../../../src/runtime/devices/sync/engine.ts';
 import { receiveHave, receiveSeen, receiveUnits } from '../../../src/runtime/devices/sync/apply.ts';
-import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
-import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
-import { secretKind } from '../../../src/runtime/devices/sync/kinds/secrets.ts';
+import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/kinds/index.ts';
+import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { sweepTombstones } from '../../../src/runtime/devices/sync/tombstones.ts';
@@ -92,8 +94,14 @@ export class Net {
 
 export type Pc = ReturnType<typeof makePc>;
 
+/** A folder watch that never fires (the logins kind watches the plans' homes). */
+export const quietWatch = () => Object.assign(new EventEmitter(), { close() {} }) as unknown as FSWatcher;
+/** The kinds' options when a test gives none: no CLI's default home of this machine is ever read, written or watched. */
+const SAFE: KindOptions = { logins: { homeDir: path.join(os.tmpdir(), 'autark-rig-no-home'), env: {}, watch: quietWatch } };
+
 /** One device on `net`; `flushMs`: how long its changes gather (0: at once); `kind` 'phone' or 'web' keeps a window. */
-export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: DeviceEntry['kind']; user?: number } = {}) {
+export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions } = {}) {
+  options = { ...options, kinds: { ...SAFE, ...options.kinds } };
   const h = harness();
   const repo = new DevicesRepo(h.db);
   repo.upsert(record(id, { self: true }));
@@ -123,13 +131,12 @@ export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: Devi
       return JSON.parse(JSON.stringify(answer ?? null)) as unknown;
     },
   } as unknown as DeviceService;
-  const stamps = new Stamps(h.db, h.clock);
-  const started = startSync(h, numbers, handlers, flushMs);
+  const started = startSync(h, numbers, handlers, flushMs, options.kinds);
   h.scheduler.start();
   const pc = {
-    id, h, repo, handlers, stamps, numbers, device, sync: started.sync, detach: started.detach,
-    /** The device restarts: its sync stops and starts again on the same database (links come up when asked). */
-    restart: () => { pc.detach(); const again = startSync(h, numbers, handlers, flushMs); pc.sync = again.sync; pc.detach = again.detach; return again.sync; },
+    id, h, repo, handlers, numbers, device, sync: started.sync, detach: started.detach,
+    /** The device restarts: its sync stops and starts again on the same database (links come up when asked); a service a test added brings its kind. */
+    restart: (kinds: KindOptions | undefined = options.kinds) => { pc.detach(); const again = startSync(h, numbers, handlers, flushMs, kinds); pc.sync = again.sync; pc.detach = again.detach; return again.sync; },
   };
   net.pcs.set(id, pc);
   nets.set(pc, net);
@@ -137,9 +144,10 @@ export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: Devi
 }
 
 /** The sync of one device on its harness: the engine, the wakes' hand-over and the peer methods. */
-function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, flushMs: number) {
-  const kinds = [...numberKinds(h.services, numbers), ...rowKinds(h.services), ...(h.services.secrets ? [secretKind(h.services)] : [])];
-  const engine = new SyncEngine(h.services, numbers, kinds, { flushMs, tellMs: 0 });
+function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, flushMs: number, options?: KindOptions) {
+  const kinds = syncKinds(h.services, numbers, options);
+  const engine = new SyncEngine(h.services, numbers, kinds, { flushMs, tellMs: 0, retry: { first: 20, max: 80 } });
+  engines.add(engine);
   const wakes = new WakeHandOver(h.services, engine);
   engine.onSeen = () => { sweepTombstones(engine.units, engine.vectors, numbers); };
   handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
@@ -147,6 +155,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from));
+  handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));
   const sync = {
     engine,
     wakes,
@@ -164,7 +173,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
     take: (item: unknown, from: string) => receiveUnits(engine, { units: [item] }, from),
   };
   const offs = [engine.attach(), wakes.attach()];
-  return { sync, detach: () => { for (const off of offs) off(); engine.stop(); } };
+  return { sync, detach: () => { for (const off of offs) off(); engine.stop(); engines.delete(engine); } };
 }
 
 const nets = new WeakMap<object, Net>();
@@ -206,10 +215,14 @@ export function unitsIn(call: { params: unknown }, kind: string): Array<Record<s
 /** Calls on their way on any net (settle waits until none is). */
 let inflight = 0;
 
-/** Until no call is on its way for a few timer rounds (gathered pushes and passed-on vectors fire on 0 ms timers). */
+/** Every engine of the rig (settle waits while one of their link-ups runs: a kind's scan of files is no call). */
+const engines = new Set<SyncEngine>();
+const linkingUp = () => [...engines].some((engine) => [...engine.links.values()].some((link) => link.alive && !link.steady));
+
+/** Until no call is on its way and no link-up runs for a few timer rounds (gathered pushes and passed-on vectors fire on 0 ms timers). */
 export const settle = async (): Promise<void> => {
   for (let i = 0, quiet = 0; i < 300 && (quiet < 4 || i < 6); i++) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    quiet = inflight === 0 ? quiet + 1 : 0;
+    await new Promise((resolve) => setTimeout(resolve, i < 20 ? 0 : 2));
+    quiet = inflight === 0 && !linkingUp() ? quiet + 1 : 0;
   }
 };

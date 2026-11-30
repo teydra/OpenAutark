@@ -1,7 +1,7 @@
 // Read on one device, read everywhere (D3, owner 06.11.2026: the numbers on new messages "sollen synchron sein"): when
 // the owner's read cursor of a chat reaches its end – read here, on a phone, or on another of my PCs (the cursor travels
 // with the chat, devices/sync/tables.ts) – and this PC pushed a notification for that chat, every phone it holds
-// (its own subscriptions and those of my other PCs, devices/sync/held-push.ts) gets one silent push `{clear: 'chat:<id>'}`;
+// (its own subscriptions and those of my other PCs, pwa/held.ts) gets one silent push `{clear: 'chat:<id>'}`;
 // the service worker closes that chat's notices (ui/pwa/sw.ts). The PC that pushed a notice is the one that clears it.
 // A phone whose service worker is still 0.3.x's knows no `clear` and shows every push: so the clear also carries the
 // pushed notice itself (its tag, id, title, body, silent) – that worker finds the open notice with the same id and
@@ -13,7 +13,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { heldSubs, localSubs, ownerHeld, ownKey, pushTo } from '../devices/sync/held-push.ts';
+import { heldSubs, localSubs, ownerHeld, ownKey, pushTo } from './held.ts';
 import type { PushFetch } from './push.ts';
 import { pushTarget } from './push.ts';
 
@@ -59,16 +59,16 @@ export function isApplePush(endpoint: string): boolean {
 }
 
 /** One silent push that closes the notices of chat `id` on every phone of the owner this PC holds (not iPhones). */
-export async function clearChat(s: Pick<RuntimeServices, 'db' | 'host' | 'clock' | 'log'>, id: string, fetch?: PushFetch, note?: PushedNote): Promise<number> {
+export async function clearChat(s: Pick<RuntimeServices, 'db' | 'host' | 'clock' | 'log'> & Partial<Pick<RuntimeServices, 'numbers'>>, id: string, fetch?: PushFetch, note?: PushedNote): Promise<number> {
   const { url, tag } = pushTarget({ kind: 'reply', conversationId: id });
   return clearNotice(s, tag, fetch, note ? { ...note, url } : undefined);
 }
 
 /** A call ends independently of its chat's unread messages: close exactly its own notification tag. */
-export async function clearNotice(s: Pick<RuntimeServices, 'db' | 'host' | 'clock' | 'log'>, tag: string, fetch?: PushFetch, note?: PushedNote & { url: string }): Promise<number> {
+export async function clearNotice(s: Pick<RuntimeServices, 'db' | 'host' | 'clock' | 'log'> & Partial<Pick<RuntimeServices, 'numbers'>>, tag: string, fetch?: PushFetch, note?: PushedNote & { url: string }): Promise<number> {
   const own = await ownKey(s);
   const now = s.clock.now();
-  const targets = [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s.db, heldSubs(s.db), now)]
+  const targets = [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s, heldSubs(s.db))]
     .filter((sub) => !isApplePush(sub.endpoint));
   const older = note ? { tag, url: note.url, title: note.title, body: note.body, silent: true, ...(note.id ? { id: note.id } : {}) } : {};
   return pushTo(s, targets, { clear: tag, ...older }, { fetch });

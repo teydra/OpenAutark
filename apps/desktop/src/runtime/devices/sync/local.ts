@@ -35,13 +35,16 @@ export function stampExisting(engine: SyncEngine): void {
   }
 }
 
-/** The same for the kinds that read through the keychain (one unit at a time, outside a transaction). */
+/** The same for the kinds that read through the keychain or files (one unit at a time, outside a transaction; a kind's refresh first). */
 export async function stampLater(engine: SyncEngine): Promise<void> {
   const self = engine.self();
   if (!self) return;
   for (const kind of engine.kinds.values()) {
     if (!kind.async) continue;
     try {
+      // A kind read through files looks at them again first: a change of a unit stamped before is a local change; one never
+      // stamped is stamped below, at 0 like everything from before the sync (a scan cannot tell when it came).
+      await kind.refresh?.((name, key, gone) => { if (engine.units.get(name, key)) engine.changed(name, key, gone); });
       for (const missing of unstamped(engine, kind)) {
         for (const key of missing) {
           const state = await kind.read(key);

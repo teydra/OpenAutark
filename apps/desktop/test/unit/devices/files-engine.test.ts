@@ -15,10 +15,9 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { Arrivals, MAX_FILES, PIECE, ROOTS, appendPiece, newerToken, pull, pushPieces, readPiece, tempBeside, walk, writeWhole } from '../../../src/runtime/devices/files/index.ts';
-import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { FileSync } from '../../../src/runtime/devices/sync/files.ts';
-import { Stamps } from '../../../src/runtime/devices/sync/stamps.ts';
-import { ManualClock, memoryDb, recordingBus, silentLog } from './fakes.ts';
+import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
+import { link, makePc, Net, settle } from './sync-net.ts';
+import { until, withFolders, withSettings } from './sync-kinds-rig.ts';
 
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const tmp = async (t: { after(fn: () => Promise<void>): void }, prefix: string) => {
@@ -102,42 +101,23 @@ test('one cap for every walk; the rule newer token keeps an equal or older login
   assert.equal(newerToken({ at: 4 }, { at: 5, who: 'u2' }), 'take', 'a login that says nobody');
 });
 
-const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
-
 test('the data root never follows a link inside the data folder: a file behind one is neither served nor written there', async (t) => {
-  const base = await tmp(t, 'files-link-');
-  const pcs = new Map<string, FileSync>();
-  const make = async (id: string, other: string) => {
-    const data = path.join(base, id, 'data');
-    const workspace = path.join(base, id, 'workspace');
-    await mkdir(data, { recursive: true });
-    await mkdir(workspace, { recursive: true });
-    const db = memoryDb();
-    new DevicesRepo(db).upsert(record(id, { self: true }));
-    new DevicesRepo(db).upsert(record(other, id === 'dev_b' ? { joinedAs: 'ceo' } : {}));
-    const s = {
-      db, bus: recordingBus().bus, clock: new ManualClock(), log: silentLog, paths: { data, workspace, blobs: path.join(data, 'blobs') },
-      files: { get: () => undefined, path: (fileId: string) => path.join(data, 'blobs', fileId) },
-      settings: { get: () => ({}) as Settings, update: () => ({}) }, // the same (empty) settings on both: only files travel here
-      devices: { online: (peer: string) => pcs.has(peer), call: async (peer: string, _method: string, params: unknown) => pcs.get(peer)!.receive(JSON.parse(JSON.stringify(params)), id) },
-    } as unknown as RuntimeServices;
-    const files = new FileSync(s, new Stamps(db, s.clock));
-    pcs.set(id, files);
-    return { data, files };
-  };
-  const a = await make('dev_a', 'dev_b');
-  const b = await make('dev_b', 'dev_a');
-  const outside = path.join(base, 'outside');
+  const net = new Net();
+  const [a, b] = ['dev_a', 'dev_b'].map((id) => { const pc = makePc(net, id); const folders = withFolders(pc); withSettings(pc, {}); t.after(() => folders.done()); return Object.assign(pc, { data: folders.data, root: folders.root }); });
+  const outside = path.join(b.root, 'outside');
   await mkdir(outside);
   await writeFile(path.join(outside, 'private.md'), 'not for the other PC');
   await symlink(outside, path.join(b.data, 'memory'), 'junction'); // b's memory/ leads out of its data folder
   await mkdir(path.join(a.data, 'memory'), { recursive: true });
   await writeFile(path.join(a.data, 'memory', 'note.md'), 'from A');
   await writeFile(path.join(a.data, 'theme.css'), ':root {}');
-  assert.equal(await a.files.catchUp('dev_b', undefined), true, 'what lies behind a link there is left alone – no failure');
+  for (const pc of [a, b]) pc.restart();
+  link(a, b);
+  await until(() => existsSync(path.join(b.data, 'theme.css')));
+  for (let i = 0; i < 4; i++) await settle();
   assert.equal(await readFile(path.join(b.data, 'theme.css'), 'utf8'), ':root {}');
   assert.equal(existsSync(path.join(outside, 'note.md')), false, 'nothing is written through the link');
-  await assert.rejects(() => b.files.receive({ op: 'get', rel: 'memory/private.md', offset: 0 }, 'dev_a'), /not here/);
-  assert.equal(await b.files.catchUp('dev_a', undefined), true);
+  assert.equal(b.sync.engine.holes.size, 0, 'what lies behind a link there is left alone – no failure');
+  await assert.rejects(() => servePiece(b.h.services, { op: 'get', rel: 'memory/private.md', offset: 0 }, 'dev_a'), /not here/);
   assert.equal(existsSync(path.join(a.data, 'memory', 'private.md')), false, 'nothing behind the link is offered');
 });

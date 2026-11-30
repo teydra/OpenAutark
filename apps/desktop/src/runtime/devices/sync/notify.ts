@@ -1,7 +1,7 @@
 // A notification decided on one of my PCs reaches the phones of all my devices (D3, owner 06.11.2026: the phone belongs
 // to the company, not to one PC). The PC whose filters let it push (notify/service.ts) pushes it itself to every
-// subscription it holds: its own through its channel (pwa/push.ts), and those of my other PCs, which the roster brought
-// here with their keys (held-push.ts), under the same tag and id. A service worker drops a duplicate only within its own
+// subscription it holds: its own through its channel (pwa/push.ts), and those of my other PCs, which the sync brought
+// here with their keys (pwa/held.ts, units of the sync: kinds/push.ts), under the same tag and id. A service worker drops a duplicate only within its own
 // origin: the iPhone web app (one origin, one subscription) shows it once, but a browser paired by QR at two of my PCs'
 // own addresses holds two subscriptions and shows it twice (B-087: a known gap – nothing links the two origins; one
 // pairing by Remote ID avoids it). A person's device gets nothing here (pwa/person-push.ts decides theirs).
@@ -12,11 +12,11 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Pushed } from '../../notify/service.ts';
 import { pushTarget } from '../../pwa/push.ts';
-import { heldSubs, ownerHeld, pushTo } from './held-push.ts';
+import { heldSubs, ownerHeld, pushTo } from '../../pwa/held.ts';
 
 const URGENT = new Set(['important', 'todo', 'blocker']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
-type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log' | 'host' | 'clock'>;
+type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log' | 'host' | 'clock'> & Partial<Pick<RuntimeServices, 'numbers'>>;
 
 /** The pushed payload as pwa/push.ts builds it, so the service worker treats both alike. */
 function payloadOf(pushed: Pushed): Record<string, unknown> {
@@ -29,7 +29,7 @@ function payloadOf(pushed: Pushed): Record<string, unknown> {
 /** A notification that pushed here: to the held phones of my other PCs. */
 export function relayNotification(s: Services, pushed: Pushed): void {
   try {
-    const targets = ownerHeld(s.db, heldSubs(s.db), s.clock.now());
+    const targets = ownerHeld(s, heldSubs(s.db));
     if (targets.length) void pushTo(s, targets, payloadOf(pushed), { urgent: URGENT.has(pushed.kind) }).catch((error: unknown) => s.log.debug('held push failed', { error: errorText(error) }));
   } catch (error) {
     s.log.debug('notification not relayed', { error: errorText(error) });

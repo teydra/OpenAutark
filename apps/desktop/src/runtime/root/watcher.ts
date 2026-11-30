@@ -101,7 +101,7 @@ export class RootWatcher implements OwnWrites {
     };
   }
 
-  /** Hears every path an owner hears – also the app's own writes – after the debounce (devices/sync/files.ts); returns the off switch. */
+  /** Hears every path an owner hears – also the app's own writes – after the debounce (devices/sync/kinds/files.ts); returns the off switch. */
   tap(listener: (name: string, parts?: readonly string[]) => void): () => void {
     this.taps.add(listener);
     return () => { this.taps.delete(listener); };

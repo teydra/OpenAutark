@@ -1,6 +1,6 @@
 // 24.11.2026 (ORENDA find, Konrad: "logins not sent … forbidden" came 231 times in an hour and told nobody): which linked PCs
-// refuse the plan logins this PC sends them (LoginSync, devices/sync/logins.ts stops sending there until something relevant
-// changes). Kept in memory only, like the connection quality (link-quality.ts): Settings › Devices reads it from the device
+// refused the plan logins this PC sent them (identity-sync P6b: the logins are units now – devices/sync/kinds/logins.ts – and
+// nothing notes a refusal any more; this memory and its hint in Settings › Devices go with P5's devices page). Kept in memory only, like the connection quality (link-quality.ts): Settings › Devices reads it from the device
 // row (`loginsRefused`) and says in words that this PC's sign-ins are not shared there and what the person can do.
 // Owns: the memory of who refuses and withLoginsRefused(). Never: stores anything, decides when a send is tried again.
 

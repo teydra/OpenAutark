@@ -1,7 +1,7 @@
 // VAPID (RFC 8292) application server keys and the signed JWT for push requests.
 // Owns: generating/loading this PC's P-256 key pair (private key encrypted with the host keychain, stored in kv) and
 // building `Authorization: vapid t=…, k=…` under any key pair (this PC's, or one held from my other PCs –
-// devices/sync/held-push.ts). Never: sends anything.
+// pwa/held.ts). Never: sends anything.
 
 import { createECDH, createPrivateKey, sign } from 'node:crypto';
 import type { Clock, Logger } from '../contracts.ts';

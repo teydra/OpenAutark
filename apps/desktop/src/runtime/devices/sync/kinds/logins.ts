@@ -1,0 +1,211 @@
+// Plan logins as a kind of the version-vector sync (identity-sync P6b; sign in on one PC, the plan works on all of them;
+// owner 22.11.2026: plans "für alle in der Firma aktiviert … auf jedem PC verwendet werden können … Token müssen wirklich
+// schnell da sein"). One unit per CLI plan account: the files that hold its login (accounts/cli-homes.ts loginFiles –
+// Codex auth.json, Claude Code .credentials.json, Gemini CLI oauth_creds.json and google_accounts.json), read at send time
+// like a secret's value – never in the unit index (only a digest counts as the change), a log or the kv store – and
+// travelling only inside the encrypted, key-pinned mesh channel; the login's own time (Codex last_refresh, Claude Code's
+// and Gemini CLI's token expiry, else the file's mtime) travels with it. Who gets which plan: access.ts planShared (the
+// root logins:<plan> of the file engine, plan-peers.ts). A login with nothing to refresh with (an emptied one), one kept in
+// the macOS Keychain, one of a plan kept "Only on this PC" and one whose refresh token another plan's home on this PC holds
+// (one login in two accounts – the next refresh signed both out) never travels. A CLI rewrites its file when it
+// refreshes: a watch on each home's folder (and every account change) makes that a change within a second.
+// The merge rule is in the write (files/hooks.ts newerToken): a login replaces the one here only when it is newer by its
+// own time, never one of another account (when both say whose they are); one newer here travels back ('kept'). It is
+// written whole (files/writer.ts: temp beside it, mode 0600) into the plan's home here – its own <accounts>/<provider>/<id>,
+// or a CLI's default home for a login found there – or into this PC's own account of the same login (provider and e-mail).
+// A plan the person signed out of here takes no login until one is made here again; one login is checked and written at a
+// time; the account is checked when it is not signed in yet. 16.11.2026: a plan's home is this PC's one home of that
+// login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
+// Owns: reading and writing these files as units. Never: logs, journals or returns their content, or shows them to an
+// agent, a tool or the UI.
+
+import { createHash } from 'node:crypto';
+import { watch as fsWatch, type FSWatcher } from 'node:fs';
+import { lstat, mkdir, readFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { RuntimeServices } from '../../../contracts.ts';
+import type { Account } from '../../../../shared/model/providers.ts';
+import { defaultHome, homeKey, loginFiles, ownHomes, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
+import { identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../../accounts/login-file.ts';
+import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
+import type { Changed, Ctx, Kind, State } from './kind.ts';
+
+const LOGINS = ROOTS.logins;
+
+interface LoginFile { name: string; data: string }
+/** One account's login as it travels (`data`: the file's bytes, base64). */
+export interface Login { provider: string; email?: string; at: number; files: LoginFile[] }
+
+export interface LoginDeps {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  /** The user's home folder (the CLIs' default homes lie below it). */
+  homeDir?: string;
+  watch?: (dir: string, listener: (event: string, name: string | Buffer | null) => void) => FSWatcher;
+}
+
+/** How long a home's change gathers before its login is read (a CLI writes in steps). */
+const SETTLE_MS = 500;
+const SETTLED: ReadonlySet<string> = new Set(['ok', 'cooling', 'disabled']);
+
+const digestOf = (files: unknown) => createHash('sha256').update(JSON.stringify(files ?? null)).digest('hex');
+
+function loginOf(state: State): Login | undefined {
+  const login = state as unknown as Login;
+  const ok = typeof login.provider === 'string' && typeof login.at === 'number' && Array.isArray(login.files) && login.files.length > 0 && login.files.length <= 4
+    && login.files.every((file) => typeof file?.name === 'string' && LOGINS.carries(file.name) && typeof file.data === 'string' && file.data.length <= LOGINS.maxBytes * 2)
+    && new Set(login.files.map((file) => file.name)).size === login.files.length;
+  return ok ? login : undefined;
+}
+
+export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
+  const platform = deps.platform ?? process.platform;
+  /** The CLI plans whose login is a file this PC knows (17.11.2026: never one kept on this PC). */
+  const plans = () => s.accounts.list().filter((account) => account.auth === 'cli' && !account.thisPcOnly && loginFiles(account.provider, platform).length > 0);
+  const homeOf = (account: Account) => account.home ?? defaultHome(account.provider, deps.env ?? process.env, deps.homeDir ?? os.homedir());
+  let applying: Promise<unknown> = Promise.resolve();
+
+  /** Another home of the provider here that holds the refresh token of `file` (a plan's of this company, or any in this PC's logins folder). */
+  const heldElsewhere = async (account: Account, file: Json): Promise<{ id: string } | undefined> => {
+    const token = refreshToken(account.provider, file);
+    const home = homeOf(account);
+    if (!token || !home) return undefined;
+    const homes = new Map<string, { id: string; home: string }>();
+    for (const other of plans()) {
+      const there = other.provider === account.provider ? homeOf(other) : undefined;
+      if (there) homes.set(homeKey(there), { id: other.id, home: there });
+    }
+    const root = s.paths?.accounts;
+    for (const shared of root ? sharedLogins(root, platform) : []) {
+      if (shared.provider === account.provider && !homes.has(homeKey(shared.home))) homes.set(homeKey(shared.home), { id: shared.id, home: shared.home });
+    }
+    homes.delete(homeKey(home));
+    for (const other of homes.values()) {
+      const bytes = await readFile(path.join(other.home, loginFiles(account.provider, platform)[0])).catch(() => undefined);
+      const json = bytes && parseLogin(bytes);
+      if (json && refreshToken(account.provider, json) === token) return other;
+    }
+    return undefined;
+  };
+
+  /** The login of `account` as it travels; undefined when there is none (no file, emptied, half written, held by another plan). */
+  const read = async (account: Account): Promise<Login | undefined> => {
+    const home = homeOf(account);
+    const names = loginFiles(account.provider, platform);
+    if (!home || !names.length) return undefined;
+    const files: LoginFile[] = [];
+    let at = 0;
+    for (const [index, name] of names.entries()) {
+      const file = path.join(home, name);
+      const info = await lstat(file).catch(() => undefined);
+      if (!info?.isFile() || info.size > LOGINS.maxBytes) { if (index === 0) return undefined; continue; }
+      const bytes = await readFile(file);
+      const json = parseLogin(bytes);
+      if (!json || (index === 0 && !signedIn(account.provider, json))) return undefined;
+      if (index === 0 && await heldElsewhere(account, json)) return undefined; // whose it is stays unclear: it stays here
+      if (index === 0) at = loginTime(account.provider, json, info.mtimeMs);
+      files.push({ name, data: bytes.toString('base64') });
+    }
+    return { provider: account.provider, ...(account.email ? { email: account.email } : {}), at, files };
+  };
+
+  /** The login file in the home here with its time (0: no login in it, e.g. emptied). */
+  const loginHere = async (account: Account, file: string): Promise<{ json: Json; at: number } | undefined> => {
+    const info = await lstat(file).catch(() => undefined);
+    if (!info?.isFile()) return undefined;
+    const json = parseLogin(await readFile(file)) ?? {};
+    return { json, at: signedIn(account.provider, json) ? loginTime(account.provider, json, info.mtimeMs) : 0 };
+  };
+
+  /** The plan here a login of account `id` belongs to: the same account, else (from a CEO user's PC) the same login – provider and e-mail; any, for a CLI with one sign-in per PC. */
+  const targetOf = (id: string, login: Login, ctx: Ctx): Account | undefined => {
+    const all = s.accounts.list().filter((account) => account.auth === 'cli' && account.provider === login.provider);
+    const same = all.find((account) => account.id === id);
+    if (ctx.from.foreign || ctx.from.user.role !== 'ceo') return same; // from a member's PC (or the company toward a member) only that very plan
+    return same ?? all.find((account) => !ownHomes(account.provider) || (Boolean(login.email) && account.email === login.email));
+  };
+
+  const write = async (id: string, state: State, ctx: Ctx): Promise<'kept' | undefined> => {
+    const login = loginOf(state);
+    if (!login) throw new Error('not a login');
+    const target = targetOf(id, login, ctx);
+    if (!target) throw new Error('its plan is not here'); // its row comes first in the kind order; sent again (engine retry)
+    const home = homeOf(target);
+    const names = loginFiles(target.provider, platform);
+    if (!home || login.files[0].name !== names[0]) return undefined; // kept in the Keychain here
+    if (signedOut.has(s.db, target)) { s.log.info('login of a plan signed out here not taken', { account: target.id }); return undefined; }
+    const files = login.files.filter((file) => names.includes(file.name)).map((file) => ({ name: file.name, bytes: Buffer.from(file.data, 'base64') }));
+    const first = parseLogin(files[0].bytes);
+    if (!first || !signedIn(target.provider, first) || files.some((file) => !parseLogin(file.bytes))) return undefined;
+    const here = await loginHere(target, path.join(home, names[0]));
+    const verdict = newerToken(here && { at: here.at, who: identity(target.provider, here.json) }, { at: login.at, who: identity(target.provider, first) });
+    if (verdict === 'older') return here && here.at > login.at && target.id === id ? 'kept' : undefined; // newer here: it goes back
+    if (verdict === 'other') { s.log.info('login of another account kept', { account: target.id }); return undefined; }
+    const twin = await heldElsewhere(target, first);
+    if (twin) { s.log.warn('login of another plan here not taken', { account: target.id, holder: twin.id }); return undefined; }
+    await mkdir(home, { recursive: true });
+    for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 });
+    s.log.info('login taken from a linked device', { account: target.id });
+    if (!SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id);
+    return undefined;
+  };
+
+  return {
+    name: 'logins',
+    async: true,
+    read: async (id) => {
+      const account = plans().find((plan) => plan.id === id);
+      const login = account ? await read(account).catch(() => undefined) : undefined;
+      if (login && account) signedOut.clear(s.db, account); // a login here ends a sign-out mark: the person signed in here again
+      return login as unknown as State | undefined;
+    },
+    compared: ({ files, ...rest }) => ({ ...rest, digest: digestOf(files) }),
+    has: (id) => Boolean(s.accounts.get(id)),
+    keys: () => plans().map((account) => account.id),
+    write: (id, state, ctx) => {
+      const run = applying.then(() => write(id, state, ctx)); // one login checked and written at a time
+      applying = run.catch(() => undefined);
+      return run;
+    },
+    drop: () => {}, // a login never leaves another PC
+    emit: () => {},
+    events: [['account.upserted', false]],
+    listen: (changed: Changed) => {
+      const watchers = new Map<string, { account: string; watcher: FSWatcher }>();
+      const timers = new Map<string, ReturnType<typeof setTimeout>>();
+      const soon = (id: string) => {
+        if (timers.has(id)) return;
+        const timer = setTimeout(() => { timers.delete(id); changed('logins', id); }, SETTLE_MS);
+        (timer as { unref?: () => void }).unref?.();
+        timers.set(id, timer);
+      };
+      const watchHomes = () => {
+        const want = new Map<string, Account>();
+        try { for (const account of plans()) { const home = homeOf(account); if (home) want.set(home, account); } } catch { return; }
+        for (const [dir, { account, watcher }] of watchers) if (want.get(dir)?.id !== account) { watcher.close(); watchers.delete(dir); }
+        for (const [dir, account] of want) {
+          if (watchers.has(dir)) continue;
+          const names = loginFiles(account.provider, platform);
+          try {
+            const watcher = (deps.watch ?? fsWatch)(dir, (_event, name) => { if (!name || names.some((file) => String(name).startsWith(file))) soon(account.id); });
+            watcher.on('error', () => { watcher.close(); watchers.delete(dir); });
+            watchers.set(dir, { account: account.id, watcher });
+          } catch { /* no folder yet: the next account change looks again */ }
+        }
+      };
+      const offs = [
+        s.bus.on('account.upserted', () => watchHomes()),
+        s.bus.on('account.removed', ({ id }) => { signedOut.clear(s.db, { id }); watchHomes(); }), // a home's mark stays: it is the login's
+      ];
+      watchHomes();
+      return () => {
+        for (const off of offs) off();
+        for (const { watcher } of watchers.values()) watcher.close();
+        watchers.clear();
+        for (const timer of timers.values()) clearTimeout(timer);
+        timers.clear();
+      };
+    },
+  };
+}

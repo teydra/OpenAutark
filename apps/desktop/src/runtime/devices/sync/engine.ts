@@ -19,7 +19,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
-import { againIn, PACE } from '../../../shared/flow/again.ts';
+import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
 import { DevicesRepo } from '../repo.ts';
 import { linkOf, selfId } from './home.ts';
 import { claimable, mayHave, reached, shapeOut, windowed, type Self } from './access.ts';
@@ -40,6 +40,8 @@ export { SEEN_METHOD, TELL_MS } from './gossip.ts';
 export const FLUSH_MS = 300;
 /** Characters of one call (the channel takes frames up to 8 MiB). */
 const MAX_CALL = 1_000_000;
+/** Rounds of sending failed units again on one link (retry) before its next link-up brings them. */
+export const RETRIES = 5;
 
 export const HAVE_METHOD = 'sync.have';
 export const UNITS_METHOD = 'sync.units';
@@ -62,6 +64,10 @@ export interface Link {
   /** Settles once its link-up is complete (true) or the link broke before (false): what goes after the units waits for it. */
   ready: Promise<boolean>;
   settle(ok: boolean): void;
+  /** Units it could not apply (kind/key), sent again after a pause (retry); how often on this link so far. */
+  again: Set<string>;
+  tries: number;
+  retrying?: boolean;
 }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
@@ -81,7 +87,8 @@ function chunks(wires: Wire[]): Wire[][] {
   return out;
 }
 
-export interface EngineOptions { flushMs?: number; tellMs?: number }
+/** `retry`: the pace of sending failed units again (tests make it quick). */
+export interface EngineOptions { flushMs?: number; tellMs?: number; retry?: Pace }
 
 export class SyncEngine {
   readonly s: RuntimeServices;
@@ -111,6 +118,7 @@ export class SyncEngine {
   /** Passing the vectors on (gossip.ts). */
   readonly gossip: Gossip;
   private readonly flushMs: number;
+  private readonly retryPace: Pace;
   private flushing?: ReturnType<typeof setTimeout>;
   private readonly tries = new Map<string, number>();
   private warned = false;
@@ -123,6 +131,7 @@ export class SyncEngine {
     for (const kind of kinds) this.kinds.set(kind.name, kind);
     this.order = kinds.map((kind) => kind.name);
     this.flushMs = options.flushMs ?? FLUSH_MS;
+    this.retryPace = options.retry ?? PACE.send;
     this.gossip = new Gossip(this, options.tellMs);
   }
 
@@ -242,7 +251,7 @@ export class SyncEngine {
     if (before) { before.alive = false; before.settle(false); } // its calls in flight end; the new link starts over from the vectors
     let settle: (ok: boolean) => void = () => {};
     const ready = new Promise<boolean>((resolve) => { settle = resolve; });
-    const link: Link = { peer, alive: true, steady: false, theirs: {}, pending: new Map(), pushed: new Map(), chain: Promise.resolve(), ready, settle };
+    const link: Link = { peer, alive: true, steady: false, theirs: {}, pending: new Map(), pushed: new Map(), chain: Promise.resolve(), ready, settle, again: new Set(), tries: 0 };
     this.links.set(id, link);
     void this.linkUp(link, self);
   }
@@ -350,6 +359,38 @@ export class SyncEngine {
     const self = this.self();
     if (!self || !link.alive || !wires.length) return Boolean(self && link.alive);
     try { await this.enqueue(link, () => this.post(link, self, wires)); return true; } catch { return false; }
+  }
+
+  /**
+   * Units `link`'s device answered as failed (a pull that did not work, a reference not there yet) go to it again after a
+   * pause (againIn, PACE.send), with the claim of that moment – at most RETRIES rounds per link; after that its next
+   * link-up brings them (no rhythm).
+   */
+  retry(link: Link, failed: readonly unknown[]): void {
+    for (const item of failed) {
+      const unit = item as { k?: unknown; id?: unknown };
+      if (typeof unit?.k === 'string' && typeof unit.id === 'string') link.again.add(`${unit.k}/${unit.id}`);
+    }
+    if (link.tries >= RETRIES || link.again.size === 0 || link.retrying) return;
+    link.retrying = true;
+    link.tries++;
+    const timer = setTimeout(() => {
+      link.retrying = false;
+      const keys = [...link.again];
+      link.again.clear();
+      const self = this.self();
+      if (!link.alive || !self) return;
+      void (async () => {
+        const wires = (await Promise.all(keys.map((key) => {
+          const at = key.indexOf('/');
+          const [kind, id] = [key.slice(0, at), key.slice(at + 1)];
+          const version = this.units.get(kind, id);
+          return version ? this.wireOf({ kind, key: id, ...version }, self, false) : Promise.resolve([]);
+        }))).flat();
+        if (wires.length) await this.enqueue(link, () => this.post(link, self, wires, link.steady ? this.claimFor(link, self) : undefined));
+      })().catch(() => undefined);
+    }, againIn(link.tries, this.retryPace));
+    (timer as { unref?: () => void }).unref?.();
   }
 
   /**

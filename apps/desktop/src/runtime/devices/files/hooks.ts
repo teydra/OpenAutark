@@ -8,7 +8,7 @@
 //   devices name the same one) keeps the name and the other stays beside it as "name (from <device>).ext" (copyName).
 // - cookies (browser:<agent>): cookies.ts putIn – three states, no clock.
 // - token (logins:<plan>): a login replaces the one here only when it is newer by the login's own time – never an equal
-//   or older one – and never one of another account when both say whose they are (newerToken: sync/logins.ts between
+//   or older one – and never one of another account when both say whose they are (newerToken: sync/kinds/logins.ts between
 //   devices, accounts/login-file.ts takeLogin from a CLI's default home).
 // - never (send:<id>): an arriving file takes a free name, nothing is replaced (writer.ts placeFile, placeFolder).
 // Owns: these decisions. Never: reads, writes or sends a file.
