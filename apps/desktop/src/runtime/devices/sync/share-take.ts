@@ -1,22 +1,25 @@
 // Umzug 21.11.2026, part 2: what a home-project mirror (share-project.ts) does with the files another home PC holds –
-// one decision per file (share-tree.ts decide), a pull in pieces into a part file, the check that the file here did not
-// change meanwhile, and the file in place with its writer's time. Round 3 (review R3):
+// one decision per file (the root home:<agent>'s rule 'keep both', files/hooks.ts decide), a pull through the one file
+// engine (files/engine.ts: from that PC first, then from the folder's other online home PCs – any that has those bytes –
+// into a part file beside it), the check that the file here did not change meanwhile, and the file in place by the one
+// writer with its writer's time. Round 3 (review R3):
 // - Each entry stands alone: one that cannot be looked at, renamed, removed or pulled counts as failed and is asked for
 //   again; it never ends the page and never reads as gone.
 // - "What that PC's list does not name is gone there" is concluded only from a list whose every page arrived; with a
 //   page missing nothing is removed and the list is asked for again.
 // - What is a link, a folder or a file over the limit here, or lies behind a link or junction, is left alone: never
-//   written over, renamed or removed (share-tree.ts look 'skip', Guard).
+//   written over, renamed or removed (files/scan.ts look 'skip', Guard).
 // - A folder that is gone or another one now (share-project.ts alive) ends the take before anything is told.
 // Owns: taking, pulling and the list pages. Never: opens or closes a mirror, decides who is a home PC, or writes
 // outside the home folder.
 
-import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, rename, rm, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
-import { hashFile, pullPieces, replaceWith } from './file-io.ts';
-import { Guard, PART, copyName, decide, inside, type Have, type Index, type Look, type Seen } from './share-tree.ts';
+import { Guard, ROOTS, copyName, decide, inside, pull, putInPlace, tempBeside, type Look, type Seen } from '../files/index.ts';
+import type { Have, Index } from './share-tree.ts';
+
+const HOME = ROOTS.home;
 
 /** One mirrored folder: the agents whose home project it is with their other home PCs, and what this PC remembers of it. */
 export interface Mirror {
@@ -52,7 +55,7 @@ const errorText = (error: unknown) => String((error as Error)?.message ?? error)
 /** Takes what `from` holds and this PC should have, on behalf of `agentId`; `list`: a page of its whole list. */
 export async function take(ctx: TakeCtx, mirror: Mirror, from: string, agentId: string, entries: Have[], list?: ListPage): Promise<void> {
   if (!ctx.alive(mirror)) return;
-  const guard = new Guard(mirror.root);
+  const guard = new Guard(mirror.root, HOME);
   if (list?.first) delete mirror.index.agreed[from]; // that PC starts over with me: nothing it lacks counts as deleted there
   const out: Have[] = [];
   const back: Have[] = [];
@@ -92,11 +95,11 @@ async function one(ctx: TakeCtx, mirror: Mirror, from: string, agentId: string, 
   const verdict = decide(mine, agreed[rel], theirs);
   if (verdict === 'same') { if (mine) agreed[rel] = mine.sha; else delete agreed[rel]; return true; }
   if (verdict === 'give') { back.push(haveOf(rel, mine)); return true; }
-  const file = inside(mirror.root, rel)!;
+  const file = inside(mirror.root, rel, HOME)!;
   let held = mine;
   if (verdict === 'aside') {
     const copy = await freeCopy(ctx, mirror, rel);
-    await rename(file, inside(mirror.root, copy)!);
+    await rename(file, inside(mirror.root, copy, HOME)!);
     delete mirror.index.files[rel];
     await seen(ctx, mirror, copy, out, guard);
     held = undefined;
@@ -108,7 +111,7 @@ async function one(ctx: TakeCtx, mirror: Mirror, from: string, agentId: string, 
     out.push(gone(rel));
     return true;
   }
-  if (!await pull(ctx, mirror, from, agentId, theirs, held)) return false;
+  if (!await pullFile(ctx, mirror, from, agentId, theirs, held)) return false;
   agreed[rel] = theirs.sha;
   out.push(haveOf(rel, mirror.index.files[rel]));
   return true;
@@ -129,28 +132,32 @@ async function seen(ctx: TakeCtx, mirror: Mirror, rel: string, out: Have[], guar
 async function freeCopy(ctx: TakeCtx, mirror: Mirror, rel: string): Promise<string> {
   for (let n = 1; ; n++) {
     const copy = copyName(rel, n === 1 ? ctx.pc() : `${ctx.pc()} ${n}`);
-    if (!await lstat(inside(mirror.root, copy)!).catch(() => undefined)) return copy;
+    if (!await lstat(inside(mirror.root, copy, HOME)!).catch(() => undefined)) return copy;
   }
 }
 
-/** Pulls `theirs` from `from` and puts it in place when the file here is still `mine`. */
-async function pull(ctx: TakeCtx, mirror: Mirror, from: string, agentId: string, theirs: Have, mine: Seen | undefined): Promise<boolean> {
-  const file = inside(mirror.root, theirs.rel)!;
-  const temp = `${file}.${randomUUID()}${PART}`;
+/** Pulls `theirs` (from `from` first) and puts it in place when the file here is still `mine`. */
+async function pullFile(ctx: TakeCtx, mirror: Mirror, from: string, agentId: string, theirs: Have, mine: Seen | undefined): Promise<boolean> {
+  const file = inside(mirror.root, theirs.rel, HOME)!;
+  const others = (mirror.agents.get(agentId) ?? []).filter((peer) => peer !== from && ctx.s.devices.online(peer));
   try {
     await mkdir(path.dirname(file), { recursive: true });
-    await pullPieces(temp, (offset) => ctx.call(from, { op: 'get', agentId, rel: theirs.rel, offset }));
-    if (await hashFile(temp) !== theirs.sha) throw new Error('it changed on the way');
-    const now = await ctx.look(mirror.root, theirs.rel, mine, new Guard(mirror.root)); // a fresh guard: no link came meanwhile
-    if (now === 'skip' || ((now === 'gone' ? '' : now.sha) !== (mine?.sha ?? ''))) throw new Error('it changed here meanwhile');
-    if (!ctx.alive(mirror)) throw new Error('the project folder is not the one it was');
-    await replaceWith(temp, file);
-    await utimes(file, new Date(), theirs.mtime / 1000).catch(() => undefined); // its writer's time: both PCs name the same later writer
-    const info = await lstat(file);
-    mirror.index.files[theirs.rel] = { sha: theirs.sha, size: info.size, mtime: info.mtimeMs };
+    await pull({
+      sha: theirs.sha, size: theirs.size || undefined,
+      holders: [from, ...others].map((peer) => ({ name: peer, get: (offset) => ctx.call(peer, { op: 'get', agentId, rel: theirs.rel, offset }) })),
+      temp: () => tempBeside(file, HOME.part),
+      place: async (temp) => {
+        const now = await ctx.look(mirror.root, theirs.rel, mine, new Guard(mirror.root, HOME)); // a fresh guard: no link came meanwhile
+        if (now === 'skip' || ((now === 'gone' ? '' : now.sha) !== (mine?.sha ?? ''))) throw new Error('it changed here meanwhile');
+        if (!ctx.alive(mirror)) throw new Error('the project folder is not the one it was');
+        await putInPlace(temp, file);
+        await utimes(file, new Date(), theirs.mtime / 1000).catch(() => undefined); // its writer's time: both PCs name the same later writer
+        const info = await lstat(file);
+        mirror.index.files[theirs.rel] = { sha: theirs.sha, size: info.size, mtime: info.mtimeMs };
+      },
+    });
     return true;
   } catch (error) {
-    await rm(temp, { force: true }).catch(() => undefined);
     ctx.s.log.info('home project file not pulled', { agentId, rel: theirs.rel, error: errorText(error) });
     return false;
   }

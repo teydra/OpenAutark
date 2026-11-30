@@ -3,8 +3,9 @@
 // travel only inside the encrypted, key-pinned mesh channel, like secret values (secrets.ts). One unit per account:
 // its files and the login's own time (Codex last_refresh, Claude Code's and Gemini CLI's token expiry, else the
 // file's mtime); the newer login wins, an older or equal one never replaces the one here, and a file without a token
-// to refresh with (an emptied login) never travels. The receiver writes the files whole (temp beside them, mode 0600,
-// file-io.ts) into the account's home here – its own <accounts>/<provider>/<id> (Paths.accounts), or a CLI's default home
+// to refresh with (an emptied login) never travels – the root logins:<plan> of the one file engine (devices/files/roots.ts:
+// holders, the rule 'newer token' of files/hooks.ts). The receiver writes the files whole (the one writer, files/writer.ts:
+// temp beside them, mode 0600) into the account's home here – its own <accounts>/<provider>/<id> (Paths.accounts), or a CLI's default home
 // (~/.claude, ~/.gemini) for a login this PC found there, but never over a file whose identity (accounts/login-file.ts) differs – and asks for the account check when the account is not signed in yet.
 // A login of another PC's account that this PC has itself (tables.ts: the same provider and e-mail) lands in that
 // account. A plan the person signed out of here (accounts/cli-homes.ts signedOut) takes no login from another PC
@@ -35,21 +36,23 @@
 // Owns: reading, sending and writing these files. Never: logs, journals or returns their content, shows them to
 // an agent, a tool or the UI, or sends them to a PC that does not share the plan.
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { watch as fsWatch, type FSWatcher } from 'node:fs';
-import { chmod, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { defaultHome, homeKey, loginFiles, ownHomes, sharedLogins, signedOut } from '../../accounts/cli-homes.ts';
-import { MAX_LOGIN_FILE, identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../accounts/login-file.ts';
+import { identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../accounts/login-file.ts';
+import { ROOTS, newerToken, writeWhole } from '../files/index.ts';
 import { LoginRefusals } from './login-refusals.ts';
-import { replaceWith } from './file-io.ts';
 import { linkOf } from './home.ts';
 import { DevicesRepo } from '../repo.ts';
 import { planLink, planPeers } from './plan-peers.ts';
+
+const LOGINS = ROOTS.logins;
 
 interface LoginFile { name: string; data: string }
 /** One account's login as it travels (`data`: the file's bytes, base64). */
@@ -98,7 +101,7 @@ const valid = (item: unknown): item is Login => {
   const login = item as Login;
   return Boolean(login) && typeof login.account === 'string' && login.account.length <= 200 && typeof login.provider === 'string'
     && typeof login.at === 'number' && Array.isArray(login.files) && login.files.length > 0 && login.files.length <= 4
-    && login.files.every((file) => typeof file?.name === 'string' && typeof file.data === 'string' && file.data.length <= MAX_LOGIN_FILE * 2)
+    && login.files.every((file) => typeof file?.name === 'string' && LOGINS.carries(file.name) && typeof file.data === 'string' && file.data.length <= LOGINS.maxBytes * 2)
     && new Set(login.files.map((file) => file.name)).size === login.files.length;
 };
 
@@ -153,11 +156,9 @@ export class LoginSync {
     return account.home ?? defaultHome(account.provider, this.deps.env ?? process.env, this.deps.homeDir ?? os.homedir());
   }
 
-  /** Whether `peer` shares the plan of `login` – a login that names no plan here (one taken into this PC's own account) goes only to my own PCs. */
+  /** Whether `peer` shares the plan of `login` (the root's holders) – a login that names no plan here (one taken into this PC's own account) goes only to my own PCs. */
   private shares(peer: string, login: Login): boolean {
-    const account = this.s.accounts.get(login.account);
-    if (account) return Boolean(planLink(this.s.db, peer, account));
-    return linkOf(new DevicesRepo(this.s.db).get(peer))?.kind === 'ceo';
+    return LOGINS.holders(this.s, login.account).includes(peer);
   }
 
   /** The login here of a plan that was rejected here: asks every PC that shares it (they send theirs when it differs). */
@@ -256,7 +257,7 @@ export class LoginSync {
     for (const [index, name] of names.entries()) {
       const file = path.join(home, name);
       const info = await lstat(file).catch(() => undefined);
-      if (!info?.isFile() || info.size > MAX_LOGIN_FILE) { if (index === 0) return undefined; continue; }
+      if (!info?.isFile() || info.size > LOGINS.maxBytes) { if (index === 0) return undefined; continue; }
       const bytes = await readFile(file);
       const json = parseLogin(bytes);
       if (!json || (index === 0 && !signedIn(account.provider, json))) return undefined;
@@ -374,10 +375,9 @@ export class LoginSync {
     const first = parseLogin(files[0].bytes);
     if (!first || !signedIn(target.provider, first) || files.some((file) => !parseLogin(file.bytes))) return false;
     const here = await this.loginHere(target, path.join(home, names[0]));
-    if (here && here.at >= login.at) return false; // never an older login over this one
-    const mine = here && identity(target.provider, here.json);
-    const theirs = identity(target.provider, first);
-    if (mine && theirs && mine !== theirs) {
+    const verdict = newerToken(here && { at: here.at, who: identity(target.provider, here.json) }, { at: login.at, who: identity(target.provider, first) });
+    if (verdict === 'older') return false; // never an older login over this one
+    if (verdict === 'other') {
       this.s.log.info('login of another account kept', { account: target.id });
       return false;
     }
@@ -387,7 +387,7 @@ export class LoginSync {
       return false;
     }
     await mkdir(home, { recursive: true });
-    for (const file of files) await this.writeWhole(path.join(home, file.name), file.bytes);
+    for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 });
     const read = await this.read(target).catch(() => undefined);
     if (read) this.took.set(`${from}/${target.id}`, read.digest);
     this.s.log.info('login taken from a linked PC', { account: target.id });
@@ -427,16 +427,5 @@ export class LoginSync {
     if (!info?.isFile()) return undefined;
     const json = parseLogin(await readFile(file)) ?? {};
     return { json, at: signedIn(account.provider, json) ? loginTime(account.provider, json, info.mtimeMs) : 0 };
-  }
-
-  private async writeWhole(file: string, bytes: Buffer): Promise<void> {
-    const temp = `${file}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temp, bytes, { mode: 0o600 });
-      await chmod(temp, 0o600);
-      await replaceWith(temp, file);
-    } finally {
-      await rm(temp, { force: true }).catch(() => undefined);
-    }
   }
 }

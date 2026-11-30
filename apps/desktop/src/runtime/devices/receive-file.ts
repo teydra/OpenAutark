@@ -1,21 +1,24 @@
-// The peer method 'files.put' – the receiving side of devices.send_file (send-file.ts): a file or a whole folder from a
-// linked PC, one piece of at most 1 MiB at a time. Umzug 21.11.2026 (PCSEC): a transfer starts with `begin`, which passes
-// this PC's `security.otherPcs` for the sending agent (other-pcs.ts), picks the place (landing.ts) and refuses with the
-// numbers when the announced size does not fit the free space there. A file grows as `.<id>.part` and takes its free
-// name at its last piece; a folder grows as the working folder `.<id>.partdir` and takes its free name at `done` – a
-// partial one never looks finished. A transfer without a piece for IDLE_MS (a lost link, a sender that stopped) is
-// dropped with what it wrote; an abort does the same at once.
+// The peer method 'files.put' – the receiving side of devices.send_file (send-file.ts), the root send:<id> of the one
+// file engine (devices/files/roots.ts): a file or a whole folder from a linked PC, one piece of at most 1 MiB at a time,
+// each following the last one (files/engine.ts appendPiece). Umzug 21.11.2026 (PCSEC): a transfer starts with `begin`,
+// which passes this PC's `security.otherPcs` for the sending agent (other-pcs.ts), picks the place (landing.ts) and
+// refuses with the numbers when the announced size does not fit the free space there. A file grows as `.<id>.part` and
+// takes its free name at its last piece; a folder grows as the working folder `.<id>.partdir` and takes its free name at
+// `done` – the root's rule 'never overwrite' (files/writer.ts placeFile, placeFolder), and a partial one never looks
+// finished. A transfer without a piece for IDLE_MS (a lost link, a sender that stopped) is dropped with what it wrote;
+// an abort does the same at once.
 // Owns: 'files.put' and the open transfers. Never: overwrites a file, writes outside the landing folder, or keeps a
 // partial file or folder after a transfer ended without its last piece.
 
-import { appendFile, mkdir, rm, stat } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { decodeBase64 } from '../rpc/uploads.ts';
 import { fingerprintOf } from '../security/policy.ts';
 import { gateOtherPcs } from './other-pcs.ts';
-import { clean, freeBytes, landing, placeFile, placeFolder, sizeText } from './landing.ts';
+import { appendPiece, placeFile, placeFolder } from './files/index.ts';
+import { clean, freeBytes, landing, sizeText } from './landing.ts';
 
 const ID = /^[0-9a-f-]{36}$/;
 /** A transfer without a piece this long ended without its last piece (its sender or the link is gone). */
@@ -140,8 +143,6 @@ async function putPiece(dir: string, part: string, name: string, p: Piece): Prom
   if (typeof p.dataBase64 !== 'string' || typeof p.offset !== 'number') throw new WorkforceError('bad_request', 'A file piece needs offset and dataBase64.');
   await mkdir(dir, { recursive: true });
   const file = path.join(dir, part);
-  const have = (await stat(file).catch(() => undefined))?.size ?? 0;
-  if (have !== p.offset) throw new WorkforceError('conflict', `This file piece does not follow the last one (${have} bytes so far).`);
-  await appendFile(file, decodeBase64(p.dataBase64, 'dataBase64'));
+  await appendPiece(file, p.offset, decodeBase64(p.dataBase64, 'dataBase64'));
   return p.last === true ? placeFile(file, dir, name) : undefined;
 }

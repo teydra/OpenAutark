@@ -1966,7 +1966,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   nobody; a socket is cut only after a minute without any frame (B-080, `SILENT_PINGS` = 4: a stall of up to a minute
   on either PC keeps the link), so a dead link closes on both sides within about 60–75 s (close code 4008,
   `devices/channel.ts` `SILENT_CLOSE`), the smaller side redials and the link-up catch-up sends what is owed. File pieces on the link are 1 MiB
-  (`sync/file-io.ts`, `send-file.ts`), so pings never wait long behind one. "peer dialed", "peer link closed" and a
+  (the one file engine, `devices/files/engine.ts` `PIECE`), so pings never wait long behind one. "peer dialed", "peer link closed" and a
   refused dial are info lines. The data path itself was already push (rows within 300 ms of the change, below).
   **B-087** (rerun of the B-077 review on 09.11., live log: outages with both PCs up median 11–21 s, before B-077
   119 s): a trigger (start, resume, unlock, network back) only dials PCs without a live link – the 5 s ping that cut
@@ -2097,9 +2097,12 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   version ignore each other's settings until both are updated). Stored files' bytes (`blobs.ts`) come when first
   needed: a reader that misses one – `http/files.ts` `serveFile`, `files/store.ts` (`FileStoreDeps.missing`, wired in
   `compose/services.ts`), `context/attachments.ts` `prepare()` before a turn – awaits `needBlob()`, which pulls it by
-  its sha256 from an online CEO PC (`sync.file` op `blob`) and checks the hash. `file-io.ts` puts a pulled file in place
-  by renaming a temp file, and where Windows refuses the rename (EPERM, EBUSY, EACCES) copies over the target; a failed
-  pull leaves the link-up incomplete. Not carried: the `models` table (each PC's own catalog), read cursors, calendar
+  its sha256 from an online CEO PC (`sync.file` op `blob`) and checks the hash. **One file engine** (rebuild identity-sync P7,
+  `runtime/devices/files/`): every file that moves between devices – the roots `data`, `blobs`, `home:<agent>`,
+  `browser:<agent>`, `logins:<plan>`, `send:<id>` (`roots.ts`: holders and conflict rule each) – is pulled by sha256 in 1 MiB
+  pieces from the first holder that has it (`engine.ts`, `tryWays`), scanned by one scanner with one link guard and the
+  200,000-file cap (`scan.ts`), and put in place by one writer (`writer.ts`: a temp file renamed, where Windows refuses the
+  rename – EPERM, EBUSY, EACCES – copied over the target; mode 0600 for a secret); a failed pull leaves the link-up incomplete. Not carried: the `models` table (each PC's own catalog), read cursors, calendar
   and media rows, browser extensions. **Home device**: a NULL `device_id` means this PC; an agent's turns run only on its home PC
   (dispatcher gate, §4.1), its due wakes are handed there (through the CEO PCs when the home is not known directly),
   and an agent's schedule fires on one PC (`placeSchedules`: where it runs – or where it would go on, below); the
@@ -3240,7 +3243,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Connectors, bridges | `runtime/apps/*`, `runtime/bridges/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto for the runtime and the iPhone web app; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
-| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `logins.ts`, `blobs.ts`, `file-io.ts`, `live.ts`; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`mirror.ts` requests on every own PC), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
+| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `logins.ts`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`mirror.ts` requests on every own PC), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`chat.call`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |

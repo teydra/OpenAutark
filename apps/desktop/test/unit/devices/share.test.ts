@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { homePeers, shareNow } from '../../../src/runtime/devices/sync/share.ts';
+import { homePeers } from '../../../src/runtime/devices/files/index.ts';
+import { shareNow } from '../../../src/runtime/devices/sync/share.ts';
 import { linkUps, type LinkUpParts } from '../../../src/runtime/devices/sync/service.ts';
 import { agent } from '../chat/harness.ts';
 import { silentLog } from './fakes.ts';

@@ -12,7 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { sendFile } from '../../../src/runtime/devices/send-file.ts';
 import { dropIdle, receivePiece } from '../../../src/runtime/devices/receive-file.ts';
-import { clean, localAbsolute, placeFile } from '../../../src/runtime/devices/landing.ts';
+import { clean, localAbsolute } from '../../../src/runtime/devices/landing.ts';
+import { placeFile } from '../../../src/runtime/devices/files/index.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 
 type Out = { ok?: boolean; path?: string; files?: number; bytes?: number; note?: string; linksNotFollowed?: number };

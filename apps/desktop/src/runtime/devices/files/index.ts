@@ -1,0 +1,21 @@
+// One file engine (rebuild identity-sync P7, 30.11.2026; plan §3.6) – the island's door. Every file that moves between
+// linked devices moves through it: by sha256, in pieces of at most 1 MiB, from any linked device that has it, grown in
+// one temp file and put in place by one writer. Before, eight engines did that each in their own way (three piece
+// sizes defined, two scanners each capped at 200,000 files, four temp-and-rename writers, two conflict rules).
+// - roots.ts – the roots as configuration (data, blobs, home:<agent>, browser:<agent>, logins:<plan>, send:<id>): which
+//   paths travel, who holds them, the conflict rule, whether a root is a secret.
+// - engine.ts – pull from the holders (tryWays), pieces served, pushed files (sender and receiver).
+// - scan.ts – the one scanner and manifest entry: walk (MAX_FILES), look, the link guard, a root folder's identity.
+// - writer.ts – the one writer: temp beside, rename (a copy where Windows refuses it), mode 0600 for a secret, free names.
+// - hooks.ts, cookies.ts – the conflict rules: newer wins, keep both, newer token, the cookie merge.
+// The wire of the mesh methods stays as it was ('sync.file', 'sync.share', 'sync.login', 'files.put'); the callers in
+// devices/sync/ and devices/ speak it and use this island for everything a file needs. Accounts' own whole-file writes
+// (accounts/login-file.ts, cli-homes.ts) import writer.ts and hooks.ts directly (roots.ts reads their login size).
+// Owns: this door. Never: anything of its own – it only names what the island offers.
+
+export { PIECE, appendPiece, Arrivals, pull, pushPieces, readPiece, type Holder, type Piece, type Pushed } from './engine.ts';
+export { Guard, MAX_FILES, hashFile, inside, look, rootId, walk, type Look, type Seen, type Tree } from './scan.ts';
+export { placeFile, placeFolder, putInPlace, putInPlaceSync, tempBeside, writeWhole, writeWholeSync } from './writer.ts';
+export { ROOTS, homePeers, type Conflict, type Root } from './roots.ts';
+export { copyName, decide, newer, newerToken, newerWins, type Version } from './hooks.ts';
+export { isState, joinRemoved, mergeStates, putIn, removals, without, type Removed, type SharedState } from './cookies.ts';
