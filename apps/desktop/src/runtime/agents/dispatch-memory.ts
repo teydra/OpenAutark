@@ -1,8 +1,10 @@
 // Admission for main turns and splits.
-// Einfach-Runde 2 point 4 (30.11.2026): the gate waits only while waiting can help – while one of Autark's own turns is
-// starting (its start window) or one of its own heavy processes (an engine CLI, supervisor leases) runs and may end. It
-// wakes when such a process ends or the start window closes – an event and one timer, no 1 s poll. Low memory with nothing
-// of its own running (198 of 246 waits in the logs: memory other programs hold) starts the turn at once. 30 s stays the bound.
+// Einfach-Runde 2 point 4 (30.11.2026; owner: "nothing waits for no reason"): with too little memory a turn waits only while
+// one of Autark's own heavy processes is starting – a turn this gate just let through (its start window) or an engine CLI
+// the supervisor spawned in the last START_WINDOW_MS – and only until that one has started (its window's end, one timer;
+// an own process that ends wakes it too), never in a 1 s poll and never for a process that already runs. Low memory with
+// nothing of its own starting (198 of 246 waits in the logs: memory other programs hold) starts the turn at once. 30 s
+// stays the bound.
 // Owns: deciding when a new dispatched turn may start based on RAM headroom.
 // Never: changes which engine is selected or the lifetime of a running turn; polls.
 import { execFileSync } from 'node:child_process';
@@ -53,8 +55,8 @@ export function parseVmStat(text: string): number | undefined {
 export interface MemoryDeps {
   free: () => number;
   now: () => number;
-  /** How many of Autark's own heavy processes run now (engine CLIs): only their end can give memory back. */
-  ownHeavy: () => number;
+  /** How long until the youngest of Autark's own heavy processes (an engine CLI) has started, in ms; 0: none is starting. */
+  starting: () => number;
   /** Resolves after `ms`, when one of Autark's own processes ends, or when `signal` aborts – whichever comes first. */
   until: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -64,15 +66,20 @@ interface WaitNote {
   reservedMiB: number;
   targetMiB: number;
   waitedMs: number;
-  ownHeavy: number;
+  startingMs: number;
 }
 
-/** The gate's waiting on the real supervisor: its heavy leases and their end event. */
+/** The gate's waiting on the real supervisor: its heavy leases in their first START_WINDOW_MS, and their end event. */
 export function supervisorMemory(supervisor: Pick<Supervisor, 'leases' | 'onEnd'>): MemoryDeps {
   return {
     free: availableMemory,
     now: () => performance.now(),
-    ownHeavy: () => supervisor.leases().filter((lease) => lease.kind === 'heavy').length,
+    starting: () => {
+      const now = Date.now(); // the supervisor's clock (LeaseInfo.startedAt)
+      let left = 0;
+      for (const lease of supervisor.leases()) if (lease.kind === 'heavy') left = Math.max(left, lease.startedAt + START_WINDOW_MS - now);
+      return left;
+    },
     until: (ms, signal) => new Promise<void>((resolve) => {
       const done = () => { clearTimeout(timer); off(); signal.removeEventListener('abort', done); resolve(); };
       const timer = setTimeout(done, ms);
@@ -100,13 +107,14 @@ export class TurnMemoryGate {
       const reserved = this.starts.length * START_COST;
       const free = this.deps.free();
       const waitedMs = now - began;
-      const ownHeavy = this.deps.ownHeavy();
-      // Enough room – or nothing of Autark's own is starting or running, so waiting cannot give memory back.
-      if (free - reserved >= START_HEADROOM || (!reserved && !ownHeavy)) {
+      const windowLeft = reserved ? Math.min(...this.starts) - now : 0; // a turn this gate let through is still starting
+      const startingMs = Math.max(0, this.deps.starting());
+      // Enough room – or nothing of Autark's own is starting: waiting would win nothing.
+      if (free - reserved >= START_HEADROOM || (!windowLeft && !startingMs)) {
         this.starts.push(now + START_WINDOW_MS);
         return;
       }
-      const note = { freeMiB: Math.round(free / MIB), reservedMiB: reserved / MIB, targetMiB: START_HEADROOM / MIB, waitedMs: Math.round(waitedMs), ownHeavy };
+      const note = { freeMiB: Math.round(free / MIB), reservedMiB: reserved / MIB, targetMiB: START_HEADROOM / MIB, waitedMs: Math.round(waitedMs), startingMs: Math.round(startingMs) };
       if (waitedMs >= MAX_MEMORY_WAIT_MS) {
         report('timeout', note);
         this.starts.push(now + START_WINDOW_MS);
@@ -116,9 +124,9 @@ export class TurnMemoryGate {
         reported = true;
         report('waiting', note);
       }
-      // Until the oldest start window closes (a starting turn's CLI shows in the reading then) or an own process ends.
-      const windowLeft = reserved ? Math.min(...this.starts) - now : Infinity;
-      await this.deps.until(Math.max(0, Math.min(windowLeft, MAX_MEMORY_WAIT_MS - waitedMs)), signal);
+      // Until the first starting one has started (its window ends) – the reading then shows what it took – or one ends.
+      const next = Math.min(...[windowLeft, startingMs].filter((ms) => ms > 0));
+      await this.deps.until(Math.max(0, Math.min(next, MAX_MEMORY_WAIT_MS - waitedMs)), signal);
     }
   }
 }

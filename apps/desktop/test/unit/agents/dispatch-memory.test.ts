@@ -8,8 +8,8 @@ import { EventEmitter } from 'node:events';
 import { MAX_MEMORY_WAIT_MS, START_HEADROOM, TurnMemoryGate, availableMemory, cachedMac, forgetMacReading, parseVmStat, supervisorMemory } from '../../../src/runtime/agents/dispatch-memory.ts';
 import { Supervisor, type ChildLike } from '../../../src/runtime/system/supervisor.ts';
 
-/** `heavy` own processes run; each wait records its bound and, when an own process "ends" in it, how long it took. */
-function fixture(free = START_HEADROOM, heavy = 0) {
+/** An own heavy process is still starting for `starting` ms; each wait records its bound and how long it took. */
+function fixture(free = START_HEADROOM, starting = 0) {
   let now = 0;
   const waits: number[] = [];
   const reports: Array<[string, number, number]> = [];
@@ -17,18 +17,20 @@ function fixture(free = START_HEADROOM, heavy = 0) {
   const gate = new TurnMemoryGate({
     free: () => free,
     now: () => now,
-    ownHeavy: () => heavy,
+    starting: () => starting,
     until: async (ms) => {
       waits.push(ms);
-      const ended = during(ms); // an own process ended after `ended` ms (or the bound passed)
-      now += typeof ended === 'number' ? ended : ms;
+      const took = during(ms); // the wait ended after `took` ms (an own process ended), else at its bound
+      const passed = typeof took === 'number' ? took : ms;
+      now += passed;
+      starting = Math.max(0, starting - passed);
     },
   });
   const stop = new AbortController();
   return {
     run: () => gate.wait(stop.signal, (phase, note) => reports.push([phase, note.waitedMs, note.reservedMiB])),
     makeFree: (value: number) => { free = value; },
-    setHeavy: (count: number) => { heavy = count; },
+    setStarting: (ms: number) => { starting = ms; },
     onWait: (fn: (ms: number) => number | void) => { during = fn; },
     cancel: () => stop.abort(),
     waits, reports,
@@ -45,42 +47,48 @@ test('enough free RAM starts immediately; a burst cannot spend the same headroom
 });
 
 // The log example (30.11.2026): 633 MiB free, nothing of Autark's starting (reservedMiB 0) – the old gate slept 30 × 1 s.
-test('low memory with nothing of Autark\'s own starting or running starts the turn at once', async () => {
+test('low memory with nothing of Autark\'s own starting starts the turn at once', async () => {
   const f = fixture(633 * 1024 ** 2, 0);
   await f.run();
   assert.deepEqual(f.waits, []);
-  assert.deepEqual(f.reports, [], 'no waiting line: waiting could not give memory back');
+  assert.deepEqual(f.reports, [], 'no waiting line: waiting could not win anything');
 });
 
-test('low memory while an own engine process runs waits for that process to end, then starts', async () => {
-  const f = fixture(0, 1);
-  f.onWait(() => { f.setHeavy(0); f.makeFree(START_HEADROOM); return 4200; }); // the CLI ended after 4.2 s
+test('an own engine process that already runs is no reason to wait (owner 30.11.2026: nothing waits for no reason)', async () => {
+  const f = fixture(0, 0); // its start window is over: it runs, it does not start
   await f.run();
-  assert.deepEqual(f.waits, [MAX_MEMORY_WAIT_MS], 'one wait bounded by 30 s, woken by the end');
+  assert.deepEqual(f.waits, []);
+});
+
+test('low memory while an own engine process is starting waits only until it has started, then starts', async () => {
+  const f = fixture(0, 3200);
+  await f.run();
+  assert.deepEqual(f.waits, [3200], 'one wait – to the end of its start, one timer');
   assert.deepEqual(f.reports, [['waiting', 0, 0]]);
 });
 
-test('an own process ends but frees too little and nothing else of Autark\'s runs: the turn starts then', async () => {
-  const f = fixture(0, 2);
-  f.onWait(() => { f.setHeavy(0); return 1000; });
+test('an own process that ends while starting wakes the wait at once', async () => {
+  const f = fixture(0, 4000);
+  f.onWait(() => { f.setStarting(0); f.makeFree(START_HEADROOM); return 700; });
   await f.run();
-  assert.deepEqual(f.waits, [MAX_MEMORY_WAIT_MS]);
+  assert.deepEqual(f.waits, [4000]);
   assert.deepEqual(f.reports, [['waiting', 0, 0]]);
 });
 
-test('logs persistent pressure once and lets the run start after at most 30 seconds', async () => {
-  const f = fixture(0, 1);
+test('processes that keep starting: the wait logs once and lets the run start after at most 30 seconds', async () => {
+  const f = fixture(0, 5000);
+  f.onWait((ms) => { f.setStarting(5000 + ms); }); // another one starts as the last one has
   await f.run();
   assert.deepEqual(f.reports, [['waiting', 0, 0], ['timeout', MAX_MEMORY_WAIT_MS, 0]]);
-  assert.deepEqual(f.waits, [MAX_MEMORY_WAIT_MS]);
+  assert.equal(f.waits.reduce((sum, ms) => sum + ms, 0), MAX_MEMORY_WAIT_MS);
 });
 
 test('an abort ends the wait without issuing a timeout or starting anything', async () => {
-  const f = fixture(0, 1);
+  const f = fixture(0, 5000);
   f.onWait(() => { f.cancel(); return 1000; });
   await f.run();
   await f.run();
-  assert.deepEqual(f.waits, [MAX_MEMORY_WAIT_MS]);
+  assert.deepEqual(f.waits, [5000]);
   assert.deepEqual(f.reports, [['waiting', 0, 0]]);
 });
 
@@ -97,19 +105,23 @@ function child(): ChildLike & { end(): void } {
   return fake as unknown as ChildLike & { end(): void };
 }
 
-test('the real supervisor wakes the gate when its heavy process ends (an event, not a poll)', async () => {
+test('the real supervisor: a heavy process starting counts until its window ends; its end wakes the gate (an event, not a poll)', async () => {
   const spawned: Array<ReturnType<typeof child>> = [];
-  const supervisor = new Supervisor({ spawn: () => { const c = child(); spawned.push(c); return c; }, killTree: async () => {} });
+  let clock = 1_000_000;
+  const supervisor = new Supervisor({ spawn: () => { const c = child(); spawned.push(c); return c; }, killTree: async () => {}, now: () => clock });
   const deps = supervisorMemory(supervisor);
-  supervisor.spawn({ command: 'claude', args: [], owner: 'claude:run_1' });
   supervisor.spawn({ command: 'helper', args: [], owner: 'computer', kind: 'light' });
-  assert.equal(deps.ownHeavy(), 1, 'only heavy leases count');
+  assert.equal(deps.starting(), 0, 'a light process never counts');
+  clock = Date.now();
+  supervisor.spawn({ command: 'claude', args: [], owner: 'claude:run_1' });
+  const left = deps.starting();
+  assert.ok(left > 4000 && left <= 5000, `just spawned: about the whole start window left (${left} ms)`);
   const began = performance.now();
   const woke = deps.until(MAX_MEMORY_WAIT_MS, new AbortController().signal);
-  setTimeout(() => spawned[0]!.end(), 20);
+  setTimeout(() => spawned[1]!.end(), 20);
   await woke;
   assert.ok(performance.now() - began < 5000, 'woken by the end, not by the 30 s bound');
-  assert.equal(deps.ownHeavy(), 0);
+  assert.equal(deps.starting(), 0);
   const stop = new AbortController();
   const aborted = deps.until(MAX_MEMORY_WAIT_MS, stop.signal);
   stop.abort();
