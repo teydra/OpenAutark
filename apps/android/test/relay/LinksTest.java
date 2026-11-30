@@ -151,10 +151,16 @@ public final class LinksTest {
         check(links.nextRetry(0) == 30_000, "behind, a failing PC with no channel up keeps the 30 s step (" + links.nextRetry(0) + ")");
         links.put("b", new Fake("b"));
         links.failed("a", 0, true);
-        check(links.nextRetry(0) == PcLinks.SPARE_MS, "while the page has a PC, one that keeps failing waits a minute (" + links.nextRetry(0) + ")");
+        check(links.nextRetry(0) == 30_000, "while the page has a PC, one that keeps failing waits the LINK pace even in front (" + links.nextRetry(0) + ")");
         links.retryNow();
         links.failed("a", 0, true);
-        check(links.nextRetry(0) == 500, "after check() or a PC coming online the backoff starts over at 0.5 s");
+        check(links.nextRetry(0) == 1_000, "after check() or a PC coming online the backoff starts over (at 1 s: b serves the page)");
+        Fake gone = new Fake("b");
+        gone.closed = true; // b's channel ended
+        links.put("b", gone);
+        links.retryNow();
+        links.failed("a", 0, true);
+        check(links.nextRetry(0) == 500, "no channel serves the page: in front the backoff starts over at 0.5 s");
     }
 
     /** F7: the page's socket waits for a channel less than the page itself waits (protocol.ts OPEN_LIMIT_MS 5 s); other requests longer. */

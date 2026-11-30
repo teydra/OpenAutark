@@ -6,7 +6,8 @@
 // `phoneUse.request` for this device only goes to onRequest (PhoneUseResponder), its answers go back as phoneUse.reply. The same
 // socket carries the app's own calls (call / request: phone.liveToken, phoneUse.control, chats.list, files.upload, messages.send …):
 // one frame {id, method, params}, its {id, result} / {id, error:{message}} to the caller; a socket that ends fails every waiting call.
-// Reconnects with Android's backoff (2 s … 60 s; back to 2 s only after an attach answer); nudge() tries at once (foreground).
+// Reconnects with the LINK pace of the one waiting rule (Again: 1 s doubling to 30 s, as Android's UseLink; back to 1 s only
+// after an attach answer); nudge() tries at once (foreground).
 // Never: acts on a request for another device, keeps a call past its socket, or writes the token anywhere but the hello.
 import Foundation
 
@@ -16,7 +17,6 @@ public protocol RpcCaller: AnyObject {
 }
 
 public final class UseLink: WebSocketListener, RpcCaller {
-    public static let backoffMs = [2_000, 5_000, 15_000, 30_000, 60_000]
     /// What a call hears when the phone has no socket to the PC right now, or the socket ended before the answer.
     public static let unlinked = "Not connected to your PC right now."
 
@@ -140,8 +140,8 @@ public final class UseLink: WebSocketListener, RpcCaller {
             } catch {
                 // out of reach: the backoff below
             }
-            pause(UseLink.backoffMs[min(attempt, UseLink.backoffMs.count - 1)])
             attempt += 1
+            pause(Int(Again.againIn(attempt, Again.link))) // the one waiting rule: 1 s doubling to 30 s
         }
     }
 

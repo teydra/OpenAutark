@@ -51,6 +51,13 @@ public final class AgainTest {
         for (int tries = 1; tries <= front.length; tries++) check(Again.againIn(tries, Again.FRONT) == front[tries - 1], "FRONT try " + tries);
         check(phone.contains("front ? com.teydralab.autark.android.phoneuse.Again.FRONT : com.teydralab.autark.android.phoneuse.Again.LINK"), "PhoneConnection waits FRONT in front, LINK behind");
         check(button.contains("Again.againIn(outboxTries, Again.SEND)") && !button.contains("HELD_FIRST_MS") && !button.contains("HELD_MAX_MS"), "the bubble's outbox waits the SEND pace");
+        // Einfach-Runde 2 point 27: the last own ladders moved onto the rule
+        String rtc = source("app/src/main/java/com/teydralab/autark/android/relay/RtcPlan.java");
+        String pcLinks = source("app/src/main/java/com/teydralab/autark/android/relay/PcLinks.java");
+        check(rtc.contains("Again.againIn(++lost, Again.SEND)") && !rtc.contains("AGAIN_MS"), "a lost WebRTC way waits the SEND pace (was 30 s, 2 min, 10 min)");
+        check(pcLinks.contains("PhoneConnection.backoff(count - 1, front && live() == 0)") && !pcLinks.contains("SPARE_MS") && !pcLinks.contains("BACKOFF_STEPS"),
+                "a failing PC waits FRONT or LINK, no own minute after five steps");
+        check(phone.contains("Math.min(CHECK_MS,") && !phone.contains("Math.min(15_000,"), "the loop's 15 s is a named alive check, not a ladder");
         System.out.println(assertions + " waiting-rule assertions passed.");
     }
 
