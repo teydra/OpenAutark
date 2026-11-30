@@ -42,7 +42,8 @@ import { register as rpcMethods } from './rpc-methods.ts'; // rpc.methods: what 
 import { register as pages } from './pages.ts'; // the views in <data>/pages
 import { register as companies } from './companies.ts'; // B-072: the companies on this PC (companies.list / companies.open)
 import { register as sideTabs } from './side-tabs.ts'; // B-076: the phone's side pane (tabs.get/set) and tab view positions
-import { register as phoneUse } from './phone-use.ts'; // B-078: phoneUse.attach/reply (the owner's Android phone)
+import { register as phoneUse } from './phone-use.ts'; // B-078: phoneUse.attach (the owner's Android phone; P8: its steps are calls on its link)
+import { register as uiFiles } from './ui-files.ts'; // identity-sync P8: phone.ui / phone.uiPiece – the interface for the iPhone web app over its link
 import { register as securityMode } from './security-mode.ts'; // 19.11.2026: the security mode's topic texts
 import { register as securityApprovals } from './security-approvals.ts'; // 19.11.2026: security requests, answers, window apps
 import { register as voicePlan } from './voice-plan.ts'; // STIMME 21.11.2026: voice.planLogin – my phone hears dictation at the plan itself
@@ -53,7 +54,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, securityApprovals, voicePlan, rpcMethods, session];
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, rpcMethods, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

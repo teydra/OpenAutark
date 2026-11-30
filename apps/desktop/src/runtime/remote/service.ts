@@ -45,8 +45,8 @@ export interface RemoteDeps {
   joinedCompany?(company: string, person?: string): void;
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(input: NewPerson): string;
-  /** Stores an accepted phone and issues its token (pwa/service.ts pairPhone; until P8). */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string }): { token: string; deviceId: string };
+  /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string }): { deviceId: string };
   /** settings.devices.findable, the peer listener may open, the company exists. */
   findable(): boolean;
   /** POST JSON to `<address>/peer/pair` (or the meeting server's `relay:<fp>` route) with a timeout. */

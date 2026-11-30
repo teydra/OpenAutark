@@ -5,7 +5,7 @@
 // blobs for files.open (blobs have no extension, so the OS could not pick an app; bytes still on another of the
 // person's PCs are pulled first; an .apk is shown in its folder: it goes to a phone). B-080: an open that fails is that
 // failure – no second open in the folder (live 07.11.: an editor that started after 29 s came with an Explorer window).
-// files.uploadChunk, files.get and files.read serve people of the organisation too (point 22, one handler, rpc/actor.ts): a
+// files.uploadChunk, files.get, files.read and files.piece (P8: a phone's file in 1 MiB pieces) serve people of the organisation too (point 22, one handler, rpc/actor.ts): a
 // person uploads into one of their chats or for their own to-do (people/uploads.ts) and reads only the files they may read.
 // Never: opens paths outside those roots unasked, opens executables directly (only "show in folder"),
 // or reads big files into memory for a client.
@@ -26,6 +26,7 @@ import { onDevice } from './files-path.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { needBlob } from '../../devices/sync/blobs.ts';
 import { filePath } from '../../security/rpc-needs.ts';
+import { readPiece } from '../../devices/files/index.ts';
 
 const INLINE_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 const READ_DEFAULT_BYTES = 5 * 1024 * 1024;
@@ -242,6 +243,15 @@ export function register(table: HandlerTable): void {
     return { dataBase64: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64'), mime: file.mime };
   });
 
+  // identity-sync P8: a phone reads a stored file in pieces of at most 1 MiB over its link (one frame each, the file
+  // engine's PIECE) – the same files and rules as files.read, past its one-frame limit.
+  table.add('files.piece', { agent: 'open', person: 'member', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 }, offset: { type: ['integer', 'null'], minimum: 0 } } } }, async (params, ctx) => {
+    const file = readable(ctx, params);
+    const offset = optNum(input(params), 'offset', { min: 0, max: Number.MAX_SAFE_INTEGER }) ?? 0;
+    const piece = await readPiece(await ctx.services.files.local(file.id), offset);
+    if (!piece) notFound('File', { id: file.id });
+    return { ...piece, mime: file.mime };
+  });
   table.add('files.open', { agent: 'open', secure: true, params: {
     type: 'object',
     description: 'owner scope',

@@ -3,45 +3,40 @@
 // installs it with Share → Add to Home Screen. It does what the Android app does:
 // joins the company by a code (identity-sync P5, 30.11.2026, pair.ts: a Company ID or My ID, the same 4 digits on both
 // screens, Accept on a device of the company), keeps the phone's non-extractable key, its company (certificate, row,
-// company key) and token (store.ts), holds one encrypted channel to one of the company's PCs that is online through the
-// meeting server (connection.ts; a phone paired before re-enrols there), and then shows that PC's own UI: it fetches the PC's '/' over
-// the tunnel, checks the `autark-hosted` marker (else "Update Autark"), and injects the PC's main.css and
-// main.js into this document; their relative paths go through the service worker (sw.ts) and bridge.ts. The UI reaches
-// back through window.autarkHosted v1 (ui/pwa/hosted.ts): its /ws socket (ws.ts), the base path, frame URLs, Forget, Wake.
-// Without a tunnel within 4 s it boots from the worker's copy and shows its own "connecting" state. Every start step
+// company key) (store.ts), holds one encrypted channel to one of the company's PCs that is online through the meeting
+// server (connection.ts; a phone paired before re-enrols there), and then shows that device's own UI. identity-sync P8: the
+// UI's files come over the link as calls (pc-ui.ts: phone.ui, phone.uiPiece – each checked against the device's list) into the
+// worker's cache; index.html must carry the `autark-hosted` marker (else "Update Autark"); main.css and main.js are
+// injected into this document and their relative paths are served from the cache (sw.ts). The UI reaches back through
+// window.autarkHosted v1 (ui/pwa/hosted.ts): its RPC socket on the link's frames (link.ts), the base path, frame URLs,
+// Forget, Wake. Without a channel within 4 s it boots from the worker's copy and shows its own "connecting" state. Every start step
 // that fails says so on screen (no endless spinner, one reload at most for the worker); the code screen keeps the
-// screen awake and the wait survives a lock; Forget removes this phone on the PC first (phone.forget, ≤ 3 s); a PC that
-// refuses the token shows "This phone was removed"; PCs that stop answering are said in the waiting screen's line
+// screen awake and the wait survives a lock; Forget removes this phone on the PC first (phone.forget on the link, ≤ 3 s);
+// PCs that stop answering are said in the waiting screen's line
 // (19.11.2026, D4: no Forget on that path – it stays in Settings › Devices).
 // B-087: a new channel tells the PC UI at once (window.autarkResume → lib/rpc.ts checkAlive), as the Android app's
 // 'resume' does, so its socket does not wait out rpc's backoff after the PC came back.
-// F29: with '/' comes the PC's list of its UI files' SHA-256 (UI_HASHES_PATH), over the same channel; it is kept for the
-// service worker, which hands the page only files with those bytes (ui-hashes.ts). A PC without the list gets "Update";
-// a start without a tunnel boots from the copies only while a list is kept; a file the worker refused is shown.
-// Owns: the start order and the autarkHosted object. Never: logs or shows the token, or runs the PC UI before the marker
-// check and the PC's list passed once.
+// F29: the device's list of its UI files' SHA-256 comes over the same channel; it is kept for the service worker, which
+// hands the page only files with those bytes (ui-hashes.ts). A device without the list gets "Update"; a start without a
+// channel boots from the copies only while a list is kept; a file the worker refused is shown.
+// Owns: the start order and the autarkHosted object. Never: runs the UI before the marker check and the device's list
+// passed once.
 
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
-import { UI_HASHES_PATH } from '../../shared/model/ui-hashes.ts';
 import type { AutarkHosted } from '../pwa/hosted.ts';
-import { fromUtf8, utf8 } from '../../shared/bytes.ts';
-import { startBridge } from './bridge.ts';
 import { Connection } from './connection.ts';
 import { startEdgeBack } from './gesture.ts';
-import { httpFetch } from './http.ts';
+import { fetchUi } from './pc-ui.ts';
 import { CANCELLED, pairByCode, Pairing, phoneName } from './pair.ts';
 import { Screens } from './screens.ts';
-import { HostedStore, idbBackend, keepsKeys, pcEntry, type HostedUi, type Saved } from './store.ts';
-import type { StreamMux } from './streams.ts';
-import { keepUiHashes, keptUiHashes, PC_CACHE } from './ui-hashes.ts';
-import { StreamSocket } from './ws.ts';
+import { HostedStore, idbBackend, keepsKeys, type HostedUi, type Saved } from './store.ts';
+import { FRAME_CACHE, keptUiHashes, PC_CACHE } from './ui-hashes.ts';
 
 const BASE = new URL('./', location.href).pathname;
 /** The app's folder as a URL: the service worker's scope, where the PC's list is kept. */
 const SCOPE = new URL('./', location.href).href;
 /** The meeting server the site was built for (<meta name="autark-relay">, apps/website config.mjs), else the default. */
 const RELAY = ((value) => (value && /^wss?:\/\/[^\s"'<>]+$/.test(value) ? value : DEFAULT_RELAY))(document.querySelector<HTMLMetaElement>('meta[name="autark-relay"]')?.content);
-const TOKEN_KEY = 'wf.token';
 /** One reload for a service worker that has not taken the page yet; a second start without one says why. */
 const RELOADED_KEY = 'hs.reloaded';
 /** What the connect screen says after a Forget the PC did not confirm. */
@@ -135,11 +130,10 @@ function pairScreens(screens: Screens, store: HostedStore): Promise<Saved> {
           relay: RELAY, code, name: phoneName(navigator.userAgent, navigator.maxTouchPoints), pairing,
           shown: (asked) => { showing = true; void wakeLock().then((next) => { lock = next; }); screens.code(asked, () => pairing.cancel()); },
         });
-        const next: Saved = { key: paired.key, deviceId: paired.deviceId, relay: paired.relay, token: paired.token, pcs: paired.pcs, company: paired.company };
+        const next: Saved = { key: paired.key, deviceId: paired.deviceId, relay: paired.relay, pcs: paired.pcs, company: paired.company };
         try { await store.save(next); } catch {
           throw new Error('This browser did not keep the phone’s key. The company may now list an unused iPhone: remove it in Settings › Devices on a device of the company.');
         }
-        try { localStorage.setItem(TOKEN_KEY, paired.token); } catch { /* storage blocked: rpc.ts reads #token */ }
         resolve(next);
       } catch (error) {
         ask(code, error instanceof Error && error.message !== CANCELLED ? error.message : '');
@@ -155,36 +149,29 @@ function pairScreens(screens: Screens, store: HostedStore): Promise<Saved> {
   });
 }
 
-/** phone.forget on the live channel: true once the PC removed this phone (≤ 3 s). */
-async function forgetOnPc(mux: StreamMux, token: string): Promise<boolean> {
-  const call = httpFetch(mux, {
-    method: 'POST', path: '/rpc',
-    headers: [['Authorization', `Bearer ${token}`], ['Content-Type', 'application/json'], ['X-Workforce-Protocol', '1']],
-    body: utf8(JSON.stringify({ id: 1, method: 'phone.forget' })),
-  }).then(({ head, body }) => head.status === 200 && (JSON.parse(fromUtf8(body)) as { result?: { ok?: unknown } }).result?.ok === true);
-  const limit = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), FORGET_MS));
-  return Promise.race([call.catch(() => false), limit]);
+/** phone.forget on the live link: true once the device removed this phone (≤ 3 s). */
+async function forgetOnPc(connection: Connection): Promise<boolean> {
+  const call = connection.link.call('phone.forget', undefined, { timeoutMs: FORGET_MS }).then((result) => (result as { ok?: unknown } | null)?.ok === true);
+  return call.catch(() => false);
 }
 
 async function run(screens: Screens, store: HostedStore, saved: Saved): Promise<void> {
   let hiddenAt = 0;
-  /** The PC refused this phone: nothing more loads (the removed screen stays). */
-  let gone = false;
-  /** Clears everything here and starts over (the PC side is already done, or could not be reached). */
+  /** Clears everything here and starts over (the device side is already done, or could not be reached). */
   const clearHere = async (note?: string): Promise<void> => {
     const registration = await navigator.serviceWorker.ready.catch(() => undefined);
     await (await registration?.pushManager?.getSubscription().catch(() => null))?.unsubscribe().catch(() => false);
     connection.stop();
     await store.clear().catch(() => undefined);
-    try { localStorage.removeItem(TOKEN_KEY); } catch { /* blocked */ }
     await caches.delete(PC_CACHE).catch(() => false);
+    await caches.delete(FRAME_CACHE).catch(() => false);
     if (note) session.set(NOTE_KEY, note);
     location.replace(BASE);
   };
   const forget = async (): Promise<void> => {
-    const live = connection.mux;
+    const live = Boolean(connection.channel);
     if (!confirm(live ? 'Forget this phone? It signs out here and on the company’s devices.' : 'Forget this phone? No device of the company is reachable now: remove it there too (Settings › Devices).')) return;
-    const done = live ? await forgetOnPc(live, saved.token) : false;
+    const done = live ? await forgetOnPc(connection) : false;
     await clearHere(live && !done ? 'Autark did not confirm the Forget: remove this iPhone in Settings › Devices on a device of the company too.' : undefined);
   };
   const connection = new Connection({
@@ -192,19 +179,22 @@ async function run(screens: Screens, store: HostedStore, saved: Saved): Promise<
     status: (text, connected) => { screens.status(text); if (connected) (window as { autarkResume?: () => void }).autarkResume?.(); },
     pcsChanged: (pcs) => void store.savePcs(pcs),
     enrolled: (company, pcs) => void store.saveCompany(company, pcs), // P5: a phone paired before re-enrolled
-    refused: () => { gone = true; connection.stop(); screens.removed(() => void clearHere()); },
     // 19.11.2026 (D4): PCs that stop answering are said in the waiting line (connection.ts); Forget is not offered here.
   });
   const hosted: AutarkHosted = {
     v: 1,
     base: BASE,
-    socket: (path) => new StreamSocket((ms) => connection.awaitMux(ms), path),
+    socket: () => connection.link.socket(), // P8: the link's frames (link.ts) – no Hello, no token
     frameUrl: (path) => `${BASE}${path.replace(/^\//, '')}`,
+    frame: async (key, html, policy) => { // P8: the worker serves the frame from its cache with the sandbox policy (sw.ts)
+      const url = new URL(`sandbox/frame/${encodeURIComponent(key)}`, SCOPE).href;
+      await (await caches.open(FRAME_CACHE)).put(url, new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy, 'cache-control': 'no-store' } }));
+      return url;
+    },
     forget,
     wake: (key, name) => connection.wake(key, name), // W 19.11.2026: this phone's own wake, also with no PC online
   };
   window.autarkHosted = hosted;
-  startBridge(navigator.serviceWorker, (ms) => connection.awaitMux(ms));
   startEdgeBack(document);
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
     const data = event.data as { type?: string; file?: unknown } | null;
@@ -220,44 +210,32 @@ async function run(screens: Screens, store: HostedStore, saved: Saved): Promise<
   window.addEventListener('online', () => connection.nudge(Number.MAX_SAFE_INTEGER));
   screens.waiting();
   connection.start();
-  try { if (localStorage.getItem(TOKEN_KEY) !== saved.token) localStorage.setItem(TOKEN_KEY, saved.token); } catch { /* blocked */ }
-  const mux = await connection.awaitMux(QUICK_MS);
+  const first = await connection.awaitChannel(QUICK_MS);
   // The copies boot only together with the list they are checked against.
   let ui = (await keptUiHashes(caches, SCOPE)) ? await store.ui() : undefined;
-  if (gone) return;
-  const fresh = mux ? await fromPc(mux, store) : undefined;
+  const fresh = first ? await fromPc(connection, store) : undefined;
   if (fresh === 'old') { screens.update(() => void forget()); return; }
   if (fresh) ui = fresh;
-  if (gone) return;
   if (!ui) {
-    // First start and no tunnel yet: wait for one (the status line says why), then check the marker and the list.
+    // First start and no channel yet: wait for one (the status line says why), then check the marker and the list.
     const late = await new Promise<HostedUi | 'old'>((resolve) => {
       const tryAgain = async () => {
-        const next = await connection.awaitMux(60_000);
-        if (gone) return; // stopped: awaitMux answers at once, so no loop
-        const got = next ? await fromPc(next, store) : undefined;
-        if (got) resolve(got); else setTimeout(() => void tryAgain(), next ? 1_000 : 0); // a PC that answered: not in a tight loop
+        const next = await connection.awaitChannel(60_000);
+        const got = next ? await fromPc(connection, store) : undefined;
+        if (got) resolve(got); else setTimeout(() => void tryAgain(), next ? 1_000 : 0); // a device that answered: not in a tight loop
       };
       void tryAgain();
     });
-    if (gone) return;
     if (late === 'old') { screens.update(() => void forget()); return; }
     ui = late;
   }
   mount(screens, ui);
 }
 
-/**
- * The PC's '/' and its list of UI file hashes, both over the channel: the entry files (kept with the list), 'old' for a
- * PC without the hosted marker or the list, undefined when either did not come.
- */
-async function fromPc(mux: StreamMux, store: HostedStore): Promise<HostedUi | 'old' | undefined> {
-  const get = (path: string) => httpFetch(mux, { method: 'GET', path }).catch(() => undefined);
-  const [index, list] = await Promise.all([get('/'), get(UI_HASHES_PATH)]);
-  if (index?.head.status !== 200 || !list || (list.head.status !== 200 && list.head.status !== 404)) return undefined;
-  const entry = pcEntry(fromUtf8(index.body));
-  if (!entry || list.head.status !== 200 || !(await keepUiHashes(caches, SCOPE, list.body))) return 'old';
-  await store.saveUi(entry);
+/** The device's interface over the link (pc-ui.ts): its entry files (kept), 'old' without the marker or the list, undefined when it did not come. */
+async function fromPc(connection: Connection, store: HostedStore): Promise<HostedUi | 'old' | undefined> {
+  const entry = await fetchUi(connection.link, caches, SCOPE);
+  if (entry && entry !== 'old') await store.saveUi(entry);
   return entry;
 }
 

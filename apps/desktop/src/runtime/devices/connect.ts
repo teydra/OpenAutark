@@ -15,6 +15,8 @@
 // identity-sync P1 (30.11.2026): a change of this PC's addresses does more (net-change.ts) – sockets on a vanished address end.
 // F29 stage 1: the phone bridge also takes the phone app's direct socket on the peer listener (/peer/phone), which stays
 // open while a phone app is linked. F25 stage 2: a phone may also ask on its tunnel for a WebRTC way (rendezvous/rtc.ts).
+// identity-sync P8: every phone channel serves the one frame set through the phones island (devices/phones: one RPC
+// connection per phone with the scope its row gives, no token; devices.call reaches a linked phone, mesh.setPhones).
 // Owner's addendum 22.11.2026: a company exists once its first run is done (settings.onboarding.step 'done') – before,
 // this PC is not findable and shows no codes; its own request still runs, and once that is accepted the first run is done
 // (finishFirstRun). Review 22.11.2026 (L6): once done, a kv mark keeps it a company.
@@ -32,10 +34,10 @@ import { cutSockets } from '../http/keepalive.ts';
 import { createCompany } from '../company/compose.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
-import { grantFor, phoneTokenHash } from '../remote/accept.ts';
+import { grantFor } from '../remote/accept.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
-import type { PairingHttp } from '../http/types.ts';
+import type { PairingHttp, RpcAttach } from '../http/types.ts';
 import { PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
 import { PortMap } from '../http/portmap.ts';
 import { PushService } from '../pwa/push.ts';
@@ -58,8 +60,9 @@ import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
+import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
-import { DevicesRepo } from './repo.ts';
+import { DevicesRepo, publicDevice } from './repo.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 
@@ -78,8 +81,10 @@ export interface DevicesInput {
   browser: BrowserService;
   /** adb lookup (core.supervisor, core.finder). */
   adb: Pick<AdbDeps, 'supervisor' | 'finder'>;
-  /** The runtime HTTP server's port once it listens (phone links). */
+  /** The runtime HTTP server's port once it listens (web push, the phone access state). */
   port(): number;
+  /** identity-sync P8: the RPC server a linked phone's calls run on (devices/phones). */
+  rpc(): RpcAttach;
   /** Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. */
   peerMode?: PeerMode;
 }
@@ -216,15 +221,23 @@ export function createDevices(input: DevicesInput): Devices {
     },
   };
   const devicesRepo = new DevicesRepo(s.db);
+  // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
+  const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope({ db: s.db, numbers: () => s.numbers }, deviceId), bus: s.bus, log: s.log });
+  mesh.setPhones(links);
+  // A phone's row says whether it is linked here (as a PC's does): the devices list shows it, and the sync hears it (device.upserted)
+  const offLinks = links.onChange((deviceId, online) => {
+    const next = devicesRepo.seen(deviceId, online ? 'online' : 'offline', s.clock.now());
+    if (next && !next.revokedAt) s.bus.emit('device.upserted', publicDevice(next));
+  });
   const bridge = new PhoneBridge({
-    identity, log: s.log, port: input.port, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint),
+    identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint),
     rtc: { stun: () => rtcStun(s.settings.get().devices) }, // F25: the WebRTC way to a phone app
     // P5: a phone unknown here, by its signed row; a phone paired before asks for its certificate at its first link
     admit: async (rows, key, claimedId) => (s.numbers ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log }, rows, key, claimedId, 'phone') : false),
     enrol: async (deviceId) => {
       const record = devicesRepo.get(deviceId);
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
-      return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId, phoneTokenHash(s.db, deviceId));
+      return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
   });
   const listener = new PeerServer({
@@ -288,6 +301,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); mesh.setWaker(undefined); meet.stop(); remote.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

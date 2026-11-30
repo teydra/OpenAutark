@@ -47,11 +47,11 @@ export async function certOk(value: unknown, key?: string): Promise<Cert | undef
 
 // ------------------------------------------------------------------ signed list rows
 
-/** A device's row as it travels (runtime/numbers DeviceEntry plus its link id `ref` and – a phone – its token's hash). */
+/** A device's row as it travels (runtime/numbers DeviceEntry plus its link id `ref`). */
 export interface RowDevice {
   n: number; user: number; kind: 'pc' | 'phone' | 'web'; name: string; key: string; ref: string; addedAt: number;
   addedBy?: number; commOnly?: true;
-  /** P5 until P8: the sha256 (hex) of a phone's device token, so every PC that takes the row opens the phone's pages. */
+  /** A row signed before identity-sync P8 may carry a phone's token hash (still verified as signed); new rows never do – a phone holds no token. */
   token?: string;
 }
 /** A user's row as it travels with the device it came with. */

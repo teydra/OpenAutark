@@ -17,9 +17,9 @@
 // The same rules serve every transport: /ws, POST /rpc and GET /events (http/rpc.ts, http/sse.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
 // changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
-// 'phoneUse.reply' / 'phoneUse.attached' and the catch-up rhythm's 'sync.round' (devices/sync/service.ts – every 2 min per
-// linked PC, for runtime modules that follow the rhythm; Fest round 22.11.2026). B-078: 'phoneUse.request' (on 'system') reaches exactly the device it names –
-// not even the owner's window (it can carry text to type) – the phone's topic phoneUse:<deviceId> in effect.
+// 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached' and the catch-up rhythm's 'sync.round' (devices/sync/service.ts – every 2 min per
+// linked PC, for runtime modules that follow the rhythm; Fest round 22.11.2026). identity-sync P8: 'phoneUse.request' is a call on
+// the phone's own link (devices/phones), never an event – not even the owner's window hears it (it can carry text to type).
 // Owns: topic syntax, the per-scope topic/event filter and per-scope event payloads (also the
 // external agent's chat view, `externalChat`).
 // Never: method permissions.
@@ -37,7 +37,7 @@ const PLAIN_EVENTS: ReadonlySet<string> = new Set([
   'computer.activity', 'work.state', 'tabs.changed', 'tabs.position',
 ]);
 /** Events for runtime listeners only: never sent to any client (see the header). */
-const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.reply', 'phoneUse.attached', 'sync.round']);
+const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached', 'sync.round']);
 
 /** True for a syntactically valid topic ('chats' … or 'chat:<id>' / 'runs:<agentId>' / 'browser:<agentId>'). */
 export function isTopic(value: unknown): value is Topic {
@@ -90,7 +90,6 @@ export function maySubscribe(scope: ClientScope, topic: Topic): boolean {
 /** May this scope receive `event` (payload `data`) that travels on `topic`? */
 export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, data?: unknown): boolean {
   if (BUS_ONLY.has(event)) return false;
-  if (event === 'phoneUse.request') return scope.kind === 'device' && scope.deviceId === (data as { deviceId?: unknown } | undefined)?.deviceId;
   if (scope.kind === 'owner') return true;
   if (scope.kind === 'external') return externalEvent(scope, topic, event, data);
   if (scope.kind !== 'device') return false;

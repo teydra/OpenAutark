@@ -2,17 +2,15 @@
 // meeting server (rendezvous/rig.ts) Beta joins Alpha's company through it (remote.connect with the Company ID); then the
 // phone joins through Alpha. With Alpha off and Beta not among the phone's pins, the phone registers with protocol 2,
 // the server shows it Beta as a device of its company, the phone dials Beta with its signed row in the hello, and Beta
-// takes it by that row (Alpha, in Beta's list, signed it – company/trust.ts) and serves the PC UI to it.
+// takes it by that row (Alpha, in Beta's list, signed it – company/trust.ts) and answers its calls on the link's frames.
 // Owns: these assertions. Never: a browser or a real iPhone.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { b64url, fromUtf8 } from '../../../src/shared/bytes.ts';
+import { b64url } from '../../../src/shared/bytes.ts';
 import { fingerprint } from '../../../src/shared/link/index.ts';
 import { Connection } from '../../../src/ui/hosted/connection.ts';
-import { httpFetch } from '../../../src/ui/hosted/http.ts';
 import { pairByCode, Pairing } from '../../../src/ui/hosted/pair.ts';
-import { pcEntry } from '../../../src/ui/hosted/store.ts';
 import { startRelay, until } from '../rendezvous/rig.ts';
 import { desk, pcUi } from './desk.ts';
 
@@ -52,17 +50,17 @@ test('a PC that never heard of the phone takes it by the row in its hello, found
   alpha.stop();
   const statuses: string[] = [];
   const connection = new Connection({
-    saved: { key: result.key, deviceId: result.deviceId, relay: result.relay, token: result.token, pcs: result.pcs.filter((pc) => pc.fingerprint !== betaFp), company: result.company },
+    saved: { key: result.key, deviceId: result.deviceId, relay: result.relay, pcs: result.pcs.filter((pc) => pc.fingerprint !== betaFp), company: result.company },
     status: (text) => statuses.push(text),
+    rtc: null,
   });
   t.after(() => connection.stop());
   connection.start();
-  const mux = await connection.awaitMux(15_000);
-  assert.ok(mux, `a channel came up (${statuses.join(' | ')})`);
+  const channel = await connection.awaitChannel(15_000);
+  assert.ok(channel, `a channel came up (${statuses.join(' | ')})`);
   assert.equal(connection.pc, betaFp, 'the channel goes to Beta');
   assert.deepEqual((beta.hellos[0] as { rows?: unknown[] }).rows, [result.company.row], 'the hello carried the row');
   assert.equal(beta.repo.byFingerprint(phoneFp)?.kind, 'phone', 'Beta took the phone by its row');
   assert.equal(beta.numbers.deviceByKey(b64url(result.key.pub))?.n, result.company.me.device, 'with the number Alpha gave it');
-  const index = await httpFetch(mux, { method: 'GET', path: '/' });
-  assert.deepEqual(pcEntry(fromUtf8(index.body)), { css: 'main.css', js: 'main.js' }, 'Beta serves the PC UI to the phone');
+  assert.equal(((await connection.link.call('phone.ui')) as { files: Record<string, string> }).files['index.html']?.length, 64, 'Beta answers the phone\'s calls (its interface list)');
 });

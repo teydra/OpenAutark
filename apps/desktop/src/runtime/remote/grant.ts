@@ -60,7 +60,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   const valid = devices.filter((device) => device && typeof device.key === 'string' && typeof device.ref === 'string' && Number.isSafeInteger(device.n));
   numbers.join({ users: users.filter((user) => user && Number.isSafeInteger(user.n) && typeof user.ref === 'string').map(userEntryOf), devices: valid.map(deviceEntryOf) }, me);
   settleRows(deps.db, numbers, valid.map((device) => ({
-    key: device.key, ...(device.token ? { token: device.token } : {}),
+    key: device.key,
     addresses: device.key === holder.pub ? holder.addresses : Array.isArray(device.addresses) ? device.addresses.filter((item): item is string => typeof item === 'string') : [],
   })), deps.log);
   deps.company.state.keepRow(row);

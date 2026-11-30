@@ -116,6 +116,12 @@ export class DevicesRepo {
     return this.get(record.id)!;
   }
 
+  /** identity-sync P8: a phone's link came or went – only its status and last-seen time change (its `allow` stays as stored). */
+  seen(id: string, status: 'online' | 'offline', at: number): DeviceRecord | undefined {
+    this.db.run(`UPDATE devices SET status = ?, last_seen_at = ? WHERE id = ? AND revoked_at IS NULL AND status != 'revoked'`, [status, at, id]);
+    return this.get(id);
+  }
+
   patch(id: string, patch: Partial<Omit<DeviceRecord, 'id'>>): DeviceRecord | undefined {
     const current = this.get(id);
     if (!current) return undefined;

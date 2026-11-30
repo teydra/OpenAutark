@@ -10,7 +10,6 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { RTCPeerConnection } from 'werift';
 import { acceptSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { allowedCandidate } from '../../../src/runtime/devices/rendezvous/rtc.ts';
@@ -19,12 +18,10 @@ import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { fromUtf8 } from '../../../src/shared/bytes.ts';
-import type { SecureChannel } from '../../../src/shared/link/index.ts';
-import { httpFetch } from '../../../src/ui/hosted/http.ts';
+import { isCall, type SecureChannel } from '../../../src/shared/link/index.ts';
 import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { MAX_BUFFERED, PIECE, RtcPipe, RtcPlan, RtcWay, type DataChannelLike, type PeerLike, type RtcEnv } from '../../../src/ui/hosted/rtc.ts';
 import { MAX_SDP, allowedAddress, ownCandidate, pcCandidate, readOffer, rtcConfig, stunOf } from '../../../src/ui/hosted/rtc-signal.ts';
-import { StreamMux } from '../../../src/ui/hosted/streams.ts';
 import { pcIdentity, phoneDial, phoneKey, tunnelPair, until } from '../../unit/hosted/rig.ts';
 
 type Message = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -267,20 +264,17 @@ const weriftEnv: RtcEnv = {
   peer: (config) => { const peer = new RTCPeerConnection({ ...config, iceUseDefaultStunServer: false, iceUseTcp: false } as never); peers.add(peer); return peer as unknown as PeerLike; },
 };
 
-test('werift as the browser against the real PhoneBridge: ready on B, the streams there (counted rtc), the socket moves; the PC ends it and the way ends', { timeout: 60_000 }, async (t) => {
+test('werift as the browser against the real PhoneBridge: ready on B, the frames there (counted rtc); the PC ends it and the way ends', { timeout: 60_000 }, async (t) => {
   const pc = await pcIdentity('Desk');
   const key = await phoneKey();
-  const body = Buffer.alloc(1_000_000, 7);
-  const runtime = http.createServer((req, res) => { res.setHeader('content-length', String(body.length)); res.end(body); });
-  await new Promise<void>((resolve) => runtime.listen(0, '127.0.0.1', resolve));
+  const body = 'x'.repeat(700_000); // identity-sync P8: one big answer frame instead of a stream
+  const links = { add: (channel: SecureChannel) => { channel.onMessage((message) => { if (isCall(message)) void channel.send({ id: message.id, result: body }); }); return true; } };
   const record: DeviceRecord = { id: 'dev_phone0000000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fp', publicKey: b64url(Buffer.from(key.pub)), addresses: [], caps: {}, status: 'online', self: false };
-  const bridge = new PhoneBridge({ identity: pc, log: { debug() {}, info() {}, warn() {}, error() {} }, port: () => (runtime.address() as { port: number }).port, phone: () => record, rtc: { stun: () => [] } });
-  t.after(() => { bridge.closeAll(); runtime.closeAllConnections(); runtime.close(); });
+  const bridge = new PhoneBridge({ identity: pc, log: { debug() {}, info() {}, warn() {}, error() {} }, links, phone: () => record, rtc: { stun: () => [] } });
+  t.after(() => { bridge.closeAll(); });
   const pair = await tunnelPair();
   void bridge.accept(pair.runtime as SocketLike, record);
   const a = await phoneDial(pair.hosted, key, record.id, pc.publicKey);
-  const muxA = new StreamMux(a);
-  const lasting = muxA.openStream(true);
   const states: string[] = [];
   let ready: RtcWay | undefined;
   const ended: string[] = [];
@@ -288,17 +282,17 @@ test('werift as the browser against the real PhoneBridge: ready on B, the stream
   a.onMessage((m) => { if ((m as Message)?.t === 'rtc') { states.push((m as Message).op); w.signal(m as Message); } });
   w.start();
   await until(() => ready, Boolean, `ready on B (${states.join(',')} ${ended.join(',')})`, 20_000);
-  const muxB = new StreamMux(w.carrying!);
-  muxA.endLasting();
-  assert.ok(lasting.ended, 'the lasting stream on A ends (the page\'s socket reopens on B)');
+  const b = w.carrying!;
   const relayBefore = bridge.counts()[0].relay;
-  const got = await httpFetch(muxB, { method: 'GET', path: '/big' });
-  assert.equal(got.body.length, body.length);
+  const got = await new Promise<string>((resolve) => {
+    b.onMessage((m) => { if ((m as { id?: number }).id === 1) resolve(String((m as { result?: unknown }).result)); });
+    void b.send({ id: 1, method: 'test.big' });
+  });
+  assert.equal(got.length, body.length);
   const count = bridge.counts()[0];
   assert.equal(count.via, 'rtc');
   assert.ok(count.rtc > body.length, `the bytes went over rtc (${count.rtc})`);
-  assert.ok(count.relay - relayBefore < 2_000, `the tunnel carried only a little (${count.relay - relayBefore} bytes)`);
-  assert.ok(!pair.toPc.some((frame) => /v=0|candidate|ice-ufrag|a=fingerprint/.test(fromUtf8(frame))), 'no SDP readable on the tunnel');
+  assert.ok(count.relay - relayBefore < 2_000, `the tunnel carried only a little (${count.relay - relayBefore} bytes)`);  assert.ok(!pair.toPc.some((frame) => /v=0|candidate|ice-ufrag|a=fingerprint/.test(fromUtf8(frame))), 'no SDP readable on the tunnel');
   // the PC ends the way: the phone hears it and B closes; A still carries
   bridge.closeAll();
   await until(() => ended.length, (n) => n === 1, 'the way ends');

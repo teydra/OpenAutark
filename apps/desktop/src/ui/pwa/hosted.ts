@@ -1,8 +1,9 @@
 // The PC UI inside the iPhone web app (B-078 follow-up): the website's shell (ui/hosted/shell.ts, served at the
-// website's appUrl, an origin of its own) loads this PC's own UI into its document and reaches the PC through the meeting server. What the UI does
-// differently there goes through one explicit contract, window.autarkHosted v1: its RPC socket (a WebSocket-like on a
-// tunnel stream – a service worker cannot carry WebSockets), the base every relative PC path lives under (the shell's
-// service worker relays it to the PC), the frame URL of an ```app block, "Forget this phone" and (W, 19.11.2026) Wake.
+// website's appUrl, an origin of its own) loads a device's own UI into its document and reaches it through the meeting server. What the UI does
+// differently there goes through one explicit contract, window.autarkHosted v1: its RPC socket – identity-sync P8: the
+// link's frames (ui/hosted/link.ts: no Hello, no token, objects in and out), the base every relative UI path lives under
+// (the shell's service worker serves the device's UI files it fetched over the link), the frame URL of an ```app block,
+// "Forget this phone" and (W, 19.11.2026) Wake.
 // Owns: that contract's shape and the accessors the UI uses. Never: talks to the PC itself.
 
 /** D6, said honestly wherever the iPhone app shows what it can do. */
@@ -11,10 +12,12 @@ export const IOS_PHONE_USE = 'On an iPhone, agents can’t use your other apps �
 /** What lib/rpc.ts needs of a socket (the browser's WebSocket fits it too). */
 export interface HostedSocket {
   readonly readyState: number;
+  /** identity-sync P8: a phone link's frames – no Hello and no token go out, frames come in as objects. */
+  readonly frames?: true;
   onopen: ((event: unknown) => void) | null;
-  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
   onclose: ((event: { code: number; reason: string }) => void) | null;
-  send(data: string): void;
+  send(data: string | object): void;
   close(code?: number, reason?: string): void;
 }
 
@@ -22,11 +25,16 @@ export interface AutarkHosted {
   v: 1;
   /** The shell's directory, e.g. '/app/': the PC's '/x' is '<base>x' here. */
   base: string;
-  /** A socket to the PC's own path (only '/ws' today). */
-  socket(path: string): HostedSocket;
+  /** The page's RPC socket on the link (identity-sync P8: frames; `path` is not read). */
+  socket(path?: string): HostedSocket;
   /** The address of a PC path the service worker relays (a sandbox frame '/sandbox/app?…'). */
   frameUrl(path: string): string;
-  /** Asks, then unsubscribes push, clears this phone's pairing, token and caches and shows the connect screen. */
+  /**
+   * identity-sync P8: keeps an ```app frame's sandbox document (it came over the link) for the worker to serve with
+   * `policy`; resolves with its URL. Absent in a shell from before P8.
+   */
+  frame?(key: string, html: string, policy: string): Promise<string>;
+  /** Asks, then unsubscribes push, clears this phone's pairing and caches and shows the connect screen. */
   forget(): Promise<void>;
   /**
    * W (19.11.2026): wakes the PC whose wake helper key is `key` (Device.caps.wakeKey, named `name` in errors) through the

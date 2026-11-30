@@ -19,6 +19,8 @@ import { appHtmlOf, blockKey, uiBlocksOf } from '../../../shared/blocks/parse.ts
 import type { Message } from '../../../shared/model/chat.ts';
 import type { Clock, RuntimeServices } from '../../contracts.ts';
 import { sandboxTokens } from '../../http/sandbox-token.ts';
+import { sandboxDocument } from '../../http/sandbox.ts';
+import { SANDBOX_CSP } from '../../http/static.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { registerAppFile } from '../../tasks/app-files.ts';
@@ -148,6 +150,20 @@ export function register(table: HandlerTable): void {
     return sandboxTokens(ctx.services).mint(message.id, blockIndex);
   });
 
+  // identity-sync P8: a phone has no HTTP route to a device – the sandbox document comes over its link and its shell serves
+  // it locally with the same policy (the iPhone web app's worker, the Android app's entrance).
+  table.add('blocks.sandboxDoc', { agent: 'open', params: {
+    type: 'object',
+    description: 'the sandbox document of an ```app fence (its HTML with the wf helper) and the policy to serve it with – for a phone, which frames it from its own origin.',
+    properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 } },
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const message = messageOrThrow(ctx.services, id(o, 'messageId'));
+    const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
+    const html = appHtmlOf(message.body, blockIndex);
+    if (html === undefined) notFound('Mini-app', { messageId: message.id, blockIndex });
+    return { html: sandboxDocument(html, await ctx.extras.ui?.sandboxHelper?.()), policy: SANDBOX_CSP };
+  });
   table.add('blocks.event', { agent: 'open', params: {
     type: 'object',
     description: 'an event from a sandboxed ```app (wf.send → name/data; wf.prompt → name \'prompt\', data {text}). Delivered to the authoring agent as `[ui-event …] (from mini-app)`; never counts as consent or an approval. The host rate-limits before calling.',

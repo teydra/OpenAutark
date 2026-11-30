@@ -1,19 +1,19 @@
 // F29 stage 1 (16.11.2026): the phone app's direct socket to the peer listener (`/peer/phone`, http/peer.ts → rendezvous/
 // phone.ts acceptDirect). Only the key of an accepted phone record gets a channel: an unknown key, a PC's key, a removed
-// phone's key and binary data before the handshake end the socket with 0 TCP connections to the runtime port; the right
-// phone gets its streams. The bytes per phone and path are counted (direct vs. through the meeting server), the meeting
+// phone's key and binary data before the handshake end the socket before any channel reaches the phones' links; the right
+// phone gets its channel and its calls are answered (identity-sync P8: frames, no streams). The bytes per phone and path are counted (direct vs. through the meeting server), the meeting
 // state names them, a removed phone's channels end after the drain, a phone removed between its hello and its auth is
 // refused when the auth arrives (review 16.11.2026: prune saw no channel yet), the daily log line, my PCs' addresses for the phone
 // (phone-use.ts myPcs) and the Settings row's words (connect-text.ts phoneLinkHint). Real sockets on 127.0.0.1.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { SecureChannel, connectSecure, wrapWs } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { clientFinish, clientHello, type WelcomeMessage } from '../../../src/shared/link/handshake.ts';
+import { isCall } from '../../../src/shared/link/frames.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge, hasRelayPhone } from '../../../src/runtime/devices/rendezvous/phone.ts';
@@ -33,16 +33,19 @@ const identity = (name: string) => DeviceIdentity.load({ db: memoryDb(), host: f
 const record = (id: string, kind: 'phone' | 'pc', who: DeviceIdentity, extra: Partial<DeviceRecord> = {}): DeviceRecord =>
   ({ id, name: id, kind, role: kind === 'pc' ? 'home' : 'client', fingerprint: who.fingerprint, publicKey: b64url(who.publicKey), addresses: [], caps: {}, status: 'online', self: false, ...extra });
 
-/** The PC: a runtime port that counts its TCP connections, the phone bridge and the peer listener on 127.0.0.1. */
+/** The PC: the phones' links (a stand-in that counts the channels it got and answers every call), the phone bridge and the peer listener on 127.0.0.1. */
 async function desk(t: { after(fn: () => unknown): void }) {
   const pc = await identity('Desk');
   let connections = 0;
-  const runtime = http.createServer((_req, res) => res.end('hello phone'));
-  runtime.on('connection', () => { connections++; });
-  await new Promise<void>((resolve) => runtime.listen(0, '127.0.0.1', resolve));
-  const runtimePort = (runtime.address() as { port: number }).port;
+  const links = {
+    add: (channel: SecureChannel) => {
+      connections++;
+      channel.onMessage((message) => { if (isCall(message)) void channel.send({ id: message.id, result: 'hello phone' }); });
+      return true;
+    },
+  };
   const records = new Map<string, DeviceRecord>();
-  const bridge = new PhoneBridge({ identity: pc, log: silentLog, port: () => runtimePort, phone: (fp) => records.get(fp) });
+  const bridge = new PhoneBridge({ identity: pc, log: silentLog, links, phone: (fp) => records.get(fp) });
   const listener = new PeerServer({
     pairing: { wellKnown: () => ({ app: 'workforce', protocol: 1, deviceId: pc.deviceId, name: 'Desk', fingerprint: pc.fingerprint }), handle: async () => ({ ok: true }) },
     mesh: { accept: async () => { throw new Error('no PC links here'); } },
@@ -53,29 +56,25 @@ async function desk(t: { after(fn: () => unknown): void }) {
     hosts: () => ['127.0.0.1'],
   });
   await listener.start();
-  t.after(async () => { bridge.closeAll(); await listener.close(); runtime.closeAllConnections(); runtime.close(); });
+  t.after(async () => { bridge.closeAll(); await listener.close(); });
   const url = `ws://127.0.0.1:${listener.port()}/peer/phone`;
   return { pc, bridge, records, listener, url, connections: () => connections };
 }
 
-/** One stream: GET / through the channel; resolves with the bytes the runtime answered. */
-function get(channel: SecureChannel, s: number): Promise<string> {
+/** One call (identity-sync P8: frames, no streams) through the channel; resolves with its answer. */
+function get(channel: SecureChannel, id: number): Promise<string> {
   return new Promise((resolve) => {
-    const parts: Buffer[] = [];
     channel.onMessage((value) => {
-      const message = value as { t: string; s: number; b?: string };
-      if (message.s !== s) return;
-      if (message.t === 'd') { parts.push(Buffer.from(message.b!, 'base64')); channel.send({ t: 'a', s, n: Buffer.from(message.b!, 'base64').length }); }
-      if (message.t === 'e') resolve(Buffer.concat(parts).toString('latin1'));
+      const message = value as { id?: number; result?: string };
+      if (message.id === id && 'result' in message) resolve(message.result!);
     });
-    channel.send({ t: 'o', s });
-    channel.send({ t: 'd', s, b: Buffer.from('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n').toString('base64') });
+    void channel.send({ id, method: 'test.hello' });
   });
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-test('/peer/phone: unknown key, a PC key, a removed phone and binary before the handshake are refused before any stream', async (t) => {
+test('/peer/phone: unknown key, a PC key, a removed phone and binary before the handshake are refused before any channel', async (t) => {
   const { pc, records, url, connections } = await desk(t);
   const stranger = await identity('Stranger');
   const otherPc = await identity('Tower');
@@ -96,11 +95,11 @@ test('/peer/phone: unknown key, a PC key, a removed phone and binary before the 
   assert.ok((await ended) >= 1000, 'binary data before the handshake closes the socket');
 
   await settle();
-  assert.equal(connections(), 0, '0 TCP connections reached the runtime port');
+  assert.equal(connections(), 0, 'no channel reached the phones\' links');
   assert.equal((await request(Number(new URL(url).port), { path: '/peer/phone' })).status, 426, 'a plain GET is told to upgrade');
 });
 
-test('/peer/phone: the accepted phone gets its streams; bytes count as direct, a tunnel as relay; Remove ends it after the drain', async (t) => {
+test('/peer/phone: the accepted phone gets its channel; bytes count as direct, a tunnel as relay; Remove ends it after the drain', async (t) => {
   const { pc, bridge, records, url, connections } = await desk(t);
   const handset = await identity('Pixel');
   records.set(handset.fingerprint, record('dev_pixel0000001', 'phone', handset));
@@ -110,9 +109,8 @@ test('/peer/phone: the accepted phone gets its streams; bytes count as direct, a
   const ws = await openSocket(url);
   const channel = await connectSecure(wrapWs(ws), handset, pc.fingerprint);
   const reply = await get(channel, 1);
-  assert.match(reply, /^HTTP\/1\.1 200/);
-  assert.match(reply, /hello phone$/);
-  assert.equal(connections(), 1, 'exactly the one stream reached the runtime port');
+  assert.equal(reply, 'hello phone');
+  assert.equal(connections(), 1, 'exactly the one channel reached the phones\' links');
   let [count] = bridge.counts();
   assert.equal(count.deviceId, 'dev_pixel0000001');
   assert.equal(count.via, 'direct');
@@ -143,7 +141,7 @@ test('/peer/phone: the accepted phone gets its streams; bytes count as direct, a
   assert.equal(bridge.counts()[0].via, undefined, 'not connected any more');
 });
 
-test('/peer/phone: a phone removed between its hello and its auth is refused when the auth arrives – no channel, no stream', async (t) => {
+test('/peer/phone: a phone removed between its hello and its auth is refused when the auth arrives – no channel', async (t) => {
   const { pc, bridge, records, url, connections } = await desk(t);
   const handset = await identity('Pixel');
   records.set(handset.fingerprint, record('dev_pixel0000001', 'phone', handset));
@@ -159,11 +157,10 @@ test('/peer/phone: a phone removed between its hello and its auth is refused whe
   const done = await clientFinish(handset, hello.state, answer);
   const channel = new SecureChannel(socket, done.keys, { id: done.peerId, pub: done.peerPub, version: done.peer });
   socket.send(JSON.stringify(done.message));
-  void channel.send({ t: 'o', s: 1 });
-  void channel.send({ t: 'd', s: 1, b: Buffer.from('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n').toString('base64') });
+  void channel.send({ id: 1, method: 'test.hello' });
   assert.equal(await Promise.race([code, delay(1_000, -1)]), 4003, 'the auth of a removed phone is refused');
   await settle();
-  assert.equal(connections(), 0, 'no stream reached the runtime port');
+  assert.equal(connections(), 0, 'no channel reached the phones\' links');
   assert.deepEqual(bridge.counts(), [], 'no channel was opened or counted');
 });
 

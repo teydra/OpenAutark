@@ -407,6 +407,20 @@ bridge,rtc,rtc-signal}.ts` and the service worker's relay; `ui/lib/rpc.ts` over 
 certificate. Size XL (~+1,500/−5,000 across three languages). Risk high (every phone). Collides: `apps/android/**`,
 `ui/hosted/connection.ts`, `ui/lib/rpc.ts` (other session), origin/main own-UI branches, `feature/ios-*`.
 
+*Built 30.11.2026 (P8).* The frame set is `shared/link/frames.ts` (call/answer/error/cancel/live/beat; vectors
+`test/link-vectors/frames-v1.json`, checked by desktop and Android); `LINK_PROTOCOL` 3 – a phone or PC below it is told to
+update, PCs at 2 still link with PCs at 3 (floor stays 2). PC: `runtime/devices/phones` (one RPC connection per phone with the
+scope its row gives – `scope.ts`, the relation of its user to this device's user, no token; answers and live frames to the
+phone's newest channel, `phoneUse.request` as a call from the driver's bus request, `devices.call` reaches a linked phone,
+beat 15 s); `rendezvous/phone.ts` serves frames, streams gone; pairing issues no token, rows carry no token hash
+(`company/rows.ts`), a person's phones are their device rows. New calls: `files.piece`, `phone.ui`/`phone.uiPiece` (the iPhone
+web app's interface over the link into its worker's cache – the worker relays nothing), `blocks.sandboxDoc` (an ```app frame
+served by the phone's own shell). Page: `ui/lib/rpc.ts` over `pwa/phone-link.ts` (hosted `ui/hosted/link.ts`, Android
+`{t:'link'}` over the port), the phone side of the sync with a window `ui/pwa/units.ts` (answers sync.lists/have/units/seen).
+Android: `relay/PageLink` routes page, app (negative ids) and device on one channel, `relay/Entrance` serves only the app's
+own UI and frames, `phoneuse/UseLink` on PageLink (no second socket). Not built: the page reading only its units (the chat
+design – rows → views); WebRTC stays on phones (answer 4: the counters are per PC, in memory and one log line a day – no
+week of data to decide on here).
 **P9 AI facts, communication only, taking over** – goal: the AI knows the devices and sets up its own fallback. Areas:
 prompt legend + one STATUS.md line per link state (`root/status.ts`), `devices.list` (numbers, `commOnly`, homes, lease),
 tool gate for `commOnly`, skill text "devices": when an agent's only home is a PC that may go off, add a second home or ask

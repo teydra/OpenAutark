@@ -1,7 +1,8 @@
-// RPC handlers (B-078, D5/D6): the owner's Android phone. phoneUse.attach – the app's own use socket makes phone use
-// reachable while it is open (phone/app-driver.ts hears it on the bus) and gets my PCs back (this PC and my other PCs,
-// never an employer's or an employee's), so the phone tunnels to one that is online; phoneUse.reply answers one
-// phoneUse.request. Both only for the paired phone app itself (secure transport, a phone row with its key); so is
+// RPC handlers (B-078, D5/D6): the owner's Android phone. phoneUse.attach – the app on its link makes phone use reachable
+// while that link stands (phone/app-driver.ts hears it on the bus) and gets my PCs back (this PC and my other PCs, never an
+// employer's or an employee's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
+// phone on that same link (devices/phones), its answers their replies – no phoneUse.reply method. Only for the paired
+// phone app itself (secure transport, a phone row with its key); so is
 // phone.pcs – the same list for the iPhone web app, which claims no phone use; phone.forget – the phone app removes its
 // own row (its Forget).
 // (the QR of a pairing code is remote.qr: shared/company/codes.ts codeLink, the PHONE_PAIR_LINK of shared/api/methods-phone.ts.)
@@ -14,15 +15,12 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
-import { bad, capJson, input, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
+import { bad, input, optBool, optObj, optText } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 
-/** A screenshot answer stays below this (JPEG of a phone screen: a few hundred KB). */
-const REPLY_MAX = 6_000_000;
-
 /**
- * The phone app itself: a device scope on a secure transport (the app's loopback tunnel through the meeting server)
+ * The phone app itself: a device scope on a secure transport (its own link: identity-sync P8, devices/phones)
  * whose row is a paired phone with its own key (rendezvous pairing). A QR-paired browser, or anything on plain LAN
  * http, never becomes a phone here – phone.type sends resolved secrets to the attached phone.
  */
@@ -66,24 +64,6 @@ export function register(table: HandlerTable): void {
     bus.emit('phoneUse.attached', { deviceId, on: true, ...(model ? { model } : {}), ...(screen ? { screen: { width: size('width'), height: size('height') } } : {}), ...(ready === undefined ? {} : { ready }) });
     ctx.signal.addEventListener('abort', () => bus.emit('phoneUse.attached', { deviceId, on: false }), { once: true });
     return { pcs: myPcs(ctx.services) };
-  });
-
-  table.add('phoneUse.reply', { agent: 'phone', params: {
-    type: 'object',
-    description: 'The answer to one phoneUse.request.',
-    properties: { id: { type: ['string', 'null'], maxLength: 40 }, result: {}, error: { type: ['object', 'null'] } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const deviceId = deviceOf(ctx);
-    const o = input(params);
-    const id = text(o, 'id', { max: 40 });
-    const error = optObj(o, 'error');
-    capJson('result', o.result, REPLY_MAX);
-    ctx.services.bus.emit('phoneUse.reply', {
-      deviceId, id,
-      ...(error ? { error: { code: text(error, 'code', { max: 40 }), message: optText(error, 'message', { max: 300 }) ?? '' } } : { result: o.result }),
-    });
-    return { ok: true as const };
   });
 
   table.add('phone.pcs', { agent: 'open', params: {

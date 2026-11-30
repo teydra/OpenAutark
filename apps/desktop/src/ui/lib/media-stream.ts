@@ -2,13 +2,15 @@
 // reading the whole file through files.read (≤ 8 MB): the desktop window streams wf-file://<id>
 // (main/protocols/handlers.ts, allowed by the app CSP's media-src), the PWA the runtime's
 // same-origin GET /files/<id> with the device token in the query (runtime/http/files.ts tokenOf –
-// the route reads it there for exactly this and never logs it). A player of such a token URL
+// the route reads it there for exactly this and never logs it). identity-sync P8: a page inside a phone app has no HTTP route
+// to a device (only its link): no streaming URL there – the player reads the file over the link (lib/files.ts). A player of such a token URL
 // takes playerGuard(): no download, casting, picture-in-picture or context menu, so the
 // browser's own menus do not hand it out.
 // Owns: building the URL and the guard. Never: fetches anything, or builds a URL for something
 // other than a 64-hex blob id.
 
 import { hostedShell } from '../pwa/hosted.ts';
+import { onPhoneLink } from '../pwa/phone-link.ts';
 import { platform as currentPlatform } from './platform.ts';
 import type { PlatformKind } from './platform.ts';
 
@@ -18,6 +20,8 @@ const FILE_ID = /^[0-9a-f]{64}$/;
 
 export interface StreamEnv {
   platform: PlatformKind;
+  /** P8: inside a phone app (the link only, no HTTP route). */
+  link?: boolean;
   origin: string;
   token: string;
 }
@@ -35,14 +39,14 @@ function pageOrigin(): string {
 
 /** This page's platform, origin and device token (read when asked). */
 export function currentEnv(): StreamEnv {
-  return { platform: currentPlatform, origin: pageOrigin(), token: currentPlatform === 'pwa' ? storedToken() : '' };
+  return { platform: currentPlatform, origin: pageOrigin(), token: currentPlatform === 'pwa' ? storedToken() : '', link: onPhoneLink() };
 }
 
 /** A URL the player can stream `fileId` from, or null (no route on this platform or page, no token, not a blob id). */
 export function streamUrl(fileId: string, env: StreamEnv = currentEnv()): string | null {
   if (!FILE_ID.test(fileId)) return null;
   if (env.platform === 'desktop') return `wf-file://${fileId}`;
-  if (env.platform !== 'pwa' || !env.token || !env.origin) return null;
+  if (env.platform !== 'pwa' || env.link || !env.token || !env.origin) return null;
   return `${env.origin}/files/${fileId}?token=${encodeURIComponent(env.token)}`;
 }
 

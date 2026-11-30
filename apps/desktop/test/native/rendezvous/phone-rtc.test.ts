@@ -17,7 +17,6 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import dns from 'node:dns';
-import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import { readFileSync } from 'node:fs';
@@ -26,7 +25,7 @@ import { RTCPeerConnection, type RTCDataChannel } from 'werift';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from '../../unit/devices/socket-pair.ts';
-import type { Signer } from '../../../src/shared/link/index.ts';
+import { isCall, type Signer } from '../../../src/shared/link/index.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
@@ -47,22 +46,20 @@ const ownAddresses = Object.values(os.networkInterfaces()).flat().map((each) => 
 const peers = new Set<RTCPeerConnection>();
 afterEach(async () => { await Promise.all([...peers].map((peer) => peer.close().catch(() => undefined))); peers.clear(); });
 
-/** The PC: a runtime port that counts its TCP connections, the phone bridge with the WebRTC way, every log line. */
+/** The PC: the phones' links (a stand-in that counts the calls it answered – identity-sync P8: frames, no streams), the phone bridge with the WebRTC way, every log line. */
 async function desk(t: { after(fn: () => unknown): void }, rtc: { stun?: () => readonly string[] | undefined; tryMs?: number; now?: () => number } = {}) {
   const pc = await identity('Desk');
   let connections = 0;
-  const runtime = http.createServer((_req, res) => res.end('hello phone'));
-  runtime.on('connection', () => { connections++; });
-  await new Promise<void>((resolve) => runtime.listen(0, '127.0.0.1', resolve));
+  const links = { add: (channel: SecureChannel) => { channel.onMessage((message) => { if (isCall(message)) { connections++; void channel.send({ id: message.id, result: 'hello phone' }); } }); return true; } };
   const records = new Map<string, DeviceRecord>();
   const lines: Array<{ message: string; data?: Record<string, unknown> }> = [];
   const keep = (message: string, data?: Record<string, unknown>) => { lines.push({ message, data }); };
   const log: Logger = { debug: keep, info: keep, warn: keep, error: keep };
   const bridge = new PhoneBridge({
-    identity: pc, log, port: () => (runtime.address() as { port: number }).port, phone: (fp) => records.get(fp),
+    identity: pc, log, links, phone: (fp) => records.get(fp),
     rtc: { stun: rtc.stun ?? (() => []), ...(rtc.tryMs ? { tryMs: rtc.tryMs } : {}), ...(rtc.now ? { now: rtc.now } : {}) },
   });
-  t.after(() => { bridge.closeAll(); runtime.closeAllConnections(); runtime.close(); });
+  t.after(() => { bridge.closeAll(); });
   /** A phone app paired with this PC. */
   const paired = async (name: string) => {
     const who = await identity(name);
@@ -164,18 +161,14 @@ async function phoneWay(tun: Awaited<ReturnType<typeof tunnel>>, pc: DeviceIdent
   return { offer, peer, socket, b, ready };
 }
 
-/** One stream: GET / through the channel; resolves with the bytes the runtime answered. */
+/** One call through the channel (identity-sync P8: frames, no streams); resolves with its answer. */
 function get(channel: SecureChannel, s: number): Promise<string> {
   return new Promise((resolve) => {
-    const parts: Buffer[] = [];
     channel.onMessage((value) => {
-      const message = value as { t: string; s: number; b?: string };
-      if (message.s !== s) return;
-      if (message.t === 'd') { parts.push(Buffer.from(message.b!, 'base64')); channel.send({ t: 'a', s, n: Buffer.from(message.b!, 'base64').length }); }
-      if (message.t === 'e') resolve(Buffer.concat(parts).toString('latin1'));
+      const message = value as { id?: number; result?: string };
+      if (message.id === s && 'result' in message) resolve(message.result!);
     });
-    channel.send({ t: 'o', s });
-    channel.send({ t: 'd', s, b: Buffer.from('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n').toString('base64') });
+    void channel.send({ id: s, method: 'test.hello' });
   });
 }
 
@@ -215,8 +208,7 @@ test('the right phone: offer and answer inside its tunnel, the handshake again o
     const way = await phoneWay(tun, pc, who, { trickle: true }); // as Android and Safari send them (inside the SDP: the next test)
     assert.ok(way.b, `the way stands (${textOf(way.end ?? {})})`);
     const reply = await get(way.b!, 1);
-    assert.match(reply, /^HTTP\/1\.1 200/);
-    assert.match(reply, /hello phone$/);
+      assert.match(reply, /hello phone$/);
     return way;
   });
   assert.deepEqual(way.offer.ice, [], 'the offer names exactly the STUN list of the settings: none here');

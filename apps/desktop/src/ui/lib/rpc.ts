@@ -1,7 +1,9 @@
-// Typed RPC client for the runtime. Two transports, one API:
+// Typed RPC client for the runtime. Three transports, one API:
 //   desktop     – MessagePort posted by the preload after `window.workforce.connect()`, owner scope
-//   PWA/web     – WebSocket to `/ws`, first frame is a Hello with the device token (inside the iPhone web app the
-//                 shell's tunnel socket, window.autarkHosted – pwa/hosted.ts)
+//   phone app   – identity-sync P8: the link's frames (pwa/phone-link.ts – the iPhone web app's shell or the Android app
+//                 hold the channel): no Hello, no token, objects in and out; a device's call to this phone (the sync's
+//                 window, pwa/units.ts) is answered by what `serve` registered
+//   browser     – WebSocket to `/ws`, first frame is a Hello with the device token
 // Re-subscribes topics, rejects pending calls on disconnect. A socket the
 // runtime closes on purpose (4401: token refused, this device is no longer paired, 4403: this device
 // was removed) is remembered in `refused` until the runtime answers again, so the app can say so
@@ -43,7 +45,8 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import type { SystemInfo } from '../../shared/model/system.ts';
-import { hostedShell } from '../pwa/hosted.ts';
+import { phoneSocket } from '../pwa/phone-link.ts';
+import { isCall, type CallFrame } from '../../shared/link/frames.ts';
 import { onNative } from '../pwa/native-port.ts';
 import { pcFits } from './pc-floor.ts';
 import { bridge, platform } from './platform.ts';
@@ -191,9 +194,13 @@ async function connectPort(): Promise<void> {
 function connectSocket(): Promise<void> {
   return new Promise((resolve, reject) => {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    // Inside the iPhone web app the socket is a tunnel stream to the PC (pwa/hosted.ts); elsewhere the page's own host.
-    const hosted = hostedShell();
-    const socket = hosted ? (hosted.socket('/ws') as unknown as WebSocket) : new WebSocket(`${scheme}://${location.host}/ws`);
+    // identity-sync P8: inside a phone app the socket is the link's frames (pwa/phone-link.ts: no Hello, no token, objects
+    // in and out); elsewhere the page's own host.
+    const link = phoneSocket();
+    const onLink = link?.frames === true;
+    if (onLink && !everOpen && nextId < 2) nextId = 1 + Math.floor(Math.random() * 2 ** 40); // the app's channel outlives a page: a new page's ids never meet an old one's answers
+    const socket = link ? (link as unknown as WebSocket) : new WebSocket(`${scheme}://${location.host}/ws`);
+    const write = (frame: unknown) => { if (onLink) (socket as unknown as { send(data: object): void }).send(frame as object); else socket.send(JSON.stringify(frame)); };
     let silent: ReturnType<typeof setTimeout> | undefined;
     let waits = 0; // silent minutes in a row a file's bytes were given (MOVING)
     /** SILENT_MS without a frame replaces the socket – unless a file's bytes are on the way: up to MOVING_LIMIT minutes. */
@@ -208,7 +215,7 @@ function connectSocket(): Promise<void> {
       clearTimeout(silent);
       silent = setTimeout(quiet, SILENT_MS);
     };
-    const next: Transport = { send: (frame) => socket.send(JSON.stringify(frame)), close: () => { clearTimeout(silent); socket.onmessage = null; socket.close(); } };
+    const next: Transport = { send: write, close: () => { clearTimeout(silent); socket.onmessage = null; socket.close(); } };
     let opened = false; // the socket opened (its Hello went out)
     let admitted = false; // its PC named a version this interface works with: the connection is open
     let token = '';
@@ -240,17 +247,20 @@ function connectSocket(): Promise<void> {
     socket.onopen = () => {
       clearTimeout(limit);
       opened = true;
-      token = readToken();
-      const hello: Hello = { protocol: PROTOCOL_VERSION, token, client: 'pwa', deviceName: navigator.userAgent.slice(0, 80) };
-      socket.send(JSON.stringify(hello));
+      if (!onLink) { // P8: a phone's link names the phone itself – no Hello, no token
+        token = readToken();
+        const hello: Hello = { protocol: PROTOCOL_VERSION, token, client: 'pwa', deviceName: navigator.userAgent.slice(0, 80) };
+        socket.send(JSON.stringify(hello));
+      }
       heard();
       limit = setTimeout(end, PROBE_MS); // a PC that never says its version is as dead as one that never opens
       ask = nextId++;
       pending.set(ask, { method: 'system.info', resolve: (info) => answered(info as SystemInfo), reject: () => answered(null) });
-      socket.send(JSON.stringify({ id: ask, method: 'system.info' }));
+      write({ id: ask, method: 'system.info' });
     };
     socket.onmessage = (event) => {
       heard();
+      if (onLink && isCall(event.data)) { serveCall(event.data, write); return; } // P8: a device's call to this phone (the sync's window)
       handleFrame(event.data);
     };
     socket.onclose = (event) => {
@@ -366,6 +376,23 @@ function on<E extends EventName>(event: E, fn: (data: EventMap[E]) => void): () 
   return () => { set.delete(wrapped); };
 }
 
+/** identity-sync P8: what this phone answers when a device of the company calls it on the link (ui/pwa/units.ts: the sync's window). */
+const served = new Map<string, (params: unknown) => Promise<unknown>>();
+
+/** Answers `method` when a device calls this phone on its link; returns the off switch. */
+function serve(method: string, handler: (params: unknown) => Promise<unknown>): () => void {
+  served.set(method, handler);
+  return () => { if (served.get(method) === handler) served.delete(method); };
+}
+
+/** One call from the device: its handler's answer, or an error frame (never thrown). */
+function serveCall(call: CallFrame, write: (frame: unknown) => void): void {
+  const handler = served.get(call.method);
+  const fail = (code: string, message: string) => { try { write({ id: call.id, error: { code, message } }); } catch { /* closed */ } };
+  if (!handler) { fail('not_found', `Unknown method ${call.method}.`); return; }
+  handler(call.params).then((result) => { try { write({ id: call.id, result: result ?? null }); } catch { /* closed */ } }, (error: unknown) => fail('conflict', String((error as Error)?.message ?? error).slice(0, 300)));
+}
+
 /** Called after every (re)connect – used by the store to reload snapshots. */
 function onOpenEvent(fn: () => void): () => void {
   let set = listeners.get('rpc.open');
@@ -410,4 +437,4 @@ function start(): void {
   onNative('resume', checkAlive);
 }
 
-export const rpc = { call, on, subscribe, unsubscribe, onOpen: onOpenEvent, start, status, refused, outdated, turnedAway, refresh };
+export const rpc = { call, on, subscribe, unsubscribe, onOpen: onOpenEvent, start, status, refused, outdated, turnedAway, refresh, serve };

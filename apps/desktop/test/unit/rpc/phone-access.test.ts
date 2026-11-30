@@ -1,6 +1,6 @@
 // B-078 ("alles vom Handy"): accounts.* for the owner's phone on a secure transport (the app's loopback tunnel) – a
 // sign-in it starts opens its page as a tab in the PC's own pane – and the phone-use handlers (phoneUse.attach /
-// phoneUse.reply only for the device itself, its PCs list); phoneUse.request reaches only the device it names (rpc/scopes.ts).
+// only for the device itself, its PCs list); identity-sync P8: a step is a call on the phone's own link, never an event.
 // B-091: a Codex/Claude Code sign-in the phone starts is "away" (finished on the phone, nothing opens on the PC) and
 // accounts.loginCode hands the Claude page's code on.
 
@@ -121,7 +121,6 @@ test('phoneUse.attach: only the device itself; it is reachable until its socket 
   await rejects(call('phoneUse.attach', {}, LAN), 'forbidden'); // plain LAN http never carries typed secrets
   repo.upsert({ id: 'dev_browser0001', name: 'Old browser', kind: 'browser', role: 'client', fingerprint: 'fb', addresses: [], caps: {}, status: 'online', self: false });
   await rejects(call('phoneUse.attach', {}, { ...PHONE, deviceId: 'dev_browser0001' }), 'forbidden'); // a QR-paired browser is no phone
-  await rejects(call('phoneUse.reply', { id: 'pu_9', result: {} }, LAN), 'forbidden');
 });
 
 test('phone.pcs (the iPhone web app): my PCs for the phone itself, without claiming phone use', async () => {
@@ -161,15 +160,11 @@ test('phone.forget: the phone app removes its own row (Forget there), never anot
   await rejects(call('phone.forget', undefined, OWNER), 'forbidden');
 });
 
-test('phoneUse.reply carries the sender; phoneUse.request reaches only the device it names', async () => {
-  const { call, events } = setup();
-  await call('phoneUse.reply', { id: 'pu_1', result: { ok: 1 } }, PHONE);
-  assert.deepEqual(events.at(-1), { event: 'phoneUse.reply', data: { deviceId: 'dev_phone0000001', id: 'pu_1', result: { ok: 1 } } });
-  await call('phoneUse.reply', { id: 'pu_2', error: { code: 'paused', message: 'The person paused phone use.' } }, PHONE);
-  assert.deepEqual((events.at(-1)!.data as { error: unknown }).error, { code: 'paused', message: 'The person paused phone use.' });
+test('identity-sync P8: no phoneUse.reply method – a step is a call on the phone\'s own link; phoneUse.request reaches no client as an event', async () => {
+  const { call } = setup();
+  await rejects(Promise.resolve().then(() => call('phoneUse.reply', { id: 'pu_1', result: { ok: 1 } }, PHONE)), 'not_found');
   const request = { deviceId: 'dev_phone0000001', id: 'pu_3', op: 'type', args: { text: 'secret value' } };
-  assert.equal(mayReceive(PHONE, 'system', 'phoneUse.request', request), true);
-  assert.equal(mayReceive({ ...PHONE, deviceId: 'dev_other000001' }, 'system', 'phoneUse.request', request), false);
+  assert.equal(mayReceive(PHONE, 'system', 'phoneUse.request', request), false, 'not even the phone itself: its link calls it (devices/phones)');
   assert.equal(mayReceive(OWNER, 'system', 'phoneUse.request', request), false, 'not even the owner\'s window');
   assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply', {}), false, 'bus only');
   assert.equal(mayReceive(PHONE, 'providers', 'account.upserted', {}), true, 'accounts on the secure phone');

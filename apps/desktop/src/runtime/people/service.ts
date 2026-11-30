@@ -235,9 +235,10 @@ export class PeopleService {
   /** A refused token of a removed person/device (closed with 4403, the page shows "removed"). */
   revoked(token: string): boolean { return this.tokens.isRevoked(token); }
 
-  /** The scope's token and person still hold (checked on every call and after every person change). */
+  /** The scope's token – or, on a phone's link (P8, no token), its device row – and person still hold (checked on every call and after every person change). */
   isLive(scope: ClientScope): boolean {
-    if (scope.kind !== 'person' || !this.tokens.live(scope.tokenId)) return false;
+    if (scope.kind !== 'person') return false;
+    if (scope.tokenId ? !this.tokens.live(scope.tokenId) : !this.tokens.deviceLive(scope.deviceId)) return false;
     return activePerson(this.deps.db, scope.personId);
   }
 

@@ -330,7 +330,7 @@ export class RpcServer {
   /** A revoked or removed phone/browser loses its live connections immediately, not at the next reconnect. */
   private dropRevoked(device: Partial<Device> | undefined): void {
     if (!device?.id || (device.status !== 'revoked' && !device.revokedAt)) return;
-    for (const client of [...this.clients]) if (client.scope.kind === 'device' && client.scope.deviceId === device.id) this.drop(client);
+    for (const client of [...this.clients]) if ((client.scope.kind === 'device' || client.scope.kind === 'person') && client.scope.deviceId === device.id) this.drop(client); // P8: a person's phone too
   }
 
   private log(): Logger | undefined {

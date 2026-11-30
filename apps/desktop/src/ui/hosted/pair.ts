@@ -7,7 +7,7 @@
 // answered ('company': the Company ID of its company key, 'personal': the Personal ID of the user it names). remote2: both
 // keys sign the transcript (role 'company' or 'personal:<n>') and the 4-digit code shows on both screens; remote3 until a
 // person accepts on a device of the company. The accepted answer's MAC proves the session key, the grant opens with it only
-// (shared/company openGrant), and company.ts checks and takes it: the device token (until P8), the certificate, the row,
+// (shared/company openGrant), and company.ts checks and takes it: the certificate, the row (identity-sync P8: no token),
 // the company key and the company's PCs. An iPhone that locks while the person walks to the other device loses its socket:
 // the wait registers the same key again and asks remote3 for the same session (Pairing.resume probes on return), and says
 // honestly when the other device no longer knows the request.
@@ -155,7 +155,7 @@ export class RemotePair {
 }
 
 /** What pairing gives the phone (the shell keeps it in IndexedDB). */
-export interface Paired { relay: string; key: DeviceKey; deviceId: string; token: string; pcs: PhonePc[]; company: Membership }
+export interface Paired { relay: string; key: DeviceKey; deviceId: string; pcs: PhonePc[]; company: Membership }
 
 /** A pairing in progress: cancel() ends it (the other device hears it); resume() after the page was hidden checks the connection. */
 export class Pairing {
@@ -230,10 +230,10 @@ export async function pairByCode(input: { relay: string; code: string; name: str
       if (reconnected && error instanceof Error && error.message === NOBODY) throw new Error(LOST_TEXT);
       throw error;
     }
-    const phone = (grant as { phone?: { token?: unknown; deviceId?: unknown } } | null)?.phone;
-    if (typeof phone?.token !== 'string' || typeof phone.deviceId !== 'string') throw new Error('The answer carries no access for this phone – update Autark on the other device.');
+    const phone = (grant as { phone?: { deviceId?: unknown } } | null)?.phone;
+    if (typeof phone?.deviceId !== 'string') throw new Error('The answer carries no access for this phone – update Autark on the other device.');
     const taken = await takeGrant(grant, { pub: b64url(key.pub), id: phone.deviceId }, asked.pcPub);
-    return { relay: input.relay, key, deviceId: phone.deviceId, token: phone.token, pcs: taken.pcs, company: taken.company };
+    return { relay: input.relay, key, deviceId: phone.deviceId, pcs: taken.pcs, company: taken.company };
   } catch (error) {
     if (input.pairing.cancelled) throw new Error(CANCELLED);
     throw error;

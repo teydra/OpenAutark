@@ -127,6 +127,8 @@ export interface Methods {
    * restarts. `expiresAt` is runtime time. The desktop uses wf-sandbox:// instead.
    */
   'blocks.sandboxUrl': { params: { messageId: string; blockIndex: number }; result: { url: string; expiresAt: number } };
+  /** identity-sync P8: the sandbox document of an ```app fence and its policy, for a phone that frames it from its own origin. */
+  'blocks.sandboxDoc': { params: { messageId: string; blockIndex: number }; result: { html: string; policy: string } };
 
   // ----------------------------------------------------------------- tasks
   'tasks.list': { params: TaskFilter | void; result: TaskView[] };
@@ -191,6 +193,8 @@ export interface Methods {
   'files.uploadPath': { params: { path: string; device?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };
+  /** identity-sync P8: a stored file's bytes at `offset` (at most 1 MiB, base64) with the whole size – a phone reads big files in pieces. */
+  'files.piece': { params: { id: string; offset?: number }; result: { data: string; size: number; mime: string } };
   'files.open': { params: { id: string; reveal?: boolean }; result: { ok: true } }; // owner scope
   /** Added by package C2: open a deliverable by its workspace path (`file` block: Open / Show in folder). Owner scope. */
   'files.openPath': { params: { path: string; reveal?: boolean; anywhere?: boolean }; result: { ok: true } }; // anywhere: outside the workspace and data folder too (the file tab)

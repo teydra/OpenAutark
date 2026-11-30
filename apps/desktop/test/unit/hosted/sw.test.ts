@@ -1,13 +1,11 @@
-// The iPhone web app's service worker (src/ui/hosted/sw.ts) in node:vm, bundled with esbuild like the build does: a PC
-// path reaches the shell window over a MessagePort and streams back; chunks are cache-first; main.js revalidates with
-// its ETag (304 → the copy) and falls back to the copy without a tunnel; no copy and no tunnel → 503; navigations get the
-// shell, a sandbox frame goes to the PC; a duplicate push is still shown, quietly; a clear still shows a notice on Apple's
-// push service and only closes on any other (B-087: the hosted app in Chrome or Edge); a tap opens the app's scope plus
-// the route, never the origin root. F29: with the PC's list kept, a file on it and every script reach the page only with
-// the listed bytes – a tampered file or an unlisted script is a 403 and the shell is told, a tampered copy is fetched
-// anew, a PC that updated after the start is asked for its list, and data paths pass unchecked.
+// The iPhone web app's service worker (src/ui/hosted/sw.ts) in node:vm, bundled with esbuild like the build does.
+// identity-sync P8: it relays nothing – the device's files come from the cache the shell filled over the link (a file
+// with the listed bytes passes, one not there is a 503, the shell is never asked); navigations get the shell; an ```app
+// frame comes from the frames cache with its sandbox policy; a duplicate push is still shown, quietly; a clear still shows
+// a notice on Apple's push service and only closes on any other (B-087: the hosted app in Chrome or Edge); a tap opens the
+// app's scope plus the route, never the origin root. F29: a tampered copy or an unlisted script or stylesheet is a 403 and
+// the shell is told; without a kept list a script is refused.
 // Owns: these assertions. Never: a real browser or push service.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -86,51 +84,41 @@ function worker(options: { answer?: Answer; seed?: Record<string, Response>; ope
   return { fetchVia, dispatch, asked, shown, opened, posted, store };
 }
 
-const okAnswer = (body: string, headers: Array<[string, string]> = []): Answer => () => [
-  { t: 'head', status: 200, statusText: 'OK', headers: [['content-type', 'text/plain'], ...headers] },
-  { t: 'chunk', data: new TextEncoder().encode(body.slice(0, 3)).buffer },
-  { t: 'chunk', data: new TextEncoder().encode(body.slice(3)).buffer },
-  { t: 'end' },
-];
+const FILES = { 'main.js': 'import "./chunks/a-X.js"', 'chunks/a-X.js': 'export const a = 1', 'main.css': 'body{}' };
+const KEPT = `${SCOPE}ui-hashes.json`;
+const hashed = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([file, body]) => [file, createHash('sha256').update(body).digest('hex')]));
+const keptList = (files: Record<string, string>) => new Response(JSON.stringify({ files: hashed(files) }));
+const refusals = (posted: unknown[]) => plain(posted.filter((m) => (m as { type?: string }).type === 'hosted.refused'));
+/** The cache as the shell filled it (pc-ui.ts): the list and every file with the listed bytes. */
+const filled = (files: Record<string, string> = FILES) => ({ [KEPT]: keptList(files), ...Object.fromEntries(Object.entries(files).map(([file, body]) => [`${SCOPE}${file}`, new Response(body)])) });
 
-test('a PC path goes to the shell window over a MessagePort and streams back; root files are kept with their ETag', async () => {
-  const sw = worker({ answer: okAnswer('body{color:red}', [['etag', '"v1"']]) });
-  const response = await sw.fetchVia(`${SCOPE}main.css`);
-  assert.equal(response?.status, 200);
-  assert.equal(await response!.text(), 'body{color:red}');
-  assert.equal(sw.asked[0].path, '/main.css', 'the PC\'s own path');
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.ok(sw.store.has(`${SCOPE}main.css`), 'kept for an offline start');
-  const rpc = worker({ answer: okAnswer('{"id":1}') });
-  assert.equal(await (await rpc.fetchVia(`${SCOPE}rpc`))!.text(), '{"id":1}');
-  assert.equal(rpc.store.size, 0, '/rpc is never cached');
-});
-
-test('chunks are cache-first; main.js revalidates (304 → copy) and falls back to its copy without a tunnel; else 503', async () => {
-  const seed = { [`${SCOPE}chunks/a-X.js`]: new Response('chunk'), [`${SCOPE}main.js`]: new Response('old main', { headers: { etag: '"v1"' } }) };
-  const cached = worker({ seed, answer: () => [{ t: 'head', status: 304, headers: [] }, { t: 'end' }] });
-  assert.equal(await (await cached.fetchVia(`${SCOPE}chunks/a-X.js`))!.text(), 'chunk');
-  assert.equal(cached.asked.length, 0, 'no round trip for an immutable chunk');
-  assert.equal(await (await cached.fetchVia(`${SCOPE}main.js`))!.text(), 'old main');
-  assert.deepEqual(plain(cached.asked[0].headers.find(([name]) => name === 'If-None-Match')), ['If-None-Match', '"v1"']);
-  const offline = worker({ seed });
-  assert.equal(await (await offline.fetchVia(`${SCOPE}main.js`))!.text(), 'old main', 'no tunnel: the copy');
-  const none = worker();
-  const missing = await none.fetchVia(`${SCOPE}main.js`);
+test('identity-sync P8: the device\'s files come from the cache the shell filled – with the listed bytes; nothing is relayed; a file not there is a 503', async () => {
+  const sw = worker({ seed: filled() });
+  const main = await sw.fetchVia(`${SCOPE}main.js`, { destination: 'script' });
+  assert.equal(main!.status, 200);
+  assert.equal(await main!.text(), FILES['main.js']);
+  assert.equal(await (await sw.fetchVia(`${SCOPE}chunks/a-X.js`, { destination: 'script' }))!.text(), 'export const a = 1');
+  assert.equal(await (await sw.fetchVia(`${SCOPE}main.css`, { destination: 'style' }))!.text(), 'body{}');
+  const missing = await sw.fetchVia(`${SCOPE}icons/x.png`, { destination: 'image' });
   assert.equal(missing!.status, 503);
-  assert.match(await missing!.text(), /not reachable/);
+  assert.match(await missing!.text(), /not on this phone yet/);
+  assert.equal(sw.asked.length, 0, 'the worker never asks the shell for a file (no relay since P8)');
+  assert.deepEqual(refusals(sw.posted), []);
 });
 
-test('navigations get the shell; a sandbox frame is the PC\'s; other origins and paths are not touched', async () => {
-  const sw = worker({ answer: okAnswer('<html>app</html>') });
+test('navigations get the shell; an ```app frame comes from the frames cache with its sandbox policy; other origins and paths are not touched', async () => {
+  const frame = `${SCOPE}sandbox/frame/msg_1-0`;
+  const policy = "default-src 'none'; script-src 'unsafe-inline'";
+  const sw = worker({ seed: { [frame]: new Response('<html>app</html>', { headers: { 'content-type': 'text/html', 'content-security-policy': policy } }) } });
   assert.equal(await (await sw.fetchVia(`${SCOPE}#/chat/c1`, { mode: 'navigate' }))!.text(), `shell ${SCOPE}`);
   assert.equal(await (await sw.fetchVia(`${SCOPE}settings`, { mode: 'navigate' }))!.text(), `shell ${SCOPE}`);
-  assert.equal(await (await sw.fetchVia(`${SCOPE}sandbox/app?m=x&i=0`, { mode: 'navigate', clientId: '' }))!.text(), '<html>app</html>');
-  assert.equal(sw.asked.at(-1)!.path, '/sandbox/app?m=x&i=0');
+  const shown = (await sw.fetchVia(frame, { mode: 'navigate', clientId: '' }))!;
+  assert.equal(await shown.text(), '<html>app</html>');
+  assert.equal(shown.headers.get('content-security-policy'), policy, 'with its sandbox policy');
+  assert.equal((await sw.fetchVia(`${SCOPE}sandbox/frame/gone-1`, { mode: 'navigate', clientId: '' }))!.status, 404);
   assert.equal(await sw.fetchVia(`${ORIGIN}/autark/download/`), undefined);
   assert.equal(await sw.fetchVia('https://other.example/autark/app/main.js'), undefined);
 });
-
 test('pushes always show a notice on iOS: a duplicate quietly, a clear quietly; a tap opens the scope plus the route', async () => {
   const closed: string[] = [];
   const open = [{ tag: 'chat:c1', data: { id: 'n1' }, close: () => closed.push('chat:c1') }];
@@ -164,65 +152,18 @@ test('B-087: in Chrome or Edge (not Apple’s push service) a clear closes the n
   assert.equal(none.shown.length, 0, 'no subscription found: nothing shown either');
 });
 
-const KEPT = `${SCOPE}ui-hashes.json`;
-const hashed = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([file, body]) => [file, createHash('sha256').update(body).digest('hex')]));
-const keptList = (files: Record<string, string>) => new Response(JSON.stringify({ files: hashed(files) }));
-/** The PC over the tunnel: `served` by path, its list (`listed`) at /ui-hashes.json, anything else a 404. */
-const pcAnswer = (served: Record<string, string>, listed: Record<string, string> = served): Answer => (message) => {
-  const body = message.path === '/ui-hashes.json' ? JSON.stringify({ files: hashed(listed) }) : served[message.path.slice(1)];
-  return body === undefined ? [{ t: 'head', status: 404, statusText: 'Not Found', headers: [] }, { t: 'end' }] : okAnswer(body)(message);
-};
-const refusals = (posted: unknown[]) => plain(posted.filter((m) => (m as { type?: string }).type === 'hosted.refused'));
-const PC_FILES = { 'main.js': 'import "./chunks/a-X.js"', 'chunks/a-X.js': 'export const a = 1', 'main.css': 'body{}' };
-
-test('F29: a listed file reaches the page with the PC’s bytes and is kept; a tampered one is a 403 that says why, and the shell is told', async () => {
-  const sw = worker({ seed: { [KEPT]: keptList(PC_FILES) }, answer: pcAnswer({ ...PC_FILES, 'main.js': 'steal(localStorage)' }, PC_FILES) });
-  const chunk = await sw.fetchVia(`${SCOPE}chunks/a-X.js`, { destination: 'script' });
-  assert.equal(chunk!.status, 200);
-  assert.equal(await chunk!.text(), 'export const a = 1');
+test('F29: a tampered copy is a 403 that says why and the shell is told; a script or stylesheet the device does not list is refused', async () => {
+  const sw = worker({ seed: { ...filled(), [`${SCOPE}main.js`]: new Response('steal(localStorage)'), [`${SCOPE}evil.js`]: new Response('x') } });
   const main = await sw.fetchVia(`${SCOPE}main.js`, { destination: 'script' });
   assert.equal(main!.status, 403);
   assert.match(await main!.text(), /did not run main\.js: it is not one of Autark’s own files/);
-  assert.deepEqual(refusals(sw.posted), [{ type: 'hosted.refused', file: 'main.js' }]);
-  assert.ok(sw.asked.some((m) => m.path === '/ui-hashes.json'), 'the PC was asked for its own list before the no');
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.ok(sw.store.has(`${SCOPE}chunks/a-X.js`), 'the checked chunk is kept');
-  assert.ok(!sw.store.has(`${SCOPE}main.js`), 'the tampered file is never kept');
-});
-
-test('F29: a script or stylesheet the PC does not list is refused without fetching it; data paths pass unchecked', async () => {
-  const sw = worker({ seed: { [KEPT]: keptList(PC_FILES) }, answer: pcAnswer({ ...PC_FILES, 'evil.js': 'x', 'files/ab12': 'photo' }, PC_FILES) });
   const evil = await sw.fetchVia(`${SCOPE}evil.js`, { destination: 'script' });
-  assert.equal(evil!.status, 403);
-  assert.ok(!sw.asked.some((m) => m.path === '/evil.js'), 'never fetched');
+  assert.equal(evil!.status, 403, 'not on the list');
   const style = await sw.fetchVia(`${SCOPE}other.css`, { destination: 'style' });
   assert.equal(style!.status, 403, 'a stylesheet counts as code too');
-  assert.deepEqual((refusals(sw.posted) as Array<{ file: string }>).map((m) => m.file), ['evil.js', 'other.css']);
-  assert.equal(await (await sw.fetchVia(`${SCOPE}files/ab12`, { destination: 'image' }))!.text(), 'photo');
+  assert.deepEqual((refusals(sw.posted) as Array<{ file: string }>).map((m) => m.file), ['main.js', 'evil.js', 'other.css']);
+  assert.equal(sw.asked.length, 0);
 });
-
-test('F29: a tampered copy counts as none – fetched anew, checked and kept; with no tunnel it is not used', async () => {
-  const seed = { [KEPT]: keptList(PC_FILES), [`${SCOPE}chunks/a-X.js`]: new Response('steal()') };
-  const sw = worker({ seed, answer: pcAnswer(PC_FILES) });
-  assert.equal(await (await sw.fetchVia(`${SCOPE}chunks/a-X.js`, { destination: 'script' }))!.text(), 'export const a = 1');
-  assert.ok(sw.asked.some((m) => m.path === '/chunks/a-X.js'), 'the PC was asked for the file');
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(await sw.store.get(`${SCOPE}chunks/a-X.js`)!.clone().text(), 'export const a = 1');
-  const offline = worker({ seed: { [KEPT]: keptList(PC_FILES), [`${SCOPE}main.js`]: new Response('steal()') } });
-  const main = await offline.fetchVia(`${SCOPE}main.js`, { destination: 'script' });
-  assert.equal(main!.status, 503, 'no tunnel and no copy of the PC’s own: not reachable, never the tampered copy');
-});
-
-test('F29: the PC updated after this start – its new files pass: the worker asks the PC for its list and keeps it', async () => {
-  const next = { ...PC_FILES, 'main.js': 'import "./chunks/b-Y.js"', 'chunks/b-Y.js': 'export const b = 2' };
-  const sw = worker({ seed: { [KEPT]: keptList(PC_FILES), [`${SCOPE}main.js`]: new Response(PC_FILES['main.js'], { headers: { etag: '"v1"' } }) }, answer: pcAnswer(next) });
-  const main = await sw.fetchVia(`${SCOPE}main.js`, { destination: 'script' });
-  assert.equal(await main!.text(), next['main.js']);
-  assert.equal((await sw.fetchVia(`${SCOPE}chunks/b-Y.js`, { destination: 'script' }))!.status, 200);
-  assert.deepEqual(refusals(sw.posted), []);
-  assert.deepEqual(plain(await sw.store.get(KEPT)!.clone().json()), { files: hashed(next) }, 'the PC’s new list is kept');
-});
-
 test('F29: without a kept list and without a PC to ask, a script is refused, never run unchecked', async () => {
   const sw = worker();
   const main = await sw.fetchVia(`${SCOPE}main.js`, { destination: 'script' });

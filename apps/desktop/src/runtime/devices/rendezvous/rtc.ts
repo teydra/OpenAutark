@@ -4,10 +4,10 @@
 // authenticated, encrypted channel (A) the two trade SDP and ICE candidates as {t:'rtc'} messages – the server sees
 // ciphertext and no new frame type. Over the data channel that comes up (werift in plain Node, no window) the phone runs
 // the pinned handshake again (rtc-socket.ts, PhoneBridge.acceptRtc: exactly the key of the phone that signalled on A,
-// while it is still accepted); its streams then run there (B), and A stays open and idle as the way back.
+// while it is still accepted); its frames then run there (B – identity-sync P8: the one frame set), and A stays open as the way back.
 // Messages on A, v 1: phone hello {net?} → PC offer {id, sdp, ice} (ice = settings.devices.stun) or no {why}; phone
 // answer {id, sdp}; phone cand {id, c: RTCIceCandidateInit} … cand {id, done: true}; either side end {id, why}. On B the
-// PC sends ready {id} once the handshake is done – from then on the phone moves its streams there.
+// PC sends ready {id} once the handshake is done – from then on the phone's frames go there.
 // Limits (Noah 16.11.2026): one try per phone at a time and at most 6 in 10 minutes (no {why: 'later'}), ≤ 8 peer
 // connections, 15 s until B is ready, SDP ≤ 16 KiB,
 // ≤ 32 candidates per try, UDP only. A candidate on loopback, 0/8, link-local, multicast, broadcast/reserved or a port
@@ -21,7 +21,7 @@
 // (another werift version) there is no offer: the try ends failed (Noah's review 16.11.2026: fail-closed). When the PC
 // ends a way, the phone hears end on A at once – also for a try it never offered (end {id} after hello means no).
 // Logs carry outcomes and candidate types, never an address.
-// Owns: signalling on A, the peer connections and their limits. Never: trust (the handshake on B) or the streams.
+// Owns: signalling on A, the peer connections and their limits. Never: trust (the handshake on B) or what the frames carry.
 
 import { randomBytes } from 'node:crypto';
 import net from 'node:net';
@@ -271,7 +271,7 @@ export class PhoneRtc {
     await t.pc?.addIceCandidate({ candidate: line, sdpMLineIndex: 0 }).catch(() => undefined); // one m-line: the data channel
   }
 
-  /** The data channel is open: the handshake on it, then B carries the phone's streams. */
+  /** The data channel is open: the handshake on it, then B carries the phone's frames. */
   private async inner(t: Try, socket: RtcSocket, open: OpenRtc, refuse: () => void): Promise<void> {
     let b: SecureChannel;
     try {
