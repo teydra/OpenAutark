@@ -20,6 +20,8 @@ import java.util.Map;
 
 public final class OutboxTest {
     private static int assertions;
+    /** The company the entries are for (its link's place, UseLink.origin). */
+    private static final String HERE = "http://127.0.0.1:47920";
 
     private static void check(boolean ok, String what) {
         assertions++;
@@ -69,6 +71,7 @@ public final class OutboxTest {
             lostAnswer(new File(root, "lost"));
             refusals(new File(root, "refused"));
             order(new File(root, "order"));
+            companies(new File(root, "companies"));
             brokenPut(new File(root, "broken"));
             pieces();
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
@@ -88,7 +91,7 @@ public final class OutboxTest {
         check(SpokenAudio.wavMs(dictation) == 40_000, "two pieces join into one 40 s recording: " + SpokenAudio.wavMs(dictation));
         File photo = new File(folder.getParentFile(), "photo-1.jpg");
         Files.write(photo.toPath(), new byte[] {1, 2, 3});
-        Outbox.Entry entry = outbox.put("Ruf den Steuerberater an", List.of(
+        Outbox.Entry entry = outbox.put(HERE, "Ruf den Steuerberater an", List.of(
                 new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {9, 9}),
                 new Outbox.Part(BubbleChat.photoName(1), "image/jpeg", photo),
                 new Outbox.Part(BubbleChat.dictationName(40_000, 1), "audio/wav", dictation)), 1_000);
@@ -99,13 +102,13 @@ public final class OutboxTest {
 
         Link link = new Link();
         link.up = false; // the lift
-        Outbox.Round waits = outbox.round(link);
+        Outbox.Round waits = outbox.round(link, HERE);
         check(waits.waiting && waits.sent.isEmpty() && outbox.size() == 1, "no link: the round waits, the entry stays");
         check(Again.againIn(1, Again.SEND) == 5_000 && Again.againIn(5, Again.SEND) == 60_000, "the next round after 5 s, doubling to 60 s");
 
         Outbox later = new Outbox(folder); // Android ended the accessibility service meanwhile: a new outbox over the same folder
         link.up = true;
-        Outbox.Round round = later.round(link);
+        Outbox.Round round = later.round(link, HERE);
         check(!round.waiting && round.sent.size() == 1 && later.isEmpty(), "the link is back: the entry went and its folder is gone");
         // the shot and the photo in one piece each, the 40 s recording (1.28 MB) in two of TodoPost.CHUNK, then one tasks.addLine
         check(link.calls.equals(List.of("files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "tasks.addLine")), "three files up, then one tasks.addLine: " + link.calls);
@@ -118,13 +121,13 @@ public final class OutboxTest {
     /** The PC took it, the answer got lost: the resend goes with the same client id and uploads nothing again. */
     private static void lostAnswer(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
-        Outbox.Entry entry = outbox.put("Call Anna", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1})), 1);
+        Outbox.Entry entry = outbox.put(HERE, "Call Anna", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1})), 1);
         Link link = new Link();
         link.loseAnswer = true;
-        check(outbox.round(link).waiting && outbox.size() == 1, "no answer: it waits");
+        check(outbox.round(link, HERE).waiting && outbox.size() == 1, "no answer: it waits");
         Outbox again = new Outbox(folder);
         check("fi_1".equals(again.entries().get(0).files.get(0).fileId), "the file id is kept in entry.json");
-        check(!again.round(link).waiting && again.isEmpty(), "the resend went");
+        check(!again.round(link, HERE).waiting && again.isEmpty(), "the resend went");
         check(link.calls.equals(List.of("files.uploadChunk", "tasks.addLine", "tasks.addLine")), "the file went up once: " + link.calls);
         check(link.clientIds.equals(List.of(entry.clientId, entry.clientId)) && link.tasks == 1, "the same client id: the PC answers the first task, one task");
     }
@@ -133,12 +136,12 @@ public final class OutboxTest {
     private static void refusals(File folder) throws Exception {
         check(Outbox.forGood("forbidden") && Outbox.forGood("bad_request") && !Outbox.forGood("rate_limited") && !Outbox.forGood("conflict") && !Outbox.forGood(null), "which refusals are for good");
         Outbox outbox = new Outbox(folder);
-        outbox.put("one", List.of(), 1);
+        outbox.put(HERE, "one", List.of(), 1);
         Link link = new Link();
         link.refuseCode = "rate_limited";
-        check(outbox.round(link).waiting && outbox.size() == 1, "a passing refusal waits");
+        check(outbox.round(link, HERE).waiting && outbox.size() == 1, "a passing refusal waits");
         link.refuseCode = "forbidden";
-        Outbox.Round round = outbox.round(link);
+        Outbox.Round round = outbox.round(link, HERE);
         check(!round.waiting && round.refused.size() == 1 && "one".equals(round.refused.get(0).text) && outbox.isEmpty(), "a refusal for good ends it; its words come back");
         check(round.why.get(0).contains("own to-dos"), "with why");
     }
@@ -146,15 +149,27 @@ public final class OutboxTest {
     /** Oldest first, one at a time; the first that waits ends the round. */
     private static void order(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
-        Outbox.Entry second = outbox.put("second", List.of(), 20);
-        Outbox.Entry first = outbox.put("first", List.of(), 10);
+        Outbox.Entry second = outbox.put(HERE, "second", List.of(), 20);
+        Outbox.Entry first = outbox.put(HERE, "first", List.of(), 10);
         check(outbox.entries().get(0).id.equals(first.id) && outbox.entries().get(1).id.equals(second.id), "oldest first");
         Link link = new Link();
         link.loseAnswer = true;
-        Outbox.Round round = outbox.round(link);
+        Outbox.Round round = outbox.round(link, HERE);
         check(round.waiting && round.sent.isEmpty() && link.clientIds.equals(List.of(first.clientId)) && outbox.size() == 2, "the first waits: the second is not tried");
-        round = outbox.round(link);
+        round = outbox.round(link, HERE);
         check(!round.waiting && round.sent.size() == 2 && "first".equals(round.sent.get(0).text), "then both, in order");
+    }
+
+    /** An entry is for the company it was sent in: another company's link never takes it, its own does later. */
+    private static void companies(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        outbox.put("http://127.0.0.1:47921", "for the other company", List.of(), 1);
+        check(!outbox.has(HERE) && outbox.has("http://127.0.0.1:47921"), "the clock shows only in its own company");
+        Link link = new Link();
+        Outbox.Round round = outbox.round(link, HERE);
+        check(!round.waiting && round.sent.isEmpty() && link.calls.isEmpty() && outbox.size() == 1, "this company's link leaves it alone");
+        round = new Outbox(folder).round(link, "http://127.0.0.1:47921");
+        check(round.sent.size() == 1 && outbox.isEmpty(), "its own company's link sends it");
     }
 
     /** A put cut off midway leaves no entry; a failed put gives the draft its moved files back. */
@@ -167,7 +182,7 @@ public final class OutboxTest {
         File audio = new File(folder.getParentFile(), "audio-1.m4a");
         Files.write(audio.toPath(), new byte[] {5});
         try {
-            outbox.put("x", List.of(new Outbox.Part("a", "audio/mp4", audio), new Outbox.Part("gone", "x", new File(folder, "missing.bin"))), 1);
+            outbox.put(HERE, "x", List.of(new Outbox.Part("a", "audio/mp4", audio), new Outbox.Part("gone", "x", new File(folder, "missing.bin"))), 1);
             check(false, "a missing file fails the put");
         } catch (java.io.IOException expected) {
             check(audio.isFile() && outbox.isEmpty(), "the draft's file is back, no entry stands");
@@ -191,13 +206,13 @@ public final class OutboxTest {
 
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) {
-        check(button.contains("Outbox.Entry entry = put(text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
-                && button.contains("Outbox.Entry entry = put(text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);"), "Send and the hold put an entry");
-        check(button.contains("Outbox.Round round = outbox.round(wire(link));") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
+        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
+                && button.contains("Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);"), "Send and the hold put an entry");
+        check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
         check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");
         check(!button.contains("heldRetry") && !button.contains("keepHeld") && !button.contains("waitForPc") && !button.contains("Resend") && !button.contains("Tap send when it is back"), "the old retry pieces are gone");
-        check(button.contains("dotClock.setVisibility(outbox.isEmpty() ? View.GONE : View.VISIBLE)"), "the dot shows the clock while something waits");
+        check(button.contains("dotClock.setVisibility(outbox.has(company()) ? View.VISIBLE : View.GONE)"), "the dot shows the clock while something waits");
         check(link.contains("waiting.error(message == null || message.isEmpty() ? \"Autark refused it.\" : message, Json.str(failure, \"code\"));"), "the PC's error code reaches the outbox");
     }
 

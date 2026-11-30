@@ -266,8 +266,8 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked)")
-                && button.contains("put(text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked)")
+        check(button.contains("put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked)")
+                && button.contains("put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked)")
                 && button.contains("Nicht gesendet – kein Screenshot möglich."));
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
@@ -284,11 +284,11 @@ public final class TodoTest {
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver)
-        check(button.contains("Outbox.Entry entry = put(text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
+        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java").contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("outbox.put(body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link))") && sendPath.contains("BubbleChat.assistantId(result)")
+        check(sendPath.contains("outbox.put(company, body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link), link.origin())") && sendPath.contains("BubbleChat.assistantId(result)")
                 && sendPath.contains("agentName(link, assistant)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));

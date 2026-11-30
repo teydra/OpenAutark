@@ -1,6 +1,6 @@
 // Owns: the bubble's durable outbox (Einfach-Runde 2 point 26, 30.11.2026; the shape of the iPhone's ShareInbox): what the
 // person sent from the bubble and Autark has not taken yet, one folder per entry under the app's files – entry.json (the
-// client id, the words, the files with their file ids once uploaded) and the files beside it (screenshots, photos,
+// company's place it is for, the client id, the words, the files with their file ids once uploaded) and the files beside it (screenshots, photos,
 // recordings, picked files, dictation nobody heard) – so neither a dead link nor Android ending the accessibility service
 // loses it (20.11.2026: six recordings arrived after 14 hours on a dead socket; 29.11.2026: "nicht connected", the
 // recording gone). deliver() sends one entry: every file up once in files.uploadChunk pieces (its file id kept in
@@ -66,14 +66,18 @@ final class Outbox {
         Item(String stored, String name, String mime, String fileId) { this.stored = stored; this.name = name; this.mime = mime; this.fileId = fileId; }
     }
 
-    /** One entry: its folder's name, the client id it goes out with every time, the words, when it was put, its files. */
+    /** One entry: its folder's name, the company it is for (its link's place, UseLink.origin – another company's link never
+     *  takes it), the client id it goes out with every time, the words, when it was put, its files. */
     static final class Entry {
         final String id;
+        final String place;
         final String clientId;
         final String text;
         final long at;
         final List<Item> files;
-        Entry(String id, String clientId, String text, long at, List<Item> files) { this.id = id; this.clientId = clientId; this.text = text; this.at = at; this.files = files; }
+        Entry(String id, String place, String clientId, String text, long at, List<Item> files) {
+            this.id = id; this.place = place; this.clientId = clientId; this.text = text; this.at = at; this.files = files;
+        }
     }
 
     /** What a round did: the entries Autark took (with tasks.addLine's answer), those it refused (with why), whether one waits. */
@@ -90,8 +94,8 @@ final class Outbox {
 
     Outbox(File folder) { this.folder = folder; }
 
-    /** Puts an entry: its files first, entry.json last (an entry never names a file that is not there yet). */
-    synchronized Entry put(String text, List<Part> parts, long now) throws IOException {
+    /** Puts an entry for the company at `place`: its files first, entry.json last (an entry never names a file that is not there yet). */
+    synchronized Entry put(String place, String text, List<Part> parts, long now) throws IOException {
         String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
         if (!dir.mkdirs()) throw new IOException("no outbox folder");
@@ -106,7 +110,7 @@ final class Outbox {
                 else Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 files.add(new Item(stored, part.name, part.mime, null));
             }
-            Entry entry = new Entry(id, UUID.randomUUID().toString(), text == null ? "" : text, now, files);
+            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text == null ? "" : text, now, files);
             save(entry);
             for (Part part : parts) if (part.file != null) part.file.delete(); // a copied one; a moved one is gone already
             return entry;
@@ -137,13 +141,22 @@ final class Outbox {
 
     synchronized int size() { return entries().size(); }
 
+    /** Whether an entry for the company at `place` waits (the dot's clock, the next round). */
+    synchronized boolean has(String place) {
+        if (isEmpty()) return false;
+        for (Entry entry : entries()) if (entry.place.equals(place)) return true;
+        return false;
+    }
+
     /** Autark took the entry (or refused it for good): its folder goes. */
     synchronized void remove(Entry entry) { delete(new File(folder, entry.id)); }
 
-    /** One round (a worker thread): the entries oldest first, one at a time, until the first that waits. */
-    Round round(Wire wire) throws InterruptedException {
+    /** One round (a worker thread) over the link of the company at `place`: its entries oldest first, one at a time, until the
+     *  first that waits; another company's entries wait for its link. */
+    Round round(Wire wire, String place) throws InterruptedException {
         Round round = new Round();
         for (Entry entry : entries()) {
+            if (!entry.place.equals(place)) continue;
             try {
                 Object result = deliver(entry, wire);
                 remove(entry);
@@ -210,7 +223,7 @@ final class Outbox {
         }
         File dir = new File(folder, entry.id);
         File temp = new File(dir, ENTRY + ".tmp");
-        write(temp, Json.write(Json.map("clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files)).getBytes(StandardCharsets.UTF_8));
+        write(temp, Json.write(Json.map("place", entry.place, "clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files)).getBytes(StandardCharsets.UTF_8));
         Files.move(temp.toPath(), new File(dir, ENTRY).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
@@ -230,7 +243,8 @@ final class Outbox {
                 }
             }
             String text = Json.str(json, "text");
-            return new Entry(dir.getName(), clientId, text == null ? "" : text, Json.num(json, "at", 0), files);
+            String place = Json.str(json, "place");
+            return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files);
         } catch (IOException | RuntimeException unreadable) {
             return null;
         }

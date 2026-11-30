@@ -222,6 +222,8 @@ final class TodoButton {
     private final Outbox outbox;
     private int outboxTries;
     private boolean sending;
+    /** sendOutbox came while a round ran: one more round right after it. */
+    private boolean roundAgain;
     private final Runnable outboxRound = this::sendOutbox;
     /** The entry the panel (or the dot, after a hold) waits for: its ✓ shows when Autark took it. */
     private String awaiting;
@@ -949,10 +951,11 @@ final class TodoButton {
         busy = true;
         boolean wasLocked = locked(); // as the finger lifted
         String choice = lockChoiceNow();
+        String company = company();
         run(() -> {
             String note;
             try {
-                Outbox.Entry entry = put(text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);
+                Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);
                 main.post(() -> { busy = false; awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox(); });
                 return;
             } catch (Failed error) {
@@ -1824,9 +1827,10 @@ final class TodoButton {
         say(german ? "Wird gesendet …" : "Sending …");
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
+        String company = company();
         run(() -> {
             try {
-                Outbox.Entry entry = put(text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);
+                Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);
                 main.post(() -> { draftSent(); setBusy(false); awaiting = entry.id; awaitingHold = false; showClock(); sendOutbox(); });
             } catch (Failed error) {
                 main.post(() -> { setBusy(false); say(error.getMessage()); });
@@ -1844,7 +1848,7 @@ final class TodoButton {
      * hears). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE (BubbleLock);
      * without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a to-do of their own.
      */
-    private Outbox.Entry put(String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice, String choice, boolean wasLocked) throws Failed, IOException {
+    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice, String choice, boolean wasLocked) throws Failed, IOException {
         if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(german ? "Nicht gesendet – die Blase ist auf dem Sperrbildschirm aus." : "Not sent – the bubble is off on the lock screen.");
         String body = BubbleLock.body(text, BubbleLock.noted(choice, wasLocked));
         if (currentPage == null && Build.VERSION.SDK_INT < 30) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
@@ -1855,7 +1859,13 @@ final class TodoButton {
             byte[] wav = SpokenAudio.joinWav(voice);
             parts.add(new Outbox.Part(BubbleChat.dictationName(SpokenAudio.wavMs(wav), 1), "audio/wav", wav));
         }
-        return outbox.put(body, parts, System.currentTimeMillis());
+        return outbox.put(company, body, parts, System.currentTimeMillis());
+    }
+
+    /** The company the bubble sends to now (its link's place; an entry waits for that company's link, never another's). */
+    private static String company() {
+        UseLink link = UseLink.linked();
+        return link == null ? "" : link.origin();
     }
 
     /**
@@ -1865,11 +1875,13 @@ final class TodoButton {
      */
     private void sendOutbox() {
         main.removeCallbacks(outboxRound);
+        if (sending) { roundAgain = true; return; } // a round runs: one more right after it (an entry put meanwhile)
         UseLink link = UseLink.linked();
-        if (closed || sending || link == null || outbox.isEmpty()) return;
+        if (closed || link == null || !outbox.has(link.origin())) return;
         sending = true;
+        roundAgain = false;
         run(() -> {
-            Outbox.Round round = outbox.round(wire(link));
+            Outbox.Round round = outbox.round(wire(link), link.origin());
             List<String[]> taken = new ArrayList<>();
             for (Object result : round.results) {
                 String assistant = BubbleChat.assistantId(result);
@@ -1899,7 +1911,7 @@ final class TodoButton {
             if (awaiting != null && !awaitingHold && look == Look.PANEL && field != null && field.getText().length() == 0) say(clockLine());
         } else {
             outboxTries = 0;
-            if (!outbox.isEmpty()) sendOutbox(); // put while the round ran
+            if (roundAgain) sendOutbox(); // put while the round ran: it goes now
         }
         showClock();
     }
@@ -1918,9 +1930,9 @@ final class TodoButton {
         };
     }
 
-    /** The dot's clock: shown while the outbox holds an entry Autark has not taken. */
+    /** The dot's clock: shown while the outbox holds an entry for this company that Autark has not taken. */
     private void showClock() {
-        if (dotClock != null) dotClock.setVisibility(outbox.isEmpty() ? View.GONE : View.VISIBLE);
+        if (dotClock != null) dotClock.setVisibility(outbox.has(company()) ? View.VISIBLE : View.GONE);
     }
 
     private String clockLine() {

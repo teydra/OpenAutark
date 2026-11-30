@@ -2628,7 +2628,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
       No take is cut short or thrown away for a missing PC.
     * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's
-      files (`bubble-outbox/<entry>/entry.json` with a fixed client id, the text, the files beside it) and the dot shows
+      files (`bubble-outbox/<entry>/entry.json` with its company's place – only that company's link takes it –, a fixed
+      client id, the text, the files beside it) and the dot shows
       a clock; one send loop uploads each file once (`files.uploadChunk`, the id kept in entry.json) and sends one
       `tasks.addLine` – again after `Again.againIn(tries, Again.SEND)` and whenever the link stands again; a resend
       makes nothing twice (the runtime answers a known client id with the first to-dos). No ping before a send: a call
