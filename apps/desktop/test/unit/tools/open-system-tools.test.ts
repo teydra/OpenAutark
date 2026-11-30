@@ -50,7 +50,7 @@ function pcs(t: { after(fn: () => void): void }) {
     paths: { workspace: here, data: dir },
     devices: {
       self: () => ({ id: 'dev_me', name: 'MyPC' }),
-      list: () => [{ id: 'dev_me', name: 'MyPC', kind: 'pc', status: 'linked', self: true }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'linked' }],
+      list: () => [{ id: 'dev_me', name: 'MyPC', kind: 'pc', status: 'linked', self: true, n: 1 }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'linked', n: 2 }],
       call: async (_id: string, _method: string, params: unknown) => {
         calls.push(params);
         if (fail && !(params as { abort?: boolean }).abort) throw new Error('the link dropped');
@@ -71,7 +71,7 @@ test('devices.send_file: big files in pieces, empty ones too, and it never overw
   const { here, there, ctx, calls } = pcs(t);
   const big = Buffer.alloc(9 * 1024 * 1024, 7);
   writeFileSync(path.join(here, 'big.bin'), big);
-  const sent = textOf(await sendFile.run({ to: 'Tower', path: path.join(here, 'big.bin') }, ctx));
+  const sent = textOf(await sendFile.run({ to: 2, path: path.join(here, 'big.bin') }, ctx));
   assert.equal(sent.ok, true);
   assert.equal(sent.sentTo, 'Tower');
   assert.equal(sent.bytes, big.length);
@@ -80,11 +80,11 @@ test('devices.send_file: big files in pieces, empty ones too, and it never overw
   assert.equal(sent.path, path.join(there, 'inbox', 'My_PC', 'big.bin'), "under the sending PC's cleaned name");
   assert.ok(readFileSync(sent.path!).equals(big));
 
-  const again = textOf(await sendFile.run({ to: 'Tower', path: path.join(here, 'big.bin') }, ctx));
+  const again = textOf(await sendFile.run({ to: 2, path: path.join(here, 'big.bin') }, ctx));
   assert.equal(path.basename(again.path!), 'big (2).bin');
 
   writeFileSync(path.join(here, 'empty.txt'), '');
-  const empty = textOf(await sendFile.run({ to: 'Tower', path: path.join(here, 'empty.txt') }, ctx));
+  const empty = textOf(await sendFile.run({ to: 2, path: path.join(here, 'empty.txt') }, ctx));
   assert.equal(readFileSync(empty.path!).length, 0);
 });
 
@@ -92,12 +92,12 @@ test('devices.send_file: a failure leaves no partial file, and this PC or a miss
   const { here, there, ctx, breakLink } = pcs(t);
   writeFileSync(path.join(here, 'a.txt'), 'hello');
   breakLink();
-  await assert.rejects(Promise.resolve(sendFile.run({ to: 'Tower', path: path.join(here, 'a.txt') }, ctx)), /the link dropped/);
+  await assert.rejects(Promise.resolve(sendFile.run({ to: 2, path: path.join(here, 'a.txt') }, ctx)), /the link dropped/);
   const inbox = path.join(there, 'inbox', 'My_PC');
   assert.deepEqual(existsSync(inbox) ? readdirSync(inbox) : [], []);
-  const self = await sendFile.run({ to: 'this', path: path.join(here, 'a.txt') }, ctx) as { isError?: boolean };
+  const self = await sendFile.run({ to: 1, path: path.join(here, 'a.txt') }, ctx) as { isError?: boolean };
   assert.equal(self.isError, true);
-  const none = await sendFile.run({ to: 'Tower', path: path.join(here, 'gone.txt') }, ctx) as { isError?: boolean };
+  const none = await sendFile.run({ to: 2, path: path.join(here, 'gone.txt') }, ctx) as { isError?: boolean };
   assert.equal(none.isError, true);
 });
 

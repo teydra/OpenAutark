@@ -1,7 +1,8 @@
 // Choosing the PC a tool runs on (MP5): remote tools get the optional `device` argument (MCP
 // tools/list shows it for remote tools only); the registry resolves it against devices.list,
-// strips it, forwards the call to that PC and names the PC in the summary; unknown, revoked,
-// ambiguous and non-PC devices are clear errors; agents.update sets the PC an agent works on.
+// strips it, forwards the call to that PC and names the PC in the summary; unknown, revoked
+// and non-PC devices are clear errors; agents.update sets the PC an agent works on. identity-sync P4 (30.11.2026): a PC is
+// named by its number (device: 2), never by name, link id or 'this'.
 // B-080: files.read and files.list are remote tools (forwarded like shell.exec, run there by runRemoteTool), a call from
 // a linked PC reads by the same path rule (an absolute path anywhere on that PC), and devices.list pings before it answers
 // (each ping waits at most PROBE_MS); without device, a home this PC does not forward to leaves the call on this PC.
@@ -34,13 +35,13 @@ const pc = (id: string, name: string, extra: Partial<Device> = {}): Device => ({
 });
 
 const DEVICES: Device[] = [
-  pc('dev_self', 'Laptop', { self: true }),
-  pc('dev_tower', 'Tower', { lastSeenAt: Date.UTC(2026, 9, 20, 8, 0, 0) }),
-  pc('dev_old', 'Attic', { status: 'revoked' }),
-  { ...pc('dev_phone', 'Pixel'), kind: 'phone', role: 'client', caps: {} },
-  pc('dev_pending', 'Studio', { status: 'pairing' }),
-  pc('dev_twin1', 'Twin', { status: 'offline' }),
-  pc('dev_twin2', 'Twin', { status: 'offline' }),
+  pc('dev_self', 'Laptop', { self: true, n: 1 }),
+  pc('dev_tower', 'Tower', { lastSeenAt: Date.UTC(2026, 9, 20, 8, 0, 0), n: 2 }),
+  pc('dev_old', 'Attic', { status: 'revoked', n: 5 }),
+  { ...pc('dev_phone', 'Pixel', { n: 4 }), kind: 'phone', role: 'client', caps: {} },
+  pc('dev_pending', 'Studio', { status: 'pairing', n: 6 }),
+  pc('dev_twin1', 'Twin', { status: 'offline', n: 7 }),
+  pc('dev_twin2', 'Twin', { status: 'offline', n: 8 }),
 ];
 
 /** A devices row as DevicesRepo reads it (only `allow` carries joinedAs). */
@@ -121,7 +122,7 @@ test('MCP tools/list: remote tools get the optional device argument, other tools
       assert.deepEqual(device, DEVICE_PROPERTY, tool.title);
       assert.ok(!((tool.inputSchema.required as string[] | undefined) ?? []).includes('device'), `${tool.title}: device is optional`);
     } else if (tool.title === 'agents.update') {
-      assert.match(String(device?.description), /^The PC it works on: on one of the person's own PCs its turns run there too/, 'agents.update keeps its own device field');
+      assert.match(String(device?.description), /^The number of the PC it works on: on one of the person's own PCs its turns run there too/, 'agents.update keeps its own device field');
     } else {
       assert.equal(device, undefined, `${tool.title} runs here and takes no device`);
     }
@@ -129,13 +130,13 @@ test('MCP tools/list: remote tools get the optional device argument, other tools
   const windows = listed.find((tool) => tool.title === 'computer.windows')!;
   assert.equal(windows.inputSchema.additionalProperties, false, 'the schema stays strict');
   assert.equal(props(defs.find((tool) => tool.name === 'computer.windows')!.inputSchema).device, undefined, 'the definition itself is not changed');
-  assert.match(registry.get('devices.list')!.description, /Tools with a device argument run on any of the PCs/);
+  assert.match(registry.get('devices.list')!.description, /Tools with device: <number> run on any of the PCs/);
   assert.throws(() => registry.register({ ...recorder([]), name: 'screen.own', inputSchema: { type: 'object', properties: { device: { type: 'string' } } } }), /must not define its own "device"/);
 });
 
 test('device names a linked PC: the call is forwarded there without the argument and the summary names the PC', async () => {
   const { registry, forwarded, summaries, items, base } = rig();
-  const out = await registry.call('computer.windows', { device: ' tower ' }, base(), 'call_1');
+  const out = await registry.call('computer.windows', { device: 2 }, base(), 'call_1');
   assert.equal(out.isError, undefined);
   assert.equal(textOf(out), 'ran on dev_tower');
   assert.deepEqual(forwarded.map((call) => [call.deviceId, call.method, call.params.name, call.params.args]), [['dev_tower', 'tools.call', 'computer.windows', {}]]);
@@ -144,16 +145,16 @@ test('device names a linked PC: the call is forwarded there without the argument
   assert.equal(journaled.data?.device, 'Tower');
   assert.equal(String(journaled.data?.args).includes('device'), false);
 
-  await registry.call('browser.open', { url: 'https://example.com/a', device: 'dev_tower' }, base(), 'call_2');
-  assert.deepEqual(forwarded[1].params.args, { url: 'https://example.com/a' }, 'a device id works too');
+  await registry.call('browser.open', { url: 'https://example.com/a', device: '2' }, base(), 'call_2');
+  assert.deepEqual(forwarded[1].params.args, { url: 'https://example.com/a' }, 'a number sent as text is the number');
   assert.equal(summaries()[1], 'Open https://example.com/a on Tower');
 });
 
-test("'this' or the own name runs here even when the agent works on another PC; no device uses the agent's PC", async () => {
+test("this PC's own number runs here even when the agent works on another PC; no device uses the agent's PC", async () => {
   const { registry, forwarded, summaries, runs, base } = rig();
   const onTower = base({ deviceId: 'dev_tower' });
-  assert.equal(textOf(await registry.call('screen.peek', { device: 'this', x: 1 }, onTower, 'call_1')), 'peeked here');
-  assert.equal(textOf(await registry.call('screen.peek', { device: 'Laptop', x: 2 }, onTower, 'call_2')), 'peeked here');
+  assert.equal(textOf(await registry.call('screen.peek', { device: 1, x: 1 }, onTower, 'call_1')), 'peeked here');
+  assert.equal(textOf(await registry.call('screen.peek', { device: 1, x: 2 }, onTower, 'call_2')), 'peeked here');
   assert.deepEqual(runs, [{ args: { x: 1 }, deviceId: 'dev_self' }, { args: { x: 2 }, deviceId: 'dev_self' }]);
   assert.deepEqual(summaries(), ['Peek at the screen', 'Peek at the screen']);
 
@@ -163,23 +164,23 @@ test("'this' or the own name runs here even when the agent works on another PC; 
   assert.equal(summaries()[2], 'Peek at the screen on Tower');
 });
 
-test('unknown, revoked, ambiguous and non-PC devices are clear errors and nothing runs', async () => {
+test("unknown, revoked and non-PC numbers, names and 'this' are clear errors and nothing runs", async () => {
   const { registry, forwarded, summaries, runs, base } = rig();
   const fails = async (args: Record<string, unknown>, pattern: RegExp, ctx = base(), tool = 'computer.windows') => {
     const out = await registry.call(tool, args, ctx, `call_${Math.random()}`);
     assert.equal(out.isError, true, JSON.stringify(args));
     assert.match(textOf(out), pattern);
   };
-  await fails({ device: 'Kitchen' }, /^No linked PC is called "Kitchen"\. Linked PCs: Laptop, Tower, Studio, Twin, Twin\. devices\.list shows their names and ids/);
-  await fails({ device: 'attic' }, /^Attic was removed, so it cannot run tools any more\./);
-  await fails({ device: 'dev_old' }, /^Attic was removed/);
-  await fails({ device: 'Pixel' }, /^"Pixel" is a phone, not a PC/);
-  await fails({ device: 'Twin' }, /^Several linked PCs are called "Twin"\. Pass the device id/);
-  await fails({ device: '' }, /device: too short/);
-  await fails({ device: 'Tower' }, /^devices\.list always runs on this PC, so it takes no "device"\.$/, base(), 'devices.list');
+  await fails({ device: 9 }, /^No device has the number 9\. PCs: 1 Laptop \(this one\), 2 Tower, 6 Studio, 7 Twin, 8 Twin\.$/);
+  await fails({ device: 5 }, /^Attic \(5\) was removed, so it cannot run tools any more\./);
+  await fails({ device: 4 }, /^4 Pixel is a phone, not a PC/);
+  await fails({ device: 'Tower' }, /device: expected integer, got string/);
+  await fails({ device: 'this' }, /device: expected integer, got string/);
+  await fails({ device: 0 }, /device: /);
+  await fails({ device: 2 }, /^devices\.list always runs on this PC, so it takes no "device"\.$/, base(), 'devices.list');
   assert.deepEqual([forwarded.length, summaries().length, runs.length], [0, 7, 0], 'nothing forwarded or run; each refusal journaled as a failed call (KI-Runde 17.11.2026)');
-  const twin = await registry.call('computer.windows', { device: 'dev_twin2' }, base(), 'call_twin');
-  assert.equal(textOf(twin), 'ran on dev_twin2', 'the id picks one of two PCs with the same name');
+  const twin = await registry.call('computer.windows', { device: 8 }, base(), 'call_twin');
+  assert.equal(textOf(twin), 'ran on dev_twin2', 'two PCs with one name are two numbers');
 });
 
 test('B-080: without device, a home this PC does not forward to – removed, half-paired, unknown, or a PC this PC joined as an employee – leaves the call here', async () => {
@@ -207,9 +208,10 @@ test('devices.list names this PC, the PC the agent works on and the linked PCs (
   assert.match(listed.note ?? '', /run on Tower/);
   assert.deepEqual(listed.devices.map((device) => device.name), ['Laptop', 'Tower', 'Studio', 'Twin', 'Twin']);
   for (const device of listed.devices) assert.equal('role' in device || 'kind' in device, false);
-  assert.deepEqual(listed.devices[0], { id: 'dev_self', name: 'Laptop', thisPc: true, online: true, caps: { computerUse: true } });
+  assert.deepEqual(listed.devices[0], { n: 1, name: 'Laptop', thisPc: true, online: true, caps: { computerUse: true } });
   const { link: towerLink, ...tower } = listed.devices[1];
-  assert.deepEqual(tower, { id: 'dev_tower', name: 'Tower', online: true, caps: { computerUse: true }, lastSeen: '2026-10-20T08:00:00.000Z' });
+  assert.deepEqual(tower, { n: 2, name: 'Tower', online: true, caps: { computerUse: true }, lastSeen: '2026-10-20T08:00:00.000Z' }, 'by number, never by its link id');
+  assert.equal((listed as { thisDevice?: number }).thisDevice, 1);
   assert.equal(typeof (towerLink as { rttMs?: unknown }).rttMs, 'number', 'G: its ping was timed – the connection now (devices/link-quality.ts)');
   assert.equal(listed.devices[2].status, 'pairing');
   assert.deepEqual([listed.devices[3].online, listed.devices[3].status], [false, 'offline'], 'no answer: not online');
@@ -230,7 +232,7 @@ test('a call received from a linked PC never travels on: runRemoteTool drops a d
     log: { debug() {}, info() {}, warn() {}, error() {} },
   } as unknown as RuntimeServices;
   registry.register(recorder(runs));
-  const out = await runRemoteTool(services, { name: 'screen.peek', args: { device: 'Laptop', x: 4 }, agentId: 'ag_1', runId: 'run_1' }, 'dev_self', new AbortController().signal);
+  const out = await runRemoteTool(services, { name: 'screen.peek', args: { device: 1, x: 4 }, agentId: 'ag_1', runId: 'run_1' }, 'dev_self', new AbortController().signal);
   assert.equal(textOf(out), 'peeked here');
   assert.deepEqual(runs, [{ args: { x: 4 }, deviceId: 'dev_tower' }]);
 });
@@ -241,8 +243,8 @@ test('B-080: files.read and files.list with device go to that PC as tools.call, 
   for (const tool of fileTools()) registry.register(tool);
   assert.deepEqual(props(registry.get('files.read')!.inputSchema).device, DEVICE_PROPERTY, 'the shared device argument of remote tools');
   const log = 'C:/Users/ann/AppData/Roaming/Autark/logs/runtime.log';
-  assert.equal(textOf(await registry.call('files.read', { path: log, device: 'Tower' }, base(), 'call_1')), 'ran on dev_tower');
-  assert.equal(textOf(await registry.call('files.list', { path: 'C:/Users/ann/Downloads', device: 'tower' }, base(), 'call_2')), 'ran on dev_tower');
+  assert.equal(textOf(await registry.call('files.read', { path: log, device: 2 }, base(), 'call_1')), 'ran on dev_tower');
+  assert.equal(textOf(await registry.call('files.list', { path: 'C:/Users/ann/Downloads', device: 2 }, base(), 'call_2')), 'ran on dev_tower');
   assert.deepEqual(forwarded.map((call) => [call.deviceId, call.method, call.params.name, call.params.args]), [
     ['dev_tower', 'tools.call', 'files.read', { path: log }],
     ['dev_tower', 'tools.call', 'files.list', { path: 'C:/Users/ann/Downloads' }],
@@ -272,7 +274,7 @@ test('B-080: on the PC that receives it, files.read, files.list and devices.send
     const call = (name: string, args: Record<string, unknown>) => runRemoteTool(services, { name, args, agentId: 'ag_1', runId: 'run_1' }, 'dev_self', new AbortController().signal);
     assert.equal(textOf(await call('files.read', { path: outside })), 'from the notebook', 'read, not refused – and outside the workspace');
     assert.equal(textOf(await call('files.list', { path: path.dirname(outside) })), 'file note.txt');
-    const sent = await call('devices.send_file', { to: 'Laptop', path: outside });
+    const sent = await call('devices.send_file', { to: 1, path: outside });
     assert.equal(sent.isError, undefined, textOf(sent));
     assert.deepEqual(forwarded.map((item) => [item.deviceId, item.method]), [['dev_self', 'files.put'], ['dev_self', 'files.put']], 'Umzug 21.11.: begin, then the piece');
     const begin = (forwarded[0].params as unknown as { begin: { name: string; folder: boolean; from: string; agentId: string } }).begin;
@@ -291,8 +293,8 @@ test('agents.update sets the PC an agent works on (any agent); its next device c
   for (const tool of [...deviceDefs(), ...agentTools]) registry.register(tool);
   const update = registry.get('agents.update')!;
 
-  assert.equal(update.describe!({ device: 'tower' }, ctxFor(h)).summary, 'Update agent Tom: works on Tower', 'the approval names the agent');
-  const moved = await update.run({ device: 'tower' }, ctxFor(h));
+  assert.equal(update.describe!({ device: 2 }, ctxFor(h)).summary, 'Update agent Tom: works on Tower', 'the approval names the agent');
+  const moved = await update.run({ device: 2 }, ctxFor(h));
   assert.deepEqual(moved.structured, { ok: true, agentId: 'ag_tom', worksOn: 'Tower' });
   assert.equal(h.org.require('ag_tom').deviceId, 'dev_tower');
 
@@ -300,17 +302,17 @@ test('agents.update sets the PC an agent works on (any agent); its next device c
   const ran = await registry.call('computer.windows', {}, ctxFor(h, { agent: h.org.require('ag_tom'), deviceId: h.org.require('ag_tom').deviceId }), 'call_1');
   assert.equal(textOf(ran), 'ran on dev_tower');
 
-  const refused = await update.run({ device: 'Attic' }, ctxFor(h));
+  const refused = await update.run({ device: 5 }, ctxFor(h));
   assert.equal(refused.isError, true);
-  assert.match(textOf(refused), /Attic was removed/);
+  assert.match(textOf(refused), /Attic \(5\) was removed/);
   assert.equal(h.org.require('ag_tom').deviceId, 'dev_tower', 'unchanged after an error');
 
-  const back = await update.run({ device: 'this' }, ctxFor(h));
+  const back = await update.run({ device: 1 }, ctxFor(h));
   assert.deepEqual(back.structured, { ok: true, agentId: 'ag_tom', worksOn: 'Laptop' });
   assert.equal(h.org.require('ag_tom').deviceId, undefined, 'this PC is the default (no deviceId)');
 
   h.org.add(agent('ag_ann', 'Ann'));
-  const other = await update.run({ agentId: 'ag_ann', device: 'Tower' }, ctxFor(h));
+  const other = await update.run({ agentId: 'ag_ann', device: 2 }, ctxFor(h));
   assert.equal(other.isError, undefined, textOf(other));
   assert.equal(h.org.require('ag_ann').deviceId, 'dev_tower', 'any agent may move another');
 });

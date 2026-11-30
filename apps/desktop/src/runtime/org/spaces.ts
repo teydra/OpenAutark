@@ -9,7 +9,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { newId } from '../../shared/ids.ts';
+import { syncedId } from '../numbers/index.ts';
 import type { AgentTemplate, Space } from '../../shared/model/org.ts';
 import { SpaceRepo } from '../store/spaces.ts';
 import { cleanColor, cleanName, cleanSpaceKind } from './validate.ts';
@@ -53,7 +53,8 @@ export class Spaces {
     const existing = input.id ? this.repo.get(input.id) : undefined;
     if (input.id && !existing) throw new WorkforceError('not_found', 'This space no longer exists.');
     const space: Space = existing ?? {
-      id: newId('sp', this.deps.clock.now()), name: '', kind: 'custom', sort: this.repo.maxSort() + 1, createdAt: this.deps.clock.now(),
+      // identity-sync P4: a new space's id is this device's next stamp (runtime/numbers syncedId)
+      id: syncedId(this.deps.db, 'sp', this.deps.clock.now()), name: '', kind: 'custom', sort: this.repo.maxSort() + 1, createdAt: this.deps.clock.now(),
     };
     space.name = cleanName(input.name, 'space name');
     if (input.kind !== undefined) space.kind = cleanSpaceKind(input.kind);

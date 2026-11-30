@@ -16,9 +16,11 @@
 // Fest round 22.11.2026 (G): each PC and phone with how good its connection is now (`link`: round trip, `slow`, a PC's
 // clock offset – devices/link-quality.ts); the pings above are timed for it (pingLink). identity-sync P2 (30.11.2026): a PC
 // below the version floor is not pinged and says so with its version (`outdated`, devices/floor.ts) – it links only for its update.
+// identity-sync P4 (30.11.2026): each device by its number (`n`, the one the legend and the tools' `device` take), never by its
+// link id; an app phone by its number too, an ADB phone by its serial; an employee's PC with its user's number.
 // Owns: devices.list. Never: stores anything.
 
-import type { LinkQuality } from '../../shared/model/devices.ts';
+import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
 import { json, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { DeviceLink } from './connect-tool.ts';
@@ -36,6 +38,12 @@ function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'>
   return { link: rest };
 }
 
+/** What a PC can do as the list says it: its app phones are listed apart by number, its wake key is no fact for the AI. */
+function shownCaps(caps: DeviceCaps): Omit<DeviceCaps, 'appPhones' | 'wakeKey'> {
+  const { appPhones: _phones, wakeKey: _key, ...rest } = caps;
+  return rest;
+}
+
 /** The meeting server in one word ('error' retries, so it is still connecting) and why while it is not up. */
 function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting' | 'off'; meetingServerError?: string } {
   const state = link.meeting.state();
@@ -43,7 +51,7 @@ function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting
   return { meetingServer: 'connecting', ...(state.error ? { meetingServerError: state.error } : {}) };
 }
 
-const DESCRIPTION = "Lists this PC, the linked PCs with state, capabilities, load (free memory, agent turns at work), security (each PC's own mode and what calls from other PCs get there) and link (round trip, slow, clock offset), and the linked phones with phone use and link. Tools with a device argument run on any of the PCs; without it they run on my home device, with none on this PC.";
+const DESCRIPTION = "Lists this PC, the linked PCs with state, capabilities, load (free memory, agent turns at work), security (each PC's own mode and what calls from other PCs get there) and link (round trip, slow, clock offset), and the linked phones with phone use and link. Tools with device: <number> run on any of the PCs; without it they run on my home device, with none on this PC.";
 /** Said only where devices.connect is registered. */
 const LINK_HINT = " The company's ID, my own ID and the meeting server come with it; a new PC types one of the two IDs to link (devices.connect).";
 
@@ -68,14 +76,15 @@ export function devicesList(link?: DeviceLink): ToolDef {
       const pcs = linked(); // after the pings: status and last-seen as they are now
       // B-080: the home my calls really go to without device (tools/placement.ts) – none when they run here
       const home = ctx.agent.deviceId && ctx.agent.deviceId !== self.id ? forwardedHome(ctx.services, ctx.agent.deviceId) : undefined;
+      const numberOf = (ref: string) => { try { return ctx.services.numbers?.deviceByRef(ref)?.n; } catch { return undefined; } };
       const phones = linkedPhones(ctx.services).map((phone) => ({
-        id: phone.id, name: phone.name, via: phone.via === 'app' ? 'Autark app' : 'ADB',
+        ...(phone.via === 'app' ? { n: numberOf(phone.id) } : { serial: phone.id }), name: phone.name, via: phone.via === 'app' ? 'Autark app' : 'ADB',
         ...(phone.pc ? { pc: phone.pc } : { pc: self.name }),
         ...(phone.use ? { phoneUse: phone.use === 'away' ? 'not connected right now' : phone.use } : {}),
         ...linkOf(linkQuality(phone.id)),
       }));
       return json({
-        youAreOn: self.name,
+        youAreOn: self.name, ...(self.n !== undefined ? { thisDevice: self.n } : {}),
         ...(link ? { ...link.remote.ids(), ...meetingOf(link) } : {}),
         ...(home ? { homeDevice: home.name, note: `Without device, my device tools run on ${home.name}.` } : {}),
         devices: pcs.map((device) => {
@@ -83,9 +92,9 @@ export function devicesList(link?: DeviceLink): ToolDef {
           const online = thisPc || answered.has(device.id);
           const { security, otherPcs, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
           return {
-            id: device.id, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: device.caps,
+            n: device.n, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: shownCaps(device.caps),
             ...('runs' in load ? { load } : {}), ...(security ? { security, ...(otherPcs ? { otherPcs } : {}) } : {}),
-            ...(device.personId ? { employeeOf: device.personId } : {}),
+            ...(device.personId && device.user !== undefined ? { user: device.user } : {}), // an employee's PC: that person's number
             ...(device.outdated ? { outdated: outdatedText(device.name, device.outdated.version) } : {}), // identity-sync P2 (floor.ts)
             ...(thisPc || !online ? {} : linkOf(linkQuality(device.id))),
             ...(!thisPc && device.lastSeenAt ? { lastSeen: new Date(device.lastSeenAt).toISOString() } : {}),

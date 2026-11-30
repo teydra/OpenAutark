@@ -74,6 +74,15 @@ export function compareAppVersions(a: string, b: string): number {
 
 export interface Device {
   id: string;
+  /**
+   * identity-sync P4 (30.11.2026): the device's number in the company's devices list – what the AI, its tools (`device: 3`)
+   * and stamps (`u.d.c`) say; the next free number for ever. Absent only before it got one (a removed row from before).
+   */
+  n?: number;
+  /** P4: the number of the user this device belongs to (runtime/numbers). */
+  user?: number;
+  /** P4: communication only – no tools, no computer use, no agent runs there (identity-sync §3.2). */
+  commOnly?: boolean;
   name: string; // "Laptop Küche"
   kind: DeviceKind;
   role: DeviceRole;

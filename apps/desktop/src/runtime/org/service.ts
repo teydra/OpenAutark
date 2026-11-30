@@ -37,6 +37,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import { activePerson, personManagerId } from '../people/repo.ts';
 import { reportsUpTo } from '../people/manager.ts';
 import { startModelSet } from '../agents/next-route.ts';
+import { giveUser, syncedId } from '../numbers/index.ts';
 
 export interface OrgDeps {
   db: Db;
@@ -157,9 +158,13 @@ export class Org implements OrgService {
       space: (spaceId) => this.spaceBook.get(spaceId),
       spaceForKind: (kind, near) => this.spaceBook.forKind(kind, near),
       now: () => this.deps.clock.now(),
+      newId: () => syncedId(this.deps.db, 'ag', this.deps.clock.now(), input.createdBy), // identity-sync P4: a new agent's id is a stamp
       systemMd: (values, kind) => this.deps.systemMd?.(values, kind),
     });
-    this.agents.save(agent);
+    this.deps.db.tx(() => {
+      this.agents.save(agent);
+      giveUser(this.deps.db, agent.id, 'ai', agent.createdAt); // and the agent is a user with the next free number
+    });
     const saved = this.require(agent.id);
     if (this.coreFiles) this.coreFiles.created(saved, instructions); else this.texts.set(saved.id, instructions);
     this.deps.bus.emit('agent.upserted', saved);

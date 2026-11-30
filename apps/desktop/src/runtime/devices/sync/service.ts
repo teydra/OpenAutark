@@ -19,7 +19,7 @@ import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
 import type { PeerHandler } from '../rpc-peer.ts';
 import { FileSync, type WatcherTap } from './files.ts';
-import { links } from './home.ts';
+import { linkOf, links } from './home.ts';
 import { LoginSync } from './logins.ts';
 import { READING_METHOD, ReadingSync } from './readings.ts';
 import { RemotePaths } from './paths.ts';
@@ -45,6 +45,7 @@ import { numberKinds } from './kinds/numbers.ts';
 import { rowKinds } from './kinds/rows.ts';
 import { secretKind } from './kinds/secrets.ts';
 import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
+import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { sweepTombstones } from './tombstones.ts';
 import { DevicesRepo } from '../repo.ts';
 
@@ -182,10 +183,11 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
   if (!numbers) { s.log.warn('sync waits: the numbers island is not wired'); return undefined; }
   const engine = new SyncEngine(s, numbers, [...numberKinds(s, numbers), ...rowKinds(s), ...(s.secrets ? [secretKind(s)] : [])]);
   const wakes = new WakeHandOver(s, engine);
-  engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
+  engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers, (device) => { const kind = device.ref ? linkOf(new DevicesRepo(s.db).get(device.ref))?.kind : undefined; return kind !== 'employee' && kind !== 'employer'; }); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
   register(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from), EVERY_LINK);
   register(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from), EVERY_LINK);
   register(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from), EVERY_LINK);
+  register(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from), ['ceo']); // one company's devices only
   register(WAKES_METHOD, async (params, from) => wakes.receive(params, from), EVERY_LINK);
   let detach: (() => void) | undefined;
   /** Attached while another device is in the numbers list: every change stamped from then on (the rest at attach). */

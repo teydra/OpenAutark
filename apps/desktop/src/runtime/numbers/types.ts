@@ -18,6 +18,10 @@ export interface UserEntry {
   /** The record this user is in the person/agent tables (their id there, an old id or a stamp). */
   ref: string;
   status: 'active' | 'archived' | 'removed';
+  /** P4: the person's title or the agent's role as their record says it ("CEO", "DevOps") – for the legend. */
+  title?: string;
+  /** P4: when this user got its number (merge.ts: of two users with one number the earlier keeps it). Absent: 0. */
+  addedAt?: number;
 }
 
 /** A device: every device of a person is technically the same – a PC, a phone or a browser (web). */
@@ -35,6 +39,23 @@ export interface DeviceEntry {
   addedBy?: number;
   addedAt: number;
   removedAt?: number;
+  /**
+   * P4: the device's row id on the link today (`dev_…`) – until P5 makes the key and the number the link's identity, the
+   * mesh, homes and runs still name a device by it. Never shown to the AI. Absent in an entry from elsewhere: matched by key.
+   */
+  ref?: string;
+}
+
+/** P4: what `take` changed here – numbers of users and devices that moved (from → to) and the values re-stamped. */
+export interface Renumbered {
+  users: Array<[from: number, to: number]>;
+  devices: Array<[from: number, to: number]>;
+  /** Users and devices of the other side this device did not know (now in its lists). */
+  added: { users: number; devices: number };
+  /** Values rewritten by the re-stamp (stamps whose user or device number moved). */
+  restamped: number;
+  /** The row ids that moved with it (old stamp → new stamp); an agent's folders moved with its id. */
+  ids: Array<[from: string, to: string]>;
 }
 
 /** The numbers island's door (RuntimeServices.numbers). */
@@ -56,10 +77,32 @@ export interface Numbers {
   device(n: number): DeviceEntry | undefined;
   /** The device with this public key (removed ones too – the caller decides). */
   deviceByKey(key: string): DeviceEntry | undefined;
+
+  // ---- P4 extensions (30.11.2026); the members above keep their meaning.
+  /** The device whose row id on the link is `ref` (`dev_…`, DeviceEntry.ref), removed ones too. */
+  deviceByRef(ref: string): DeviceEntry | undefined;
+  /**
+   * A stamp of mine seen elsewhere (another device's vector or a unit): when its source is this device, its user's counter
+   * here rises to at least its counter – a counter never goes back below what any device holds (a power cut that lost the
+   * last write, a restored copy).
+   */
+  atLeast(stamp: Stamp): void;
+  /**
+   * Another device's lists, taken at link-up before any other unit (P6 calls it first in its kind order): one merge rule on
+   * both sides (merge.ts – the same entry keeps one number; two entries with one number: the earlier `addedAt` keeps it, the
+   * other takes the next free number above both lists), then every local stamp whose user or device number moved is
+   * rewritten (restamp.ts), all in one transaction. Both sides reach the same lists without a second round. Only between
+   * devices of one company.
+   */
+  take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered;
+  /** The prompt legend: "Users: 1 Noah (CEO) · 2 … Devices: 1 Noah's PC (this device) · 3 Pixel (phone) …", capped (legend.ts). */
+  legend(): string;
   /**
    * P6 (the sync's side): stores a user or device entry that arrived from another device and won there by the version order
    * (the sync keeps its version in its own unit index) – the island keeps its next free number above it and announces it
    * like its own change. A local change of either list is announced on the bus as 'numbers.changed' (the sync stamps it).
+   * P4 (lists.ts): a local entry that held the number moves to the next free one, an entry known here under another number
+   * takes the arriving one, and the stamps of a moved user or PC are rewritten – one transaction.
    */
   put(entry: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void;
 }

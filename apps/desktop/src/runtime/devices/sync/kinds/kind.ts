@@ -26,8 +26,12 @@ export interface Wire {
   o?: string;
 }
 
-/** A linked device as the sync sees it: its mesh id, its number and its user. */
-export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
+/**
+ * A linked device as the sync sees it: its mesh id, its number and its user. `foreign`: a device of another company (an
+ * employee's link until P5 – its numbers and stamps are of its own company's lists: no lists exchanged, its stamps never
+ * mixed with ours, engine.ts); `asMember`: this device is the member's side of that link (the other side is the company).
+ */
+export interface Peer { id: string; device: DeviceEntry; user: UserEntry; foreign?: true; asMember?: true }
 
 /**
  * How a winning change is written: `first` – part of a first link-up's history; `from` – the device it came from; `at`

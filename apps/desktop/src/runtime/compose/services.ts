@@ -63,6 +63,7 @@ import { ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
+import { DevicesRepo } from '../devices/repo.ts';
 import { Priors } from '../models/priors.ts';
 import { useStoredCopy } from '../models/priors-feed.ts'; // 14.11.: the global model rating's last good copy
 import { Catalog } from '../models/catalog.ts';
@@ -105,6 +106,8 @@ import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
 import '../contracts/evidence.ts';
 import { createEvidenceChecker } from '../subconscious/verify-evidence.ts'; // B-047 D11: files exist, links answer – before the verifier
+import '../contracts/numbers.ts';
+import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
 
 export interface CoreOptions {
   host: Host;
@@ -164,6 +167,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
   const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
   s.settings = settings;
+  // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
+  // stampIds (P6, 30.11.2026): the sync takes the lists first (devices/sync/lists.ts), so devices of one company never meet two
+  // things under one stamp. A link to another company (an employee's, until P5) shares no numbers – both companies would stamp
+  // 1.1.x –, so a company that has one keeps the old id shape (decided at the start; a link made later counts from the next start).
+  s.numbers = createNumbers({ db, clock, log, bus, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: !new DevicesRepo(db).list().some((device) => device.kind === 'pc' && !device.self && Boolean(device.personId || device.joinedAs === 'employee')) });
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });

@@ -2047,6 +2047,14 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
   (`wakes.ts`, `sync.wakes`) – never ahead of the line they are for. A row written without its event (an import, a
   repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
+  **Lists first** (with P4): a link-up between devices of one company begins with both numbers lists (`sync.lists`,
+  `lists.ts` → `numbers.take`): of two entries with one number the earlier keeps it, the other moves and its stamps are
+  rewritten – the sync renames its own versions, keys and vectors with them (`renumber`) – so two devices that both
+  started as number 1 never merge two things under one stamp; this device's counters never fall below what another device's
+  vector holds of them (`numbers.atLeast`). A link to **another company** (an employee's, until P5) exchanges no lists and
+  mixes no stamps: what arrives from it is kept as this device's own change, what this device holds of that company's
+  stamps is a vector of its own (device key `-n`), and its vectors, receipts and tombstones stay apart; a company with such a
+  link keeps old-shape ids (`createNumbers stampIds`, decided at the start).
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
   start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.file`, `sync.login`, `sync.reading`, `sync.live`; listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – whatever travels comes

@@ -15,10 +15,11 @@ import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts'
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
 import { secretKind } from '../../../src/runtime/devices/sync/kinds/secrets.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
+import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { sweepTombstones } from '../../../src/runtime/devices/sync/tombstones.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
 import type { Bus } from '../../../src/runtime/bus.ts';
-import type { DeviceEntry, Numbers, UserEntry } from '../../../src/runtime/numbers/types.ts';
+import type { DeviceEntry, Numbers, Renumbered, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { Stamp } from '../../../src/shared/stamp.ts';
 
 export const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
@@ -46,6 +47,13 @@ export class FakeNumbers implements Numbers {
   devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || device.removedAt === undefined); }
   device(n: number) { return this.deviceList.get(n); }
   deviceByKey(key: string) { return [...this.deviceList.values()].find((device) => device.key === key); }
+  deviceByRef(ref: string) { return [...this.deviceList.values()].find((device) => device.ref === ref || device.key === `key_${ref}`); }
+  /** The highest counter of each user seen elsewhere for this device (atLeast). */
+  readonly seen: string[] = [];
+  atLeast(stamp: Stamp) { this.seen.push(stamp); const [u, d, c] = stamp.split('.').map(Number); if (d === this.me.device && c > (this.counters.get(u) ?? 0)) this.counters.set(u, c); }
+  /** The rig's lists are one company's already: nothing moves (the real merge: runtime/numbers/lists.ts). */
+  take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered { for (const user of theirs.users) if (!this.userList.has(user.n)) this.userList.set(user.n, user); for (const device of theirs.devices) if (!this.deviceList.has(device.n)) this.deviceList.set(device.n, device); return { users: [], devices: [], added: { users: 0, devices: 0 }, restamped: 0, ids: [] }; }
+  legend() { return ''; }
   put(input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void {
     if (input.list === 'users') this.userList.set(input.entry.n, input.entry); else this.deviceList.set(input.entry.n, input.entry);
     this.bus.emit('numbers.changed', { list: input.list, n: input.entry.n });
@@ -138,6 +146,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   handlers.set(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from));
   handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
+  handlers.set(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from));
   const sync = {
     engine,
     wakes,

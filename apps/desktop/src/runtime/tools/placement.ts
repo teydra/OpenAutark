@@ -1,6 +1,7 @@
 // Where a tool call runs: remote tools (computer, browser, phone, shell, files.read/list) get the optional `device`
-// argument; without it they run on the agent's home device (its deviceId; none = this PC). `device`
-// values resolve to a linked PC, and a forwarded call's journal text names that PC. B-080: the home takes a call
+// argument; without it they run on the agent's home device (its deviceId; none = this PC). identity-sync P4 (30.11.2026):
+// `device` is a PC's number as the legend and devices.list say it (`device: 3`) – a number check, no names, no 'this' (this
+// device's number is in the legend); a forwarded call's journal text names that PC. B-080: the home takes a call
 // only when this PC forwards to it – one of my own linked PCs, or an employee's PC (it runs its employer's calls,
 // devices/sync/home.ts) – else the call runs on this PC: a removed, half-paired or unknown home, or a PC this PC
 // joined as an employee (that PC turns an employee's calls away), leaves "default = this PC" true for every agent
@@ -22,8 +23,6 @@ import { DevicesRepo } from '../devices/repo.ts';
 /** A PC a call runs on. `id` is undefined only for this PC while its own id is unknown. */
 export interface DeviceTarget { id?: string; name: string; self: boolean }
 
-const THIS_PC = /^this(?: pc)?$/i;
-
 /** Remote tools get the optional `device` argument; returns a copy, the definition stays unchanged. */
 export function withDeviceArg(tool: ToolDef): ToolDef {
   if (!tool.remote) return tool;
@@ -33,28 +32,23 @@ export function withDeviceArg(tool: ToolDef): ToolDef {
 }
 
 /**
- * Resolves a `device` value – 'this' (this PC), a device id or an exact device name (case and
- * surrounding spaces ignored) – against devices.list. Unknown, ambiguous, removed and non-PC
- * devices (phones, browsers) are errors that say what to pass instead.
+ * Resolves a `device` value – a PC's number (identity-sync §3.1) – against devices.list: a number check. Anything else, an
+ * unknown or removed number and a phone's or browser's number are errors that name the PCs by number.
  */
-export function resolveDevice(services: RuntimeServices, value: string): DeviceTarget | { error: string } {
-  const wanted = value.trim();
+export function resolveDevice(services: RuntimeServices, value: unknown): DeviceTarget | { error: string } {
   const self = safe(() => services.devices.self());
-  if (THIS_PC.test(wanted)) return { id: self?.id, name: self?.name ?? 'this PC', self: true };
   const devices: Device[] = safe(() => services.devices.list()) ?? [];
-  const byId = devices.filter((device) => device.id === wanted);
-  const matches = byId.length ? byId : devices.filter((device) => device.name.trim().toLowerCase() === wanted.toLowerCase());
-  const shown = wanted.length > 60 ? `${wanted.slice(0, 60)}…` : wanted;
-  if (!matches.length) {
-    const linked = devices.filter((device) => device.kind === 'pc' && device.status !== 'revoked').map((device) => device.name);
-    return { error: `No linked PC is called "${shown}".${linked.length ? ` Linked PCs: ${linked.join(', ')}.` : ''} devices.list shows their names and ids; "this" runs on this PC.` };
+  const pcs = devices.filter((device) => device.kind === 'pc' && device.status !== 'revoked' && device.n !== undefined)
+    .map((device) => `${device.n} ${device.name}${device.self || device.id === self?.id ? ' (this one)' : ''}`);
+  const which = pcs.length ? ` PCs: ${pcs.join(', ')}.` : '';
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) return { error: `device takes a PC's number from the legend or devices.list.${which}` };
+  const device = devices.find((entry) => entry.n === value);
+  const listed = device ? undefined : safe(() => services.numbers?.device(value)); // a removed device is no longer in devices.list
+  if (device?.status === 'revoked' || listed?.removedAt !== undefined) {
+    return { error: `${device?.name ?? listed?.name} (${value}) was removed, so it cannot run tools any more. Pick another PC from devices.list, or connect it again (Settings › Devices).` };
   }
-  const pcs = matches.filter((device) => device.kind === 'pc');
-  if (!pcs.length) return { error: `"${shown}" is a ${matches[0].kind}, not a PC: device tools run on PCs (phone.* reaches Android phones over ADB from a PC).` };
-  const linked = pcs.filter((device) => device.status !== 'revoked');
-  if (!linked.length) return { error: `${pcs[0].name} was removed, so it cannot run tools any more. Pick another PC from devices.list, or connect it again (Settings › Devices).` };
-  if (linked.length > 1) return { error: `Several linked PCs are called "${shown}". Pass the device id from devices.list instead.` };
-  const device = linked[0];
+  if (!device) return { error: `No device has the number ${value}.${which}` };
+  if (device.kind !== 'pc') return { error: `${value} ${device.name} is a ${device.kind}, not a PC: device tools run on PCs (phone.* reaches Android phones over ADB from a PC).` };
   return { id: device.id, name: device.name, self: device.self || device.id === self?.id };
 }
 
@@ -65,7 +59,7 @@ export function resolveDevice(services: RuntimeServices, value: string): DeviceT
 export function place(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): { input: Record<string, unknown>; target?: DeviceTarget } | { error: string } {
   if (!tool.remote) return { input: args };
   const { [DEVICE_ARG]: wanted, ...input } = args;
-  if (typeof wanted === 'string') {
+  if (wanted !== undefined) {
     const target = resolveDevice(services, wanted);
     if ('error' in target) return target;
     ctx.deviceId = target.id;

@@ -166,7 +166,7 @@ test('identity-sync P2: a call for a linked PC is gated there, not here – what
   const services = {
     devices: {
       self: () => ({ id: 'dev_self' }), online: () => true,
-      list: () => [{ id: 'dev_self', name: 'Laptop', kind: 'pc', self: true, caps: {} }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'online', self: false, caps: { version: version.now } }],
+      list: () => [{ id: 'dev_self', name: 'Laptop', kind: 'pc', self: true, caps: {}, n: 1 }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'online', self: false, caps: { version: version.now }, n: 2 }],
       call: async (deviceId: string) => { forwarded.push(deviceId); return { content: [{ type: 'text', text: 'written' }] }; },
     },
     modes: { get: () => ({ key: 'general', tools: ['*'] }) }, runs: { item: () => ({ id: 'ri' }), updateItem: () => undefined }, db: { get: () => undefined },
@@ -182,9 +182,9 @@ test('identity-sync P2: a call for a linked PC is gated there, not here – what
   };
   registry.register(write);
   const base = { agent: agent('ag_1', 'Mira'), runId: 'run_1', mode: 'general', signal: new AbortController().signal, status: () => {} };
-  await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt', device: 'dev_tower' }, base, 'call_1');
+  await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt', device: 2 }, base, 'call_1');
   version.now = '0.3.15';
-  await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt', device: 'dev_tower' }, base, 'call_2');
+  await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt', device: 2 }, base, 'call_2');
   assert.deepEqual(forwarded, ['dev_tower', 'dev_tower'], 'the linked PC decides there, with its own settings');
   assert.equal(gated.length, 0, 'never gated twice');
   const here = await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt' }, base, 'call_3');

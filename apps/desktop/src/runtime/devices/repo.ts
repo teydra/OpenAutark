@@ -3,10 +3,14 @@
 // the JSON column `allow` of migration 6 as {personId?, joinedAs?}: `personId` for a linked PC that joined
 // this one as an employee, `joinedAs` on the PC that joined the other one (devices/sync reads both; B-081: the UI too);
 // 19.11.2026 `away` – what a linked PC said with device.bye before it went (away.ts), until its link is back.
+// identity-sync P4 (30.11.2026): a row stored here without a number gets the next free one (runtime/numbers giveDevice) –
+// the one door every device comes in by (pairing, accepting a phone, a browser, the roster, this device's own row); the
+// numbers themselves (n, user_n, added_by, added_at, comm_only) are written only by runtime/numbers.
 // Never: crypto, networking, pairing decisions, or the key in what goes to clients.
 
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import type { Device, DeviceCaps, DeviceKind, DeviceRole } from '../../shared/model/devices.ts';
+import { giveDevice } from '../numbers/index.ts';
 import { storedAway } from './away.ts';
 
 export interface DeviceRecord extends Device {
@@ -28,6 +32,9 @@ interface DeviceRow {
   last_seen_at: number | null;
   revoked_at: number | null;
   allow?: string; // migration 6: {personId?} of an employee's PC
+  n?: number | null; // migration 120: the device's number (runtime/numbers)
+  user_n?: number | null;
+  comm_only?: number;
 }
 
 function toRecord(row: DeviceRow): DeviceRecord {
@@ -42,6 +49,9 @@ function toRecord(row: DeviceRow): DeviceRecord {
     status: row.status as Device['status'],
     self: bool(row.self),
   };
+  if (row.n !== null && row.n !== undefined) record.n = Number(row.n);
+  if (row.user_n !== null && row.user_n !== undefined) record.user = Number(row.user_n);
+  if (Number(row.comm_only ?? 0) === 1) record.commOnly = true;
   if (row.public_key) record.publicKey = row.public_key;
   if (row.paired_at !== null) record.pairedAt = Number(row.paired_at);
   if (row.last_seen_at !== null) record.lastSeenAt = Number(row.last_seen_at);
@@ -102,6 +112,7 @@ export class DevicesRepo {
         toJson({ ...(record.personId ? { personId: record.personId } : {}), ...(record.joinedAs ? { joinedAs: record.joinedAs } : {}), ...(record.away ? { away: record.away } : {}) }),
       ],
     );
+    if (record.n === undefined && record.revokedAt === undefined) giveDevice(this.db, record.id, { personId: record.personId, at: record.pairedAt ?? record.lastSeenAt ?? Date.now() });
     return this.get(record.id)!;
   }
 

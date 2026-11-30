@@ -40,7 +40,7 @@ function pcs(t: { after(fn: () => void): void }, security?: Partial<SecuritySett
     paths: { workspace: here, data: dir },
     devices: {
       self: () => ({ id: 'dev_me', name: 'Notebook' }),
-      list: () => [{ id: 'dev_me', name: 'Notebook', kind: 'pc', status: 'linked', self: true }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'linked' }],
+      list: () => [{ id: 'dev_me', name: 'Notebook', kind: 'pc', status: 'linked', self: true, n: 1 }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'linked', n: 2 }],
       call: async (_id: string, _method: string, params: Record<string, unknown>) => {
         calls.push(params);
         const begin = params.begin as { from?: string } | undefined;
@@ -51,7 +51,7 @@ function pcs(t: { after(fn: () => void): void }, security?: Partial<SecuritySett
     },
   };
   const ctx = { services, agent: { id: 'ag_a', name: 'A' }, runId: 'run', mode: 'general', signal: controller.signal, status: () => undefined } as never;
-  const send = async (args: { path: string; at?: string }) => outOf(await sendFile.run({ to: 'Tower', ...args }, ctx));
+  const send = async (args: { path: string; at?: string }) => outOf(await sendFile.run({ to: 2, ...args }, ctx));
   return { here, there, mirror, inbox: path.join(there, 'workspace', 'inbox', 'Notebook'), calls, send, ctx, stopAfter: (n: number) => { stopAfter = n; } };
 }
 
@@ -112,7 +112,7 @@ test('a folder stopped halfway leaves nothing behind on Tower', async (t) => {
   const pc = pcs(t);
   folder(path.join(pc.here, 'Half'));
   pc.stopAfter(3);
-  await assert.rejects(Promise.resolve(sendFile.run({ to: 'Tower', path: path.join(pc.here, 'Half') }, pc.ctx)), /stopped/);
+  await assert.rejects(Promise.resolve(sendFile.run({ to: 2, path: path.join(pc.here, 'Half') }, pc.ctx)), /stopped/);
   assert.equal(pc.calls.at(-1)!.abort, true, 'the receiver is told to drop it');
   assert.equal(existsSync(path.join(pc.inbox, 'Half')), false);
   assert.deepEqual(readdirSync(pc.inbox), []);
