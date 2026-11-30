@@ -3,7 +3,8 @@
 // microtask later (never inside the caller's pump); at the end the claimed wakes are done (or go back
 // to the queue after a shutdown/urgent abort), the run leaves the running map – whatever the end: done, failed, skipped,
 // stopped, cut, crashed or released – and with it the agent's "working" (dispatch-live.ts publishes the map; nothing
-// about running work is stored), the dispatcher hands the freed slot on (onEnded) and only then the keep-awake lease follows.
+// about running work is stored) and the dispatcher hands the freed slot on (onEnded); keeping awake follows the activity
+// event (runtime/day/keep-awake.ts).
 // Every abort names its kind in TurnControl.stopKind and the abort reason's details.stopKind (the
 // first one decides; the fake engine reads it, engines/fake.ts): interrupt/cancelRun = the human
 // pressed Stop ('human', the task pauses), urgent = 'urgent', stop() = 'shutdown'. The person's Stop
@@ -192,7 +193,6 @@ export class RunningTurns {
   launch(services: RuntimeServices, entry: RunEntry, base: Omit<TurnRequest, 'signal' | 'control' | 'onStatus' | 'onTool' | 'onRoute'>): void {
     this.running.set(entry.lane, entry);
     armRelease(entry, this.deps.releaseMs ?? RELEASE_MS, () => this.release(entry)); // B-059 #18 (B-057: split lanes too)
-    this.live.awake(true);
     this.live.emit(); // the agent works from now on, before routing and the subconscious
     const request: TurnRequest = {
       ...base, signal: entry.controller.signal, control: entry.control,
@@ -279,8 +279,6 @@ export class RunningTurns {
     }
     this.live.emit(); // B-057: its splits still running keep the agent working after the main turn
     this.onEnded(entry.agentId, entry.split !== undefined, entry);
-    // After the hand-over, so a freed slot that is taken again does not flap the host lease.
-    this.live.awake(this.running.size > 0);
   }
 
   /** B-054: a failed run with neither chat nor task keeps its wakes for a retry with backoff (a stop or shutdown decides itself). */

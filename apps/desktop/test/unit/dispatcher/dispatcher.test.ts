@@ -115,7 +115,7 @@ test('groups by chat/task: the most important group runs first, the others are r
   assert.equal(h.executor.calls.length, 3);
 });
 
-test('activity and keep-awake follow the run, nothing of it is stored on the agent; wakes are done afterwards', async () => {
+test('activity follows the run, nothing of it is stored on the agent; wakes are done afterwards; the dispatcher holds nothing awake', async () => {
   const h = withAgents();
   const a = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   h.dispatcher.start();
@@ -124,7 +124,7 @@ test('activity and keep-awake follow the run, nothing of it is stored on the age
   const { request } = h.executor.last();
   assert.ok(h.working('ag_tom'));
   assert.equal(h.org.get('ag_tom')!.status, 'idle', 'working is no stored status');
-  assert.equal(h.awake.acquired, 1);
+  assert.equal(h.awake.acquired, 0, 'keeping awake follows agent.activity (day/keep-awake.ts), the one hold');
   request.onStatus!('running tests');
   assert.deepEqual(h.dispatcher.activity().map((item) => [item.agentId, item.conversationId, item.note, item.runId]), [['ag_tom', a.id, 'running tests', request.runId]]);
   const events = h.of('agent.activity');
@@ -134,7 +134,6 @@ test('activity and keep-awake follow the run, nothing of it is stored on the age
   assert.equal(h.working('ag_tom'), false);
   assert.deepEqual(h.dispatcher.activity(), []);
   assert.deepEqual(h.of('agent.activity').at(-1), { active: [] });
-  assert.equal(h.awake.released, 1);
   assert.equal(openWakes(h.db).length, 0);
 });
 

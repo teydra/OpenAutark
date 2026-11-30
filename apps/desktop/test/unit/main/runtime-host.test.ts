@@ -116,3 +116,17 @@ test('runtime host: a crash restarts with backoff; stop drains; start works agai
   assert.equal(h.host.isUp, true);
   assert.ok(h.host.connect('desktop'));
 });
+
+test('runtime host: the power source and main-produced events reach every later runtime start; other power events do not', () => {
+  const h = harness();
+  h.host.start();
+  h.ready(h.children[0]);
+  h.host.send({ type: 'power', event: 'ac' });
+  h.host.send({ type: 'power', event: 'battery' });
+  h.host.send({ type: 'power', event: 'resume' });
+  h.children[0].exit(1);
+  for (const [id, fn] of [...h.timers]) { h.timers.delete(id); fn(); } // backoff elapses
+  h.ready(h.children[1]);
+  const power = h.children[1].posted.map((entry) => entry.message as { type: string; event?: string }).filter((message) => message.type === 'power');
+  assert.deepEqual(power, [{ type: 'power', event: 'battery' }], 'only the last source is replayed');
+});

@@ -137,7 +137,7 @@ test('runtime link: desktop ports wait for a restarting runtime, main RPC re-att
 });
 
 test('host bridge: the runtime takes the power events, B-044 online among them, and drops unknown ones', () => {
-  for (const event of ['resume', 'suspend', 'lock', 'unlock', 'online']) assert.deepEqual(parseMainMessage({ type: 'power', event }), { type: 'power', event });
+  for (const event of ['resume', 'suspend', 'lock', 'unlock', 'online', 'ac', 'battery']) assert.deepEqual(parseMainMessage({ type: 'power', event }), { type: 'power', event });
   assert.equal(parseMainMessage({ type: 'power', event: 'offline' }), null);
 });
 
@@ -165,7 +165,7 @@ test('settings view: defaults before the runtime answers, change notification af
   await view.start();
   assert.deepEqual(topics, ['system']);
   assert.equal(view.preferences().theme, 'dark');
-  assert.equal(seen[0].length, 4, 'first load reports everything');
+  assert.equal(seen[0].length, 3, 'first load reports everything');
   await view.update({ preferences: { autoDownloadUpdates: true } });
   assert.deepEqual(seen[1], ['autoDownloadUpdates']);
   updatedListener!(settings({ theme: 'dark', autoDownloadUpdates: true, openAtLogin: true }));

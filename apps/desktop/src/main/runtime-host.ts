@@ -75,7 +75,7 @@ export class RuntimeHost<P> {
   private bootTimer: unknown = null;
   private restartTimer: unknown = null;
   private queued: Array<{ message: MainToRuntime; transfer?: P[] }> = [];
-  private readonly sticky = new Map<string, MainToRuntime>(); // last value per main-produced event
+  private readonly sticky = new Map<string, MainToRuntime>(); // last value per main-produced event, and the power source
   private exitWaiters: Array<() => void> = [];
   /** A restart is under way: the coming exit reports 'restarting' and start() follows. */
   private restartWanted = false;
@@ -114,9 +114,10 @@ export class RuntimeHost<P> {
     return port1;
   }
 
-  /** Best-effort push (power, event). `event` messages are replayed to a restarted runtime. */
+  /** Best-effort push (power, event). `event` messages and the power source ('ac'/'battery') are replayed to a restarted runtime. */
   send(message: MainToRuntime): void {
     if (message.type === 'event') this.sticky.set(message.event, message);
+    if (message.type === 'power' && (message.event === 'ac' || message.event === 'battery')) this.sticky.set('power-source', message);
     if (this.child && !this.stopping) this.post(message);
   }
 
