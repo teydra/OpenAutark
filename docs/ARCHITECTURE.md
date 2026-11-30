@@ -2042,7 +2042,9 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   A link coming up sends what is owed since that PC's cursor (everything the first time), in this order (B-087,
   `sync/service.ts` `linkUps`): roster, side pane, rows, secrets, every plan's login, then the wakes that waited (they
   may need that login or secret), then settings and the file manifest with its rescan (the rescan and the ledger only at
-  link-up, not in the 2-minute rounds; a file that failed to pull is offered again by the next round). Only that PC's own link-up
+  link-up, not in the 2-minute rounds; a file that failed to pull is offered again by the next round). A link back within
+  5 min of a complete catch-up of this process, without a goodbye of that PC since, runs as a round (`back-soon.ts`:
+  gone briefly is no new PC). Only that PC's own link-up
   releases the wakes that wait for it (`rows.ts` `resume(peer)`, held agents included). One link-up per PC at a time; an
   "online" that comes again while one runs (a link swap) ends it before its next step and runs it again at once from
   the same cursor – during its last step its wakes go once more on the new link right away and it runs again after
