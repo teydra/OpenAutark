@@ -1,4 +1,4 @@
-// Umzug 21.11.2026 (owner: an agent goes on where it is when its PC is gone): rows.ts handOver asks here where an agent's
+// Umzug 21.11.2026 (owner: an agent goes on where it is when its PC is gone): wakes.ts handOver asks here where an agent's
 // due wakes go (handOverTargets). They wait while the agent's record is still on its way from this PC (agents/move.ts,
 // leaving). With none of their PCs online they go to the PC that goes on with the agent (home.ts goesOn: its PC out of
 // reach here for TAKEOVER_MS, the online PC with the smallest id among those it is at home on – Agent.homes; part 2: an
@@ -37,7 +37,7 @@ export interface TakeoverDeps {
 
 const attached = new WeakMap<object, Takeover>();
 
-/** The agent's due wakes are announced again: the dispatcher or rows.ts handOver takes them where it runs now. */
+/** The agent's due wakes are announced again: the dispatcher or wakes.ts handOver takes them where it runs now. */
 export function announceWakes(s: RuntimeServices, agentId: string): void {
   try {
     const wakes = s.wakes.claim(agentId);
@@ -48,7 +48,7 @@ export function announceWakes(s: RuntimeServices, agentId: string): void {
 }
 
 /**
- * rows.ts handOver: where an agent's due wakes go – `targets` (its PC or my CEO PCs that are online), the stand-in when
+ * wakes.ts handOver: where an agent's due wakes go – `targets` (its PC or my CEO PCs that are online), the stand-in when
  * none is online and another PC goes on with it; undefined: they stay here for now (its record is still on its way, or
  * nobody goes on with it yet – this PC looks again, and takes it when it is the stand-in).
  */

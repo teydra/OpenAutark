@@ -3,7 +3,7 @@
 // this PC (media/dictation.ts transcribes exactly those), is held back until its transcript arrives – the
 // 'message.updated' that brings a body or meta.dictation (also { failed: true }: nothing was heard, dictation.ts) – or
 // DICTATION_WAIT_MS passed; then it is delivered once. B-080 F6: a bare recording whose files row is here but whose
-// bytes are not – written on another PC whose line is delivered here (an employee's PC, devices/sync/rows.ts), which
+// bytes are not – written on another PC whose line is delivered here (an employee's PC, devices/sync/apply.ts), which
 // transcribes it – is held the same way; its body or meta.dictation (also { failed }) comes with the writer's synced
 // row update, within the same DICTATION_WAIT_MS.
 // Event-driven: bus listeners and one timer per held message, no polling; one deleted while it waits wakes nobody. A quit while one is held loses nothing:

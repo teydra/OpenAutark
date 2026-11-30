@@ -771,7 +771,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   Everyone asks it: the standard text (`org/standard.ts`), the routing tier (`routing/router.ts` → `routing/kind.ts`), who
   takes over work and who is responsible (`tasks/owners.ts`), the first Manager (`shared/text/manager-chat.ts`), who signs
   in (`accounts/relogin.ts`), a chat's lead (`chat/lead.ts`), the personal assistant (`day/assistant.ts`), the setup facts
-  and the prompt-update reviewer. The one exception is `devices/sync/rows.ts retireSeed`: it retires this PC's own
+  and the prompt-update reviewer. The one exception is `devices/sync/apply.ts retireSeed`: it retires this PC's own
   first-run Manager, defined by the seed's template, not by a kind.
 * **Hiring** (`org/hire.ts`, tool `agents.create`, up to six at once): **any agent may hire** into any team; the new
   agent reports to its creator unless a manager is named; a taken name gets a number. **SYSTEM.md is the agent's whole
@@ -1950,8 +1950,8 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   joined (`people.joinedWith`), a phone gets a person token; a `ceo` request never becomes a person's.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
-  (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and `sync.rows` (which takes
-  from it only its person's own lines and task changes) on the CEO's PC, while the CEO's agents can use tools on it.
+  (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
+  from it only its person's own lines and task changes – `sync/access.ts`) on the CEO's PC, while the CEO's agents can use tools on it.
 * **The mesh** (`devices/mesh.ts`): one live, encrypted connection per linked PC – pinned Ed25519 keys, an X25519
   handshake into an AES-256 channel (`handshake.ts`, `channel.ts`), JSON-RPC over it (`rpc-peer.ts`). Dialing
   (`reach.ts`) opens the stored addresses and the address the meeting server saw at once (the first socket wins);
@@ -2013,8 +2013,39 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   mode and `otherPcs` switch (§7.6, carried with the load), so an agent can put heavy work on an idle PC or move itself
   there with its record (`agents.update device`, below). Agents can hire an agent with its
   home on another PC (`agents.create device`).
+* **The version-vector sync** (rebuild identity-sync §3.5, P6a, 30.11.2026; `runtime/devices/sync/` – `engine.ts`,
+  `apply.ts`, `units.ts`, `vector.ts`, `access.ts`, `backfill.ts`, `wakes.ts`, `tombstones.ts`, `receipts.ts`, `kinds/*`;
+  migration 122): one mechanism for every unit. A **unit** is `(kind, key) → state` – the users and devices of the
+  numbers island (`kinds/numbers.ts`, through the `Numbers` door: `put`, `numbers.changed`), the rows of the shared tables
+  (`kinds/rows.ts` over `tables.ts`) and the owner's read marks per chat (`reads`, merged by the furthest, never an edit of
+  the chat). `sync_units` holds the newest change per unit – its stamp `u.d.c` (`shared/stamp.ts`), its `at`, removal
+  (`gone`, a tombstone) and the hash of its state; the state stays in its own table. A local change (the services' events)
+  whose state changed takes `numbers.next()` and an `at` past the old one and goes at once (gathered `FLUSH_MS`) to every
+  linked device whose user may have it, through one ordered queue per device. `sync_seen` holds the **version vectors**
+  (`seen[u.d] = c`, this device's own and every other device's as known, merged by max). At link-up both send their
+  vector (`sync.have`); each sends the units the other's vector does not cover, kind by kind in the fixed order (users,
+  devices, the tables, read marks; within a kind in the order they changed), and last its **claim** – its vector as the
+  link-up began; the receiver raises its own vector by it (`sync.units`), so a batch cut by a crash or a lost link raises
+  nothing and the next link-up resends from the vector (equal versions are skipped). After the claim the link is steady:
+  every push carries the claim of the moment it was gathered. A device that holds only part of what the receiver may have
+  claims only its own sources (a phone its device's, a member's device its user's – `access.ts claimable`). **Conflict**:
+  `compareVersions` – the newer `at`, then the larger stamp. A unit that cannot be applied is answered as failed and no
+  claim raises its source past it until it is here (`engine.holes`), so the next link-up brings it again – nothing is
+  dropped silently. **The vector is the receipt**: every answer carries the receiver's vector, vectors are passed on
+  (`sync.seen`), and a chat line is on device n when n's vector holds its stamp – the chat's second tick
+  (`messages.receipts`, `ui/chat/line-receipts.ts`, the devices' names in its title). **Tombstones** go once every device
+  that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
+  by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,
+  the company-wide plans, and the users and devices lists – in their own terms until P4 numbers the rows (the perspective
+  translation is the one hook left); from a member's device only their own part is taken (`employee.ts takenFrom`, a
+  status change runs the task service's path, their line is delivered like one from their phone); a user or device entry
+  from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
+  (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
+  entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
+  (`wakes.ts`, `sync.wakes`) – never ahead of the line they are for. A row written without its event (an import, a
+  repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
-  start-up reconcile, §4.1; mesh methods `sync.rows`, `sync.secret`, `sync.file`, `sync.login`, `sync.reading`, `sync.live`; listeners
+  start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.secret`, `sync.file`, `sync.login`, `sync.reading`, `sync.live`; listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – whatever travels comes
   again on its own, so a lost message heals without retry code of its own: every link runs its catch-up again every 2 min
   while it stays up (`service.ts` `rhythm`, each round announced as `sync.round` so other modules follow it – company-facts
@@ -2038,16 +2069,16 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   own lines and changes to their own tasks (`employee.ts`; her own open to-dos reach the company as hers, an "Only me"
   one too – it hides nothing; anything else is dropped quietly, wakes from it are ignored).
   A link coming up sends what is owed since that PC's cursor (everything the first time), in this order (B-087,
-  `sync/service.ts` `linkUps`): roster, side pane, rows, secrets, every plan's login, then the wakes that waited (they
+  `sync/service.ts` `linkUps`; the units go by the version-vector sync above): roster, side pane, secrets, every plan's login, then the wakes that waited (they
   may need that login or secret), then settings and the file manifest with its rescan (the rescan and the ledger only at
   link-up, not in the 2-minute rounds; a file that failed to pull is offered again by the next round). Only that PC's own link-up
-  releases the wakes that wait for it (`rows.ts` `resume(peer)`, held agents included). One link-up per PC at a time; an
+  releases the wakes that wait for it (`wakes.ts` `resume(peer)`, held agents included; they also wait for that device's units link-up). One link-up per PC at a time; an
   "online" that comes again while one runs (a link swap) ends it before its next step and runs it again at once from
   the same cursor – during its last step its wakes go once more on the new link right away and it runs again after
   it; a run whose link is gone stops between steps, and inside a step no further page is sent (rows, secrets, file
-  pages) – no dial per page; the cursor stays and the next link-up owes the rest. Clock (`stamps.ts`): one stamp per unit, last
+  pages) – no dial per page; the cursor stays and the next link-up owes the rest. Clock of the parts that are no units yet (`stamps.ts`): one stamp per unit, last
   writer wins; ties at 0 go to the joiner (a differing secret under a shared id is kept under a new id). Rows
-  (`tables.ts`, `rows.ts`): stored files' metadata (`files` rows without refs and text preview), spaces, people, chats
+  (`tables.ts`, units of the version-vector sync): stored files' metadata (`files` rows without refs and text preview), spaces, people, chats
   with members, agents (of the live state only "paused"), tasks, schedules, accounts (metadata; a CLI plan a PC found
   travels too – the receiver gives it its own home, or the default home of a CLI with one sign-in per PC, and keeps
   one account for the same provider and e-mail (any one, for such a CLI), the `detected` flag stays per PC),
@@ -2057,7 +2088,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   seq; a streaming one travels with its live values (§4.2), and one that ends here after other lines came, or a silent
   row that ends, gets a fresh seq again, so no colleague's cursor has passed it. Changes gather for `FLUSH_MS` (300 ms)
   and each row goes once, in its latest state; rows that never travelled (stored files, knowledge rows, CLI plan accounts a
-  PC found) get a stamp each time the sync starts, so an existing link gets them at its next link-up. Secrets
+  PC found, a row written without its event) get a stamp at the next link-up. Secrets
   (`secrets.ts`): the sender decrypts at send time, the values travel only inside the mesh channel to CEO PCs and are
   stored under the same id; only ids, counts and error codes are logged. **Plan logins** (`logins.ts`, B-075, owner
   04.11.: sign in once, the plan works on all his PCs): the files that hold a CLI plan's login (`accounts/cli-homes.ts`
@@ -2107,10 +2138,10 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   (dispatcher gate, §4.1), its due wakes are handed there (through the CEO PCs when the home is not known directly),
   and an agent's schedule fires on one PC (`placeSchedules`: where it runs – or where it would go on, below); the
   person's posts on every CEO PC, each post with a fixed id (§4.6). The agent's record (`context_items`) travels too since 21.11.2026
-  (next bullet); runs, wakes, splits and engine sessions stay per PC. Two rules of `rows.ts` (Umzug 21.11., `READ.md`):
-  a wake goes to a PC only after the rows it names (`owed` PCs get a catch-up from their cursor first, else the wakes
-  wait for the next link-up) – a wake ahead of its line found nothing new and was settled silently; and a row counts as
-  history only on a link-up without cursor and when it is not newer than the pairing. A PC that joins as CEO retires its own untouched first-run Manager and empty chats once the company's
+  (next bullet); runs, wakes, splits and engine sessions stay per PC. Two rules (Umzug 21.11., `READ.md`; now `wakes.ts` and `engine.ts`):
+  a wake goes to a device only after the rows it names (in its sync queue after its link-up; a device that is online but
+  not linked links up first) – a wake ahead of its line found nothing new and was settled silently; and a row counts as
+  history only in the link-up of a device that held nothing yet, for what this device held when it began, not newer than the pairing. A PC that joins as CEO retires its own untouched first-run Manager and empty chats once the company's
   agents arrive.
 * **An agent between the person's PCs** (Umzug 21.11.2026, owner: move agents, go on when a PC is off, bring two
   states together; contract `.local/umzug-20261121/CONTRACT.md`; migration 113: `agents.homes`, `context_items.pc` and

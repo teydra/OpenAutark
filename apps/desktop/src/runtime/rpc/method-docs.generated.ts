@@ -148,6 +148,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "messages.delete": {"params":"{ id: string }"},
   "messages.edit": {"params":"{ id: string; body: string }"},
   "messages.list": {"params":"{ conversationId: string; beforeSeq?: number; limit?: number }"},
+  "messages.receipts": {"params":"{ conversationId: string; ids: string[] }","note":"Per line of `ids` (at most 200, lines of that chat): the other devices that hold it (their names) and the chat's members whose device holds it (an agent where it runs, a person on any of their devices). A line this device does not know as…"},
   "messages.retry": {"params":"{ messageId: string }"},
   "messages.schedule": {"params":"{ conversationId: string; body: string; spec: ScheduleSpec; mentions?: string[]; priority?: 'normal' | 'important' | 'silent'; ultra?: boolean }","note":"`priority` 'important' posts it as important (B-050 K4: 'silent' posts it quietly)."},
   "messages.send": {"params":"SendMessageInput"},

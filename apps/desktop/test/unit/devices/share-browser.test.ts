@@ -198,7 +198,7 @@ test('a state comes only from one of my home PCs, whole and in order', async () 
   await assert.rejects(() => b.share.receive({ ...piece, offset: 5 }, 'A'), /out of order/);
   await assert.rejects(() => b.share.receive({ ...piece, agentId: '../x' }, 'A'), /at home on/);
   await a.share.browser.hooks().closing(sessionOf(profile(state(cookie('sid', 'x'))), 1000));
-  assert.ok(net.calls.every((call) => call.to !== 'C'), 'nothing to a PC that is no home');
+  assert.ok(net.calls.filter((call) => call.method === 'sync.share').every((call) => call.to !== 'C'), 'nothing to a PC that is no home');
 });
 
 test('the browser tells a profile\'s opening before its first page and its closing before the window goes', async () => {

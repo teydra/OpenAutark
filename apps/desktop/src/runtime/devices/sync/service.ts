@@ -1,33 +1,19 @@
-// The sync between linked PCs, put together once by the runtime's composition root (main.ts): the mesh methods
-// sync.rows (rows.ts; from an employee's PC it takes only that person's own lines and task changes, employee.ts),
-// sync.secret (secrets.ts), sync.file (files.ts with the settings and stored files' bytes), sync.login (logins.ts) and
-// sync.reading (readings.ts) – both open to every PC that shares a plan, employees' PCs too (plan-peers.ts) –,
-// sync.tabs (tabs.ts), files.path (paths.ts: a file tab of another PC reads there) and tabs.position (positions.ts) –
-// none of them open methods, so an employee's PC cannot call them –, sync.roster and device.sibling (roster.ts),
-// sync.live and sync.live.cancel (live.ts), sync.ledger (ledger.ts) and sync.share (share.ts), the last three on 'ceo'
-// links only (sync.ledger also from an employer: the record of an agent it moved here); and the listeners, attached only while a PC is linked (nothing runs without a link). <data>/side-tabs.json
-// gets its owner on the data folder watcher here: every change is told to this PC's window and phones (tabs.changed).
-// State, not messages: what travels is the whole current state of a small unit, and it comes again on its own. A link
-// that comes up (device.upserted 'online') runs its catch-up (linkUps), and while it stays up the same catch-up runs
-// again every REFRESH_MS (`rhythm`: one timer, armed while a PC is online; each round is announced as 'sync.round' with
-// the PC, so other modules follow the rhythm without a timer of their own) – so a link that stays up for days still
-// converges within minutes, and nothing is repaired by retry code of its own. The steps: the roster first, then the side
-// pane (small, so a PC that just joined shows the other's pane at once), the rows and secrets owed since that PC's
-// 'rows' cursor (stamps.ts), the agents' records (ledger.ts, at link-up; its own tick keeps them in rhythm), every
-// plan's login, the homes an agent shares (share.ts), then the wakes that wait for that PC (a woken turn finds its login
-// and key there; another PC's catch-up leaves them), and last the settings and the files owed since the 'files' cursor
-// – the full file rescan at link-up and in the round after one whose files did not all arrive (that part's cursor moves
-// only up to the first page that did not, so a file that keeps failing never brings the whole backlog again).
-// Each part whose steps all arrived moves its cursor to the run's start; after
-// either PC changed version the cursors start from zero once (stamps.ts). A repeat with nothing owed sends nothing and
-// logs nothing. One catch-up per PC at a time – an 'online' during a run (a link swap cut its calls) ends it before its
-// next step and runs it again at once – and a run whose link is gone ends before its next step (no step or page dials
-// for it). Removing a PC drops its cursors, so a new link begins with everything again. A link that comes up or goes
-// re-places the schedules' due times (an agent's fires on one PC, tables.ts placeSchedules). At link-up and each round one mesh ping measures the link's
-// round trip and clock offset (devices/link-quality.ts – Settings › Devices and devices.list show it).
-// Owns: this wiring, the catch-up order and its rhythm. Never: decides what a link carries (home.ts) or logs content.
+// The sync between linked devices, put together once by the runtime's composition root (main.ts).
+// identity-sync P6 (30.11.2026): users, devices and the rows of the shared tables go through the version-vector sync –
+// one mechanism for every unit (engine.ts: stamps, the links' queues, link-up from the vectors; apply.ts: what arrives;
+// access.ts: who may have and change what; kinds/*: what a unit is; wakes.ts: wakes after the rows they name;
+// tombstones.ts; receipts.ts) – on the mesh methods sync.have, sync.units, sync.seen and sync.wakes, open to every link
+// (access decides by user, never by link). It runs while the numbers island knows this device and at least one other;
+// before (no numbers yet) it waits and says so once.
+// Not yet units (6b): sync.secret (secrets.ts), sync.file (files.ts with the settings and stored files' bytes), sync.login
+// (logins.ts) and sync.reading (readings.ts) – both open to every PC that shares a plan (plan-peers.ts) –, sync.tabs
+// (tabs.ts), files.path (paths.ts) and tabs.position (positions.ts), sync.roster and device.sibling (roster.ts), sync.live
+// and sync.live.cancel (live.ts), sync.ledger (ledger.ts) and sync.share (share.ts). Their catch-up still runs at link-up
+// and every REFRESH_MS (`linkUps`, `rhythm`, 'sync.round'); the waiting wakes go after their secrets and logins.
+// Owns: this wiring and the remaining catch-up order. Never: decides what a link carries (access.ts) or logs content.
 
 import type { RuntimeServices } from '../../contracts.ts';
+import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
 import type { PeerHandler } from '../rpc-peer.ts';
@@ -37,7 +23,6 @@ import { LoginSync } from './logins.ts';
 import { READING_METHOD, ReadingSync } from './readings.ts';
 import { RemotePaths } from './paths.ts';
 import { tabPositions } from './positions.ts';
-import { RowSync } from './rows.ts';
 import { SecretSync } from './secrets.ts';
 import { Stamps } from './stamps.ts';
 import { RosterSync, type RosterMesh } from './roster.ts';
@@ -54,8 +39,15 @@ import { LedgerSync } from './ledger.ts';
 import { LEDGER_METHOD } from './ledger-fetch.ts';
 import { noteMove } from '../../agents/move.ts';
 import { SHARE_METHOD, ShareSync } from './share.ts';
+import { HAVE_METHOD, SEEN_METHOD, SyncEngine, UNITS_METHOD } from './engine.ts';
+import { receiveHave, receiveSeen, receiveUnits } from './apply.ts';
+import { numberKinds } from './kinds/numbers.ts';
+import { rowKinds } from './kinds/rows.ts';
+import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
+import { sweepTombstones } from './tombstones.ts';
+import { DevicesRepo } from '../repo.ts';
 
-/** How often a link that stays up runs its catch-up again. */
+/** How often a link that stays up runs the catch-up of the parts that are no units yet (6b removes it). */
 export const REFRESH_MS = 2 * 60_000;
 
 declare module '../../../shared/api/events.ts' {
@@ -73,7 +65,7 @@ export interface SyncInput {
   tap?: WatcherTap;
 }
 
-export interface Sync { stop(): void }
+export interface Sync { stop(): void; engine?: SyncEngine }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
@@ -81,7 +73,8 @@ const errorText = (error: unknown) => String((error as Error)?.message ?? error)
 export interface LinkUpParts {
   roster?: Pick<RosterSync, 'linkUp'>;
   tabs: Pick<TabSync, 'catchUp'>;
-  rows: Pick<RowSync, 'catchUp' | 'resume'>;
+  /** The wakes that wait for that PC (wakes.ts; they also wait for its units' link-up). */
+  wakes?: { resume(peer: string): void };
   /** The agents' records (their own cursor and tick: at link-up only). */
   ledger?: Pick<LedgerSync, 'catchUp'>;
   secrets: Pick<SecretSync, 'catchUp'>;
@@ -94,9 +87,9 @@ export interface LinkUpParts {
 }
 
 /**
- * The catch-ups, one per PC at a time: `run(peer)` at link-up, `run(peer, true)` again in rhythm (skipped while a run
- * of that PC is on its way). An 'online' that comes while that PC's run is on its way (a link swap cut the calls in
- * flight) ends that run before its next step and runs it once more at once – from the cursors a complete part moved.
+ * The catch-ups of the parts that are no units yet, one per PC at a time: `run(peer)` at link-up, `run(peer, true)` again
+ * in rhythm (skipped while a run of that PC is on its way). An 'online' that comes while that PC's run is on its way (a
+ * link swap cut the calls in flight) ends that run before its next step and runs it once more at once.
  * `linked`: whether the PC's link is still up; a run whose link is gone ends before its next step.
  */
 export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<Stamps, 'pair' | 'cursor' | 'setCursor'>, parts: LinkUpParts, linked: (peer: string) => boolean): (peer: string, again?: boolean) => void {
@@ -120,13 +113,12 @@ export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<
     const steps: Array<() => Promise<unknown>> = [
       async () => parts.roster?.linkUp(peer, again).catch((error: unknown) => s.log.warn('roster not exchanged', { peer, error: errorText(error) })), // small, first: my devices know each other at once
       () => parts.tabs.catchUp(peer), // every space, every time: small, and a PC that joined has the pane at once
-      async () => { rows = (await parts.rows.catchUp(peer, since)) && rows; },
-      async () => { if (!again) await parts.ledger?.catchUp(peer); }, // after the agents rows (they name each record's writer), before the wakes
+      async () => { if (!again) await parts.ledger?.catchUp(peer); }, // before the wakes
       async () => { rows = (await parts.secrets.catchUp(peer, since)) && rows; }, // small, before the wakes: an API key travels as a secret
       () => parts.logins.catchUp(peer, again), // before the wakes, which may need it
       async () => parts.readings?.catchUp(peer, again), // small: the plans' newest numbers
       async () => parts.share?.catchUp(peer, again).catch((error: unknown) => s.log.warn('homes not shared', { peer, error: errorText(error) })), // before the wakes: a woken turn may open a page
-      async () => { woke.add(peer); parts.rows.resume(peer); await catchUpFiles(); }, // the wakes before the files
+      async () => { woke.add(peer); parts.wakes?.resume(peer); await catchUpFiles(); }, // the wakes before the files
     ];
     for (const step of steps) {
       if (!linked(peer)) { s.log.info('link-up ended, link gone', { peer }); return; } // no dial per step; the cursors stay
@@ -143,7 +135,7 @@ export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<
       running.set(peer, true);
       // A swap during the last step (the files) may have cut the wakes' hand-over: release them again on the new link
       // right after the cut call has settled, not only after the files and the rerun.
-      if (woke.delete(peer)) setTimeout(() => { if (linked(peer)) parts.rows.resume(peer); }, 0); // once per run
+      if (woke.delete(peer)) setTimeout(() => { if (linked(peer)) parts.wakes?.resume(peer); }, 0); // once per run
       return;
     }
     running.set(peer, false);
@@ -182,10 +174,46 @@ export function round(s: Pick<RuntimeServices, 'bus' | 'log'>, run: (peer: strin
   };
 }
 
+/** The version-vector sync on the mesh (see the header); undefined while the numbers island is not wired. */
+export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['register']): { engine: SyncEngine; wakes: WakeHandOver; refresh(): void; stop(): void } | undefined {
+  const numbers = s.numbers;
+  if (!numbers) { s.log.warn('sync waits: the numbers island is not wired'); return undefined; }
+  const engine = new SyncEngine(s, numbers, [...numberKinds(s, numbers), ...rowKinds(s)]);
+  const wakes = new WakeHandOver(s, engine);
+  engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
+  register(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from), EVERY_LINK);
+  register(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from), EVERY_LINK);
+  register(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from), EVERY_LINK);
+  register(WAKES_METHOD, async (params, from) => wakes.receive(params, from), EVERY_LINK);
+  let detach: (() => void) | undefined;
+  /** Attached while another device is in the numbers list: every change stamped from then on (the rest at attach). */
+  const refresh = () => {
+    const me = numbers.self();
+    const others = me ? numbers.devices().some((device) => device.n !== me.device) : false;
+    if (others && !detach) {
+      const offs = [engine.attach(), wakes.attach()];
+      detach = () => { for (const off of offs) off(); };
+    } else if (!others && detach) {
+      detach();
+      detach = undefined;
+    }
+  };
+  const offNumbers = s.bus.on('numbers.changed', ({ list, n }) => {
+    if (list !== 'devices') return;
+    refresh();
+    const device = numbers.device(n);
+    if (device?.removedAt === undefined) return;
+    engine.vectors.drop(n); // a removed device holds nothing back (tombstones.ts)
+    for (const record of new DevicesRepo(s.db).list({ includeRevoked: true })) if (record.publicKey === device.key) engine.offline(record.id);
+  });
+  refresh();
+  return { engine, wakes, refresh, stop: () => { offNumbers(); detach?.(); detach = undefined; engine.stop(); } };
+}
+
 export function startSync(input: SyncInput): Sync {
   const { s, mesh } = input;
   const stamps = new Stamps(s.db, s.clock, s.host?.app?.version);
-  const rows = new RowSync(s, stamps);
+  const units = startEngine(s, mesh.register.bind(mesh));
   const ledger = new LedgerSync(s, noteMove);
   const share = new ShareSync(s);
   const secrets = new SecretSync(s, stamps);
@@ -193,10 +221,9 @@ export function startSync(input: SyncInput): Sync {
   const logins = new LoginSync(s);
   const readings = new ReadingSync(s);
   const tabs = new TabSync(s, stamps);
-  const paths = new RemotePaths(s, rows, PATH_OPS);
+  const paths = new RemotePaths(s, units ? { item: (id) => units.engine.unitOf('files', id), take: (item, from) => receiveUnits(units.engine, { units: [item] }, from) } : undefined, PATH_OPS);
   const { add, revoke, selfInfo } = mesh;
   const roster = add && revoke && selfInfo ? new RosterSync(s, { register: mesh.register.bind(mesh), add: add.bind(mesh), revoke: revoke.bind(mesh), selfInfo: selfInfo.bind(mesh) }) : undefined;
-  mesh.register('sync.rows', (params, from) => rows.receive(params, from), EVERY_LINK); // from an employee's PC only its person's own part (employee.ts)
   mesh.register(LEDGER_METHOD, (params, from) => ledger.receive(params, from), ['ceo', 'employer']); // Konrad 26.11.2026: from my employer only its moved agents' records (ledger.ts)
   mesh.register(SHARE_METHOD, (params, from) => share.receive(params, from), ['ceo']);
   mesh.register('sync.secret', (params, from) => secrets.receive(params, from));
@@ -221,14 +248,14 @@ export function startSync(input: SyncInput): Sync {
   const refresh = () => {
     const linked = links(s.db).length > 0;
     if (linked && !detach) {
-      const offs = [rows.attach(), ledger.attach(), share.attach(), secrets.attach(), files.attach(input.tap), logins.attach(), readings.attach(), tabs.attach(), ...(roster ? [roster.attach()] : []), ...(live ? [live.attach()] : [])];
+      const offs = [ledger.attach(), share.attach(), secrets.attach(), files.attach(input.tap), logins.attach(), readings.attach(), tabs.attach(), ...(roster ? [roster.attach()] : []), ...(live ? [live.attach()] : [])];
       detach = () => { for (const off of offs) off(); };
     } else if (!linked && detach) {
       detach();
       detach = undefined;
     }
   };
-  const run = linkUps(s, stamps, { roster, tabs, rows, ledger, secrets, logins, readings, share, files }, (peer) => online.has(peer));
+  const run = linkUps(s, stamps, { roster, tabs, wakes: units?.wakes, ledger, secrets, logins, readings, share, files }, (peer) => online.has(peer));
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping (link-quality.ts)
   const each = round(s, run);
   const beat = rhythm(() => [...online], (peer) => { measure(peer); each(peer); });
@@ -237,8 +264,10 @@ export function startSync(input: SyncInput): Sync {
   const off = s.bus.on('device.upserted', (device) => {
     if (device.kind !== 'pc' || device.self) return;
     refresh();
+    units?.refresh();
     if (device.status !== 'online') {
       online.delete(device.id);
+      units?.engine.offline(device.id);
       beat.check();
       live?.linkDown(device.id);
       if (device.status === 'revoked') { stamps.dropCursor(device.id); ledger.dropCursor(device.id); place(); }
@@ -249,9 +278,10 @@ export function startSync(input: SyncInput): Sync {
     beat.check();
     place();
     live?.linkUp(device.id);
+    units?.engine.online(device.id);
     run(device.id);
     measure(device.id);
   });
   refresh();
-  return { stop: () => { off(); online.clear(); beat.stop(); unwatch?.(); detach?.(); detach = undefined; bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
+  return { engine: units?.engine, stop: () => { off(); online.clear(); beat.stop(); unwatch?.(); detach?.(); detach = undefined; units?.stop(); bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
 }

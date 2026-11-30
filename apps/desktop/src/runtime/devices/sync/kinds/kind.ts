@@ -1,0 +1,63 @@
+// What a kind of unit tells the version-vector sync (identity-sync §3.5, P6): how its state is read as it leaves this
+// device, written when an arriving change wins, removed, announced, and which local events name a changed unit. Every
+// synced thing is a kind – users and devices (numbers.ts), the rows of the shared tables (rows.ts), the owner's read marks
+// (rows.ts 'reads') – so the engine has one way to stamp, select, send and apply them all.
+// Owns: the kind contract and the wire form of a unit. Never: versions, vectors or access (units.ts, vector.ts, access.ts).
+
+import type { RuntimeServices } from '../../../contracts.ts';
+import type { EventName } from '../../../../shared/api/events.ts';
+import type { Stamp } from '../../../../shared/stamp.ts';
+import type { DeviceEntry, UserEntry } from '../../../numbers/types.ts';
+
+/** A unit's state: a JSON object (a row as it travels, a user entry …). */
+export type State = Record<string, unknown>;
+
+/** A unit as it travels: kind, key, the stamp and time of its newest change, its state (null: removed). */
+export interface Wire {
+  k: string;
+  id: string;
+  v: Stamp;
+  at: number;
+  s: State | null;
+  /** Part of a device's first link-up history (it counts as read there, wakes nobody). */
+  f?: 1;
+  /** The company a unit came from, passed between a person's own devices (access.ts, until one company per device). */
+  o?: string;
+}
+
+/** A linked device as the sync sees it: its mesh id, its number and its user. */
+export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
+
+/** How a winning change is written: `first` – part of a first link-up's history; `from` – the device it came from. */
+export interface Ctx { s: RuntimeServices; first: boolean; from: Peer }
+
+export interface Kind {
+  name: string;
+  /** The unit's state as it leaves this device; undefined: not here, or it stays here. */
+  read(key: string): State | undefined;
+  /** What of a state counts as a change (default: all of it). */
+  compared?(state: State): unknown;
+  /** Whether the unit is here at all (a row that stays here still is). */
+  has(key: string): boolean;
+  /** Every key here – the first stamping of what was here before the sync. */
+  keys(): string[];
+  /** Writes a change that won here; true when a reference it names is not here yet (it was left out). Throws: not applied. */
+  write(key: string, state: State, ctx: Ctx, existed: boolean): boolean | void;
+  /** Removes the unit (a removal that won here). */
+  drop(key: string, ctx: Ctx): void;
+  /** The service event after a write. */
+  emit(key: string, ctx: Ctx, existed: boolean): void;
+  /** A unit that became one that stays here (read says undefined while it is here) is a removal for the other devices. */
+  retract?: true;
+  /** This device's own fix-up before a local change leaves (a schedule that fires elsewhere). */
+  settle?(key: string): void;
+  /** Local events that name changed units: [event, whether they say "removed", the field with the key or keys (default id)]. */
+  events?: ReadonlyArray<readonly [EventName, boolean, string?]>;
+  /** Other local signals that name changed units of this kind (settings naming stored files …); returns the off switch. */
+  listen?(changed: Changed): () => void;
+  /** Units this state names that go first (a stored file's row before the row that names it). */
+  along?(state: State): Array<{ kind: string; key: string }>;
+}
+
+/** A local change of a unit, as the engine hears it. */
+export type Changed = (kind: string, key: string, gone?: boolean) => void;

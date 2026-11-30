@@ -56,4 +56,17 @@ export interface Numbers {
   device(n: number): DeviceEntry | undefined;
   /** The device with this public key (removed ones too – the caller decides). */
   deviceByKey(key: string): DeviceEntry | undefined;
+  /**
+   * P6 (the sync's side): stores a user or device entry that arrived from another device and won there by the version order
+   * (the sync keeps its version in its own unit index) – the island keeps its next free number above it and announces it
+   * like its own change. A local change of either list is announced on the bus as 'numbers.changed' (the sync stamps it).
+   */
+  put(entry: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void;
+}
+
+declare module '../../shared/api/events.ts' {
+  interface EventMap {
+    /** identity-sync P4/P6: a user or device entry changed on this device (made, renamed, removed …) or arrived by sync. Topic: system. */
+    'numbers.changed': { list: 'users' | 'devices'; n: number };
+  }
 }

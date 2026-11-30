@@ -141,7 +141,7 @@ test('the link-up sends the record right after the rows and before the waiting w
   const step = (name: string, done = true) => async () => { steps.push(name); return done; };
   const parts: LinkUpParts = {
     tabs: { catchUp: step('tabs') },
-    rows: { catchUp: step('rows'), resume: () => { steps.push('wakes'); } },
+    wakes: { resume: () => { steps.push('wakes'); } },
     ledger: { catchUp: step('ledger', false) },
     secrets: { catchUp: step('secrets') },
     logins: { catchUp: step('logins') },
@@ -150,6 +150,6 @@ test('the link-up sends the record right after the rows and before the waiting w
   const log = { debug() {}, info() {}, warn() {}, error() {} };
   linkUps({ clock: new ManualClock(5), log }, { pair: () => '', cursor: (peer) => cursors.get(peer), setCursor: (peer, at) => { cursors.set(peer, at); } }, parts, () => true)('dev_b');
   await settle();
-  assert.deepEqual(steps, ['tabs', 'rows', 'ledger', 'secrets', 'logins', 'wakes', 'files']);
+  assert.deepEqual(steps, ['tabs', 'ledger', 'secrets', 'logins', 'wakes', 'files']);
   assert.equal(cursors.get('dev_b'), 5, 'the record has its own cursor');
 });

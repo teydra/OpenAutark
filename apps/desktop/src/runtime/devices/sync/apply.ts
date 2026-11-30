@@ -1,0 +1,184 @@
+// What arrives from a linked device (identity-sync §3.5, P6): 'sync.have' (its vector at link-up – answered with this
+// one's), 'sync.units' (units, and with the last call of a complete batch its claim) and 'sync.seen' (vectors passed on).
+// Each unit is checked and shaped by access.ts, then applied in the fixed kind order when its version is newer than the
+// one here (stamp.ts compareVersions: the newer `at`, then the larger stamp) – written with its stamp in one transaction,
+// so its own service event finds nothing new and nothing echoes back – and passed on at once to the other linked devices.
+// A unit whose reference was not here is written again after the batch (it may have come in the same one). A unit that
+// cannot be applied is never dropped silently: it is answered as failed (the sender logs it), and the claim raises that
+// source only below it, so the next link-up brings it again. The claim raises this device's vector – only for the sources
+// the sender may vouch for (access.ts claimable). The answer is this device's vector: the sender's receipt.
+// Kept from the row sync: a member's line that arrives from their device is delivered here like a line from their phone,
+// their task status change runs the task service's path (follow-ups, wakes), the agent the company moved to their device
+// takes its SYSTEM.md along (employee.ts takeSetup), and a device that joined retires its own untouched first-run Manager
+// once the company's agents are here.
+// Owns: receiving, applying and the claim. Never: sends (the engine pushes what won) or logs a unit's content.
+
+import { WorkforceError } from '../../../shared/errors.ts';
+import { compareVersions, isStamp, parseStamp } from '../../../shared/stamp.ts';
+import { DevicesRepo } from '../repo.ts';
+import { claimable, taken, type Taken } from './access.ts';
+import { moveStatus, takeSetup } from './employee.ts';
+import type { SyncEngine } from './engine.ts';
+import { hashOf } from './units.ts';
+import { only, vectorOf } from './vector.ts';
+import type { Ctx, Peer, Wire } from './kinds/kind.ts';
+
+/** Units of one call at most (the sender's calls stay under ~1 MB). */
+const MAX_UNITS = 20_000;
+
+const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+
+function valid(engine: SyncEngine, raw: unknown): raw is Wire {
+  const wire = raw as Wire;
+  return Boolean(wire) && typeof wire.k === 'string' && engine.kinds.has(wire.k) && typeof wire.id === 'string' && wire.id.length > 0 && wire.id.length <= 300
+    && isStamp(wire.v) && typeof wire.at === 'number' && Number.isFinite(wire.at)
+    && (wire.s === null || (Boolean(wire.s) && typeof wire.s === 'object' && !Array.isArray(wire.s)));
+}
+
+/** The device a call came from, or a refusal (unknown, removed, or without a number). */
+function from(engine: SyncEngine, id: string): Peer {
+  const peer = engine.peer(id);
+  if (!peer) throw new WorkforceError('forbidden', 'This device takes no sync from that device.');
+  return peer;
+}
+
+/** 'sync.have': the other side's vector at its link-up (and the vectors it knows); answered with this device's. */
+export function receiveHave(engine: SyncEngine, params: unknown, id: string): { seen: Record<string, number>; all: Record<number, Record<string, number>> } {
+  const peer = from(engine, id);
+  const value = (params ?? {}) as { seen?: unknown; all?: unknown };
+  const self = engine.self();
+  if (engine.vectors.raise(peer.device.n, vectorOf(value.seen))) engine.seen();
+  engine.merge(value.all, self);
+  return { seen: engine.own(self), all: engine.vectors.all() };
+}
+
+/** 'sync.seen': vectors another device passed on. */
+export function receiveSeen(engine: SyncEngine, params: unknown, id: string): { ok: true } {
+  from(engine, id);
+  engine.merge((params as { all?: unknown } | undefined)?.all);
+  return { ok: true };
+}
+
+type Outcome = 'applied' | 'partial' | 'skipped';
+
+/** 'sync.units': units (applied when they win, then passed on) and, with a complete batch, the sender's claim. */
+export function receiveUnits(engine: SyncEngine, params: unknown, id: string): { seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }> } {
+  const peer = from(engine, id);
+  const self = engine.self();
+  if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
+  const { s } = engine;
+  const batch = (params ?? {}) as { units?: unknown; seen?: unknown };
+  const raw = Array.isArray(batch.units) ? batch.units.slice(0, MAX_UNITS) : [];
+  const rank = new Map(engine.order.map((name, index) => [name, index]));
+  // In the kind order (what a unit names first), within a kind in the order they were made (a line's place here).
+  const made = (wire: Wire) => (typeof wire.s?.created_at === 'number' ? wire.s.created_at : 0);
+  const arrived = raw.filter((wire): wire is Wire => valid(engine, wire))
+    .map((wire, index) => ({ wire, index })).sort((a, b) => (rank.get(a.wire.k)! - rank.get(b.wire.k)!) || made(a.wire) - made(b.wire) || a.index - b.index).map(({ wire }) => wire);
+  const failed: Array<{ k: string; id: string; why: string }> = [];
+  const fail = (wire: Wire, why: string) => {
+    failed.push({ k: wire.k, id: wire.id, why });
+    engine.holes.set(`${wire.k}/${wire.id}`, wire.v); // no claim passes it until it is here (or a newer version is)
+    s.log.warn('synced unit not applied', { kind: wire.k, key: wire.id, peer: id, error: why });
+  };
+  const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
+  const partial: Array<{ took: Taken; ctx: Ctx }> = [];
+  for (const wire of arrived) {
+    let took: Taken | undefined;
+    try { took = taken(s, wire, self, peer); } catch (error) { fail(wire, errorText(error)); continue; }
+    if (!took) continue; // not this device's to take from there (access.ts) – its version stays the sender's business
+    const ctx: Ctx = { s, first: took.wire.f === 1 && !took.person, from: peer };
+    const existed = engine.kinds.get(wire.k)!.has(wire.id);
+    const outcome = applyOne(engine, took.wire, ctx, existed);
+    if (typeof outcome === 'object') { fail(wire, outcome.failed); continue; }
+    engine.holes.delete(`${wire.k}/${wire.id}`); // here now, or a version at least as new is
+    if (outcome === 'skipped') continue;
+    applied.push({ took, existed, ctx });
+    if (outcome === 'partial') partial.push({ took, ctx });
+  }
+  // A unit written without a reference that came later in the same batch is written again, once.
+  for (const { took, ctx } of partial) {
+    const kind = engine.kinds.get(took.wire.k)!;
+    try { s.db.tx(() => { kind.write(took.wire.id, took.wire.s!, ctx, true); }); } catch (error) { s.log.warn('synced unit not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
+  }
+  for (const { took, existed, ctx } of applied) announce(engine, took, existed, ctx, self.id);
+  for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
+  for (const { took } of applied) engine.push(took.wire, id);
+  if (applied.some(({ took }) => took.wire.k === 'agents' && took.wire.f === 1 && peer.user.role === 'ceo')) retireSeed(engine, new DevicesRepo(s.db).get(id)?.pairedAt ?? s.clock.now());
+  if (batch.seen !== undefined) {
+    const claim = only(vectorOf(batch.seen), claimable(peer, self));
+    for (const stamp of engine.holes.values()) { // a unit that failed here keeps its source below it, whoever claims
+      const parts = parseStamp(stamp)!;
+      const source = `${parts.user}.${parts.device}`;
+      if (source in claim) claim[source] = Math.min(claim[source], parts.counter - 1);
+    }
+    if (engine.vectors.raise(self.device.n, claim)) engine.seen();
+  }
+  return { seen: engine.own(self), ...(failed.length ? { failed } : {}) };
+}
+
+/** Writes one unit when it is newer than the version here; its index row in the same transaction. */
+function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean): Outcome | { failed: string } {
+  const local = engine.units.get(wire.k, wire.id);
+  if (local && compareVersions({ at: wire.at, v: wire.v }, local) <= 0) return 'skipped'; // here already, or older than the one here
+  const kind = engine.kinds.get(wire.k)!;
+  const key = `${wire.k}/${wire.id}`;
+  engine.quiet.add(key);
+  try {
+    return engine.s.db.tx(() => {
+      if (wire.s === null) {
+        if (existed) kind.drop(wire.id, ctx);
+        engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: true, h: '' });
+        return 'applied' as const;
+      }
+      const missing = kind.write(wire.id, wire.s, ctx, existed);
+      const after = kind.read(wire.id);
+      const state = after ?? wire.s;
+      engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: false, h: hashOf(kind.compared ? kind.compared(state) : state) });
+      return missing ? 'partial' as const : 'applied' as const;
+    });
+  } catch (error) {
+    return { failed: errorText(error) };
+  } finally {
+    engine.quiet.delete(key);
+  }
+}
+
+/** The service event of an applied unit, and what follows from it here (see the header). */
+function announce(engine: SyncEngine, took: Taken, existed: boolean, ctx: Ctx, self: string): void {
+  const { s } = engine;
+  const wire = took.wire;
+  if (wire.s === null) return;
+  try {
+    if (took.scoped) takeSetup(s, { t: wire.k, id: wire.id, row: wire.s }, self); // the agent the company moved here: its SYSTEM.md (never throws)
+    engine.kinds.get(wire.k)!.emit(wire.id, ctx, existed);
+    // Written on a member's device, where no agent of this company runs: delivered here, like a line from their phone.
+    if (took.person && wire.k === 'messages' && !existed) { const message = s.chats.message(wire.id); if (message) s.delivery.onMessage(message); }
+  } catch (error) {
+    s.log.warn('synced unit not announced', { kind: wire.k, key: wire.id, error: errorText(error) });
+  }
+}
+
+/**
+ * This device joined the company and its agents are here: its own first-run Manager, untouched (made here before the
+ * link, template 'manager', no message from a person in its chats), is archived and its own chats removed – both travel
+ * like any change – so the company keeps one chief of staff.
+ */
+function retireSeed(engine: SyncEngine, linkedAt: number): void {
+  const { s } = engine;
+  const db = s.db;
+  const seed = db.get<{ id: string }>(
+    `SELECT a.id FROM agents a WHERE a.device_id IS NULL AND a.archived_at IS NULL AND a.template = 'manager' AND a.created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM members x JOIN messages m ON m.conversation_id = x.conversation_id WHERE x.member_id = a.id AND m.author_kind = 'human')
+     ORDER BY a.created_at LIMIT 1`, [linkedAt])?.id;
+  if (!seed || !db.get('SELECT 1 FROM agents WHERE archived_at IS NULL AND id <> ?', [seed])) return;
+  try {
+    const chats = db.all<{ id: string }>(
+      `SELECT conversation_id AS id FROM members WHERE member_id = ?
+         AND conversation_id NOT IN (SELECT conversation_id FROM members WHERE kind = 'agent' AND member_id <> ?)`, [seed, seed]);
+    s.org.archive(seed);
+    for (const chat of chats) s.chats.remove(chat.id);
+    s.log.info('own first-run Manager retired', { agentId: seed, chats: chats.length });
+  } catch (error) {
+    s.log.warn('own first-run Manager not retired', { agentId: seed, error: errorText(error) });
+  }
+}

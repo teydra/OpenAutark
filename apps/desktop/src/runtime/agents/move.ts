@@ -4,7 +4,7 @@
 // - It left this PC: its work here stops at once like the person's Stop – the main-lane turn and its call in flight are
 //   cut (review M5), except the agent's own agents.update device call, whose turn ends right after it returns – with a
 //   continue-wake, and its parts stop (dispatcher.leave); then its record goes to my other PCs (devices/sync/ledger.ts
-//   flushLedger), and only then its wakes go to its new PC – rows.ts handOver holds them while the agent is `leaving`.
+//   flushLedger), and only then its wakes go to its new PC – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Part 2: an agent that is at home on several PCs (Agent.homes) keeps this PC as one of them (stayHome), and its
 //   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/share.ts shareNow).
 // - It came here: its native sessions here are stale (the next turn rebuilds them from the record), the record sync

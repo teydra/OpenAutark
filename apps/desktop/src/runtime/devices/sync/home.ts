@@ -44,7 +44,7 @@ export function isCeoPc(db: RuntimeServices['db'], id: string): boolean {
 
 /**
  * Konrad 24.11.2026: whether `id` is an employee's PC linked here – a company agent moved there runs there only; no wake
- * travels on that link and nothing the agent writes there comes back, so a wake for it here is void (rows.ts handOver).
+ * travels on that link and nothing the agent writes there comes back, so a wake for it here is void (wakes.ts handOver).
  */
 export function onEmployeePc(db: RuntimeServices['db'], id: string): boolean {
   return linkOf(new DevicesRepo(db).get(id))?.kind === 'employee';

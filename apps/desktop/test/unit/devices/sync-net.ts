@@ -1,59 +1,204 @@
-// The fake mesh of the row sync tests (sync-rows*.test.ts): in-memory PCs (the chat harness each) whose calls pass
-// JSON like the real channel; `up` takes every link down at once.
+// The fake mesh of the sync tests: in-memory devices (the chat harness each) whose calls pass JSON like the real channel,
+// each with the version-vector sync (devices/sync/engine.ts) and a small numbers island of its own (FakeNumbers: the
+// users and devices lists, this device's counter – the real one is P4's). `link` pairs two devices and brings their
+// link up (both sides' link-up), `up` takes every link down at once; `sync.catchUp(peer)` brings one link up again and
+// waits until its link-up is complete.
+// Owns: the rig. Never: a real channel or a real numbers island.
 
 import { harness } from '../chat/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { RowSync } from '../../../src/runtime/devices/sync/rows.ts';
 import { Stamps } from '../../../src/runtime/devices/sync/stamps.ts';
+import { SyncEngine, HAVE_METHOD, SEEN_METHOD, UNITS_METHOD } from '../../../src/runtime/devices/sync/engine.ts';
+import { receiveHave, receiveSeen, receiveUnits } from '../../../src/runtime/devices/sync/apply.ts';
+import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
+import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
+import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
+import { sweepTombstones } from '../../../src/runtime/devices/sync/tombstones.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
+import type { Bus } from '../../../src/runtime/bus.ts';
+import type { DeviceEntry, Numbers, UserEntry } from '../../../src/runtime/numbers/types.ts';
+import type { Stamp } from '../../../src/shared/stamp.ts';
 
 export const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
-  id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
+  id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, publicKey: `key_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
 });
+
+/** A numbers island in memory: its own copy of the two lists (they travel by sync) and this device's counter. */
+export class FakeNumbers implements Numbers {
+  readonly userList = new Map<number, UserEntry>();
+  readonly deviceList = new Map<number, DeviceEntry>();
+  private readonly counters = new Map<number, number>();
+  me: { user: number; device: number };
+  private readonly bus: Bus;
+  constructor(bus: Bus, me: { user: number; device: number }) { this.bus = bus; this.me = me; }
+  self() { return this.me; }
+  next(user = this.me.user): Stamp {
+    const counter = (this.counters.get(user) ?? 0) + 1;
+    this.counters.set(user, counter);
+    return `${user}.${this.me.device}.${counter}`;
+  }
+  counter(user = this.me.user) { return this.counters.get(user) ?? 0; }
+  users() { return [...this.userList.values()]; }
+  user(n: number) { return this.userList.get(n); }
+  userOf(ref: string) { return this.users().find((user) => user.ref === ref); }
+  devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || device.removedAt === undefined); }
+  device(n: number) { return this.deviceList.get(n); }
+  deviceByKey(key: string) { return [...this.deviceList.values()].find((device) => device.key === key); }
+  put(input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void {
+    if (input.list === 'users') this.userList.set(input.entry.n, input.entry); else this.deviceList.set(input.entry.n, input.entry);
+    this.bus.emit('numbers.changed', { list: input.list, n: input.entry.n });
+  }
+  /** Knows an entry without announcing it (what pairing put here, as P5 will). */
+  know(input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void {
+    if (input.list === 'users') this.userList.set(input.entry.n, input.entry); else this.deviceList.set(input.entry.n, input.entry);
+  }
+}
+
+export const OWNER: UserEntry = { n: 1, kind: 'human', name: 'Owner', role: 'ceo', ref: 'human', status: 'active' };
 
 export class Net {
   readonly pcs = new Map<string, Pc>();
   up = true;
   readonly calls: Array<{ from: string; to: string; method: string; params: unknown }> = [];
+  /** How many 'sync.seen' calls passed vectors on (not in `calls`). */
+  gossip = 0;
+  /** Pairs of devices whose link is down ('a|b', both orders) while the rest of the net is up. */
+  readonly apart = new Set<string>();
+  /** Takes the link between two devices down (`together` brings it back; the link-ups are the test's to start). */
+  part(a: { id: string }, b: { id: string }): void { this.apart.add(`${a.id}|${b.id}`); this.apart.add(`${b.id}|${a.id}`); for (const [x, y] of [[a.id, b.id], [b.id, a.id]]) this.pcs.get(x)?.sync.engine.offline(y); }
+  together(a: { id: string }, b: { id: string }): void { this.apart.delete(`${a.id}|${b.id}`); this.apart.delete(`${b.id}|${a.id}`); }
+  readonly users = new Map<number, UserEntry>([[1, OWNER]]);
+  readonly devices = new Map<string, DeviceEntry>();
+  /** A member user for a person id (made once). */
+  member(person: string, name = person): UserEntry {
+    const known = [...this.users.values()].find((user) => user.ref === person);
+    if (known) return known;
+    const user: UserEntry = { n: this.users.size + 1, kind: 'human', name, role: 'member', ref: person, status: 'active' };
+    this.users.set(user.n, user);
+    for (const pc of this.pcs.values()) pc.numbers.know({ list: 'users', entry: user });
+    return user;
+  }
 }
 
 export type Pc = ReturnType<typeof makePc>;
 
-/** One PC on `net`; `flushMs`: how long its changes gather (0: at once, like before the gathering). */
-export function makePc(net: Net, id: string, flushMs = 0) {
+/** One device on `net`; `flushMs`: how long its changes gather (0: at once); `kind` 'phone' or 'web' keeps a window. */
+export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: DeviceEntry['kind']; user?: number } = {}) {
   const h = harness();
   const repo = new DevicesRepo(h.db);
   repo.upsert(record(id, { self: true }));
+  const device: DeviceEntry = { n: net.devices.size + 1, user: options.user ?? 1, kind: options.kind ?? 'pc', name: id, key: `key_${id}`, commOnly: false, addedAt: h.clock.now() };
+  net.devices.set(id, device);
+  const numbers = new FakeNumbers(h.bus, { user: device.user, device: device.n });
+  for (const user of net.users.values()) numbers.know({ list: 'users', entry: user });
+  numbers.know({ list: 'devices', entry: device });
+  h.services.numbers = numbers;
   const handlers = new Map<string, (params: unknown, from: string) => Promise<unknown>>();
   h.services.devices = {
     self: () => repo.self()!,
     list: () => repo.list(),
-    online: (peer: string) => net.up && net.pcs.has(peer),
+    online: (peer: string) => net.up && net.pcs.has(peer) && !net.apart.has(`${id}|${peer}`),
     call: async (peer: string, method: string, params: unknown) => {
       const target = net.pcs.get(peer);
-      if (!net.up || !target) throw new WorkforceError('unavailable', 'offline');
-      const copy = JSON.parse(JSON.stringify(params)) as unknown;
-      net.calls.push({ from: id, to: peer, method, params: copy });
+      if (!net.up || !target || net.apart.has(`${id}|${peer}`)) throw new WorkforceError('unavailable', 'offline');
+      const copy = JSON.parse(JSON.stringify(params ?? null)) as unknown;
+      if (method !== SEEN_METHOD) net.calls.push({ from: id, to: peer, method, params: copy }); // vectors passed on are no traffic a test counts
+      else net.gossip++;
       const handler = target.handlers.get(method);
-      if (!handler) throw new WorkforceError('not_found', `Unknown peer method ${method}.`); // a PC of an older version, like rpc-peer.ts answers
-      return handler(copy, id);
+      if (!handler) throw new WorkforceError('not_found', `Unknown peer method ${method}.`);
+      inflight++;
+      let answer: unknown;
+      try { answer = await handler(copy, id); } finally { inflight--; }
+      if (!net.up) throw new WorkforceError('unavailable', 'offline'); // the answer was lost on the way back
+      return JSON.parse(JSON.stringify(answer ?? null)) as unknown;
     },
   } as unknown as DeviceService;
   const stamps = new Stamps(h.db, h.clock);
-  const sync = new RowSync(h.services, stamps, flushMs);
-  handlers.set('sync.rows', (params, from) => sync.receive(params, from));
-  const detach = sync.attach();
+  const started = startSync(h, numbers, handlers, flushMs);
   h.scheduler.start();
-  const pc = { id, h, repo, sync, handlers, stamps, detach };
+  const pc = {
+    id, h, repo, handlers, stamps, numbers, device, sync: started.sync, detach: started.detach,
+    /** The device restarts: its sync stops and starts again on the same database (links come up when asked). */
+    restart: () => { pc.detach(); const again = startSync(h, numbers, handlers, flushMs); pc.sync = again.sync; pc.detach = again.detach; return again.sync; },
+  };
   net.pcs.set(id, pc);
+  nets.set(pc, net);
   return pc;
 }
 
-/** `b` joins `a` (as an employee of `person` when given). */
-export function link(a: Pc, b: Pc, person?: string): void {
-  a.repo.upsert(record(b.id, person ? { personId: person } : {}));
-  b.repo.upsert(record(a.id, { joinedAs: person ? 'employee' : 'ceo', pairedAt: b.h.clock.now() }));
+/** The sync of one device on its harness: the engine, the wakes' hand-over and the peer methods. */
+function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, flushMs: number) {
+  const engine = new SyncEngine(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { flushMs, tellMs: 0 });
+  const wakes = new WakeHandOver(h.services, engine);
+  engine.onSeen = () => { sweepTombstones(engine.units, engine.vectors, numbers); };
+  handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
+  handlers.set(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from));
+  handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));
+  handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
+  const sync = {
+    engine,
+    wakes,
+    /** Brings the link to `peer` up (again) and waits until its link-up is complete; true when it is. */
+    catchUp: async (peer: string, _since?: number): Promise<boolean> => {
+      engine.online(peer);
+      for (let i = 0; i < 200 && !engine.steady(peer) && engine.links.has(peer); i++) await new Promise((resolve) => setTimeout(resolve, 1));
+      return engine.steady(peer);
+    },
+    /** `peer`'s link-up reached its wakes (a wake for a device that is online but not linked brings its link up first, wakes.ts). */
+    resume: (peer?: string) => wakes.resume(peer),
+    receive: async (params: unknown, from: string) => receiveUnits(engine, params, from),
+    /** A stored file's row as it travels, and taking one (paths.ts FileRows). */
+    item: (fileId: string) => engine.unitOf('files', fileId),
+    take: (item: unknown, from: string) => receiveUnits(engine, { units: [item] }, from),
+  };
+  const offs = [engine.attach(), wakes.attach()];
+  return { sync, detach: () => { for (const off of offs) off(); engine.stop(); } };
 }
 
-export const settle = async (): Promise<void> => { for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 2)); };
+const nets = new WeakMap<object, Net>();
+
+/** `b` joins `a` (as an employee of `person` when given); both know each other's number, and the link comes up. */
+export function link(a: Pc, b: Pc, person?: string): void {
+  const net = nets.get(a);
+  if (person && net) {
+    const user = net.member(person);
+    b.device.user = user.n;
+    b.numbers.me = { user: user.n, device: b.device.n };
+  }
+  a.repo.upsert(record(b.id, person ? { personId: person } : {}));
+  b.repo.upsert(record(a.id, { joinedAs: person ? 'employee' : 'ceo', pairedAt: b.h.clock.now() }));
+  for (const pc of [a, b]) for (const other of [a, b]) pc.numbers.know({ list: 'devices', entry: other.device });
+  if (net) for (const pc of [a, b]) for (const user of net.users.values()) pc.numbers.know({ list: 'users', entry: user });
+  a.sync.engine.online(b.id);
+  b.sync.engine.online(a.id);
+}
+
+/** Every link of every device goes down and – when `up` – comes up again (a fresh link-up each). */
+export function relink(net: Net): void {
+  for (const pc of net.pcs.values()) for (const peer of [...pc.sync.engine.links.keys()]) pc.sync.engine.offline(peer);
+  for (const pc of net.pcs.values()) for (const record of pc.repo.list({ kinds: ['pc'] })) if (!record.self && net.pcs.has(record.id)) pc.sync.engine.online(record.id);
+}
+
+/** The units calls that carried units (of `kind`, when given; 'rows': any but the numbers lists), as 'from>to'. */
+export function unitCalls(net: Net, kind?: string): string[] {
+  const counts = (k: string) => !kind || (kind === 'rows' ? k !== 'users' && k !== 'devices' : k === kind);
+  return net.calls.filter((call) => call.method === UNITS_METHOD && ((call.params as { units?: Array<{ k: string }> }).units ?? []).some((unit) => counts(unit.k)))
+    .map((call) => `${call.from}>${call.to}`);
+}
+
+/** The units of `kind` one call carried (its states, in the order sent). */
+export function unitsIn(call: { params: unknown }, kind: string): Array<Record<string, unknown> | null> {
+  return ((call.params as { units?: Array<{ k: string; s: Record<string, unknown> | null }> }).units ?? []).filter((unit) => unit.k === kind).map((unit) => unit.s);
+}
+
+/** Calls on their way on any net (settle waits until none is). */
+let inflight = 0;
+
+/** Until no call is on its way for a few timer rounds (gathered pushes and passed-on vectors fire on 0 ms timers). */
+export const settle = async (): Promise<void> => {
+  for (let i = 0, quiet = 0; i < 300 && (quiet < 4 || i < 6); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    quiet = inflight === 0 ? quiet + 1 : 0;
+  }
+};

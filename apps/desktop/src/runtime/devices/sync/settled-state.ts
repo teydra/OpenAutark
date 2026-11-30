@@ -1,7 +1,7 @@
 // What a PC that goes on with an agent needs besides its record (Umzug part 2, review R3 M1): a fingerprint of the
 // agent's state as the sync between my PCs already keeps it on each of them –
 // - its chats: per chat it is a member of, the number of messages, the newest written and edited time and how many are
-//   not final (rows of sync.rows; a message's seq is each PC's own and stays out);
+//   not final (rows of the version-vector sync; a message's seq is each PC's own and stays out);
 // - its tasks: those given to it or made by it – id, status, title, the size of notes and result, when completed;
 // - its files: what the file sync's manifest (kv 'sync.files') holds under agents/<id>/ and memory/ – path and sha256
 //   (a removal, sha '', stays out: a PC that never had the file holds no entry).

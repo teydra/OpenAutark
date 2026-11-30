@@ -16,12 +16,13 @@ import { sql as baseline } from './migrations/113-baseline.ts';
 import { sql as managedPaths } from './migrations/114-managed-paths.ts';
 import { sql as splitPick } from './migrations/115-split-pick.ts';
 import { sql as calendarMeeting } from './migrations/116-calendar-meeting.ts';
+import { sql as syncUnits } from './migrations/122-sync-units.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (116 now).
+ * number above the highest one used so far (122 now).
  */
 export interface Migration {
   version: number;
@@ -61,6 +62,7 @@ const MIGRATIONS: Migration[] = [
   { version: 114, name: 'managed-paths', sql: managedPaths }, // 0.3.19 masked engine shell: managed_paths (where Autark left a native session, this PC only), catalog_epoch
   { version: 115, name: 'split-pick', sql: splitPick }, // 29.11.2026: splits.pick – what a fork part's copy of the record starts without
   { version: 116, name: 'calendar-meeting', sql: calendarMeeting }, // 29.11.2026 every kind of calendar: calendar_events.meeting (place, join link, people, the person's answer)
+  { version: 122, name: 'sync-units', sql: syncUnits }, // identity-sync P6a: the version-vector sync's unit index and vectors (devices/sync)
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

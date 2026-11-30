@@ -3,7 +3,7 @@
 // files.uploadPath name that PC in `device`, and this PC asks it – when its link is down at once "<name> is offline",
 // so the tab says so calmly and its next look tries again. The other PC answers with its own file-tab rules
 // (rpc/handlers/files-path.ts PATH_OPS – a stamp conflict stays a conflict). A media file it stores ('store') comes back
-// with its `files` row, which this PC takes like a synced row (rows.ts); the bytes follow when first shown (blobs.ts
+// with its `files` row, which this PC takes like a synced unit (apply.ts); the bytes follow when first shown (blobs.ts
 // needBlob pulls them from there). One mesh frame holds at most 8 MiB (channel.ts) and a larger one closes the whole
 // link, so a save that cannot fit stays here with a clear answer, and a read whose text would not fit answers 'large'.
 // B-081: a missing path's `near` (its similar paths, found there) comes back as it is; 'root' answers that PC's <data>,
@@ -43,7 +43,8 @@ import { isCeoPc, linkOf } from './home.ts';
 import { gateOtherPcs } from '../other-pcs.ts';
 import { reach } from '../../pane/shares.ts';
 import { callPc } from '../../pane/relay.ts';
-import type { RowSync } from './rows.ts';
+/** How a stored file's row comes along (the version-vector sync: engine.ts unitOf, apply.ts receiveUnits). */
+export interface FileRows { item(id: string): unknown; take(item: unknown, from: string): unknown }
 
 export type PathOp = 'read' | 'write' | 'list' | 'store' | 'root';
 type Obj = Record<string, unknown>;
@@ -59,10 +60,10 @@ const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(val
 
 export class RemotePaths {
   private readonly s: RuntimeServices;
-  private readonly rows: RowSync;
+  private readonly rows: FileRows | undefined;
   private readonly ops: PathOps;
 
-  constructor(s: RuntimeServices, rows: RowSync, ops: PathOps) {
+  constructor(s: RuntimeServices, rows: FileRows | undefined, ops: PathOps) {
     this.s = s;
     this.rows = rows;
     this.ops = ops;
@@ -82,7 +83,9 @@ export class RemotePaths {
     if (op !== 'store') return answer;
     const { ref, item } = (plain(answer) ? answer : {}) as { ref?: FileRef; item?: unknown };
     if (!ref) throw new WorkforceError('unavailable', `${name} did not send the file.`);
-    if (item) await this.rows.receive({ items: [item] }, device).catch((error: unknown) => this.s.log.info('stored file row not taken', { id: ref.id, error: String((error as Error)?.message ?? error) }));
+    if (item && this.rows) {
+      try { this.rows.take(item, device); } catch (error) { this.s.log.info('stored file row not taken', { id: ref.id, error: String((error as Error)?.message ?? error) }); }
+    }
     return ref;
   }
 
@@ -106,7 +109,7 @@ export class RemotePaths {
     if (op !== 'store') throw new WorkforceError('bad_request', 'Unknown file request.');
     if (Object.keys(rest).some((key) => key !== 'path') || typeof rest.path !== 'string' || !path.isAbsolute(rest.path)) throw new WorkforceError('bad_request', 'A stored file needs its absolute path.');
     const ref = await this.s.files.putPath(rest.path);
-    return { ref, item: this.rows.fileItem(ref.id) };
+    return { ref, item: this.rows?.item(ref.id) };
   }
 
   /** This PC's gate for a linked PC's file request (see the header); throws 'forbidden' with the refusal's text. */

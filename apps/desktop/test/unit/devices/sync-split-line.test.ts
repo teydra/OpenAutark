@@ -5,13 +5,12 @@
 // when the rows' call of a link-up was cut (a link swap) and the link-up went on to its wakes, when another wake for the
 // agent came while rows were still owed, and after a restart. And a link-up without a cursor (none completed yet) sent
 // every row as history, which moves a caught-up member's mark past it: history is what was there before the link.
+// identity-sync P6: a wake goes in the device's sync queue after its link-up (engine.ts after) – the rows it names first.
 // Owns: these assertions only. Never: a real mesh.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groupWakes, isStaleMessageGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
-import { linkUps } from '../../../src/runtime/devices/sync/service.ts';
-import { RowSync } from '../../../src/runtime/devices/sync/rows.ts';
 import { agent } from '../chat/harness.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
@@ -83,8 +82,8 @@ test('a line the agent read stays read: the same rows coming again move no mark 
 /** What A held of the chat each time a wake for Jonas arrived there: the lines of others behind his read mark. */
 function wakesOn(a: Pc, chatId: string): string[][] {
   const seen: string[][] = [];
-  const receive = a.handlers.get('sync.rows')!;
-  a.handlers.set('sync.rows', async (params, from) => {
+  const receive = a.handlers.get('sync.wakes')!;
+  a.handlers.set('sync.wakes', async (params, from) => {
     const result = await receive(params, from);
     if ((params as { wakes?: unknown[] }).wakes?.length) seen.push(unseen(a, chatId));
     return result;
@@ -97,25 +96,20 @@ function cutRows(b: Pc): void {
   const devices = b.h.services.devices as { call(peer: string, method: string, params: unknown): Promise<unknown> };
   const call = devices.call;
   devices.call = async (peer, method, params) => {
-    if (!(params as { items?: Array<{ t: string }> }).items?.some((item) => item.t === 'messages')) return call(peer, method, params);
+    if (!(params as { units?: Array<{ k: string }> }).units?.some((unit) => unit.k === 'messages')) return call(peer, method, params);
     devices.call = call;
     throw new Error('The link dropped while the call ran.');
   };
 }
 
-const quiet = { catchUp: async () => true };
-
 test('a link-up whose rows were cut does not let the wake overtake its line: the rows go first, then the wake', async () => {
-  const { a, b, chat, cursor } = await apart();
+  const { a, b, chat } = await apart();
   const arrived = wakesOn(a, chat.id);
   cutRows(b);
-  b.stamps.setCursor('dev_a', cursor);
-  const done: string[] = [];
-  const log = { debug() {}, warn() {}, error() {}, info: (message: string) => { done.push(message); } };
-  linkUps({ clock: b.h.clock, log }, b.stamps, { tabs: quiet, rows: b.sync, secrets: quiet, logins: quiet, files: quiet }, () => true)('dev_a');
+  assert.equal(await b.sync.catchUp('dev_a'), false, 'the link-up broke at its lines: incomplete');
+  assert.deepEqual(arrived, [], 'no wake went without its line');
+  b.sync.resume('dev_a'); // the wakes that wait for A: its link-up comes first
   for (let i = 0; i < 5; i++) await settle();
-  assert.ok(done.includes('linked PC caught up'), 'the link-up ran to its end');
-  assert.equal(b.stamps.cursor('dev_a'), cursor, 'incomplete: its cursor stays');
   assert.deepEqual(arrived, [['while A is gone']], 'the wake arrived once, with its line there');
   assert.equal(b.h.wakes.pending(JONAS), 0);
   const groups = groupWakes(a.h.wakes.claim(JONAS));
@@ -136,10 +130,7 @@ test('another wake for the agent while its PC still lacks rows from here takes t
 test('after a restart a waiting wake goes with the rows that PC lacks; a catch-up that fails keeps it here for the link-up', async () => {
   const { a, b, chat } = await apart();
   const arrived = wakesOn(a, chat.id);
-  b.detach(); // B restarts: what A has of B's rows is unknown again
-  const sync = new RowSync(b.h.services, b.stamps, 0);
-  b.handlers.set('sync.rows', (params, from) => sync.receive(params, from));
-  const off = sync.attach();
+  const sync = b.restart(); // B restarts: no link is up, its vectors and units are where they were
   cutRows(b);
   sync.resume('dev_a');
   for (let i = 0; i < 3; i++) await settle();
@@ -149,5 +140,4 @@ test('after a restart a waiting wake goes with the rows that PC lacks; a catch-u
   for (let i = 0; i < 3; i++) await settle();
   assert.deepEqual(arrived, [['while A is gone']]);
   assert.equal(b.h.wakes.pending(JONAS), 0);
-  off();
 });

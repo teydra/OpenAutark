@@ -20,8 +20,8 @@ import { ManualClock, memoryDb, recordingBus, silentLog } from './fakes.ts';
 import { record } from './sync-net.ts';
 
 const START = 1_000_000;
-const FULL = ['roster', 'tabs', 'rows', 'ledger', 'secrets', 'logins', 'share', 'wakes', 'files'];
-const AGAIN = ['roster', 'tabs', 'rows', 'secrets', 'logins', 'share', 'wakes', 'files'];
+const FULL = ['roster', 'tabs', 'ledger', 'secrets', 'logins', 'share', 'wakes', 'files'];
+const AGAIN = ['roster', 'tabs', 'secrets', 'logins', 'share', 'wakes', 'files'];
 
 function fixture() {
   const clock = new ManualClock(START);
@@ -40,7 +40,7 @@ function fixture() {
   const step = (name: string) => async (peer: string, since?: unknown): Promise<boolean> => {
     const key = `${name}:${peer}`;
     steps.push(key);
-    if (name === 'rows') sinces.push(since as number | undefined);
+    if (name === 'secrets') sinces.push(since as number | undefined);
     if (holds.has(key)) await new Promise<void>((resolve) => waiting.set(key, resolve));
     const fail = fails.get(key);
     if (fail instanceof Error) throw fail;
@@ -49,7 +49,7 @@ function fixture() {
   const parts: LinkUpParts = {
     roster: { linkUp: async (peer, again) => { flags.push({ step: 'roster', again }); await step('roster')(peer); } },
     tabs: { catchUp: step('tabs') },
-    rows: { catchUp: step('rows'), resume: (peer) => { steps.push(`wakes:${peer}`); } },
+    wakes: { resume: (peer) => { steps.push(`wakes:${peer}`); } },
     ledger: { catchUp: step('ledger') },
     secrets: { catchUp: step('secrets') },
     logins: { catchUp: async (peer, again) => { flags.push({ step: 'logins', again }); return step('logins')(peer); } },
@@ -118,7 +118,7 @@ test('22.11.2026: each part moves its own cursor – a file that keeps failing n
   f.run('dev_b', true);
   await idle();
   assert.deepEqual(f.sinces, [undefined, START], 'the next run owes only the rows since then');
-  f.fails.set('rows:dev_b', false);
+  f.fails.set('secrets:dev_b', false);
   f.fails.delete('files:dev_b');
   f.clock.advance(1_000);
   f.run('dev_b', true);
@@ -155,11 +155,11 @@ test('22.11.2026 review: files that did not all arrive move their cursor up to t
 
 test('22.11.2026: a catch-up in rhythm is skipped while a run of that PC is on its way; a link swap still runs it again', async () => {
   const f = fixture();
-  f.holds.add('rows:dev_b');
+  f.holds.add('secrets:dev_b');
   f.run('dev_b');
   await idle();
   f.run('dev_b', true);
-  f.release('rows:dev_b');
+  f.release('secrets:dev_b');
   await idle();
   assert.deepEqual(f.of('dev_b'), FULL, 'the run on its way brings the same');
   f.holds.add('tabs:dev_b');
@@ -227,15 +227,15 @@ test('B-087: the wakes wait until the secrets and the logins have arrived, not j
 test('B-087: a run whose link is gone ends before its next step, the cursor where it was; the next link-up owes it all', async () => {
   const f = fixture();
   f.cursors.set('dev_b/rows', 100); // an earlier link-up
-  f.holds.add('rows:dev_b');
+  f.holds.add('secrets:dev_b');
   f.run('dev_b');
   await idle();
   f.run('dev_b'); // the link came up once more ...
   f.linked.delete('dev_b'); // ... and went again while the rows went
-  f.fails.set('rows:dev_b', false);
-  f.release('rows:dev_b');
+  f.fails.set('secrets:dev_b', false);
+  f.release('secrets:dev_b');
   await idle();
-  assert.deepEqual(f.steps, ['roster:dev_b', 'tabs:dev_b', 'rows:dev_b'], 'no secrets, logins, wakes or files are dialed for');
+  assert.deepEqual(f.steps, ['roster:dev_b', 'tabs:dev_b', 'ledger:dev_b', 'secrets:dev_b'], 'no logins, wakes or files are dialed for');
   assert.equal(f.cursors.get('dev_b/rows'), 100, 'the cursor stays');
   assert.deepEqual(f.said('link-up ended, link gone'), [{ peer: 'dev_b' }]);
   assert.deepEqual(f.said('linked PC caught up'), [], 'and no run follows while the link is gone');
@@ -244,7 +244,7 @@ test('B-087: a run whose link is gone ends before its next step, the cursor wher
   f.linked.add('dev_b');
   f.run('dev_b'); // the link is back
   await idle();
-  assert.deepEqual(f.steps.slice(3).map((entry) => entry.split(':')[0]), FULL);
+  assert.deepEqual(f.steps.slice(4).map((entry) => entry.split(':')[0]), FULL);
   assert.deepEqual(f.sinces, [100, 100], 'everything since the old cursor again');
   assert.equal(f.cursors.get('dev_b/rows'), START);
 });

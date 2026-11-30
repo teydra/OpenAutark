@@ -114,6 +114,7 @@ test('21.11.2026: an employee\'s PC reads a colleague\'s shared file through the
   const two = makePc(net, 'dev_e2');
   link(company, one, 'per_1');
   link(company, two, 'per_2');
+  await settle(); // the link-ups are done
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-relay-paths-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const pc of [one, two]) {
@@ -200,6 +201,7 @@ test('a save too large for one frame between the PCs stays here with a clear ans
   t.after(done);
   const note = path.join(dir, 'big.md');
   writeFileSync(note, 'small');
+  await settle(); // the link-up is done
   const calls = net.calls.length;
   await assert.rejects(onDevice(ctxOf(b), { path: note, text: 'x'.repeat(8 * 1024 * 1024), device: a.id }, 'write', PATH_OPS.write),
     (error: unknown) => code('bad_request')(error) && /too large to save on dev_a/.test((error as Error).message));
