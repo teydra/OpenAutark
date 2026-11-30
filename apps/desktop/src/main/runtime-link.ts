@@ -7,6 +7,7 @@
 import type { RuntimeStatus } from '../shared/api/desktop.ts';
 import type { EventMap, EventName } from '../shared/api/events.ts';
 import type { MainToRuntime, PointerMessage, PowerEvent, SideViewMessage } from '../shared/api/host-bridge.ts';
+import { timersOf, type TimerHooks } from './timers.ts';
 import { RpcClient } from './runtime/rpc-client.ts';
 import type { PortLike } from './runtime/rpc-client.ts';
 
@@ -19,11 +20,9 @@ export interface RuntimeHostLike<P> {
   stop(reason?: 'quit' | 'update'): Promise<void>;
 }
 
-export interface RuntimeLinkOptions {
+export interface RuntimeLinkOptions extends TimerHooks {
   /** How long a renderer's port request waits for a (re)starting runtime. */
   portWaitMs?: number;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 /**
@@ -149,16 +148,7 @@ export class RuntimeLink<P extends PortLike> {
     waiter.resolve(port);
   }
 
-  private setTimer(fn: () => void, ms: number): unknown {
-    if (this.options.setTimer) return this.options.setTimer(fn, ms);
-    const handle = setTimeout(fn, ms);
-    handle.unref?.();
-    return handle;
-  }
+  private setTimer(fn: () => void, ms: number): unknown { return timersOf(this.options).set(fn, ms); }
 
-  private clearTimer(handle: unknown): void {
-    if (handle === null) return;
-    if (this.options.clearTimer) this.options.clearTimer(handle);
-    else clearTimeout(handle as ReturnType<typeof setTimeout>);
-  }
+  private clearTimer(handle: unknown): void { if (handle !== null) timersOf(this.options).clear(handle); }
 }

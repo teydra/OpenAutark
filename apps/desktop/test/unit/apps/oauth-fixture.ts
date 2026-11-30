@@ -11,7 +11,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { SecretInfo } from '../../../src/shared/model/security.ts';
 import { McpAuthRequired, type AppKv } from '../../../src/runtime/apps/types.ts';
 import { createAppOAuth, type AppOAuthDeps } from '../../../src/runtime/apps/oauth/index.ts';
-import type { Timers } from '../../../src/runtime/schedules/scheduler.ts';
+import type { Timers } from '../../../src/shared/flow/timers.ts';
 import type { LoopbackHandler, LoopbackServerFactory } from '../../../src/runtime/apps/oauth/loopback.ts';
 import type { VaultLike } from '../../../src/runtime/apps/oauth/register.ts';
 

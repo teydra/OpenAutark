@@ -11,7 +11,7 @@ import type { SecretInfo } from '../../../src/shared/model/security.ts';
 import type { EventName } from '../../../src/shared/api/events.ts';
 import type { AppsDeps } from '../../../src/runtime/apps/deps.ts';
 import { Apps } from '../../../src/runtime/apps/service.ts';
-import type { Timers } from '../../../src/runtime/schedules/scheduler.ts';
+import type { Timers } from '../../../src/shared/flow/timers.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import {
   McpAuthRequired, OAuthUnsupported,

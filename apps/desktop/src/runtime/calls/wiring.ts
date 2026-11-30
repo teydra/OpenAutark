@@ -15,14 +15,10 @@ import type { PushFetch } from '../pwa/push.ts';
 import { CallLog } from './call-log.ts';
 import { registerCallPeer } from './call-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
-import { RealtimeCalls, type CallTimers } from './realtime/session.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
+import { RealtimeCalls } from './realtime/session.ts';
 import { Rings } from './ring.ts';
 import { CallTalker } from './talker.ts';
-
-const timers: CallTimers = {
-  set: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
 
 /** A ws client socket to the provider (no redirects, bounded frames). */
 export const wsConnect: SocketFactory = (url, headers) => new WebSocket(url, { headers, followRedirects: false, maxPayload: 4 * 1024 * 1024 }) as unknown as EngineSocket;
@@ -32,14 +28,14 @@ const realtimes = new WeakMap<object, RealtimeCalls>();
 const talkers = new WeakMap<object, CallTalker>();
 const rings = new WeakMap<object, Rings>();
 
-export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: CallTimers; voice?: ChatOpener; fetch?: PushFetch } = {}): { log: CallLog; realtime: RealtimeCalls; talker: CallTalker; rings: Rings } {
+export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; voice?: ChatOpener; fetch?: PushFetch } = {}): { log: CallLog; realtime: RealtimeCalls; talker: CallTalker; rings: Rings } {
   const log = new CallLog(() => services);
-  const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? timers });
+  const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? realTimers });
   const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log });
   log.onStart((conversationId, callId) => talker.started(conversationId, callId)); // the voice's session opens with the call (decision 7.1)
   log.onEnd((conversationId, callId, handOver) => talker.ended(conversationId, callId, handOver)); // the voice's last act (decision 8.4)
   registerCallPeer(services); // Team-Call: join notes and WebRTC signals between people's PCs
-  const ring = new Rings({ services: () => services, log, timers: options.timers ?? timers, fetch: options.fetch });
+  const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   logs.set(services, log);
   realtimes.set(services, realtime);
   talkers.set(services, talker);

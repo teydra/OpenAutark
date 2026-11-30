@@ -18,6 +18,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { AccessTicket, AccessWait } from '../../shared/api/methods.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 import { newId } from '../../shared/ids.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { Bus } from '../bus.ts';
@@ -39,11 +40,8 @@ export const CODE_WINDOW_MS = 2 * 60_000;
 export const MAX_TRACKED_ADDRESSES = 256;
 export const JOIN_OPTIONS = { allow: 'Allow', deny: 'Deny' } as const;
 
-export interface Timers { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void }
-const REAL_TIMERS: Timers = {
-  set: (fn, ms) => { const handle = setTimeout(fn, ms); handle.unref?.(); return handle; },
-  clear: (handle) => { if (handle) clearTimeout(handle as ReturnType<typeof setTimeout>); },
-};
+/** The one timer shape (shared/flow/timers.ts), still named here for the files that import it from this one. */
+export type { Timers };
 
 type Status = 'pending' | 'accepted' | 'denied' | 'expired';
 interface Request {
@@ -88,7 +86,7 @@ export class JoinRequests {
 
   constructor(deps: JoinDeps) {
     this.deps = deps;
-    this.timers = deps.timers ?? REAL_TIMERS;
+    this.timers = deps.timers ?? realTimers;
     this.todos = new DecisionTodos({
       bus: deps.bus, log: deps.log, services: deps.services,
       answered: (id, choice, scope) => {

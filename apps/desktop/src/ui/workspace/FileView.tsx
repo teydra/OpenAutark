@@ -24,7 +24,8 @@ import { modKey } from '../lib/platform.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Markdown } from '../blocks/markdown.tsx';
 import { Icon, Spinner } from '../lib/ui.tsx';
-import { fileStatus, POLL_MS, readable } from './file-doc.ts';
+import { fileStatus, readable } from './file-doc.ts';
+import { lookAgain } from './look-again.ts';
 import { docFor, openFolderTab, openWithSystem, pathMenu, releaseDoc, saveHere, saveHereWords, savesHere, showable, showInMedia } from './file-tabs.ts';
 import { writeArea } from './NotesView.tsx';
 import { textKind } from './media-facts.ts';
@@ -95,10 +96,8 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   const menu = useContextMenu(() => pathMenu(path, device));
   useEffect(() => {
     void doc.open();
-    const timer = setInterval(() => { if (!document.hidden) void doc.poll(); }, POLL_MS);
-    const shown = () => { if (!document.hidden) void doc.poll(); }; // a hidden window looks again when it is shown
-    document.addEventListener('visibilitychange', shown);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', shown); releaseDoc(doc); };
+    const stop = lookAgain(() => doc.poll()); // no event for a path: soon after a change, rarer while it stays the same
+    return () => { stop(); releaseDoc(doc); };
   }, [doc]);
   useLayoutEffect(() => { if (area.current) writeArea(area.current, doc.text); }, [doc, state.revision, state.phase, read]);
   useEffect(() => { if (state.phase === 'folder') openFolderTab(path, id, space, device); }, [state.phase]);

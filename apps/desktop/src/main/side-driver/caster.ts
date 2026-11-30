@@ -22,6 +22,7 @@
 // other than the three Input ones and the dialog's answer, or keeps a frame or what is typed.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { timersOf, type TimerHooks } from '../timers.ts';
 import { sameView, type SideCastUpdate, type SideDialog, type SidePage, type SideViewSize } from '../../shared/model/side-view.ts';
 import { castCommands, castNav, castView, endsPress, finite, frameFits, isPress, pageOf, record, tabOf, bad, type CastContents } from './cast-params.ts';
 
@@ -54,7 +55,7 @@ export interface CastTab {
   holdPicking?(hold: boolean): Promise<void>;
 }
 
-export interface CasterDeps {
+export interface CasterDeps extends TimerHooks {
   /** The tab with its page awake (SideDriver.side); undefined when it is not open here. */
   tab(id: string): CastTab | undefined;
   /** The person used the tab: an agent's preview tab stays as a tab of its own. */
@@ -66,8 +67,6 @@ export interface CasterDeps {
   /** To the runtime (best effort, only while it is up). */
   send(update: SideCastUpdate): void;
   now?(): number;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 interface ScreencastFrame { data?: unknown; sessionId?: unknown; metadata?: Record<string, unknown> }
@@ -305,9 +304,9 @@ export class SideCaster {
   private now(): number { return this.deps.now?.() ?? Date.now(); }
 
   /** Unref'd: a waiting frame or give-back never keeps the app alive. */
-  private setTimer(fn: () => void, ms: number): unknown { return this.deps.setTimer ? this.deps.setTimer(fn, ms) : setTimeout(fn, ms).unref(); }
+  private setTimer(fn: () => void, ms: number): unknown { return timersOf(this.deps).set(fn, ms); }
 
   private clearTimer(handle: unknown): void {
-    if (handle !== undefined) (this.deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>)))(handle);
+    if (handle !== undefined) timersOf(this.deps).clear(handle);
   }
 }

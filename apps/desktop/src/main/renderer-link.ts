@@ -5,6 +5,7 @@
 // Never: talks RPC or holds app data – it only moves IPC messages.
 
 import { IPC } from '../shared/api/desktop.ts';
+import { timersOf, type TimerHooks, type Timers } from './timers.ts';
 
 export interface ContentsLike {
   readonly id: number;
@@ -12,13 +13,11 @@ export interface ContentsLike {
   send(channel: string, ...args: unknown[]): void;
 }
 
-export interface RendererLinkOptions {
+export interface RendererLinkOptions extends TimerHooks {
   /** The renderer's restart readiness changed (re-evaluate the update gate). */
   onReadyChange?(): void;
   /** The page finished loading (push the current runtime/update state). */
   onLoaded?(): void;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 interface PendingAck { resolve(ok: boolean): void; timer: unknown }
@@ -27,6 +26,7 @@ const MAX_QUEUED = 20;
 
 export class RendererLink {
   private readonly options: RendererLinkOptions;
+  private readonly timers: Timers;
   private contents: ContentsLike | null = null;
   private loaded = false;
   private ready = false;
@@ -36,6 +36,7 @@ export class RendererLink {
 
   constructor(options: RendererLinkOptions = {}) {
     this.options = options;
+    this.timers = timersOf(options);
   }
 
   /** webContents id of the current window (the IPC trust anchor), null without a window. */
@@ -67,7 +68,7 @@ export class RendererLink {
     if (had) this.options.onReadyChange?.(); // no window = restart-safe now
     for (const [id, ack] of this.acks) {
       this.acks.delete(id);
-      this.clearTimer(ack.timer);
+      this.timers.clear(ack.timer);
       ack.resolve(true);
     }
   }
@@ -116,7 +117,7 @@ export class RendererLink {
     if (!this.alive() || !this.loaded) return Promise.resolve(true);
     const id = this.nextRequest++;
     return new Promise(resolve => {
-      const timer = this.setTimer(() => {
+      const timer = this.timers.set(() => {
         if (this.acks.delete(id)) resolve(false);
       }, timeoutMs);
       this.acks.set(id, { resolve, timer });
@@ -129,23 +130,11 @@ export class RendererLink {
     const pending = this.acks.get(id);
     if (!pending) return;
     this.acks.delete(id);
-    this.clearTimer(pending.timer);
+    this.timers.clear(pending.timer);
     pending.resolve(ok === true);
   }
 
   private alive(): boolean {
     return this.contents !== null && !this.contents.isDestroyed();
-  }
-
-  private setTimer(fn: () => void, ms: number): unknown {
-    if (this.options.setTimer) return this.options.setTimer(fn, ms);
-    const handle = setTimeout(fn, ms);
-    handle.unref?.();
-    return handle;
-  }
-
-  private clearTimer(handle: unknown): void {
-    if (this.options.clearTimer) this.options.clearTimer(handle);
-    else clearTimeout(handle as ReturnType<typeof setTimeout>);
   }
 }

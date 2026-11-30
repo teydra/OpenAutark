@@ -8,7 +8,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MailServer } from '../../shared/model/apps.ts';
 import type { Logger } from '../contracts.ts';
-import type { Timers } from '../schedules/scheduler.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
 import type { AppConnections, NewMailInfo } from './connections.ts';
 import type { MailAutoconfig } from './deps.ts';
 import { clip } from './texts.ts';

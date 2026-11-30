@@ -18,13 +18,14 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
+import { timersOf, type TimerHooks } from './timers.ts';
 import { FIRST_FOLDER, folderOf, isCompanyId, REMOVED_FILE } from '../shared/model/companies.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
 import { companyArgs, folders, isRemoved, remainingCompanies, runtimeOf } from './companies.ts';
 
 type Companies = { first: string; dir: string };
 
-export interface RemoveDeps {
+export interface RemoveDeps extends TimerHooks {
   companies: Companies;
   current: string | null; // this process's company
   now(): number;
@@ -33,7 +34,6 @@ export interface RemoveDeps {
   quit(): void; // this app; called on the next tick, after the answer went out
   call(dir: string, id: string | null): Promise<boolean>; // asks another running company to remove itself (companies.ts callCompany)
   sweep(): void; // sweepRemoved in the background
-  setTimer?(fn: () => void, ms: number): unknown;
 }
 
 /** A removal asked for this recently is told when it fails; an older mark's next try only goes into the log. */
@@ -60,8 +60,7 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
       const next = running.length ? running[0] : left[0]; // the first company's id is null: no ?? here
       try { deps.spawn(companyArgs(next)); } catch { /* the person opens it from the tray; this one still goes */ }
     }
-    const later = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-    later(() => deps.quit(), 0);
+    timersOf(deps).set(() => deps.quit(), 0);
     return { ok: true };
   }
   if (runtimeOf(dir)) await deps.call(dir, id);

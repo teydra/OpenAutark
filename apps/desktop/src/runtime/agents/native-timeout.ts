@@ -16,11 +16,7 @@ import { addCache } from '../engines/shared.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { NOTE_CALL, type TraceCall } from '../../shared/model/subconscious.ts';
 import { APP_STOPPED, initialTimeoutSeconds, reviewToolTimeout, timeoutDecisionText } from '../tools/timeout.ts';
-
-interface Timers {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
+import { realTimers, type Timers } from '../flow/timers.ts';
 
 export interface NativeTimeoutOptions {
   /** The turn's thread: where decisions wait that could not reach a turn that ended well. */
@@ -47,10 +43,6 @@ interface Call {
   children: Set<string>;
 }
 
-const NODE_TIMERS: Timers = {
-  set: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
 const NO_OUTPUT = 'The native turn was interrupted. No final tool output was received; its side effects may already have occurred.';
 /** The continuation's words (B-072: an engine may call the interrupt the user's rejection – it is the app's time limit). */
 const CONTINUE = `${APP_STOPPED} I continue from these tool results, check any unknown effects and go on – other ways work too.`;
@@ -64,7 +56,7 @@ const withoutOutput = (text: string) => text.split(OUTPUT_HEAD)[0];
 /** A native interruption resumes only its existing session; a caller's stop always wins. */
 export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInput, ctx: ToolContext, options: NativeTimeoutOptions = {}): Promise<EngineTurnResult> {
   const now = options.now ?? Date.now;
-  const timers = options.timers ?? NODE_TIMERS;
+  const timers = options.timers ?? realTimers;
   const initial = options.initial ?? initialTimeoutSeconds;
   const review = options.review ?? reviewToolTimeout;
   const totals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };

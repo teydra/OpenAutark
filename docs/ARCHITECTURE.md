@@ -3170,7 +3170,9 @@ named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
 * **Three building blocks between parts** (Einfach-Runde 29.11.2026; owner: no fix built for one bug, one mechanism for
   the whole class). Whatever passes between parts is one of three things, and new code uses the shared block instead of
   its own: **waiting** before a next try is `againIn(tries, PACE.page | link | send | work)` (`shared/flow/again.ts` –
-  `first × 2^(tries−1)`, capped, a longer retry-after wins; replaced about twenty hand-made ladders and flat waits);
+  `first × 2^(tries−1)`, capped, a longer retry-after wins; replaced about twenty hand-made ladders and flat waits), and
+  the timer it waits on is `Timers` (`shared/flow/timers.ts`, tests pass fakes; shared starts no timer, so the real pair
+  is once per layer: `runtime/flow/timers.ts`, `main/timers.ts` with `timersOf` for main's optional `setTimer` hooks);
   **a chain** of ways – hearing, generating, searching, deciding – is `tryWays` (`runtime/flow/ways.ts`: skip with a
   reason, move on or stop per error, soft misses, per-way and total limits; after a stop the stopped way's own error is
   the answer; when no way works the caller turns the misses into a try later, never into a dead end); **delivery** of

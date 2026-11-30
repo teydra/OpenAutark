@@ -9,20 +9,20 @@
 // trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering). The SDP that goes out asks the other side to
 // send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (tunedOpus); the sender caps itself the same way. No
 // buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
-// again by the offerer, up to RETRIES times. Mute (mute.ts) disables the microphone track; leaving closes every
+// again by the offerer, up to RETRIES times on the one waiting rule (shared/flow/again.ts). Mute (mute.ts) disables the microphone track; leaving closes every
 // connection and the microphone.
 // Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime) or the
 // agent's voice (the voice conversation reads it on this device).
 
+import { PACE, againIn } from '../../../shared/flow/again.ts';
 import type { CallPeer, CallSignal } from '../../../shared/model/call.ts';
 
 /** The most the far side should send us (bits per second of Opus mono). */
 export const AUDIO_MAX_BPS = 40_000;
 /** How long an SDP waits for its candidates before it goes out with those it has. */
 export const GATHER_MS = 1_500;
-/** A failed connection is offered again this many times, RETRY_MS apart. */
+/** A failed connection is offered again this many times, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4 s). */
 export const RETRIES = 3;
-export const RETRY_MS = 2_000;
 
 /** The part of RTCPeerConnection this file uses (the browser's, or a test's fake). */
 export interface PeerLike {
@@ -184,7 +184,7 @@ export class PeopleAudio {
 
   private async again(id: string, link: Link): Promise<void> {
     if (!link.offerer || link.tries >= RETRIES) return;
-    await this.wait(RETRY_MS);
+    await this.wait(againIn(link.tries + 1, PACE.link));
     if (this.links.get(id) === link && !this.closed) await this.offer(id, link.tries + 1);
   }
 

@@ -1,5 +1,6 @@
 // Supervises the runtime utility process (app/runtime.mjs): fork, launch-token handshake,
-// host-bridge requests, MessagePort hand-out, restart with backoff, graceful shutdown, and the
+// host-bridge requests, MessagePort hand-out, restart after a crash on the one waiting rule (againIn(crashes, PACE.link):
+// 1 s doubling to 30 s, from 1 s again after a stable minute; Einfach-Runde 2, point 27), graceful shutdown, and the
 // restart the runtime asks for itself (MM7 'runtime.restart': answered first, then stop + start
 // without backoff, reported as 'restarting') plus a longer boot wait while a staged restore is
 // applied ('runtime.booting').
@@ -13,7 +14,8 @@ import type { RuntimeStatus } from '../shared/api/desktop.ts';
 import type { AppInfo, ConnectMessage, HostRequest, MainToRuntime } from '../shared/api/host-bridge.ts';
 import { HOST_BRIDGE_PROTOCOL, parseRuntimeMessage } from '../shared/api/host-bridge.ts';
 import { toErrorData } from '../shared/errors.ts';
-import { Backoff } from './runtime/backoff.ts';
+import { PACE, againIn } from '../shared/flow/again.ts';
+import { timersOf, type TimerHooks, type Timers } from './timers.ts';
 
 /** The subset of Electron's UtilityProcess the supervisor uses. */
 export interface RuntimeChild {
@@ -32,7 +34,7 @@ export interface ForkOptionsLike {
   env: Record<string, string | undefined>;
 }
 
-export interface RuntimeHostDeps<P> {
+export interface RuntimeHostDeps<P> extends TimerHooks {
   fork(modulePath: string, args: string[], options: ForkOptionsLike): RuntimeChild;
   createChannel(): { port1: P; port2: P };
   modulePath: string;
@@ -47,13 +49,13 @@ export interface RuntimeHostDeps<P> {
   log?: Writable | null;
   logLine?(message: string): void;
   now?(): number;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
   bootTimeoutMs?: number; // default 90 s, then 2x and 3x after a start in a row that missed it (18.11.2026: BOOT_TIMEOUT_MS)
   restoreBootMs?: number; // default 20 min: boot wait after the runtime announced a restore
   stopTimeoutMs?: number; // default 8 s
-  backoff?: Backoff;
 }
+
+/** A runtime up this long counts as stable: its next crash waits the first step again (againIn(1, PACE.link), 1 s). */
+export const STABLE_MS = 60_000;
 
 /**
  * How long main waits for `ready` at the first start. 18.11.2026 (live, a maintainer's PC, after Windows' 02:00 update restarts): 30 s was too
@@ -67,7 +69,9 @@ export const RESTORE_BOOT_MS = 20 * 60_000;
 
 export class RuntimeHost<P> {
   private readonly deps: RuntimeHostDeps<P>;
-  private readonly backoff: Backoff;
+  private readonly timers: Timers;
+  /** Crashes in a row (the try of againIn); 0 after a stable run or a deliberate start. */
+  private crashes = 0;
   private child: RuntimeChild | null = null;
   private up = false;
   private stopping = false;
@@ -84,7 +88,7 @@ export class RuntimeHost<P> {
 
   constructor(deps: RuntimeHostDeps<P>) {
     this.deps = deps;
-    this.backoff = deps.backoff ?? new Backoff();
+    this.timers = timersOf(deps);
   }
 
   get isUp(): boolean { return this.up; }
@@ -98,7 +102,7 @@ export class RuntimeHost<P> {
     if (this.child) return;
     if (this.stopping) {
       this.stopping = false;
-      this.backoff.reset();
+      this.crashes = 0;
     }
     this.spawn();
   }
@@ -153,9 +157,9 @@ export class RuntimeHost<P> {
     if (!child) { this.deps.onStatus({ state: 'stopped' }); return; }
     const exited = new Promise<void>(resolve => this.exitWaiters.push(resolve));
     try { child.postMessage({ type: 'shutdown', reason }); } catch { /* channel already gone */ }
-    const timer = this.timer(() => { try { child.kill(); } catch { /* gone */ } }, this.deps.stopTimeoutMs ?? 8000);
+    const timer = this.timers.set(() => { try { child.kill(); } catch { /* gone */ } }, this.deps.stopTimeoutMs ?? 8000);
     await exited;
-    this.deps.clearTimer ? this.deps.clearTimer(timer) : clearTimeout(timer as ReturnType<typeof setTimeout>);
+    this.timers.clear(timer);
   }
 
   private spawn(): void {
@@ -264,8 +268,10 @@ export class RuntimeHost<P> {
     this.scheduleRestart();
   }
 
+  /** A crash: the one waiting rule, 1 s doubling to 30 s (PACE.link); a run that was stable starts the steps again. */
   private scheduleRestart(): void {
-    const delay = this.backoff.next(this.now() - this.startedAt);
+    if (this.now() - this.startedAt >= STABLE_MS) this.crashes = 0;
+    const delay = againIn(++this.crashes, PACE.link);
     this.deps.onStatus({ state: 'restarting', inMs: delay });
     this.restartTimer = this.timer(() => {
       this.restartTimer = null;
@@ -278,18 +284,12 @@ export class RuntimeHost<P> {
     this.child?.postMessage(message, transfer as unknown[] | undefined);
   }
 
-  private timer(fn: () => void, ms: number): unknown {
-    if (this.deps.setTimer) return this.deps.setTimer(fn, ms);
-    const handle = setTimeout(fn, ms);
-    handle.unref?.();
-    return handle;
-  }
+  private timer(fn: () => void, ms: number): unknown { return this.timers.set(fn, ms); }
 
   private clear(name: 'bootTimer' | 'restartTimer'): void {
     const handle = this[name];
     if (handle === null) return;
-    if (this.deps.clearTimer) this.deps.clearTimer(handle);
-    else clearTimeout(handle as ReturnType<typeof setTimeout>);
+    this.timers.clear(handle);
     this[name] = null;
   }
 

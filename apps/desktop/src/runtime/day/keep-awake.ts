@@ -15,8 +15,8 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { clockMinutes, daySettingsOf } from '../../shared/model/day-settings.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
-import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
+import { DueTimer } from '../people/due-timer.ts';
 import { dayZone } from './clock.ts';
 
 export type KeepAwakeDeps = Pick<RuntimeServices, 'bus' | 'clock' | 'settings' | 'host' | 'wakes'> & Partial<Pick<RuntimeServices, 'log' | 'dispatcher'>>;
@@ -63,7 +63,7 @@ export class KeepAwake {
 
   constructor(s: KeepAwakeDeps, options: { timers?: Timers } = {}) {
     this.s = s;
-    this.timer = new DueTimer(options.timers ?? REAL_DUE_TIMERS, () => s.clock.now(), () => this.check());
+    this.timer = new DueTimer(options.timers ?? realTimers, () => s.clock.now(), () => this.check());
   }
 
   /** Holding now? */

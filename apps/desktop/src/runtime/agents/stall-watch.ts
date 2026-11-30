@@ -17,6 +17,7 @@
 // dispatcher or the person already stopped (their abort wins: the parent signal).
 
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 
 export const STALL_IDLE_MS = 10 * 60_000;
 export const STALL_TOOL_MS = 45 * 60_000;
@@ -28,21 +29,11 @@ export const SLEEP_GAP_MS = 60_000;
 /** Shortest re-arm, so a late timer never spins. */
 const MIN_ARM_MS = 1000;
 
-export interface StallTimers {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
-
-const NODE_TIMERS: StallTimers = {
-  set: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-
 export interface StallWatchDeps {
   now: () => number;
   /** The turn's own signal (Stop, urgent interrupt, shutdown). */
   parent: AbortSignal;
-  timers?: StallTimers;
+  timers?: Timers;
   idleMs?: number;
   toolMs?: number;
 }
@@ -146,14 +137,14 @@ export class StallWatch {
     if (before > 0 && this.calls.size === 0 && this.overrunError && !this.ended) { this.cutOverlong(); return; }
     // The last running call ended: the shorter idle limit applies from now, not at the tool limit's check.
     if (before > 0 && this.calls.size === 0 && this.handle !== undefined) {
-      (this.deps.timers ?? NODE_TIMERS).clear(this.handle);
+      (this.deps.timers ?? realTimers).clear(this.handle);
       this.arm(this.idleMs);
     }
   }
 
   stop(): void {
     this.ended = true;
-    if (this.handle !== undefined) (this.deps.timers ?? NODE_TIMERS).clear(this.handle);
+    if (this.handle !== undefined) (this.deps.timers ?? realTimers).clear(this.handle);
     this.handle = undefined;
   }
 
@@ -164,7 +155,7 @@ export class StallWatch {
     if (this.ended) return;
     this.armedAt = this.deps.now();
     this.armedMs = Math.max(MIN_ARM_MS, ms);
-    this.handle = (this.deps.timers ?? NODE_TIMERS).set(() => this.check(), this.armedMs);
+    this.handle = (this.deps.timers ?? realTimers).set(() => this.check(), this.armedMs);
   }
 
   private cutOverlong(): void {

@@ -3,14 +3,12 @@
 // beyond what setTimeout holds (~24.8 days) fires early and the owner simply arms it again.
 // Owns: the one handle. Never: decides what is due (its owner recomputes on every fire).
 
-import type { Timers } from './join.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 
 const MAX_DELAY_MS = 2_147_483_647;
 
-export const REAL_DUE_TIMERS: Timers = {
-  set: (fn, ms) => { const handle = setTimeout(fn, ms); (handle as { unref?: () => void }).unref?.(); return handle; },
-  clear: (handle) => { if (handle) clearTimeout(handle as ReturnType<typeof setTimeout>); },
-};
+/** The real timers (runtime/flow/timers.ts) under their old name, for agents/redelivery.ts and tasks/watch.ts (other owners this round). */
+export const REAL_DUE_TIMERS: Timers = realTimers;
 
 export class DueTimer {
   private readonly timers: Timers;

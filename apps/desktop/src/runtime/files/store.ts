@@ -21,7 +21,8 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { FileRepo } from '../store/files.ts';
 import { ROOT_SETTINGS } from '../root/layout.ts';
-import { BlobCleanup, graceFromEnv, type CleanupTimers, type Reclaimer } from './cleanup.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
+import { BlobCleanup, graceFromEnv, type Reclaimer } from './cleanup.ts';
 import { detectMime, imageSize, isTextMime } from './mime.ts';
 import { blobParts } from '../../shared/files/serving.ts';
 import { extractPdfText, PDF_LIMITS, type PdfTextExtractor } from './pdf.ts';
@@ -38,7 +39,7 @@ export interface FileStoreDeps {
   /** MM6 clean-up: files younger than this stay (default 60 s; tests shorten it). */
   graceMs?: number;
   /** MM6 clean-up: the retry timer (tests inject fakes). */
-  timers?: CleanupTimers;
+  timers?: Timers;
   /** <data>/settings.json – a setting naming a file keeps it (default: beside the blobs folder, <data>/blobs). */
   settingsFile?: string;
   /** A file whose row is here but whose bytes are not (they live on another of the person's PCs): fetches them, true when they are here now. */
