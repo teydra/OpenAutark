@@ -50,7 +50,7 @@ test('agents may do everything: a command runs at once, no approval to-do', { ti
   assert.deepEqual(approvals, [], 'no binding approval card');
 });
 
-test('phone access: device token sees the To-do list and accounts, not owner-only methods; removing the device locks it out', { timeout: 120_000 }, async (t) => {
+test('phone access: device token sees the To-do list and accounts and links another phone like the PC; removing the device locks it out', { timeout: 120_000 }, async (t) => {
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const { client } = runtime;
@@ -71,7 +71,7 @@ test('phone access: device token sees the To-do list and accounts, not owner-onl
   const todos = await phone.call('todos.list');
   assert.ok(todos.some((item) => item.title.includes('Sign the delivery note')), 'the phone sees the To-do list');
   assert.ok(Array.isArray(await phone.call('accounts.list')), 'B-078: accounts reach a phone on a secure transport (loopback)');
-  await refused(phone.call('pwa.link', { name: 'Another phone' }));
+  assert.ok((await phone.call('pwa.link', { name: 'Another phone' })).url, 'Einfach-Runde 2 point 20: one rule for every device – a paired phone links another one over a secure transport');
 
   // Removing the device in Settings › Devices (the RPC that removes its row) locks it out immediately.
   await client.call('devices.revoke', { id: exchange.result.deviceId });
@@ -109,7 +109,6 @@ test('one tier: a paired phone manages agents and chats and answers a secret for
   assert.ok(Array.isArray((await full.call('knowledge.list', {})).items));
   assert.equal((await full.call('settings.update', { preferences: { theme: 'dark' } })).preferences.theme, 'dark');
   assert.ok(Array.isArray(await full.call('accounts.list')), 'B-078: accounts reach the phone on a secure transport');
-  await refused(full.call('pwa.link', { name: 'Another phone' }));
   await full.call('ui.saveDraft', { conversationId: chat.id, text: 'Half a thought' });
   assert.equal((await full.call('ui.state')).drafts[chat.id], 'Half a thought');
 

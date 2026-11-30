@@ -56,7 +56,10 @@ test('a person attaches a file in her chat', {
   // A file into her chat, through the composer.
   await phone.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await phone.locator('textarea.composer-input').waitFor({ timeout: 30_000 });
-  await phone.locator('input[type=file]').first().setInputFiles({ name: 'colours.txt', mimeType: 'text/plain', buffer: Buffer.from('teal, sand, coal') });
+  // Plus › Files & folders opens the system picker (ui/lib/field/pick-files.ts: no file input lives in the page).
+  await phone.locator('.composer-plus').first().tap();
+  const [chooser] = await Promise.all([phone.waitForEvent('filechooser'), phone.getByRole('menuitem', { name: 'Files & folders' }).tap()]);
+  await chooser.setFiles({ name: 'colours.txt', mimeType: 'text/plain', buffer: Buffer.from('teal, sand, coal') });
   await phone.locator('.file-chip', { hasText: 'colours.txt' }).first().waitFor({ timeout: 30_000 });
   await phone.locator('.send-button[aria-label="Send"]').tap();
   const sent = await until(async () => (await owner.call('messages.list', { conversationId: chat.id })).find((message) => message.attachments?.length), 'her attachment on the PC');

@@ -2,9 +2,10 @@
 // (pointers.list). Registered from rpc/handlers/browser.ts.
 // Who (decisions): the owner (desktop window, local CLI) on every surface; a person of
 // the organisation (F-52, their device) only on the chat browsers of chats they are an active member of –
-// their pointer is drawn for everyone watching that chat browser. Phones of the owner (device scope) do not
-// point. The actor is the caller: the owner as kind 'person', id 'human', with the profile name (else
-// "Owner"); a person with their id and name – never a name or id the client sends.
+// their pointer is drawn for everyone watching that chat browser. The owner's phones (device scope) point and list
+// as the owner (Einfach-Runde 2 point 20: one rule for every device of the person). The actor is the caller: the
+// owner as kind 'person', id 'human', with the profile name (else "Owner"); a person with their id and name – never a
+// name or id the client sends.
 // Throttle: at most one kept point per actor every THROTTLE_MS (~10 per second); the rest answer
 // `kept: false` and are dropped. 'pointers.changed' (hub.ts) stays on topic system: owner only – people
 // read pointers with pointers.list (their app hears no system events but their own notices).
@@ -64,7 +65,7 @@ function actorFor(ctx: HandlerContext, surface: string): PointerActor {
     }
     return { kind: 'person', id: person.id, name: person.name };
   }
-  if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Only the person at the app points here.');
+  if (ctx.scope.kind !== 'owner' && ctx.scope.kind !== 'device') throw new WorkforceError('forbidden', 'Only the person at the app points here.');
   return ownerActor(ctx);
 }
 

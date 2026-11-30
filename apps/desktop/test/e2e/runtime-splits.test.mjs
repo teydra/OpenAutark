@@ -55,18 +55,23 @@ test('an agent splits itself: 3 parts run, the parent is woken once with their r
   assert.match(alphaAnswer, /alpha-check-ok/, 'the part worked on its own brief');
   assert.doesNotMatch(alphaAnswer, /beta-check-ok/, 'and only on its own part');
 
-  // The parent: woken once ('child', its chat); that turn's input holds the results block; ended 'done', it gathers the group.
+  // The parent ('child', its chat): each part returns on its own and parts that end before the origin's wake is claimed
+  // share one turn (splits/gather.ts: one coalesce key per group) – so one to three fan-in turns, depending on when the parts
+  // end (Einfach-Runde 2 point 4: the origin no longer waits up to 30 s in front of the memory gate, which used to bunch
+  // them into one). Their inputs hold every part's result once; ended 'done', they gather the group.
   const gathered = await client.waitFor('split.upserted', (group) => group.id === created.id && group.status === 'gathered', 180_000);
   assert.ok(gathered.gatheredAt >= gathered.endedAt);
   const childRuns = new Set(client.events
     .filter((frame) => frame.event === 'run.upserted' && frame.data.agentId === manager.id && frame.data.trigger === 'child' && frame.data.conversationId === chat.id)
     .map((frame) => frame.data.id));
-  assert.equal(childRuns.size, 1, 'exactly one fan-in turn');
-  const [childRun] = childRuns;
-  await client.waitFor('run.upserted', (run) => run.id === childRun && run.endedAt !== undefined, 90_000);
-  const merged = answerOf(await client.call('runs.items', { runId: childRun }));
+  assert.ok(childRuns.size >= 1 && childRuns.size <= PARTS.length, `one fan-in turn per return at most: ${childRuns.size}`);
+  let merged = '';
+  for (const childRun of childRuns) {
+    await client.waitFor('run.upserted', (run) => run.id === childRun && run.endedAt !== undefined, 90_000);
+    merged += answerOf(await client.call('runs.items', { runId: childRun }));
+  }
   assert.match(merged, /Split results/);
-  for (const marker of ['alpha-check-ok', 'beta-check-ok', 'gamma-check-ok']) assert.match(merged, new RegExp(marker), `the results block holds ${marker}`);
+  for (const marker of ['alpha-check-ok', 'beta-check-ok', 'gamma-check-ok']) assert.match(merged, new RegExp(marker), `a results block holds ${marker}`);
 
   // Nothing of the parts reached the chat (a message of the parent may quote them – that is its own, not a split's).
   const messages = await client.call('messages.list', { conversationId: chat.id, limit: 100 });

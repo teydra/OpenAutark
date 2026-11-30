@@ -72,7 +72,8 @@ const snapshotIds = (page) => page.evaluate(() => new Promise((resolve) => {
     const db = open.result;
     try {
       const request = db.transaction('kv', 'readonly').objectStore('kv').get('offline');
-      request.onsuccess = () => { db.close(); resolve((request.result?.todos ?? []).map((item) => item.id)); };
+      // Einfach-Runde 2 point 14: the copy keeps one task list (the For-you rows are computed from it).
+      request.onsuccess = () => { db.close(); resolve((request.result?.tasks ?? []).map((item) => item.id)); };
       request.onerror = () => { db.close(); resolve([]); };
     } catch { db.close(); resolve([]); }
   };
@@ -285,7 +286,7 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
   await until(async () => {
     await page.evaluate(() => { window.dispatchEvent(new Event('pagehide')); });
     const ids = await snapshotIds(page);
-    return ids.includes(note.id) && ids.includes(nap.id) && !ids.includes(choice.id);
+    return ids.includes(note.id) && ids.includes(nap.id); // the answered one may stay as a finished task; the reload below shows it is not listed
   }, 'the offline snapshot of the For-you list');
   let missing = [];
   await until(async () => { missing = await uncachedAssets(page); return missing.length === 0; }, () => `the service worker to cache ${missing.join(', ')}`);
