@@ -5,7 +5,9 @@
 // Owns: param checks and scope rules for these methods. Never: business logic – it delegates
 // to the org service, the dispatcher and the run journal. Agents hired here are createdBy 'human'.
 // Every method here is the owner's phones' too (`who` 'device'), runs.items included (the "Worked … · N steps" line under
-// an answer, C5): a person of the organisation reads run details through their own variant (people/rpc-work.ts).
+// an answer, C5). Point 22 (one handler per method, rpc/actor.ts): spaces.list, agents.list and agents.activity answer a
+// person of the organisation what they see; F13 a CEO calls agents.templates / instructions / create / update / archive /
+// restore too – acting as herself, ids in her view, never the setup, place or SYSTEM.md of the owner's own agents.
 // agents.archive takes an optional successorId (org/service.ts: the successor takes over role, place, reports, tasks).
 // B-057: agents.runs lists the agent's own turns only (its splits' runs are under their groups, splits.list).
 // agents.log (shared/api/methods-log.ts): the agent's activity log – its turns, oldest first, with every journaled item
@@ -21,13 +23,13 @@
 // the dispatcher first; and the bar's Stop names the agent and the chat (agentId, chatId), so a bar a moment behind (that
 // run over, the same agent's next one running, here or on another PC) stops what that chat's bar shows now – nothing
 // of it running any more tells the bar again (stopShown).
-// F13: hireInput, updateAgent and archiveAgent take who acts – the owner here, a CEO person in people/rpc-ceo.ts.
+// F13: hireInput, updateAgent and archiveAgent take who acts – the owner or a CEO person.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
+import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
 import { homeOnOwnPcs } from '../../agents/own-homes.ts';
 import { readAgentLog } from '../../runs/log.ts';
@@ -37,13 +39,12 @@ import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
 import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
-import { personOf } from '../actor.ts';
-import { maySeeSpace, visibleAgents } from '../../people/access.ts';
+import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
+import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
+import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.ts';
 import { personActivity } from '../../people/events.ts';
 import { viewAgent } from '../../people/perspective.ts';
 
-/** Who changes an agent through these methods – the person. */
-const PERSON = { by: HUMAN_ID } as const;
 const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
 /** Fields the human may change through agents.update (identity, org place, model policy). */
 const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice'] as const;
@@ -92,15 +93,20 @@ export function register(table: HandlerTable): void {
     return agents.filter((agent) => sees({ ...agent, archivedAt: undefined })).map((agent) => viewAgent(person.id, agent, person.role === 'ceo'));
   });
   table.add('agents.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.org.require(id(input(params))));
-  table.add('agents.instructions', { agent: 'setup', params: {
+  table.add('agents.instructions', { agent: 'setup', person: 'ceo', params: {
     type: 'object',
     description: 'The agent\'s instructions: its SYSTEM.md as it is now (\'\' without one) – the agent page reads them here, no list carries them.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => ({ text: ctx.services.org.instructions(ctx.services.org.require(id(input(params))).id) }));
+  } }, (params, ctx) => {
+    const person = personOf(ctx);
+    const agent = ctx.services.org.require(id(input(params)));
+    return { text: person && ownersOwnAgent(ctx.services.org, person.id, agent) ? '' : ctx.services.org.instructions(agent.id) }; // F13: never the owner's own agents' SYSTEM.md
+  });
   table.add('agents.org', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.tree());
-  table.add('agents.templates', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.templates());
-  // 0.3.20 (Konrad #830): the person's new agent is at home on all of their own PCs (agents/own-homes.ts); existing ones stay as they are
-  table.add('agents.create', { agent: 'team', params: {
+  table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
+  // 0.3.20 (Konrad #830): the person's new agent is at home on all of their own PCs (agents/own-homes.ts); existing ones stay as they are.
+  // F13: a CEO's hire names an agent as manager (org/hire.ts); a person manager (in her view) is set right after it, the owner is the top.
+  table.add('agents.create', { agent: 'team', person: 'ceo', params: {
     type: 'object',
     properties: {
       name: { type: ['string', 'null'] },
@@ -111,14 +117,25 @@ export function register(table: HandlerTable): void {
       instructions: { type: ['string', 'null'] },
       mode: { type: ['string', 'null'] },
     },
-  } }, (params, ctx) => homeOnOwnPcs(ctx.services, ctx.services.org.create(hireInput(params, HUMAN_ID)), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' }));
-  table.add('agents.update', { agent: ownAgent('setup'), params: { type: 'object', properties: { id: { type: ['string', 'null'] }, patch: {}, base: { type: ['object', 'null'] } } } }, (params, ctx) => updateAgent(params, ctx, HUMAN_ID));
-  table.add('agents.archive', { agent: 'team', params: { type: 'object', properties: { id: { type: ['string', 'null'] } } } }, (params, ctx) => archiveAgent(params, ctx, HUMAN_ID));
-  table.add('agents.restore', { agent: 'team', params: {
+  } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    const hire = hireInput(params, who.id);
+    if (!who.person) return homeOnOwnPcs(ctx.services, ctx.services.org.create(hire), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' });
+    const managerId = hire.managerId === undefined ? undefined : who.real(hire.managerId);
+    const agent = ctx.services.org.create({ ...hire, managerId: managerId && !isHumanActor(managerId) ? managerId : undefined });
+    return seenBy(who, managerId && isPersonId(managerId) ? ctx.services.org.update(agent.id, { managerId }, { by: who.id }) : agent);
+  });
+  table.add('agents.update', { agent: ownAgent('setup'), person: 'ceo', params: { type: 'object', properties: { id: { type: ['string', 'null'] }, patch: {}, base: { type: ['object', 'null'] } } } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    const o = input(params);
+    return seenBy(who, updateAgent(who.person ? ceoPatch(ctx, who, o) : o, ctx, who.id));
+  });
+  table.add('agents.archive', { agent: 'team', person: 'ceo', params: { type: 'object', properties: { id: { type: ['string', 'null'] } } } }, (params, ctx) => archiveAgent(params, ctx, actorOf(ctx).id));
+  table.add('agents.restore', { agent: 'team', person: 'ceo', params: {
     type: 'object',
     description: 'brings an archived agent back (under its old manager while active, else the person).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => ctx.services.org.restore(id(input(params)), PERSON));
+  } }, (params, ctx) => { const who = actorOf(ctx); return seenBy(who, ctx.services.org.restore(id(input(params)), { by: who.id })); });
   table.add('agents.activity', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const person = personOf(ctx);
     const all = allActivity(ctx.services.bus, ctx.services.dispatcher.activity()); // F10: with the runs of the person's other PCs
@@ -242,6 +259,22 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   checkPlacement(ctx, patch, agentId);
   // Values are validated by the org service (names, avatars, policies, cycles).
   return ctx.services.org.update(agentId, patch as AgentPatch, { by });
+}
+
+/** An agent's setup and place: the owner's own agents keep them as he set them (people/access.ts ownersOwnAgent). */
+const OWNERS_SETUP = ['instructions', 'mode', 'skills', 'managerId', 'spaceId', 'deviceId'];
+
+/** F13: an agent as the CEO who edits it sees it – whole, ids in her view; the owner's as stored. */
+const seenBy = (who: Actor, agent: Agent): Agent => (who.person ? viewAgent(who.id, agent, true) : agent);
+
+/** F13: a CEO's agents.update params – never the setup or place of the owner's own agents; a manager named in her view. */
+function ceoPatch(ctx: HandlerContext, who: Actor, o: Obj): Obj {
+  const patch = o.patch && typeof o.patch === 'object' && !Array.isArray(o.patch) ? { ...(o.patch as Obj) } : o.patch;
+  if (patch && typeof patch === 'object' && OWNERS_SETUP.some((key) => key in (patch as Obj)) && ownersOwnAgent(ctx.services.org, who.id, ctx.services.org.require(id(o)))) {
+    throw new WorkforceError('forbidden', 'This agent works for the owner personally – its instructions, mode, skills and place stay as he set them.', { details: { agentId: o.id } });
+  }
+  if (patch && typeof patch === 'object' && typeof (patch as Obj).managerId === 'string') (patch as Obj).managerId = who.real((patch as Obj).managerId as string);
+  return { ...o, patch };
 }
 
 /** agents.archive by `by`, with an optional successor. */

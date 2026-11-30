@@ -64,6 +64,8 @@ export interface Actor {
   person?: Person;
   /** The chat `conversationId` – 'not_found' for one a person does not read (no hint that it exists), 'forbidden' for a connector outside its own. */
   reads(conversationId: string): ReadChat;
+  /** The same as a question: undefined for a chat this caller does not read (or that is gone). */
+  access(conversationId: string): ReadChat | undefined;
   /** A stored chat line, list row or member as this caller sees it. */
   message(message: Message): Message;
   summary(summary: ConversationSummary): ConversationSummary;
@@ -81,19 +83,21 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   const s = ctx.services;
   const scope = ctx.scope;
   if (scope?.kind === 'person') return personActor(s, personOf(ctx)!);
+  const whole = (conversationId: string): ReadChat | undefined => { const chat = s.chats.get(conversationId); return chat && { chat, from: 0 }; };
   if (scope?.kind === 'external') {
     stillHere(ctx);
+    const own = (conversationId: string) => (conversationId === scope.conversationId ? whole(conversationId) : undefined);
     return {
-      kind: 'external', id: scope.memberId, real: same, view: same, member: same, message: externalMessage, summary: externalChat,
+      kind: 'external', id: scope.memberId, real: same, view: same, member: same, message: externalMessage, summary: externalChat, access: own,
       reads: (conversationId) => {
         if (conversationId !== scope.conversationId) throw new WorkforceError('forbidden', 'External agents can only use their own chat.', { details: { conversationId } });
-        return { chat: s.chats.get(conversationId) ?? chatNotFound(conversationId), from: 0 };
+        return own(conversationId) ?? chatNotFound(conversationId);
       },
     };
   }
   return {
-    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same,
-    reads: (conversationId) => ({ chat: s.chats.get(conversationId) ?? chatNotFound(conversationId), from: 0 }),
+    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole,
+    reads: (conversationId) => whole(conversationId) ?? chatNotFound(conversationId),
   };
 }
 
@@ -104,8 +108,14 @@ function chatNotFound(conversationId: string): never {
 function personActor(s: RuntimeServices, person: Person): Actor {
   const self = person.id;
   const names = (id: string) => s.people?.nameOf(id) ?? s.org.get(id)?.name; // member lines re-worded for them
+  const access = (conversationId: string): ReadChat | undefined => {
+    const chat = s.chats.get(conversationId);
+    const reads = chat ? chatAccess(s.db, self, chat) : undefined;
+    return chat && reads ? { chat, ...(reads.member ? { member: reads.member } : {}), from: reads.from } : undefined;
+  };
   return {
     kind: 'person', id: self, person,
+    access, reads: (conversationId) => access(conversationId) ?? chatNotFound(conversationId),
     real: (id) => realId(self, id),
     view: (id) => viewId(self, id),
     member: (member) => viewMember(self, member),
@@ -114,12 +124,6 @@ function personActor(s: RuntimeServices, person: Person): Actor {
       const reads = chatAccess(s.db, self, summary);
       const from = reads?.from ?? 0;
       return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, names);
-    },
-    reads: (conversationId) => {
-      const chat = s.chats.get(conversationId);
-      const reads = chat ? chatAccess(s.db, self, chat) : undefined;
-      if (!chat || !reads) chatNotFound(conversationId);
-      return { chat, ...(reads.member ? { member: reads.member } : {}), from: reads.from };
     },
   };
 }

@@ -13,7 +13,7 @@
 // for good (people.remove → person.removed, also on my other PCs).
 // F13 (owner 15.11.2026: "zwei CEOs … über den Managern"): a person's `role` – 'member', or 'ceo': they work like the
 // owner (top of the org, every space, agent, task and company chat; they add and remove members), never with the owner's
-// plan accounts, keys, secrets, Settings or the owner's own 1:1s (runtime/people/access.ts, rpc-ceo.ts).
+// plan accounts, keys, secrets, Settings or the owner's own 1:1s (runtime/people/access.ts, rpc/handlers/org.ts, people.ts).
 // Owns: the shapes shared by runtime and UI, the people.* methods and person.* events (augmenting
 // Methods / EventMap / SessionInfo – methods.ts is at its size limit) and the id helpers.
 // Never: carries tokens, tickets or invite codes beyond the one invite answer shown to the owner.
@@ -170,7 +170,7 @@ declare module '../api/methods.ts' {
      * at the top unless a manager is named). F13: a CEO adds and edits members, never the owner, another CEO or a role.
      */
     'people.save': { params: { id?: string; name?: string; title?: string; avatar?: Avatar; managerId?: string | null; scopes?: PersonScopes; role?: PersonRole }; result: Person };
-    // F13: invite, closeInvite, revoke, remove, removeDevice, audit and chats – a CEO too, for members (runtime/people/rpc-ceo.ts).
+    // F13: invite, closeInvite, revoke, remove, removeDevice, audit and chats – a CEO too, for members (runtime/rpc/handlers/people.ts).
     /** Owner: a new invite for a person (replaces an open one): link + QR (72 h, one use) and a 6-digit code (10 min). */
     'people.invite': { params: { id: string }; result: PersonInvite };
     /** Owner: ends a person's open invite. */

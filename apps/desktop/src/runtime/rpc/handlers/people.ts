@@ -2,15 +2,18 @@
 // (list, add/edit, invite, revoke, remove one who never joined, devices, audit, a person's chats as metadata; the owner's own phones
 // may read the list to name people and – B-084 (D6), on a secure transport ('settings' + secure) – open and close a
 // person's invite (their page's "Invite a device"): the same person-scoped invite as on the PC);
-// a person's device joins with the tokenless people.join / people.awaitJoin (rpc/tokenless.ts) and
-// then reaches only the person variants (runtime/people/rpc-*.ts, table.addPerson). F13: the owner gives a person the
-// role 'ceo' with people.save; a CEO person manages the members through their own variants (people/rpc-ceo.ts).
-// Owns: param checks, scope rules and the registration of the person variants.
+// a person's device joins with the tokenless people.join / people.awaitJoin (rpc/tokenless.ts) and then reaches the
+// methods registered for people (`person`) – one handler for everyone (point 22, rpc/actor.ts) – and the person variants
+// left (runtime/people/rpc-*.ts, table.addPerson). people.list gives a member the directory. F13: the owner gives a person
+// the role 'ceo' with people.save; a CEO adds, edits, invites, revokes and removes the members with the same handlers –
+// acting as herself, ids in her view – never the owner's row, another CEO's or the role itself.
+// Owns: param checks, scope rules, the CEO's member rule and the registration of the person variants.
 // Never: business logic (people/service.ts) or any person access the variants do not check.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { PersonChat } from '../../../shared/model/people.ts';
+import type { Avatar } from '../../../shared/model/org.ts';
+import type { Person, PersonChat, PersonScopes } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import '../../contracts/people.ts';
 import { chatIdsOf } from '../../people/access.ts';
@@ -21,19 +24,42 @@ import { registerPersonChats } from '../../people/rpc-chats.ts';
 import { registerPersonTasks } from '../../people/rpc-tasks.ts';
 import { registerPersonWork } from '../../people/rpc-work.ts'; // their files and "Make it mine"
 import { registerPersonPane } from '../../people/rpc-pane.ts'; // the tabs shared with them in their chats' areas
-import { registerPersonCeo, saveInput } from '../../people/rpc-ceo.ts';
-import type { PeopleService } from '../../people/service.ts';
+import type { PeopleService, SaveInput } from '../../people/service.ts';
 import { viewPerson } from '../../people/perspective.ts';
-import { personOf } from '../actor.ts';
+import { actorOf, personOf, type Actor } from '../actor.ts';
 import { currentCaller } from '../caller.ts';
-import { id, input, onlyKeys, optNum, optText } from '../params.ts';
-import type { HandlerTable } from '../table.ts';
-
+import { id, input, onlyKeys, optNum, optObj, optOneOf, optText } from '../params.ts';
+import type { HandlerContext, HandlerTable } from '../table.ts';
 
 export function peopleOf(services: RuntimeServices): PeopleService {
   if (!services.people) throw new WorkforceError('unavailable', 'People are not available on this PC.');
   return services.people;
 }
+
+/** people.save's params (the owner's and a CEO's). */
+export function saveInput(params: unknown): SaveInput {
+  const o = input(params);
+  onlyKeys(o, ['id', 'name', 'title', 'avatar', 'managerId', 'scopes', 'role']);
+  const managerId = o.managerId === null ? null : optText(o, 'managerId', { max: 128 });
+  const role = optOneOf(o, 'role', ['member', 'ceo'] as const);
+  return {
+    id: optText(o, 'id', { max: 64 }), name: optText(o, 'name', { max: 80 }), title: optText(o, 'title', { max: 80, allowEmpty: true }),
+    avatar: optObj(o, 'avatar') as Avatar | undefined, ...(o.managerId !== undefined ? { managerId } : {}),
+    scopes: optObj(o, 'scopes') as PersonScopes | undefined, // cleaned by the service (people/repo.ts cleanScopes)
+    ...(role ? { role } : {}),
+  };
+}
+
+/** The person `idOf` names: as given for the owner; F13 for a CEO in her view, and only a member – never the owner or a CEO, herself included. */
+function target(ctx: HandlerContext, who: Actor, idOf: string): string {
+  if (!who.person) return idOf;
+  const person = peopleOf(ctx.services).require(who.real(idOf));
+  if (person.owner || person.role === 'ceo') throw new WorkforceError('forbidden', 'The owner of the organisation changes the CEOs.', { details: { personId: idOf } });
+  return person.id;
+}
+
+/** F13: a person as the CEO who manages them sees them – whole, ids in her view; the owner's as stored. */
+const seenBy = (who: Actor, person: Person): Person => (who.person ? viewPerson(who.id, person, true) : person);
 
 /** A person's chats as metadata (titles and member names): the current ones, and the ones they left that the owner is not in
  *  (marked `left` – the owner may take such a chat over by joining, PersonDetails.tsx). */
@@ -68,7 +94,7 @@ export function register(table: HandlerTable): void {
     const ceo = person.role === 'ceo'; // F13: everyone whole, as the owner's list; a member the directory without the revoked
     return all.filter((entry) => ceo || entry.status !== 'revoked').map((entry) => viewPerson(person.id, entry, ceo));
   });
-  table.add('people.save', { agent: 'setup', secure: true, params: {
+  table.add('people.save', { agent: 'setup', secure: true, person: 'ceo', params: {
     type: 'object',
     description: 'Owner: a new person (status invited) or changes to one (name, title, avatar, manager, scopes, role – F13 \'ceo\' puts them at the top unless a manager is named). F13: a CEO adds and edits members, never the owner, another CEO or a role.',
     properties: {
@@ -80,44 +106,71 @@ export function register(table: HandlerTable): void {
       scopes: { type: ['object', 'null'] },
       role: { type: ['string', 'null'] },
     },
-  } }, (params, ctx) => peopleOf(ctx.services).save(saveInput(params))); // F13: with the role
-  table.add('people.invite', { agent: 'person', secure: true, params: {
+  } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    const save = saveInput(params);
+    if (who.person) { // F13: a CEO adds and edits members – never the owner's row, another CEO's or a role
+      if (save.role !== undefined) throw new WorkforceError('forbidden', 'The owner of the organisation gives and takes the CEO role.');
+      if (save.id !== undefined) save.id = target(ctx, who, save.id);
+      if (typeof save.managerId === 'string') save.managerId = who.real(save.managerId);
+    }
+    return seenBy(who, peopleOf(ctx.services).save(save, who.id));
+  });
+  // F13: a CEO invites only over a secure transport too (the link and code travel in the answer).
+  table.add('people.invite', { agent: 'person', secure: true, person: 'ceo', personSecure: true, params: {
     type: 'object',
-    description: 'invite, closeInvite, revoke, remove, removeDevice, audit and chats – a CEO too, for members (runtime/people/rpc-ceo.ts). Owner: a new invite for a person (replaces an open one): link + QR (72 h, one use) and a 6-digit code (10 min).',
+    description: 'invite, closeInvite, revoke, remove, removeDevice, audit and chats – a CEO too, for members. Owner: a new invite for a person (replaces an open one): link + QR (72 h, one use) and a 6-digit code (10 min).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => peopleOf(ctx.services).invite(id(input(params))));
-  table.add('people.closeInvite', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner: ends a person\'s open invite.', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => { peopleOf(ctx.services).closeInvite(id(input(params))); return { ok: true }; });
-  table.add('people.revoke', { agent: 'setup', secure: true, params: {
+  } }, async (params, ctx) => {
+    const who = actorOf(ctx);
+    const invite = await peopleOf(ctx.services).invite(target(ctx, who, id(input(params))), who.id);
+    return { ...invite, personId: who.view(invite.personId) };
+  });
+  table.add('people.closeInvite', { agent: 'setup', secure: true, person: 'ceo', personSecure: true, params: { type: 'object', description: 'Owner: ends a person\'s open invite.', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    peopleOf(ctx.services).closeInvite(target(ctx, who, id(input(params))), who.id);
+    return { ok: true };
+  });
+  table.add('people.revoke', { agent: 'setup', secure: true, person: 'ceo', params: {
     type: 'object',
     description: 'Owner: ends a person\'s access at once – devices cut, chats left, their open work back to the team.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => peopleOf(ctx.services).revoke(id(input(params))));
-  table.add('people.remove', { agent: 'setup', secure: true, params: {
+  } }, (params, ctx) => { const who = actorOf(ctx); return seenBy(who, peopleOf(ctx.services).revoke(target(ctx, who, id(input(params))), who.id)); });
+  table.add('people.remove', { agent: 'setup', secure: true, person: 'ceo', params: {
     type: 'object',
     description: 'Owner: a person who never joined leaves for good – reports move up, chats and open work go back, invite and code end.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => { peopleOf(ctx.services).remove(id(input(params))); return { ok: true }; }); // F14: one who never joined
-  table.add('people.removeDevice', { agent: 'setup', secure: true, params: {
+  } }, (params, ctx) => { peopleOf(ctx.services).remove(target(ctx, actorOf(ctx), id(input(params)))); return { ok: true }; }); // F14: one who never joined
+  table.add('people.removeDevice', { agent: 'setup', secure: true, person: 'ceo', params: {
     type: 'object',
     description: 'Owner: removes one device of a person (its token stops working at once).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, deviceId: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => {
+    const who = actorOf(ctx);
     const o = input(params);
-    return peopleOf(ctx.services).removeDevice(id(o), id(o, 'deviceId'));
+    return seenBy(who, peopleOf(ctx.services).removeDevice(target(ctx, who, id(o)), id(o, 'deviceId'), who.id));
   });
-  table.add('people.audit', { agent: 'open', secure: true, params: {
+  table.add('people.audit', { agent: 'open', secure: true, person: 'ceo', params: {
     type: 'object',
     description: 'Owner: a person\'s audit lines, newest first.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, limit: { type: ['integer', 'null'], minimum: 1, maximum: 500 } },
   } }, (params, ctx) => {
+    const who = actorOf(ctx);
     const o = input(params);
-    return peopleOf(ctx.services).audit(id(o), optNum(o, 'limit', { min: 1, max: 500 }));
+    const lines = peopleOf(ctx.services).audit(target(ctx, who, id(o)), optNum(o, 'limit', { min: 1, max: 500 }));
+    return who.person ? lines.map((line) => ({ ...line, actor: who.view(line.actor) })) : lines;
   });
-  table.add('people.chats', { agent: 'open', secure: true, params: {
+  // F13: of a member's chats with the owner, a CEO gets only those she reads (his own stay his, titles included).
+  table.add('people.chats', { agent: 'open', secure: true, person: 'ceo', params: {
     type: 'object',
     description: 'Owner (admin): a person\'s chats as metadata – titles and members, never messages.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => { const personId = id(input(params)); peopleOf(ctx.services).require(personId); return chatsOf(ctx.services, personId); });
+  } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    const personId = target(ctx, who, id(input(params)));
+    peopleOf(ctx.services).require(personId);
+    return chatsOf(ctx.services, personId).filter((entry) => !who.person || !entry.withOwner || who.access(entry.id) !== undefined);
+  });
 
   // ---------------------------------------------------------------- tokenless joining (rpc/tokenless.ts serves these)
   table.add('people.join', { agent: 'setup', secure: true, params: {
@@ -148,5 +201,4 @@ export function register(table: HandlerTable): void {
   registerPersonTasks(table);
   registerPersonWork(table);
   registerPersonPane(table);
-  registerPersonCeo(table, chatsOf); // F13: what a CEO person calls beyond a member
 }

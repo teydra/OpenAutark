@@ -131,7 +131,7 @@ export function viewTaskFor(s: Parameters<typeof chatTitleFor>[0], self: string,
 
 /**
  * An agent as a colleague sees it: identity, place in the org and its pause – no setup; F13 a CEO (`ceo`) edits it, so
- * with its setup. Its SYSTEM.md is never part of it (agents.instructions: people/rpc-ceo.ts).
+ * with its setup. Its SYSTEM.md is never part of it (agents.instructions: rpc/handlers/org.ts).
  */
 export function viewAgent(self: string, agent: Agent, ceo = false): Agent {
   if (ceo) return { ...agent, managerId: viewId(self, agent.managerId), createdBy: viewId(self, agent.createdBy) };
