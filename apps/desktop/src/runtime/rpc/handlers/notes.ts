@@ -1,16 +1,16 @@
-// notes.get / notes.meta / notes.save: a chat's shared notes for the owner's window and phones ('chat' tier) and
-// as person variants for people in their own chats. Last write wins (runtime/notes/store.ts); `baseVersion`
-// is accepted from editors and not needed. The owner's changes are written as 'human', a person's under their id.
+// notes.get / notes.meta / notes.save: a chat's shared notes for the owner's window and phones ('chat' tier) and people in
+// their own chats – one handler each (point 22, rpc/actor.ts): the owner opens every chat, a person only one they read
+// (forbidden otherwise, no hint that it exists – notes/store.ts personOpens), and sees who changed them last from their side.
+// Last write wins (runtime/notes/store.ts); `baseVersion` is accepted from editors and not needed. The owner's changes are
+// written as 'human', a person's under their id.
 // Owns: these handlers and their parameter checks. Never: the store rules themselves.
 
-import { HUMAN_ID } from '../../../shared/ids.ts';
 import '../../../shared/api/methods-notes.ts'; // the method shapes (module augmentation)
 import { NOTES_MAX_CHARS } from '../../../shared/model/notes.ts';
-import { getNotes, notesMeta, openChat, personOpens, saveNotes, viewNotes } from '../../notes/store.ts';
-import { caller } from '../../people/rpc-base.ts';
+import { getNotes, notesMeta, openChat, personOpens, saveNotes } from '../../notes/store.ts';
+import { actorOf, type Actor } from '../actor.ts';
 import { id, input, onlyKeys, optNum, text } from '../params.ts';
-import type { HandlerTable } from '../table.ts';
-
+import type { HandlerContext, HandlerTable } from '../table.ts';
 
 function chatOf(params: unknown): string {
   const o = input(params);
@@ -25,44 +25,37 @@ function saveParams(params: unknown): { conversationId: string; text: string } {
   return { conversationId: id(o, 'conversationId'), text: text(o, 'text', { max: NOTES_MAX_CHARS, allowEmpty: true, multiline: true }) };
 }
 
+/** The caller, once the chat's notes are open to them (see the header). */
+function opener(ctx: HandlerContext, conversationId: string): Actor {
+  const who = actorOf(ctx);
+  if (who.person) personOpens(ctx.services, who.id, conversationId);
+  else openChat(ctx.services, conversationId);
+  return who;
+}
+
+/** The notes (or their meta) as `who` sees them. */
+const seen = <T extends { updatedBy?: string }>(who: Actor, notes: T): T => (notes.updatedBy === undefined ? notes : { ...notes, updatedBy: who.view(notes.updatedBy) });
+
+const PEOPLE = { agent: 'open', person: 'member' } as const;
+
 export function register(table: HandlerTable): void {
-  table.add('notes.get', { agent: 'open', params: {
+  table.add('notes.get', { ...PEOPLE, params: {
     type: 'object',
     description: 'The chat\'s notes now (version 0 and empty text when nobody wrote any yet).',
     properties: { conversationId: { type: ['string', 'null'] } },
-  } }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return getNotes(ctx.services, chat); });
-  table.add('notes.meta', { agent: 'open', params: {
+  } }, (params, ctx) => { const chat = chatOf(params); return seen(opener(ctx, chat), getNotes(ctx.services, chat)); });
+  table.add('notes.meta', { ...PEOPLE, params: {
     type: 'object',
     description: 'The same without the text – whether the chat has notes (version > 0) and who changed them last.',
     properties: { conversationId: { type: ['string', 'null'] } },
-  } }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return notesMeta(ctx.services, chat); });
-  table.add('notes.save', { agent: 'open', params: {
+  } }, (params, ctx) => { const chat = chatOf(params); return seen(opener(ctx, chat), notesMeta(ctx.services, chat)); });
+  table.add('notes.save', { ...PEOPLE, params: {
     type: 'object',
     description: 'Replaces the text (last write wins); `baseVersion` (the version the editor loaded) is accepted and not needed.',
     properties: { conversationId: { type: ['string', 'null'] }, text: { type: ['string', 'null'] }, baseVersion: { type: ['number', 'null'] } },
   } }, (params, ctx) => {
     const p = saveParams(params);
-    openChat(ctx.services, p.conversationId);
-    return saveNotes(ctx.services, p.conversationId, p.text, HUMAN_ID);
-  });
-
-  // People of the organisation, in chats they are a member of.
-  table.addPerson('notes.get', (params, ctx) => {
-    const person = caller(ctx);
-    const chat = chatOf(params);
-    personOpens(ctx.services, person.id, chat);
-    return viewNotes(person.id, getNotes(ctx.services, chat));
-  });
-  table.addPerson('notes.meta', (params, ctx) => {
-    const person = caller(ctx);
-    const chat = chatOf(params);
-    personOpens(ctx.services, person.id, chat);
-    return viewNotes(person.id, notesMeta(ctx.services, chat));
-  });
-  table.addPerson('notes.save', (params, ctx) => {
-    const person = caller(ctx);
-    const p = saveParams(params);
-    personOpens(ctx.services, person.id, p.conversationId);
-    return viewNotes(person.id, saveNotes(ctx.services, p.conversationId, p.text, person.id));
+    const who = opener(ctx, p.conversationId);
+    return seen(who, saveNotes(ctx.services, p.conversationId, p.text, who.id));
   });
 }

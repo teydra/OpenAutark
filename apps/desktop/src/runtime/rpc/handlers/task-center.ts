@@ -2,7 +2,7 @@
 // floating to-do button, the Android bubble, "/todo" in a chat and "New task from this message": each line a task now through
 // runtime/tasks/quick.ts quickCreate (the function) – their assistant's by default (rebuild tasks P5), or their own with
 // "Only me" (`private`), in a quest, at a time they confirmed; `from` names the door (phone · float · a chat · a message –
-// the task's origin, rebuild tasks P7). Files are checked like a chat message's (chats.ts attachmentsOf: stored files only).
+// the task's origin, rebuild tasks P7). Files are checked like a chat message's (messages.ts attachmentsOf: stored files only).
 // `target` (Send to…) hands work to others. Einfach-Runde 2 (30.11.2026): the old second door tasks.quickCreate is gone.
 // Owns: param checks and scope rules. Never: business logic.
 
@@ -11,7 +11,7 @@ import { LINE_DEVICES, QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget }
 import { addLine } from '../../tasks/line.ts';
 import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
-import { attachmentsOf } from './chats.ts';
+import { attachmentsOf } from './messages.ts';
 
 
 function targetOf(o: Obj): QuickTaskTarget | undefined {

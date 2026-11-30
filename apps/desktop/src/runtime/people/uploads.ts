@@ -1,4 +1,4 @@
-// A person's file upload into one of their chats (files.uploadChunk with `conversationId`, people/rpc-work.ts) – or, with
+// A person's file upload into one of their chats (files.uploadChunk with `conversationId`, rpc/handlers/files.ts) – or, with
 // none (''), for their own to-do (tasks.addLine's files: people/access.ts uploadedBy), like a screenshot:
 // the chunks go through the same chunk sessions as the owner's (rpc/uploads.ts, under <temp>/people) and the
 // finished file is recorded in person_uploads, so the person may read and attach it (people/access.ts). F13: a CEO

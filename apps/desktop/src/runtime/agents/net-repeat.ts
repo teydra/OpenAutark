@@ -1,6 +1,6 @@
 // Doppelnachrichten (BEFUND-RUNTIME-JAN §2, 17.11.2026): the safety net (turn-finish.ts) posts an unaddressed final text
 // into the chat of the person who woke the turn. It did so also when the same run had already answered there – by
-// `wf send` (messages.send with the run's id, rpc/handlers/chats.ts) or a tool – so the person read the answer twice
+// `wf send` (messages.send with the run's id, rpc/handlers/messages.ts) or a tool – so the person read the answer twice
 // (35 times between 13. and 17.11.; the owner, 17.11.: „Dieselbe Nachricht schicke ich nie zweimal“).
 // The rule, per chat (an answer only into another chat leaves the person's chat without one, so the net still answers):
 // the final text stays in the run log when this run already posted a text message into that chat and either the final

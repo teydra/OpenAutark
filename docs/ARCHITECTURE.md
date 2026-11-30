@@ -2366,7 +2366,10 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   code, and Accept says whose it is – "Invite a device" on a person's page shows `ui/team/PersonJoin.tsx` (this PC's code
   and each incoming request with that person preset); the device gets a person token. An invite link (`people.invite`,
   72 hours, one use) stays only for "Copy link" – a browser on the network.
-  Person devices call the person variants (`people/rpc-*.ts`) and see the chats they are members of and their own
+  Person devices call the methods registered for people (`person: 'member' | 'ceo'`, `rpc/table.ts`) – one handler for
+  every caller that works through who calls (`rpc/actor.ts` `actorOf`: the member it acts as, the chat it reads, ids in
+  its view; Einfach-Runde 2, point 22) – and the person variants still left (`people/rpc-*.ts`: tasks, the shared pane,
+  speech, `messages.send`; push and `chats.direct` register the owner's same body), and see the chats they are members of and their own
   to-dos (`people/access.ts`, `perspective.ts`). The owner sees everything. A new message in a chat reaches the
   devices of every person who is a member by push (`pwa/person-push.ts`). Team › Add › Person is a page
   (`#/team/person/new`, `ui/team/PersonNew.tsx`): name, title, reports to, role (owner only), this PC's connect QR and
@@ -2376,8 +2379,9 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   and audit lines and emits `person.removed {id}` (topic `org`; a people `gone` item to my other PCs) – who joined keeps
   "Remove access". **Co-CEO** (16.11.2026; `Person.role` 'member' | 'ceo' in the scopes JSON, no migration; only the
   owner gives or takes it): a CEO gets `CEO_SCOPES`, sits at the top of the org unless a manager is named, and its
-  devices' scope carries the role (a change reconnects them). Methods registered with `{ ceo: true }` (`rpc/table.ts`,
-  under the same transport ceiling; `people/rpc-ceo.ts`: `agents.templates/create/update/archive/restore`,
+  devices' scope carries the role (a change reconnects them). Methods registered with `person: 'ceo'` (`rpc/table.ts`;
+  `personSecure` for the invite: its link and code travel in the answer; the one handlers in `rpc/handlers/org.ts`:
+  `agents.templates/instructions/create/update/archive/restore`, `rpc/handlers/people.ts`:
   `people.save/invite/closeInvite/revoke/remove/removeDevice/audit/chats`) act on members only – never the owner's row,
   another CEO's or their own – and keep off the setup of the owner's personal agents (`access.ts` `ownersOwnAgent`). A
   CEO reads every company chat – all but app-owned chats, people's own and the owner's own (alone or with one other;
@@ -3208,7 +3212,11 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
 named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); `session.info`'s fixed
 `capabilities` list for interfaces before 0.3.24; the person- and connector-variant RPC handlers not yet folded into their
 method's one handler (Einfach-Runde 2 point 22: a registration says `person`/`external` and the body works through
-`rpc/actor.ts` – events.subscribe/unsubscribe so far; `test/unit/rpc/caller-kinds.test.ts` pins who reaches what); the emptied `settings` table; an old
+`rpc/actor.ts` – done for the base, chats and messages, notes, files, calendars, the CEO's methods, pointers and the
+connector's chats.get/messages.list; push and `chats.direct` have the owner's one body but are still registered as person
+variants (the people tests' table loads neither `devices.ts` nor `chat-files.ts`); left: the tasks (tasks rebuild), the
+shared pane (thin wrappers of the owner's handlers, same reason), speech, a person's and a connector's `messages.send` and
+`files.upload` (their own rules); `test/unit/rpc/caller-kinds.test.ts` pins who reaches what); the emptied `settings` table; an old
 `<data>/custom` folder on existing installs; the inactive Guard class in `windows-helper.ps1`/`linux_guard.py`;
 a deleted agent's `agent:<id>` space
 in `side-tabs.json`; some header comments that still name removed modules or only the global and chat spaces; from B-062: "Settings → Models &
@@ -3301,7 +3309,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TodoDetail.tsx`, `QuestDetail.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
-| Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer, `rpc-ceo.ts` the co-CEO's methods), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `PersonJoin.tsx` a person's device, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
+| Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer; the co-CEO's methods are the one handlers of `rpc/handlers/org.ts` and `people.ts`), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `PersonJoin.tsx` a person's device, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
 | Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
 | Transcript by IDs (§5.5) | `runtime/context/ledger/*`, `runtime/contracts/ledger.ts`, `shared/model/context-ledger.ts`, `runtime/tools/builtin/context.ts`, `runtime/agents/rebuild*.ts`, `runtime/engines/{codex,claude}/rebuild*.ts`, `runtime/engines/claude/transcript.ts`, `runtime/engines/trace-text.ts` |
