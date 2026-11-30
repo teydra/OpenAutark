@@ -239,7 +239,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
 ### 4.1 Wakes, the scheduler and the dispatcher
 
 * **Wakes** (`wakes/queue.ts`): a durable queue of "agent X should look at Y". Event wakes are due now, retries
-  later; wakes for the same agent and key coalesce into one.
+  later; wakes for the same agent and key coalesce into one. One rank (`wakes/rank.ts`) orders the groups and decides
+  which reason a merged row keeps (lower runs first, a tie keeps the older). A kind of wake is a field, never its note's
+  words: a quiet pickup carries the origin `quiet` (`chat/quiet-pickup.ts` `isQuietWake`; Einfach-Runde 2 point 25).
 * **"Not done yet"** (`wakes/not-done.ts`, `tasks.remind {notDone, at?}`): an agent that ends a turn with its work still
   open – after handing work on, while it waits on colleagues or its parts – arms ONE check-in wake per agent and thread
   (key `not-done:<thread>`, origin `not-done`, default in 30 minutes): "I said I was not done: <reason>. Nothing woke me

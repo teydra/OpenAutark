@@ -12,8 +12,9 @@
 //  * otherwise the chat's one agent; in a group the reply-mode 'all' agents and the one the usual pick
 //    falls back to (the lead, else the first 'auto' agent – no decision model); 'mentions'/'events' never.
 // Each such chat (newest first, at most MAX_QUIET_CHATS per call) gets ONE 'review' wake under
-// `quiet:<chat>` with QUIET_NOTE; a 'review' group runs after every other kind of work
-// (dispatch-groups.ts REASON_RANK, which drops the note when the wake merges with other work).
+// `quiet:<chat>` with QUIET_NOTE and the quiet origin (ORIGINS.quiet – Einfach-Runde 2 point 25: the dispatcher knows a
+// pickup by that field, never by the note's words); a 'review' group runs after every other kind of work (wakes/rank.ts;
+// dispatch-groups.ts drops the note when the wake merges with other work).
 // Round 3 (live run 2 passed only because a normal turn followed): an agent that has nothing to do when the
 // line arrives – or after a start, or when it is un-paused – picks it up too, QUIET_DELAY_MS later (`delayMs`;
 // agents/dispatcher.ts quietArrived, start, un-pause; quietPickupLine says which arriving lines count): the
@@ -29,7 +30,8 @@
 
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import type { RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices, Wake } from '../contracts.ts';
+import { ORIGINS } from '../../shared/model/origin.ts';
 import { KvRepo } from '../store/kv.ts';
 import { replyModeSplit } from './reply-modes.ts';
 
@@ -41,10 +43,14 @@ export const MAX_QUIET_CHATS = 3;
 export const QUIET_SCAN = 500;
 /** An agent with nothing to do picks a quiet line up this much later – a burst of them is one review turn. */
 export const QUIET_DELAY_MS = 2 * 60_000;
+/** What the agent reads on a pure pickup turn – words only: nothing routes by them (Einfach-Runde 2 point 25). */
 export const QUIET_NOTE = 'Quiet lines arrived here while I was busy; quiet means nobody waits on an answer.';
 
 /** Coalesce key of the pickup wake of a chat. */
 export const quietWakeKey = (conversationId: string) => `quiet:${conversationId}`;
+
+/** A quiet pickup wake: known by its origin (ORIGINS.quiet), a field that travels with the wake – never by its note. */
+export const isQuietWake = (wake: Pick<Wake, 'origin'>): boolean => wake.origin?.source === ORIGINS.quiet.source;
 
 const NS = 'chat.quiet';
 
@@ -92,7 +98,7 @@ export function pickUpQuiet(s: QuietPickupDeps, agentId: string, delayMs = 0): s
   const keep: Record<string, number> = {};
   const woken: string[] = [];
   // Same key: a second wake merges into one still waiting, the earliest due time wins.
-  const wake = (id: string) => s.wakes.wake({ agentId, reason: 'review', conversationId: id, note: QUIET_NOTE, coalesceKey: quietWakeKey(id), ...(delayMs > 0 ? { dueAt: now + delayMs } : {}) });
+  const wake = (id: string) => s.wakes.wake({ agentId, reason: 'review', conversationId: id, note: QUIET_NOTE, origin: ORIGINS.quiet, coalesceKey: quietWakeKey(id), ...(delayMs > 0 ? { dueAt: now + delayMs } : {}) });
   let later: Set<string> | undefined;
   for (const [id, seq] of newest) {
     if ((picked[id] ?? 0) >= seq) {
@@ -117,7 +123,7 @@ export function pickUpQuiet(s: QuietPickupDeps, agentId: string, delayMs = 0): s
 
 /** The chats whose quiet pickup of this agent still waits for its due time (unclaimed). */
 function waitingPickups(s: QuietPickupDeps, agentId: string, now: number): Set<string> {
-  const waiting = s.wakes.list(agentId).filter((wake) => wake.claimedAt === undefined && wake.dueAt > now && wake.reason === 'review' && wake.note === QUIET_NOTE);
+  const waiting = s.wakes.list(agentId).filter((wake) => wake.claimedAt === undefined && wake.dueAt > now && wake.reason === 'review' && isQuietWake(wake));
   return new Set(waiting.flatMap((wake) => (wake.conversationId ? [wake.conversationId] : [])));
 }
 

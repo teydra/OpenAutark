@@ -1,6 +1,6 @@
 // Durable agent wake queue (table `wakes`). Event wakes are due now; retries/backoff later.
 // Coalescing: wakes for the same agent with the same coalesce key merge into ONE unclaimed
-// row (earliest due time wins, notes are joined, the stronger reason is kept). The key is
+// row (earliest due time wins, notes are joined, the reason that runs first is kept – wakes/rank.ts, the one rank). The key is
 // encoded in the row id (`wk_c<hash>`) so no extra column is needed; claiming renames the row
 // to a unique id (`wk_c<hash>.<unique>`), which frees the key for the next wake while the
 // claimed one runs – and lets release()/reconcile() put it back under its own key.
@@ -18,15 +18,9 @@ import type { Clock, Wake, WakeQueue, WakeRequest } from '../contracts.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { cleanOrigin, mailOriginKey, type Origin } from '../../shared/model/origin.ts';
 import { isRestartNote } from '../agents/restart-note.ts';
+import { strongerReason } from './rank.ts';
 
 type Row = Record<string, unknown>;
-
-/** Higher wins when two wakes merge (a piece's end beats a plain task wake under the same key, so it keeps rank 1). */
-const STRENGTH: Record<WakeReason, number> = {
-  answer: 9, message: 8, child: 6, task: 5, event: 5, schedule: 3, review: 2, retry: 1, manual: 0,
-  split: 0, // B-057: a split's run – never a queued wake
-  fold: 0, // KI-Runde 17.11.2026: a context fold's run – never a queued wake
-};
 
 function mailJson(origin: Origin | undefined): string | null {
   return origin?.mailProvenance || origin?.mailScope
@@ -249,7 +243,7 @@ export class WakeQueueImpl implements WakeQueue {
       return;
     }
     const old = toWake(existing);
-    const reason = STRENGTH[wake.reason] > STRENGTH[old.reason] ? wake.reason : old.reason;
+    const reason = strongerReason(old.reason, wake.reason); // the one rank (wakes/rank.ts): what runs first is kept
     const note = released ? joinNotes(wake.note, old.note) : joinNotes(old.note, wake.note);
     const origin = old.origin ?? wake.origin; // the older origin wins, like the chat and the task
     this.db.run(
