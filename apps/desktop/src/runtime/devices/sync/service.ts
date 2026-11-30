@@ -44,6 +44,7 @@ import { Stamps } from './stamps.ts';
 import { RosterSync, type RosterMesh } from './roster.ts';
 import { placeSchedules } from './tables.ts';
 import { EVERY_LINK, PROBE_MS, type LinkKind } from '../mesh.ts';
+import type { MethodOptions } from '../mesh-methods.ts';
 import { pingLink } from '../link-quality.ts'; // Fest 22.11.2026 G: a PC link's round trip and clock offset
 import { announcePane, TabSync } from './tabs.ts';
 import { CANCEL_METHOD, LIVE_METHOD, LiveSync, bindLiveSync } from './live.ts';
@@ -69,7 +70,7 @@ declare module '../../../shared/api/events.ts' {
 export interface SyncInput {
   s: RuntimeServices;
   /** Where peer methods are registered (the mesh); with add/revoke/selfInfo the roster runs too (roster.ts). */
-  mesh: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void } & Partial<Omit<RosterMesh, 'register'>>;
+  mesh: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[], options?: MethodOptions): void } & Partial<Omit<RosterMesh, 'register'>>;
   /** The data folder watcher's tap, when it has one (live file changes; else the owners' events and link-ups). */
   tap?: WatcherTap;
 }
@@ -207,7 +208,7 @@ export function startSync(input: SyncInput): Sync {
   mesh.register(READING_METHOD, (params, from) => readings.receive(params, from), EVERY_LINK);
   mesh.register('sync.tabs', (params, from) => tabs.receive(params, from));
   mesh.register('files.path', (params, from) => paths.serve(params, from), EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
-  mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo']); // Update pressed on another own PC
+  mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo'], { floor: true }); // Update pressed on another own PC – also over an update-only link (floor.ts)
   mesh.register('tabs.position', (params, from) => tabPositions(s).receive(params, from));
   const chatLive = chatLiveOf(s.bus);
   const live = chatLive ? new LiveSync(s, chatLive, (runId) => cancelRunHere(s, runId)) : undefined;

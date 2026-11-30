@@ -1,6 +1,6 @@
 // Owns: the exact primitives Autark's PCs use for the meeting server and the peer channel (Ed25519 device keys,
 // X25519, HKDF-SHA256, AES-256-GCM with counter nonces, base64url without padding), byte for byte as
-// apps/desktop/src/runtime/devices/{keys,handshake,channel}.ts and rendezvous/seal.ts. Never: stores keys or logs them.
+// the desktop's link core apps/desktop/src/shared/link (crypto, handshake, channel, seal; vectors: test/relay/LinkVectorsTest). Never: stores keys or logs them.
 package com.teydralab.autark.android.relay;
 
 import java.nio.charset.StandardCharsets;

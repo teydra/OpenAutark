@@ -26,7 +26,7 @@ import { RTCPeerConnection, type RTCDataChannel } from 'werift';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from '../../unit/devices/socket-pair.ts';
-import type { Signer } from '../../../src/runtime/devices/handshake.ts';
+import type { Signer } from '../../../src/shared/link/index.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
@@ -241,7 +241,8 @@ test('the right phone: offer and answer inside its tunnel, the handshake again o
 
   const ok = lines.find((line) => line.message === 'phone rtc' && line.data?.outcome === 'ok');
   assert.ok(ok, `the try is logged (${textOf(outcomes())})`);
-  assert.deepEqual([ok.data?.local, ok.data?.remote, ok.data?.net], ['host', 'host', 'wifi'], 'with candidate types and the phone\'s network kind');
+  // the phone's own candidate may come as 'prflx': its check can arrive before its trickled candidate (sealed asynchronously on A, identity-sync P3)
+  assert.deepEqual([ok.data?.local, ok.data?.remote === 'prflx' ? 'host' : ok.data?.remote, ok.data?.net], ['host', 'host', 'wifi'], 'with candidate types and the phone\'s network kind');
   for (const address of ownAddresses) assert.equal(textOf(lines).includes(`"${address}"`) || textOf(lines).includes(` ${address} `), false, `no log line names ${address}`);
   assert.equal(IPV4.test(textOf(lines)), false, 'no IPv4 address in any log line');
 

@@ -10,6 +10,12 @@
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 
 export const PROTOCOL = 1;
+/**
+ * The text beat (30.11.2026): with every keepalive ping a registered device gets `{"t":"beat"}` and echoes it as is – inbound
+ * data every interval, for a free host that sleeps after minutes without inbound traffic (WebSocket pongs may not count
+ * there). Additive: a client from before ignores the frame and is never dropped for not echoing; a client never sends it unasked.
+ */
+export const BEAT = 'beat';
 /** Text (control) frames are JSON of at most this size. */
 export const MAX_CONTROL_BYTES = 16 * 1024;
 /** Binary (tunnel) frames: 4-byte tunnel id, 1 flag byte, at most 64 KiB payload. */

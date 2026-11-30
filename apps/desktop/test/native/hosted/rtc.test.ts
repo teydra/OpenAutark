@@ -18,14 +18,14 @@ import { RtcSocket, type DataChannelLike as PcDataChannel } from '../../../src/r
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
-import { fromUtf8 } from '../../../src/ui/hosted/bytes.ts';
-import { connectChannel, type SecureChannel } from '../../../src/ui/hosted/channel.ts';
+import { fromUtf8 } from '../../../src/shared/bytes.ts';
+import type { SecureChannel } from '../../../src/shared/link/index.ts';
 import { httpFetch } from '../../../src/ui/hosted/http.ts';
 import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { MAX_BUFFERED, PIECE, RtcPipe, RtcPlan, RtcWay, type DataChannelLike, type PeerLike, type RtcEnv } from '../../../src/ui/hosted/rtc.ts';
 import { MAX_SDP, allowedAddress, ownCandidate, pcCandidate, readOffer, rtcConfig, stunOf } from '../../../src/ui/hosted/rtc-signal.ts';
 import { StreamMux } from '../../../src/ui/hosted/streams.ts';
-import { pcIdentity, phoneKey, tunnelPair, until } from '../../unit/hosted/rig.ts';
+import { pcIdentity, phoneDial, phoneKey, tunnelPair, until } from '../../unit/hosted/rig.ts';
 
 type Message = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -127,7 +127,7 @@ test('the data channel framing matches the PC: the pinned handshake over it, 8 M
   assert.equal(browser.binaryType, 'arraybuffer');
   const socket = new RtcSocket(pc);
   const accepted = acceptSecure(socket, desk, (pub) => (Buffer.compare(pub, Buffer.from(key.pub)) === 0 ? 'dev_phone0000000001' : undefined));
-  const phone = await connectChannel(pipe, { key, deviceId: 'dev_phone0000000001' }, desk.publicKey);
+  const phone = await phoneDial(pipe, key, 'dev_phone0000000001', desk.publicKey);
   const atPc = await accepted;
   socket.trusted();
   assert.equal(typeof toPc[0], 'string', 'the handshake is text');
@@ -163,7 +163,7 @@ test('a piece out of shape, text inside a frame or a send buffer past 16 MiB end
   const full = channels();
   const slow = new RtcPipe(full.browser);
   full.browser.bufferedAmount = MAX_BUFFERED + 1;
-  slow.sendBinary(new Uint8Array(10));
+  slow.send(new Uint8Array(10));
   assert.ok(slow.closed, 'too slow: the tunnel takes over');
 });
 
@@ -278,7 +278,7 @@ test('werift as the browser against the real PhoneBridge: ready on B, the stream
   t.after(() => { bridge.closeAll(); runtime.closeAllConnections(); runtime.close(); });
   const pair = await tunnelPair();
   void bridge.accept(pair.runtime as SocketLike, record);
-  const a = await connectChannel(pair.hosted, { key, deviceId: record.id }, pc.publicKey);
+  const a = await phoneDial(pair.hosted, key, record.id, pc.publicKey);
   const muxA = new StreamMux(a);
   const lasting = muxA.openStream(true);
   const states: string[] = [];

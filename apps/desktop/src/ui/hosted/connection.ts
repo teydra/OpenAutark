@@ -18,9 +18,8 @@
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { fromB64url, fromUtf8, utf8, type Bytes } from './bytes.ts';
-import { connectChannel, type SecureChannel } from './channel.ts';
-import { fingerprint } from './crypto.ts';
+import { fromB64url, fromUtf8, same, utf8, type Bytes } from '../../shared/bytes.ts';
+import { dial, fingerprint, signerOf, type SecureChannel } from '../../shared/link/index.ts';
 import { headerOf, httpFetch } from './http.ts';
 import { browserRtc, RtcPlan, RtcWay, type RtcEnv } from './rtc.ts';
 import { RelayLink, type WsFactory } from './relay.ts';
@@ -237,7 +236,7 @@ export class Connection {
       this.say(`Connecting to ${this.nameOf(fp)}…`, false);
       const pc = this.saved.pcs.find((row) => row.fingerprint === fp)!;
       const tunnel = await link.open(fp);
-      const channel = await connectChannel(tunnel, { key: this.saved.key, deviceId: this.saved.deviceId }, fromB64url(pc.publicKey));
+      const channel = await dial(tunnel, signerOf(this.saved.key, this.saved.deviceId), { expect: (pub) => same(pub, fromB64url(pc.publicKey)), signal: AbortSignal.timeout(15_000) });
       const mux = new StreamMux(channel);
       this.channel = channel;
       this.current = mux;

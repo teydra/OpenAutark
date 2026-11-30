@@ -34,7 +34,6 @@ import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, linkOf, links, onEmployeePc } from './home.ts';
 import { appendBranch, branchNote, branchRows, dropSessionsAfterTurn, settleBranch, type Appended, type BranchPage } from './ledger-branch.ts';
 import { LEDGER_METHOD, onlinePeers, pullItems, serveFetch } from './ledger-fetch.ts';
-import { noMethod } from './no-method.ts';
 import { dropForgets, forgetHere, owedForgets } from './ledger-forget.ts';
 import { Settled } from './ledger-settled.ts';
 import { collisions, originalsIn, pagesOf, putOriginals, putRow, rerouted, SELECT, validRow, type LocalRow } from './ledger-wire.ts';
@@ -177,12 +176,6 @@ export class LedgerSync {
       this.failed.delete(peer);
       return true;
     } catch (error) {
-      if (noMethod(error)) { // that PC's version has no record sync: nothing is owed to it until its next link-up (catchUp)
-        this.ready.delete(peer);
-        this.failed.delete(peer);
-        this.s.log.info('record not sent: that PC has no record sync', { peer });
-        return false;
-      }
       this.failed.set(peer, this.s.clock.now());
       this.s.log.info('record not sent', { peer, error: errorText(error) });
       return false;
@@ -203,7 +196,7 @@ export class LedgerSync {
       }
       return all;
     } catch (error) {
-      this.s.log.info('record not sent to the employee\'s PC', { peer, error: errorText(error) }); // an older release there takes none
+      this.s.log.info('record not sent to the employee\'s PC', { peer, error: errorText(error) });
       return false;
     }
   }

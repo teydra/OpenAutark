@@ -13,8 +13,7 @@
 // isolation. Never: decides *what* is important (callers pass the kind) or blocks on a channel.
 // Employees' devices: pwa/person-push.ts.
 // The owner's other PCs: a notification that pushes here gets an id and goes to the `relay` hook (devices/sync/notify.ts:
-// the held subscriptions of my other PCs, B-078, plus the old hand-over to a CEO PC without a roster); a PC that gets one
-// (`relayed`) hands it only to its channels – its phones – and never on again.
+// the held subscriptions of my other PCs, B-078).
 // A notice with its own `tag` and `closeAfterMs` (the due notice, notify/due.ts) carries both to every receiver unchanged.
 
 import { randomUUID } from 'node:crypto';
@@ -40,8 +39,6 @@ export interface NotifyDeps {
 /** A notification as it pushes: its id (the same on every PC and phone it reaches), sound and tag. */
 export type Pushed = Parameters<NotificationChannel>[0];
 
-/** The kinds that push ('info' never does). */
-const PUSHED = new Set<string>(['todo', 'blocker', 'important', 'done', 'reply']);
 /** B-078 (D17): these push whatever enabled, pushFor or quiet hours say (Settings shows no switch for them any more). */
 const ALWAYS: ReadonlySet<string> = new Set(['todo', 'blocker', 'important']);
 
@@ -101,21 +98,6 @@ export class Notifications implements NotificationService {
     });
     this.toChannels(pushed);
     this.deps.relay?.(pushed);
-  }
-
-  /** A notification another of the owner's PCs pushed (mesh 'notify.relay'): its filters decided, it reaches this PC's phones. */
-  relayed(params: unknown): void {
-    const p = (params ?? {}) as Partial<Record<keyof Pushed, unknown>>;
-    if (!this.channels.size || typeof p.id !== 'string' || typeof p.title !== 'string' || typeof p.body !== 'string' || !PUSHED.has(String(p.kind))) return;
-    const text = (value: unknown) => (typeof value === 'string' && value ? value.slice(0, 200) : undefined);
-    const route = text(p.route); // B-084: the notice's in-app place (pwa/push.ts checks it is a '#/' route)
-    const tag = p.tag !== p.taskId && p.tag !== p.conversationId ? text(p.tag) : undefined; // an older PC sent its to-do's or chat's id as the tag
-    const closeAfterMs = typeof p.closeAfterMs === 'number' && p.closeAfterMs > 0 ? Math.min(p.closeAfterMs, 600_000) : undefined;
-    this.toChannels({
-      id: p.id.slice(0, 100), kind: p.kind as Pushed['kind'], title: p.title.slice(0, 120), body: p.body.slice(0, 400),
-      conversationId: text(p.conversationId), taskId: text(p.taskId), silent: p.silent === true,
-      ...(route ? { route } : {}), ...(tag ? { tag } : {}), ...(closeAfterMs ? { closeAfterMs } : {}),
-    });
   }
 
   /** The channels (web push), each on its own. */

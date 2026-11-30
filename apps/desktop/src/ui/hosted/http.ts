@@ -5,7 +5,7 @@
 // HEAD answers carry no body. Hop-by-hop headers are dropped both ways. A request waits for one of the mux's HTTP slots.
 // Owns: request heads and response parsing. Never: caching (the service worker does it) or the stream protocol.
 
-import { concat, fromLatin1, latin1, type Bytes } from './bytes.ts';
+import { concat, fromLatin1, latin1, type Bytes } from '../../shared/bytes.ts';
 import type { StreamMux } from './streams.ts';
 
 export interface HttpRequest { method: string; path: string; headers?: Array<[string, string]>; body?: Bytes }

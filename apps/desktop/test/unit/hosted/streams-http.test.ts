@@ -11,13 +11,12 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { acceptSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { serveStreams } from '../../../src/runtime/devices/rendezvous/phone.ts';
-import { connectChannel } from '../../../src/ui/hosted/channel.ts';
-import { fromLatin1, fromUtf8, latin1 } from '../../../src/ui/hosted/bytes.ts';
+import { fromLatin1, fromUtf8, latin1 } from '../../../src/shared/bytes.ts';
 import { headerOf, httpFetch, requestHead, responseParser, type HttpHead } from '../../../src/ui/hosted/http.ts';
 import { StreamMux } from '../../../src/ui/hosted/streams.ts';
 import { StreamSocket } from '../../../src/ui/hosted/ws.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { pcIdentity, phoneKey, tunnelPair, until } from './rig.ts';
+import { pcIdentity, phoneDial, phoneKey, tunnelPair, until } from './rig.ts';
 
 const BIG = Buffer.alloc(3 * 1024 * 1024 + 17, 9);
 
@@ -68,7 +67,7 @@ async function rig(t: { after(fn: () => void): void }) {
   const key = await phoneKey();
   const pair = await tunnelPair();
   const accepted = acceptSecure(pair.runtime as SocketLike, pc, () => 'dev_phone0000000001');
-  const channel = await connectChannel(pair.hosted, { key, deviceId: 'dev_phone0000000001' }, pc.publicKey);
+  const channel = await phoneDial(pair.hosted, key, 'dev_phone0000000001', pc.publicKey);
   serveStreams(await accepted, () => port, silentLog);
   const mux = new StreamMux(channel);
   return { mux, channel, seen, origins, maxActive: () => maxActive };

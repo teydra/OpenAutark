@@ -1,7 +1,8 @@
-// Owns: the dialing side of Autark's peer handshake (devices/handshake.ts – ephemeral X25519, both device keys sign the
-// transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (devices/channel.ts:
+// Owns: the dialing side of Autark's peer handshake (the desktop's shared/link/handshake.ts – ephemeral X25519, both device keys sign the
+// transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (shared/link/channel.ts:
 // [u64 counter][ciphertext‖tag], counters strictly increasing), over one Pipe (F29 stage 1): a meeting-server tunnel, or
-// this phone's own socket straight to the PC's peer listener – the same handshake and frames either way.
+// this phone's own socket straight to the PC's peer listener – the same handshake and frames either way. Byte for byte as
+// the desktop's link core: apps/desktop/test/link-vectors/link-v1.json, checked by test/relay/LinkVectorsTest.
 // Never: accepts a PC key other than the paired one, or a text frame after the handshake.
 package com.teydralab.autark.android.relay;
 
@@ -35,14 +36,18 @@ public final class PeerChannel implements Pipe.Listener {
 
     /** Runs the handshake as the dialing side over `tunnel` (a tunnel or a direct pipe); the PC must prove the key `pcPublicKey`. */
     public static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener) throws IOException {
+        return connect(tunnel, seed, deviceId, pcPublicKey, listener, Crypto.x25519Pair(), Crypto.random(16));
+    }
+
+    /** The same with a given ephemeral pair ([0] private, [1] public) and nonce (the link vectors: test/relay/LinkVectorsTest). */
+    static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, byte[][] eph, byte[] nonce) throws IOException {
         PeerChannel channel = new PeerChannel(tunnel);
         channel.listener = listener;
         tunnel.listen(channel);
         if (tunnel.isClosed()) throw new IOException("The tunnel closed.");
         byte[] pub = Crypto.ed25519Public(seed);
-        byte[][] eph = Crypto.x25519Pair();
-        byte[] nonce = Crypto.random(16);
-        tunnel.sendText(Json.write(Json.map("t", "hello", "v", 1, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce))));
+        // "p": the link protocol (shared/api/protocol.ts LINK_PROTOCOL; identity-sync P2, 30.11.2026) – a PC from before ignores it
+        tunnel.sendText(Json.write(Json.map("t", "hello", "v", 1, "p", 2, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce))));
         Object reply;
         try { reply = channel.handshake.poll(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); reply = null; }

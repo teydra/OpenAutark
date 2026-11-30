@@ -86,8 +86,7 @@ export async function admitThrough(mesh: Pick<AdmitMesh, 'call'>, employer: Devi
   try {
     reply = await mesh.call(employer.id, ADMIT_METHOD, { info, person: { name } }, undefined, ADMIT_MS);
   } catch (error) {
-    if (error instanceof WorkforceError && REFUSALS.has(error.code)) throw error;
-    if (error instanceof WorkforceError && error.code === 'not_found') throw new WorkforceError('unavailable', `Update Autark on ${plainLabel(employer.name) || 'the PC of the company'} – the new member is added on it.`);
+    if (error instanceof WorkforceError && (REFUSALS.has(error.code) || error.details?.outdated)) throw error; // below the floor: its words name the update (floor.ts)
     throw new WorkforceError('unavailable', unreachable(employer));
   }
   const pc = parseInfo((reply as { employer?: unknown } | null)?.employer);

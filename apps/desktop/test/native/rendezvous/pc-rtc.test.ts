@@ -51,7 +51,7 @@ test('two PCs agree on a direct path through the signalling tunnel; the handshak
   const bEnd = new PcRtc({
     log: silentLog, stun: () => [],
     tunnel: () => undefined,
-    accept: (socket, fp) => (accepted = acceptSecure(socket, b, (pub) => (fp === a.fingerprint && pub.equals(a.publicKey) ? a.deviceId : undefined)).then((channel) => { (socket as { trusted?: () => void }).trusted?.(); return channel; })),
+    accept: (socket, fp) => (accepted = acceptSecure(socket, b, (pub) => (fp === a.fingerprint && Buffer.compare(pub, a.publicKey) === 0 ? a.deviceId : undefined)).then((channel) => { (socket as { trusted?: () => void }).trusted?.(); return channel; })),
   });
   const sig = signalling(receiver(bEnd, a.fingerprint));
   const aEnd = new PcRtc({ log: silentLog, stun: () => [], tunnel: () => sig.open(), accept: () => Promise.reject(new Error('dialer')) });
@@ -105,7 +105,7 @@ test('a handshake with another key on the data channel ends that way', async () 
   let refused: Promise<unknown> | undefined;
   const bEnd = new PcRtc({
     log: silentLog, stun: () => [], tunnel: () => undefined,
-    accept: (socket, fp) => (refused = acceptSecure(socket, b, (pub) => (fp === a.fingerprint && pub.equals(a.publicKey) ? a.deviceId : undefined)).catch((error: unknown) => { socket.close(4003); throw error; })),
+    accept: (socket, fp) => (refused = acceptSecure(socket, b, (pub) => (fp === a.fingerprint && Buffer.compare(pub, a.publicKey) === 0 ? a.deviceId : undefined)).catch((error: unknown) => { socket.close(4003); throw error; })),
   });
   const sig = signalling(receiver(bEnd, a.fingerprint));
   const aEnd = new PcRtc({ log: silentLog, stun: () => [], tunnel: () => sig.open(), accept: () => Promise.reject(new Error('dialer')) });

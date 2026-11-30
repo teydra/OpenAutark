@@ -3,8 +3,7 @@
 // name>"` a file comes from Tower to here ("this" there would mean Tower itself). Umzug 21.11.2026 (PCSEC): `path` may
 // be a folder – walked with everything in it, its layout kept, empty folders too; a link to a folder is not followed
 // (the answer counts them) – and `at` names a folder on the receiving PC. Where it lands without `at` (the same folder
-// as here when that PC has it, else its inbox/<this PC>/) and the free name are the receiver's (receive-file.ts); a PC
-// on a version before this one takes single files into its inbox.
+// as here when that PC has it, else its inbox/<this PC>/) and the free name are the receiver's (receive-file.ts).
 // Owns: this tool and the sending side of a transfer. Never: overwrites a file there, or leaves a partial one after a
 // stop (an abort tells the receiver to drop it).
 
@@ -66,9 +65,6 @@ async function sendPieces(put: Put, file: string, ctx: ToolContext, extra: Recor
   }
 }
 
-/** The answer of a receiver on a version before folders and `at` (it refuses `begin` as a piece without data). */
-const olderReceiver = (error: unknown): boolean => /needs name, offset and dataBase64/.test(String((error as Error)?.message ?? error));
-
 export const sendFile = defineTool<{ to: string; path: string; at?: string }>({
   name: 'devices.send_file',
   description: "Sends my file or folder (with everything in it) to a linked PC: into at there, else into the same folder when that PC has it, else its inbox; a taken name gets \" (2)\". Run on that PC (device) with to: this PC, it fetches one instead.",
@@ -95,21 +91,13 @@ export const sendFile = defineTool<{ to: string; path: string; at?: string }>({
     const put: Put = (params, timeoutMs) => ctx.services.devices.call(target.id!, 'files.put', { id, ...params }, ctx.signal, timeoutMs) as ReturnType<Put>;
     const name = path.basename(source);
     const tree = folder ? await walk(source) : undefined;
-    let begun: Awaited<ReturnType<Put>> = {};
-    let older = false;
-    try {
-      begun = await put({ begin: {
-        name, folder, size: tree?.bytes ?? info.size, from: path.dirname(source), ...(args.at ? { at: args.at } : {}),
-        agentId: ctx.agent.id, agentName: ctx.agent.name, ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}),
-      } }, BEGIN_MS);
-    } catch (error) {
-      if (!olderReceiver(error)) throw error;
-      if (folder || args.at) return failure(`${target.name} runs an older Autark that takes single files into its inbox only; after its update it takes folders and at.`);
-      older = true;
-    }
+    const begun = await put({ begin: {
+      name, folder, size: tree?.bytes ?? info.size, from: path.dirname(source), ...(args.at ? { at: args.at } : {}),
+      agentId: ctx.agent.id, agentName: ctx.agent.name, ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}),
+    } }, BEGIN_MS);
     try {
       if (!folder) {
-        const sent = await sendPieces(put, source, ctx, older ? { name } : {});
+        const sent = await sendPieces(put, source, ctx, {});
         return json({ ok: true, sentTo: target.name, path: sent.path, bytes: sent.bytes, ...(begun.note ? { note: begun.note } : {}) });
       }
       if (!tree) throw new WorkforceError('conflict', 'The folder could not be read.');

@@ -10,8 +10,7 @@
 // Presence is only shared between PCs that pinned each other; revoking unpins at once.
 // Phone apps paired through the server (rendezvous/phone-pair.ts; B-078: also the ones the roster brings from my other
 // PCs) are pinned the same way for as long as their device row exists; their tunnels go to the phone bridge, never into
-// the PC mesh. A phone's connect request (role 'phone') takes the same route as a PC's; the old `phone` code message of
-// 0.3.x apps gets one line asking for the app update. F29 stage 1: the Android app's channel goes straight to the peer
+// the PC mesh. A phone's connect request (role 'phone') takes the same route as a PC's. F29 stage 1: the Android app's channel goes straight to the peer
 // listener whenever one of my addresses answers; the state names each phone's bytes direct and through the server today
 // (phone-traffic.ts), and a removed phone's direct channels end after the same drain as its pin.
 // B-084: it opens my IDs' trees (remote/code.ts – it holds my key and database). Eine-ID 22.11.2026: it sends both chains
@@ -40,7 +39,7 @@ import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { relayPhone, type PhoneBridge } from './phone.ts';
 import { PcRtc, pcOffer } from './pc-rtc.ts';
 import { RelayClient, type RelayClientDeps } from './relay-client.ts';
-import type { RelayTunnel } from './tunnel.ts';
+import type { Tunnel } from '../../../shared/link/index.ts';
 
 /** Pins a device may hold at the server (services/remote-relay MAX_PEERS). */
 const MAX_PEERS = 64;
@@ -145,6 +144,9 @@ export class Meeting {
   /** Host resume/unlock: the server connection may have died while asleep. */
   nudge(): void { this.relay.nudge(); }
 
+  /** This PC's addresses changed (devices/net-change.ts): a connection on an address that left ends now, else it is probed. */
+  networkChanged(): void { this.relay.networkChanged(); }
+
   /** The peer listener moved: the server learns the new port. */
   portChanged(): void { this.syncPeers(); }
 
@@ -229,7 +231,7 @@ export class Meeting {
     void this.deps.mesh.connect(record.id).catch(() => undefined);
   }
 
-  private incoming(tunnel: RelayTunnel): void {
+  private incoming(tunnel: Tunnel): void {
     const phone = this.repo.byFingerprint(tunnel.peer);
     if (relayPhone(phone)) {
       const phones = this.deps.phones;
@@ -348,27 +350,27 @@ function meet(): { program: string; file: string } | undefined {
 /** An incoming tunnel whose first frame was read already: it hands that frame and every later one to the handshake. */
 class HeldSocket implements SocketLike {
   private readonly inner: SocketLike;
-  private readonly listeners: Array<(data: Buffer, isText: boolean) => void> = [];
-  private queue: Array<[Buffer, boolean]> = [];
+  private readonly listeners: Array<(data: Uint8Array, isText: boolean) => void> = [];
+  private queue: Array<[Uint8Array, boolean]> = [];
   private started = false;
 
   constructor(inner: SocketLike) { this.inner = inner; }
 
-  start(data: Buffer, isText: boolean): void {
+  start(data: Uint8Array, isText: boolean): void {
     this.queue.push([data, isText]);
     this.started = true;
     this.inner.onMessage((more, text) => this.deliver(more, text));
   }
 
-  private deliver(data: Buffer, isText: boolean): void {
+  private deliver(data: Uint8Array, isText: boolean): void {
     if (!this.listeners.length) { this.queue.push([data, isText]); return; }
     for (const listener of this.listeners) listener(data, isText);
   }
 
-  send(data: Buffer | string): void { this.inner.send(data); }
+  send(data: Uint8Array | string): void { this.inner.send(data); }
   close(code?: number, reason?: string): void { this.inner.close(code, reason); }
   onClose(listener: (code?: number) => void): void { this.inner.onClose(listener); }
-  onMessage(listener: (data: Buffer, isText: boolean) => void): void {
+  onMessage(listener: (data: Uint8Array, isText: boolean) => void): void {
     this.listeners.push(listener);
     if (!this.started) return;
     const queued = this.queue;

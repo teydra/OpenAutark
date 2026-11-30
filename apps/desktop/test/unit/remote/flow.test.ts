@@ -126,6 +126,7 @@ test('F13: Accept with a new person makes them as their PC links – once; decli
 
   // Accepted, then the requester gives up before it collected the answer: nobody is made.
   await anna.remote.connect({ target: companyId });
+  await settle(); // the wait reached Office (its MAC is checked asynchronously, identity-sync P3)
   office.timers.fire(WAIT_MAX_MS);
   await settle();
   office.remote.decide(office.remote.state().incoming[0].id, true, undefined, { name: 'Anna' });

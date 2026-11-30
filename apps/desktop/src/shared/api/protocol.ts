@@ -7,6 +7,13 @@ import type { WorkforceErrorData } from '../errors.ts';
 export const PROTOCOL_VERSION = 1;
 
 /**
+ * identity-sync P2 (30.11.2026): the link protocol a device names in its handshake's hello and welcome (`p`;
+ * the link core's shared/link/handshake.ts – the runtime's and the iPhone web app's –, Android's and iOS's PeerChannel) – 2 since the
+ * identity-sync rebuild (the release after 0.3.23); a side that sends none is 1. The floor: runtime/devices/floor.ts.
+ */
+export const LINK_PROTOCOL = 2;
+
+/**
  * Fest round 22.11.2026: a page's socket hears a frame from the PC at least every 15 s (its beat, runtime/http/keepalive.ts),
  * so an open socket that heard nothing this long lost its way without an end (ui/lib/rpc.ts).
  */

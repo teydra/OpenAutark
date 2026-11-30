@@ -1,4 +1,4 @@
-// Owns: the phone's connect-request math against vectors the desktop's own remote/sas.ts and devices/pair-proof.ts
+// Owns: the phone's connect-request math against vectors the desktop's own link core (shared/link/sas.ts)
 // printed (B-078, 06.11.2026) – stable JSON, commitment, transcript, the 4-digit code and the MACs – so both sides reach
 // the same code. Never: a network test (the interop harness and a real device do that).
 package com.teydralab.autark.android.relay;

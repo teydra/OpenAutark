@@ -7,7 +7,8 @@
 // reads its path, a search without one reaches the home folder), and what depends on the call. For every tool alike: a
 // `file:` URL anywhere in the arguments is a file it reads, and a stored secret named by its handle needs accounts – card
 // data money as well. A step the declaration marks as the person's own is refused in Secure mode (devices.connect: a
-// linked PC gets a full copy of the company). peerGates says whether a linked PC gates forwarded calls itself.
+// linked PC gets a full copy of the company). Every linked PC gates a forwarded call itself (identity-sync P2: one from
+// before 0.3.15, which did not, links only for its update).
 // A need's fingerprint holds what the step does – its declared effect, path, app or URL – never free text such as a
 // reason, so the same step tried again after a late "once" is the same step.
 // Owns: reading the declaration into needs, the fingerprints and the receiving side's gate of a forwarded call
@@ -20,21 +21,11 @@ import type { ActionDescription, ToolContext, ToolDef } from '../tools/types.ts'
 import type { SecurityService } from './service.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
-import { compareAppVersions } from '../../shared/model/devices.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
 import { fingerprintOf, isPayment } from './policy.ts';
 import { defaultNeeds, type Need, type NeedContext, type ToolNeeds, type WebReach } from './needs.ts';
 
 export type { Need, NeedContext } from './needs.ts';
-
-/** The first app version whose runtime gates a call from a linked PC itself (devices/tools.ts gateForwarded) – the release after 0.3.14, which shipped without it. */
-export const GATES_FORWARDED_FROM = '0.3.15';
-
-/** True when a linked PC on `version` gates forwarded calls itself (its pre-releases count); an unknown version is older. */
-export function peerGates(version: string | undefined): boolean {
-  const core = version?.trim().split('-')[0];
-  return Boolean(core) && compareAppVersions(core!, GATES_FORWARDED_FROM) >= 0;
-}
 
 /** Arguments that do not change what a step does (left out of its fingerprint). */
 const FREE_TEXT: readonly string[] = ['reason', 'description', 'title', 'note', 'timeoutSeconds', 'timeoutMs', 'motion'];

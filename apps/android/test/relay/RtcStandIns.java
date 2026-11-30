@@ -1,5 +1,5 @@
 // Owns: the stand-ins of the phone's WebRTC way tests (F25 stage 2; RtcWayTest, RtcInterop) – a finished channel A over
-// an in-memory pipe to a stand-in PC that runs the real pinned handshake as the acceptor (devices/handshake.ts) and seals
+// an in-memory pipe to a stand-in PC that runs the real pinned handshake as the acceptor (the desktop's shared/link/handshake.ts) and seals
 // its JSON frames, a data channel as two RtcPipes back to back, a stand-in libwebrtc (RtcEngine) the test drives, and
 // ears for what a way tells its connection.
 // Never: a test of its own, or anything a phone's libwebrtc does.
@@ -143,7 +143,7 @@ final class RtcStandIns {
         @Override public void close() { closed = true; }
     }
 
-    /** The PC's side of the pinned handshake (devices/handshake.ts as the acceptor) and its sealed JSON frames. */
+    /** The PC's side of the pinned handshake (shared/link/handshake.ts as the acceptor) and its sealed JSON frames. */
     static final class FakePc implements Pipe.Listener {
         final Pipe pipe;
         final byte[] seed;

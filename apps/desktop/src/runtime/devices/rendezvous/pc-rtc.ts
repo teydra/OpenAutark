@@ -45,10 +45,10 @@ export interface PcRtcDeps {
 interface Message { t?: unknown; v?: unknown; op?: unknown; sdp?: unknown; why?: unknown }
 
 /** The first text frame of an incoming tunnel when it starts a PC ↔ PC try (else undefined: a handshake). */
-export function pcOffer(data: Buffer, isText: boolean): Message | undefined {
+export function pcOffer(data: Uint8Array, isText: boolean): Message | undefined {
   if (!isText || data.length > MAX_PC_SDP + 512) return undefined;
   try {
-    const message = JSON.parse(data.toString('utf8')) as Message;
+    const message = JSON.parse(Buffer.from(data).toString('utf8')) as Message; // a tunnel's frames are Uint8Arrays (shared/link)
     return message && message.t === PC_RTC && message.op === 'offer' ? message : undefined;
   } catch { return undefined; }
 }
@@ -228,10 +228,10 @@ export class PcRtc {
   private now(): number { return this.deps.now?.() ?? Date.now(); }
 }
 
-function parse(data: Buffer, isText: boolean): Message | undefined {
+function parse(data: Uint8Array, isText: boolean): Message | undefined {
   if (!isText) return undefined;
   try {
-    const message = JSON.parse(data.toString('utf8')) as Message;
+    const message = JSON.parse(Buffer.from(data).toString('utf8')) as Message; // a tunnel's frames are Uint8Arrays (shared/link)
     return message && message.t === PC_RTC ? message : undefined;
   } catch { return undefined; }
 }

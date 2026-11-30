@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { BEAT, KEEPALIVE_MS, Keepalive } from '../../../src/runtime/http/keepalive.ts';
+import { BEAT, KEEPALIVE_MS, Keepalive, cutSockets } from '../../../src/runtime/http/keepalive.ts';
 import { linkQuality } from '../../../src/runtime/devices/link-quality.ts';
 
 class FakeWs extends EventEmitter {
@@ -107,6 +107,29 @@ test('a late tick (this process stalled) pings again and ends nobody; the next o
     assert.equal(ws.ended, true, 'still no frame after an on-time round');
   } finally {
     keepalive.stop();
+  }
+});
+
+test('identity-sync P1: cutSockets ends the sockets `gone` names in every keepalive that holds some, and only those', () => {
+  const links = new Keepalive(KEEPALIVE_MS, () => 0);
+  const pages = new Keepalive(KEEPALIVE_MS, () => 0);
+  const empty = new Keepalive(KEEPALIVE_MS, () => 0);
+  const onWifi = new FakeWs();
+  const onCable = new FakeWs();
+  const page = new FakeWs();
+  links.add(onWifi as never);
+  links.add(onCable as never);
+  pages.add(page as never);
+  try {
+    const gone = new Set<unknown>([onWifi, page]);
+    assert.equal(cutSockets((ws) => gone.has(ws) || undefined), 2);
+    assert.deepEqual([onWifi.ended, page.ended, onCable.ended], [true, true, false]);
+    assert.deepEqual(links.all(), [onCable]);
+    assert.deepEqual(pages.all(), []);
+    assert.equal(cutSockets(() => { throw new Error('a socket that cannot tell'); }), 0, 'a failing test cuts nothing');
+    assert.equal(empty.all().length, 0);
+  } finally {
+    for (const keepalive of [links, pages, empty]) keepalive.stop();
   }
 });
 

@@ -10,14 +10,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { chainIn } from '../../../src/runtime/remote/code.ts';
-import { newEphemeral } from '../../../src/runtime/remote/sas.ts';
+import { generateX25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { NewPerson } from '../../../src/shared/model/remote.ts';
 import { Lan, connectYes, linkedIds, settle, treesOf, type Pc } from './rig.ts';
 
 const code = (name: string, text?: RegExp) => (error: unknown) => error instanceof WorkforceError && error.code === name && (!text || text.test(error.message));
 const remote1 = (from: Pc, extra: Record<string, unknown>) =>
-  ({ kind: 'remote1', v: 1, device: from.mesh.selfInfo(), eph: b64url(newEphemeral().pub), ...extra });
+  ({ kind: 'remote1', v: 1, device: from.mesh.selfInfo(), eph: b64url(rawPublic(generateX25519().publicKey)), ...extra });
 
 test('the PC asked decides from the ID: my ID → my device, its own ID or an address → a new member; an older "ceo" ask with another ID is refused', async () => {
   const lan = new Lan();

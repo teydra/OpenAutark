@@ -84,7 +84,7 @@ export interface EventMap {
   /** Something that deserves the human's attention (UI decides toast vs OS notification); 'call': an agent rings (the window
    *  shows its own call notice from calls.live; the Android app shows an incoming call notice, and the same kind with
    *  `call.until` already past ends that notice wherever the ring was answered, declined or missed).
-   *  `toast` (C3): the runtime's decision for the in-window toast (the chat's notification level); absent from older runtimes.
+   *  `toast` (C3): the runtime's decision for the in-window toast (the chat's notification level; the runtime always sends it).
    *  `route`: the in-app place a tap opens; `tag` + `closeAfterMs`: the notice's own tag, replaced not stacked, closed after that
    *  long (the due notice, runtime/notify/due.ts). */
   'notify': {

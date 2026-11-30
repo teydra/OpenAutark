@@ -23,7 +23,7 @@
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { UI_HASHES_PATH } from '../../shared/model/ui-hashes.ts';
 import type { AutarkHosted } from '../pwa/hosted.ts';
-import { fromUtf8, utf8 } from './bytes.ts';
+import { fromUtf8, utf8 } from '../../shared/bytes.ts';
 import { startBridge } from './bridge.ts';
 import { Connection } from './connection.ts';
 import { startEdgeBack } from './gesture.ts';

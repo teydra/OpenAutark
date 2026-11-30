@@ -4,8 +4,7 @@
 // numbers when the announced size does not fit the free space there. A file grows as `.<id>.part` and takes its free
 // name at its last piece; a folder grows as the working folder `.<id>.partdir` and takes its free name at `done` – a
 // partial one never looks finished. A transfer without a piece for IDLE_MS (a lost link, a sender that stopped) is
-// dropped with what it wrote; an abort does the same at once. A PC on a version before this one sends pieces without
-// `begin`: its first piece opens the transfer into the inbox.
+// dropped with what it wrote; an abort does the same at once.
 // Owns: 'files.put' and the open transfers. Never: overwrites a file, writes outside the landing folder, or keeps a
 // partial file or folder after a transfer ended without its last piece.
 
@@ -90,8 +89,7 @@ export async function receivePiece(services: RuntimeServices, params: unknown, f
   try { from = services.devices.list().find((device) => device.id === fromDeviceId)?.name ?? from; } catch { /* unnamed */ }
   if (p.begin !== undefined) return begin(services, id, readBegin(p.begin), from, signal);
   if (p.abort === true) { await discard(services, id); await rm(path.join(inboxOf(services, from), `.${id}.part`), { force: true }); return { ok: true }; }
-  let transfer = openOf(services).map.get(id);
-  if (!transfer && typeof p.name === 'string' && p.offset === 0) transfer = await legacyBegin(services, id, p.name, from);
+  const transfer = openOf(services).map.get(id);
   if (!transfer) throw new WorkforceError('conflict', 'This transfer is no longer open here (it stopped); I send it again from the start.');
   transfer.lastAt = Date.now();
   try {
@@ -137,17 +135,9 @@ async function begin(services: RuntimeServices, id: string, ask: Begin, from: st
 
 const inboxOf = (services: RuntimeServices, from: string): string => path.join(services.paths.workspace, 'inbox', clean(from, 'linked PC'));
 
-/** The first piece from a PC on a version before `begin`: past `otherPcs` (it names no agent), into the inbox. */
-async function legacyBegin(services: RuntimeServices, id: string, name: string, from: string): Promise<Transfer> {
-  await gateOtherPcs(services, { summary: `Receive the file ${name}`, fingerprint: '' }, from);
-  const transfer: Transfer = { dir: inboxOf(services, from), name: clean(name, 'file'), files: 0, lastAt: Date.now() };
-  keep(services, id, transfer);
-  return transfer;
-}
-
 /** One piece appended to `part` in `dir`; the last one puts the file in place under a free `name` (its path). */
 async function putPiece(dir: string, part: string, name: string, p: Piece): Promise<string | undefined> {
-  if (typeof p.dataBase64 !== 'string' || typeof p.offset !== 'number') throw new WorkforceError('bad_request', 'A file piece needs name, offset and dataBase64.');
+  if (typeof p.dataBase64 !== 'string' || typeof p.offset !== 'number') throw new WorkforceError('bad_request', 'A file piece needs offset and dataBase64.');
   await mkdir(dir, { recursive: true });
   const file = path.join(dir, part);
   const have = (await stat(file).catch(() => undefined))?.size ?? 0;

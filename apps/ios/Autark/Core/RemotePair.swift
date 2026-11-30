@@ -125,7 +125,7 @@ public final class RemotePair {
         return out
     }
 
-    // MARK: remote/sas.ts and devices/pair-proof.ts, exactly
+    // MARK: the desktop's shared/link/sas.ts, exactly
 
     /// sha256 over length-prefixed parts ("<length>:" + bytes each).
     static func hash(_ parts: [Bytes]) -> Bytes {

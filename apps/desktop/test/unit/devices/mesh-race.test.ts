@@ -16,7 +16,11 @@ type HandTimers = Timers & { fire(): void; count(): number; delays: number[] };
 interface Pc { id: string; fingerprint: string; address: string; mesh: DeviceMesh; db: ReturnType<typeof memoryDb>; clock: ManualClock; timers: HandTimers }
 
 const pcs = new Map<string, Pc>();
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Handshakes under way: a link's handshake is asynchronous WebCrypto (the link core, identity-sync P3). */
+let handshakes = 0;
+/** Lets what the last step started run out: 20 ms, every handshake to its end (≤ 5 s), 20 ms for what follows it. */
+const settle = async () => { await sleep(20); for (let i = 0; i < 1_000 && handshakes > 0; i++) await sleep(5); await sleep(20); };
 
 function handTimers(): HandTimers {
   const queue = new Map<number, () => void>();
@@ -40,7 +44,8 @@ async function pc(name: string, address: string): Promise<Pc> {
     db, identity, clock, log: silentLog, bus: recordingBus().bus, timers,
     dial: async (target) => {
       const [mine, theirs] = socketPair();
-      void pcs.get(target)!.mesh.accept(theirs).catch(() => {});
+      handshakes++;
+      void pcs.get(target)!.mesh.accept(theirs).catch(() => {}).finally(() => { handshakes--; });
       return mine;
     },
   });

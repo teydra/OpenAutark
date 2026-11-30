@@ -7,8 +7,9 @@
 // Owns: the phone side of one wake. Never: keeps or shows a key, or wakes a helper that is not the one asked for.
 
 import { wakeText, type WakeBody } from '../../shared/model/wake.ts';
-import { b64url, fromB64url, utf8 } from './bytes.ts';
-import { fingerprint, remoteIdOf, sign, type DeviceKey } from './crypto.ts';
+import { b64url, fromB64url, utf8 } from '../../shared/bytes.ts';
+import { fingerprint, sign, type DeviceKey } from '../../shared/link/index.ts';
+import { remoteIdOf } from './remote-id.ts';
 import type { Found } from './relay.ts';
 
 /** How long the helper's answer may take through the meeting server (as wake.ts WAKE_REPLY_MS). */

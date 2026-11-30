@@ -9,6 +9,7 @@
 // drive ADB phones and the Android app's phone use (phone/drivers.ts, phone/app-driver.ts) alike; services.phones tells the
 // rest of the runtime whether an app phone is attached and its phone use on (contracts/phones.ts).
 // B-084: host 'online' nudges the meeting server too; a connect request's notice opens Settings › Devices (connect-signals.ts).
+// identity-sync P1 (30.11.2026): a change of this PC's addresses does more (net-change.ts) – sockets on a vanished address end.
 // F09/F13/F17 (16.11.2026): the LAN hello names this company (companyName); Accept may make the person (people.save) and an
 // employee's PC that links marks its person joined; the mesh carries the requests of my other PCs (remote/mirror.ts).
 // F29 stage 1: the phone bridge also takes the phone app's direct socket on the peer listener (/peer/phone), which stays
@@ -30,6 +31,8 @@ import { companyLabel } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { keepWakeFile } from './wake-keeper.ts';
 import { connectNotice, nudgesMeeting } from './connect-signals.ts';
+import { localGone, watchNetwork } from './net-change.ts';
+import { cutSockets } from '../http/keepalive.ts';
 import { admitMarks } from './company-admit.ts';
 import { companyCode, seatPerson, startCompanyFacts } from './company-facts.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -259,6 +262,16 @@ export function createDevices(input: DevicesInput): Devices {
   const offSettings = s.bus.on('settings.updated', () => remote.refresh());
   const offFacts = startCompanyFacts(s, mesh, () => remote.refresh()); // owner 21.11.2026: an employee's PC learns its company's name, Remote ID and how the person is named there
   const offPower = s.host.onPower((event) => { if (nudgesMeeting(event)) meet.nudge(); });
+  // identity-sync P1 (30.11.2026): a new address (Wi-Fi → cable) without an offline phase – the mesh marks its live links
+  // first (a close now gets its retry on either side), then the sockets on an address that left end, the meeting-server
+  // connection is cut or probed, and the linked PCs hear the new addresses.
+  const offNet = watchNetwork(() => {
+    mesh.reconnect();
+    const cut = cutSockets(localGone);
+    meet.networkChanged();
+    void listener.refresh().then(() => { mesh.updateSelf({ addresses: listener.state().addresses }); });
+    s.log.info('network addresses changed', { cut });
+  });
   meet.start();
   mesh.setWaker(meet.relay); // 19.11.2026: a wake to an own PC's helper goes through this meeting-server connection (devices/wake.ts)
   const offWakeFile = keepWakeFile({ s }); // 0.3.19: wake.json stays current while the app runs, so a helper after a hard end finds it
@@ -284,6 +297,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offSettings(); offWakeFile(); offFacts(); offPower(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); mesh.setWaker(undefined); meet.stop(); remote.stop(); responder.close(); },
+    stop: () => { offSettings(); offWakeFile(); offFacts(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); mesh.setWaker(undefined); meet.stop(); remote.stop(); responder.close(); },
   };
 }

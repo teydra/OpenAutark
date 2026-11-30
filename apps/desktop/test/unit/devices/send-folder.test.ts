@@ -131,23 +131,6 @@ test('Tower\'s rules: otherPcs no refuses the file; a folder closed to the agent
   assert.match(out.note!, /Changing files in .*Private is closed to me on Tower, so it went into inbox\/Notebook\/ there\./);
 });
 
-test('a PC on a version before folders: a single file goes the old way into its inbox; a folder is refused with why', async (t) => {
-  const pc = pcs(t);
-  writeFileSync(path.join(pc.here, 'one.txt'), 'one');
-  mkdirSync(path.join(pc.here, 'Dir'));
-  const older = { ...(pc.ctx as { services: { devices: Record<string, unknown> } }) };
-  const call = (older.services.devices.call as (id: string, m: string, p: Record<string, unknown>) => Promise<unknown>);
-  older.services.devices.call = async (id: string, m: string, p: Record<string, unknown>) => {
-    if (p.begin) throw new Error('A file piece needs name, offset and dataBase64.');
-    return call(id, m, p);
-  };
-  const out = outOf(await sendFile.run({ to: 'Tower', path: path.join(pc.here, 'one.txt') }, older as never));
-  assert.equal(out.path, path.join(pc.inbox, 'one.txt'));
-  const dir = await sendFile.run({ to: 'Tower', path: path.join(pc.here, 'Dir') }, older as never) as { isError?: boolean; content: Array<{ text: string }> };
-  assert.equal(dir.isError, true);
-  assert.match(dir.content[0].text, /Tower runs an older Autark that takes single files/);
-});
-
 // ---------------------------------------------------------------- round 2 (review R2: M1–M3, L1–L3, L5)
 
 test('M1/L2: dot names keep their dot (.git, .env); only what Windows cannot hold changes – reserved names get "_"', async (t) => {

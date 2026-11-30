@@ -5,7 +5,7 @@
 // serves its copy or 503) or the answer broke. The worker may post {t:'cancel'} when the page stopped reading.
 // Owns: that message protocol. Never: caches, decides what may be fetched (only PC paths reach it), or adds the token.
 
-import type { Bytes } from './bytes.ts';
+import type { Bytes } from '../../shared/bytes.ts';
 import { httpRequest } from './http.ts';
 import type { StreamMux } from './streams.ts';
 

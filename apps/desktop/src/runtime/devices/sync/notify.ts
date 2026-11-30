@@ -5,22 +5,14 @@
 // origin: the iPhone web app (one origin, one subscription) shows it once, but a browser paired by QR at two of my PCs'
 // own addresses holds two subscriptions and shows it twice (B-087: a known gap – nothing links the two origins; one
 // pairing by Remote ID avoids it). A person's device gets nothing here (pwa/person-push.ts decides theirs).
-// Compatibility: a PC on 0.3.x sends no roster, so its phones are not held here – such a PC (online, a 'ceo' link that
-// never sent a roster) still gets the old hand-over 'notify.relay' – as in 0.3.x only while this PC reaches no phone
-// of the owner itself (a phone paired with both PCs would alert twice) – and one from it reaches this PC's own channels.
-// Owns: this fan-out and the old hand-over. Never: sends to or takes from a PC that is no 'ceo' link, or logs a text.
+// identity-sync P2 (30.11.2026): the old hand-over 'notify.relay' to a PC on 0.3.x without a roster went – such a PC
+// links only for its update now (devices/floor.ts).
+// Owns: this fan-out. Never: sends to a phone that no PC of mine holds, or logs a text.
 
-import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import type { Notifications, Pushed } from '../../notify/service.ts';
-import { closeAfter, ownerSubscriptions, pushTarget } from '../../pwa/push.ts';
-import { KvRepo } from '../../store/kv.ts';
+import type { Pushed } from '../../notify/service.ts';
+import { closeAfter, pushTarget } from '../../pwa/push.ts';
 import { heldSubs, ownerHeld, pushTo } from './held-push.ts';
-import { isCeoPc, links } from './home.ts';
-
-export const RELAY_METHOD = 'notify.relay';
-/** kv ns of the PCs that sent a roster (roster.ts marks them): they need no hand-over. */
-export const ROSTER_PEERS = 'sync.roster.peers';
 
 const URGENT = new Set(['important', 'todo', 'blocker']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
@@ -34,29 +26,12 @@ function payloadOf(pushed: Pushed): Record<string, unknown> {
   };
 }
 
-/**
- * A notification that pushed here: to the held phones of my other PCs, and – while this PC has no owner phone of its
- * own – as the old hand-over to each online 'ceo' PC that never sent a roster.
- */
+/** A notification that pushed here: to the held phones of my other PCs. */
 export function relayNotification(s: Services, pushed: Pushed): void {
   try {
-    const now = s.clock.now();
-    const targets = ownerHeld(s.db, heldSubs(s.db), now);
+    const targets = ownerHeld(s.db, heldSubs(s.db), s.clock.now());
     if (targets.length) void pushTo(s, targets, payloadOf(pushed), { urgent: URGENT.has(pushed.kind) }).catch((error: unknown) => s.log.debug('held push failed', { error: errorText(error) }));
-    if (ownerSubscriptions(s.db, now) > 0) return; // my phone hears it from here; a 0.3.x PC with the same phone would ring it again
-    const kv = new KvRepo(s.db);
-    for (const { record, link } of links(s.db)) {
-      if (link.kind !== 'ceo' || kv.get(ROSTER_PEERS, record.id) || !s.devices?.online(record.id)) continue;
-      s.devices.call(record.id, RELAY_METHOD, pushed).catch((error: unknown) => s.log.debug('notification not relayed', { peer: record.id, error: errorText(error) }));
-    }
   } catch (error) {
     s.log.debug('notification not relayed', { error: errorText(error) });
   }
-}
-
-/** 'notify.relay' from a CEO PC on 0.3.x: this PC's phones get it. */
-export async function receiveNotification(s: Pick<RuntimeServices, 'db'>, notifications: Pick<Notifications, 'relayed'>, params: unknown, from: string): Promise<{ ok: true }> {
-  if (!isCeoPc(s.db, from)) throw new WorkforceError('forbidden', 'Notifications come only from the CEO\'s own PCs.');
-  notifications.relayed(params);
-  return { ok: true };
 }

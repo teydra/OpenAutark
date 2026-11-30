@@ -1,4 +1,4 @@
-// Remote IDs (remote/id.ts) and the match-code exchange (remote/sas.ts): IDs are 9 digits derived
+// Remote IDs (remote/id.ts) and the match-code exchange (shared/link/sas.ts): IDs are 9 digits derived
 // from the key with a Luhn check digit (every single-digit typo is caught), the typed target is
 // an ID or a name; an honest exchange gives both sides the same code and key, a changed nonce
 // breaks A's commitment, and a party in the middle (two exchanges) gets equal codes only by chance.
@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { formatRemoteId, parseTarget, remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { luhnDigit, validRemoteId } from '../../../src/shared/model/remote.ts';
-import { commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } from '../../../src/runtime/remote/sas.ts';
+import { sas } from '../../../src/shared/link/index.ts';
+const { commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } = sas;
 import { b64url, fingerprintOf, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import type { PeerInfo } from '../../../src/runtime/devices/pair-proof.ts';
 
@@ -57,43 +58,43 @@ function party(name: string) {
 }
 
 /** One exchange between target `a` and requester `b`; `swapNa` replaces A's revealed nonce. */
-function exchange(a: ReturnType<typeof party>, b: ReturnType<typeof party>, swapNa = false) {
-  const ephA = newEphemeral();
-  const ephB = newEphemeral();
+async function exchange(a: ReturnType<typeof party>, b: ReturnType<typeof party>, swapNa = false) {
+  const ephA = await newEphemeral();
+  const ephB = await newEphemeral();
   const na = newNonce();
-  const commit = commitment(ephA.pub, ephB.pub, na);
+  const commit = await commitment(ephA.pub, ephB.pub, na);
   const nb = newNonce();
-  const t = transcript({ a: a.info, b: b.info, ephA: ephA.pub, ephB: ephB.pub, commit, role: 'ceo' });
+  const t = await transcript(a.info, b.info, ephA.pub, ephB.pub, commit, 'ceo');
   const revealed = swapNa ? newNonce() : na;
   return {
-    commitOk: commitment(ephA.pub, ephB.pub, revealed) === commit,
-    codeA: matchCode(t, na, nb), codeB: matchCode(t, revealed, nb),
-    keyA: sessionKey(ephA.privateKey, ephB.pub, t), keyB: sessionKey(ephB.privateKey, ephA.pub, t),
+    commitOk: (await commitment(ephA.pub, ephB.pub, revealed)) === commit,
+    codeA: await matchCode(t, na, nb), codeB: await matchCode(t, revealed, nb),
+    keyA: await sessionKey(ephA.privateKey, ephB.pub, t), keyB: await sessionKey(ephB.privateKey, ephA.pub, t),
     sigA: b64url(a.sign(signedBytes('A', t))), sigB: b64url(b.sign(signedBytes('B', t))), t,
   };
 }
 
-test('honest exchange: same 4-digit code and key on both sides; signatures bind the long-term keys', () => {
+test('honest exchange: same 4-digit code and key on both sides; signatures bind the long-term keys', async () => {
   const a = party('Laptop');
   const b = party('Tower');
-  const run = exchange(a, b);
+  const run = await exchange(a, b);
   assert.ok(run.commitOk);
   assert.match(run.codeA, /^\d{4}$/);
   assert.equal(run.codeA, run.codeB);
   assert.deepEqual(run.keyA, run.keyB);
-  assert.ok(verifySide(a.info.pub, 'A', run.t, run.sigA));
-  assert.ok(verifySide(b.info.pub, 'B', run.t, run.sigB));
-  assert.ok(!verifySide(b.info.pub, 'A', run.t, run.sigB), 'a B signature is no A signature');
-  assert.ok(!verifySide(party('Mallory').info.pub, 'A', run.t, run.sigA), 'another key does not verify');
+  assert.ok(await verifySide(a.info.pub, 'A', run.t, run.sigA));
+  assert.ok(await verifySide(b.info.pub, 'B', run.t, run.sigB));
+  assert.ok(!(await verifySide(b.info.pub, 'A', run.t, run.sigB)), 'a B signature is no A signature');
+  assert.ok(!(await verifySide(party('Mallory').info.pub, 'A', run.t, run.sigA)), 'another key does not verify');
 });
 
-test('a nonce changed after the commitment is caught; a party in the middle gets equal codes only by chance', () => {
+test('a nonce changed after the commitment is caught; a party in the middle gets equal codes only by chance', async () => {
   const a = party('Laptop');
   const b = party('Tower');
-  assert.equal(exchange(a, b, true).commitOk, false, 'A cannot pick Na after seeing Nb');
+  assert.equal((await exchange(a, b, true)).commitOk, false, 'A cannot pick Na after seeing Nb');
   // In the middle: Mallory runs one exchange with B (posing as the target) and one with A.
   const m = party('Laptop');
   let equal = 0;
-  for (let i = 0; i < 300; i++) if (exchange(m, b).codeB === exchange(a, m).codeA) equal++;
+  for (let i = 0; i < 300; i++) if ((await exchange(m, b)).codeB === (await exchange(a, m)).codeA) equal++;
   assert.ok(equal <= 2, `codes matched ${equal} times in 300`);
 });

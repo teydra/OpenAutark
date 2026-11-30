@@ -19,7 +19,7 @@ import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { PwaService } from '../../../src/runtime/pwa/service.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
-import { fromUtf8 } from '../../../src/ui/hosted/bytes.ts';
+import { fromUtf8 } from '../../../src/shared/bytes.ts';
 import { Connection, UNANSWERED_TEXT } from '../../../src/ui/hosted/connection.ts';
 import type { WsFactory, WsLike } from '../../../src/ui/hosted/relay.ts';
 import { httpFetch } from '../../../src/ui/hosted/http.ts';

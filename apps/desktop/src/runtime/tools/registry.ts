@@ -20,8 +20,8 @@
 // reads – needs, hidden and vault arguments, worksWhen – stands on the tool (Einfach-Runde 2, point 12), never in a name list.
 // Sicher-Runde 19.11.2026: before a call runs here or goes to another company of this PC, the security gate
 // (security/tool-gate.ts) – open, my refusal, or an approval request the call waits for (≤ 2 min); a refused call is
-// journaled like any refusal. The receiving PC or company gates the call again with its own settings – a linked PC older
-// than the first version that does (tool-gate.ts peerGates, REVIEW-2 4) does not, so this PC gates it before it goes. A closed tool stays offered.
+// journaled like any refusal. The receiving PC or company gates the call again with its own settings (identity-sync P2: a
+// linked PC from before that did links only for its update). A closed tool stays offered.
 // Never: retries external effects, puts secret values or hidden arguments into outputs or the journal, or forwards a call
 // to a revoked, unknown or non-PC device.
 
@@ -43,16 +43,10 @@ import { noteLearned } from './learned.ts';
 import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
-import { gateToolCall, peerGates } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { gateToolCall } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import '../contracts/vectors.ts';
 
 export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
-
-/** The app version a linked PC last told this one (undefined: unknown). */
-function deviceVersion(services: RuntimeServices, deviceId: string | undefined): string | undefined {
-  if (!deviceId) return undefined;
-  try { return services.devices.list().find((device) => device.id === deviceId)?.caps?.version; } catch { return undefined; }
-}
 
 export interface ToolRegistryOptions {
   /** Late-bound: the registry is itself part of RuntimeServices. */
@@ -221,9 +215,9 @@ export class Registry implements ToolRegistry {
     const unwelcome = guest && await guestGate(services, tool, input, asked, ctx, guest); // point 24: what a guest passes first (tools/guest.ts)
     if (unwelcome) return refuse(unwelcome);
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
-    // company's settings), and here when that PC runs a version that does not gate yet; a call into another company of this
-    // PC passes this company's gate for its own agent here and that company's gate there (devices/tools.ts, builtin/companies.ts).
-    if (!target || !peerGates(deviceVersion(services, target.id))) {
+    // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
+    // company's gate there (devices/tools.ts, builtin/companies.ts).
+    if (!target) {
       const refused = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
       if (refused) { report(false); return refuse(refused); }
     }

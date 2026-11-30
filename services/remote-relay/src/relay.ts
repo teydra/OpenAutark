@@ -17,8 +17,10 @@
 // real source. Nothing here can accept a request – the person on the target PC does.
 // It listens on its own port, or (noServer) is mounted on another program's HTTP server, which hands
 // it the WebSocket upgrades of its path (e.g. /autark on the TeleCoding relay: one host for both).
+// Keepalive: a ping per interval, and (30.11.2026) the text beat to every registered device, which echoes it – inbound data
+// for a host that sleeps without it (protocol.ts BEAT); a connection that answered neither ping nor anything else ends.
 // Owns: connections, registration, the pin/presence graph with addresses, tunnel and request
-// forwarding, limits and keepalive pings. Never: stores anything on disk, logs keys/addresses/content,
+// forwarding, limits and keepalive pings and beats. Never: stores anything on disk, logs keys/addresses/content,
 // decrypts, or shares anything between devices that did not both pin each other.
 
 import { createHmac, randomBytes } from 'node:crypto';
@@ -27,7 +29,7 @@ import type { Duplex } from 'node:stream';
 import type { WebSocket, WebSocketServer } from 'ws';
 import { Bucket, DayCounter, DEFAULT_LIMITS, KeyedBuckets, sourceOf, type Limits } from './limits.ts';
 import {
-  DATA_HEADER, MAX_DATA_PAYLOAD, PROTOCOL, b64url, boxText, chainCodes, fingerprintOf, helloText, isFingerprint, isRef, key32,
+  BEAT, DATA_HEADER, MAX_DATA_PAYLOAD, PROTOCOL, b64url, boxText, chainCodes, fingerprintOf, helloText, isFingerprint, isRef, key32,
   newChallenge, opaque, parseControl, peerList, remoteIdOf, signed, tunnelOf, type Frame, type Proven,
 } from './protocol.ts';
 
@@ -315,6 +317,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       case 'find': return find(conn, frame);
       case 'pair': return pair(conn, frame);
       case 'pairReply': return pairReply(conn, frame);
+      case BEAT: return; // the echo of the beat: its traffic is counted above, nothing to answer
       default: return fail(conn, 'bad_request');
     }
   }
@@ -445,12 +448,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge });
   });
 
-  // Keepalive: one ping per interval; a connection that did not answer the last one is ended.
+  // Keepalive: one ping per interval; a connection that did not answer the last one is ended. A registered device also gets
+  // the beat, which it echoes (a client from before only answers the ping – that keeps it here as before).
   const keepalive = setInterval(() => {
     for (const conn of conns) {
       if (!conn.alive) { conn.ws.terminate(); drop(conn); continue; }
       conn.alive = false;
       try { conn.ws.ping(); } catch { /* closing */ }
+      if (conn.fp) send(conn, { t: BEAT });
     }
   }, limits.pingIntervalMs);
   keepalive.unref?.();

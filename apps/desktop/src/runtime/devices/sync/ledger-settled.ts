@@ -24,8 +24,6 @@ import { awake, homeElsewhere, isCeoPc, linkMark, linkNow, SETTLED_NS, type Kept
 import { LEDGER_METHOD, onlinePeers } from './ledger-fetch.ts';
 import { standing, Standing } from './settled-state.ts';
 
-/** A PC on an older version has no such op: it is told again only after this long. */
-export const SAY_AGAIN_MS = 30_000;
 /** How long after an agent's last run ended it counts as settled: the file sync has looked at what the run wrote (its 1 s gather). */
 export const SETTLE_AFTER_MS = 3_000;
 
@@ -36,10 +34,10 @@ export interface SettledDeps {
   ready(peer: string): boolean;
 }
 
-/** What a PC was told last about an agent: busy, settled with a head and a state, or that it has no such op (since when). */
-type Said = 'busy' | { head: number; state: string } | { olderAt: number };
+/** What a PC was told last about an agent: busy, or settled with a head and a state. */
+type Said = 'busy' | { head: number; state: string };
 const same = (a: Said | undefined, b: Said): boolean => a === b
-  || (typeof a === 'object' && typeof b === 'object' && 'head' in a && 'head' in b && a.head === b.head && a.state === b.state);
+  || (typeof a === 'object' && typeof b === 'object' && a.head === b.head && a.state === b.state);
 
 export class Settled {
   private readonly s: RuntimeServices;
@@ -82,7 +80,7 @@ export class Settled {
     if (!isCeoPc(this.s.db, peer)) return;
     this.kv.deletePrefix(SETTLED_NS, `${peer}/`);
     this.forget(peer); // it may have dropped what I said too: said again at the next tick
-    void this.s.devices.call(peer, LEDGER_METHOD, { op: 'resettle' }).catch(() => undefined); // an older version has no such op: nothing is settled from it
+    void this.s.devices.call(peer, LEDGER_METHOD, { op: 'resettle' }).catch(() => undefined);
   }
 
   /** A removed PC: what it announced goes. */
@@ -172,18 +170,12 @@ export class Settled {
   }
 
   /** Tells `peer` where `agentId` stands unless it heard exactly that last; one that did not go is said again at the next tick. */
-  private say(peer: string, agentId: string, what: 'busy' | { head: number; state: string }): void {
+  private say(peer: string, agentId: string, what: Said): void {
     const key = `${peer}/${agentId}`;
-    const last = this.said.get(key);
-    if (same(last, what)) return;
-    if (typeof last === 'object' && 'olderAt' in last && this.s.clock.now() - last.olderAt < SAY_AGAIN_MS) return;
+    if (same(this.said.get(key), what)) return;
     this.said.set(key, what);
     const n = ++this.n;
     const message = what === 'busy' ? { op: 'busy', agentId, n } : { op: 'settled', agentId, n, head: what.head, state: what.state };
-    void this.s.devices.call(peer, LEDGER_METHOD, message).catch((error: unknown) => {
-      if (this.said.get(key) !== what) return;
-      if (/Unknown record sync request/.test(String((error as Error)?.message ?? error))) this.said.set(key, { olderAt: this.s.clock.now() });
-      else this.said.delete(key);
-    });
+    void this.s.devices.call(peer, LEDGER_METHOD, message).catch(() => { if (this.said.get(key) === what) this.said.delete(key); });
   }
 }

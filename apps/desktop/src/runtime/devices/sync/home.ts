@@ -83,12 +83,11 @@ export function homeElsewhere(services: Pick<RuntimeServices, 'db' | 'org'>, age
 }
 
 /**
- * Whether a wake from another PC (its `origin.source`) says that PC compared the agent's SYSTEM.md standard ('standard') or
- * a prompt ('system-prompt:…') with its own release: the agent's home PC keeps both itself and wakes nobody for them
- * (context/prompt-updates.ts), so it is never news there. Only a PC on a release from before the standard left SYSTEM.md
- * (org/standard.ts) still sends 'standard': a 0.3.9 PC re-sent "New standard SYSTEM.md" at every link-up.
+ * Whether a wake from another PC (its `origin.source`) says that PC compared a prompt ('system-prompt:…') with its own
+ * release: the agent's home PC keeps that itself and wakes nobody for it (context/prompt-updates.ts), so it is never news
+ * there. (The 0.3.9 'standard' went with the version floor, identity-sync P2.)
  */
-export const ownWake = (source: string | undefined): boolean => source === 'standard' || (source?.startsWith('system-prompt') ?? false);
+export const ownWake = (source: string | undefined): boolean => source?.startsWith('system-prompt') ?? false;
 
 /** Umzug 21.11.2026: how long an agent's PC is out of reach here before another PC goes on with it (standIn). */
 export const TAKEOVER_MS = 120_000;

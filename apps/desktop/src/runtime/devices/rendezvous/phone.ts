@@ -22,7 +22,7 @@
 import net from 'node:net';
 import type { Logger } from '../../contracts.ts';
 import { REFUSED_CLOSE, acceptSecure, type SecureChannel, type SocketLike } from '../channel.ts';
-import type { Signer } from '../handshake.ts';
+import type { Signer } from '../../../shared/link/index.ts';
 import { fingerprintOf, fromB64url } from '../keys.ts';
 import type { DeviceRecord } from '../repo.ts';
 import { PhoneTraffic, type PhoneCount, type PhonePath } from './phone-traffic.ts';
@@ -54,7 +54,7 @@ export const hasRelayPhone = (records: readonly DeviceRecord[]): boolean => reco
 
 /** `socket` with every frame's bytes counted once (both ways), however many listeners it gets. */
 function counted(socket: SocketLike, add: (bytes: number) => void): SocketLike {
-  const listeners: Array<(data: Buffer, isText: boolean) => void> = [];
+  const listeners: Array<(data: Uint8Array, isText: boolean) => void> = [];
   return {
     send: (data) => { add(typeof data === 'string' ? Buffer.byteLength(data) : data.length); socket.send(data); },
     close: (code, reason) => socket.close(code, reason),
@@ -92,8 +92,8 @@ export class PhoneBridge {
 
   /** F25: the data channel the phone with key `pub` signalled for on its tunnel – the handshake again, with exactly that
    * key while the phone is still accepted (any other key: 4003), then its streams. */
-  async acceptRtc(socket: RtcSocket, pub: Buffer): Promise<SecureChannel> {
-    const channel = await this.serve(socket, 'rtc', (key) => (key.equals(pub) ? this.accepted(key) : undefined));
+  async acceptRtc(socket: RtcSocket, pub: Uint8Array): Promise<SecureChannel> {
+    const channel = await this.serve(socket, 'rtc', (key) => (Buffer.compare(key, pub) === 0 ? this.accepted(key) : undefined));
     socket.trusted();
     return channel;
   }
@@ -121,12 +121,12 @@ export class PhoneBridge {
   }
 
   /** The device id of an accepted phone with this key. */
-  private accepted(pub: Buffer): string | undefined {
+  private accepted(pub: Uint8Array): string | undefined {
     const record = this.deps.phone?.(fingerprintOf(pub));
     return relayPhone(record) && Buffer.compare(fromB64url(record.publicKey!), pub) === 0 ? record.id : undefined;
   }
 
-  private async serve(socket: SocketLike, path: PhonePath, trust: (pub: Buffer) => string | undefined): Promise<SecureChannel> {
+  private async serve(socket: SocketLike, path: PhonePath, trust: (pub: Uint8Array) => string | undefined): Promise<SecureChannel> {
     const meter = { id: '', early: 0 };
     const measured = counted(socket, (bytes) => { if (meter.id) this.traffic.add(meter.id, path, bytes); else meter.early += bytes; });
     const channel = await acceptSecure(measured, this.deps.identity, trust);

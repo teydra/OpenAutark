@@ -2,7 +2,7 @@
 // socket pairs and manual backoff timers – no network, no real timers (nothing is left scheduled that a test does not
 // fire itself; `fire(ms)` fires only those armed for at most ms, so two PCs' timers one close armed fire in their real
 // order). A PC can be switched off (`down`), hold its dials (`hold`), lose its dialed link the way sleep does
-// (`cut`), and have its keepalive cut that link (`silence`, close code 4008).
+// (`cut`), have its keepalive cut that link (`silence`, close code 4008), and play a PC from before the version floor (`old`).
 // Owns: this rig only. Never: asserts anything.
 
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
@@ -33,11 +33,42 @@ export interface Node {
   cut?: () => void;
   /** This PC's keepalive cuts its last dialed link (http/keepalive.ts): this end hears 4008, the other end a close. */
   silence?: () => void;
+  /** identity-sync P2: this PC plays one from before the floor – its hello and welcome carry no `p` and no `app` (floor.test.ts). */
+  old?: boolean;
+}
+
+/** Handshakes under way (an `accept` not settled yet) and when a frame last went over a pair: what `settle` waits for. */
+const traffic = { handshakes: 0, lastFrame: 0 };
+
+/** `socket` as `node` sends: a PC from before the floor sends its handshake without `p` and `app`. */
+function asSentBy(node: () => Node | undefined, socket: SocketLike): SocketLike {
+  return {
+    ...socket,
+    send: (data) => {
+      traffic.lastFrame = performance.now();
+      if (!node()?.old || typeof data !== 'string') { socket.send(data); return; }
+      const { p: _p, app: _app, ...rest } = JSON.parse(data) as Record<string, unknown>;
+      socket.send(JSON.stringify(rest));
+    },
+  };
 }
 
 /** Every PC of the current test by the addresses that reach it. */
 export const nodes = new Map<string, Node>();
-export const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Lets what the last step started run out: at least 20 ms, then until no handshake is under way and no frame went over a
+ * pair for 30 ms (≤ 5 s) – a link's handshake and frames are asynchronous WebCrypto (the link core, identity-sync P3).
+ */
+export async function settle(): Promise<void> {
+  await sleep(20);
+  for (let i = 0; i < 1_000 && (traffic.handshakes > 0 || performance.now() - traffic.lastFrame < 30); i++) await sleep(5);
+}
+/** Waits until `done()` (≤ 5 s): a link's handshake and frames are asynchronous WebCrypto (the link core, identity-sync P3). */
+export async function until(done: () => boolean, what = 'the condition'): Promise<void> {
+  for (let i = 0; i < 1_000 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  if (!done()) throw new Error(`timed out waiting for ${what}`);
+}
 
 function manualTimers(): ManualTimers {
   const queue = new Map<number, { fn: () => void; ms: number }>();
@@ -70,13 +101,16 @@ export async function makeNode(name: string, address: string, log: Logger = sile
       await self.hold;
       const remote = nodes.get(target);
       if (!remote || remote.down) throw new Error('unreachable');
-      const [raw, theirs] = socketPair();
+      const [plain, open] = socketPair();
+      const raw = asSentBy(() => nodes.get(address), plain);
+      const theirs = asSentBy(() => remote, open);
       let cut = false;
       const hearing: Array<(code?: number) => void> = [];
       self.cut = () => { cut = true; theirs.close(); };
       self.silence = () => { cut = true; theirs.close(); for (const listener of hearing) listener(SILENT_CLOSE); };
       const mine: SocketLike = { ...raw, onClose: (listener) => { hearing.push(listener); raw.onClose((code) => { if (!cut) listener(code); }); } };
-      void remote.mesh.accept(theirs).then((id) => { remote.accepted.push(id); }, () => { remote.accepted.push('failed'); });
+      traffic.handshakes++;
+      void remote.mesh.accept(theirs).then((id) => { remote.accepted.push(id); }, () => { remote.accepted.push('failed'); }).finally(() => { traffic.handshakes--; });
       return mine;
     },
   });
@@ -107,7 +141,9 @@ export async function linkedPair(options: { personOfTower?: string; connectOnPai
     a.mesh.add(b.mesh.selfInfo(), { side: 'inviter', ...(options.personOfTower ? { personId: options.personOfTower } : {}) });
     b.mesh.add(a.mesh.selfInfo(), { side: 'joiner' });
   }
-  await settle(); for (const node of [a, b]) node.clock.advance(60_000); // an older pairing (its first minute: mesh-race.test.ts)
+  await settle();
+  if (options.connectOnPair !== false) await until(() => linkedBoth(a, b), 'the link');
+  for (const node of [a, b]) node.clock.advance(60_000); // an older pairing (its first minute: mesh-race.test.ts)
   const [low, high] = a.identity.deviceId < b.identity.deviceId ? [a, b] : [b, a];
   return { a, b, low, high };
 }

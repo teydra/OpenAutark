@@ -1,5 +1,5 @@
 // The requester side of a connect request: "Connect" with a Remote ID or an address, or a PC on
-// this network. Finds the PC (remote/find.ts), runs the exchange of remote/sas.ts against the address
+// this network. Finds the PC (remote/find.ts), runs the exchange of shared/link/sas.ts against the address
 // that answered (an http(s) address or the meeting server's sealed route), shows the code here while
 // the other PC's person decides, and holds one long remote3 request at a time (<= 55 s, sent again
 // while open) that receives the decision. A network failure is retried with growing one-shot pauses
@@ -28,13 +28,13 @@ import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { mac, macOk, parseInfo, workingFirst, type PeerInfo } from '../devices/pair-proof.ts';
+import { parseInfo, workingFirst, type PeerInfo } from '../devices/pair-proof.ts';
 import { belongs } from './code.ts';
 import { parseTarget, remoteIdOf, type RemoteTarget } from './id.ts';
 import { notFoundText, type Found } from './find.ts';
 import type { Timers } from './requests.ts';
 import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, IDENTITY_FAILED, REQUEST_TTL_MS, WAIT_MAX_MS } from './requests.ts';
-import { bytes, commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } from './sas.ts';
+import { sas } from '../../shared/link/index.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
 const KNOWN_CODES: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'conflict', 'forbidden', 'rate_limited', 'unavailable']);
@@ -66,12 +66,12 @@ interface Outgoing {
   view: RemoteOutgoing;
   address: string;
   session: string;
-  key: Buffer;
-  t: Buffer;
+  key: Uint8Array;
+  t: Uint8Array;
   info: PeerInfo;
   /** What remote2 checks: the two ephemeral keys and the other PC's commitment. */
-  ephA: Buffer;
-  ephB: Buffer;
+  ephA: Uint8Array;
+  ephB: Uint8Array;
   commit: string;
   abort: AbortController;
   release?: () => void;
@@ -193,15 +193,15 @@ export class RemoteJoiner {
     if (open) await this.tellCancel(open);
   }
 
-  private tellCancel(out: Outgoing): Promise<unknown> {
-    const body = { kind: 'remoteCancel', session: out.session, mac: mac(out.key, 'remote-cancel', out.session) };
+  private async tellCancel(out: Outgoing): Promise<unknown> {
+    const body = { kind: 'remoteCancel', session: out.session, mac: await sas.mac(out.key, 'remote-cancel', out.session) };
     return this.deps.post(out.address, body, { timeoutMs: 3_000 }).catch(() => undefined);
   }
 
   /** The proposed name to the PC asked, MAC'd with the session key. */
   private async sendName(out: Outgoing): Promise<void> {
     const name = out.view.myName ?? '';
-    await this.call(out.address, { kind: 'remoteName', session: out.session, name, mac: mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
+    await this.call(out.address, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
   }
 
   // ---------------------------------------------------------------- the exchange
@@ -222,7 +222,7 @@ export class RemoteJoiner {
   /** remote1: the other PC's identity, its commitment and the role it decided ('ceo' stops at 'confirm'). */
   private async ask(candidate: Found, target: RemoteTarget, name: string | undefined): Promise<Outgoing> {
     const mine = this.deps.self();
-    const eph = newEphemeral();
+    const eph = await sas.newEphemeral();
     const first = await this.postAny(candidate.addresses, {
       // 'employee' is for an older PC only (it would take no role as 'ceo'); a current one decides from the ID.
       kind: 'remote1', v: 1, device: mine, eph: b64url(eph.pub), role: 'employee', ...('remoteId' in target ? { target: { remoteId: target.remoteId } } : {}),
@@ -231,7 +231,7 @@ export class RemoteJoiner {
     const company = plainLabel(first.reply.company, 80);
     const myName = role === 'employee' ? plainLabel(name, 80) : '';
     const info = parseInfo(first.reply.device);
-    const ephA = bytes(first.reply.eph);
+    const ephA = sas.bytesOf(first.reply.eph);
     const commit = typeof first.reply.commit === 'string' ? first.reply.commit : '';
     const session = typeof first.reply.session === 'string' ? first.reply.session : '';
     if (!info || !ephA || !commit || !session) throw new WorkforceError('bad_request', 'Update Autark on the other PC.');
@@ -241,7 +241,7 @@ export class RemoteJoiner {
     if (info.id !== candidate.deviceId || fingerprint !== candidate.fingerprint || ('remoteId' in target && !proven(target.remoteId))) {
       throw new WorkforceError('forbidden', 'A different PC answered than the one that was found.');
     }
-    const t = transcript({ a: info, b: mine, ephA, ephB: eph.pub, commit, role });
+    const t = await sas.transcript(info, mine, ephA, eph.pub, commit, role);
     const person = role === 'ceo' ? plainLabel(first.reply.person, 80) : '';
     const confirm = role === 'ceo' && first.reply.role === 'ceo';
     const view: RemoteOutgoing = {
@@ -250,20 +250,20 @@ export class RemoteJoiner {
       code: '', status: confirm ? 'confirm' : 'waiting', expiresAt: this.deps.now() + (confirm ? CONFIRM_MS : REQUEST_TTL_MS),
     };
     return {
-      view, address: first.address, session, key: sessionKey(eph.privateKey, ephA, t), t,
+      view, address: first.address, session, key: await sas.sessionKey(eph.privateKey, ephA, t), t,
       info: { ...info, addresses: directFirst(first.address, info.addresses) }, ephA, ephB: eph.pub, commit, abort: new AbortController(),
     };
   }
 
   /** remote2: both sides prove their keys and reveal their nonces – the code shows on both screens. */
   private async reveal(out: Outgoing): Promise<void> {
-    const nb = newNonce();
-    const second = await this.call(out.address, { kind: 'remote2', session: out.session, nb: b64url(nb), sig: b64url(this.deps.signer.sign(signedBytes('B', out.t))) }, STEP_TIMEOUT_MS);
-    const na = bytes(second.na, 16);
-    if (!na || commitment(out.ephA, out.ephB, na) !== out.commit || !verifySide(out.info.pub, 'A', out.t, second.sig)) {
+    const nb = sas.newNonce();
+    const second = await this.call(out.address, { kind: 'remote2', session: out.session, nb: b64url(nb), sig: b64url(this.deps.signer.sign(sas.signedBytes('B', out.t))) }, STEP_TIMEOUT_MS);
+    const na = sas.bytesOf(second.na, 16);
+    if (!na || (await sas.commitment(out.ephA, out.ephB, na)) !== out.commit || !(await sas.verifySide(out.info.pub, 'A', out.t, second.sig))) {
       throw new WorkforceError('forbidden', IDENTITY_FAILED);
     }
-    out.view = { ...out.view, code: matchCode(out.t, na, nb), status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS };
+    out.view = { ...out.view, code: await sas.matchCode(out.t, na, nb), status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS };
     this.deps.log.info('connect request sent', { id: out.view.id, role: out.view.role });
   }
 
@@ -278,7 +278,7 @@ export class RemoteJoiner {
       const started = this.deps.now();
       let reply: Record<string, unknown>;
       try {
-        reply = await this.call(out.address, { kind: 'remote3', session: out.session, mac: mac(out.key, 'remote-wait', out.session) }, WAIT_MAX_MS + 15_000, out.abort.signal);
+        reply = await this.call(out.address, { kind: 'remote3', session: out.session, mac: await sas.mac(out.key, 'remote-wait', out.session) }, WAIT_MAX_MS + 15_000, out.abort.signal);
         failures = 0;
       } catch (error) {
         if (out.abort.signal.aborted || this.current !== out) return;
@@ -302,20 +302,21 @@ export class RemoteJoiner {
     void this.tellCancel(out);
   }
 
-  private accepted(out: Outgoing, reply: Record<string, unknown>): void {
+  private async accepted(out: Outgoing, reply: Record<string, unknown>): Promise<void> {
     const info = parseInfo(reply.device);
-    if (!info || info.id !== out.info.id || info.pub !== out.info.pub || !macOk(mac(out.key, 'remote-accept', reply.device, b64url(out.t)), reply.mac)) {
+    if (!info || info.id !== out.info.id || info.pub !== out.info.pub || !sas.macOk(await sas.mac(out.key, 'remote-accept', reply.device, b64url(out.t)), reply.mac)) {
       return this.end(out, 'failed', 'The other PC could not prove its identity.');
     }
     const role = out.view.role ?? 'employee';
     let linked: PeerInfo = { ...info, name: labelOf(info.name), addresses: directFirst(out.address, info.addresses) };
     if (reply.employer !== undefined) { // admitted through the company: its PC is the one I link
       const employer = parseInfo(reply.employer);
-      if (role !== 'employee' || !employer || employer.id === this.deps.self().id || !macOk(mac(out.key, 'remote-employer', reply.employer, b64url(out.t)), reply.employerMac)) {
+      if (role !== 'employee' || !employer || employer.id === this.deps.self().id || !sas.macOk(await sas.mac(out.key, 'remote-employer', reply.employer, b64url(out.t)), reply.employerMac)) {
         return this.end(out, 'failed', 'The other PC could not prove its company\'s PC.');
       }
       linked = { ...employer, name: labelOf(employer.name) };
     }
+    if (this.current !== out) return; // withdrawn while the MACs were checked
     try {
       this.deps.link(linked, role, out.view.myName || undefined);
     } catch (error) {

@@ -1,5 +1,5 @@
 // The target side of connect requests: another PC asks this PC to connect over POST /peer/pair
-// (kinds remote1, remote2, remote3, remoteCancel – remote/sas.ts has the exchange), directly or
+// (kinds remote1, remote2, remote3, remoteCancel – shared/link/sas.ts has the exchange), directly or
 // sealed through the meeting server. After remote2 the request shows in Settings › Devices with the
 // 4-digit code the other PC shows too (and one notification); the requester's name as plain text.
 // The other PC is stored with its proven key – as the CEO's own PC, or an employee's PC with the
@@ -26,15 +26,15 @@
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
 // Never: links without the person's answer, or keeps nonces/keys beyond the request.
 
-import { randomBytes, type KeyObject } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { JoinRole, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { fail, mac, macOk, parseInfo, type PeerInfo, type Reply } from '../devices/pair-proof.ts';
+import { fail, parseInfo, type PeerInfo, type Reply } from '../devices/pair-proof.ts';
 import { codeFor, meFor, type Chain } from './code.ts';
 import { remoteIdOf } from './id.ts';
-import { bytes, commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } from './sas.ts';
+import { sas, type Key } from '../../shared/link/index.ts';
 
 export const REQUEST_TTL_MS = 5 * 60_000;
 export const COMMIT_TTL_MS = 60_000;
@@ -57,7 +57,7 @@ interface Request {
   label: string;
   /** This PC's identity as sent in the answer to remote1 (the transcript covers exactly that). */
   mine: PeerInfo;
-  eph: KeyObject; ephA: Buffer; ephB: Buffer; na: Buffer; commit: string; t?: Buffer; key?: Buffer; code?: string;
+  eph: Key; ephA: Uint8Array; ephB: Uint8Array; na: Uint8Array; commit: string; t?: Uint8Array; key?: Uint8Array; code?: string;
   stage: Stage; expiresAt: number; timer?: unknown; reason?: string; personId?: string; newPerson?: NewPerson; delivered?: boolean;
   /** What `link` handed back for the accepted answer (a phone's token), repeated to a requester that asks again. */
   extras?: Record<string, unknown>;
@@ -158,11 +158,11 @@ export class TargetRequests {
     try {
       this.sweep();
       switch (body.kind) {
-        case 'remote1': return this.onAsk(body, remote.address ?? '');
-        case 'remote2': return this.onReveal(body);
+        case 'remote1': return await this.onAsk(body, remote.address ?? '');
+        case 'remote2': return await this.onReveal(body);
         case 'remote3': return await this.onWait(body);
-        case 'remoteCancel': return this.onCancel(body);
-        case 'remoteName': return this.onName(body);
+        case 'remoteCancel': return await this.onCancel(body);
+        case 'remoteName': return await this.onName(body);
         default: return fail('bad_request', 'Unknown request.');
       }
     } catch (error) {
@@ -200,13 +200,17 @@ export class TargetRequests {
 
   // ---------------------------------------------------------------- protocol steps
 
-  private onAsk(body: Record<string, unknown>, address: string): Reply {
+  private async onAsk(body: Record<string, unknown>, address: string): Promise<Reply> {
     if (!this.deps.findable()) return fail('forbidden', 'This PC does not accept connection requests (settings.devices.findable).');
     const phone = body.role === 'phone';
     if (phone !== (this.deps.roles ?? PC_ROLES).includes('phone')) return fail('bad_request', phone ? 'Update Autark on this PC.' : 'Not a connect request.');
     const info = phone ? phoneInfo(body.device) : parseInfo(body.device);
-    const ephB = bytes(body.eph);
+    const ephB = sas.bytesOf(body.eph);
     if (!info || !ephB || body.v !== 1) return fail('bad_request', phone ? 'Update the Autark app on this phone.' : 'Update Autark on the other PC.');
+    // the asynchronous part first: every check and the new request below run in one synchronous stretch
+    const eph = await sas.newEphemeral();
+    const na = sas.newNonce();
+    const commit = await sas.commitment(eph.pub, ephB, na);
     const self = this.deps.self();
     if (info.id === self.id) return fail('bad_request', 'A PC cannot connect to itself.');
     const found = decided((body.target as { remoteId?: unknown } | undefined)?.remoteId, fingerprintOf(fromB64url(self.pub)));
@@ -219,11 +223,9 @@ export class TargetRequests {
     const open = [...this.bySession.values()].filter(isOpen);
     if (open.some((request) => request.info.id === info.id)) return fail('conflict', 'A request from this PC already waits for an answer.');
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other PCs are already asking this PC. Try again in a few minutes.');
-    const eph = newEphemeral();
-    const na = newNonce();
     const request: Request = {
       id: `rr_${randomBytes(8).toString('hex')}`, session: randomBytes(16).toString('base64url'), role, info, label: plainLabel(info.name) || (role === 'phone' ? 'Phone' : 'PC'), mine: self,
-      address: /^(127\.|::1$|$)/.test(address) ? '' : address, eph: eph.privateKey, ephA: eph.pub, ephB, na, commit: commitment(eph.pub, ephB, na),
+      address: /^(127\.|::1$|$)/.test(address) ? '' : address, eph: eph.privateKey, ephA: eph.pub, ephB, na, commit,
       stage: 'committed', expiresAt: now + COMMIT_TTL_MS, waiters: new Set(),
     };
     this.bySession.set(request.session, request);
@@ -236,10 +238,11 @@ export class TargetRequests {
   }
 
   /** Eine-ID: the new member's proposed name, MAC'd with the session key; a later one replaces it, an empty one clears it. */
-  private onName(body: Record<string, unknown>): Reply {
+  private async onName(body: Record<string, unknown>): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request?.key || request.stage !== 'shown') return fail('not_found', 'This request is no longer open.');
-    if (typeof body.name !== 'string' || body.name.length > 200 || !macOk(mac(request.key, 'remote-name', request.session, body.name), body.mac)) return fail('forbidden', 'Not your request.');
+    if (typeof body.name !== 'string' || body.name.length > 200 || !sas.macOk(await sas.mac(request.key, 'remote-name', request.session, body.name), body.mac)) return fail('forbidden', 'Not your request.');
+    if (request.stage !== 'shown') return fail('not_found', 'This request is no longer open.');
     const name = plainLabel(body.name, 80);
     if (request.role !== 'employee' || name === (request.proposedName ?? '')) return { ok: true };
     request.proposedName = name || undefined;
@@ -255,30 +258,33 @@ export class TargetRequests {
     try { return plainLabel(this.deps.company?.() ?? '', 80); } catch { return ''; }
   }
 
-  private onReveal(body: Record<string, unknown>): Reply {
+  private async onReveal(body: Record<string, unknown>): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
-    const nb = bytes(body.nb, 16);
+    const nb = sas.bytesOf(body.nb, 16);
     if (!request || request.stage !== 'committed') return fail('not_found', 'This request is no longer open.');
     // The role is hashed as its text; 'phone' is one more value of it.
-    const t = transcript({ a: request.mine, b: request.info, ephA: request.ephA, ephB: request.ephB, commit: request.commit, role: request.role });
-    if (!nb || !verifySide(request.info.pub, 'B', t, body.sig)) {
+    const t = await sas.transcript(request.mine, request.info, request.ephA, request.ephB, request.commit, request.role);
+    if (!nb || !(await sas.verifySide(request.info.pub, 'B', t, body.sig))) {
       this.drop(request);
       return fail('forbidden', IDENTITY_FAILED);
     }
-    Object.assign(request, { t, key: sessionKey(request.eph, request.ephB, t), code: matchCode(t, request.na, nb), stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
+    const key = await sas.sessionKey(request.eph, request.ephB, t);
+    const code = await sas.matchCode(t, request.na, nb);
+    if (request.stage !== 'committed' || this.bySession.get(request.session) !== request) return fail('not_found', 'This request is no longer open.');
+    Object.assign(request, { t, key, code, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
     this.deps.timers.clear(request.timer);
     request.timer = this.deps.timers.set(() => this.expire(request), REQUEST_TTL_MS);
     const view = this.view(request);
     try { this.deps.shown(view); } catch { /* the request still shows in Settings › Devices */ }
     this.deps.log.info('connect request shown', { id: request.id, role: request.role });
     this.deps.changed();
-    return { ok: true, na: b64url(request.na), sig: b64url(this.deps.signer.sign(signedBytes('A', t))) };
+    return { ok: true, na: b64url(request.na), sig: b64url(this.deps.signer.sign(sas.signedBytes('A', t))) };
   }
 
   /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */
   private async onWait(body: Record<string, unknown>, maxMs = WAIT_MAX_MS): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
-    if (!request || !request.key || !macOk(mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };
+    if (!request || !request.key || !sas.macOk(await sas.mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };
     if (request.stage === 'shown') {
       await new Promise<void>((resolve) => {
         const done = () => { request.waiters.delete(done); this.deps.timers.clear(timer); resolve(); };
@@ -303,8 +309,8 @@ export class TargetRequests {
     const t = b64url(request.t!);
     const employer = request.extras?.employer;
     return {
-      ok: true, status: 'accepted', device: request.mine, mac: mac(request.key!, 'remote-accept', request.mine, t), ...request.extras,
-      ...(employer ? { employerMac: mac(request.key!, 'remote-employer', employer, t) } : {}),
+      ok: true, status: 'accepted', device: request.mine, mac: await sas.mac(request.key!, 'remote-accept', request.mine, t), ...request.extras,
+      ...(employer ? { employerMac: await sas.mac(request.key!, 'remote-employer', employer, t) } : {}),
     };
   }
 
@@ -324,10 +330,10 @@ export class TargetRequests {
     }
   }
 
-  private onCancel(body: Record<string, unknown>): Reply {
+  private async onCancel(body: Record<string, unknown>): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request) return { ok: true };
-    if (request.key && !macOk(mac(request.key, 'remote-cancel', request.session), body.mac)) return fail('forbidden', 'Not your request.');
+    if (request.key && !sas.macOk(await sas.mac(request.key, 'remote-cancel', request.session), body.mac)) return fail('forbidden', 'Not your request.');
     if (isOpen(request) || (request.stage === 'accepted' && !request.delivered)) this.end(request, 'cancelled', 'Cancelled on the other PC.');
     return { ok: true };
   }

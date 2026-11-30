@@ -25,6 +25,7 @@ public final class ReconnectTest {
         probe(FakeWs.Mode.RELAY_ANSWERS, true);
         checkCutsBackoff();
         refusalInWords();
+        beatEchoed();
         System.out.println(assertions + " reconnect assertions passed.");
     }
 
@@ -37,6 +38,24 @@ public final class ReconnectTest {
         }
         String other = RelayLink.refusal("quota");
         check(other.contains("(quota)") && other.contains("Try again"), "an unknown refusal keeps its code and says what to do");
+    }
+
+    /** identity-sync P1 (30.11.2026): the meeting server's text beat is echoed as is – inbound data that keeps its host awake. */
+    private static void beatEchoed() throws Exception {
+        try (FakeWs server = new FakeWs(FakeWs.Mode.RELAY_ANSWERS)) {
+            RelayLink link = new RelayLink(Crypto.newSeed(), Collections.emptyMap(), new RelayLink.Events() {
+                @Override public void presence(boolean online) {}
+                @Override public void down(String reason) {}
+            });
+            link.connect(server.url());
+            String hello = server.texts.poll(2, TimeUnit.SECONDS);
+            check(hello != null && hello.contains("\"hello\""), "the hello came first");
+            FakeWs.send(server.last, 0x1, "{\"t\":\"beat\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String echo = server.texts.poll(2, TimeUnit.SECONDS);
+            check(echo != null && Json.str(Json.object(echo), "t").equals("beat") && Json.object(echo).size() == 1, "the beat is echoed as is (" + echo + ")");
+            check(link.isUp(), "the link stays up");
+            link.close();
+        }
     }
 
     private static void backoff() {

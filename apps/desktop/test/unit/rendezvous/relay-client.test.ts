@@ -3,7 +3,8 @@
 // growing pauses only while an address is set, trusts presence only with a box its pinned key
 // signed, ends a silent connection (watchdog) and probes it once on resume – never polling;
 // pins changed during registration are sent after 'ready'; incoming tunnels need the opener's
-// signed ephemeral key and stay within caps; pairing senders must be key fingerprints.
+// signed ephemeral key and stay within caps; pairing senders must be key fingerprints. identity-sync P3: the client handles
+// the server's frames in order through one queue (the seal is asynchronous WebCrypto) – `drained` waits for it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,8 +12,7 @@ import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 import { b64url, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
-import { PAIR_INFO, boxText, helloText, newBox, sealJson, toBox, tunnelText } from '../../../src/runtime/devices/rendezvous/seal.ts';
-import type { RelayTunnel } from '../../../src/runtime/devices/rendezvous/tunnel.ts';
+import { PAIR_INFO, boxText, helloText, newBox, sealJson, toBox, tunnelText, type Tunnel } from '../../../src/shared/link/index.ts';
 import { silentLog } from '../devices/fakes.ts';
 
 class FakeWs extends EventEmitter {
@@ -43,7 +43,7 @@ function setup() {
   const sockets: FakeWs[] = [];
   const timers = manualTimers();
   const presence: string[] = [];
-  const incoming: RelayTunnel[] = [];
+  const incoming: Tunnel[] = [];
   const pairs: Array<{ from: string; source: string | undefined }> = [];
   const client = new RelayClient({
     identity, log: silentLog, timers, random: () => 0.5,
@@ -56,6 +56,9 @@ function setup() {
   return { client, identity, sockets, timers, presence, incoming, pairs };
 }
 
+/** Every frame the client got so far is handled (its queue ran through). */
+const drained = async (client: RelayClient): Promise<void> => { await (client as unknown as { queue: Promise<void> }).queue; };
+
 test('pins changed while registering reach the relay after ready; tunnels need the opener\'s signed key, within caps; pairing senders are checked', async () => {
   const { client, sockets, incoming, pairs } = setup();
   const peer = generateEd25519();
@@ -64,48 +67,58 @@ test('pins changed while registering reach the relay after ready; tunnels need t
   client.configure('ws://127.0.0.1:9');
   const ws = sockets[0];
   ws.frame({ t: 'challenge', v: 1, n: 'n' });
+  await drained(client);
   const hello = ws.sent[0] as Record<string, unknown>;
   assert.deepEqual(hello.peers, []);
   client.setPeers([{ fp, pub: peerPub }], false); // paired while 'hello' was on its way
   assert.equal(ws.sent.length, 1, 'nothing is sent before ready');
   ws.frame({ t: 'ready', fp: 'me', online: [] });
+  await drained(client);
   assert.deepEqual(ws.sent[1], { t: 'update', peers: [fp], findable: false }, 'the relay learns the new pin at once');
 
   const box = hello.box as string;
   const open = (tid: number, e: string, es?: string) => ws.frame({ t: 'incoming', tid, from: fp, e, ...(es ? { es } : {}) });
   const signed = (e: string) => b64url(signEd25519(peer.privateKey, Buffer.from(tunnelText(e, box))));
   const closes = () => ws.sent.filter((frame) => frame.t === 'close').map((frame) => frame.tid);
-  const e1 = newBox().pub;
+  const e1 = (await newBox()).pub;
   open(1, e1); // no signature: e.g. a relay standing in for the pinned PC
   open(2, e1, b64url(signEd25519(generateEd25519().privateKey, Buffer.from(tunnelText(e1, box)))));
+  await drained(client);
   assert.deepEqual(closes(), [1, 2]);
   assert.equal(incoming.length, 0);
   open(3, e1, signed(e1));
+  await drained(client);
   assert.equal(incoming.length, 1, 'signed by the pinned key: accepted');
   open(4, e1, signed(e1));
+  await drained(client);
   assert.deepEqual(closes(), [1, 2, 4], 'a replayed key is refused');
-  const e2 = newBox().pub;
-  const e3 = newBox().pub;
+  const e2 = (await newBox()).pub;
+  const e3 = (await newBox()).pub;
   open(5, e2, signed(e2));
   open(6, e3, signed(e3));
+  await drained(client);
   assert.equal(incoming.length, 2);
   assert.deepEqual(closes(), [1, 2, 4, 6], 'at most two incoming tunnels per PC');
 
-  const { e, cipher } = toBox(box, PAIR_INFO); // a pairing message sealed to this client's box
-  ws.frame({ t: 'pair', ref: 1, from: '[a](//ev.il)', src: '0123456789abcdef', e, c: sealJson(cipher, { op: 'wellKnown' }) });
+  const { e, cipher } = await toBox(box, PAIR_INFO); // a pairing message sealed to this client's box
+  ws.frame({ t: 'pair', ref: 1, from: '[a](//ev.il)', src: '0123456789abcdef', e, c: await sealJson(cipher, { op: 'wellKnown' }) });
+  await drained(client);
   assert.deepEqual(ws.sent.at(-1), { t: 'pairReply', ref: 1, error: 'stale' }, 'a sender that is no key fingerprint is refused');
-  const sealed = toBox(box, PAIR_INFO);
-  ws.frame({ t: 'pair', ref: 2, from: 'c'.repeat(64), src: '0123456789abcdef', e: sealed.e, c: sealJson(sealed.cipher, { op: 'wellKnown' }) });
-  await new Promise((resolve) => setImmediate(resolve));
+  const sealed = await toBox(box, PAIR_INFO);
+  ws.frame({ t: 'pair', ref: 2, from: 'c'.repeat(64), src: '0123456789abcdef', e: sealed.e, c: await sealJson(sealed.cipher, { op: 'wellKnown' }) });
+  await drained(client);
+  for (let i = 0; i < 50 && !ws.sent.some((frame) => frame.ref === 2); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(typeof ws.sent.find((frame) => frame.ref === 2)?.c, 'string', 'the reply goes back sealed');
   assert.deepEqual(pairs, [{ from: 'c'.repeat(64), source: '0123456789abcdef' }]);
   client.stop();
 });
 
-test('registration: signed challenge and box key; backoff only while configured; off stops everything', () => {
+test('registration: signed challenge and box key; backoff only while configured; off stops everything', async () => {
   const { client, identity, sockets, timers } = setup();
   client.configure('ws://127.0.0.1:9');
   assert.equal(sockets.length, 1);
   sockets[0].frame({ t: 'challenge', v: 1, n: 'abc' });
+  await drained(client);
   const hello = sockets[0].sent[0] as Record<string, string>;
   assert.equal(hello.t, 'hello');
   assert.ok(verifyEd25519(identity.publicKey, Buffer.from(helloText('abc')), fromB64url(hello.sig)));
@@ -114,7 +127,7 @@ test('registration: signed challenge and box key; backoff only while configured;
 
   sockets[0].terminate(); // closed before ready
   assert.equal(client.state().status, 'error');
-  assert.deepEqual(timers.delays().filter((ms) => ms !== 90_000), [1_000], 'first pause about 1 s');
+  assert.deepEqual(timers.delays().filter((ms) => ms !== 60_000), [1_000], 'first pause about 1 s');
   timers.fire(1_000);
   assert.equal(sockets.length, 2);
   sockets[1].terminate();
@@ -124,7 +137,7 @@ test('registration: signed challenge and box key; backoff only while configured;
   assert.deepEqual(timers.delays(), [], 'no reconnect, no watchdog once off');
 });
 
-test('presence counts only with a box key the pinned device signed; watchdog and resume probe end a dead connection', () => {
+test('presence counts only with a box key the pinned device signed; watchdog and resume probe end a dead connection', async () => {
   const { client, sockets, timers, presence } = setup();
   const peerKeys = generateEd25519();
   const peerPub = b64url(rawPublic(peerKeys.publicKey));
@@ -133,16 +146,20 @@ test('presence counts only with a box key the pinned device signed; watchdog and
   client.configure('ws://127.0.0.1:9');
   const ws = sockets[0];
   ws.frame({ t: 'challenge', v: 1, n: 'n' });
+  await drained(client);
   assert.equal(ws.sent[0].findable, true);
   assert.deepEqual(ws.sent[0].peers, [fp]);
-  const box = newBox().pub;
+  const box = (await newBox()).pub;
   const forged = b64url(signEd25519(generateEd25519().privateKey, Buffer.from(boxText(box))));
   ws.frame({ t: 'ready', fp: 'me', online: [{ fp, box, boxSig: forged }] });
+  await drained(client);
   assert.equal(client.state().status, 'connected');
   assert.equal(client.online(fp), false, 'a box not signed by the pinned key is ignored');
   ws.frame({ t: 'presence', fp, online: true, box, boxSig: b64url(signEd25519(peerKeys.privateKey, Buffer.from(boxText(box)))) });
+  await drained(client);
   assert.equal(client.online(fp), true);
   ws.frame({ t: 'presence', fp: 'a'.repeat(64), online: true, box, boxSig: forged });
+  await drained(client);
   assert.deepEqual(presence, ['ffff:true'], 'presence of unpinned PCs is ignored');
 
   client.setPeers([], true); // revoked here
@@ -162,22 +179,51 @@ test('presence counts only with a box key the pinned device signed; watchdog and
   const next = sockets[1];
   next.frame({ t: 'challenge', v: 1, n: 'n2' });
   next.frame({ t: 'ready', fp: 'me', online: [] });
-  timers.fire(90_000);
-  assert.equal(next.terminated, true, 'a connection silent for 90 s is ended (the relay pings every 30 s)');
+  await drained(client);
+  timers.fire(60_000);
+  assert.equal(next.terminated, true, 'a connection silent for 60 s is ended (the relay pings and beats every 30 s)');
   client.stop();
 });
 
-test('Eine-ID: hello and update carry `chains` (company, me) and `chain` – the first – for a server from before', () => {
+test('identity-sync P1: the beat is echoed and counts as traffic; an address change cuts a socket on a vanished address, probes any other', async () => {
+  const { client, sockets, timers } = setup();
+  client.configure('ws://127.0.0.1:9');
+  const ws = sockets[0];
+  ws.frame({ t: 'challenge', v: 1, n: 'n' });
+  ws.frame({ t: 'ready', fp: 'me', online: [] });
+  await drained(client);
+  ws.sent.length = 0;
+  ws.frame({ t: 'beat' });
+  await drained(client);
+  assert.deepEqual(ws.sent, [{ t: 'beat' }], 'echoed as is');
+  assert.deepEqual(timers.delays(), [60_000], 'one watchdog, re-armed by the beat');
+
+  Object.assign(ws, { _socket: { localAddress: '127.0.0.1' } }); // an address this PC still has
+  client.networkChanged();
+  assert.equal(ws.pings, 1, 'probed like a resume');
+  assert.equal(ws.terminated, false);
+  ws.emit('pong');
+  Object.assign(ws, { _socket: { localAddress: '203.0.113.77' } }); // the Wi-Fi address that went away
+  client.networkChanged();
+  assert.equal(ws.terminated, true, 'cut at once');
+  assert.equal(client.state().status, 'error');
+  assert.ok(timers.delays().includes(1_000), 'and a new connection about 1 s later');
+  client.stop();
+});
+
+test('Eine-ID: hello and update carry `chains` (company, me) and `chain` – the first – for a server from before', async () => {
   const { client, sockets } = setup();
   const company = { root: 'r'.repeat(43), links: [{ pub: 'p'.repeat(43), sig: 's'.repeat(86) }] };
   const me = { root: 'm'.repeat(43), links: [{ pub: 'p'.repeat(43), sig: 't'.repeat(86) }] };
   client.setPeers([], true, undefined, [company, me]);
   client.configure('ws://127.0.0.1:9');
   sockets[0].frame({ t: 'challenge', v: 1, n: 'abc' });
+  await drained(client);
   const hello = sockets[0].sent[0];
   assert.deepEqual(hello.chains, [company, me]);
   assert.deepEqual(hello.chain, company);
   sockets[0].frame({ t: 'ready', fp: 'x', online: [] });
+  await drained(client);
   client.setPeers([], true, undefined, [me]);
   assert.deepEqual(sockets[0].sent.at(-1), { t: 'update', peers: [], findable: true, chains: [me], chain: me });
   client.setPeers([], false, undefined, []);

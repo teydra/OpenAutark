@@ -30,7 +30,6 @@ import { DevicesRepo, publicDevice, type DeviceRecord } from '../repo.ts';
 import { heldKeys, heldSubs, keepKeys, keepSubs, localSubs, ownKey, type HeldSub } from './held-push.ts';
 import type { KeyPair } from '../../pwa/vapid.ts';
 import { isCeoPc, links, selfId } from './home.ts';
-import { ROSTER_PEERS } from './notify.ts';
 import { peerInfo, SIBLING_METHOD, Siblings } from './siblings.ts';
 import { hashOf } from './stamps.ts';
 
@@ -170,7 +169,7 @@ export class RosterSync {
       await this.s.devices.call(peer, ROSTER_METHOD, roster);
       this.sent.set(peer, h);
     } catch (error) {
-      this.s.log.debug('roster not sent', { peer, error: errorText(error) }); // a PC on 0.3.x has no roster
+      this.s.log.debug('roster not sent', { peer, error: errorText(error) });
     }
   }
 
@@ -179,7 +178,6 @@ export class RosterSync {
   async receive(params: unknown, from: string): Promise<{ ok: true; changed: number }> {
     if (!isCeoPc(this.s.db, from)) throw new WorkforceError('forbidden', 'A roster comes only from my own PCs.');
     const roster = (params ?? {}) as Partial<Roster>;
-    new KvRepo(this.s.db).set(ROSTER_PEERS, from, true, this.s.clock.now());
     let changed = this.merge(Array.isArray(roster.devices) ? roster.devices.filter(validDevice) : [], from);
     changed += this.tokens(Array.isArray(roster.tokens) ? roster.tokens : []);
     const own = (await ownKey(this.s))?.pub;

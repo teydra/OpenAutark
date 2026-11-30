@@ -143,15 +143,13 @@ test('a section only the joiner has reaches the PC it joined', () => {
   for (const off of offs) off();
 });
 
-test('an older single settings stamp counts for every section; then a change stamps only its own section', () => {
+test('a section without a stamp gets its baseline at 0; then a change stamps only its own section', () => {
   const [a] = makePcs({ profile: { name: 'Alex' }, routing: { work: 'auto' }, voice: { realtime: 'off' } }, {});
-  a.stamps.set('settings', { at: 5000, h: 'whole file' });
   const off = a.sync.attach();
-  assert.equal(a.stamps.get('settings'), undefined, 'the single stamp is gone');
-  for (const section of ['profile', 'routing', 'voice']) assert.equal(a.stamps.get(`settings/${section}`)?.at, 5000, section);
+  for (const section of ['profile', 'routing', 'voice']) assert.equal(a.stamps.get(`settings/${section}`)?.at, 0, section);
   edit(a, { voice: { realtime: 'auto' } });
-  assert.ok(a.stamps.get('settings/voice')!.at > 5000, 'the changed section is stamped now');
-  assert.equal(a.stamps.get('settings/profile')?.at, 5000, 'the others keep theirs');
+  assert.ok(a.stamps.get('settings/voice')!.at > 0, 'the changed section is stamped now');
+  assert.equal(a.stamps.get('settings/profile')?.at, 0, 'the others keep theirs');
   assert.deepEqual(Object.keys(a.sync.current().sections).sort(), ['profile', 'profile.notes', 'routing', 'voice', 'voice.localTtsSteps'], 'the link-up sends every section (and the units profile.notes, voice.localTtsSteps)');
   off();
 });

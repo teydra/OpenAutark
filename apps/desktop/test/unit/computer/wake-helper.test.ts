@@ -21,7 +21,7 @@ import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawP
 import { signWake, wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
-import { PAIR_INFO, boxSigned, helloText, openJson, sealJson, toBox, type CounterCipher } from '../../../src/runtime/devices/rendezvous/seal.ts';
+import { PAIR_INFO, boxSigned, helloText, openJson, sealJson, toBox, type CounterCipher } from '../../../src/shared/link/index.ts';
 
 const framework = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
 const csc = path.join(framework, 'csc.exe');
@@ -165,11 +165,11 @@ class FakeRelay {
       const pinger = this.options.pingMs ? setInterval(() => { try { ws.ping(); } catch { /* closing */ } }, this.options.pingMs) : undefined;
       ws.on('pong', () => { this.pongs++; });
       ws.on('close', (code: number) => { this.closes.push(code); if (pinger) clearInterval(pinger); });
-      ws.on('message', (data: Buffer) => {
+      ws.on('message', async (data: Buffer) => {
         const frame = JSON.parse(data.toString('utf8')) as Record<string, unknown>;
         if (frame.t === 'hello') {
           const pub = fromB64url(String(frame.pub));
-          const signedOk = pub.length === 32 && verifyEd25519(pub, Buffer.from(helloText(challenge), 'utf8'), fromB64url(String(frame.sig))) && boxSigned(String(frame.pub), frame.box, frame.boxSig);
+          const signedOk = pub.length === 32 && verifyEd25519(pub, Buffer.from(helloText(challenge), 'utf8'), fromB64url(String(frame.sig))) && (await boxSigned(String(frame.pub), frame.box, frame.boxSig));
           this.hello = { pub: String(frame.pub), box: String(frame.box), fp: fingerprintOf(pub), wakeFp: wakeFpOf(String(frame.pub)), findable: frame.findable, peers: frame.peers, signedOk };
           if (signedOk) ws.send(JSON.stringify({ t: 'ready', online: [] }));
           else ws.close();
@@ -185,10 +185,10 @@ class FakeRelay {
   close(): void { for (const client of this.server.clients) client.terminate(); this.server.close(); }
 
   /** What a waking device sends: a sealed wake through the server's 'pair' forwarding, as `from`. Returns the frame and the cipher that opens the answer. */
-  pair(from: string, body: (box: string, wakeFp: string) => unknown, box = this.hello!.box): { frame: Record<string, unknown>; cipher: CounterCipher; ref: number } {
-    const { e, cipher } = toBox(box, PAIR_INFO);
+  async pair(from: string, body: (box: string, wakeFp: string) => unknown, box = this.hello!.box): Promise<{ frame: Record<string, unknown>; cipher: CounterCipher; ref: number }> {
     const ref = this.nextRef++;
-    return { frame: { t: 'pair', ref, from, e, c: sealJson(cipher, body(box, this.hello!.wakeFp)) }, cipher, ref };
+    const { e, cipher } = await toBox(box, PAIR_INFO);
+    return { frame: { t: 'pair', ref, from, e, c: await sealJson(cipher, body(box, this.hello!.wakeFp)) }, cipher, ref };
   }
 
   deliver(frame: unknown): void { this.socket!.send(JSON.stringify(frame)); }
@@ -246,7 +246,7 @@ test('a real wake starts the registered app – with the registered arguments on
   assert.equal(sleeperMark.pid, s.helper!.pid);
   // a wake with smuggled parameters: a command, a path, arguments, another company
   const smuggled = (box: string, wakeFp: string) => ({ ...wakeBody(s.phone)(box, wakeFp), exe: 'C:\\Windows\\System32\\cmd.exe', args: ['/c', 'calc'], cmd: 'calc.exe', company: 'company-1', argv: ['--evil'] });
-  const { frame, cipher, ref } = s.relay.pair(s.phone.fp, smuggled);
+  const { frame, cipher, ref } = await s.relay.pair(s.phone.fp, smuggled);
   const sentAt = Date.now();
   s.relay.deliver(frame);
   const ms = await waitFor('the stand-in app', () => s.stubLog().length > 0);
@@ -255,7 +255,7 @@ test('a real wake starts the registered app – with the registered arguments on
   await waitFor('the answer', () => s.relay.replies.length > 0);
   assert.equal(s.relay.replies[0]!.ref, ref);
   assert.equal(s.relay.replies[0]!.error, undefined);
-  assert.deepEqual(openJson(cipher, s.relay.replies[0]!.c), { ok: true });
+  assert.deepEqual(await openJson(cipher, s.relay.replies[0]!.c), { ok: true });
   await waitFor('the helper to end', () => s.exited(), 5_000);
   assert.equal(s.exitCode(), 0);
   assert.equal(existsSync(path.join(s.data, 'sleeper.json')), false, 'its mark is gone');
@@ -272,7 +272,7 @@ test('unsigned, wrongly signed, foreign, stale, undecryptable and other-session 
   startHelper(s);
   await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
   const now = Date.now();
-  const frames = [
+  const frames = await Promise.all([
     // a key that is no pin: validly signed, but not a pin
     s.relay.pair(s.stranger.fp, wakeBody(s.stranger)),
     // a pin's name, another key's signature
@@ -283,11 +283,11 @@ test('unsigned, wrongly signed, foreign, stale, undecryptable and other-session 
     s.relay.pair(s.phone.fp, wakeBody(s.phone, now - 120_000)),
     // signed for another session's box key
     s.relay.pair(s.phone.fp, (_box, wakeFp) => signWake((data) => signEd25519(s.phone.privateKey, data), wakeFp, b64url(randomBytes(32)), now, b64url(randomBytes(18)))),
-  ];
+  ]);
   for (const { frame } of frames) s.relay.deliver(frame);
   // sealed to a box key that is not this session's: cannot be opened
-  const foreign = toBox(b64url(randomBytes(32)), PAIR_INFO);
-  s.relay.deliver({ t: 'pair', ref: 99, from: s.phone.fp, e: foreign.e, c: sealJson(foreign.cipher, { op: 'wake' }) });
+  const foreign = await toBox(b64url(randomBytes(32)), PAIR_INFO);
+  s.relay.deliver({ t: 'pair', ref: 99, from: s.phone.fp, e: foreign.e, c: await sealJson(foreign.cipher, { op: 'wake' }) });
   s.relay.deliver({ t: 'pair', ref: 100, from: s.phone.fp, e: 'x', c: 'y' });
   s.relay.deliver({ t: 'pair', ref: 101, from: s.phone.fp });
   s.relay.deliver({ t: 'pair', ref: 102, e: foreign.e, c: 'AAAA' });
@@ -297,17 +297,17 @@ test('unsigned, wrongly signed, foreign, stale, undecryptable and other-session 
   assert.deepEqual(s.relay.replies, [], 'and nothing was answered – not even a refusal');
   assert.equal(s.exited(), false, 'the helper goes on waiting');
   // the fakes from the pin used up its burst (6): a real wake right now is throttled too (dropped, no answer); one token later (5 s) it passes
-  const early = s.relay.pair(s.phone.fp, wakeBody(s.phone));
+  const early = await s.relay.pair(s.phone.fp, wakeBody(s.phone));
   s.relay.deliver(early.frame);
   await sleep(500);
   assert.deepEqual(s.stubLog(), [], 'throttled: nothing started');
   assert.deepEqual(s.relay.replies, []);
   await sleep(5_500);
-  const real = s.relay.pair(s.phone.fp, wakeBody(s.phone));
+  const real = await s.relay.pair(s.phone.fp, wakeBody(s.phone));
   s.relay.deliver(real.frame);
   await waitFor('the stand-in app', () => s.stubLog().length > 0);
   await waitFor('the answer', () => s.relay.replies.length > 0);
-  assert.deepEqual(openJson(real.cipher, (s.relay.replies[0] as Record<string, unknown>).c), { ok: true });
+  assert.deepEqual(await openJson(real.cipher, (s.relay.replies[0] as Record<string, unknown>).c), { ok: true });
   assert.deepEqual(s.stubLog(), ['START --company=company-9 NODE=']);
 });
 
@@ -317,7 +317,7 @@ test('a repeated wake does nothing: the same sealed frame in a new session, and 
   await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
   const at = Date.now();
   const nonce = b64url(randomBytes(18));
-  const first = s.relay.pair(s.phone.fp, wakeBody(s.phone, at, nonce));
+  const first = await s.relay.pair(s.phone.fp, wakeBody(s.phone, at, nonce));
   s.relay.deliver(first.frame);
   await waitFor('the stand-in app', () => s.stubLog().length === 1);
   await waitFor('the helper to end', () => s.exited(), 5_000);
@@ -327,7 +327,7 @@ test('a repeated wake does nothing: the same sealed frame in a new session, and 
   await waitFor('the second helper at the meeting server', () => s.relay.connections >= 2 && s.relay.hello !== undefined);
   s.relay.deliver(first.frame);
   // the same signed body sealed once more to the new session's box: its signature covers the old box, so it does not hold
-  s.relay.deliver(s.relay.pair(s.phone.fp, () => ({ op: 'wake', at, nonce, sig: (first.frame.c as string).slice(0, 80) })).frame);
+  s.relay.deliver((await s.relay.pair(s.phone.fp, () => ({ op: 'wake', at, nonce, sig: (first.frame.c as string).slice(0, 80) }))).frame);
   await sleep(1_500);
   assert.equal(s.stubLog().length, 1, 'the app was started once');
   assert.equal(s.relay.replies.length, 1, 'only the first wake was answered');
@@ -435,12 +435,12 @@ test('idle: a server that only pings (like the real one) does not make the helpe
   assert.equal(s.relay.hello!.box, box, 'the box key of the session did not change');
   assert.equal(s.exited(), false);
   // a wake sealed to the box key found at the start still opens
-  const real = s.relay.pair(s.phone.fp, wakeBody(s.phone));
+  const real = await s.relay.pair(s.phone.fp, wakeBody(s.phone));
   s.relay.deliver(real.frame);
   await waitFor('the stand-in app', () => s.stubLog().length > 0);
   assert.deepEqual(s.stubLog(), ['START --company=company-9 NODE=']);
   await waitFor('the answer', () => s.relay.replies.length > 0);
-  assert.deepEqual(openJson(real.cipher, s.relay.replies[0]!.c), { ok: true });
+  assert.deepEqual(await openJson(real.cipher, s.relay.replies[0]!.c), { ok: true });
   await waitFor('the helper to end', () => s.exited(), 5_000);
   assert.equal(s.exitCode(), 0);
   assert.doesNotMatch(readFileSync(path.join(s.data, 'logs', 'sleeper.log'), 'utf8'), /connection ended/);

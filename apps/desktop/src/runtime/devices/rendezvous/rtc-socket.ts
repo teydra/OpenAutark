@@ -50,7 +50,8 @@ export class RtcSocket implements SocketLike {
   /** The handshake is done: the early caps end (the channel's own limits hold from here). */
   trusted(): void { this.trust = true; }
 
-  send(data: Buffer | string): void {
+  /** A string (a handshake text) or a channel frame – the link core hands Uint8Arrays (identity-sync P3), not Buffers. */
+  send(data: Uint8Array | string): void {
     if (this.closed) return;
     if (this.channel.bufferedAmount > MAX_BUFFERED) { this.close(1006, 'send buffer full'); return; }
     try {
@@ -61,7 +62,7 @@ export class RtcSocket implements SocketLike {
         offset += chunk.length;
         const piece = Buffer.allocUnsafe(1 + chunk.length);
         piece[0] = offset < data.length ? MORE : 0;
-        chunk.copy(piece, 1);
+        piece.set(chunk, 1);
         this.channel.send(piece);
       } while (offset < data.length);
     } catch {
