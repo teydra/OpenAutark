@@ -132,7 +132,8 @@ public final class DirectRouteTest {
         byte[] phoneSeed = Crypto.newSeed();
         try (FakeWs server = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
             BlockingQueue<String> seen = new ArrayBlockingQueue<>(4);
-            Thread pc = new Thread(() -> { try { seen.offer(pcSide(server, pcSeed, pcPub, Crypto.ed25519Public(phoneSeed))); } catch (Exception error) { seen.offer("pc failed: " + error); } }, "fake-pc");
+            CountDownLatch upgraded = new CountDownLatch(1);
+            Thread pc = new Thread(() -> { try { seen.offer(pcSide(server, upgraded, pcSeed, pcPub, Crypto.ed25519Public(phoneSeed))); } catch (Exception error) { seen.offer("pc failed: " + error); } }, "fake-pc");
             pc.setDaemon(true);
             pc.start();
             AtomicInteger tunnels = new AtomicInteger();
@@ -142,10 +143,11 @@ public final class DirectRouteTest {
                 @Override public void message(Map<String, Object> message) { messages.offer(message); }
                 @Override public void closed() { closed.countDown(); }
             };
+            java.security.MessageDigest.getInstance("SHA-1").digest(Crypto.utf8(Crypto.b64urlStd(new byte[1]))); // warm: FakeWs's upgrade answer stays within CONNECT_MS on a busy machine
             List<String> addresses = Arrays.asList("http://127.0.0.1:" + closedPort(), "http://127.0.0.1:" + server.server.getLocalPort());
             PeerChannel channel = Route.open(DirectPipe.openers(addresses), 5_000, // a wide window: a busy machine's first socket can take a second
                     () -> { tunnels.incrementAndGet(); throw new IOException("no tunnel in this test"); },
-                    (pipe) -> PeerChannel.connect(pipe, phoneSeed, "dev_phone", pcPub, listener));
+                    (pipe) -> { upgraded.countDown(); return PeerChannel.connect(pipe, phoneSeed, "dev_phone", pcPub, listener); });
             check(channel.direct() && tunnels.get() == 0, "the handshake ran over the direct pipe, no tunnel opened");
             channel.send(Json.map("t", "o", "s", 1));
             Map<String, Object> reply = messages.poll(5, TimeUnit.SECONDS);
@@ -156,11 +158,12 @@ public final class DirectRouteTest {
     }
 
     /** The PC's side: hello → welcome (signed), auth checked, one frame opened and answered, then the socket closes. */
-    private static String pcSide(FakeWs server, byte[] pcSeed, byte[] pcPub, byte[] phonePub) throws Exception {
-        Socket socket = null;
-        for (int i = 0; i < 200 && socket == null; i++) { socket = server.last; if (socket == null) Thread.sleep(10); }
+    private static String pcSide(FakeWs server, CountDownLatch upgraded, byte[] pcSeed, byte[] pcPub, byte[] phonePub) throws Exception {
+        // The phone has read the upgrade answer, so FakeWs's own thread no longer reads this socket (a fixed 50 ms sleep
+        // raced it on a busy machine and read the head as a frame).
+        if (!upgraded.await(15, TimeUnit.SECONDS)) return "no upgrade";
+        Socket socket = server.last;
         if (socket == null) return "no socket";
-        Thread.sleep(50); // the upgrade answer is written right after accept
         DataInputStream in = new DataInputStream(socket.getInputStream());
         int[] op = new int[1];
         Map<String, Object> hello = Json.object(new String(FakeWs.read(in, op), StandardCharsets.UTF_8));
