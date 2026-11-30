@@ -5,6 +5,8 @@
 // blobs for files.open (blobs have no extension, so the OS could not pick an app; bytes still on another of the
 // person's PCs are pulled first; an .apk is shown in its folder: it goes to a phone). B-080: an open that fails is that
 // failure – no second open in the folder (live 07.11.: an editor that started after 29 s came with an Explorer window).
+// files.uploadChunk, files.get and files.read serve people of the organisation too (point 22, one handler, rpc/actor.ts): a
+// person uploads into one of their chats or for their own to-do (people/uploads.ts) and reads only the files they may read.
 // Never: opens paths outside those roots unasked, opens executables directly (only "show in folder"),
 // or reads big files into memory for a client.
 
@@ -14,7 +16,10 @@ import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { FileRef } from '../../../shared/model/system.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
+import { id, input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
+import { personOf } from '../actor.ts';
+import { mayReadFile, personFileView } from '../../people/access.ts';
+import { personUpload } from '../../people/uploads.ts';
 import { ChunkUploads, base64Length, decodeBase64, safeFileName } from '../uploads.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { onDevice } from './files-path.ts';
@@ -59,6 +64,19 @@ function uploads(services: RuntimeServices): ChunkUploads {
 function fileOrThrow(services: RuntimeServices, fileId: string): FileRef {
   if (!SHA256.test(fileId)) throw new WorkforceError('bad_request', 'Invalid parameter "id": expected a file id.', { details: { param: 'id' } });
   return services.files.get(fileId) ?? notFound('File', { id: fileId });
+}
+
+/**
+ * The file `id` names as the caller may read it: the owner and his phones every stored file; a person (point 22) one they
+ * may read – an attachment of their chats from their visible time on, an avatar, their own upload (people/access.ts) – else
+ * 'not found' with no hint that it exists, under the name they know it by.
+ */
+function readable(ctx: HandlerContext, params: unknown): FileRef {
+  const person = personOf(ctx);
+  const ref = fileOrThrow(ctx.services, text(input(params), 'id', { max: 64 }));
+  if (!person) return ref;
+  if (!mayReadFile(ctx.services.db, person.id, ref.id)) notFound('File', { id: ref.id });
+  return personFileView(ctx.services.db, person.id, ref);
 }
 
 function ownerKey(ctx: HandlerContext): string {
@@ -175,7 +193,7 @@ export function register(table: HandlerTable): void {
     return ctx.services.files.put(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), name, optText(o, 'mime', { max: 120 }));
   });
 
-  table.add('files.uploadChunk', { agent: 'open', params: {
+  table.add('files.uploadChunk', { agent: 'open', person: 'member', params: {
     type: 'object',
     description: 'chunked upload for recordings/large files (chunks ≤ 4 MB, base64). Chunks of one `uploadId` (prefix \'up\') arrive in `index` order; the call with `final: true` stores the joined bytes and returns the FileRef. Intermediate calls return `{ re…',
     properties: {
@@ -188,12 +206,16 @@ export function register(table: HandlerTable): void {
       conversationId: { type: ['string', 'null'] },
     },
   } }, (params, ctx) => {
+    const person = personOf(ctx);
     const o = input(params);
-    return uploads(ctx.services).chunk({
+    const chunk = {
       uploadId: text(o, 'uploadId', { max: 64 }), index: num(o, 'index', { min: 0, max: 100_000 }),
       dataBase64: text(o, 'dataBase64', { max: base64Length(4 * 1024 * 1024) + 4, allowEmpty: true }),
-      final: optBool(o, 'final') ?? false, name: text(o, 'name', { max: 200 }), mime: optText(o, 'mime', { max: 120 }), owner: ownerKey(ctx),
-    });
+      final: optBool(o, 'final') ?? false, name: text(o, 'name', { max: 200 }),
+    };
+    // A person's upload goes into one of their chats – or, without one, for their own to-do – under the name they gave it (people/uploads.ts).
+    if (person && ctx.scope.kind === 'person') return personUpload(ctx.services, person, ctx.scope.deviceId, { ...chunk, conversationId: o.conversationId === undefined ? '' : id(o, 'conversationId') });
+    return uploads(ctx.services).chunk({ ...chunk, mime: optText(o, 'mime', { max: 120 }), owner: ownerKey(ctx) });
   });
 
   // A media tab by path – on the phone too (its pane is the PC's, on a secure transport like the file tab); B-076:
@@ -208,12 +230,11 @@ export function register(table: HandlerTable): void {
     return ctx.services.files.putPath(requested);
   }) as Promise<FileRef>);
 
-  table.add('files.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 } } } }, (params, ctx) => fileOrThrow(ctx.services, text(input(params), 'id', { max: 64 })));
+  table.add('files.get', { agent: 'open', person: 'member', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 } } } }, (params, ctx) => readable(ctx, params));
 
-  table.add('files.read', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 }, maxBytes: { type: ['integer', 'null'], minimum: 1 } } } }, async (params, ctx) => {
-    const o = input(params);
-    const file = fileOrThrow(ctx.services, text(o, 'id', { max: 64 }));
-    const maxBytes = optNum(o, 'maxBytes', { min: 1, max: READ_MAX_BYTES }) ?? READ_DEFAULT_BYTES;
+  table.add('files.read', { agent: 'open', person: 'member', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 }, maxBytes: { type: ['integer', 'null'], minimum: 1 } } } }, async (params, ctx) => {
+    const file = readable(ctx, params);
+    const maxBytes = optNum(input(params), 'maxBytes', { min: 1, max: READ_MAX_BYTES }) ?? READ_DEFAULT_BYTES;
     if (file.size > maxBytes) {
       throw new WorkforceError('bad_request', 'This file is too large to send here.', { details: { size: file.size, maxBytes } });
     }
