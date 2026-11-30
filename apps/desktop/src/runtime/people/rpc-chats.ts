@@ -3,23 +3,23 @@
 // whole history, ids in their view) and ask this file for the rules only people have: which chats they list, whom they may
 // start a chat with – the agents of their spaces, active people, the owner only when named, and only with the right to
 // start chats –, and who changes a chat's members – the one who started it, or once they left it (or lost access) every
-// member still in it; anyone may leave. Two variants stay here: messages.send – a person posts as themselves (author kind
+// member still in it; anyone may leave. One variant stays here: messages.send – a person posts as themselves (author kind
 // 'human', never the owner, never an approval of anything), not in an archived chat, attaching files of their chats or
 // (wave 2) files they uploaded into this very chat under the name they gave them (people/uploads.ts), replying only to
 // lines they see, B-050 K4 at a level (normal, important or silent, never important and silent), never a model, pin,
-// secret or live call – and chats.direct (B-050 K1: their default 1:1 with an agent, a colleague or the owner,
-// runtime/chat/direct.ts), whose owner handler lives in rpc/handlers/chat-files.ts, which the people tests' table does not load.
+// secret or live call. chats.direct (B-050 K1: their default 1:1) is the owner's one body (rpc/handlers/chat-files.ts),
+// registered here as their variant because the people tests' table does not load chat-files.ts.
 // F13: a CEO lists and reads every company chat from its start (people/access.ts chatAccess), changes its members like
 // the owner – the owner himself stays in it –, and writing in one they are not in makes them a member first – never
 // the owner's own 1:1s.
-// Owns: these rules and the two variants. Never: the owner's handlers, drafts, chat settings or files a person may not read.
+// Owns: these rules and the variants. Never: the owner's handlers, drafts, chat settings or files a person may not read.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSummary, Member, Message, SendMessageInput } from '../../shared/model/chat.ts';
 import { isPersonId, type Person } from '../../shared/model/people.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { findDirect, findOrCreateDirect } from '../chat/direct.ts';
+import { direct } from '../rpc/handlers/chat-files.ts';
 import { attachmentsOf, levelOf } from '../rpc/handlers/messages.ts';
 import { actorOf, type Actor } from '../rpc/actor.ts';
 import { bad, id, ids, input, onlyKeys, optBool, optId, optIds, optMemberIds, optText, text, type Obj } from '../rpc/params.ts';
@@ -89,24 +89,7 @@ export function personMembers(ctx: HandlerContext, who: Actor, o: Obj): Member[]
 }
 
 export function registerPersonChats(table: HandlerTable): void {
-  // B-050 K1/K9: "Message" on an agent, a colleague or the owner opens the person's default 1:1 with them – an existing
-  // one always (an archived one comes back), a new one (or an older chat of the two adopted) only with the right to
-  // start chats, and with an agent only of their spaces.
-  table.addPerson('chats.direct', (params, ctx) => {
-    const who = actorOf(ctx);
-    const person = who.person!;
-    const o = input(params);
-    onlyKeys(o, ['memberId']);
-    const other = who.real(id(o, 'memberId'));
-    if (other === person.id) bad('memberId', 'someone other than you');
-    if (!findDirect(ctx.services, person.id, other)) {
-      if (!person.scopes.startChats) throw new WorkforceError('forbidden', NO_START);
-      if (other !== HUMAN_ID && !isPersonId(other) && !usableAgent(ctx, person, other)) throw new WorkforceError('forbidden', 'You may not work with this agent.', { details: { agentId: other } });
-    }
-    const conversationId = findOrCreateDirect(ctx.services, person.id, other, { createdBy: person.id });
-    if (ctx.services.chats.get(conversationId)?.archivedAt !== undefined) ctx.services.chats.unarchive(conversationId); // they could not write in it otherwise
-    return who.summary(ctx.services.chats.summary(conversationId));
-  });
+  table.addPerson('chats.direct', direct); // B-050 K1/K9: the owner's one body (rpc/handlers/chat-files.ts), which keeps a person's rule
   table.addPerson('messages.send', (params, ctx) => {
     const who = actorOf(ctx);
     const person = who.person!;
