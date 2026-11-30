@@ -6,15 +6,15 @@
 // The device info has exactly Android's fields: stable(info) is part of the transcript. An iPhone that locks or switches
 // apps while the person walks to the PC loses its socket: the wait registers the same key again and asks remote3 for
 // the same session (Pairing.resume probes on return), and says honestly when the PC no longer knows the request.
+// identity-sync P3 (30.11.2026): the math is the link core's (shared/link/sas.ts), the same code as the PC's.
 // Owns: these steps and the paired result. Never: stores anything (the shell does), trusts a PC whose key is not the one
 // found under the Remote ID, or an acceptance without the session key's MAC.
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
-import { b64url, fromB64url, random, type Bytes } from './bytes.ts';
+import { b64url, fromB64url, random, type Bytes } from '../../shared/bytes.ts';
 import { validRemoteId } from '../../shared/model/remote.ts';
-import { fingerprint, newDeviceKey, newX25519, sign, verify, type DeviceKey } from './crypto.ts';
+import { fingerprint, newDeviceKey, sas, sign, verify, type DeviceKey } from '../../shared/link/index.ts';
 import { RelayLink, type Found, type WsFactory } from './relay.ts';
-import { commitment, mac, macOk, matchCode, sessionKey, signedBytes, transcript } from './sas.ts';
 
 export const ROLE = 'phone';
 const STEP_MS = 20_000;
@@ -38,11 +38,6 @@ export function phoneName(agent: string, touchPoints = 0): string {
   return /iPad/.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1) ? 'iPad' : 'iPhone';
 }
 
-const bytesOf = (value: unknown, length: number): Bytes | undefined => {
-  if (typeof value !== 'string' || value.length > 100) return undefined;
-  try { const out = fromB64url(value); return out.length === length ? out : undefined; } catch { return undefined; }
-};
-
 export class RemotePair {
   readonly info: { id: string; name: string; role: 'client'; pub: string; addresses: string[] };
   private readonly transport: Transport;
@@ -57,35 +52,35 @@ export class RemotePair {
 
   /** remote1 and remote2: the code both screens show. `pcFp`: the key found under the Remote ID. */
   async ask(remoteId: string, pcFp: string): Promise<Asked> {
-    const eph = await newX25519();
+    const eph = await sas.newEphemeral();
     const first = await this.step({ kind: 'remote1', v: 1, role: ROLE, device: this.info, eph: b64url(eph.pub), target: { remoteId } }, STEP_MS);
     const pc = first.device as Body | undefined;
     const session = first.session;
     const commit = first.commit;
-    const ephA = bytesOf(first.eph, 32);
+    const ephA = sas.bytesOf(first.eph, 32);
     if (!pc || typeof pc !== 'object' || typeof session !== 'string' || typeof commit !== 'string' || !ephA) throw new Error('Update Autark on the PC.');
-    const pcPub = bytesOf(pc.pub, 32);
+    const pcPub = sas.bytesOf(pc.pub, 32);
     if (!pcPub || (await fingerprint(pcPub)) !== pcFp) throw new Error('A different PC answered than the one with this Remote ID.');
-    const t = await transcript(pc, this.info, ephA, eph.pub, commit, ROLE);
+    const t = await sas.transcript(pc, this.info, ephA, eph.pub, commit, ROLE);
     const nb = random(16);
-    const second = await this.step({ kind: 'remote2', session, nb: b64url(nb), sig: b64url(await sign(this.key.privateKey, signedBytes('B', t))) }, STEP_MS);
-    const na = bytesOf(second.na, 16);
-    const sig = typeof second.sig === 'string' ? bytesOf(second.sig, 64) : undefined;
-    if (!na || !sig || (await commitment(ephA, eph.pub, na)) !== commit || !(await verify(pcPub, signedBytes('A', t), sig))) {
+    const second = await this.step({ kind: 'remote2', session, nb: b64url(nb), sig: b64url(await sign(this.key.privateKey, sas.signedBytes('B', t))) }, STEP_MS);
+    const na = sas.bytesOf(second.na, 16);
+    const sig = sas.bytesOf(second.sig, 64);
+    if (!na || !sig || (await sas.commitment(ephA, eph.pub, na)) !== commit || !(await verify(pcPub, sas.signedBytes('A', t), sig))) {
       throw new Error('The PC could not prove its identity.');
     }
-    const key = await sessionKey(eph.privateKey, ephA, t);
-    return { code: await matchCode(t, na, nb), pcName: typeof pc.name === 'string' ? pc.name : 'PC', pcDeviceId: typeof pc.id === 'string' ? pc.id : '', session, key, t };
+    const key = await sas.sessionKey(eph.privateKey, ephA, t);
+    return { code: await sas.matchCode(t, na, nb), pcName: typeof pc.name === 'string' ? pc.name : 'PC', pcDeviceId: typeof pc.id === 'string' ? pc.id : '', session, key, t };
   }
 
   /** remote3 until the person decides on the PC (each wait ≤ 55 s there). */
   async await(asked: Asked, cancelled: () => boolean): Promise<{ token: string; deviceId: string }> {
     while (!cancelled()) {
-      const reply = await this.step({ kind: 'remote3', session: asked.session, mac: await mac(asked.key, 'remote-wait', asked.session) }, WAIT_MS);
+      const reply = await this.step({ kind: 'remote3', session: asked.session, mac: await sas.mac(asked.key, 'remote-wait', asked.session) }, WAIT_MS);
       if (reply.status === 'pending') continue;
       if (reply.status === 'declined') throw new Error(typeof reply.reason === 'string' ? reply.reason : 'The PC declined.');
       if (reply.status !== 'accepted') throw new Error('Nobody accepted on the PC in time.');
-      if (!reply.device || typeof reply.device !== 'object' || !macOk(await mac(asked.key, 'remote-accept', reply.device, b64url(asked.t)), reply.mac)) {
+      if (!reply.device || typeof reply.device !== 'object' || !sas.macOk(await sas.mac(asked.key, 'remote-accept', reply.device, b64url(asked.t)), reply.mac)) {
         throw new Error('The PC could not prove its identity.');
       }
       if (typeof reply.token !== 'string' || typeof reply.deviceId !== 'string') throw new Error('Update Autark on the PC.');
@@ -97,7 +92,7 @@ export class RemotePair {
 
   /** Tells the PC this request ends (≤ 3 s, errors ignored). */
   async cancel(asked: Asked): Promise<void> {
-    try { await this.transport({ kind: 'remoteCancel', session: asked.session, mac: await mac(asked.key, 'remote-cancel', asked.session) }, 3_000); } catch { /* the PC lets it expire */ }
+    try { await this.transport({ kind: 'remoteCancel', session: asked.session, mac: await sas.mac(asked.key, 'remote-cancel', asked.session) }, 3_000); } catch { /* the PC lets it expire */ }
   }
 
   private async step(body: Body, timeoutMs: number): Promise<Body> {

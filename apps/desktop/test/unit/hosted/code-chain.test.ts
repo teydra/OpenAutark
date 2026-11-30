@@ -1,10 +1,10 @@
-// B-084: the iPhone web app checks a person code chain byte for byte like the PC (hosted/crypto.ts belongs on
+// B-084: the iPhone web app checks a person code chain byte for byte like the PC (hosted/remote-id.ts belongs on
 // WebCrypto) – the W4-format test vector.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { belongs } from '../../../src/ui/hosted/crypto.ts';
+import { belongs } from '../../../src/ui/hosted/remote-id.ts';
 
 const CODE = '133687038';
 const A = '6a3803d5f059902a1c6dafbc9ba4729212f7caac08634cc3ae76b27529f03827';

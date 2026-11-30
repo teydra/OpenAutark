@@ -1,6 +1,6 @@
 // Owns: the exact primitives Autark's PCs use for the meeting server and the peer channel (Ed25519 device keys,
 // X25519, HKDF-SHA256, AES-256-GCM with counter nonces, base64url without padding), byte for byte as
-// apps/desktop/src/runtime/devices/{keys,handshake,channel}.ts and rendezvous/seal.ts – ported from
+// the desktop's link core apps/desktop/src/shared/link (crypto, handshake, channel, seal) – ported from
 // apps/android/.../relay/Crypto.java. Never: stores keys or logs them.
 import Foundation
 #if canImport(CryptoKit)

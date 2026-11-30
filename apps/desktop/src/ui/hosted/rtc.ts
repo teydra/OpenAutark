@@ -21,9 +21,8 @@
 // page's channel (connection.ts), names a STUN server itself, or logs anything (no address, no SDP, not even types).
 
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { concat, utf8, type Bytes } from './bytes.ts';
-import { connectChannel, type SecureChannel, type Wire } from './channel.ts';
-import type { DeviceKey } from './crypto.ts';
+import { concat, same, utf8, type Bytes } from '../../shared/bytes.ts';
+import { dial, signerOf, type CloseWhy, type DeviceKey, type SecureChannel, type Wire } from '../../shared/link/index.ts';
 import { candidatesOf, MAX_CANDIDATES, MAX_SDP, ownCandidate, readOffer, RTC_VERSION, rtcConfig, validId, withoutCandidates, type Offer } from './rtc-signal.ts';
 
 export const HELLO_MS = 5_000;
@@ -66,7 +65,7 @@ export class RtcPipe implements Wire {
   closed = false;
   private readonly channel: DataChannelLike;
   private readonly messageListeners: Array<(data: Bytes, isText: boolean) => void> = [];
-  private readonly closeListeners: Array<() => void> = [];
+  private readonly closeListeners: Array<(code?: number, why?: CloseWhy) => void> = [];
   private parts: Bytes[] = [];
   private size = 0;
 
@@ -77,13 +76,11 @@ export class RtcPipe implements Wire {
     channel.onclose = () => this.ended();
   }
 
-  sendText(text: string): void {
+  /** A handshake text (a string message) or a channel frame (in pieces). */
+  send(data: Uint8Array | string): void {
     if (this.closed) return;
-    try { this.channel.send(text); } catch { this.close(); }
-  }
-
-  sendBinary(data: Bytes): void {
-    if (this.closed || !data.length) return;
+    if (typeof data === 'string') { try { this.channel.send(data); } catch { this.close(); } return; }
+    if (!data.length) return;
     if (this.channel.bufferedAmount > MAX_BUFFERED) { this.close(); return; }
     try {
       for (let offset = 0; offset < data.length; offset += PIECE) {
@@ -138,7 +135,7 @@ export class RtcPipe implements Wire {
   }
 
   onMessage(listener: (data: Bytes, isText: boolean) => void): void { this.messageListeners.push(listener); }
-  onClose(listener: () => void): void { this.closeListeners.push(listener); }
+  onClose(listener: (code?: number, why?: CloseWhy) => void): void { this.closeListeners.push(listener); }
 }
 
 // ---------------------------------------------------------------- one try
@@ -321,7 +318,7 @@ export class RtcWay {
   private async shake(pipe: RtcPipe): Promise<void> {
     let channel: SecureChannel;
     try {
-      channel = await connectChannel(pipe, this.self, this.pcPub);
+      channel = await dial(pipe, signerOf(this.self.key, this.self.deviceId), { expect: (pub) => same(pub, this.pcPub), signal: AbortSignal.timeout(15_000) });
     } catch {
       this.broke();
       return;

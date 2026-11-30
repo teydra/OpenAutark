@@ -9,7 +9,7 @@
 // The browser may resolve the single permitted STUN hostname, never an offer-supplied candidate name.
 // Owns: these limits and filters. Never: sends anything (rtc.ts does, only on the finished pinned channel A) or logs.
 
-import { utf8 } from './bytes.ts';
+import { utf8 } from '../../shared/bytes.ts';
 
 export const RTC_VERSION = 1;
 export const MAX_SDP = 16 * 1024;

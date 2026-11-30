@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { awayOf, BYE_METHOD, sayBye, storedAway } from '../../../src/runtime/devices/away.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
-import { PAIR_INFO, helloText, openJson, sealJson, toBox } from '../../../src/runtime/devices/rendezvous/seal.ts';
+import { PAIR_INFO, helloText, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
 import { Sleeper, type SleeperSocket } from '../../../src/runtime/devices/sleeper.ts';
 import { sendWake, wakeFileFor, wakeKey, writeWakeFile, type Waker } from '../../../src/runtime/devices/wake.ts';
 import { checkWake, parseWakeFile, signWake, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
@@ -97,7 +97,7 @@ test('checkWake: the pinned signer, this session, fresh and once', () => {
 });
 
 /** A helper on a played meeting server: hello, ready, and the requests the waker sends as sealed 'pair' frames. */
-function playedHelper(file: WakeFile, now: () => number) {
+async function playedHelper(file: WakeFile, now: () => number) {
   const sent: Array<Record<string, unknown>> = [];
   const listeners = new Map<string, (...args: unknown[]) => void>();
   const socket: SleeperSocket = {
@@ -115,14 +115,16 @@ function playedHelper(file: WakeFile, now: () => number) {
   });
   sleeper.start();
   const frame = (value: Record<string, unknown>) => listeners.get('message')!(Buffer.from(JSON.stringify(value)), false);
+  /** The next frame the helper sends (its box key and seal are asynchronous WebCrypto, identity-sync P3). */
+  const next = async () => { for (let i = 0; i < 400 && !sent.length; i++) await new Promise((resolve) => setTimeout(resolve, 5)); return sent.shift()!; };
   frame({ t: 'challenge', n: 'n1' });
-  const hello = sent.shift()!;
+  const hello = await next();
   frame({ t: 'ready', fp: wakeFpOf(file.key.pub), online: [] });
   /** What the meeting server's 'pair' carries from `from` – sealed to the helper's box – and the opened reply. */
-  const request = (from: string, body: unknown): unknown => {
-    const { e, cipher } = toBox(hello.box as string, PAIR_INFO);
-    frame({ t: 'pair', ref: 9, from, src: '0123456789abcdef', e, c: sealJson(cipher, body) });
-    const reply = sent.shift()!;
+  const request = async (from: string, body: unknown): Promise<unknown> => {
+    const { e, cipher } = await toBox(hello.box as string, PAIR_INFO);
+    frame({ t: 'pair', ref: 9, from, src: '0123456789abcdef', e, c: await sealJson(cipher, body) });
+    const reply = await next();
     return openJson(cipher, reply.c);
   };
   return { hello, request, started, exited: () => exited, timers, sent, frame, close: (code: number) => listeners.get('close')!(code) };
@@ -131,7 +133,7 @@ function playedHelper(file: WakeFile, now: () => number) {
 test('identity-sync P1: the helper echoes the meeting server\'s beat; its watchdog is 60 s', async () => {
   const { a } = await linkedPair();
   const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
-  const helper = playedHelper(file, () => 1);
+  const helper = await playedHelper(file, () => 1);
   helper.sent.length = 0;
   helper.frame({ t: 'beat' });
   assert.deepEqual(helper.sent, [{ t: 'beat' }], 'echoed as is');
@@ -144,7 +146,7 @@ test('Wake from a linked own PC: found under the helper\'s key, checked, the app
   a.mesh.start(); // Laptop announces its wake key; Tower hears it
   await settle();
   const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
-  const helper = playedHelper(file, () => b.clock.now());
+  const helper = await playedHelper(file, () => b.clock.now());
   assert.equal(helper.hello.findable, true);
   assert.deepEqual(helper.hello.peers, [], 'pins nobody at the meeting server');
   assert.ok(verifyEd25519(fromB64url(file.key.pub), Buffer.from(helloText('n1'), 'utf8'), fromB64url(helper.hello.sig as string)), 'registered under the helper key');
@@ -164,22 +166,22 @@ test('the helper refuses a stranger, a stale or replayed wake; 4009 ends it; ano
   const { a, b } = await linkedPair();
   const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
   let now = 5_000_000;
-  const helper = playedHelper(file, () => now);
+  const helper = await playedHelper(file, () => now);
   const box = helper.hello.box as string;
   const fp = wakeFpOf(file.key.pub);
   const stranger = generateEd25519();
   const strangerBody = signWake((data) => signEd25519(stranger.privateKey, data), fp, box, now, b64url(randomBytes(18)));
-  assert.deepEqual((helper.request(fingerprintOf(rawPublic(stranger.publicKey)), strangerBody) as { ok: boolean }).ok, false);
+  assert.deepEqual(((await helper.request(fingerprintOf(rawPublic(stranger.publicKey)), strangerBody)) as { ok: boolean }).ok, false);
   const body = signWake((data) => b.identity.sign(data), fp, box, now - WAKE_FRESH_MS - 1, b64url(randomBytes(18)));
-  assert.equal((helper.request(b.identity.fingerprint, body) as { ok: boolean }).ok, false, 'stale');
+  assert.equal(((await helper.request(b.identity.fingerprint, body)) as { ok: boolean }).ok, false, 'stale');
   assert.deepEqual(helper.started, []);
   const fresh = signWake((data) => b.identity.sign(data), fp, box, now, b64url(randomBytes(18)));
-  assert.equal((helper.request(b.identity.fingerprint, fresh) as { ok: boolean }).ok, true);
+  assert.equal(((await helper.request(b.identity.fingerprint, fresh)) as { ok: boolean }).ok, true);
   now += 10;
-  assert.equal((helper.request(b.identity.fingerprint, fresh) as { ok: boolean }).ok, false, 'a replay after the wake is refused');
+  assert.equal(((await helper.request(b.identity.fingerprint, fresh)) as { ok: boolean }).ok, false, 'a replay after the wake is refused');
   assert.equal(helper.started.length, 1);
 
-  const other = playedHelper(file, () => now);
+  const other = await playedHelper(file, () => now);
   other.close(1006);
   const retry = other.timers.find((timer) => timer.ms === 1_000);
   assert.ok(retry, 'a lost connection reconnects after its backoff');

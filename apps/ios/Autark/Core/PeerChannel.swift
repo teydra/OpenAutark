@@ -1,4 +1,4 @@
-// Owns: the dialing side of Autark's peer handshake (devices/handshake.ts – ephemeral X25519, both device keys sign the
+// Owns: the dialing side of Autark's peer handshake (the desktop's shared/link/handshake.ts – ephemeral X25519, both device keys sign the
 // transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (devices/channel.ts:
 // [u64 counter][ciphertext‖tag], counters strictly increasing), over one LinkPipe: a meeting-server tunnel or a direct socket. Ported from
 // relay/PeerChannel.java.
@@ -125,7 +125,7 @@ public final class PeerChannel: PipeListener {
     }
 }
 
-/// The handshake's math (devices/handshake.ts), apart from the channel so a test can run it with fixed keys.
+/// The handshake's math (the desktop's shared/link/handshake.ts), apart from the channel so a test can run it with fixed keys.
 enum PeerHandshake {
     struct Result {
         let auth: JSONObject

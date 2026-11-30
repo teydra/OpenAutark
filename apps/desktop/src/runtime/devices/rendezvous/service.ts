@@ -39,7 +39,7 @@ import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { relayPhone, type PhoneBridge } from './phone.ts';
 import { PcRtc, pcOffer } from './pc-rtc.ts';
 import { RelayClient, type RelayClientDeps } from './relay-client.ts';
-import type { RelayTunnel } from './tunnel.ts';
+import type { Tunnel } from '../../../shared/link/index.ts';
 
 /** Pins a device may hold at the server (services/remote-relay MAX_PEERS). */
 const MAX_PEERS = 64;
@@ -231,7 +231,7 @@ export class Meeting {
     void this.deps.mesh.connect(record.id).catch(() => undefined);
   }
 
-  private incoming(tunnel: RelayTunnel): void {
+  private incoming(tunnel: Tunnel): void {
     const phone = this.repo.byFingerprint(tunnel.peer);
     if (relayPhone(phone)) {
       const phones = this.deps.phones;
@@ -350,27 +350,27 @@ function meet(): { program: string; file: string } | undefined {
 /** An incoming tunnel whose first frame was read already: it hands that frame and every later one to the handshake. */
 class HeldSocket implements SocketLike {
   private readonly inner: SocketLike;
-  private readonly listeners: Array<(data: Buffer, isText: boolean) => void> = [];
-  private queue: Array<[Buffer, boolean]> = [];
+  private readonly listeners: Array<(data: Uint8Array, isText: boolean) => void> = [];
+  private queue: Array<[Uint8Array, boolean]> = [];
   private started = false;
 
   constructor(inner: SocketLike) { this.inner = inner; }
 
-  start(data: Buffer, isText: boolean): void {
+  start(data: Uint8Array, isText: boolean): void {
     this.queue.push([data, isText]);
     this.started = true;
     this.inner.onMessage((more, text) => this.deliver(more, text));
   }
 
-  private deliver(data: Buffer, isText: boolean): void {
+  private deliver(data: Uint8Array, isText: boolean): void {
     if (!this.listeners.length) { this.queue.push([data, isText]); return; }
     for (const listener of this.listeners) listener(data, isText);
   }
 
-  send(data: Buffer | string): void { this.inner.send(data); }
+  send(data: Uint8Array | string): void { this.inner.send(data); }
   close(code?: number, reason?: string): void { this.inner.close(code, reason); }
   onClose(listener: (code?: number) => void): void { this.inner.onClose(listener); }
-  onMessage(listener: (data: Buffer, isText: boolean) => void): void {
+  onMessage(listener: (data: Uint8Array, isText: boolean) => void): void {
     this.listeners.push(listener);
     if (!this.started) return;
     const queued = this.queue;

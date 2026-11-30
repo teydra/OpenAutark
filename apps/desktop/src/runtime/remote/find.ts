@@ -5,7 +5,7 @@
 // Every answer is only a hint: its key must give the typed Remote ID – or (B-084) one of its chains must prove that key
 // belongs (remote/code.ts belongs; Eine-ID 22.11.2026: its company chain or its `me` chain, for a typed Company ID or
 // My ID – the entry found then carries that proving chain as `chain`) –, and the request itself proves
-// that key (remote/sas.ts). Answers naming the same device with different keys stay separate (an
+// that key (shared/link/sas.ts). Answers naming the same device with different keys stay separate (an
 // impostor never hides the real PC); the first one that matches is asked. Nothing found: not_found
 // says what was searched and what to do, and names a meeting server that is off or not reachable.
 // Owns: candidate search, filtering and the not_found text. Never: trusts a candidate whose key neither gives the typed Remote ID nor proves it belongs to it.

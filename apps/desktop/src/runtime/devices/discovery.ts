@@ -6,7 +6,7 @@
 // on a PC answers for itself with its own key, so the asking PC lists them under that PC. The asking PC sends one probe to 255.255.255.255 and
 // each IPv4 interface's directed broadcast and collects answers for at most 1.5 s (Settings ›
 // Devices lists them; "Connect" by Remote ID looks here first). An answer is only a hint where to
-// try: the connect request proves the key (remote/sas.ts) and the person compares the code.
+// try: the connect request proves the key (shared/link/sas.ts) and the person compares the code.
 // Test-only override (two runtimes on one machine): WORKFORCE_DISCOVERY_TARGETS – loopback addresses
 // (127.0.0.0/8), comma separated – replaces the broadcast list and binds both sockets to loopback.
 // Owns: the probe/answer format, the sockets and which sources are answered.

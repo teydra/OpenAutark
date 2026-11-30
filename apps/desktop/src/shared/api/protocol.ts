@@ -8,7 +8,7 @@ export const PROTOCOL_VERSION = 1;
 
 /**
  * identity-sync P2 (30.11.2026): the link protocol a device names in its handshake's hello and welcome (`p`;
- * runtime/devices/handshake.ts, the iPhone web app's ui/hosted/channel.ts, Android's and iOS's PeerChannel) – 2 since the
+ * the link core's shared/link/handshake.ts – the runtime's and the iPhone web app's –, Android's and iOS's PeerChannel) – 2 since the
  * identity-sync rebuild (the release after 0.3.23); a side that sends none is 1. The floor: runtime/devices/floor.ts.
  */
 export const LINK_PROTOCOL = 2;

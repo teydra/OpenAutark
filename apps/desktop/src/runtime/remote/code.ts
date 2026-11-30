@@ -2,7 +2,7 @@
 // User noch den Code … nur für einen selber"). Each is a tree of PCs under one root key; the ID is the Remote ID of that
 // root's key. A member proves it belongs with a chain of signatures from the root to its key: at most MAX_LINKS links,
 // each the previous key's Ed25519 signature over "wf-code-v1|<member fingerprint hex>" (wire format:
-// .local/b084/notes/W4-format.md; Android relay/CodeChain.java, the iPhone's hosted/crypto.ts and the meeting server's
+// .local/b084/notes/W4-format.md; Android relay/CodeChain.java, the iPhone's hosted/remote-id.ts and the meeting server's
 // protocol.ts check the same bytes). I keep each tree – every member with the fingerprint of the key that signed it:
 // - the company tree (Company ID, kv 'remote.code', codeFor): its root is the company's first PC (a lone PC is its own
 //   root, so the first PC keeps the ID it shows). On the company's own PCs (no employer link) it travels in the roster

@@ -1,5 +1,5 @@
-// Owns: the dialing side of Autark's peer handshake (devices/handshake.ts – ephemeral X25519, both device keys sign the
-// transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (devices/channel.ts:
+// Owns: the dialing side of Autark's peer handshake (the desktop's shared/link/handshake.ts – ephemeral X25519, both device keys sign the
+// transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (shared/link/channel.ts:
 // [u64 counter][ciphertext‖tag], counters strictly increasing), over one Pipe (F29 stage 1): a meeting-server tunnel, or
 // this phone's own socket straight to the PC's peer listener – the same handshake and frames either way. Byte for byte as
 // the desktop's link core: apps/desktop/test/link-vectors/link-v1.json, checked by test/relay/LinkVectorsTest.

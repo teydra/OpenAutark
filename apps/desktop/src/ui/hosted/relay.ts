@@ -4,17 +4,16 @@
 // finding a PC by Remote ID (B-084: or a PC whose chain proves the person code), sealed pairing requests (PAIR_INFO) and tunnels it opens (TUNNEL_INFO, the ephemeral key
 // signed with the phone's key). A browser cannot see WebSocket pings, so a resume asks one `find` as a probe instead of a
 // watchdog; more than 16 MiB waiting in the socket's send buffer ends the tunnel that filled it (MAX_SEND_BUFFER). The server's
-// text beat is echoed (identity-sync P1, 30.11.2026: inbound data for its host).
+// text beat is echoed (identity-sync P1, 30.11.2026: inbound data for its host). identity-sync P3: the box key, the seal, the
+// signed texts and the tunnel are the link core's (shared/link) – the same code as the PC's.
 // Owns: this connection's frames and requests. Never: accepts tunnels, answers pairing requests, or trusts a box key its
 // PC's device key did not sign.
 
-import { b64url, fromB64url, fromUtf8, readU32, utf8, type Bytes } from './bytes.ts';
-import { belongs, CounterCipher, fingerprint, hkdf, newX25519, Serial, sign, toBox, verify, x25519, type DeviceKey } from './crypto.ts';
-import { Tunnel } from './tunnel.ts';
+import { b64url, fromB64url, readU32, utf8, type Bytes } from '../../shared/bytes.ts';
+import { boxSigned, boxText, fingerprint, helloText, newBox, openJson, PAIR_INFO, sealJson, sign, toBox, Tunnel, TUNNEL_INFO, tunnelText, type Box, type DeviceKey } from '../../shared/link/index.ts';
+import { belongs } from './remote-id.ts';
 import { RELAY_BEAT } from '../../shared/model/relay.ts';
 
-export const PAIR_INFO = 'wf-relay-pair-v1';
-export const TUNNEL_INFO = 'wf-relay-tunnel-v1';
 const MAX_SEND_BUFFER = 16 * 1024 * 1024;
 
 /** The few WebSocket members used here (the browser's, or Node's global one in tests). */
@@ -22,7 +21,7 @@ export interface WsLike {
   binaryType: string;
   readonly readyState: number;
   readonly bufferedAmount: number;
-  send(data: string | Bytes): void;
+  send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   onopen: ((event: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
@@ -46,15 +45,6 @@ export interface Found { fp: string; pub: Bytes; box: string }
 
 type Frame = Record<string, unknown>;
 
-export async function boxSigned(pub: Uint8Array, box: unknown, boxSig: unknown): Promise<boolean> {
-  if (typeof box !== 'string' || typeof boxSig !== 'string' || box.length > 64 || boxSig.length > 128) return false;
-  try {
-    return fromB64url(box).length === 32 && (await verify(pub, utf8(`wf-relay-v1|box|${box}`), fromB64url(boxSig)));
-  } catch {
-    return false;
-  }
-}
-
 export class RelayLink {
   private readonly key: DeviceKey;
   /** fingerprint → raw Ed25519 key of each pinned PC, in the order the app keeps them. */
@@ -62,11 +52,12 @@ export class RelayLink {
   private readonly events: RelayEvents;
   private readonly factory: WsFactory;
   private socket: WsLike | undefined;
-  private box: { privateKey: CryptoKey; pub: string } | undefined;
+  private box: Box | undefined;
   private readonly boxes = new Map<string, string>();
   private readonly pending = new Map<number, (frame: Frame | undefined) => void>();
   private readonly tunnels = new Map<number, Tunnel>();
-  private readonly inbound = new Serial();
+  /** Text frames of the server, handled one after another in arrival order. */
+  private inbound: Promise<void> = Promise.resolve();
   private nextRef = 1;
   private ready = false;
   private down = false;
@@ -80,8 +71,7 @@ export class RelayLink {
 
   /** Connects and registers; resolves once the meeting server said ready (presence of pinned PCs checked). */
   async connect(url: string, timeoutMs = 15_000): Promise<void> {
-    const eph = await newX25519();
-    this.box = { privateKey: eph.privateKey, pub: b64url(eph.pub) };
+    this.box = await newBox();
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => { this.close(); reject(new Error('The meeting server did not register this phone.')); }, timeoutMs);
       const settle = (error?: Error) => { clearTimeout(timer); if (error) reject(error); else resolve(); };
@@ -90,7 +80,7 @@ export class RelayLink {
       this.socket = ws;
       ws.binaryType = 'arraybuffer';
       ws.onmessage = (event) => {
-        if (typeof event.data === 'string') { const text = event.data; void this.inbound.run(() => this.text(text, settle)); }
+        if (typeof event.data === 'string') { const text = event.data; this.inbound = this.inbound.then(() => this.text(text, settle)).catch(() => undefined); }
         else if (event.data instanceof ArrayBuffer) this.binary(new Uint8Array(event.data));
       };
       ws.onclose = (event) => { settle(new Error('The meeting server is not reachable.')); this.closed(`closed ${event.code ?? ''}`.trim()); };
@@ -147,25 +137,20 @@ export class RelayLink {
 
   /** One sealed message to a PC found by Remote ID, and its opened reply. */
   async request(pc: Found, body: unknown, timeoutMs: number): Promise<Frame> {
-    const sealed = await toBox(fromB64url(pc.box), PAIR_INFO);
-    const c = b64url(await sealed.cipher.seal(utf8(JSON.stringify(body))));
-    const reply = await this.ask({ t: 'pair', to: pc.fp, e: sealed.e, c }, timeoutMs);
+    const sealed = await toBox(pc.box, PAIR_INFO);
+    const reply = await this.ask({ t: 'pair', to: pc.fp, e: sealed.e, c: await sealJson(sealed.cipher, body) }, timeoutMs);
     if (typeof reply.error === 'string') throw new Error(`The meeting server could not deliver the request (${reply.error}).`);
-    let plain: Bytes | undefined;
-    try { plain = typeof reply.c === 'string' && reply.c.length <= 22_000 ? await sealed.cipher.open(fromB64url(reply.c)) : undefined; } catch { plain = undefined; }
-    if (!plain) throw new Error('The reply could not be opened.');
-    return JSON.parse(fromUtf8(plain)) as Frame;
+    const opened = await openJson(sealed.cipher, reply.c);
+    if (!opened || typeof opened !== 'object') throw new Error('The reply could not be opened.');
+    return opened as Frame;
   }
 
   /** A tunnel to the pinned PC `fp`; the ephemeral key is signed with this phone's key. */
   async open(fp: string): Promise<Tunnel> {
     const box = this.boxes.get(fp);
     if (!box) throw new Error('Your PC is not online at the meeting server.');
-    const boxRaw = fromB64url(box);
-    const eph = await newX25519();
-    const okm = await hkdf(await x25519(eph.privateKey, boxRaw), new Uint8Array([...eph.pub, ...boxRaw]), TUNNEL_INFO, 64);
-    const e = b64url(eph.pub);
-    const es = b64url(await sign(this.key.privateKey, utf8(`wf-relay-v1|tunnel|${e}|${box}`)));
+    const { e, cipher } = await toBox(box, TUNNEL_INFO);
+    const es = b64url(await sign(this.key.privateKey, utf8(tunnelText(e, box))));
     const reply = await this.ask({ t: 'open', to: fp, e, es }, 10_000);
     const tid = reply.tid;
     if (reply.t !== 'opened' || typeof tid !== 'number' || !Number.isInteger(tid) || tid < 0) throw new Error('The meeting server did not open a tunnel.');
@@ -176,8 +161,8 @@ export class RelayLink {
         try { ws.send(frame); } catch { ws.close(); return; }
         if (ws.bufferedAmount > MAX_SEND_BUFFER) this.tunnels.get(tid)?.close();
       },
-      close: (id) => { this.tunnels.delete(id); this.sendJson({ t: 'close', tid: id }); },
-    }, new CounterCipher(okm.slice(0, 32), okm.slice(32, 64)));
+      close: () => { this.tunnels.delete(tid); this.sendJson({ t: 'close', tid }); },
+    }, cipher);
     this.tunnels.set(tid, tunnel);
     return tunnel;
   }
@@ -214,7 +199,7 @@ export class RelayLink {
         const n = frame.n;
         if (typeof n !== 'string' || n.length > 64 || !this.box) { this.close(); return; }
         const box = this.box.pub;
-        const [sig, boxSig] = await Promise.all([sign(this.key.privateKey, utf8(`wf-relay-v1|hello|${n}`)), sign(this.key.privateKey, utf8(`wf-relay-v1|box|${box}`))]);
+        const [sig, boxSig] = await Promise.all([sign(this.key.privateKey, utf8(helloText(n))), sign(this.key.privateKey, utf8(boxText(box)))]);
         this.sendJson({ t: 'hello', v: 1, pub: b64url(this.key.pub), sig: b64url(sig), box, boxSig: b64url(boxSig), peers: [...this.pins.keys()], findable: false });
         return;
       }

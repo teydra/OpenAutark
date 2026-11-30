@@ -1,6 +1,6 @@
 // Test stand-ins for the other end: an in-memory pipe pair, the PC's side of the peer handshake and its stream server
-// (devices/handshake.ts serverWelcome, rendezvous/phone.ts serveStreams), the PC's side of the connect request
-// (remote/sas.ts, target A) and a meeting server (services/remote-relay protocol v1) running in this process. They are
+// (shared/link/handshake.ts serverWelcome, rendezvous/phone.ts serveStreams), the PC's side of the connect request
+// (shared/link/sas.ts, target A) and a meeting server (services/remote-relay protocol v1) running in this process. They are
 // written from the desktop sources, not from the Swift code under test.
 import Foundation
 import XCTest
@@ -270,7 +270,7 @@ final class FakePcStreams {
     }
 }
 
-// MARK: the PC's side of the connect request (remote/sas.ts, requests.ts: target A, role phone)
+// MARK: the PC's side of the connect request (shared/link/sas.ts, requests.ts: target A, role phone)
 
 final class FakePcRemote {
     let seed: Bytes

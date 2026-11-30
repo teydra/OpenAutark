@@ -7,7 +7,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
 import { ageText } from '../knowledge/age.ts';
 import { REFUSED_CLOSE, connectSecure, type SecureChannel, type SocketLike } from './channel.ts';
-import type { Signer } from './handshake.ts';
+import type { Signer } from '../../shared/link/index.ts';
 import { validAddress } from './pair-proof.ts';
 import type { DeviceRecord } from './repo.ts';
 

@@ -68,7 +68,8 @@ export interface Pc {
   calls: string[];
 }
 
-export const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** A few event-loop turns: the connect request's math is asynchronous WebCrypto (the link core's sas.ts, identity-sync P3). */
+export const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
 
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T;
 

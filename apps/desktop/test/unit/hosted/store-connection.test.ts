@@ -7,8 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { b64url, utf8 } from '../../../src/ui/hosted/bytes.ts';
-import { newDeviceKey, sign } from '../../../src/ui/hosted/crypto.ts';
+import { b64url, utf8 } from '../../../src/shared/bytes.ts';
+import { newDeviceKey, sign } from '../../../src/shared/link/index.ts';
 import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { Connection } from '../../../src/ui/hosted/connection.ts';
 import { newDeviceId, phoneName } from '../../../src/ui/hosted/pair.ts';

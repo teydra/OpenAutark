@@ -12,7 +12,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import type { PeerVersion } from './handshake.ts';
+import type { PeerVersion } from '../../shared/link/index.ts';
 
 /** A linked PC below this protocol links only for its update. 2: the identity-sync rebuild (the release after 0.3.23). */
 export const LINK_FLOOR = 2;

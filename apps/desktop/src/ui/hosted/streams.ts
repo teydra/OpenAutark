@@ -7,7 +7,7 @@
 // there; an HTTP request on the old channel runs to its end.
 // Owns: stream ids, the window, the slots. Never: HTTP or WebSocket framing (http.ts, ws.ts) or holds unbounded bytes it sends.
 
-import { b64std, fromB64std, type Bytes } from './bytes.ts';
+import { b64std, fromB64std, type Bytes } from '../../shared/bytes.ts';
 
 export const WINDOW = 256 * 1024;
 const CHUNK = 32 * 1024;

@@ -164,18 +164,19 @@ test('the pinned handshake and SecureChannel run over the data channel; a broken
   const pcKey = await DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: systemClock, name: 'Desk' });
   const phoneKey = await DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: systemClock, name: 'Pixel' });
   const [phoneSide, pcSide, , pcWire] = pair();
-  const accepted = acceptSecure(pcSide, pcKey, (pub) => (pub.equals(phoneKey.publicKey) ? 'dev_pixel' : undefined));
+  const accepted = acceptSecure(pcSide, pcKey, (pub) => (Buffer.compare(pub, phoneKey.publicKey) === 0 ? 'dev_pixel' : undefined));
   const phone = await connectSecure(phoneSide, phoneKey, pcKey.fingerprint);
   const pc = await accepted;
   pcSide.trusted();
   phoneSide.trusted();
   const got: unknown[] = [];
   pc.onMessage((message) => got.push(message));
-  phone.send({ t: 'd', s: 1, b: 'x'.repeat(1024 * 1024) });
-  phone.send({ t: 'e', s: 1 });
-  await tick();
+  void phone.send({ t: 'd', s: 1, b: 'x'.repeat(1024 * 1024) });
+  void phone.send({ t: 'e', s: 1 });
+  for (let i = 0; i < 400 && got.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5)); // sealed and opened asynchronously (identity-sync P3)
   assert.equal(got.length, 2, 'a 1 MB message and a small one arrived');
   assert.equal((got[0] as { b: string }).b.length, 1024 * 1024);
   pcWire.deliver(Buffer.concat([Buffer.from([0]), Buffer.alloc(64, 7)])); // well-framed, but no valid ciphertext
+  for (let i = 0; i < 400 && !pc.closed; i++) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(pc.closed, true, 'a frame that does not open ends the channel');
 });

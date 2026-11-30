@@ -16,6 +16,7 @@ const outgoing = (value: RemoteOutgoing) => value;
 
 /** Ends the target's open long wait ('pending'): the requester pauses before its next one. */
 async function idle(target: Pc): Promise<void> {
+  await settle(); // the wait reached the target (its MAC is checked asynchronously, identity-sync P3)
   target.timers.fire(WAIT_MAX_MS);
   await settle();
 }

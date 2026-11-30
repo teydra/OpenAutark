@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { SecureChannel, connectSecure, wrapWs } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from '../devices/socket-pair.ts';
-import { clientFinish, clientHello, type WelcomeMessage } from '../../../src/runtime/devices/handshake.ts';
+import { clientFinish, clientHello, type WelcomeMessage } from '../../../src/shared/link/handshake.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge, hasRelayPhone } from '../../../src/runtime/devices/rendezvous/phone.ts';
@@ -150,17 +150,17 @@ test('/peer/phone: a phone removed between its hello and its auth is refused whe
   const ws = await openSocket(url);
   const code = closeCode(ws);
   const socket = wrapWs(ws);
-  const hello = clientHello(handset);
-  const welcome = new Promise<WelcomeMessage>((resolve) => socket.onMessage((data, isText) => { if (isText) resolve(JSON.parse(data.toString('utf8'))); }));
+  const hello = await clientHello(handset);
+  const welcome = new Promise<WelcomeMessage>((resolve) => socket.onMessage((data, isText) => { if (isText) resolve(JSON.parse(Buffer.from(data).toString('utf8'))); }));
   socket.send(JSON.stringify(hello.message));
   const answer = await welcome; // the PC trusted the hello
   records.set(handset.fingerprint, { ...records.get(handset.fingerprint)!, revokedAt: Date.now(), status: 'revoked' });
   bridge.prune(); // Remove's drain: no open channel of the phone yet
-  const done = clientFinish(handset, hello.state, answer);
-  const channel = new SecureChannel(socket, done.keys, done.peerId, done.peerPub);
+  const done = await clientFinish(handset, hello.state, answer);
+  const channel = new SecureChannel(socket, done.keys, { id: done.peerId, pub: done.peerPub, version: done.peer });
   socket.send(JSON.stringify(done.message));
-  channel.send({ t: 'o', s: 1 });
-  channel.send({ t: 'd', s: 1, b: Buffer.from('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n').toString('base64') });
+  void channel.send({ t: 'o', s: 1 });
+  void channel.send({ t: 'd', s: 1, b: Buffer.from('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n').toString('base64') });
   assert.equal(await Promise.race([code, delay(1_000, -1)]), 4003, 'the auth of a removed phone is refused');
   await settle();
   assert.equal(connections(), 0, 'no stream reached the runtime port');

@@ -108,7 +108,7 @@ const signer = (deviceId: string) => {
 async function securePair() {
   const [a, b] = socketPair();
   const frames: Buffer[] = [];
-  const wire: SocketLike = { ...a, send: (data) => { if (Buffer.isBuffer(data)) frames.push(data); a.send(data); } };
+  const wire: SocketLike = { ...a, send: (data) => { if (typeof data !== 'string') frames.push(Buffer.from(data)); a.send(data); } };
   const client = signer('dev_client00000');
   const server = signer('dev_server00000');
   const accepted = acceptSecure(b, server, () => client.deviceId);
@@ -121,13 +121,13 @@ test('B-087: a message too large for the link is refused before its counter is u
   let error: unknown;
   try { dialed.send({ big: 'x'.repeat(8 * 1024 * 1024) }); } catch (caught) { error = caught; }
   assert.equal((error as WorkforceError | undefined)?.code, 'bad_request');
-  assert.match((error as Error).message, /^Too large for the link between PCs: 8\.0 MB \(at most 8 MB per message\)\.$/);
+  assert.match((error as Error).message, /^Too large for the link: 8\.0 MB \(at most 8 MB per message\)\.$/);
   assert.equal(reachable(error), false, 'nothing left this PC');
   assert.equal(frames.length, 0);
   const got: unknown[] = [];
   accepted.onMessage((message) => got.push(message));
-  dialed.send({ n: 1 });
-  await tick();
+  await dialed.send({ n: 1 });
+  for (let i = 0; i < 200 && !got.length; i++) await new Promise((resolve) => setTimeout(resolve, 5)); // opened asynchronously (identity-sync P3)
   assert.equal(frames[0].readBigUInt64BE(0), 0n, 'the refused message used no nonce');
   assert.deepEqual(got, [{ n: 1 }]);
   assert.equal(dialed.closed || accepted.closed, false, 'the link stays');
@@ -139,7 +139,7 @@ test('B-087: an answer too large for the link comes back as an error naming it (
   new RpcPeer(accepted, (method) => (method === 'shot' ? async () => 'x'.repeat(9 * 1024 * 1024) : async () => ({ ok: true })));
   const error = await caller.call('shot', null, { timeoutMs: 5_000 }).catch((caught: unknown) => caught);
   assert.equal((error as WorkforceError).code, 'bad_request', String(error));
-  assert.match((error as Error).message, /^The call ran on that PC, but its answer did not come back\. Too large for the link between PCs: 9\.0 MB/);
+  assert.match((error as Error).message, /^The call ran on that PC, but its answer did not come back\. Too large for the link: 9\.0 MB/);
   assert.equal(dialed.closed || accepted.closed, false, 'the link stays');
   assert.deepEqual(await caller.call('other', null, { timeoutMs: 5_000 }), { ok: true });
 

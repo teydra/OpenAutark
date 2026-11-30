@@ -8,8 +8,8 @@
 // Owns: these records and their checks. Never: sends them anywhere, or keeps a key that does not match its public half.
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
-import { b64url, fromB64url, utf8 } from './bytes.ts';
-import { newDeviceKey, sign, verify, type DeviceKey } from './crypto.ts';
+import { b64url, fromB64url, utf8 } from '../../shared/bytes.ts';
+import { newDeviceKey, sign, verify, type DeviceKey, type Key } from '../../shared/link/index.ts';
 
 export const DB_NAME = 'autark-hosted';
 const STORE = 'kv';
@@ -31,7 +31,7 @@ export async function keepsKeys(backend: Backend): Promise<boolean> {
   try {
     const key = await newDeviceKey();
     await backend.set(PROBE, { privateKey: key.privateKey });
-    const back = (await backend.get(PROBE)) as { privateKey?: CryptoKey } | undefined;
+    const back = (await backend.get(PROBE)) as { privateKey?: Key } | undefined;
     await backend.remove(PROBE);
     if (!back?.privateKey) return false;
     const data = utf8('autark-hosted-probe');
@@ -41,7 +41,7 @@ export async function keepsKeys(backend: Backend): Promise<boolean> {
   }
 }
 
-export interface HostedIdentity { privateKey: CryptoKey; pub: string; deviceId: string }
+export interface HostedIdentity { privateKey: Key; pub: string; deviceId: string }
 export interface HostedPairing { relay: string; token: string; pcs: PhonePc[]; pairedAt: number }
 export interface HostedUi { css: string; js: string }
 export interface Saved { key: DeviceKey; deviceId: string; relay: string; token: string; pcs: PhonePc[] }

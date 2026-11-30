@@ -19,7 +19,10 @@ class FakeWs extends EventEmitter {
   frame(value: Record<string, unknown>): void { this.emit('message', Buffer.from(JSON.stringify(value)), false); }
 }
 
-test('a tunnel closed for the daily budget holds the fallback until the next UTC day', () => {
+/** Every frame the client got so far is handled (its queue ran through – identity-sync P3). */
+const drained = async (client: RelayClient): Promise<void> => { await (client as unknown as { queue: Promise<void> }).queue; };
+
+test('a tunnel closed for the daily budget holds the fallback until the next UTC day', async () => {
   const keys = generateEd25519();
   let clock = Date.parse('2026-11-18T22:00:00Z');
   const sockets: FakeWs[] = [];
@@ -33,10 +36,13 @@ test('a tunnel closed for the daily budget holds the fallback until the next UTC
   client.configure('ws://127.0.0.1:9');
   sockets[0].frame({ t: 'challenge', v: 1, n: 'n' });
   sockets[0].frame({ t: 'ready', fp: 'me', online: [] });
+  await drained(client);
   assert.equal(client.state().held, undefined);
   sockets[0].frame({ t: 'closed', tid: 7, code: 'quota' });
+  await drained(client);
   assert.equal(client.state().held, 'quota');
   sockets[0].frame({ t: 'closed', tid: 8, code: 'closed' });
+  await drained(client);
   assert.equal(client.state().held, 'quota', 'an ordinary close changes nothing');
   clock = Date.parse('2026-11-19T00:00:05Z');
   assert.equal(client.state().held, undefined, 'the server starts a new day at 0');

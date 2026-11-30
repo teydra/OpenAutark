@@ -9,13 +9,13 @@ import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { DeviceMesh } from '../../../src/runtime/devices/mesh.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
-import { mac, macOk } from '../../../src/runtime/devices/pair-proof.ts';
 import { isPhoneStep, RemoteWithPhones } from '../../../src/runtime/devices/rendezvous/phone-pair.ts';
 import { phoneInfo, TargetRequests } from '../../../src/runtime/remote/requests.ts';
 import { openCodes } from '../../../src/runtime/remote/code.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { phonePairLink } from '../../../src/shared/api/methods-phone.ts';
-import { bytes, commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } from '../../../src/runtime/remote/sas.ts';
+import { sas } from '../../../src/shared/link/index.ts';
+const { bytesOf: bytes, commitment, mac, macOk, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } = sas;
 import { PwaService } from '../../../src/runtime/pwa/service.ts';
 import { PeopleRepo, cleanScopes } from '../../../src/runtime/people/repo.ts';
 import { PersonTokens } from '../../../src/runtime/people/tokens.ts';
@@ -53,21 +53,21 @@ async function pcWithPhones(deps: Partial<RemoteDeps> = {}) {
 async function phoneAsks(target: { handle(body: Record<string, unknown>, from: { address?: string }): Promise<unknown> }, name = 'Pixel 8', remoteId?: string) {
   const key = await DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: new ManualClock(), name: 'phone' });
   const info = { id: `dev_${randomBytes(8).toString('hex')}`, name, role: 'client', pub: b64url(key.publicKey), addresses: [] as string[] };
-  const eph = newEphemeral();
+  const eph = await newEphemeral();
   const call = async (body: Record<string, unknown>) => json(await target.handle(json(body), { address: 'relay:phone' })) as Record<string, unknown>;
   const first = await call({ kind: 'remote1', v: 1, role: 'phone', device: info, eph: b64url(eph.pub), ...(remoteId ? { target: { remoteId } } : {}) });
   assert.equal(first.ok, true, JSON.stringify(first));
   const pc = first.device as { pub: string };
   const ephA = bytes(first.eph)!;
-  const t = transcript({ a: first.device as never, b: info as never, ephA, ephB: eph.pub, commit: first.commit as string, role: 'phone' as never });
+  const t = await transcript(first.device, info, ephA, eph.pub, first.commit as string, 'phone');
   const nb = newNonce();
   const second = await call({ kind: 'remote2', session: first.session, nb: b64url(nb), sig: b64url(key.sign(signedBytes('B', t))) });
   const na = bytes(second.na, 16)!;
-  assert.equal(commitment(ephA, eph.pub, na), first.commit, 'the PC committed to its nonce first');
-  assert.ok(verifySide(pc.pub, 'A', t, second.sig), 'the PC signed the transcript with its own key');
-  const session = sessionKey(eph.privateKey, ephA, t);
-  const wait = () => call({ kind: 'remote3', session: first.session, mac: mac(session, 'remote-wait', first.session) });
-  return { info, code: matchCode(t, na, nb), wait, session, t, key, sessionId: first.session as string };
+  assert.equal(await commitment(ephA, eph.pub, na), first.commit, 'the PC committed to its nonce first');
+  assert.ok(await verifySide(pc.pub, 'A', t, second.sig), 'the PC signed the transcript with its own key');
+  const session = await sessionKey(eph.privateKey, ephA, t);
+  const wait = async () => call({ kind: 'remote3', session: first.session, mac: await mac(session, 'remote-wait', first.session) });
+  return { info, code: await matchCode(t, na, nb), wait, session, t, key, sessionId: first.session as string };
 }
 
 test('a phone pairs by Remote ID: same code on both screens, Accept on the PC, its token in the sealed answer', async () => {
@@ -86,7 +86,7 @@ test('a phone pairs by Remote ID: same code on both screens, Accept on the PC, i
   pc.remote.decide(request.id, true);
   const answer = await waiting;
   assert.equal(answer.status, 'accepted');
-  assert.ok(macOk(mac(phone.session, 'remote-accept', answer.device, b64url(phone.t)), answer.mac), 'the acceptance is the PC\'s');
+  assert.ok(macOk(await mac(phone.session, 'remote-accept', answer.device, b64url(phone.t)), answer.mac), 'the acceptance is the PC\'s');
   assert.equal(typeof answer.token, 'string');
   assert.equal(answer.deviceId, phone.info.id);
   const record = pc.repo.get(phone.info.id)!;
@@ -219,7 +219,7 @@ test('two IDs: a phone asking by the QR\'s Remote ID or by the My ID typed shows
   const key = await DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: new ManualClock(), name: 'stranger' });
   const stranger = { id: 'dev_stranger000001', name: 'Other', role: 'client', pub: b64url(key.publicKey), addresses: [] };
   const wrong = String((Number(myId) + 1) % 1e9).padStart(9, '0');
-  const refused = await pc.remote.handle({ kind: 'remote1', v: 1, role: 'phone', device: stranger, eph: b64url(newEphemeral().pub), target: { remoteId: wrong } }, { address: 'relay:x' });
+  const refused = await pc.remote.handle({ kind: 'remote1', v: 1, role: 'phone', device: stranger, eph: b64url((await newEphemeral()).pub), target: { remoteId: wrong } }, { address: 'relay:x' });
   assert.equal(refused.ok, false, 'not an ID of this PC');
   assert.equal(pc.remote.state().incoming.length, 0);
 });

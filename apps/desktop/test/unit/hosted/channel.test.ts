@@ -1,5 +1,5 @@
-// The iPhone web app's peer channel (src/ui/hosted/channel.ts) and tunnel (tunnel.ts) against the runtime's real
-// acceptSecure (devices/channel.ts) over the runtime's RelayTunnel: the handshake with the pinned PC key, messages both
+// The iPhone web app's dial (the link core's dial over its Tunnel, shared/link – identity-sync P3) against the runtime's
+// real acceptSecure (devices/channel.ts) over the PC's end of the tunnel: the handshake with the pinned PC key, messages both
 // ways in order, a wrong PC key, a PC that refuses, tampered / replayed / reordered frames, and a message far larger than
 // one 60 KiB relay frame (MORE) both ways.
 // Owns: these assertions. Never: a meeting server (pair-flow.test.ts runs the real one).
@@ -7,16 +7,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { acceptSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
-import { connectChannel } from '../../../src/ui/hosted/channel.ts';
-import { HEADER } from '../../../src/ui/hosted/tunnel.ts';
-import { pcIdentity, phoneKey, tunnelPair, until } from './rig.ts';
+import { HEADER } from '../../../src/shared/link/index.ts';
+import { pcIdentity, phoneDial, phoneKey, tunnelPair, until } from './rig.ts';
 
 async function connected() {
   const pc = await pcIdentity();
   const key = await phoneKey();
   const pair = await tunnelPair();
   const accepted = acceptSecure(pair.runtime as SocketLike, pc, (pub) => (Buffer.compare(pub, Buffer.from(key.pub)) === 0 ? 'dev_phone0000000001' : undefined));
-  const phone = await connectChannel(pair.hosted, { key, deviceId: 'dev_phone0000000001' }, pc.publicKey);
+  const phone = await phoneDial(pair.hosted, key, 'dev_phone0000000001', pc.publicKey);
   const desk = await accepted;
   return { pc, key, pair, phone, desk };
 }
@@ -42,12 +41,12 @@ test('a PC with another key is refused; a PC that refuses this phone ends the ha
   const key = await phoneKey();
   const pair = await tunnelPair();
   const accepted = acceptSecure(pair.runtime as SocketLike, other, () => 'dev_phone0000000001');
-  await assert.rejects(connectChannel(pair.hosted, { key, deviceId: 'dev_phone0000000001' }, pc.publicKey), /not the paired PC/);
+  await assert.rejects(phoneDial(pair.hosted, key, 'dev_phone0000000001', pc.publicKey), /not the paired device/);
   await assert.rejects(accepted);
 
   const again = await tunnelPair();
   const refusing = acceptSecure(again.runtime as SocketLike, pc, () => undefined);
-  await assert.rejects(connectChannel(again.hosted, { key, deviceId: 'dev_phone0000000001' }, pc.publicKey, 2_000));
+  await assert.rejects(phoneDial(again.hosted, key, 'dev_phone0000000001', pc.publicKey, 2_000));
   await assert.rejects(refusing, /Unknown device/);
 });
 
@@ -55,7 +54,7 @@ test('tampered, replayed and reordered frames close the channel', async () => {
   for (const attack of ['tamper', 'replay', 'reorder'] as const) {
     const { phone, desk, pair } = await connected();
     const frames: Uint8Array[] = [];
-    const tap = pair.runtime as unknown as { link: { send(frame: Buffer): void } };
+    const tap = pair.runtime as unknown as { link: { send(frame: Uint8Array): void } };
     const original = tap.link.send.bind(tap.link);
     tap.link.send = (frame) => { frames.push(new Uint8Array(frame)); if (attack === 'tamper' || attack === 'replay') original(frame); };
     const got: unknown[] = [];

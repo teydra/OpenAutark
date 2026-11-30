@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LINK_PROTOCOL, clientHello, peerVersionOf, serverWelcome } from '../../../src/runtime/devices/handshake.ts';
+import { LINK_PROTOCOL, clientHello, peerVersionOf, serverWelcome } from '../../../src/shared/link/handshake.ts';
 import { generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { LINK_FLOOR, belowFloor, outdatedText } from '../../../src/runtime/devices/floor.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
@@ -22,18 +22,18 @@ const signer = (app?: string) => {
   return { deviceId: 'dev_floor000001', publicKey: rawPublic(keys.publicKey), sign: (data: Uint8Array) => signEd25519(keys.privateKey, data), ...(app ? { app } : {}) };
 };
 
-test('the hello and the welcome name the link protocol and the app version; a side that names none is protocol 1', () => {
+test('the hello and the welcome name the link protocol and the app version; a side that names none is protocol 1', async () => {
   assert.equal(LINK_PROTOCOL, 2);
   assert.equal(LINK_FLOOR, 2, 'this release links fully only with this release or newer');
-  const hello = clientHello(signer('0.3.24')).message;
+  const hello = (await clientHello(signer('0.3.24'))).message;
   assert.equal(hello.v, 1, 'the handshake format stays 1: a PC from before still answers it');
   assert.equal(hello.p, LINK_PROTOCOL);
   assert.equal(hello.app, '0.3.24');
-  const server = serverWelcome(signer('0.3.24'), hello);
+  const server = await serverWelcome(signer('0.3.24'), hello);
   assert.deepEqual(server.peer, { p: 2, app: '0.3.24' });
   assert.equal(server.message.p, LINK_PROTOCOL);
-  const { p: _p, app: _app, ...old } = clientHello(signer()).message;
-  assert.deepEqual(serverWelcome(signer(), old as typeof hello).peer, { p: 1 }, 'a hello from before');
+  const { p: _p, app: _app, ...old } = (await clientHello(signer())).message;
+  assert.deepEqual((await serverWelcome(signer(), old as typeof hello)).peer, { p: 1 }, 'a hello from before');
   assert.deepEqual(peerVersionOf({ p: 3, app: '0.4.0-local.2' }), { p: 3, app: '0.4.0-local.2' });
   assert.deepEqual(peerVersionOf({ p: 'x', app: '<b>' }), { p: 1 }, 'anything else in them is not read');
   assert.equal(belowFloor({ p: 1 }), true);

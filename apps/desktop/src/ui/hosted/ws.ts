@@ -9,8 +9,7 @@
 // retries by itself (lib/rpc.ts reconnects).
 
 import type { HostedSocket } from '../pwa/hosted.ts';
-import { b64std, concat, fromLatin1, fromUtf8, latin1, random, utf8, type Bytes } from './bytes.ts';
-import { sha1 } from './crypto.ts';
+import { b64std, concat, fromLatin1, fromUtf8, latin1, random, utf8, type Bytes } from '../../shared/bytes.ts';
 import type { Stream, StreamMux } from './streams.ts';
 import { OPEN_LIMIT_MS } from '../../shared/api/protocol.ts';
 
@@ -33,7 +32,7 @@ export function encodeFrame(opcode: number, payload: Bytes, fin = true): Bytes {
 }
 
 export async function acceptOf(key: string): Promise<string> {
-  return b64std(await sha1(utf8(key + GUID)));
+  return b64std(new Uint8Array(await crypto.subtle.digest('SHA-1', utf8(key + GUID))));
 }
 
 export class StreamSocket implements HostedSocket {

@@ -1,4 +1,4 @@
-// Owns: one meeting-server tunnel exactly as rendezvous/tunnel.ts frames it – [u32 tunnel id][flags][≤ 60 KiB chunk], flag
+// Owns: one meeting-server tunnel exactly as the desktop's shared/link/tunnel.ts frames it – [u32 tunnel id][flags][≤ 60 KiB chunk], flag
 // MORE joins chunks, text (handshake) frames sealed to the other device with the counter cipher of seal.ts. A LinkPipe.
 // Ported from relay/Tunnel.java.
 // Never: decides trust (the peer handshake does) or holds more than one message being joined.

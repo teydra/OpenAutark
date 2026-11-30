@@ -613,7 +613,7 @@ namespace AutarkWake
         }
     }
 
-    // =============================================================== sealing (runtime/devices/rendezvous/seal.ts)
+    // =============================================================== sealing (the link core, shared/link/seal.ts)
 
     /// The helper's per-session box key and the one cipher of a sealed 'pair' request (counters: one message each way).
     public sealed class PairBox

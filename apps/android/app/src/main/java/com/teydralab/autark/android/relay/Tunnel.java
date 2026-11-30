@@ -1,5 +1,5 @@
-// Owns: one meeting-server tunnel exactly as rendezvous/tunnel.ts frames it – [u32 tunnel id][flags][≤ 60 KiB chunk],
-// flag MORE joins chunks, text (handshake) frames sealed to the other device with the counter cipher of seal.ts. A Pipe
+// Owns: one meeting-server tunnel exactly as the desktop's shared/link/tunnel.ts frames it – [u32 tunnel id][flags][≤ 60 KiB chunk],
+// flag MORE joins chunks, text (handshake) frames sealed to the other device with the counter cipher of shared/link/seal.ts. A Pipe
 // (F29): the fallback when no direct address of the PC answers (Route).
 // Never: decides trust (the peer handshake does) or holds more than one message being joined.
 package com.teydralab.autark.android.relay;

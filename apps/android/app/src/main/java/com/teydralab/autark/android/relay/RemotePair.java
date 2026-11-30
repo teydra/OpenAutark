@@ -140,7 +140,7 @@ public final class RemotePair {
         catch (IllegalArgumentException error) { return null; }
     }
 
-    // ------------------------------------------------------------------ remote/sas.ts and devices/pair-proof.ts, exactly
+    // ------------------------------------------------------------------ the desktop's shared/link/sas.ts, exactly
 
     /** sha256 over length-prefixed parts ("<length>:" + bytes each). */
     static byte[] hash(Object... parts) {
