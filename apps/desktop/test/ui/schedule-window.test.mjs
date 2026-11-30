@@ -21,7 +21,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -267,11 +267,11 @@ test('Schedule mode: settings above the text, Once and Repeat, Edit from the lis
   assert.equal(await composer.inputValue(), 'Monday cron', 'Esc leaves the mode and keeps the text');
 
   // ---- files: a scheduled message is text only
-  const file = path.join(profile, 'notes.txt');
-  await writeFile(file, 'some notes');
   await composer.fill('Message with a file');
   await openFromPlus();
-  await page.setInputFiles('.composer-area input[type=file]:not([accept])', file);
+  // a dropped file (a desktop window's Files… is the native dialog; the page keeps no file input – lib/field/pick-files.ts)
+  const notes = await page.evaluateHandle(() => { const data = new DataTransfer(); data.items.add(new File(['some notes'], 'notes.txt', { type: 'text/plain' })); return data; });
+  await page.locator('.composer-area .composer').dispatchEvent('drop', { dataTransfer: notes });
   await lineIs(/text only/);
   await sendIs(true); // files cannot be scheduled
   await shot('schedule-07-files-light');

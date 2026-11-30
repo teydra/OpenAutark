@@ -13,12 +13,13 @@
 // Owns: the menu entries, the meta row's two tools and the inline editor. Never: decides who may edit (the runtime
 // refuses others' messages) or renders the message itself (MessageItem).
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Message } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { personalText } from '../../shared/model/message-changes.ts';
 import { confirm, IconButton, type MenuItem, type MenuSection } from '../lib/ui.tsx';
 import { openContextMenu, type MenuOpen } from '../lib/context-menu.tsx';
+import { useAutoHeight } from '../lib/field/auto-height.ts';
 import { modKey } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -112,12 +113,7 @@ export function InlineEdit(props: { message: Message; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
 
-  useLayoutEffect(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, Math.round(innerHeight * 0.4))}px`;
-  }, [text]);
+  useAutoHeight(field, [text], 'window'); // the text field island's (lib/field/auto-height.ts), as the composer's
   useEffect(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
 
   const save = async () => {

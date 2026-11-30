@@ -120,13 +120,13 @@ test('no file route on this page: saving says so', async () => {
 
 const source = (file: string) => readFileSync(new URL(`../../../src/ui/workspace/${file}`, import.meta.url), 'utf8');
 
-test('MediaLibrary: one fixed Add files button in the search row, a hidden multi-file field, spinner in the same box', () => {
+test('MediaLibrary: one fixed Add files button in the search row, the system\'s multi-file picker, spinner in the same box', () => {
   const view = source('MediaLibrary.tsx');
   const row = view.slice(view.indexOf('<div class="pane-search">'), view.indexOf('<div class="new-tab">'));
   assert.match(row, /<AddFiles \/>/);
   assert.match(view, /class="icon-button small" aria-label="Add files"/);
   assert.match(view, /busy \? <Spinner size=\{16\}[^>]*\/> : <Icon name="plus" size=\{16\} \/>/);
-  assert.match(view, /<input ref=\{input\} type="file" multiple hidden/);
+  assert.match(view, /pickFiles\(\{ multiple: true \}\)\.then\(picked\)/, 'the text field island\'s picker (lib/field/pick-files.ts)');
   assert.match(view, /phone: isPhoneApp\(\)/);
   assert.match(view, /toastError\(error, `Couldn't add \$\{name\}`\)/);
 });

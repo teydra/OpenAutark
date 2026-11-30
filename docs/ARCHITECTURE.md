@@ -714,7 +714,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   on the right the calendar, or the open to-do's or quest's detail in its place (the list never moves). One column (a
   phone, the side pane, a narrow window): List | Calendar, quests as chips, the detail as its own view.
 * **The input line** (`TaskInput.tsx`, `input-model.ts`, `LineExtras.tsx`): typed or dictated (`use-dictation.ts`,
-  `FieldMic.tsx`); every time phrase is marked blue as it is typed (`findTimes`, below) – one phrase with a clock time is
+  the text field island `ui/lib/field/` – its height, file picker, mic cell and waveform are the composer's, the message
+  edit's and the feedback form's too, Einfach-Runde 2); every time phrase is marked blue as it is typed (`findTimes`, below) – one phrase with a clock time is
   used at once (× drops it), a day alone or two or more phrases are offered outlined until one is clicked, otherwise the
   assistant decides; each non-empty line is its own to-do (dictation stays one line); text plus a click on a calendar
   slot = a to-do at that time. Its `+` is the Plus menu: Files…, Only me, Send to… (a colleague, agent or team –

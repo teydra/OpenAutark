@@ -11,6 +11,7 @@ import { useRef, useState } from 'preact/hooks';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import { PlusCancel } from '../chat/composer/PlusCancel.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { toAttachment, uploadFile } from '../lib/files.ts';
 import { bridge } from '../lib/platform.ts';
 import { agents, settings } from '../lib/store.ts';
@@ -40,11 +41,10 @@ async function addFiles(line: Line, list: File[], onBusy: (delta: number) => voi
 export function LinePlus(props: { line: Line; mic: FieldDictation; field: { current: HTMLElement | null }; questMode: boolean; onBusy: (delta: number) => void }) {
   const { line } = props;
   const ref = useRef<HTMLButtonElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   if (props.questMode) return <PlusCancel mark cancel={props.mic.cancel} label="New quest" class="task-input-plus" iconSize={16} onClick={() => props.field.current?.focus()} />;
-  const pickFiles = async () => {
-    if (!bridge) { input.current?.click(); return; }
+  const pickLineFiles = async () => {
+    if (!bridge) { void pickFiles({ multiple: true }).then((list) => addFiles(line, list, props.onBusy)); return; }
     try {
       const refs = await bridge.files.pick('files');
       if (refs.length) line.files.value = [...line.files.peek(), ...refs.map(toAttachment)];
@@ -53,7 +53,7 @@ export function LinePlus(props: { line: Line; mic: FieldDictation; field: { curr
   const only = lineOnlyMe(line);
   const sections = () => [
     { items: [
-      { label: 'Files…', icon: 'paperclip' as const, onSelect: () => void pickFiles() },
+      { label: 'Files…', icon: 'paperclip' as const, onSelect: () => void pickLineFiles() },
       { label: 'Only me', icon: 'user' as const, description: 'I do this one; the AI keeps it in view', checked: only, onSelect: () => { line.onlyMe.value = !only; if (!only) line.target.value = undefined; } },
     ] },
     ...recipientSections({ value: line.target.peek(), people: true, onPick: (target) => { line.target.value = target; if (target) line.onlyMe.value = false; } }),
@@ -63,11 +63,6 @@ export function LinePlus(props: { line: Line; mic: FieldDictation; field: { curr
       <PlusCancel buttonRef={ref} class="task-input-plus" label="Add files, send to…, only me" iconSize={16} expanded={open}
         cancel={props.mic.cancel} onClick={() => setOpen(!open)} />
       <Menu anchor={ref.current} open={open && !props.mic.cancel} onClose={() => setOpen(false)} placement="bottom-start" width={260} label="Add" sections={open ? sections() : []} />
-      <input ref={input} type="file" multiple hidden onChange={(event) => {
-        const el = event.currentTarget as HTMLInputElement;
-        void addFiles(line, [...(el.files ?? [])], props.onBusy);
-        el.value = '';
-      }} />
     </>
   );
 }

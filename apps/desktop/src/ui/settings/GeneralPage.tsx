@@ -14,6 +14,7 @@
 
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
 import { HumanAvatar } from '../lib/avatar.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
@@ -47,14 +48,9 @@ export function GeneralPage() {
 
   const pickPhoto = () => {
     if (!canUploadOwnerPhoto()) return;
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = () => {
-      const file = input.files?.[0];
+    void pickFiles({ accept: 'image/*' }).then(([file]) => {
       if (file) void act(async () => { const ref = await uploadFile(file); await updateSettings({ profile: { avatarFileId: ref.fileId } }); }, 'Could not upload photo');
-    };
-    input.click();
+    });
   };
 
   return (

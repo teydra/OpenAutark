@@ -14,6 +14,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Button, IconButton } from '../../lib/ui.tsx';
+import { pickFiles } from '../../lib/field/pick-files.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { duration } from '../ask.ts';
 import { uploadBlob } from '../../lib/files.ts';
@@ -178,7 +179,6 @@ function PlainRecordWidget(props: AskWidgetProps) {
   const bullets = strings(block.bullets);
   const rec = useRecorder(mode, { camera, maxSeconds, draftKey: props.draftKey });
   const [progress, setProgress] = useState<number | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const live = canRecordLive(mode);
   const recording = rec.state === 'recording';
   const starting = recording && !rec.started;
@@ -209,7 +209,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
     }
   };
 
-  const pickFile = () => picker.current?.click();
+  const pickFile = () => void pickFiles({ accept, capture: mode === 'video' && camera === 'back' ? 'environment' : 'user' }).then(([file]) => { if (file) void rec.takeFile(file); });
   const accept = mode === 'audio' ? 'audio/*' : 'video/*';
 
   return (
@@ -265,8 +265,6 @@ function PlainRecordWidget(props: AskWidgetProps) {
           </>
         )}
       </div>
-      <input ref={picker} type="file" hidden accept={accept} {...{ capture: mode === 'video' && camera === 'back' ? 'environment' : 'user' }}
-        onChange={(event) => { const el = event.currentTarget as HTMLInputElement; const file = el.files?.[0]; el.value = ''; if (file) void rec.takeFile(file); }} />
     </div>
   );
 }
