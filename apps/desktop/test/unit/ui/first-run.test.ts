@@ -74,6 +74,6 @@ test('B-085: the first screen is the choice card, not the feedback video; the vi
   assert.ok(!/TourPlayer/.test(firstRun.replace(/^\/\/.*$/gm, '')), 'no player in the layer');
   assert.match(firstRun, /<ChoiceCard key="choice" onConnect=\{connect\} \/>/);
   const choice = readFileSync(path.join(root, 'ChoiceCard.tsx'), 'utf8');
-  for (const text of ['Set up a new company', 'Connect with an ID', 'Watch how it works', 'openTour']) assert.ok(choice.includes(text), text);
+  for (const text of ['Set up a new company', 'Connect to an existing company', 'Watch how it works', 'openTour']) assert.ok(choice.includes(text), text);
   assert.match(readFileSync(path.join(root, 'AiCard.tsx'), 'utf8'), /previousStep\('ai'\)[\s\S]*>Back</, 'the AI card has Back');
 });

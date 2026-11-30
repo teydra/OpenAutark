@@ -67,8 +67,9 @@ export const SECTIONS: readonly SectionInfo[] = [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'open folder', 'modes', 'mode',
   ] },
   { id: 'devices', title: 'Devices', icon: 'monitor', file: SETTINGS_FILE, requires: [], keywords: [
-    'this pc', 'remote id', 'connect', 'connect a pc', 'connect a phone', 'connection', 'accept connection requests', 'requests', 'accept', 'devices', 'pairing', 'code', 'qr', 'scan', 'tailscale',
-    'phone', 'pwa', 'web app', 'revoke', 'relay', 'meeting server', 'device name', 'nearby', 'invite a colleague',
+    'this pc', 'company id', 'my id', 'enter a code', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone', 'connection', 'accept connection requests', 'requests', 'accept',
+    'devices', 'pairing', 'code', 'qr', 'scan', 'tailscale', 'phone', 'pwa', 'web app', 'revoke', 'remove a device', 'communication only', 'new company id', 'relay', 'meeting server',
+    'device name', 'add a colleague',
   ] },
   { id: 'feedback', title: 'Feedback', icon: 'megaphone', file: SETTINGS_FILE, requires: ['feedback.status'], keywords: [
     'feedback', 'report', 'reports', 'bug', 'idea', 'from agents', 'inbox', 'watch how it works', 'tour',

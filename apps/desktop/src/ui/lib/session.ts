@@ -107,9 +107,10 @@ const SECURE_METHODS: ReadonlyMap<MethodName, DeviceCapability> = new Map<Method
   // B-078: plans, keys and sign-ins from the phone need a secure transport (the app's tunnel or the HTTPS address)
   ...(['accounts.list', 'accounts.detect', 'accounts.add', 'accounts.update', 'accounts.login', 'accounts.loginCode', 'accounts.logout', 'accounts.remove',
     'accounts.install', 'accounts.try', 'accounts.useReset', 'accounts.test', 'accounts.useFound', 'accounts.declineFound'] as const).map((method) => [method, 'settings'] as const),
-  // B-084 (D6): Settings › Devices and the Models page's uses and downloads from the phone, the same way
-  ...(['remote.state', 'remote.decide', 'remote.connect', 'remote.name', 'remote.confirm', 'remote.nearby', 'remote.cancel', 'remote.relay', 'devices.list', 'devices.rename',
-    'devices.revoke', 'phone.pairLink', 'people.invite', 'people.closeInvite', 'voice.pullLocal', 'models.uses'] as const).map((method) => [method, 'settings'] as const),
+  // B-084 (D6): Settings › Devices and the Models page's uses and downloads from the phone, the same way (identity-sync P5:
+  // the codes' QR, a new Company ID and communication only too)
+  ...(['remote.state', 'remote.decide', 'remote.connect', 'remote.name', 'remote.confirm', 'remote.cancel', 'remote.relay', 'remote.qr', 'remote.newCompanyId',
+    'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'voice.pullLocal', 'models.uses'] as const).map((method) => [method, 'settings'] as const),
 ]);
 
 /** Why a control calling `method` is unavailable here (a note), or undefined when it may be used. */

@@ -1,4 +1,4 @@
-// Owns: real-window checks of Plus > Secret and the paired mobile PWA, in isolated test data. Owner 04.11.2026: Plus > Secret
+// Owns: real-window checks of Plus > Secret and the mobile PWA layout, in isolated test data. Owner 04.11.2026: Plus > Secret
 // is the composer's secret mode above the text (no dialog): Name | Value rows, a pasted .env splits into rows and each row
 // becomes a chip; × or Esc leaves it and stores nothing.
 // Never: uses real credentials, the user's profile, or a live model.
@@ -115,13 +115,14 @@ test('secret attachment: desktop capture, durable draft, send, four layouts and 
   }
   assert.equal((await rpc.call('secrets.list')).length, 3, 'leaving stores no value');
 
-  await rpc.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
-  const link = await rpc.call('pwa.link', { name: 'Secret test phone' });
+  // identity-sync P5: the browser pairing (pwa.link) is gone – the phone-width page opens on loopback with the test
+  // profile's own token (`#token=`, lib/rpc-token.ts), which is the same UI a phone's app shows.
+  await rpc.call('pwa.enable', { enabled: true, bind: 'localhost' });
   browser = await chromium.launch({ channel: process.env.WORKFORCE_PWA_CHANNEL || detectChannel(), headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const phone = await context.newPage();
   phone.on('pageerror', error => errors.push(error.message));
-  await phone.goto(`http://localhost:${info.port}/${new URL(link.url).hash}`); // localhost: a secure context, as over adb reverse
+  await phone.goto(`http://localhost:${info.port}/#token=${PERSON_TOKEN}`); // localhost: a secure context, as over adb reverse
   await phone.waitForSelector('.mobile-shell', { timeout: 30_000 });
   await phone.evaluate(id => { location.hash = `#/chat/${id}`; }, chat.id);
   await phone.locator('.composer').waitFor();

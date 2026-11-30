@@ -1,7 +1,7 @@
 // B-072 the profile menu (owner 04.11.2026: "unten auf dem Profilbild ... kann dann die Account switchen", "einen neuen
 // Account erstellen"): in the desktop window it lists the companies on this PC (the current one ticked) above Settings;
-// B-078 (owner 06.11.2026): a "+" beside the company name offers New company / Connect with an ID (Eine-ID 22.11.2026:
-// no role to pick) / Import a company, each new one a companies.open with its start; picking one calls companies.open (main opens that window
+// B-078 (owner 06.11.2026): a "+" beside the company name offers New company / Connect to an existing company
+// (identity-sync P5: "Enter a code", no role to pick) / Import a company, each new one a companies.open with its start; picking one calls companies.open (main opens that window
 // and sends this one to the tray). The list is loaded when the bubble mounts and again on each opening, so the fixed-width menu opens at its
 // full height; the PWA and phones never ask for it. No new icons. B-084: inside the Android app (with its port) the
 // menu is the phone sheet (the paired companies with their pictures, Add a company, Settings; one status line);
@@ -28,7 +28,8 @@ test('one section: the companies (the current one ticked), then Settings; B-078:
   assert.match(source, /checked: company\.current/);
   assert.match(source, /if \(!company\.current\) openCompany\(\{ id: company\.id \}\)/, 'picking the current one does nothing');
   assert.match(source, /\{ label: 'New company', [^\n]*openCompany\(\{ create: true, start: 'new' \}\) \}/);
-  assert.match(source, /\{ label: 'Connect with an ID', [^\n]*openCompany\(\{ create: true, start: 'join' \}\) \}/, 'Eine-ID: one way, the ID typed decides');
+  assert.match(source, /\{ label: 'Connect to an existing company', description: 'Enter a code – its Company ID, or your My ID', onSelect: \(\) => openCompany\(\{ create: true, start: 'join' \}\) \}/, 'P5: one way, the code typed decides');
+  assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
   assert.match(source, /\{ label: 'Import a company', [^\n]*importCompany\(\)/);
   assert.doesNotMatch(source, /start: 'mine'|start: 'employee'|as my other device|as employee/, 'no role to pick');
   assert.equal(source.match(/^ {2}\{ label: '/gm)?.length, 4, 'Settings + the three of the "+"');

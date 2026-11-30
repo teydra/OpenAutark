@@ -1,4 +1,4 @@
-// Settings › Devices › "Connection": the rows behind connecting – whether other PCs and my phone may find this PC and ask
+// Settings › Devices › "Connection": the rows behind connecting – whether devices that enter a code may ask to join here
 // (devices.findable) and the meeting server devices in other networks find each other over (devices.relay, its state in
 // the hint). B-078 (D5): no phone switch and no "reach over" choice – a phone gets in exactly while its accepted row
 // exists (Remove ends it); pwa.bind for LAN/Tailscale browsers stays a settings.json key the AI sets (skill phone-access).
@@ -21,7 +21,7 @@ import { time } from '../lib/format.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { inHostedApp } from '../pwa/native.ts';
 import { openExternal } from '../lib/platform.ts';
-import { connectionLine, IPHONE_LINK, phoneLinkHint, PRIVACY_URL, relayLine, WAKE_HELPER_HINT } from './connect-text.ts';
+import { connectionLine, FINDABLE_HINT, IPHONE_LINK, phoneLinkHint, PRIVACY_URL, relayLine, WAKE_HELPER_HINT } from './connect-text.ts';
 import { act, Group, Row, TextField, Toggle } from './controls.tsx';
 import { OwnServerButton } from './own-server.tsx';
 
@@ -37,8 +37,8 @@ export function ConnectionGroup(props: { relay?: RelayState; findable?: boolean 
   };
   return (
     <Group title="Connection" id="settings-connection" hint={<>{connectionLine(props.relay)} <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>}>
-      <Row label="Accept connection requests" reserve hint="Other PCs and your phone see this PC and ask; you accept each one">
-        <Toggle label="Accept connection requests" checked={props.findable ?? devices?.findable ?? true} disabled={!devices} onChange={(findable) => void act(() => updateSettings({ devices: { findable } }), 'Could not save')} />
+      <Row label="Accept join requests" reserve hint={FINDABLE_HINT}>
+        <Toggle label="Accept join requests" checked={props.findable ?? devices?.findable ?? true} disabled={!devices} onChange={(findable) => void act(() => updateSettings({ devices: { findable } }), 'Could not save')} />
       </Row>
       <Row label="Wake while closed" reserve hint={WAKE_HELPER_HINT}>
         <Toggle label="Wake while closed" checked={devices?.wakeHelper ?? true} disabled={!devices} onChange={(wakeHelper) => void act(() => updateSettings({ devices: { wakeHelper } }), 'Could not save')} />
