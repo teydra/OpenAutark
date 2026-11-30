@@ -94,6 +94,18 @@ test('same kind+tag within 3 s is pushed once', () => {
   assert.deepEqual(pushed.map((entry) => entry.title), ['a', 'c']);
 });
 
+test('a notice with its own tag is never held back: the newer due notice replaces the older one everywhere (tag and closeAfterMs ride along)', async () => {
+  const { service, pushed, of } = setup();
+  const channel: Array<{ tag?: string; closeAfterMs?: number }> = [];
+  service.addChannel((input) => { channel.push(input); });
+  service.notify({ kind: 'todo', title: 'Due: Call', body: '', taskId: 'task_1', tag: 'due', closeAfterMs: 6000 });
+  service.notify({ kind: 'todo', title: '2 to-dos due', body: 'Call · Write', tag: 'due', closeAfterMs: 6000 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pushed.map((entry) => [entry.title, entry.tag]), [['Due: Call', 'due'], ['2 to-dos due', 'due']], 'the desktop notice replaces under "due"');
+  assert.deepEqual(channel.map((entry) => [entry.tag, entry.closeAfterMs]), [['due', 6000], ['due', 6000]]);
+  assert.deepEqual(of('notify').map((note) => (note as EventMap['notify']).tag), ['due', 'due']);
+});
+
 test('a chat set to Off blocks replies, results, important messages and blockers – pushes and toasts – but not to-dos and approvals', () => {
   const { service, settings, chats, pushed, toasts } = setup();
   settings.update({ notifications: { pushFor: ['todo', 'blocker', 'important', 'done', 'reply'] } });

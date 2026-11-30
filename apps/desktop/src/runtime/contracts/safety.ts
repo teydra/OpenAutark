@@ -127,11 +127,17 @@ export interface NotificationInput {
   taskId?: string;
   /** B-084: the in-app place a tap opens ('#/settings/devices'); only a '#/' app route counts (pwa/push.ts pushTarget). */
   route?: string;
+  /** The notice's own tag: every receiver shows one notice under it and a newer one replaces it (the due notice, notify/due.ts).
+   *  Without it the tag comes from its to-do or chat. */
+  tag?: string;
+  /** Every receiver closes the notice by itself after this long (the due notice). */
+  closeAfterMs?: number;
 }
 
 /** Extra push channel (e.g. web push); called only for notifications that passed the settings filter (here or on another
- * of the owner's PCs). `id` stays the same across PCs; deduplication is per service-worker origin, not across PCs. */
-export type NotificationChannel = (input: NotificationInput & { id: string; silent: boolean; tag?: string }) => void | Promise<void>;
+ * of the owner's PCs). `id` stays the same across PCs; deduplication is per service-worker origin, not across PCs.
+ * `tag` is only the notice's own tag (NotificationInput.tag); the push tag of a to-do or chat comes from pwa/push.ts pushTarget. */
+export type NotificationChannel = (input: NotificationInput & { id: string; silent: boolean }) => void | Promise<void>;
 
 export interface NotificationService {
   notify(input: NotificationInput): void;

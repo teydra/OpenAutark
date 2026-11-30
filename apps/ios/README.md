@@ -96,9 +96,9 @@ sofort neu (`check()`), das ist alles, was ohne APNs geht. Alles, was das Handy 
 
 ## Benachrichtigungen – was jetzt geht und was APNs braucht
 
-Gebaut (ohne Apple-Konto, mit Fakes getestet): `Notices` (Core) trifft dieselben Entscheidungen wie der Service Worker des PCs (`sw-notify.ts`, `due-notice.ts`, `badge.ts`): Nutzlast `{title, body, url, tag, kind, silent, id,
-clear, ring}`; eine Mitteilung je `tag` (die neuere ersetzt die ältere); dieselbe `id` noch einmal wird leise ersetzt, mit der neuesten Vorschau; Chat-Mitteilungen zählen gebündelte Nachrichten; fällige To-dos
-(`kind: 'todo'`, „Due: …“) fallen zu **einer** Mitteilung unter `due` zusammen („3 to-dos due“) und schließen sich nach 6 s – nur der Zeitgeber der eigenen Mitteilung; `clear` schließt einen `tag`; der Badge ist die
+Gebaut (ohne Apple-Konto, mit Fakes getestet): `Notices` (Core) trifft dieselben Entscheidungen wie der Service Worker des PCs (`sw-notify.ts`, `badge.ts`): Nutzlast `{title, body, url, tag, kind, silent, id,
+clear, ring, closeAfterMs}`; eine Mitteilung je `tag` (die neuere ersetzt die ältere); dieselbe `id` noch einmal wird leise ersetzt, mit der neuesten Vorschau; Chat-Mitteilungen zählen gebündelte Nachrichten; fällige To-dos
+baut der PC selbst zu **einer** Mitteilung unter `due` („3 to-dos due“, `runtime/notify/due.ts`), mit `closeAfterMs` 6 s – die App ersetzt nur nach `tag` und schließt nach `closeAfterMs`, nur der Zeitgeber der eigenen Mitteilung; `clear` schließt einen `tag`; der Badge ist die
 Summe. `Notifier` + `SystemNoticeCenter` (App) zeigen das als **lokale Benachrichtigungen** (`UNUserNotificationCenter`, Kennung = `tag`, `threadIdentifier = tag`, Delegate zeigt auch im Vordergrund), ein Tippen
 bringt die Seite per Hash an die Stelle. **„KI fragt, Person tippt einmal“:** eine Mitteilung mit `ask`/`buttons` (Vorschlag, nicht in der Nutzlast des PCs) bekommt eine Kategorie mit Aktionen ✓ ✕ oder den Beschriftungen
 der KI (höchstens 4; iOS zeigt nicht mehr); die Antwort (`yes`/`no`/Beschriftung wie `PhoneSayAnswer`) geht als `notice.answer` an die Seite – die App öffnet sich dabei (`.foreground`), weil sie sonst keine Verbindung hat.

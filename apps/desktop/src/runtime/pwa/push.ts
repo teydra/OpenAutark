@@ -39,6 +39,10 @@ export interface PushMessage {
   id?: string;
   /** B-084: the in-app place a tap opens ('#/settings/devices'), when the notice names one. */
   route?: string;
+  /** The notice's own tag (the due notice's 'due'); else pushTarget makes it from the to-do or chat. */
+  tag?: string;
+  /** The worker closes the notice by itself after this long (the due notice). */
+  closeAfterMs?: number;
 }
 
 /** B-084: an in-app route ('#/settings/devices'): '#/' plus path characters only, never another origin or a script. */
@@ -47,14 +51,19 @@ const APP_ROUTE = /^#\/[\w%./-]{1,200}$/;
 /**
  * Where a notification leads and what it replaces (DEV5A): a notice's own app route (B-084) – else the chat
  * (`#/chat/<id>`; never for a recipient without chat access – `chat: false`) – else the Tasks page (`#/tasks`);
- * the tag makes a newer notification for the same to-do or chat replace the older one on the phone.
+ * the tag makes a newer notification for the same to-do or chat replace the older one on the phone; a notice's own tag
+ * (the due notice) comes first.
  */
-export function pushTarget(message: Pick<PushMessage, 'kind' | 'conversationId' | 'taskId' | 'route'>, options: { chat?: boolean } = {}): { url: string; tag: string } {
+export function pushTarget(message: Pick<PushMessage, 'kind' | 'conversationId' | 'taskId' | 'route' | 'tag'>, options: { chat?: boolean } = {}): { url: string; tag: string } {
   const chat = message.conversationId && options.chat !== false ? `/#/chat/${encodeURIComponent(message.conversationId)}` : '/#/tasks';
   const url = message.route && APP_ROUTE.test(message.route) ? `/${message.route}` : chat;
-  const tag = message.taskId ? `todo:${message.taskId}` : message.conversationId ? `chat:${message.conversationId}` : `workforce:${message.kind}`;
+  const tag = message.tag ?? (message.taskId ? `todo:${message.taskId}` : message.conversationId ? `chat:${message.conversationId}` : `workforce:${message.kind}`);
   return { url, tag };
 }
+
+/** The close-by-itself time a pushed payload carries, when the notice has one. */
+export const closeAfter = (message: Pick<PushMessage, 'closeAfterMs'>): { closeAfterMs?: number } =>
+  message.closeAfterMs && message.closeAfterMs > 0 ? { closeAfterMs: message.closeAfterMs } : {};
 
 export function parseSubscription(value: unknown): PushSubscriptionData {
   const sub = value as Partial<PushSubscriptionData>;
@@ -228,7 +237,7 @@ export class PushService {
     const vapid = await this.vapid();
     const payload = (chat: boolean) => Buffer.from(JSON.stringify({
       kind: message.kind, title: message.title.slice(0, 120), body: message.body.slice(0, 240),
-      conversationId: message.conversationId, taskId: message.taskId, id: message.id, ...pushTarget(message, { chat }), ...(silent ? { silent: true } : {}),
+      conversationId: message.conversationId, taskId: message.taskId, id: message.id, ...pushTarget(message, { chat }), ...closeAfter(message), ...(silent ? { silent: true } : {}),
     }));
     let delivered = 0;
     await Promise.all(targets.map(async ({ row, chat }) => {
