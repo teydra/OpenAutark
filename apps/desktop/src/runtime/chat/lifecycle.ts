@@ -164,14 +164,15 @@ export function removeMessage(core: ChatCore, message: Message, by: string): voi
   cancelAppTodos(core, message, by);
 }
 
-/** F01: an open ```app todo=true to-do whose fence was in the deleted message cannot run any more. */
+/** F01: an open ```app todo=true to-do whose fence was in the deleted message cannot run any more (found by its message alone – rebuild tasks P6). */
 function cancelAppTodos(core: ChatCore, message: Message, by: string): void {
   const tasks = core.s.tasks;
   if (!tasks || message.kind !== 'text' || !appTodosOf(message.body).length) return;
   try {
-    const open = tasks.list({ conversationId: message.conversationId, assigneeKind: 'human', status: OPEN, includeSteps: true, limit: 1000 });
-    for (const todo of open) {
-      if (appWidgetOf(todo.widget)?.messageId === message.id) tasks.finish(todo.id, { status: 'dropped', summary: 'Its message was deleted', quiet: true }, by);
+    const open = core.s.db.all<{ id: string }>(`SELECT id FROM tasks WHERE message_id = ? AND assignee_kind = 'human' AND status IN ('open', 'waiting')`, [message.id]);
+    for (const { id } of open) {
+      const todo = tasks.get(id);
+      if (todo && appWidgetOf(todo.widget)?.messageId === message.id) tasks.finish(todo.id, { status: 'dropped', summary: 'Its message was deleted', quiet: true }, by);
     }
   } catch (error) {
     core.s.log?.warn('mini-app to-dos of a deleted message not dropped', { messageId: message.id, error: String(error) });

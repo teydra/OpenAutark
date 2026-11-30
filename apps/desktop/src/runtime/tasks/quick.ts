@@ -20,7 +20,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
-import { ORIGINS } from '../../shared/model/origin.ts';
+import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
 import type { QuickTaskParams, QuickTaskResult } from '../../shared/model/task-center.ts';
@@ -35,8 +35,8 @@ import { restNotes } from './todo-draft.ts';
 export const MAX_QUICK_TEXT = 8000;
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
-/** The line as the service gets it: the files already resolved to stored attachments. */
-export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[] };
+/** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
+export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin };
 type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions & { team?: string }): Promise<TaskView>;
@@ -61,7 +61,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   if (input.target && input.target.kind !== 'me') return { task: await handOver(s, input, { title, notes, attachments, clientId }, by) };
   const onlyMe = input.private ?? !aiHelps(s); // the line's own choice wins (the UI always sends it)
   const task = (s.tasks as unknown as CreatingTasks).create({
-    origin: ORIGINS.todoList, title, notes, widget: { type: 'confirm', instructions: title },
+    origin: input.origin ?? ORIGINS.todoList, title, notes, widget: { type: 'confirm', instructions: title },
     assigneeKind: 'human', ...(isPersonId(by) ? { assigneeId: by } : {}), createdBy: by,
     ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
@@ -85,11 +85,11 @@ async function handOver(s: Deps, input: QuickInput, line: { title: string; notes
     const person = target.id.trim();
     const when = { ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}) };
     const files = line.attachments.length ? { files: line.attachments } : {};
-    return tasks.createTo({ ...fields, ...when, ...files, origin: ORIGINS.intake }, person, options);
+    return tasks.createTo({ ...fields, ...when, ...files, origin: input.origin ?? ORIGINS.intake }, person, options);
   }
   // Agent work has no time of its own: the one the person gave stays in the notes, with whose it is.
   const given = input.at !== undefined ? `Time the person gave it: ${todoWhen({ at: input.at, ...(input.minutes !== undefined ? { minutes: input.minutes } : {}) }, dayZone(s), s.clock.now())}` : '';
-  const own = { ...fields, notes: [line.notes, given].filter(Boolean).join('\n\n'), origin: ORIGINS.intake, ...(input.spaceId ? { spaceId: input.spaceId } : {}), ...(line.attachments.length ? { files: line.attachments } : {}) };
+  const own = { ...fields, notes: [line.notes, given].filter(Boolean).join('\n\n'), origin: input.origin ?? ORIGINS.intake, ...(input.spaceId ? { spaceId: input.spaceId } : {}), ...(line.attachments.length ? { files: line.attachments } : {}) };
   if (input.spaceId && !s.org.spaces().some((space) => space.id === input.spaceId)) throw new WorkforceError('not_found', 'Space not found.', { details: { spaceId: input.spaceId } });
   if (target.kind === 'team') return tasks.createTo(own, 'team', { ...options, team: target.id });
   const agent = s.org.get(target.id);

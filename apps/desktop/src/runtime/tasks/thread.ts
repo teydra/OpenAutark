@@ -165,6 +165,22 @@ export function readQuote(s: Pick<RuntimeServices, 'db' | 'chats'>, people: read
 }
 
 /**
+ * Chat line `line` kept as a quoted entry in task `taskId`'s room (a quiet line linked to the original, by its author):
+ * whole when every person of that room reads the chat it was written in, else only its link – its words stay where they
+ * were written. Used for the person's line an agent's turn started from (tools/builtin/tasks-util.ts keepPersonLine) and
+ * for "New task from this message" (tasks/line.ts). Never throws (threadEvent logs a failure).
+ */
+export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id' | 'conversationId' | 'seq' | 'authorId' | 'createdAt' | 'body'>): void {
+  const quote: KeptQuote = { conversationId: line.conversationId, messageId: line.id, seq: line.seq, authorId: line.authorId, at: line.createdAt };
+  let whole = false;
+  try {
+    const people = s.chats.members(threadOf(s, taskId).id).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
+    whole = readQuote(s, people, quote);
+  } catch { whole = false; }
+  threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } }, line.authorId);
+}
+
+/**
  * Before the people among `joining` read the thread: each line quoted there whole from a chat one of them does not read
  * gives way to its link-only line (same quote, LINE_ELSEWHERE) – its words stay where they were written (R1.1).
  */

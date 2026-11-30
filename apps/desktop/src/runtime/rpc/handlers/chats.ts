@@ -8,8 +8,8 @@
 // 'chat' may rename/pin/mute, change members and (un)archive; hiding a chat stays on the PC, and they edit or delete
 // only messages written by the human (never a person's message). Deleting a chat stays owner-only. A chat has no mode
 // of its own (13.11.2026: the mode belongs to the agent) – settings.mode is not written. B-078: settings.parentId places a chat under
-// another one (null: back on top; chat/children.ts checks it) and chats.thread finds or opens the thread on a message –
-// or (Quests 20.11.2026) a task's own thread (tasks/thread.ts); chats.threadNews names the tasks whose thread has unread lines.
+// another one (null: back on top; chat/children.ts checks it). Quests 20.11.2026: chats.thread finds or makes a task's room
+// (tasks/thread.ts – rebuild tasks P6: no message threads); chats.threadNews names the tasks whose room has unread lines.
 // B-085: messages.send from an agent's own wf (owner scope with agentId) posts as that agent (sendAsAgent).
 // 16.11.2026: the person's messages.send and messages.edit store a pasted key in the secrets catalog first and carry its
 // handle (secrets/text-capture.ts addKeysSaved).
@@ -24,7 +24,7 @@ import type { ScheduleSpec } from '../../../shared/model/tasks.ts';
 import { HINT_ID } from '../../../shared/model/model-guide.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { chatTitleFor } from '../../chat/titles.ts';
-import { openThread, setParent } from '../../chat/children.ts';
+import { setParent } from '../../chat/children.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
 import { POST_PRIORITIES, scheduledPost } from '../../schedules/post.ts';
 import {
@@ -208,12 +208,10 @@ export function register(table: HandlerTable): void {
     }
     return ctx.services.chats.update(conversationId, { title: optText(o, 'title', { max: 120 }), pinned: optBool(o, 'pinned'), settings }, HUMAN_ID);
   }, CHAT);
-  table.add('chats.thread', 'open', (params, ctx) => { // B-078: the thread on a message (found, or opened with its chat's members); a task's own thread
+  table.add('chats.thread', 'open', (params, ctx) => { // a task's room, found or made (tasks/thread.ts)
     const o = input(params);
-    onlyKeys(o, ['messageId', 'taskId']);
-    const taskId = optId(o, 'taskId');
-    const thread = taskId ? threadOf(ctx.services, taskId, HUMAN_ID) : openThread(ctx.services, id(o, 'messageId'), HUMAN_ID);
-    return ctx.services.chats.summary(thread.id);
+    onlyKeys(o, ['taskId']);
+    return ctx.services.chats.summary(threadOf(ctx.services, id(o, 'taskId'), HUMAN_ID).id);
   }, CHAT);
   table.add('chats.threadNews', 'open', (_params, ctx) => threadNews(ctx.services, HUMAN_ID), CHAT);
   table.add('chats.members', 'open', (params, ctx) => {

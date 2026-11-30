@@ -38,7 +38,7 @@ export function realId(self: string, id: string | undefined): string | undefined
 
 /**
  * Chat settings a person sees: the shared look and history rule, (B-050 K1/K2) the default-1:1 mark with its pair in
- * their view and (B-078) where a sub-chat or thread sits (parentId, anchorId – chat and message ids), nothing of the
+ * their view and (B-078) where a sub-chat sits (parentId), nothing of the
  * owner's choices.
  */
 function sharedSettings(self: string, settings: ConversationSettings): ConversationSettings {
@@ -48,7 +48,6 @@ function sharedSettings(self: string, settings: ConversationSettings): Conversat
   if (settings.mode) out.mode = settings.mode;
   if (settings.hiddenFromList) out.hiddenFromList = true;
   if (settings.parentId) out.parentId = settings.parentId;
-  if (settings.anchorId) out.anchorId = settings.anchorId;
   if (settings.direct) {
     out.direct = true;
     if (settings.directPair?.length === 2) {
@@ -101,7 +100,6 @@ export function viewSummary(
   if ((own.important ?? 0) > 0) view.importantUnread = own.important;
   if (summary.last && summary.last.createdAt >= own.from) view.last = viewMessage(self, summary.last, nameOf);
   else delete view.last;
-  if (summary.replies?.authorId) view.replies = { ...summary.replies, authorId: viewId(self, summary.replies.authorId) };
   return view;
 }
 

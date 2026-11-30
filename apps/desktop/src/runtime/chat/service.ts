@@ -21,8 +21,7 @@
 // composer clears its draft right before messages.send, so a file leaving the draft may be on
 // its way into a message (an upload taken out of the composer stays in the media library).
 // B-078 D7: a 1:1 stays two – the owner's line in two agents' 1:1 is posted without joining it (members-change.ts
-// refuses every add). B-078 sub-chats (chat/children.ts): a deleted chat takes its threads along and puts its sub-chats
-// back on top; a deleted message's thread stays as a plain sub-chat of that chat (keepThreadOf).
+// refuses every add). B-078 sub-chats (chat/children.ts): a deleted chat puts its sub-chats back on top.
 // 13.11.2026: no run is a row in the history – who works for a chat is told by the running runs (chat/live.ts: each run's
 // `chats`, heard as agent.activity), and what a run says reaches a chat as a plain message carrying its runId. F07: send()'s runtime-only `deliver: false`
 // (the first run's start line, onboarding/service.ts) stores and announces a message without delivering it – no wake,
@@ -47,7 +46,7 @@ import type {
 import { reclaimerOf } from '../files/cleanup.ts';
 import { ConversationRepo } from './conversation-repo.ts';
 import { createConversation } from './create.ts';
-import { childrenOf, keepThreadOf } from './children.ts';
+import { childrenOf } from './children.ts';
 import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
 } from './lifecycle.ts';
@@ -157,10 +156,8 @@ export class ChatServiceImpl implements ChatService {
   /** MM6: the chat's files are queued while its rows exist; the clean-up batch runs after this call. */
   remove(id: string): void {
     const conversation = this.require(id);
-    for (const childId of childrenOf(this.s, id)) { // B-078: no thread or sub-chat is left under a chat that is gone
-      const child = this.convs.get(childId);
-      if (child?.settings.anchorId) this.remove(childId);
-      else if (child) this.update(childId, { settings: { parentId: undefined } }, SYSTEM_ID);
+    for (const childId of childrenOf(this.s, id)) { // B-078: no sub-chat is left under a chat that is gone
+      if (this.convs.get(childId)) this.update(childId, { settings: { parentId: undefined } }, SYSTEM_ID);
     }
     if (canReclaim(this.s.files)) queueReclaim(this.s.files, chatFileIds(this.s.db, conversation, this.convs.draft(id)?.attachments));
     removeConversation(this.core(), conversation.id);
@@ -288,7 +285,6 @@ export class ChatServiceImpl implements ChatService {
     const message = this.requireMessage(messageId);
     deleteMessage(this.core(), message, by);
     queueReclaim(this.s.files, messageFileIds(message)); // MM6
-    keepThreadOf({ db: this.s.db, chats: this }, message);
   }
 
   message(id: string): Message | undefined {

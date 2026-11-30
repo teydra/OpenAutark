@@ -18,12 +18,13 @@ import { sql as splitPick } from './migrations/115-split-pick.ts';
 import { sql as calendarMeeting } from './migrations/116-calendar-meeting.ts';
 import { sql as tasksOutOfChats } from './migrations/117-tasks-out-of-chats.ts';
 import { sql as stateWithoutQuirks } from './migrations/118-state-without-quirks.ts';
+import { sql as threadsToSubChats } from './migrations/119-threads-to-sub-chats.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (118 now).
+ * number above the highest one used so far (119 now).
  */
 export interface Migration {
   version: number;
@@ -65,6 +66,7 @@ const MIGRATIONS: Migration[] = [
   { version: 116, name: 'calendar-meeting', sql: calendarMeeting }, // 29.11.2026 every kind of calendar: calendar_events.meeting (place, join link, people, the person's answer)
   { version: 117, name: 'tasks-out-of-chats', sql: tasksOutOfChats }, // 30.11.2026 rebuild tasks P2: the hand-over chat becomes the origin, its space the task's own, cards stay history
   { version: 118, name: 'state-without-quirks', sql: stateWithoutQuirks }, // 30.11.2026 rebuild tasks P8: a pause is a wait on 'paused', the PC's ring mark becomes the rows' ledger.ringedAt and goes
+  { version: 119, name: 'threads-to-sub-chats', sql: threadsToSubChats }, // 30.11.2026 rebuild tasks P6: message threads go – each becomes a plain sub-chat (anchorId dropped); tasks_message indexes block to-dos by their message
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

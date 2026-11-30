@@ -65,7 +65,17 @@ export interface AddLineParams {
   picked?: string;
   /** The time phrases (lower-cased words) the person removed with ×; they are not used on their own. */
   dropped?: string[];
+  /** Where the line comes from (see LineFrom); none: typed. */
+  from?: LineFrom;
 }
+
+/**
+ * Where a line sent to tasks.addLine comes from. Rebuild tasks P6: `{ message }` – "New task from this message" in a chat
+ * message's menu: the message (one the caller reads) is the one task – its words (the text, when given, instead), its
+ * files on it, its chat as the task's origin – and its line stands quoted as the task's first log line; no time phrase is
+ * read from it (they meant the day it was written).
+ */
+export type LineFrom = { message: string };
 
 export interface AddLineResult {
   /** The to-dos that stand, in the order of the lines. */

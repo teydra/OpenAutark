@@ -1,14 +1,13 @@
 // Pure task center rules of the UI (src/ui/tasks/center-model.ts): the recipient menu (agents,
 // managers' branches, teams; archived agents left out; the active people when
-// the owner's composer passes them – F-52; "Me" – B-041) and its labels, and which task message is only a reference.
+// the owner's composer passes them – F-52; "Me" – B-041) and its labels.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
-import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import {
-  ME_RECIPIENT, ME_TARGET, TO_TASKS, isReference, recipientGroups, sameTarget,
+  ME_RECIPIENT, ME_TARGET, TO_TASKS, recipientGroups, sameTarget,
   targetLabel,
 } from '../../../src/ui/tasks/center-model.ts';
 
@@ -19,12 +18,6 @@ const ORG = [
   agent('ag_ted', 'Ted', { managerId: 'ag_vic', team: 'video ' }),
   agent('ag_old', 'Old', { archivedAt: 1, team: 'Sales' }),
 ];
-
-const view = (patch: Partial<TaskView> = {}): TaskView => ({
-  id: 'task_1', kind: 'todo', conversationId: 'ch_inbox', messageId: 'msg_1', title: 'Cut the intro', notes: '', status: 'open', assigneeKind: 'team',
-  createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 1, createdAt: 10, updatedAt: 10,
-  steps: [], progress: { done: 0, total: 0 }, conversationTitle: 'Inbox', running: false, ...patch,
-});
 
 test('recipients: agents by name, managers with reports as branches, teams by name – archived agents left out', () => {
   const groups = recipientGroups(ORG);
@@ -80,8 +73,3 @@ test('"Me" (B-041): a recipient right after Auto that names the person, its labe
   assert.equal(TO_TASKS, '→ Tasks');
 });
 
-test('a task message is a reference when the task is anchored elsewhere', () => {
-  assert.equal(isReference({ id: 'msg_inbox' }, view({ messageId: 'msg_owner' })), true, 'a task anchored in another chat');
-  assert.equal(isReference({ id: 'msg_1' }, view()), false, 'the anchor is the task itself');
-  assert.equal(isReference({ id: 'msg_x' }, view({ messageId: undefined })), true, 'B-054: a chat-free task shared here is a reference, never a second full card');
-});

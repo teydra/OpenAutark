@@ -6,10 +6,10 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { QUICK_TARGET_KINDS, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
+import { QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
 import { addLine } from '../../tasks/line.ts';
 import { quickCreate } from '../../tasks/quick.ts';
-import { input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
+import { id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { attachmentsOf } from './chats.ts';
 
@@ -57,15 +57,24 @@ export function register(table: HandlerTable): void {
 }
 
 /** The keys tasks.addLine takes (the person's variant checks the same ones). */
-export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'target', 'private', 'slotAt', 'picked', 'dropped'];
+export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'target', 'private', 'slotAt', 'picked', 'dropped', 'from'];
 
-/** The checked text, idempotency key, slot time and phrase choice of a tasks.addLine call (shared by the person's variant). */
-export function lineOf(o: Obj): { text: string; clientId: string; slotAt?: number; picked?: string; dropped?: string[] } {
+/** Where the line comes from (shared/model/task-center.ts LineFrom); whether the caller reads that message is runtime/tasks/line.ts's. */
+function fromOf(o: Obj): LineFrom | undefined {
+  const from = optObj(o, 'from');
+  if (!from) return undefined;
+  onlyKeys(from, ['message'], 'from');
+  return { message: id(from, 'message') };
+}
+
+/** The checked text, idempotency key, slot time, phrase choice and source of a tasks.addLine call (shared by the person's variant). */
+export function lineOf(o: Obj): { text: string; clientId: string; slotAt?: number; picked?: string; dropped?: string[]; from?: LineFrom } {
   const slotAt = optNum(o, 'slotAt', { min: 0 });
   const picked = optText(o, 'picked', { max: 200 });
   const dropped = optStrings(o, 'dropped', { maxItems: 20, max: 200 });
+  const from = fromOf(o);
   return {
     text: optText(o, 'text', { max: 8000, multiline: true, allowEmpty: true }) ?? '', clientId: text(o, 'clientId', { max: 100 }),
-    ...(slotAt !== undefined ? { slotAt } : {}), ...(picked ? { picked } : {}), ...(dropped ? { dropped } : {}),
+    ...(slotAt !== undefined ? { slotAt } : {}), ...(picked ? { picked } : {}), ...(dropped ? { dropped } : {}), ...(from ? { from } : {}),
   };
 }

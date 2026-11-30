@@ -60,12 +60,13 @@ test('the chats shared with a member: both still in, list chats only, newest fir
     chat('new', [member('human'), member('ajonas'), member('per_momo00000')], { lastMessageAt: 20 }),
     chat('left', [member('human'), member('ajonas', 3)], { lastMessageAt: 30 }),
     chat('other', [member('human'), member('asocial')], { lastMessageAt: 40 }),
-    chat('thread', [member('human'), member('ajonas')], { lastMessageAt: 50, settings: { parentId: 'old', anchorId: 'm1' } }),
+    chat('room', [member('human'), member('ajonas')], { lastMessageAt: 50, task: true }), // a task's room is no list chat
+    chat('sub', [member('human'), member('ajonas')], { lastMessageAt: 45, settings: { parentId: 'old' } }), // a sub-chat (a former thread too) is
     chat('work', [member('ajonas'), member('asocial')], { lastMessageAt: 60 }),
     chat('archived', [member('human'), member('ajonas')], { lastMessageAt: 70, archivedAt: 71 }),
     chat('viewer-left', [member('human', 2), member('ajonas')], { lastMessageAt: 80 }),
   ];
-  assert.deepEqual(sharedChats(list, 'ajonas').map((entry) => entry.id), ['new', 'old']);
+  assert.deepEqual(sharedChats(list, 'ajonas').map((entry) => entry.id), ['sub', 'new', 'old']);
   assert.deepEqual(sharedChats(list, 'per_momo00000').map((entry) => entry.id), ['new']);
 });
 

@@ -1,7 +1,7 @@
 // One message. Agent: byline (avatar + name → agent view), body, small time below. The caller's own words:
 // right-aligned bubble without a name. Another human's words (a colleague) sit on the left like an agent's,
-// with name and round avatar (→ their page). Task messages render through TaskMessage; quiet status lines
-// through StatusGroup (collapsible bursts; B-080: a task's line – "Done: …", "Mara took: …" – opens that task's
+// with name and round avatar (→ their page). An older task card is the task's live chip (TaskChip, rebuild tasks P6); quiet
+// status lines through StatusGroup (collapsible bursts; B-080: a task's line – "Done: …", "Mara took: …" – opens that task's
 // detail in Work, same text and time; KI-Runde 17.11.2026: an agent's quiet line is a row there too – "<name>: <first
 // sentence>", a click shows the whole line under it, the row stays; a burst has one shape for one line and many, and its next
 // line comes below, so nothing above an opened line moves – message-rows.ts burstView). Failed/stopped messages show
@@ -15,14 +15,13 @@
 // Right-click (long press) opens the message's menu (MessageActions.tsx: Reply, Copy selection, Edit,
 // Delete); Edit swaps the body for the inline editor; a finger's long press selects text natively (FCMWSYY3). F30: the meta row
 // also holds Copy and Reply as two small icons (MessageTools) – after the time on the left, before the markers in the own
-// bubble, so the time keeps its edge. A reply shows its quote line above the body (ReplyQuote). B-078: a message with
-// a thread shows one quiet line under it ("3 replies · Mara", threads.ts) that opens or closes the thread in the side panel.
+// bubble, so the time keeps its edge. A reply shows its quote line above the body (ReplyQuote).
 // 16.11.2026: a key still in the text shows masked, with one quiet line under it – Show/Hide and Save as secret
 // (KeysLine, message-keys.ts).
 // Owner 24.11.2026 (task_3x012n3a): the own bubble's meta row ends with its ticks (Receipt.tsx; the list passes them).
 // Rebuild tasks P4: a line in a task's room about one of its parts (Message.taskId) shows that part's title by its author.
 // Einfach-Runde 29.11.2026: a line on its way (state 'sending', chat/pending-sends.ts) is an ordinary message of the list –
-// drawn here as the own bubble as it will stand, with the clock (Receipt.tsx) and no menu, no actions, no thread: a key in its
+// drawn here as the own bubble as it will stand, with the clock (Receipt.tsx) and no menu, no actions: a key in its
 // text shows masked, its files as names, and while a take is still transcribed its typed text and the words heard so far.
 // Owns: message chrome. Never: renders untrusted HTML itself (MessageBody sanitizes).
 
@@ -36,13 +35,13 @@ import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { agentName } from '../lib/store.ts';
 import { taskTitle } from '../lib/chat-naming.ts';
 import { go } from '../lib/router.ts';
-import { fullDate, time } from '../lib/format.ts';
+import { fullDate, plainPreview, time } from '../lib/format.ts';
 import { modelShortName } from '../lib/model-name.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { messageSide } from '../team/people-model.ts';
 import { MessageBody } from '../blocks/MessageBody.tsx';
-import { TaskMessage } from '../tasks/TaskMessage.tsx';
+import { TaskChip } from '../tasks/TaskChip.tsx';
 import { openTaskDetail } from '../tasks/jump.ts';
 import { AttachmentList } from './Attachments.tsx';
 import { SecretAttachments } from './SecretAttachments.tsx';
@@ -58,8 +57,6 @@ import { KeptLine } from './KeptLine.tsx';
 import { messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
 import { ModelTagMark } from './ModelTagMark.tsx';
-import { threadLine, threadsByAnchor } from './threads.ts';
-import { chatPanel, chatThread, toggleThread } from '../lib/shell-state.ts';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
@@ -126,20 +123,6 @@ function KeysLine(props: { message: Message; count: number; shown: boolean; onSh
   );
 }
 
-/** B-078: the quiet line under a message that has a thread – it opens or closes the thread in the side panel. */
-function ThreadLink(props: { message: Message }) {
-  const thread = threadsByAnchor.value.get(props.message.id);
-  const text = thread ? threadLine(thread) : '';
-  if (!thread || !text) return null;
-  const open = chatPanel.value === 'thread' && chatThread.value === thread.id;
-  return (
-    <button type="button" class={`thread-link${thread.unread > 0 ? ' unread' : ''}`} aria-expanded={open}
-      onClick={() => toggleThread(props.message.conversationId, thread.id)}>
-      <Icon name="chat-circle" size={12} /><span>{text}</span>
-    </button>
-  );
-}
-
 /** A line on its way: the own bubble with a clock. Sent while dictating it shows the typed text and the words heard so far ("Transcribing…"). */
 function SendingLine(props: { message: Message }) {
   const { message } = props;
@@ -175,7 +158,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
   const visible = useMemo(() => (keys.length && !shown ? { ...message, body: maskedBody(message.body, keys) } : message), [message, keys, shown]);
   if (message.state === 'sending') return <SendingLine message={message} />;
   if (message.kind === 'task') {
-    return <div class="message task-message" data-message-id={message.id}><TaskMessage message={message} /></div>;
+    return <div class="message task-message" data-message-id={message.id}>{message.taskId ? <TaskChip id={message.taskId} text={message.body} card /> : plainPreview(message.body, 160)}</div>;
   }
   if (message.kind === 'status') {
     const quote = quoteOf(message); // a person's line kept whole in a task's thread
@@ -209,7 +192,6 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
       <Actions message={message} own={human} menu={build} receipt={props.receipt} />
-      <ThreadLink message={message} />
     </article>
   );
 }

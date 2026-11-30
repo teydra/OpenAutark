@@ -22,7 +22,7 @@
 
 import type { ToolContext, ToolDef } from '../types.ts';
 import { EFFORT_PROPERTY, WHEN_PROPERTY, failure, json } from '../types.ts';
-import { HUMAN_ID } from '../../../shared/ids.ts';
+import { HUMAN_ID, TASK_REF } from '../../../shared/ids.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
 import { isFinished, type Evidence, type Task, type TaskResult, type TaskWait } from '../../../shared/model/tasks.ts';
 import { readChecklist, settleItems, type PlanItem } from '../../../shared/model/task-plan.ts';
@@ -42,7 +42,6 @@ import { profileZone } from '../../context/time.ts';
 import { listTool } from './tasks-list.ts';
 import { remindTool } from './tasks-remind.ts';
 
-const TASK_ID = /\btask_[a-z0-9]+\b/gi;
 const ASK_TYPES_TEXT = 'record, upload, choice, form, confirm, checklist, review or app';
 
 /** My still open ask to the same person with the same title, ask type and quest (one is enough). */
@@ -67,7 +66,7 @@ function askOf(raw: Record<string, unknown>, title: string): UiBlock | string {
 export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> | string {
   const why = line.trim();
   if (!why) return 'A wait names what it waits on, in one line.';
-  const ids = [...new Set(why.match(TASK_ID) ?? [])];
+  const ids = [...new Set(why.match(TASK_REF) ?? [])]; // shared/ids.ts: the one rule for a task id in text
   if (ids.length) {
     for (const id of ids) requireTask(ctx, id);
     return { on: 'task', ids, why };

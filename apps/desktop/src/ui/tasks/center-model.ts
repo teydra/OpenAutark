@@ -1,14 +1,13 @@
 // Pure rules behind the task center UI (Work, 17:37 / 20:19 – shared/model/task-center.ts): the
 // optional recipients of a quick task (an agent – a manager counts as one –, a manager's branch, a
 // team, in the owner's composer an active person – F-52 –, and "Me": every part goes to the Tasks page –
-// B-041) and their labels, and whether a task message in a chat is the task itself or only a reference to it.
+// B-041) and their labels. Rebuild tasks P6: a task message in a chat is always the task's chip (TaskChip.tsx) – no card,
+// no reference.
 // Owns: these rules (unit-tested in test/unit/ui/task-center-model.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in, so tests run in Node.
 
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
-import type { Message } from '../../shared/model/chat.ts';
-import type { Task } from '../../shared/model/tasks.ts';
 import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
@@ -105,16 +104,4 @@ export function targetLabel(target: QuickTaskTarget | undefined, list: readonly 
 
 export function sameTarget(a: QuickTaskTarget | undefined, b: QuickTaskTarget | undefined): boolean {
   return a === b || (!!a && !!b && a.kind === b.kind && fold(a.id) === fold(b.id));
-}
-
-// ------------------------------------------------------------------ task messages
-
-/**
- * A task message in a chat is the task itself (its anchor: the full card) or only a reference to
- * a task that lives on its own (B-054; rebuild tasks P2: every task lives on its own now – a card an older build posted
- * is a reference once its task no longer points to it, migration 117). A reference shows title, owner and live status and links
- * there; never a copy.
- */
-export function isReference(message: Pick<Message, 'id'>, task: Pick<Task, 'messageId' | 'parentId'>): boolean {
-  return !task.parentId && task.messageId !== message.id;
 }

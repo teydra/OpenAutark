@@ -1,5 +1,5 @@
-// Transient shell state shared across areas: which side panel is open per chat (details, or B-078 a thread – which
-// thread too) and whether its area (the tabs above
+// Transient shell state shared across areas: which side panel is open per chat (its details; rebuild tasks P6: no thread
+// panel – a stored 'thread' drops out when it is read) and whether its area (the tabs above
 // its messages, chat/ChatArea.tsx) is open, overlays (palette, new chat, feedback), the live voice sessions and composer fills.
 // Owns: UI-only signals and their small actions. Never: persisted data (that lives in the
 // runtime: settings.preferences, drafts) – except the per-chat panel and area choices in localStorage.
@@ -8,7 +8,7 @@ import { computed, signal } from '@preact/signals';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
 import { activeConversationId } from './store.ts';
 
-export type ChatPanel = 'details' | 'thread';
+export type ChatPanel = 'details';
 
 /** A per-chat choice kept on this device (`valid` drops what an older version stored). */
 function perChat<T>(key: string, valid: (value: unknown) => value is T) {
@@ -25,8 +25,7 @@ function perChat<T>(key: string, valid: (value: unknown) => value is T) {
   return { kept, set };
 }
 
-const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details' || value === 'thread');
-const threads = perChat('wf.chatThreads', (value): value is string => typeof value === 'string');
+const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details');
 const areas = perChat('wf.chatAreas', (value): value is true => value === true);
 
 /** Side panel of the open chat (remembered per chat on this device). */
@@ -41,19 +40,6 @@ export function setChatPanel(conversationId: string, panel: ChatPanel | null): v
 
 export function toggleChatPanel(conversationId: string, panel: ChatPanel): void {
   setChatPanel(conversationId, panels.kept.peek()[conversationId] === panel ? null : panel);
-}
-
-/** B-078: the thread the open chat's side panel shows (remembered per chat on this device); null when none. */
-export const chatThread = computed<string | null>(() => {
-  const id = activeConversationId.value;
-  return id ? threads.kept.value[id] ?? null : null;
-});
-
-/** Opens thread `threadId` of chat `conversationId` in its side panel – or closes it when that thread is open there already. */
-export function toggleThread(conversationId: string, threadId: string, keepOpen = false): void {
-  const open = !keepOpen && panels.kept.peek()[conversationId] === 'thread' && threads.kept.peek()[conversationId] === threadId;
-  threads.set(conversationId, open ? null : threadId);
-  setChatPanel(conversationId, open ? null : 'thread');
 }
 
 /** The open chat's area is open (remembered per chat on this device). */

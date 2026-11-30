@@ -6,16 +6,21 @@
 // opens it in the side pane or the chat's area (path-links.ts; the message body's `data-author`
 // names whose PC to try first) – not while text is selected, so selecting still copies. Inside a
 // button or label (<Inline> in an option or card) the control keeps its click: the path is plain text.
+// Rebuild tasks P6 (30.11.2026): a task id in the text is a spot (ui/tasks/task-refs.ts) that <Markdown> draws as the task's
+// live chip (ui/tasks/TaskChip.tsx); in <Inline> it stays the id.
 // Owns: the sanitizer config, the small render cache, <Markdown> and <Inline>.
 // Never: lets raw HTML, scripts, styles, forms, iframes or non-http(s)/mailto links through (a path
 // is never an href), or fetches remote images without a click (no exfiltration beacons from agent text).
 
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { useRef } from 'preact/hooks';
 import { navigate, parseRoute } from '../lib/router.ts';
 import { openPathLink, pathExtension, pathRenderer, pathTokenizer, plainInControl } from '../workspace/path-links.ts';
 import { pathStart } from '../workspace/path-text.ts';
 import { openLink } from './host.ts';
+import { taskRefExtension, taskRefRenderer } from '../tasks/task-refs.ts';
+import { useTaskChips } from '../tasks/TaskChip.tsx';
 
 const marked = new Marked({ gfm: true, breaks: false, async: false });
 
@@ -27,6 +32,8 @@ marked.use({
 });
 // Links, code spans and bare text that hold an absolute path become a file chip with data-path instead of an href.
 marked.use({ renderer: pathRenderer, tokenizer: pathTokenizer, extensions: [pathExtension] });
+// A task id – bare, or alone in a code span – becomes a spot for its live chip (a code span with a path stays the path's).
+marked.use({ renderer: taskRefRenderer, extensions: [taskRefExtension] });
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] as string));
@@ -75,7 +82,7 @@ const CONFIG = {
   FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'svg', 'math', 'video', 'audio', 'source', 'link', 'meta', 'base'],
   FORBID_ATTR: ['style', 'class', 'id', 'srcset', 'action', 'formaction'],
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|data:image\/)/i,
-  ADD_ATTR: ['data-remote-src', 'data-path', 'data-folder', 'data-dir'],
+  ADD_ATTR: ['data-remote-src', 'data-path', 'data-folder', 'data-dir', 'data-task'],
 };
 
 const cache = new Map<string, string>();
@@ -141,12 +148,16 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 export function Markdown(props: { text: string; class?: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  const html = renderMarkdown(props.text);
+  useTaskChips(root, html);
   return (
     <div
+      ref={root}
       class={`md${props.class ? ` ${props.class}` : ''}`}
       onClick={onClick}
       onKeyDown={onKeyDown}
-      dangerouslySetInnerHTML={{ __html: renderMarkdown(props.text) }}
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   );
 }

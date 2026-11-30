@@ -9,15 +9,26 @@
 // first error is thrown (a send that failed whole is a failed call). Files with no words make one to-do (its title is the
 // file's name – quickCreate).
 // Einfach-Runde 29.11.2026: one task door (tasks.addLine).
-// Owns: the line → to-dos step and the per-line ids. Never: finds times or splits lines itself (shared/model/task-line.ts),
-// checks who may call it (the handlers do) or creates a task other than through quickCreate.
+// Rebuild tasks P6 (30.11.2026): "New task from this message" comes through here too (`from.message`): the message – one
+// the caller reads (the owner reads every chat) – is one task, its words the line (no time phrase read from them), its
+// files on it, its chat the origin; its line stands quoted as the task's first log line (tasks/thread.ts keepLine: whole,
+// or only its link for a room whose people do not all read that chat), once – a retried send quotes nothing again.
+// Owns: the line → to-dos step, the per-line ids and what a line's source gives it. Never: finds times or splits lines
+// itself (shared/model/task-line.ts), checks who may call it (the handlers do) or creates a task other than through quickCreate.
 
-import type { Attachment } from '../../shared/model/chat.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import type { Attachment, Message } from '../../shared/model/chat.ts';
+import { chatOrigin } from '../../shared/model/origin.ts';
+import { isPersonId } from '../../shared/model/people.ts';
 import type { AddLineParams, AddLineResult } from '../../shared/model/task-center.ts';
 import { lineTodosOf, type LineTodo, type PhraseChoice } from '../../shared/model/task-line.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
+import { chatTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
+import { mayReadMessage } from '../people/access.ts';
 import { quickCreate, type QuickInput } from './quick.ts';
+import { keepLine, roomOf, type KeptQuote } from './thread.ts';
 
 type Deps = Parameters<typeof quickCreate>[0];
 /** The send as the service gets it: the files already resolved to stored attachments. */
@@ -28,10 +39,33 @@ function choiceOf(input: Pick<LineInput, 'picked' | 'dropped'>): PhraseChoice {
   return { picked: input.picked?.trim().toLowerCase() || null, dropped: new Set((input.dropped ?? []).map((key) => key.trim().toLowerCase())) };
 }
 
+/** The message a line is made from (`from.message`) when `by` reads it – the owner reads every chat –, else 'not_found'. */
+function quotedMessage(s: Deps, input: Pick<LineInput, 'from'>, by: string): Message | undefined {
+  const id = input.from?.message;
+  if (!id) return undefined;
+  const message = s.chats.message(id);
+  const chat = message ? s.chats.get(message.conversationId) : undefined;
+  if (!message || !chat || (isPersonId(by) && !mayReadMessage(s.db, by, chat, message))) {
+    throw new WorkforceError('not_found', 'Message not found.', { details: { messageId: id } });
+  }
+  return message;
+}
+
+/** Quotes `message` in task `taskId`'s room – unless that room already holds its quote (a retried send). */
+function quoteOnce(s: Deps, taskId: string, message: Message): void {
+  const task = s.tasks.get(taskId);
+  const room = task ? s.chats.get(roomOf(task)) : undefined;
+  const kept = room ? s.chats.messages(room.id, { limit: 200 }).some((line) => (line.meta.status?.details?.quote as KeptQuote | undefined)?.messageId === message.id) : false;
+  if (!kept) keepLine(s, taskId, message);
+}
+
 /** tasks.addLine: the text's to-dos now, each as quickCreate makes it (see the header). `view` shows a task as the caller sees it. */
 export async function addLine(s: Deps, input: LineInput, by: string, view: (task: TaskView) => TaskView = (task) => task): Promise<AddLineResult> {
-  const found = lineTodosOf(input.text, s.clock.now(), dayZone(s), choiceOf(input), input.slotAt);
+  const quote = quotedMessage(s, input, by);
+  const found = quote ? [{ title: input.text.trim() || quote.body }] : lineTodosOf(input.text, s.clock.now(), dayZone(s), choiceOf(input), input.slotAt);
   const list: LineTodo[] = found.length ? found : [{ title: '' }]; // no words: files only (or quickCreate says what is missing)
+  const files = [...(input.attachments ?? []), ...(quote?.attachments ?? [])];
+  const origin = quote ? chatOrigin(quote.conversationId, chatTitleFor(s, quote.conversationId, HUMAN_ID)) : undefined;
   const tasks: TaskView[] = [];
   const failed: string[] = [];
   let assistantId: string | undefined;
@@ -41,10 +75,11 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
       text: todo.title, clientId: `${input.clientId}:${index}`,
       ...(todo.at !== undefined ? { at: todo.at } : {}), ...(todo.minutes !== undefined ? { minutes: todo.minutes } : {}),
       ...(input.quest ? { quest: input.quest } : {}), ...(input.target ? { target: input.target } : {}), ...(input.private !== undefined ? { private: input.private } : {}),
-      ...(index === 0 && input.attachments?.length ? { attachments: input.attachments } : {}),
+      ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}),
     };
     try {
       const made = await quickCreate(s, line, by);
+      if (quote) quoteOnce(s, made.task.id, quote);
       tasks.push(view(made.task));
       assistantId = made.assistantId ?? assistantId;
     } catch (error) {

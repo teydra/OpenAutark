@@ -32,7 +32,7 @@ import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
 import { connectionAway } from '../shell/connection-line.ts';
 
-export const PANEL_TITLES: Record<ChatPanel, string> = { details: 'Chat details', thread: 'Thread' };
+export const PANEL_TITLES: Record<ChatPanel, string> = { details: 'Chat details' };
 
 /** The phone's Back (desktop: no lead). */
 export function chatLead(): HeaderCell | undefined {
