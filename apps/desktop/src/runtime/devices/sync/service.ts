@@ -16,7 +16,8 @@
 // 'rows' cursor (stamps.ts), the agents' records (ledger.ts, at link-up; its own tick keeps them in rhythm), every
 // plan's login, the homes an agent shares (share.ts), then the wakes that wait for that PC (a woken turn finds its login
 // and key there; another PC's catch-up leaves them), and last the settings and the files owed since the 'files' cursor
-// – the full file rescan at link-up and in the round after one whose files did not all arrive (that part's cursor moves
+// – the full file rescan at link-up (a link back after a short break runs as one that stayed up: back-soon.ts) and in
+// the round after one whose files did not all arrive (that part's cursor moves
 // only up to the first page that did not, so a file that keeps failing never brings the whole backlog again).
 // Each part whose steps all arrived moves its cursor to the run's start; after
 // either PC changed version the cursors start from zero once (stamps.ts). A repeat with nothing owed sends nothing and
@@ -53,6 +54,7 @@ import { LedgerSync } from './ledger.ts';
 import { LEDGER_METHOD } from './ledger-fetch.ts';
 import { noteMove } from '../../agents/move.ts';
 import { SHARE_METHOD, ShareSync } from './share.ts';
+import { backSoon } from './back-soon.ts';
 
 /** How often a link that stays up runs its catch-up again. */
 export const REFRESH_MS = 2 * 60_000;
@@ -96,9 +98,10 @@ export interface LinkUpParts {
  * The catch-ups, one per PC at a time: `run(peer)` at link-up, `run(peer, true)` again in rhythm (skipped while a run
  * of that PC is on its way). An 'online' that comes while that PC's run is on its way (a link swap cut the calls in
  * flight) ends that run before its next step and runs it once more at once – from the cursors a complete part moved.
- * `linked`: whether the PC's link is still up; a run whose link is gone ends before its next step.
+ * `linked`: whether the PC's link is still up; a run whose link is gone ends before its next step. `soon` (back-soon.ts):
+ * a link that came up after a short break runs as one that stayed up.
  */
-export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<Stamps, 'pair' | 'cursor' | 'setCursor'>, parts: LinkUpParts, linked: (peer: string) => boolean): (peer: string, again?: boolean) => void {
+export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<Stamps, 'pair' | 'cursor' | 'setCursor'>, parts: LinkUpParts, linked: (peer: string) => boolean, soon?: (peer: string) => boolean): (peer: string, again?: boolean) => void {
   const running = new Map<string, boolean>(); // peer → an 'online' came while its run was on its way
   const woke = new Set<string>(); // peers whose running catch-up already released its waiting wakes (its last step)
   const rescan = new Set<string>(); // peers whose last files part did not complete: their next round looks at every root again
@@ -146,7 +149,7 @@ export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<
       return;
     }
     running.set(peer, false);
-    void linkUp(peer, again)
+    void linkUp(peer, again || Boolean(soon?.(peer))) // Einfach-Runde 2, point 7: gone briefly and back is no new PC
       .catch((error: unknown) => s.log.warn('linked PC not caught up', { peer, error: errorText(error) }))
       .finally(() => {
         const swapped = running.get(peer);
@@ -227,7 +230,8 @@ export function startSync(input: SyncInput): Sync {
       detach = undefined;
     }
   };
-  const run = linkUps(s, stamps, { roster, tabs, rows, ledger, secrets, logins, readings, share, files }, (peer) => online.has(peer));
+  const back = backSoon(s, stamps);
+  const run = linkUps(s, stamps, { roster, tabs, rows, ledger, secrets, logins, readings, share, files }, (peer) => online.has(peer), back.soon);
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping (link-quality.ts)
   const each = round(s, run);
   const beat = rhythm(() => [...online], (peer) => { measure(peer); each(peer); });
@@ -252,5 +256,5 @@ export function startSync(input: SyncInput): Sync {
     measure(device.id);
   });
   refresh();
-  return { stop: () => { off(); online.clear(); beat.stop(); unwatch?.(); detach?.(); detach = undefined; bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
+  return { stop: () => { off(); back.stop(); online.clear(); beat.stop(); unwatch?.(); detach?.(); detach = undefined; bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
 }

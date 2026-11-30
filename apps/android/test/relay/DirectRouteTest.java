@@ -60,16 +60,42 @@ public final class DirectRouteTest {
         check(old.addresses.isEmpty() && !Json.parse(new PhoneConnection.Paired("r", "s", "d", "t", Collections.singletonList(old)).pcsJson()).toString().contains("addresses"), "a PC without addresses stays as it was stored");
     }
 
-    /** The first pipe that opens wins; a slower one is closed when it opens; a failing one does not matter. */
+    /**
+     * Einfach-Runde 2, point 6: one address after another – the next when the one before failed or after STAGGER_MS; the
+     * first pipe that opens wins, a slower one is closed when it opens, addresses not started yet are never dialed, and
+     * the address that last carried a channel goes first next time.
+     */
     private static void firstOpens() throws Exception {
+        // Wide margins: a busy machine (several companies and builds at once) stretches every wait here.
+        Route.forget();
+        AtomicInteger dialed = new AtomicInteger();
+        FakePipe quick = new FakePipe("quick", true);
+        Pipe won = Route.first(Arrays.asList(counted(dialed, after(20, quick)), counted(dialed, after(20, new FakePipe("unused", true)))), 3_000, 1_000, new String[1]);
+        Thread.sleep(300);
+        check(won == quick && dialed.get() == 1, "an address that opens within the stagger is the only one dialed (" + dialed.get() + ")");
+
         FakePipe slow = new FakePipe("slow", true), fast = new FakePipe("fast", true);
         long start = System.currentTimeMillis();
-        Pipe won = Route.first(Arrays.asList(after(300, slow), after(20, fast), failing(5)), 1_500);
-        check(won == fast && System.currentTimeMillis() - start < 280, "the first pipe that opens wins at once");
-        Thread.sleep(450);
+        won = Route.first(Arrays.asList(after(2_000, slow), after(20, fast)), 3_000, 300, new String[1]);
+        long took = System.currentTimeMillis() - start;
+        check(won == fast && took >= 290 && took < 1_500, "a slow first address: the next starts after the stagger and wins (" + took + " ms)");
+        Thread.sleep(2_200 - took);
         check(slow.closed && !fast.closed, "the later pipe closed as it opened");
+
+        FakePipe next = new FakePipe("next", true);
+        start = System.currentTimeMillis();
+        won = Route.first(Arrays.asList(failing(5), after(20, next)), 5_000, 3_000, new String[1]);
+        check(won == next && System.currentTimeMillis() - start < 2_000, "a failing address hands over at once");
         long all = System.currentTimeMillis();
-        check(Route.first(Arrays.asList(failing(5), failing(10)), 1_500) == null && System.currentTimeMillis() - all < 600, "every address failing ends the wait at once");
+        check(Route.first(Arrays.asList(failing(5), failing(10)), 5_000, 3_000, new String[1]) == null && System.currentTimeMillis() - all < 2_000, "every address failing ends the wait at once");
+
+        // The address that last carried a channel (its handshake passed) is dialed first the next time.
+        List<String> order = Collections.synchronizedList(new ArrayList<>());
+        Route.Handshake<String> named = (pipe) -> ((FakePipe) pipe).name;
+        check("lan".equals(Route.open(Arrays.asList(keyed("tail", order, failing(5)), keyed("lan", order, after(5, new FakePipe("lan", true)))), 3_000, null, named)), "the second address carried the channel");
+        order.clear();
+        check("lan".equals(Route.open(Arrays.asList(keyed("tail", order, after(5, new FakePipe("tail", true))), keyed("lan", order, after(5, new FakePipe("lan", true)))), 3_000, null, named)) && "lan".equals(order.get(0)), "it is dialed first next time (" + order + ")");
+        Route.forget();
     }
 
     /** Nothing within the window: null after the window; a pipe opening later is closed. */
@@ -106,7 +132,8 @@ public final class DirectRouteTest {
         byte[] phoneSeed = Crypto.newSeed();
         try (FakeWs server = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
             BlockingQueue<String> seen = new ArrayBlockingQueue<>(4);
-            Thread pc = new Thread(() -> { try { seen.offer(pcSide(server, pcSeed, pcPub, Crypto.ed25519Public(phoneSeed))); } catch (Exception error) { seen.offer("pc failed: " + error); } }, "fake-pc");
+            CountDownLatch upgraded = new CountDownLatch(1);
+            Thread pc = new Thread(() -> { try { seen.offer(pcSide(server, upgraded, pcSeed, pcPub, Crypto.ed25519Public(phoneSeed))); } catch (Exception error) { seen.offer("pc failed: " + error); } }, "fake-pc");
             pc.setDaemon(true);
             pc.start();
             AtomicInteger tunnels = new AtomicInteger();
@@ -116,10 +143,11 @@ public final class DirectRouteTest {
                 @Override public void message(Map<String, Object> message) { messages.offer(message); }
                 @Override public void closed() { closed.countDown(); }
             };
+            java.security.MessageDigest.getInstance("SHA-1").digest(Crypto.utf8(Crypto.b64urlStd(new byte[1]))); // warm: FakeWs's upgrade answer stays within CONNECT_MS on a busy machine
             List<String> addresses = Arrays.asList("http://127.0.0.1:" + closedPort(), "http://127.0.0.1:" + server.server.getLocalPort());
-            PeerChannel channel = Route.open(DirectPipe.openers(addresses), Route.DIRECT_MS,
+            PeerChannel channel = Route.open(DirectPipe.openers(addresses), 5_000, // a wide window: a busy machine's first socket can take a second
                     () -> { tunnels.incrementAndGet(); throw new IOException("no tunnel in this test"); },
-                    (pipe) -> PeerChannel.connect(pipe, phoneSeed, "dev_phone", pcPub, listener));
+                    (pipe) -> { upgraded.countDown(); return PeerChannel.connect(pipe, phoneSeed, "dev_phone", pcPub, listener); });
             check(channel.direct() && tunnels.get() == 0, "the handshake ran over the direct pipe, no tunnel opened");
             channel.send(Json.map("t", "o", "s", 1));
             Map<String, Object> reply = messages.poll(5, TimeUnit.SECONDS);
@@ -130,11 +158,12 @@ public final class DirectRouteTest {
     }
 
     /** The PC's side: hello → welcome (signed), auth checked, one frame opened and answered, then the socket closes. */
-    private static String pcSide(FakeWs server, byte[] pcSeed, byte[] pcPub, byte[] phonePub) throws Exception {
-        Socket socket = null;
-        for (int i = 0; i < 200 && socket == null; i++) { socket = server.last; if (socket == null) Thread.sleep(10); }
+    private static String pcSide(FakeWs server, CountDownLatch upgraded, byte[] pcSeed, byte[] pcPub, byte[] phonePub) throws Exception {
+        // The phone has read the upgrade answer, so FakeWs's own thread no longer reads this socket (a fixed 50 ms sleep
+        // raced it on a busy machine and read the head as a frame).
+        if (!upgraded.await(15, TimeUnit.SECONDS)) return "no upgrade";
+        Socket socket = server.last;
         if (socket == null) return "no socket";
-        Thread.sleep(50); // the upgrade answer is written right after accept
         DataInputStream in = new DataInputStream(socket.getInputStream());
         int[] op = new int[1];
         Map<String, Object> hello = Json.object(new String(FakeWs.read(in, op), StandardCharsets.UTF_8));
@@ -195,6 +224,14 @@ public final class DirectRouteTest {
 
     private static Route.Opener after(long ms, Pipe pipe) {
         return () -> { sleep(ms); return pipe; };
+    }
+
+    private static Route.Opener counted(AtomicInteger dialed, Route.Opener open) {
+        return () -> { dialed.incrementAndGet(); return open.open(); };
+    }
+
+    private static Route.Opener keyed(String key, List<String> order, Route.Opener open) {
+        return Route.keyed(key, () -> { order.add(key); return open.open(); });
     }
 
     private static Route.Opener failing(long ms) {
