@@ -1,28 +1,16 @@
-// What a person's device may call (F-52), part 1: the shell's base – who am I (session.info with
-// exactly the person methods; without the right to start chats no chats.create, so their app offers
-// no "+ Chat" that would be refused; their subscriptions go through the one events.subscribe, rpc/handlers/system.ts), the app
-// settings a person's app reads (defaults with their name – never the owner's setup), drafts (none:
-// a person's drafts stay in their browser), system facts without this PC's folder, the agents they
-// see as colleagues (people/access.ts visibleAgents – never another space's agents beyond their
-// chats and reporting lines), their live work (status lines only in the person's chats), their spaces, the people
-// directory (their 1:1 with anyone is chats.direct, rpc-chats.ts), and notifications on their device (pwa.push*: the subscription
-// is bound to that device; pwa/person-push.ts sends a new message of their chats). Every call first checks that
-// the person's token and access still hold (PeopleService.caller).
-// F13: a CEO's session names their role, and their agents and people come whole – they edit agents and manage members
-// (rpc-ceo.ts); the people list then holds everyone, as the owner's does. No agent carries its SYSTEM.md (a CEO reads it
-// with agents.instructions – the owner's own agents' not: rpc-ceo.ts).
-// Owns: these person variants (table.addPerson). Never: runs the owner's handler for a person.
+// What a person's device calls (F-52), the base: who they are, their settings, system facts, agents, live work, spaces and
+// the people directory are the one handlers of those methods (point 22: session.ts, system.ts, org.ts, people.ts work
+// through who calls, rpc/actor.ts). Left here: notifications on their device (pwa.push*: the subscription is bound to that
+// device; pwa/person-push.ts sends a new message of their chats) – the owner's pwa.* live in rpc/handlers/devices.ts, which
+// the people tests' table does not load, so these stay variants – and the helpers the remaining variants share. Every call
+// first checks that the person's token and access still hold (PeopleService.caller).
+// Owns: these person variants (table.addPerson) and caller / usableAgent. Never: runs the owner's handler for a person.
 
-import type { SessionInfo } from '../../shared/api/methods.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
-import { bad, id, input, onlyKeys, optBool, optText } from '../rpc/params.ts';
+import { bad, input, onlyKeys, optText } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
-import { methodsFor, OLD_CAPABILITIES } from '../rpc/handlers/session.ts';
-import { maySeeSpace, mayUseAgent, visibleAgents } from './access.ts';
-import { personActivity } from './events.ts';
-import { allActivity } from '../chat/live.ts';
-import { personSettings, personSystemInfo, viewAgent, viewPerson } from './perspective.ts';
+import { mayUseAgent } from './access.ts';
 
 /** The calling person while their token and access still hold. */
 export function caller(ctx: HandlerContext): Person {
@@ -41,16 +29,6 @@ function pushEndpoint(params: unknown): string | undefined {
 }
 
 export function registerPersonBase(table: HandlerTable): void {
-  table.addPerson('session.info', (_params, ctx) => {
-    const person = caller(ctx);
-    const info: SessionInfo = {
-      kind: 'person', secure: ctx.scope.kind === 'person' && ctx.scope.secure === true, capabilities: OLD_CAPABILITIES.person,
-      ...methodsFor(table, ctx.scope, (method) => method !== 'chats.create' || person.scopes.startChats),
-      person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
-    };
-    return info;
-  });
-  table.addPerson('settings.get', (_params, ctx) => personSettings(ctx.services.settings.get(), caller(ctx)));
   table.addPerson('pwa.pushConfig', (params, ctx) => { caller(ctx); return ctx.extras.pwa.pushConfig(ctx.scope, pushEndpoint(params)); });
   table.addPerson('pwa.pushSubscribe', (params, ctx) => {
     caller(ctx);
@@ -65,30 +43,9 @@ export function registerPersonBase(table: HandlerTable): void {
     return { ok: true };
   });
   table.addPerson('pwa.pushUnsubscribe', (params, ctx) => { caller(ctx); return { ok: true, removed: ctx.extras.pwa.pushUnsubscribe(ctx.scope, pushEndpoint(params)) }; });
-  table.addPerson('ui.state', (_params, ctx) => { caller(ctx); return { drafts: {} }; });
-  table.addPerson('system.info', async (_params, ctx) => { caller(ctx); return personSystemInfo(await ctx.extras.system.info()); });
-  table.addPerson('agents.list', (params, ctx) => {
-    const person = caller(ctx);
-    const archived = optBool(input(params), 'includeArchived') ?? false;
-    const sees = visibleAgents(ctx.services.db, person); // their spaces' agents, those of their chats, their manager and reports
-    const ceo = person.role === 'ceo';
-    return ctx.services.org.list({ includeArchived: archived }).filter((agent) => sees({ ...agent, archivedAt: undefined }))
-      .map((agent) => viewAgent(person.id, agent, ceo));
-  });
-  table.addPerson('agents.activity', (_params, ctx) => personActivity(ctx.services, caller(ctx).id, allActivity(ctx.services.bus, ctx.services.dispatcher.activity()))); // as the event: chat/live.ts
-  table.addPerson('spaces.list', (_params, ctx) => {
-    const person = caller(ctx);
-    return ctx.services.org.spaces().filter((space) => maySeeSpace(person, space.id));
-  });
-  table.addPerson('people.list', (_params, ctx) => {
-    const person = caller(ctx);
-    const ceo = person.role === 'ceo';
-    return (ctx.services.people?.list() ?? []).filter((entry) => ceo || entry.status !== 'revoked').map((entry) => viewPerson(person.id, entry, ceo));
-  });
 }
 
 /** Agents a person may add to chats and give tasks to (their spaces' active agents). */
 export function usableAgent(ctx: HandlerContext, person: Person, agentId: string): boolean {
   return mayUseAgent(person, ctx.services.org.get(agentId));
 }
-

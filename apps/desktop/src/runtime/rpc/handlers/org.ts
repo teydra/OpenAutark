@@ -37,6 +37,10 @@ import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
 import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
+import { personOf } from '../actor.ts';
+import { maySeeSpace, visibleAgents } from '../../people/access.ts';
+import { personActivity } from '../../people/events.ts';
+import { viewAgent } from '../../people/perspective.ts';
 
 /** Who changes an agent through these methods – the person. */
 const PERSON = { by: HUMAN_ID } as const;
@@ -46,7 +50,11 @@ const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills',
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- spaces
-  table.add('spaces.list', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.spaces());
+  table.add('spaces.list', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
+    const person = personOf(ctx);
+    const spaces = ctx.services.org.spaces();
+    return person ? spaces.filter((space) => maySeeSpace(person, space.id)) : spaces;
+  });
   table.add('spaces.save', { agent: 'team', params: {
     type: 'object',
     properties: {
@@ -76,7 +84,13 @@ export function register(table: HandlerTable): void {
   });
 
   // ---------------------------------------------------------------- agents
-  table.add('agents.list', { agent: 'open', params: { type: 'object', properties: { includeArchived: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.org.list({ includeArchived: optBool(input(params), 'includeArchived') ?? false }));
+  table.add('agents.list', { agent: 'open', person: 'member', params: { type: 'object', properties: { includeArchived: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
+    const person = personOf(ctx);
+    const agents = ctx.services.org.list({ includeArchived: optBool(input(params), 'includeArchived') ?? false });
+    if (!person) return agents;
+    const sees = visibleAgents(ctx.services.db, person); // their spaces' agents, those of their chats, their manager and reports
+    return agents.filter((agent) => sees({ ...agent, archivedAt: undefined })).map((agent) => viewAgent(person.id, agent, person.role === 'ceo'));
+  });
   table.add('agents.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.org.require(id(input(params))));
   table.add('agents.instructions', { agent: 'setup', params: {
     type: 'object',
@@ -105,7 +119,11 @@ export function register(table: HandlerTable): void {
     description: 'brings an archived agent back (under its old manager while active, else the person).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => ctx.services.org.restore(id(input(params)), PERSON));
-  table.add('agents.activity', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => allActivity(ctx.services.bus, ctx.services.dispatcher.activity())); // F10: with the runs of the person's other PCs
+  table.add('agents.activity', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
+    const person = personOf(ctx);
+    const all = allActivity(ctx.services.bus, ctx.services.dispatcher.activity()); // F10: with the runs of the person's other PCs
+    return person ? personActivity(ctx.services, person.id, all) : all; // a person: status lines only in their chats (as the event)
+  });
 
   // ---------------------------------------------------------------- runs
   table.add('agents.runs', { agent: 'open', params: {

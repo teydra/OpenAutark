@@ -8,6 +8,8 @@
 // plus the settings file's quiet notice. B-080: system.install (owner) installs a build the way an update does;
 // system.prepareRestart carries the update's version (`to`), so the next start can say whether it landed; since 16.11.2026
 // it answers main's own link only (security.ts fromMain) – every other caller hears that system.install is its way.
+// system.info, settings.get and ui.state answer people of the organisation too (point 22, one handler): version and
+// platform without this PC's folder, defaults with their name (people/perspective.ts), no drafts (theirs stay in their browser).
 // Owns: param checks and scope rules for these methods. Never: business logic – it delegates
 // to extras.system, the settings service and the chat service.
 
@@ -29,7 +31,8 @@ import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CE
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
 import { topicsOf } from '../scopes.ts';
-import { mayHear, stillHere, topicLimit } from '../actor.ts';
+import { mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
+import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsNeed } from '../../security/rpc-needs.ts';
 
@@ -143,7 +146,11 @@ function draftAttachments(value: unknown): Attachment[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('system.info', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.extras.system.info());
+  table.add('system.info', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, async (_params, ctx) => {
+    const person = personOf(ctx);
+    const info = await ctx.extras.system.info();
+    return person ? personSystemInfo(info) : info; // a person's app: version and platform, never this PC's data folder
+  });
   table.add('system.resources', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.extras.system.resources());
   table.add('system.restartReadiness', { agent: 'open', secure: true, params: { type: 'object', description: 'may the app restart now without losing work?', properties: {} } }, (_params, ctx) => ctx.extras.system.restartReadiness());
   table.add('system.prepareRestart', { agent: 'setup', secure: true, params: {
@@ -197,7 +204,11 @@ export function register(table: HandlerTable): void {
       return { language: null };
     }
   });
-  table.add('settings.get', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.settings.get());
+  table.add('settings.get', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
+    const person = personOf(ctx);
+    const settings = ctx.services.settings.get();
+    return person ? personSettings(settings, person) : settings; // a person's app: defaults with their name, never the owner's setup
+  });
   table.add('settings.update', { agent: settingsNeed, params: {
     type: 'object',
     properties: {
@@ -226,7 +237,7 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)));
 
-  table.add('ui.state', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => uiState(ctx));
+  table.add('ui.state', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => (personOf(ctx) ? { drafts: {} } : uiState(ctx))); // a person's drafts stay in their browser
   table.add('ui.saveDraft', { agent: 'open', params: {
     type: 'object',
     properties: {

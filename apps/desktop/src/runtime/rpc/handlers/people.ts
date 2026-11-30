@@ -23,6 +23,8 @@ import { registerPersonWork } from '../../people/rpc-work.ts'; // their files an
 import { registerPersonPane } from '../../people/rpc-pane.ts'; // the tabs shared with them in their chats' areas
 import { registerPersonCeo, saveInput } from '../../people/rpc-ceo.ts';
 import type { PeopleService } from '../../people/service.ts';
+import { viewPerson } from '../../people/perspective.ts';
+import { personOf } from '../actor.ts';
 import { currentCaller } from '../caller.ts';
 import { id, input, onlyKeys, optNum, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -55,11 +57,17 @@ function chatsOf(services: RuntimeServices, personId: string): PersonChat[] {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- the owner (admin)
-  table.add('people.list', { agent: 'open', params: {
+  table.add('people.list', { agent: 'open', person: 'member', params: {
     type: 'object',
     description: 'Owner (and F13 a CEO): every person (the owner first) with devices; a member: the directory (names, titles, managers).',
     properties: {},
-  } }, (_params, ctx) => peopleOf(ctx.services).list()); // the owner's own phones name people too
+  } }, (_params, ctx) => { // the owner's own phones name people too
+    const person = personOf(ctx);
+    const all = peopleOf(ctx.services).list();
+    if (!person) return all;
+    const ceo = person.role === 'ceo'; // F13: everyone whole, as the owner's list; a member the directory without the revoked
+    return all.filter((entry) => ceo || entry.status !== 'revoked').map((entry) => viewPerson(person.id, entry, ceo));
+  });
   table.add('people.save', { agent: 'setup', secure: true, params: {
     type: 'object',
     description: 'Owner: a new person (status invited) or changes to one (name, title, avatar, manager, scopes, role – F13 \'ceo\' puts them at the top unless a manager is named). F13: a CEO adds and edits members, never the owner, another CEO or a role.',
