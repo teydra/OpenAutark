@@ -26,6 +26,7 @@ export const ORIGINS = {
   approvals: { source: 'approvals', label: 'Approval to review' },
   system: { source: 'system', label: 'System' },
   notDone: { source: 'not-done', label: 'Check-in: not done yet' }, // the agent's own heartbeat (runtime/wakes/not-done.ts)
+  quiet: { source: 'quiet', label: 'Quiet lines' }, // a quiet pickup (runtime/chat/quiet-pickup.ts) – known by this, never by its note
 } as const satisfies Record<string, Origin>;
 
 /** The source key of a connected app ('app:<appId>'). */

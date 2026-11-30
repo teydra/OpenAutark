@@ -27,6 +27,7 @@ import { hasPerson, steerOther, steerRelay, steerTurn, type SteerResult } from '
 import type { FoldRetries } from './dispatch-fold.ts';
 import { noteDeferred } from './dispatch-boundary.ts';
 import { abortTurn, type RunEntry, type RunningTurns, type TurnDeps } from './dispatch-runs.ts';
+import { chatWakeKey } from '../chat/delivery-route.ts'; // Einfach-Runde 2 point 25: the chat's one wake key, never built by hand
 
 export const SETTLE_MS = 5000;
 /** How many unseen lines of a chat are read to see whether one of them is the person's. */
@@ -59,14 +60,14 @@ export class IncomingLines {
     if (!taskId && live && (await this.fold(live, conversationId)) !== 'held') {
       if (live.conversationId !== conversationId) {
         this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) }));
-        services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: `chat:${conversationId}` });
+        services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) });
       }
       return;
     }
     // No steer: this chat (task) runs next, after the ones named before; an interrupted turn keeps its
     // wakes for later. The task's own wake comes from the task service, a message needs the chat's wake.
     this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), taskId ? { conversationId, taskId } : { conversationId, person: hasPerson(services, conversationId) }));
-    if (!taskId) services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: `chat:${conversationId}` });
+    if (!taskId) services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) });
     const current = this.runs.get(agentId);
     // Interrupt other work: a turn that started in this chat while we tried to steer already reads
     // the new message; urgent task work cuts off only less urgent work (yields).
@@ -154,7 +155,7 @@ export class IncomingLines {
     const steered = await steerRelay(services, entry, text, mode, () => this.runs.get(agentId) === entry && !entry.controller.signal.aborted);
     if (steered && entry.conversationId !== conversationId) {
       this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) }));
-      services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: `chat:${conversationId}` }); // the pick needs the chat's wake, as urgent() gives it
+      services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) }); // the pick needs the chat's wake, as urgent() gives it
     }
     return steered;
   }

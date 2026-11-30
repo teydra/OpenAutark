@@ -278,7 +278,7 @@ test('S2 fix: a turn that ends without a session leaves the start record of the 
   h.setInstructions('## My role\nDesk work.\nI write tight.'); // no own How I work: the standard's stays above, only my own lines change
   h.state.reply = () => ({ text: '', stop: 'error', error: { code: 'unavailable', message: 'This account is not signed in.' }, session: undefined });
   h.send('Next');
-  assert.equal((await h.turn()).status, 'failed');
+  assert.equal((await h.turn()).status, 'interrupted', 'an account outage is no failure (Einfach-Runde 2 point 3)');
   assert.equal(h.calls[1].session, undefined, 'a fresh session was tried');
 
   h.state.reply = undefined;

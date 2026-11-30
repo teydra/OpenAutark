@@ -108,7 +108,7 @@ ipcRenderer.on(IPC.prepareRestart, async (_event, requestId: unknown) => {
 });
 
 // B-044: the network came back. Main's process has no such event; main forwards it to the runtime as host power 'online'
-// (chat re-delivery, runtime/agents/redelivery.ts). Main takes it from the app window only.
+// (links reconnect, plan readings resume – runtime/main.ts). Main takes it from the app window only.
 window.addEventListener('online', () => { ipcRenderer.send(IPC.online); });
 
 // ------------------------------------------------------------------ the API

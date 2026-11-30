@@ -33,20 +33,11 @@ import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { Task, TaskStatus } from '../../shared/model/tasks.ts';
-import { QUIET_NOTE } from '../chat/quiet-pickup.ts';
+import { isQuietWake } from '../chat/quiet-pickup.ts';
+import { rankOf } from '../wakes/rank.ts'; // Einfach-Runde 2 point 25: the one rank of the wake reasons
 import { GROUP_NOTE } from '../chat/group-wake.ts';
 import { heldBack } from './dispatch-steer.ts';
-
-/** Lower runs first. */
-export const REASON_RANK: Record<WakeReason, number> = {
-  answer: 0, message: 0, manual: 0, // 07.11.2026: lines of people and colleagues before own follow-ups
-  child: 1,
-  task: 3, event: 3, // B-054: an outside event (a new mail) runs where mail ran before as 'task'
-  schedule: 4,
-  retry: 5, review: 5,
-  split: 6, // B-057: a split's run (its own lane) – never a queued wake, so it ranks last
-  fold: 6, // KI-Runde 17.11.2026: a context fold's run (the dispatcher starts it itself) – never a queued wake
-};
+import { isRestartNote } from './restart-note.ts';
 
 export interface WakeGroup {
   conversationId?: string;
@@ -83,21 +74,26 @@ export interface UrgentPick {
   person?: boolean;
 }
 
-function rankOf(reason: WakeReason): number {
-  return REASON_RANK[reason] ?? REASON_RANK.retry;
-}
-
 /** What a chat's plain message wakes ride along with (B-050): a colleague's result in that chat. */
 const CARRIERS: ReadonlySet<WakeReason> = new Set<WakeReason>(['child']);
 
-/** A note that keeps a message wake plain: none, or the un-addressed group line's (chat/group-wake.ts GROUP_NOTE). */
-const plainNote = (wake: Wake): boolean => !(wake.note && wake.note.trim()) || wake.note === GROUP_NOTE;
+/**
+ * A note that keeps a message wake plain: none, or the un-addressed group line's (chat/group-wake.ts GROUP_NOTE) – beside a
+ * restart line a failed turn left (Einfach-Runde 2 point 3: its wake went back; once the chat moved on, it is stale too).
+ */
+const plainNote = (wake: Wake): boolean => {
+  const own = (wake.note ?? '').split('\n\n').filter((part) => part.trim() && !isRestartNote(part)).join('\n\n');
+  return !own || own === GROUP_NOTE;
+};
 
 /** A plain message wake: a line to answer, no task and no note but the pick's (the shape isStaleMessageGroup checks). */
 const plainMessage = (wake: Wake): boolean => wake.reason === 'message' && !wake.taskId && plainNote(wake);
 
-/** A quiet pickup (chat/quiet-pickup.ts: 'review' under quiet:<chat> with QUIET_NOTE, no task) – it too answers the chat's unseen lines. */
-const quietPickup = (wake: Wake): boolean => wake.reason === 'review' && !wake.taskId && wake.note === QUIET_NOTE;
+/**
+ * A quiet pickup (chat/quiet-pickup.ts: a 'review' wake with the quiet origin, no task) – it too answers the chat's unseen
+ * lines. Einfach-Runde 2 point 25: known by its origin, a field – never by its note's words (a reworded note changed routing).
+ */
+const quietPickup = (wake: Wake): boolean => wake.reason === 'review' && !wake.taskId && isQuietWake(wake);
 
 /** What waitsFor checks against the chat's unseen lines: a plain line or a quiet pickup. */
 const answersLines = (wake: Wake): boolean => plainMessage(wake) || quietPickup(wake);
@@ -262,7 +258,7 @@ export function wakeIds(groups: WakeGroup[]): string[] {
 export function notesOf(group: WakeGroup): Array<{ text: string; at: number; reason?: WakeReason }> {
   const review = group.wakes.every((wake) => wake.reason === 'review');
   const notes = group.wakes
-    .filter((wake) => wake.note && wake.note.trim() && (review || wake.note !== QUIET_NOTE))
+    .filter((wake) => wake.note && wake.note.trim() && (review || !isQuietWake(wake)))
     .map((wake) => ({ text: wake.note!, at: wake.createdAt, reason: wake.reason }))
     .sort((a, b) => a.at - b.at);
   return group.aware ? [...notes, group.aware] : notes;
@@ -276,7 +272,7 @@ export function notesOf(group: WakeGroup): Array<{ text: string; at: number; rea
  */
 export function isStaleMessageGroup(chats: Pick<ChatService, 'members' | 'messages'>, agentId: string, group: WakeGroup): boolean {
   if (!group.conversationId || group.taskId) return false;
-  const unseenOnly = (wake: Wake) => (wake.reason === 'message' && plainNote(wake)) || (wake.reason === 'review' && wake.note === QUIET_NOTE);
+  const unseenOnly = (wake: Wake) => (wake.reason === 'message' && plainNote(wake)) || quietPickup(wake);
   if (!group.wakes.every(unseenOnly)) return false;
   try {
     const member = chats.members(group.conversationId).find((item) => item.memberId === agentId && !item.leftAt);

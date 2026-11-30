@@ -115,7 +115,7 @@ test('a plan switched off between the route and the start: the attempt does not 
   assert.deepEqual(w.failovers().map((item) => [item.fromAccount, item.toAccount, item.switchedOff]), [['acc_codex', 'acc_claude', true]]);
 });
 
-test('the only plan is switched off: the turn ends as a visible outage and new work starts when a plan is back', async () => {
+test('the only plan is switched off: the turn is cut, its work waits without a line, and new work starts when a plan is back', async () => {
   const w = world();
   w.service.update('acc_claude', { enabled: false });
   w.scripts.acc_codex = waitsUntilCut;
@@ -124,9 +124,11 @@ test('the only plan is switched off: the turn ends as a visible outage and new w
   w.service.update('acc_codex', { enabled: false });
   const outcome = await ends(first, 'turn 1');
   assert.deepEqual(w.calls, ['acc_codex'], 'nothing else can run it');
-  assert.equal(outcome.status, 'failed');
+  // Einfach-Runde 2 point 3 (owner 30.11.2026: the runtime handles it, it never really aborts): no failure, no line – the wake goes back.
+  assert.equal(outcome.status, 'interrupted');
   assert.equal(outcome.error, 'The account was switched off.');
-  assert.ok(w.chats.messages(w.chat.id).some((message) => message.meta.status?.text.includes('The account was switched off.')), 'the chat says why it stopped');
+  assert.ok(outcome.wait, 'its wake goes back');
+  assert.ok(!w.chats.messages(w.chat.id).some((message) => message.state === 'failed' || message.meta.status?.text.includes('The account was switched off.')), 'nothing goes to the chat');
   w.service.update('acc_claude', { enabled: true });
   assert.equal((await ends(w.run('run_2'), 'turn 2')).status, 'done');
 });

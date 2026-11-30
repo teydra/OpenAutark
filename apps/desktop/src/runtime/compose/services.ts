@@ -35,7 +35,6 @@ import { ChatServiceImpl } from '../chat/service.ts';
 import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
 import { TaskWatcher } from '../tasks/watch.ts';
-import { ChatRedelivery } from '../agents/redelivery.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { SchedulerImpl } from '../schedules/scheduler.ts';
 import { NextDueFile } from '../schedules/next-due.ts'; // B-044: the launcher's next-due.json
@@ -82,7 +81,7 @@ import { Registry } from '../tools/registry.ts';
 import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
 import { DispatcherImpl } from '../agents/dispatcher.ts';
-import { TurnMemoryGate } from '../agents/dispatch-memory.ts';
+import { TurnMemoryGate, supervisorMemory } from '../agents/dispatch-memory.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
@@ -322,7 +321,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.devices = mesh;
   mesh.register(RELAY_METHOD, (params, from) => receiveNotification(s, notifications, params, from));
 
-  const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate() });
+  const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate(supervisorMemory(supervisor)) });
   s.dispatcher = dispatcher;
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)
   // 21.10. 17:09: the person's emergency stop; a stored stop holds the dispatcher before it starts.
@@ -334,7 +333,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskWatcher) s.ownership.start();
-  new ChatRedelivery({ services }).watch(); // B-044: a chat turn that met an outage is delivered again once (agents/redelivery.ts)
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });
   s.relogin = relogin;

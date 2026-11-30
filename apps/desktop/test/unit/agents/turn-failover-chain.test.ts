@@ -61,11 +61,12 @@ test('two failing accounts, then a third that runs: one turn, every failed accou
   assert.deepEqual(h.failovers().map((item) => [item.fromAccount, item.toAccount, item.reason]), [['acc_1', 'acc_2', 'limit'], ['acc_2', 'acc_3', 'unavailable']]);
 });
 
-test('all accounts fail: the chain ends when routing has no other – the turn fails with the last error', async () => {
+test('all accounts fail: the chain ends when routing has no other – the turn is cut and waits for an account (Einfach-Runde 2 point 3: no failure)', async () => {
   const h = chain();
   for (const id of ['acc_1', 'acc_2', 'acc_3']) h.scripts[id] = async () => LIMIT;
   const outcome = await h.run();
-  assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.status, 'interrupted');
+  assert.ok(outcome.wait, 'its wake goes back');
   assert.deepEqual(h.calls, ['acc_1', 'acc_2', 'acc_3'], 'each account once');
   assert.deepEqual(h.excluded.at(-1), ['acc_1', 'acc_2', 'acc_3']);
 });
@@ -78,6 +79,7 @@ test('a tool with unknown effects ends the chain – no further failover', async
     return LOST; // its result never arrived
   };
   const outcome = await h.run();
-  assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.status, 'interrupted', 'an account outage: cut, not failed');
+  assert.match(outcome.wait?.note ?? '', /I check what it already did/, 'it goes back, never repeated blindly');
   assert.deepEqual(h.calls, ['acc_1', 'acc_2']);
 });

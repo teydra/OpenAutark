@@ -1,6 +1,6 @@
 // Durable agent wake queue (table `wakes`). Event wakes are due now; retries/backoff later.
 // Coalescing: wakes for the same agent with the same coalesce key merge into ONE unclaimed
-// row (earliest due time wins, notes are joined, the stronger reason is kept). The key is
+// row (earliest due time wins, notes are joined, the reason that runs first is kept – wakes/rank.ts, the one rank). The key is
 // encoded in the row id (`wk_c<hash>`) so no extra column is needed; claiming renames the row
 // to a unique id (`wk_c<hash>.<unique>`), which frees the key for the next wake while the
 // claimed one runs – and lets release()/reconcile() put it back under its own key.
@@ -17,15 +17,10 @@ import type { Db } from '../db/database.ts';
 import type { Clock, Wake, WakeQueue, WakeRequest } from '../contracts.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { cleanOrigin, mailOriginKey, type Origin } from '../../shared/model/origin.ts';
+import { isRestartNote } from '../agents/restart-note.ts';
+import { strongerReason } from './rank.ts';
 
 type Row = Record<string, unknown>;
-
-/** Higher wins when two wakes merge (a piece's end beats a plain task wake under the same key, so it keeps rank 1). */
-const STRENGTH: Record<WakeReason, number> = {
-  answer: 9, message: 8, child: 6, task: 5, event: 5, schedule: 3, review: 2, retry: 1, manual: 0,
-  split: 0, // B-057: a split's run – never a queued wake
-  fold: 0, // KI-Runde 17.11.2026: a context fold's run – never a queued wake
-};
 
 function mailJson(origin: Origin | undefined): string | null {
   return origin?.mailProvenance || origin?.mailScope
@@ -177,7 +172,7 @@ export class WakeQueueImpl implements WakeQueue {
     for (const id of ids) this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
   }
 
-  release(ids: string[], dueAt?: number, notRun = false): void {
+  release(ids: string[], dueAt?: number, notRun = false, restart?: string): void {
     const agents = new Set<string>();
     for (const id of ids) {
       const row = this.db.get<Row>('SELECT * FROM wakes WHERE id = ?', [id]);
@@ -185,8 +180,10 @@ export class WakeQueueImpl implements WakeQueue {
       const wake = toWake(row);
       this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
       // Back under its own key, merged with anything that arrived meanwhile. A wake that was claimed but not run (the
-      // dispatcher picked another group) does not spend an attempt (B-054 P9 retry budget).
-      this.requeue(notRun ? { ...wake, attempts: Math.max(0, wake.attempts - 1) } : wake, dueAt ?? wake.dueAt);
+      // dispatcher picked another group) does not spend an attempt (B-054 P9 retry budget). Einfach-Runde 2 point 3: a
+      // failed turn's wake carries one restart line – what went wrong last (an older one goes).
+      const back = restart ? { ...wake, note: withRestart(wake.note, restart) } : wake;
+      this.requeue(notRun ? { ...back, attempts: Math.max(0, back.attempts - 1) } : back, dueAt ?? wake.dueAt);
       agents.add(wake.agentId);
     }
     for (const agent of agents) this.changed(agent, dueAt);
@@ -246,7 +243,7 @@ export class WakeQueueImpl implements WakeQueue {
       return;
     }
     const old = toWake(existing);
-    const reason = STRENGTH[wake.reason] > STRENGTH[old.reason] ? wake.reason : old.reason;
+    const reason = strongerReason(old.reason, wake.reason); // the one rank (wakes/rank.ts): what runs first is kept
     const note = released ? joinNotes(wake.note, old.note) : joinNotes(old.note, wake.note);
     const origin = old.origin ?? wake.origin; // the older origin wins, like the chat and the task
     this.db.run(
@@ -283,6 +280,12 @@ export class WakeQueueImpl implements WakeQueue {
       try { listener({ agentId, dueAt }); } catch { /* listeners must not break writers */ }
     }
   }
+}
+
+/** `note` with `line` as its one restart line: older restart lines go – each try says only what went wrong last. */
+function withRestart(note: string | undefined, line: string): string {
+  const kept = (note ?? '').split('\n\n').filter((part) => part.trim() && !isRestartNote(part));
+  return [...kept, line].join('\n\n');
 }
 
 function joinNotes(a: string | undefined, b: string | undefined): string | undefined {

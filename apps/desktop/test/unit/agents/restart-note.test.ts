@@ -73,13 +73,15 @@ test('isRestartNote: only restart lines – a wake note written by someone else 
 });
 
 test('a held split part reads its restart line for the next attempt; a part never held reads none', () => {
-  let now = 1_000_000;
-  const holds = new SplitHolds(() => now, () => undefined);
+  let usable = false;
+  const holds = new SplitHolds(() => usable);
   assert.equal(holds.note('split_a'), undefined);
-  assert.equal(holds.hold('split_a', []), true);
+  assert.equal(holds.hold('split_a', 'ag_tom'), true);
   assert.equal(holds.note('split_a'), restartNote({ cause: 'wait', part: true }));
   assert.match(holds.note('split_a')!, /no account could run it \(a usage limit or an outage\)\. I start again now that an account can run it\.$/);
   holds.clear('split_a');
   assert.equal(holds.note('split_a'), undefined);
-  now += 1;
+  usable = true;
+  assert.equal(holds.hold('split_b', 'ag_tom'), false, 'an account can run it: no hold, its end counts as usual');
+  assert.equal(holds.note('split_b'), undefined);
 });

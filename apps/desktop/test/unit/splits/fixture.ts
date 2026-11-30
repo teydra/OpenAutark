@@ -43,7 +43,14 @@ export class FakeLanes {
 
   constructor(w: () => { splits: SplitServiceImpl; runs: Journal; clock: ManualClock }) { this.w = w; }
 
+  /** Einfach-Runde 2 point 3: like the dispatcher's account gate (agents/dispatch-gate.ts) – while false, no lane starts. */
+  usable = true;
+  accountsUsable(_agentId: string): boolean { return this.usable; }
+  /** An account can run turns again: the gate fires the lanes. */
+  free(): void { this.usable = true; for (const listener of this.listeners) listener(); }
+
   startSplit(input: { agentId: string; splitId: string }): Answer {
+    if (!this.usable) return 'busy';
     const answer = this.answers.shift() ?? 'started';
     if (answer !== 'started') return answer;
     // Like agents/dispatch-lanes.ts: a split still on its lane counts as started; an agent's lanes are capped.

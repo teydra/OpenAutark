@@ -68,7 +68,7 @@ test('statusText: every state word, with the part and a short reason', () => {
   assert.match(text, /^needs you – Engines & accounts: Claude Code \(Main\): sign-in lapsed – accounts\.sign_in starts it/m);
   assert.match(text, /^waits – Engines & accounts: Codex: at its limit until 30 Nov 07:00$/m);
   assert.match(text, /^needs you – Engines & accounts: Gemini: error and no other account runs$/m); // the others hold or lapsed
-  assert.match(text, /^waits – Work waiting to retry: 3 chats retry/m);
+  assert.match(text, /^waits – Work waiting to retry: 3 wakes – each runs again by itself$/m);
   assert.match(text, /^waits – Linked PCs: Laptop: offline/m);
   assert.match(text, /^fallback – Linked PCs: Desk: online, slow link \(900 ms\)/m);
   assert.match(text, /^fallback – Meeting server: connected, its fallback tunnel is used up for today/m);

@@ -122,6 +122,7 @@ export class Supervisor {
   private readonly envFn?: SupervisorDeps['env'];
   private readonly reapFn?: SupervisorDeps['reapOrphans'];
   private readonly active = new Map<number, Lease>();
+  private readonly ends = new Set<(lease: LeaseInfo) => void>();
   private sequence = 0;
 
   /** Set by killAll (shutdown): a spawnAlone still waiting starts nothing – the runtime's exit would kill it at once. */
@@ -222,8 +223,9 @@ export class Supervisor {
     };
     const finish = (code: number | null) => {
       if (idleTimer) clearTimeout(idleTimer);
-      this.active.delete(id);
+      const ended = this.active.delete(id); // 'exit' and 'error' can both arrive: listeners hear one end
       resolveExit(code);
+      if (ended) for (const listener of [...this.ends]) { try { listener(lease); } catch { /* a listener never breaks the end */ } }
       // BEFUND §5: a tree kill reaches a CLI's children only while the CLI lives; one that ended by itself (the normal
       // end after stdin closes) left its background shells, grep and rg running without a parent (12 found 17.11.).
       // Only a turn starts such shells: a process that only read (a quota reading, a model list) lists nothing.
@@ -243,6 +245,12 @@ export class Supervisor {
 
   leases(): LeaseInfo[] {
     return [...this.active.values()].map(({ id, owner, kind, pid, startedAt, lastActiveAt }) => ({ id, owner, kind, pid, startedAt, lastActiveAt }));
+  }
+
+  /** A lease's process ended (the memory gate wakes on it, agents/dispatch-memory.ts); returns the unsubscribe. */
+  onEnd(listener: (lease: LeaseInfo) => void): () => void {
+    this.ends.add(listener);
+    return () => { this.ends.delete(listener); };
   }
 
   async killAll(): Promise<void> {

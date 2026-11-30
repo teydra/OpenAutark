@@ -1,45 +1,31 @@
 // Parts that wait for an account (B-057 S11): a split run that ended because no account could run it (a usage limit or
-// an outage – SplitRunEnd.wait) is queued again WITHOUT using an attempt and starts again after a pause (1 min, doubling
-// up to 30 min). An account that becomes usable or a model that becomes available (agents/outages.ts OutageTracker)
-// makes every held part due at once; one timer per earliest due time pumps then (no polling). A part waits at most a day
-// in all (REDELIVERY_MAX_AGE_MS from its first hold); after that its end counts like any retryable failure. In memory: a
-// restart starts held parts again (reconcile pumps).
-// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – the pause is againIn(holds, PACE.work).
+// an outage – SplitRunEnd.wait) is queued again WITHOUT using an attempt – while no account can run a turn for its agent.
+// Einfach-Runde 2 point 3 (30.11.2026): it waits at the dispatcher's one gate like every wake – a split lane does not start
+// while no account can run it, and the gate fires the lanes the moment one can (agents/dispatch-gate.ts). The own timer,
+// tracker of account changes, doubling pause and day bound are gone: a part never starts, fails and waits in a loop, so
+// nothing has to bound it. A wait end while an account can run the agent (the part's own route failed) counts like any
+// retryable failure (SPLIT_LIMITS.attempts bounds it).
 // A held part's next attempt reads one line why it runs again (note(), agents/restart-note.ts; service.inputFor puts it in its input).
-// Owns: the due times of held parts and their wake-up. Never: starts a part (the runner pumps) or reads its runs.
+// Owns: which parts were held (for that line). Never: starts a part (the runner pumps), keeps a timer or reads its runs.
 
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
-import { REDELIVERY_MAX_AGE_MS } from '../agents/redelivery.ts';
-import { OutageTracker } from '../agents/outages.ts';
 import { restartNote } from '../agents/restart-note.ts';
-import { againIn, PACE } from '../../shared/flow/again.ts';
 
 export const WAIT_TEXT = 'No account can run it right now (a usage limit or an outage); it starts again when one can.';
 
 export class SplitHolds {
-  private readonly until = new Map<string, number>();
-  /** splitId → its first hold and how often it was held. */
-  private readonly since = new Map<string, { at: number; count: number }>();
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private tracker: OutageTracker | undefined;
-  private readonly now: () => number;
-  private readonly due: () => void;
+  /** Parts held since their last real attempt. */
+  private readonly held = new Set<string>();
+  private readonly canRun: (agentId: string) => boolean;
 
-  /** `due`: held parts may start now (the runner pumps). */
-  constructor(now: () => number, due: () => void) {
-    this.now = now;
-    this.due = due;
+  /** `canRun`: could routing take an account for the agent now (Dispatcher.accountsUsable). */
+  constructor(canRun: (agentId: string) => boolean) {
+    this.canRun = canRun;
   }
 
-  /** Holds a part – a minute, doubling with each hold up to 30 min (PACE.work); false once it has waited a day (then its end counts as usual). */
-  hold(splitId: string, _accounts: readonly Account[]): boolean {
-    const now = this.now();
-    const first = this.since.get(splitId)?.at ?? now;
-    if (now - first >= REDELIVERY_MAX_AGE_MS) { this.until.delete(splitId); return false; } // its day is kept: it never waits again
-    const count = (this.since.get(splitId)?.count ?? 0) + 1;
-    this.since.set(splitId, { at: first, count });
-    this.until.set(splitId, Math.min(now + againIn(count, PACE.work), first + REDELIVERY_MAX_AGE_MS));
-    this.arm();
+  /** Holds a part whose run met an outage while no account can run its agent; false: one can – its end counts as usual. */
+  hold(splitId: string, agentId: string): boolean {
+    if (this.canRun(agentId)) return false;
+    this.held.add(splitId);
     return true;
   }
 
@@ -48,56 +34,11 @@ export class SplitHolds {
    * restart); undefined for a part that was never held. Kept until the part ends (clear).
    */
   note(splitId: string): string | undefined {
-    return this.since.has(splitId) ? restartNote({ cause: 'wait', part: true }) : undefined;
+    return this.held.has(splitId) ? restartNote({ cause: 'wait', part: true }) : undefined;
   }
 
-  /** The part is held and not due yet. */
-  waiting(splitId: string): boolean {
-    const at = this.until.get(splitId);
-    return at !== undefined && at > this.now();
-  }
-
-  /** The part ended for good (or runs again): no hold is kept for it. */
+  /** The part ended for good (or runs again after a real attempt): no hold is kept for it. */
   clear(splitId: string): void {
-    this.until.delete(splitId);
-    this.since.delete(splitId);
-  }
-
-  /** Account and model changes (OutageTracker transitions): a change that makes one usable makes every held part due. */
-  watch(initial: { accounts: readonly Account[]; models: readonly ModelInfo[] }): { account(account: Account): void; removed(id: string): void; models(list: ModelInfo[]): void } {
-    this.tracker = new OutageTracker([...initial.accounts], [...initial.models], this.now());
-    return {
-      account: (account) => { if (this.tracker?.account(account, this.now())) this.releaseAll(); },
-      removed: (id) => this.tracker?.removed(id),
-      models: (list) => { if (this.tracker?.models(list)) this.releaseAll(); },
-    };
-  }
-
-  /** Every held part is due now (their day bound keeps counting). */
-  private releaseAll(): void {
-    if (!this.until.size) return;
-    this.until.clear();
-    this.disarm();
-    this.due();
-  }
-
-  /** One timer for the earliest due time; when it fires, the parts due by then are no longer held. */
-  private arm(): void {
-    this.disarm();
-    const next = Math.min(...this.until.values());
-    if (!Number.isFinite(next)) return;
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      const now = this.now();
-      for (const [splitId, at] of this.until) if (at <= now) this.until.delete(splitId);
-      this.arm();
-      this.due();
-    }, Math.max(0, next - this.now()));
-    this.timer.unref?.();
-  }
-
-  private disarm(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
+    this.held.delete(splitId);
   }
 }

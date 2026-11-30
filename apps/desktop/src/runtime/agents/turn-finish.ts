@@ -21,11 +21,11 @@
 // → 'interrupted' (not a stall); any other interrupt → 'failed'; an account limit → 'limit'; an engine error that is no model
 // failure (code 'unavailable': signed out, connection lost, a CLI that could not start; 'cancelled') → 'unavailable' (not a
 // stall either; errorOutcome is shared with turns that fail before the engine, agents/turn.ts).
-// A task turn that only met an outage leaves no failed bubble – one quiet line per outage instead (agents/outage-line.ts); a
-// chat turn without a task that met one is noted for an automatic re-delivery (B-044, redelivery.ts; B-059 C9: a usage limit
-// too) – B-080 wave 3: one quiet Paused line on its first attempt, no red bubble; partial text or files keep the bubble, and
-// every failure nothing retries by itself keeps its bubble and Retry (a chat turn's; a task turn's failure stays in the run
-// journal). B-083: the retry gets the engine error without its retry hint (accounts/failure.ts holds the cooling).
+// Einfach-Runde 2 point 3 (owner 30.11.2026: "it never really aborts"): a turn that met an account outage – a usage limit,
+// nothing reachable – is no failure: its run ends 'interrupted', nothing goes to the chat (no failed bubble, no Paused line;
+// its partial text stays in the run journal) and its wake goes back (TurnOutcome.wait, waitAfter) to run the moment an
+// account can. A timeout or internal error goes back too but keeps its bubble; every failure nothing retries by itself
+// keeps its bubble and Retry (a chat turn's; a task turn's failure stays in the run journal).
 // The native session, its turn record, the volatile-delta record and the repair notes (invalid ```ui blocks, blocks to a chat
 // I am no member of) are keyed by the turn's thread. An interrupted run keeps why it was cut (its abort reason) as its error.
 // B-057 S9: a split's turn (plan.split) has no cursor, outage lines or ownership, no compaction pass; kept: its session under
@@ -49,10 +49,11 @@ import { awaitsAnswer, journalAnswer } from './publishing.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
 import { chatBlocks, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords } from './net-repeat.ts';
-import { isOutage } from './outages.ts';
-import { outageLine, pausedLine } from './outage-line.ts';
-import { noteChatOutage } from './redelivery.ts';
-import { accountName } from './restart-note.ts';
+import { healsItself, isOutage } from './outages.ts';
+import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
+import { effectsKnown } from '../context/recent-actions.ts';
+import { clockText, profileZone } from '../context/time.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import { SessionStore } from './sessions.ts';
 import { recordTurn } from './native-turns.ts';
 import { recordStart } from './session-key.ts'; // S2
@@ -130,6 +131,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     ...(attempt.toolCalls > 0 ? { steps: attempt.toolCalls } : attempt.reasoning?.trim() ? { thought: true } : {}),
   };
   let finalMessage: Message | undefined;
+  let wait: TurnOutcome['wait']; // Einfach-Runde 2 point 3: the wake goes back (dispatch-runs.ts)
+  let paused = false; // an account outage: no failure, no line – the run is cut and its work goes on
   // B-050 round 4: how far chat.read showed this turn its own chat completely – seen, like its input, once it ends done.
   const readTo = takeTurnRead(services, request.runId, conversationId);
 
@@ -201,33 +204,28 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const partial = chatBlocks(attempt.streamed, { final: true }).rest;
     answer = attempt.streamed;
     const files = result.files ?? [];
-    // B-044: a chat turn that met an outage – B-059 C9: or a usage limit – is delivered again once an account is usable
-    // (redelivery.ts); B-080 wave 3: its attempt number there (0: not queued). B-083: without the engine's retry hint.
-    const retry = !plan.task && conversationId && (stop === 'error' || stop === 'limit')
-      ? noteChatOutage(services, { agentId, conversationId, runId: request.runId, cursor: plan.memberCursor, error: withoutRetryHint(result.error), toolCalls: attempt.toolCalls, engine: accountName(turn.account) }) : 0;
-    const outage = stop !== 'interrupted' && isOutage(stop === 'limit' ? 'limit' : errorOutcome(result.error)) && (Boolean(plan.task) || retry > 0);
+    // Einfach-Runde 2 point 3: a turn that met an account outage, a usage limit or a transient engine error puts its wake
+    // back (dispatch-runs.ts) – a chat's, a task's, a chat-free one's; an account outage always (owner: it never really
+    // aborts), a transient error unless a tool ran whose effect is unknown.
+    const error = stop === 'limit' ? result.error ?? { code: 'rate_limited' as const, message: 'The usage limit of this account was reached.' } : result.error;
+    wait = stop === 'error' || stop === 'limit'
+      ? waitAfter(services, plan, error, attempt.toolCalls === 0 || effectsKnown(services, request.runId, attempt.toolCalls), accountName(turn.account)) : undefined;
+    paused = wait !== undefined && accountOutage(error); // its wake goes back: no line, no failure
     // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing – the live
-    // bar simply ends). Other interrupts and outages without text leave nothing behind; a task turn's failure stays in
-    // the run journal (an outage still gets its line).
+    // bar simply ends). Other interrupts leave nothing behind; an account outage leaves no line at all – no failed bubble,
+    // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
+    // in the run journal.
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
     const shown = member && !plan.task && !plan.split;
-    const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : outage && !partial);
-    // One quiet line per outage (T06): a task's by its ledger, a chat turn's on its first attempt there (B-080 wave 3).
-    const pause = () => {
-      const reason = stop === 'limit' ? 'a usage limit was reached' : result.error?.message;
-      if (plan.task) outageLine(services, plan.task, reason, request.runId);
-      else if (retry === 1 && member) pausedLine(services, conversationId!, reason, { runId: request.runId, authorId: agentId });
-    };
+    const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
     if (goes) {
-      if (outage) pause();
+      // nothing goes to the chat
     } else if (shown) {
       finalMessage = services.chats.postAgentMessage(conversationId!, agentId, request.runId, {
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
         meta: { ...meta, error: stop === 'interrupted' ? undefined : (result.error?.message ?? 'The turn failed.') },
       });
-    } else if (outage) {
-      pause(); // its partial text stays in the run journal, the outage still gets its line
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
     const late = plan.callId && member && conversationId ? toCallChat(chatBlocks(attempt.streamed, { final: true }).blocks, conversationId, out) : '';
@@ -236,7 +234,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   const visibility: AnswerVisibility = finalMessage || out?.posted.length ? 'notify' : 'internal';
   journalAnswer(services, request.runId, answer, visibility, finalMessage?.id);
 
-  const status = runStatus(stop);
+  const status: RunStatus = paused ? 'interrupted' : runStatus(stop); // an account outage is no failure: the run was cut, its work goes on
   const cost = priceTurn(services, turn, attempt, request.runId);
   saveRunCost(services, request.runId, cost.run);
   services.runs.finish(request.runId, {
@@ -246,7 +244,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     inputTokens: attempt.usage.inputTokens || undefined, outputTokens: attempt.usage.outputTokens || undefined, ...runTokens(attempt), // B-089
     costUsd: cost.run.costUsd, costBasis: cost.run.basis, notionalUsd: cost.run.notionalUsd,
     // B-080 wave 3: an interrupted run keeps why (its abort reason: a shutdown, an important line, model.set now, the Stop).
-    error: status === 'failed' ? (result.error?.message ?? 'The turn failed.') : status === 'interrupted' ? (request.signal.reason as Error | undefined)?.message : undefined,
+    error: status === 'failed' ? (result.error?.message ?? 'The turn failed.') : paused ? result.error?.message ?? 'A usage limit was reached.' : status === 'interrupted' ? (request.signal.reason as Error | undefined)?.message : undefined,
     summary: summaryOf(finalMessage?.body ?? said),
   });
 
@@ -281,14 +279,40 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
-  return { runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' ? result.error?.message : undefined };
+  return { runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' || paused ? result.error?.message : undefined, ...(wait ? { wait } : {}) };
 }
 
-/** B-083: the engine error for the chat retry, without its retry hint (the account's cooling holds it, accounts/failure.ts). */
-function withoutRetryHint(error: WorkforceErrorData | undefined): WorkforceErrorData | undefined {
-  if (!error || error.retryAfterMs === undefined) return error;
-  const { retryAfterMs: _hint, ...rest } = error;
-  return rest;
+/** Einfach-Runde 2 point 3: an account outage – a usage limit, nothing reachable, no setup to change (errorOutcome) – is no failure of the work. */
+export function accountOutage(error: Pick<WorkforceErrorData, 'code' | 'details'> | undefined): boolean {
+  return isOutage(errorOutcome(error));
+}
+
+/**
+ * Einfach-Runde 2 point 3: whether a failed main-lane turn's wake goes back, with the restart line it then carries
+ * (restart-note.ts: what went wrong, when). An account outage always goes back (owner 30.11.2026: it never really
+ * aborts) – after a tool whose effect is unknown its line says the turn was cut and the agent checks what it already
+ * did, so nothing is repeated blindly; another failure that heals itself (outages.ts healsItself: a timeout, an internal
+ * error) only when nothing ran whose effect is unknown (`known`). A split's part is the split service's (splits/holds.ts).
+ * `engine`: the account that failed, by name.
+ */
+export function waitAfter(services: RuntimeServices, plan: Pick<TurnPlan, 'split' | 'task'>, error: WorkforceErrorData | undefined, known = true, engine?: string): TurnOutcome['wait'] {
+  if (plan.split || !error || !healsItself(error)) return undefined;
+  const outage = accountOutage(error);
+  if (!known && !outage) return undefined;
+  let zone: string | undefined;
+  try { zone = profileZone(services); } catch { zone = undefined; }
+  let message = '';
+  try { message = error.message ? services.secrets.redact(error.message) : ''; } catch { message = ''; }
+  const at = clockText(services.clock.now(), zone);
+  const on = plan.task ? { on: excerpt(plan.task.title, 60) } : {};
+  if (!known) return { note: restartNote({ cause: 'cut', at, ...on, detail: [engine, message].filter(Boolean).join(': ') || 'no account could go on' }) };
+  const cause = causeOf(error);
+  return {
+    note: restartNote({
+      cause, at, ...(engine ? { engine } : {}), ...on,
+      ...(typeof error.details?.quietMs === 'number' ? { quietMs: error.details.quietMs } : {}), ...(DETAILED.has(cause) && message ? { detail: message } : {}),
+    }),
+  };
 }
 
 function isMember(services: RuntimeServices, conversationId: string, agentId: string): boolean {

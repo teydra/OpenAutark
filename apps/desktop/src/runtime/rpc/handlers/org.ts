@@ -35,7 +35,6 @@ import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, o
 import { scopeHas } from '../table.ts';
 import { splitPlace } from '../../people/events.ts';
 import { staleBase } from '../../root/text-doc.ts';
-import { clearChatRetry } from '../../agents/redelivery.ts';
 import { homeOnOwnPcs } from '../../agents/own-homes.ts';
 import { readAgentLog } from '../../runs/log.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
@@ -220,8 +219,6 @@ export async function cancelRunHere(services: Pick<HandlerContext['services'], '
   if (!turn && !open) return run ? 'ended' : undefined;
   const agentId = turn?.agentId ?? run!.agentId;
   const conversationId = turn ? turn.conversationId : run!.conversationId;
-  const chatOnly = turn ? !turn.taskId && !turn.split : !run!.taskId && !run!.splitId;
-  if (conversationId && chatOnly) clearChatRetry(services, agentId, conversationId);
   if (dispatcher.cancelRun) return await dispatcher.cancelRun(runId) ? 'stopped' : 'ended';
   await dispatcher.interrupt(agentId, conversationId);
   return 'stopped';
