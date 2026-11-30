@@ -145,6 +145,26 @@ test('a wake failure rolls back its row and marker, so the next start retries', 
   assert.equal(f.queue.pending(), 1);
 });
 
+test('Einfach-Runde 2 point 13: a changed standard reaches an agent with its own "# How I work" once, before and after kept in prompts/updates', (t) => {
+  const f = setup(); t.after(f.done);
+  const texts: Record<string, string> = { mine: '# How I work\nMy own way.\n\n## My role\nWriter.', plain: '## My role\nEditor.', manager: '# How I work\nLead my way.' };
+  f.agents([{ id: 'manager', template: 'manager' }, { id: 'mine' }, { id: 'plain' }] as Agent[]);
+  Object.assign(f.s.org, { instructions: (id: string) => texts[id] ?? '' });
+  f.ship(DEFAULT); reviewPromptOverrides(f.s);
+  assert.equal(f.queue.pending(), 0, 'the first look only records the default');
+  f.ship(NEXT); reviewPromptOverrides(f.s); reviewPromptOverrides(f.s);
+  assert.equal(f.queue.list('plain').length, 0, 'the standard reaches an agent without its own part by itself');
+  assert.equal(f.queue.list('manager').length, 0, 'a manager follows standard-manager, not standard-agent');
+  const [wake] = f.queue.list('mine');
+  assert.equal(f.queue.list('mine').length, 1, 'once');
+  assert.equal(wake.reason, 'review');
+  const was = promptUpdateReference(f.s.paths, 'standard-agent', DEFAULT);
+  const now = promptUpdateReference(f.s.paths, 'standard-agent', NEXT);
+  assert.ok(wake.note!.includes(was) && wake.note!.includes(now));
+  assert.equal(readFileSync(was, 'utf8'), `${DEFAULT}\n`);
+  assert.equal(existsSync(f.file('standard-agent')), false, 'no override is written');
+});
+
 test('every overridable shipped prompt has its own reference and review source', (t) => {
   const f = setup(); t.after(f.done);
   for (const name of OVERRIDABLE) { f.ship(`${DEFAULT} ${name}`, name); f.own(`Custom ${name}`, name); }

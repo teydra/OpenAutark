@@ -789,9 +789,10 @@ rewords every scheduled message – an agent's too, still posted under its name 
   agent's plus a section. **The standard's "# How I work" is read at prompt time** (`context/prompt-stable.ts systemMdText`
   → `org/standard.ts standardHow`: the shipped file or the person's own in `<data>/prompts`, rendered, of the agent's kind)
   and stands on top of the agent's own text in "# My SYSTEM.md", unless the file begins with an own "# How I work" – then
-  that stands instead and no release changes it. A new release therefore reaches every agent with its next turn (the
-  changed lines reach a resumed session as the stable prompt's was / now delta), a changed kind (a first report, the last
-  one gone) the same way, and nothing wakes or rewrites anyone. In its first turn the hire makes the file its own (skill
+  that stands instead and no release changes it (Einfach-Runde 2: such an agent hears once that its kind's standard
+  changed, with both texts in `prompts/updates/` – `context/prompt-updates.ts tellOwnWays`). A new release therefore
+  reaches every agent with its next turn (the changed lines reach a resumed session as the stable prompt's was / now
+  delta), a changed kind (a first report, the last one gone) the same way, and nothing rewrites anyone. In its first turn the hire makes the file its own (skill
   `system-prompt`); the creator's first line is the brief for that. Files from before (each ended in one comment
   `<!-- Autark standard: <kind> · <rev8>` holding the standard) need no migration: every HTML comment is dropped from what a
   model reads (`agent-core/prompt.ts coreInstructions`), their old "# How I work" copy stays the agent's own text, and the
@@ -935,7 +936,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   through 0.3.14 first, then 0.3.20 (§3 Database). Global overrides in `prompts/` (`context/prompt-updates.ts`, kv `prompt-defaults`): untouched copies
   follow a shipped revision, custom versions get one durable review request for the team's reviewer (its manager, else
   the top agent, on the PC it runs on). Full reference texts live in `prompts/updates/<name>-<sha256>.md`; no custom
-  prompt is automatically overwritten. A review can adopt, adapt or keep the current text.
+  prompt is automatically overwritten. A review can adopt, adapt or keep the current text. The same store tells an agent
+  whose SYSTEM.md has its own "# How I work" once when its kind's shipped standard changed (before / after references).
 * **Fortbildungen / trainings** (B-086) are gone since 14.11.2026: a lesson for agents that already work is a change of
   the standard (`prompts/standard-*.md`), and the prompt builder (`org/standard.ts`, above) brings it to every agent
   once with its next turn – becoming a lead too (since B-092 without a wake of its own). Mode files (`resources/modes/*.md`) stay the live channel for every

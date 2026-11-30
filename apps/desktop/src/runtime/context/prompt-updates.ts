@@ -1,6 +1,10 @@
 // Owns: following shipped prompt revisions for global overrides and one durable review request per edited default.
 // B-080: the team's reviewer (its manager, else the top agent) gets the offer on the PC it runs on – when it is at home
 // on another CEO PC, this PC offers nothing, so one agent reviews a synced prompt.
+// Einfach-Runde 2 point 13: the one place for "a default changed under an edited copy" – also the standard's "# How I
+// work" under an agent's own one in its SYSTEM.md (tellOwnWays; the old comment, checksum and swap in every SYSTEM.md went
+// in round Schlank). Both texts are kept once under <data>/prompts/updates (a synced folder, and rebuilt here from the
+// shipped resources and the kv record of the last default when missing).
 // Never: overwrites customized prompts, calls a model directly, or puts custom text or secret values in references.
 
 import { createHash } from 'node:crypto';
@@ -11,6 +15,9 @@ import { readText, writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, type PromptName } from './templates.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
+import { kindOf } from '../../shared/model/agent-kind.ts';
+import { standardName } from '../org/standard.ts';
+import { ownHowIWork } from '../org/system-parts.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'clock' | 'paths' | 'org' | 'wakes' | 'log'>;
 interface DefaultState { text: string; offered?: string }
@@ -23,6 +30,34 @@ export function promptUpdateReference(paths: Pick<Paths, 'data'>, name: PromptNa
   const file = path.join(paths.data, 'prompts', 'updates', `${name}-${revision(cleaned)}.md`);
   writeAtomic(file, `${cleaned}\n`);
   return file;
+}
+
+/**
+ * Einfach-Runde 2 point 13: the standard's "# How I work" of a kind (`name`: standard-agent / standard-manager) changed
+ * from `before` to `after` – the agents of that kind whose SYSTEM.md begins with their own "# How I work" (it stands
+ * instead of the standard, so the change does not reach them by itself) hear it once, with both texts as references in
+ * prompts/updates (promptUpdateReference – the one store for "a default changed under an edited copy"). An agent at home
+ * on another PC hears it there.
+ */
+function tellOwnWays(s: Services, name: PromptName, before: string, after: string): void {
+  if (name !== 'standard-agent' && name !== 'standard-manager') return;
+  const active = s.org.list().filter((agent) => agent.archivedAt === undefined);
+  const own = (id: string): boolean => { try { return ownHowIWork(s.org.instructions(id)).how !== ''; } catch { return false; } };
+  const told = active.filter((agent) => standardName(kindOf(agent, active)) === name && !homeElsewhere(s, agent.id) && own(agent.id));
+  if (!told.length) return;
+  const was = promptUpdateReference(s.paths, name, before);
+  const now = promptUpdateReference(s.paths, name, after);
+  for (const agent of told) {
+    s.wakes.wake({
+      agentId: agent.id, reason: 'review', coalesceKey: `standard-update:${agent.id}:${revision(after)}`,
+      note: [
+        `The team's standard "# How I work" for agents like me changed with this release. My SYSTEM.md begins with my own "# How I work", which stands instead of it, so the change does not reach me by itself.`,
+        `Before: ${was}`, `Now: ${now}`,
+        'I compare the two and take into my own text what helps my work, keeping what is mine; when nothing helps, I leave it as it is.',
+      ].join('\n'),
+      origin: { source: `system-prompt:${name}`, label: `Standard update: ${name}` },
+    });
+  }
 }
 
 /** Runtime start: ordinary defaults follow the release; edited global prompts go to the team's manager for review. */
@@ -43,7 +78,10 @@ export function reviewPromptOverrides(s: Services): void {
       if (!custom || custom === text || custom === previous?.text) {
         // An untouched copy of an older shipped file is still a default, even when its comments or line ends differ.
         if (custom && custom !== text) writeAtomic(ownFile, `${text}\n`);
-        state.set(NS, name, { text, ...(previous?.offered ? { offered: previous.offered } : {}) }, s.clock.now());
+        s.db.tx(() => {
+          if (previous?.text && previous.text !== text) tellOwnWays(s, name, previous.text, text);
+          state.set(NS, name, { text, ...(previous?.offered ? { offered: previous.offered } : {}) }, s.clock.now());
+        });
         continue;
       }
       const hash = revision(text);
