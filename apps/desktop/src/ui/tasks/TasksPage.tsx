@@ -1,13 +1,15 @@
-// The Tasks page (Quests round 20.11.2026; owner 19.11.2026: "das alles in einen bringen"): one page instead of My
-// day and Work. Its head is the day line (owner 23.11.2026, DayLine.tsx): ‹ the days as circles ›, a small month, and
-// Day | Week (one column: Tasks | Calendar as two symbols). The list on today: "Next" (the next appointments,
-// DayPreview.tsx), the input line, on a phone or in the side pane the quests as chips, "For you", "Done today" and "At
-// work"; on another day that day's lines instead (a past day only to read: no input line, the calendar takes no clicks
-// or drags). Beside it the calendar, or the open to-do's or quest's detail in its place – the list never moves. The
-// view and the chosen day stay across a switch to the chats (page-state.ts settleKept / keepView). One column (a
-// phone, the side pane, a narrow window) shows the list or the calendar, and a detail as a view of its own with ×. The
-// main zone's selection lives in the route, its day in the route's ?date= and kept in page-state.ts, the
-// pane's in the pane. The quest column is the sidebar on a computer (QuestNav.tsx).
+// The Tasks page – the work surface (Quests round 20.11.2026; owner 19.11.2026: "das alles in einen bringen"; rebuild
+// tasks P5, plan §2.4–2.6, 30.11.2026): one page instead of My day and Work. Its head is the day line (owner 23.11.2026,
+// DayLine.tsx): ‹ the days as circles ›, a small month, and Day | Week (one column: Tasks | Calendar as two symbols). The
+// list on today: "Next" (the next appointments, DayPreview.tsx), the one field ("What should be done?" – TaskInput.tsx,
+// its receiver chip the person's assistant by default), on a phone or in the side pane the quests as chips, and the lists
+// by state – Needs you · Yours · Working · Waiting · Done today (TaskLists.tsx, page-model.ts pageLists); on another day
+// that day's lines instead (a past day only to read: no field, the calendar takes no clicks or drags). Beside it the
+// calendar, or the open task's view in its place (TaskView.tsx: head, parts, the log with the same field at its bottom) –
+// the list never moves. The view and the chosen day stay across a switch to the chats (page-state.ts settleKept /
+// keepView). One column (a phone, the side pane, a narrow window) shows the list or the calendar, and a task as a view of
+// its own with ×. The main zone's selection lives in the route, its day in the route's ?date= and kept in page-state.ts,
+// the pane's in the pane. The quest column is the sidebar on a computer (QuestNav.tsx). The phone's Tasks tab is this page.
 // Owns: the page's layout and what it hands its parts. Never: data of its own (page-data.ts, lib/store.ts,
 // lib/day-store.ts) or the parts' markup.
 
@@ -18,29 +20,27 @@ import { calendarWindow, dayClock, dayRange, dayZone, loadDay } from '../lib/day
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { Header } from '../lib/header.tsx';
 import { isMobile, todoClock, todos } from '../lib/store.ts';
-import { AtWork } from './AtWork.tsx';
 import { hiddenSources, watchSources } from './calendar-sources.ts';
 import { DayLine } from './DayLine.tsx';
 import { busyDays, dayAgenda, nextUp } from './day-preview.ts';
 import { DayList, NextUp } from './DayPreview.tsx';
 import { lineDays, windowSpan } from './day-strip.ts';
-import { cardAsks, waitingCards } from '../../shared/model/waiting-cards.ts';
-import { ForYou } from './ForYou.tsx';
-import { WaitingOnYou } from './WaitingOnYou.tsx';
+import { waitingCards } from '../../shared/model/waiting-cards.ts';
 import { finished, runningTasks, taskIndex, watchFinished } from './page-data.ts';
-import { atWork, childrenOf, questLines, type QuestLine } from './page-model.ts';
+import { childrenOf, pageLists, questLines, type QuestLine } from './page-model.ts';
 import { calendarSpan, closeDetail, followRouteDay, keepView, linePaged, oneColumn, openDetail, otherOnly, routePart, selected, settleKept, shownDay, type PageScope } from './page-state.ts';
-import { QuestDetail } from './QuestDetail.tsx';
 import { startQuest } from './QuestNav.tsx';
 import { ensureSchedules, schedules } from './schedules.ts';
 import { TaskCalendar } from './TaskCalendar.tsx';
 import { TaskInput } from './TaskInput.tsx';
+import { TaskLists } from './TaskLists.tsx';
+import { TaskView } from './TaskView.tsx';
 import { useTask } from './task-cache.ts';
 import { searchHits, searchState, taskSearch, useFound } from './task-search.ts';
 import { taskMenu } from './task-menu.ts';
-import { asView, TodoDetail } from './TodoDetail.tsx';
 import { TodoRow } from './TodoRow.tsx';
 import { shiftDate } from './when-text.ts';
+import { asView } from './work-model.ts';
 
 /** Wide enough for the list and the calendar side by side. */
 const WIDE_PX = 720;
@@ -79,12 +79,12 @@ function QuestChips(props: { scope: PageScope; index: ReadonlyMap<string, Task> 
     <div class="quest-chips">
       {lists.withYou.map((line) => <QuestChip key={line.quest.id} scope={props.scope} line={line} />)}
       {lists.other > 0 && <button type="button" class="quest-chip" aria-pressed={otherOnly.value} onClick={() => { otherOnly.value = !otherOnly.value; }}>Other</button>}
-      <button type="button" class="quest-chip add" onClick={() => startQuest(props.scope)}>+ Quest</button>
+      <button type="button" class="quest-chip add" onClick={() => startQuest(props.scope)}>+ Task with parts</button>
     </div>
   );
 }
 
-/** While the search holds words: what it finds, in place of For you and At work. */
+/** While the search holds words: what it finds, in place of the lists. */
 function Found(props: { scope: PageScope; index: ReadonlyMap<string, Task>; selected: string | null; now: number }) {
   const query = taskSearch.value.query;
   const hits = searchHits(props.index.values(), useFound(query), query);
@@ -136,7 +136,10 @@ export function TasksPage(props: { scope?: PageScope }) {
   const fetched = useTask(open ?? undefined);
   const openTask = open ? index.get(open) ?? fetched : undefined;
   const owner = scope === 'main' ? routePart().owner : undefined;
-  const groups = useMemo(() => atWork(index, runningTasks.value, schedules.value, dayStart, owner, children), [index, runningTasks.value, schedules.value, dayStart, owner, children]);
+  const lists = useMemo(() => pageLists({
+    index, todos: todos.value, finished: finished.value, cards, running: runningTasks.value, schedules: schedules.value, now, dayStart, dayEnd,
+    otherOnly: otherOnly.value, children, ...(owner ? { owner } : {}),
+  }), [index, todos.value, finished.value, cards, runningTasks.value, schedules.value, Math.floor(now / 60_000), dayStart, dayEnd, otherOnly.value, children, owner]);
   const windowList = calendarWindow.value?.list;
   const windowTasks = windowList?.tasks;
   const lookup = (id: string) => index.get(id) ?? windowTasks?.find((task) => task.id === id);
@@ -148,9 +151,9 @@ export function TasksPage(props: { scope?: PageScope }) {
 
   const close = () => closeDetail(scope);
   const searching = scope === 'main' && taskSearch.value.query.trim() !== '';
-  const detail = open && (questOpen
-    ? <QuestDetail scope={scope} quest={questOpen} todos={children.get(questOpen.id) ?? []} schedules={schedules.value} now={now} onClose={close} />
-    : <TodoDetail key={open} scope={scope} task={openTask} quest={parent?.kind === 'quest' ? parent : undefined} now={now} onClose={close} />);
+  const detail = open && (
+    <TaskView key={open} scope={scope} task={openTask} {...(parent ? { parent } : {})} parts={children.get(open) ?? []} schedules={schedules.value} now={now} onClose={close} />
+  );
   const calendar = (
     <TaskCalendar scope={scope} date={date} today={today} span={wide ? calendarSpan.value : 'day'} lookup={lookup} hidden={hiddenSources.value} now={now} readOnly={past} todayButton={!wide} {...(questOpen ? { quest: questOpen } : {})} />
   );
@@ -162,11 +165,7 @@ export function TasksPage(props: { scope?: PageScope }) {
       {searching ? <Found scope={scope} index={index} selected={open} now={now} /> : !onToday ? (
         <DayList scope={scope} date={date} today={today} lines={dayAgenda(rows, windowList?.agentRuns ?? [], date, zone, lookup, hiddenSources.value)} />
       ) : (
-        <>
-          <WaitingOnYou scope={scope} cards={cards} now={now} />
-          <ForYou scope={scope} todos={todos.value} hidden={cardAsks(cards)} finished={finished.value} index={index} selected={open} now={now} dayStart={dayStart} dayEnd={dayEnd} />
-          <AtWork scope={scope} groups={groups} schedules={schedules.value} index={index} {...(owner ? { owner } : {})} now={now} />
-        </>
+        <TaskLists scope={scope} lists={lists} index={index} selected={open} now={now} {...(owner ? { owner } : {})} />
       )}
     </section>
   );

@@ -1,8 +1,8 @@
-/* A to-do's or quest's detail on the Tasks page, where the calendar was (ui/tasks/TodoDetail.tsx, QuestDetail.tsx,
-   TodoWidget.tsx, TaskEdit.tsx): the top row (its quest, ⋯, ×), the head part – title 15 px (edited where it stands:
-   the caret shows as a ring around it, the box never changes), chips (a person's time chip opens the time field
-   under it), notes, the tool – which scrolls by itself up to a bit over half the column, and under it the task's own
-   thread (chat/TaskThread.tsx) filling the rest with its slim line at the bottom. Notes' headings are never larger than
+/* A task's view on the Tasks page, where the calendar was (ui/tasks/TaskView.tsx, TodoWidget.tsx, TaskEdit.tsx): the
+   top row (the task it is a part of, ⋯, ×), the head – title 15 px (edited where it stands: the caret shows as a ring
+   around it, the box never changes), chips (a person's time chip opens the time field under it), notes, the tool, the
+   parts – which scrolls by itself, and under it the task's log (chat/TaskThread.tsx) filling the rest with the same
+   field at the bottom ("Write in this task…"). Notes' headings are never larger than
    the title (markdown.css .task-notes). The record widget's big teleprompter shows only while it records; before, its
    script reads like the notes.
    Owns: task-detail, detail-*, todo-tool, time-field, quest-* of the detail. Never: the thread's own rules
@@ -14,11 +14,14 @@
 .detail-quest:hover:not(.plain) { background: var(--hover); }
 .detail-quest-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .detail-gap { flex: 1 1 auto; }
-.detail-body { display: flex; flex-direction: column; flex: 0 1 auto; gap: 12px; max-height: 58%; padding: 14px 16px 12px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.task-detail.quest .detail-body { max-height: 64%; }
-/* on a phone the scroll area takes all the height the thread under it does not need: its 58 % cap left the rest as empty space between the notes and the thread (Mika, S9 27.11.2026) */
+/* rebuild tasks P5: the log is the task's place – on a computer the head scrolls by itself in at most about half the view
+   (more for the person's own to-do, whose tool is its work, and for a task with parts, for its list), the log fills the rest */
+.detail-body { display: flex; flex-direction: column; flex: 0 1 auto; gap: 12px; max-height: 45%; padding: 14px 16px 12px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.task-detail.quest .detail-body { max-height: 55%; }
+.task-detail.own .detail-body { max-height: 58%; }
+/* on a phone the scroll area takes all the height the log under it does not need: a fixed cap left the rest as empty space between the notes and the log (Mika, S9 27.11.2026) */
 .mobile-shell .task-detail .detail-body, .mobile-shell .task-detail.quest .detail-body { flex: 1 1 0; max-height: none; }
-.mobile-shell .task-detail > .task-thread { flex: 0 1 auto; min-height: 0; max-height: 45%; } /* its 240 px floor is the desktop's: here the thread is as high as its history and slim line need */
+.mobile-shell .task-detail > .task-thread { flex: 0 1 auto; min-height: 0; max-height: 45%; } /* its 260 px floor is the desktop's: here the log is as high as its lines and the field need */
 .detail-missing { display: grid; flex: 1 1 auto; place-items: center; }
 .detail-title { margin: 0; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .detail-title[contenteditable] { border-radius: 4px; outline: none; cursor: text; }
@@ -39,7 +42,7 @@ body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-tex
 .detail-label { flex: none; margin: 0; padding: 8px 16px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11.5px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
 .detail-body .detail-label { padding: 0; border-top: 0; }
 .detail-created { margin-left: 8px; color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
-.task-detail > .task-thread { flex: 1 1 240px; }
+.task-detail > .task-thread { flex: 1 1 260px; min-height: 0; }
 .task-detail .task-notes { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); line-height: 1.55; }
 
 /* ---------------------------------------------------------------- the tool */

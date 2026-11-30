@@ -1,9 +1,9 @@
 // calendar.add (B-041 – a clicked free slot, then typed or dictated; Quests round 20.11.2026): the marked range is the
 // time, the first line the title (more lines are its notes). It is a to-do unless the caller says 'event' (kind 'auto' =
 // to-do – no guessing from words). An event is a local row with its title. A to-do is the person's line at that time –
-// the one intake, tasks/quick.ts (their own chat-free to-do with `at`/`minutes` from the range, sorted by their
-// assistant; with settings.day.aiHelps off it is "Only me" – sorted too, never handed to an agent – as every line
-// there). An agent's event may not cover a timed
+// the one intake, tasks/quick.ts (their own chat-free to-do with `at`/`minutes` from the range – a time they confirmed
+// keeps a line theirs (rebuild tasks P5) –, sorted by their assistant; with settings.day.aiHelps off it is "Only me" –
+// sorted too, never handed to an agent – as every line there). An agent's event may not cover a timed
 // event or a to-do the person placed. Resent with the same clientId it answers what the first one made.
 // Owns: that flow. Never: a model call, a to-do made for the person by an agent here (agents use the task tools), or task
 // text on a row.

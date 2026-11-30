@@ -2,8 +2,8 @@
 // enters a chat – it stands at once, its owner's turn runs in the task's room, its parts are handed on with no 1:1 and no
 // card, whoever waits hears it on the task, and the person hears the end once. Nothing of the job is written into any
 // chat: every line stands in a task's room – one log per task (P4): a part's turn, lines and asks are in its top task's
-// room, no part has a room of its own. Later packages, not proven here: the assistant as the default receiver and quiet
-// progress (P5 – the chip names the receiver here, as the Tasks field's chip does).
+// room, no part has a room of its own. P5: a line that names nobody goes to the person's assistant and stands as the task's
+// first log line (A); a chip that names someone sends it to them (B). Quiet progress: tasks/quiet-progress.test.ts.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -60,13 +60,17 @@ const SHOT: Attachment = { fileId: 'a'.repeat(64), name: 'supplier.png', mime: '
 test('walk-through A (§2.8): a quick to-do from the phone bubble – it stands at once, the assistant works in its room, the person hears when it is theirs and once at the end; nothing ever appears in a chat', async () => {
   const h = world();
   h.org.add(agent('ag_mia', 'Mia', { template: 'secretary', role: 'Assistant' }));
-  // 1–3: the bubble sends what the Tasks field sends – the one door (tasks.addLine) with the words, the screenshot and its client id.
-  const send = () => addLine(h.services, { text: 'Order the 40 mm screws, and check whether another shop has them cheaper.', clientId: 'bubble-58', attachments: [SHOT], target: { kind: 'agent', id: 'ag_mia' } }, HUMAN_ID);
+  // 1–3: the bubble sends what the Tasks field sends – the one door (tasks.addLine) with the words, the screenshot and its
+  // client id, no target: the person's assistant gets it (P5, the default receiver).
+  const words = 'Order the 40 mm screws, and check whether another shop has them cheaper.';
+  const send = () => addLine(h.services, { text: words, clientId: 'bubble-58', attachments: [SHOT] }, HUMAN_ID);
   const [task] = (await send()).tasks;
   assert.equal((await send()).tasks[0].id, task.id, 'a resend from the outbox answers the first task');
   assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks')?.n, 1);
-  assert.equal(task.assigneeId, 'ag_mia');
+  assert.equal(task.assigneeId, 'ag_mia', 'the assistant is the default receiver');
   assert.deepEqual(task.files, [SHOT], 'the screenshot stands with the task');
+  const firstLines = h.chats.messages(task.id, { limit: 50 }).filter((line) => line.kind === 'text');
+  assert.deepEqual(firstLines.map((line) => [line.authorId, line.body, line.attachments.map((file) => file.name)]), [[HUMAN_ID, words, ['supplier.png']]], 'its first log line: the person\'s words with the screenshot, once');
   assert.equal(task.conversationId, undefined, 'in no chat');
   assert.equal(task.messageId, undefined, 'no card anywhere');
   assert.equal(task.origin?.source, 'intake');

@@ -69,5 +69,5 @@ itself; when someone else waits for it in a chat, I tell them there.
 
 ## Pitfalls
 - Reporting "done" because the command exited 0. I look at the result.
-- Many status messages. Routine progress is quiet; the result and real blockers are the normal messages, sent at once.
+- Many status messages. Progress in a task's room is quiet by itself; a blocker for the person is an ask or an @mention.
 - Duplicate external actions after a restart. I check the thread and the provider first.

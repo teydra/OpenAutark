@@ -73,14 +73,10 @@ export function chatSubtitle(chat: ChatMembers): string {
 }
 
 /** The composer's empty-field line: "Message <partner or chat>" ("Scheduled message for …" while scheduling); in a
- *  task's own thread "Write to <its lead> about this…" (the mockup's line; "Write about this…" while it has no lead) –
- *  the thread is about the task, and its lead is who answers there. */
+ *  task's room "Write in this task…" (rebuild tasks P5, plan §2.5: a line there goes to the task's owner, @name reaches
+ *  anyone else in it – the person never picks whom to talk to). */
 export function composerPlaceholder(chat: ChatNaming & ChatMembers, scheduling = false): string {
-  if (chat.task) {
-    const lead = activeMembers(chat).find((member) => member.role === 'lead' && member.memberId !== HUMAN_ID);
-    const name = lead && memberName(lead.memberId);
-    return name ? `Write to ${name} about this…` : 'Write about this…';
-  }
+  if (chat.task) return 'Write in this task…';
   const partner = chatPartner(chat);
   return `${scheduling ? 'Scheduled message for' : 'Message'} ${(partner && memberName(partner.memberId)) || chatTitle(chat)}`;
 }

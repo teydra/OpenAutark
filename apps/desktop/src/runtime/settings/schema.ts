@@ -172,7 +172,7 @@ export const SECTIONS: readonly SectionDef[] = [
     clock('workEnd', 'End of your working hours (after workStart)', DEFAULT_DAY_SETTINGS.workEnd),
     int('bufferMin', 'Minutes kept free around your appointments when a free time is looked for', 0, MAX_BUFFER_MIN, DEFAULT_DAY_SETTINGS.bufferMin),
     clock('planAt', 'End of the night: from workEnd until then the PC stays awake while agent work is queued (with preferences.keepPcAwake)', DEFAULT_DAY_SETTINGS.planAt),
-    flag('aiHelps', 'Each line of the Tasks page stands at once as your to-do and your assistant sorts it, the AI\'s part to an agent (false: every line is "Only me" – sorted too, never handed to an agent)', DEFAULT_DAY_SETTINGS.aiHelps),
+    flag('aiHelps', 'Each line of the Tasks page goes to your assistant, which does it or hands it on – a line with a time you confirmed stays yours and your assistant sorts it (false: every line is "Only me" – yours, sorted too, never handed to an agent)', DEFAULT_DAY_SETTINGS.aiHelps),
   ] },
   { key: 'calendar', title: 'Calendar – your own Google or Microsoft app (calendars are connected with the tool calendar.connect)', optional: true, keys: [
     text('googleClientId', 'Your own Google OAuth client id for Google Calendar', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }),

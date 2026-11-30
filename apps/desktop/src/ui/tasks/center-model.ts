@@ -107,6 +107,17 @@ export function sameTarget(a: QuickTaskTarget | undefined, b: QuickTaskTarget | 
   return a === b || (!!a && !!b && a.kind === b.kind && fold(a.id) === fold(b.id));
 }
 
+/**
+ * What the one field sends for its receiver chip (rebuild tasks P5): nothing picked – the default, the person's assistant
+ * (no target: the runtime's default receiver) or, while Settings' "AI helps" is off, "Only me"; "Me" – "Only me"; anyone
+ * else – straight to them.
+ */
+export function lineReceiver(picked: QuickTaskTarget | undefined, aiHelps: boolean): { target?: QuickTaskTarget; onlyMe: boolean } {
+  if (picked?.kind === 'me') return { onlyMe: true };
+  if (picked) return { target: picked, onlyMe: false };
+  return { onlyMe: !aiHelps };
+}
+
 // ------------------------------------------------------------------ task messages
 
 /**

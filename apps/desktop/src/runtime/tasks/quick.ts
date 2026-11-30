@@ -1,19 +1,20 @@
-// The one intake of a person's line (Quests round 20.11.2026, tasks.quickCreate – the Tasks page's line, a clicked calendar
-// slot, the phone's to-do button, the float bar, a colleague's device): what they typed or said stands at once as their own
-// chat-free to-do (title = first line, notes = the rest – todo-draft.ts –, a plain "Done" widget, the files kept on its
-// row) – in the quest they picked, at the time they confirmed (`at`/`minutes`; the UI cut that phrase from the text). Their
-// assistant (day/assistant.ts) is woken once with the line, the times in it they did not confirm and the open work it is
-// about, and sorts it: who does what (the person, an agent, or both as two to-dos in one quest), which quest, the time
-// when one is open – each change one event line in the to-do's thread. "Only me" (owner 20.11.: "this one needs me", not
-// privacy – `private` on the row; the line's own choice, else Settings › day.aiHelps off) stays the person's: the assistant
-// sorts it into a quest or sets its time and never hands it on. A retried post (same
-// clientId) answers the first to-do and wakes nobody again.
-// Send to…: a line with a `target` other than "me" is handed straight to that agent, branch, team or person (handOver) –
-// then it goes with `target`, `priority`, `spaceId`, the picked quest and its files; a time and length go with it to a
-// colleague, and into the notes of agent work (agent work has no `at`). Rebuild tasks P3 (30.11.2026): a colleague gets it
-// as its owner – no 1:1, no card; they read it as its party (people/access.ts).
-// Owns: that flow and the "Only me" default. Never: gives the line to anyone but the person (outside Send to…), guesses a
-// time or a widget, or calls a model.
+// The one intake of a person's line (Quests round 20.11.2026, tasks.quickCreate – the function tasks.addLine runs per line:
+// the Tasks page's field, a clicked calendar slot, the phone's bubble and to-do button, the float bar, a colleague's
+// device). Rebuild tasks P5 (30.11.2026, owner's answer Q1): a typed job goes to the person's assistant
+// (day/assistant.ts) – it stands at once as the assistant's own task (title = first line, notes = the rest –
+// todo-draft.ts –, the files kept on its row, a time the person gave in its notes: agent work has no time of its own),
+// and the assistant does it or splits it into parts and hands them on. A line with a time the person confirmed (a phrase
+// they used, a calendar slot – `at`) goes on their own calendar: it is their own to-do, as before P5, their assistant woken
+// once to sort it (it may hand on what an agent can do). "Only me" (`private` – the line's own choice, else Settings ›
+// day.aiHelps off) makes it the person's own to-do: chat-free, a plain "Done" widget, in the quest they picked, at the
+// time they confirmed (`at`/`minutes`); their assistant is woken once to sort it into a quest or give it a time and never
+// hands it on. Without an assistant (none hired, no manager either) the line is the person's own to-do too – nothing is
+// lost. Send to…: a `target` other than "me" hands it straight to that agent, branch, team or person
+// (handOver) with `priority`, `spaceId`, the picked quest and its files; a time and length go with it to a colleague.
+// Every task made here gets the person's words with the files as its first log line (its room – a part's: its top
+// task's), delivered to nobody: its owner hears of the task once (lifecycle.created). A retried post (same clientId)
+// answers the first task and makes and wakes nothing again.
+// Owns: that flow, the default receiver and the first line. Never: guesses a time or a widget, or calls a model.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -23,13 +24,14 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
-import type { QuickTaskParams, QuickTaskResult } from '../../shared/model/task-center.ts';
+import type { QuickTaskParams, QuickTaskResult, QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { wakeAssistant } from '../day/assistant.ts';
+import { personalAssistant, wakeAssistant } from '../day/assistant.ts';
 import { dayZone } from '../day/clock.ts';
 import { todoWhen } from '../context/time.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
+import { threadOf } from './thread.ts';
 import { restNotes } from './todo-draft.ts';
 
 export const MAX_QUICK_TEXT = 8000;
@@ -41,31 +43,45 @@ type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions & { team?: string }): Promise<TaskView>;
 };
+type Line = { title: string; notes: string; attachments: Attachment[]; clientId?: string };
 
 /** The files a to-do was posted with (its row's files; empty for any other task). */
 export function quickFiles(db: Deps['db'], taskId: string): Attachment[] {
   try { return new TaskRepo(db).get(taskId)?.files ?? []; } catch { return []; }
 }
 
-/** tasks.quickCreate: the person's line as their own to-do now, their assistant told (see the header). */
+/** Who gets a line that names nobody and is not "Only me": the member's assistant, else nobody (it stays theirs). */
+export function defaultReceiver(s: Pick<RuntimeServices, 'org'>, by: string): QuickTaskTarget | undefined {
+  const assistant = personalAssistant(s, isPersonId(by) ? by : HUMAN_ID);
+  return assistant ? { kind: 'agent', id: assistant.id } : undefined;
+}
+
+/** tasks.quickCreate: the person's line as a task now – their assistant's, whom they sent it to, or their own (see the header). */
 export async function quickCreate(s: Deps, input: QuickInput, by: string): Promise<QuickTaskResult> {
   const text = input.text.trim();
   const attachments = input.attachments ?? [];
   if (!text && !attachments.length) throw new WorkforceError('bad_request', 'Type what should be done.');
-  if (text.length > MAX_QUICK_TEXT) throw new WorkforceError('bad_request', 'That is too long for one to-do.');
+  if (text.length > MAX_QUICK_TEXT) throw new WorkforceError('bad_request', 'That is too long for one task.');
   const clientId = input.clientId ? `qt:${by}:${input.clientId}` : undefined;
   const sent = clientId ? new TaskRepo(s.db).byClientId(clientId) : undefined;
   if (sent) return { task: s.tasks.get(sent.id) ?? (sent as TaskView) };
   const title = excerpt(text.split(/\r?\n/)[0].trim() || attachments[0]?.name || 'Files', 120);
-  const notes = text ? restNotes(text, title) : '';
-  if (input.target && input.target.kind !== 'me') return { task: await handOver(s, input, { title, notes, attachments, clientId }, by) };
+  const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}) };
   const onlyMe = input.private ?? !aiHelps(s); // the line's own choice wins (the UI always sends it)
+  // A time the person confirmed (a phrase they used, a calendar slot) puts the line on their own calendar: theirs.
+  const target = input.target && input.target.kind !== 'me' ? input.target : !input.target && !onlyMe && input.at === undefined ? defaultReceiver(s, by) : undefined;
+  if (target) {
+    const task = await handOver(s, { ...input, target }, line, by);
+    firstLine(s, task.id, text, attachments, by);
+    return { task: s.tasks.get(task.id) ?? task };
+  }
   const task = (s.tasks as unknown as CreatingTasks).create({
-    origin: ORIGINS.todoList, title, notes, widget: { type: 'confirm', instructions: title },
+    origin: ORIGINS.todoList, title, notes: line.notes, widget: { type: 'confirm', instructions: title },
     assigneeKind: 'human', ...(isPersonId(by) ? { assigneeId: by } : {}), createdBy: by,
     ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
   }, clientId ? { clientId } : {});
+  firstLine(s, task.id, text, attachments, by);
   const assistantId = wakeAssistant(s, isPersonId(by) ? by : HUMAN_ID, [{ taskId: task.id, text, timed: input.at !== undefined }], 'tasks.quickCreate');
   return { task: s.tasks.get(task.id) ?? task, ...(assistantId ? { assistantId } : {}) };
 }
@@ -75,10 +91,27 @@ function aiHelps(s: Deps): boolean {
   try { return daySettingsOf(s.settings?.get()).aiHelps; } catch { return true; }
 }
 
-/** Send to… (see the header): the person's pick – an agent, a manager's branch, a team or (the owner's) a colleague. */
-async function handOver(s: Deps, input: QuickInput, line: { title: string; notes: string; attachments: Attachment[]; clientId?: string }, by: string): Promise<TaskView> {
+/**
+ * The person's words with the files as the task's first log line, in its room (made now – threadOf), delivered to nobody
+ * (`deliver: false`: no wake, no notice – the owner hears of the task once). A line that cannot be written is logged; the
+ * task stands anyway.
+ */
+function firstLine(s: Deps, taskId: string, text: string, attachments: Attachment[], by: string): void {
+  try {
+    const room = threadOf(s, taskId, by).id;
+    s.chats.send({
+      conversationId: room, body: text || attachments.map((file) => file.name).join(', '), authorId: by, authorKind: 'human', taskId, deliver: false,
+      ...(attachments.length ? { attachments } : {}),
+    });
+  } catch (error) {
+    s.log?.warn('the first line of a new task was not written', { taskId, error: String(error) });
+  }
+}
+
+/** The person's pick – an agent (their assistant by default), a manager's branch, a team or (the owner's) a colleague. */
+async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }, line: Line, by: string): Promise<TaskView> {
   const tasks = s.tasks as unknown as CreatingTasks;
-  const target = input.target!;
+  const { target } = input;
   const options = line.clientId ? { clientId: line.clientId } : {};
   const fields = { title: line.title, notes: line.notes, createdBy: by, ...(input.priority !== undefined ? { priority: input.priority } : {}), ...(input.quest ? { parentId: input.quest } : {}) };
   if (target.kind === 'person') {

@@ -1,4 +1,4 @@
-// One to-do row on the Tasks page (For you, Done today, a quest's list): the round check (one tick finishes a plain
+// One row of the person's own task on the Tasks page (Needs you, Yours, Done today, Found): the round check (one tick finishes a plain
 // to-do, a confirmation, a reminder or a checklist – tasks/todo-actions.ts; a to-do that needs its tool opens its
 // detail instead), the title (14 px, two lines at most; "!" before it when the person marked it Important), one meta
 // line – its quest's dot and name, who asked ("from Mira") or "<assistant> is sorting…" while the person's assistant
@@ -48,7 +48,7 @@ export function TodoRow(props: TodoRowProps) {
   const asker = task.createdBy !== HUMAN_ID ? task.createdBy : undefined;
   const when = finished ? undefined : whenOf(task, now, zone);
   const open = () => openDetail(props.scope, task.id);
-  const news = hasThreadNews(task.id);
+  const news = hasThreadNews(task.parentId ?? task.id); // its room: a part's is its task's (one log per task)
   return (
     <li class={`todo-row${finished ? ' done' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
       <button type="button" class="todo-check" aria-label={checkable ? `Done: ${todoLabel(task)}` : finished ? 'Done' : `Open: ${todoLabel(task)}`}

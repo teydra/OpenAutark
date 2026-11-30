@@ -134,6 +134,8 @@
 .wcard.resting { border-left-color: var(--field); }
 .wcard[aria-busy=true] { opacity: var(--disabled-opacity); }
 .wcard-question { margin: 0; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.wcard-open { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0; color: inherit; font: inherit; text-align: left; } /* the question opens its task – a 44 px target like the answers */
+.wcard-open:hover { text-decoration: underline; text-underline-offset: 2px; }
 .wcard-meta { margin: 4px 0 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; }
 .wcard-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .wcard-btn { max-width: 100%; overflow-wrap: anywhere; min-width: 44px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); }

@@ -120,7 +120,7 @@ test('X02: a To-do-only phone takes over the agent browser from its to-do, taps,
   await phone.goto(`http://localhost:${runtime.port}/${new URL(link.url).hash}`); // localhost: a secure context, as over adb reverse
   // Tasks › For you: a tap on the to-do's row opens its detail in the list's place; its tool holds "Open browser".
   await phone.evaluate(() => { location.hash = '#/tasks'; });
-  const row = phone.locator(`.mobile-shell ul[aria-label="For you"] .todo-row[data-task-id="${todo.id}"]`);
+  const row = phone.locator(`.mobile-shell .tasks-list .todo-row[data-task-id="${todo.id}"]`);
   await row.waitFor({ timeout: 60_000 });
   await row.locator('.todo-open').tap();
   const item = phone.locator('.mobile-shell .tasks-page .task-detail .todo-tool');

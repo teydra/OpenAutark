@@ -52,9 +52,12 @@ test('declining a chat-free to-do cancels it and wakes its author without a chat
 
 test('a typed line (quickCreate) has no chat; a to-do from an ask in a chat still gets its receipt there; one only started there has none', async () => {
   const h = setup();
-  const { task: typed } = await quickCreate(h.services, { text: 'Call the dentist' }, HUMAN_ID);
+  const { task: typed } = await quickCreate(h.services, { text: 'Call the dentist', private: true }, HUMAN_ID);
   assert.equal(typed.conversationId, undefined);
   assert.deepEqual(typed.origin, { source: 'todo-list', label: 'To-do area' });
+  const { task: given } = await quickCreate(h.services, { text: 'Book the dentist' }, HUMAN_ID); // rebuild tasks P5: the default receiver's task
+  assert.equal(given.conversationId, undefined);
+  assert.deepEqual(given.origin, { source: 'intake', label: 'Quick task' });
 
   const chat = h.chats.create({ title: 'Launch', agentIds: ['ag_mara'], createdBy: HUMAN_ID });
   const said = h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Please approve the post.' });

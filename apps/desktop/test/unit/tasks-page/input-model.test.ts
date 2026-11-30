@@ -61,7 +61,7 @@ test('several lines typed or pasted: one to-do per non-empty line, the used phra
   const used = usedPhrase(times(text), NO_CHOICE);
   assert.equal(used?.text, '/18:00');
   assert.deepEqual(lineTodos(text, used, undefined, TZ), [{ title: 'Milch kaufen' }, { title: 'Anna anrufen', at: MIDNIGHT + 18 * H }, { title: 'Steuer' }]);
-  assert.equal(lineHint(text, times(text), used), '3 to-dos – one per line');
+  assert.equal(lineHint(text, times(text), used), '3 tasks – one per line');
   const slot = MIDNIGHT + 15 * H;
   assert.deepEqual(lineTodos('Eins\nZwei', undefined, slot).map((todo) => [todo.title, todo.at, todo.minutes]), [['Eins', slot, 30], ['Zwei', slot, 30]], 'a slot: every line at its time');
   assert.deepEqual(lineTodos('Milch kaufen Brot holen', undefined), [{ title: 'Milch kaufen Brot holen' }], 'one line (a dictation) stays one to-do');
@@ -83,7 +83,7 @@ test('a calendar slot gives the time; Enter on an empty line makes nothing; the 
   assert.deepEqual(lineTodos('   \n ', undefined), []);
   assert.equal(lineHint('', [], undefined), 'A time in your words goes on the calendar · /15:00 works too');
   assert.equal(lineHint(text, times(text), used), 'or click a time in the calendar');
-  assert.match(lineHint('Milch kaufen', [], undefined), /^No time – it goes on your list/);
+  assert.match(lineHint('Milch kaufen', [], undefined), /^No time · click a time in the calendar/);
 });
 
 test('a picked day is that day without minutes; a clock time at 00:00 carries minutes, so it stays a time', () => {

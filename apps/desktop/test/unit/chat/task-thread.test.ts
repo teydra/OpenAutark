@@ -219,6 +219,9 @@ test('rebuild tasks P1: a task\'s room is found by its task, never by the id\'s 
   out.segment('<chat to="1.3.58">I can sign it tonight.</chat>', true);
   await out.done();
   assert.ok(h.members('1.3.58').includes('ag_lin'), 'writing there joins it');
+  assert.deepEqual(threadNews(h.s, HUMAN_ID), [], 'progress there is quiet for the person (rebuild tasks P5)');
+  out.segment('<chat to="1.3.58" push>Signed – the installer is ready.</chat>', true);
+  await out.done();
   assert.deepEqual(threadNews(h.s, HUMAN_ID), ['1.3.58'], 'the dot on the task');
   assert.equal(chatTitleFor(h.s, '1.3.58', HUMAN_ID), 'Sign the Windows installer');
 });

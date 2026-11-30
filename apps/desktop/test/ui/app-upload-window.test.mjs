@@ -79,7 +79,7 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
     return rpc.waitFor('task.upserted', (item) => item.assigneeKind === 'human' && item.widget?.type === 'app' && item.title === /title="([^"]+)"/.exec(attrs)[1], 90_000);
   };
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
-  const forYouRow = (todo) => tasksPage.locator(`ul[aria-label="For you"] .todo-row[data-task-id="${todo.id}"]`);
+  const forYouRow = (todo) => tasksPage.locator(`.tasks-list .todo-row[data-task-id="${todo.id}"]`);
   /** Opens the to-do from Tasks › For you and returns its detail's tool (the frame is inside). */
   const openOnTasks = async (todo) => {
     await go('#/tasks');

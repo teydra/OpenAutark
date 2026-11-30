@@ -1,23 +1,23 @@
 // Electron window check of the Tasks page with the demo
 // engine in an isolated profile:
 //   * #/tasks (and the default route): the head – ‹ › before the day, Day | Week –, the quest column in the sidebar
-//     ("Quests" with + – the day's title size), the input line, "For you", "Done today (0)", "At work" closed, the
-//     calendar beside the list;
-//   * the input line: a time in the words with a clock time is marked blue at once and used (its chip, its × drops it);
-//     a day alone ("am Freitag") is only offered; the owner's sentence with two times uses none until one is picked;
-//     Enter adds the to-do at once – the used phrase leaves the title, a timed one stands on the calendar and under
-//     Later on another day; its + is the Plus menu (Files…, Only me, Send to…) – a line sent to an agent shows under
-//     "At work";
+//     ("Tasks" with + – the day's title size), the one field ("What should be done?") with its receiver chip, the lists
+//     by state (rebuild tasks P5: "Needs you 0", "Working", "Done today (0)"), the calendar beside the list;
+//   * the field: a time in the words with a clock time is marked blue at once and used (its chip, its × drops it) – the
+//     receiver chip then says "You": a timed line goes on the person's calendar; a day alone ("am Freitag") is only
+//     offered; the owner's sentence with two times uses none until one is picked; Enter gives the task at once – the used
+//     phrase leaves the title, a timed one stands on the calendar and under Yours › Later on another day; the receiver
+//     chip's menu (the assistant, Only me, Send to…) – "Only me" makes the person's own task, a line sent to an agent
+//     shows under "Working" and its view shows the person's words as the first line of its log;
 //   * text in the line and a click into a free time of the calendar: the to-do at that time;
 //   * one Tasks destination: the rail's entries are Tasks · Chats · Team (the phone's tabs too);
 //   * a row's right-click: Later ›, Repeat › Daily · Weekdays · Weekly, Only me, Important, Rename…, Undo last change,
 //     Remove; "In 1 hour" moves its time;
-//   * a click on a row opens its detail where the calendar was – title 15 px, its tool, its own thread – and nothing in
-//     the list moves; its thread's slim line ("Write … about this…", never "Untitled chat"); the title is edited in
-//     place and the time chip takes a typed time; × closes it; Week shows seven days, long titles whole words only;
-//   * "+" in the quest column: the line names a quest, Enter opens the quest; a line typed while it is open goes in; the
-//     quest's row has the task menu (Rename…, Done, Drop, Delete) and "Rename…" puts the caret into its title;
-//   * "At work" opens and closes in place;
+//   * a click on a row opens its task view where the calendar was – title 15 px, its tool, its log – and nothing in the
+//     list moves; the same field at the log's bottom ("Write in this task…", never "Untitled chat"); the title is edited
+//     in place and the time chip takes a typed time; × closes it; Week shows seven days, long titles whole words only;
+//   * "+" in the quest column: the line names a task with parts, Enter opens it; a line typed while it is open becomes a
+//     part; its row has the task menu (Rename…, Done, Drop, Delete) and "Rename…" puts the caret into its title;
 //   * light and dark at 1280 px, 390 px (one column: List | Calendar, the detail as its own view – its time chip works
 //     there too), no horizontal scroll, no renderer errors. SCREENSHOTS=<dir> keeps the screenshots.
 // Run: heavy.sh node --test test/ui/tasks-window.test.mjs (needs a fresh build of main, preload, runtime and ui).
@@ -36,7 +36,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('Tasks page: head, quests, input line with time marks, For you, calendar slot, row menu, detail and its edits, quest menu, At work, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : false }, async (t) => {
+test('Tasks page: head, quests, the one field with time marks and its receiver, the lists by state, calendar slot, row menu, task view and its edits, quest menu, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : false }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-tasks-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -87,14 +87,24 @@ test('Tasks page: head, quests, input line with time marks, For you, calendar sl
   assert.match(await header.locator('.day-dot.today.on').getAttribute('aria-label') ?? '', /^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2} \(today\)(, has entries)?$/, 'the day line: today chosen and marked');
   assert.equal(await header.locator('.day-line-days .day-dot').count(), 7, 'a wide head holds a week of days');
   assert.deepEqual((await header.locator('.tasks-seg [role="tab"]').allTextContents()).map((text) => text.trim()), ['Day', 'Week']);
-  assert.equal((await page.locator('.sidebar .frame-header-text').first().textContent())?.trim(), 'Quests');
+  assert.equal((await page.locator('.sidebar .frame-header-text').first().textContent())?.trim(), 'Tasks');
   const fontOf = (locator) => locator.evaluate((el) => getComputedStyle(el).fontSize);
-  assert.equal(await fontOf(page.locator('.sidebar .frame-header-text').first()), '15px', '"Quests" in the page\'s heading size');
+  assert.equal(await fontOf(page.locator('.sidebar .frame-header-text').first()), '15px', '"Tasks" in the page\'s heading size');
   await page.locator('.sidebar [data-cell="new-quest"]').waitFor();
   await view.locator('.task-input').waitFor();
-  assert.match((await view.locator('.tasks-sec').first().textContent()) ?? '', /^For you\s*0$/);
+  assert.match((await view.locator('.tasks-sec').first().textContent()) ?? '', /^Needs you\s*0$/);
   assert.equal((await view.locator('.tasks-fold').textContent())?.trim(), 'Done today (0)');
-  assert.equal(await view.locator('.ai-bar[aria-expanded="false"]').count(), 1, 'At work starts closed');
+  assert.equal(await view.locator('.tasks-sec', { hasText: /^Working/ }).count(), 1, 'the others\' work stands open on the list');
+  assert.equal(await view.locator('.task-input-field').getAttribute('placeholder'), 'What should be done?');
+  const receiver = view.locator('.task-input-chips .task-chip.receiver');
+  await receiver.waitFor();
+  const whoMenu = page.locator('.menu[aria-label="Who gets it"]');
+  /** Picks a receiver from the chip's menu (its item's first words). */
+  const pickReceiver = async (label) => {
+    await receiver.click();
+    await whoMenu.waitFor({ timeout: 5_000 });
+    await whoMenu.locator('[role^="menuitem"]', { hasText: label }).first().click();
+  };
   await view.locator('.tasks-side .task-cal .cal-grid').waitFor({ timeout: 15_000 });
   assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Team'], 'one Tasks destination');
   assert.equal(await page.locator('.rail .rail-top .icon-button[aria-label="Tasks"]').getAttribute('aria-current'), 'page');
@@ -106,6 +116,7 @@ test('Tasks page: head, quests, input line with time marks, For you, calendar sl
   await view.locator('.task-input-mirror mark.used').waitFor();
   assert.equal((await view.locator('.task-input-mirror mark.used').textContent())?.trim(), 'morgen um 10');
   assert.match((await view.locator('.task-chip.when').textContent()) ?? '', /^Tomorrow 10:00/);
+  assert.equal((await receiver.textContent())?.trim(), 'You', 'a used time: the line goes on the person\'s calendar');
   await shot('tasks-02-time-marked-light');
   await view.locator('.task-chip.when .task-chip-x').click();
   assert.equal(await view.locator('.task-chip.when').count(), 0, '× drops the time');
@@ -139,8 +150,10 @@ test('Tasks page: head, quests, input line with time marks, For you, calendar sl
 
   // 3. A to-do without a time; then text in the line and a click into a free time of the calendar.
   await field.fill('Water the plants');
+  await pickReceiver('Only me');
+  assert.equal((await receiver.textContent())?.trim(), 'Only me');
   await field.press('Enter');
-  const plants = view.locator('.todo-row', { hasText: 'Water the plants' });
+  const plants = view.locator('ul[aria-label="Yours"] .todo-row', { hasText: 'Water the plants' });
   await plants.waitFor({ timeout: 15_000 });
   await field.fill('Call Anna about the offer');
   const grid = view.locator('.cal-grid');
@@ -171,8 +184,9 @@ test('Tasks page: head, quests, input line with time marks, For you, calendar sl
   await detail.locator('.task-thread').waitFor({ timeout: 15_000 });
   const write = detail.locator('.task-thread textarea');
   await write.waitFor({ timeout: 15_000 });
-  assert.match(await write.getAttribute('placeholder') ?? '', /^Write (to .+ )?about this…$/, 'the thread\'s slim line: who answers there');
+  assert.equal(await write.getAttribute('placeholder'), 'Write in this task…', 'the same field at the log\'s bottom');
   assert.equal(await detail.locator('.task-thread .composer-area.slim').count(), 1, 'one slim line, no framed composer');
+  await detail.locator('.task-thread article.message', { hasText: 'Water the plants' }).waitFor({ timeout: 15_000 }); // its first log line: the person's words
   await detail.locator('.todo-tool').waitFor();
   assert.match(await page.evaluate(() => location.hash), /^#\/tasks\/task_/);
   await shot('tasks-06-detail-light');
@@ -223,6 +237,7 @@ test('Tasks page: head, quests, input line with time marks, For you, calendar sl
   await page.locator('.sidebar .quest-item', { hasText: 'Tax return 2026' }).waitFor();
   assert.match((await view.locator('.task-chip.quest').textContent()) ?? '', /In Tax return 2026/);
   await field.fill('Collect the receipts');
+  await pickReceiver('Only me');
   await field.press('Enter');
   await quest.locator('.quest-row', { hasText: 'Collect the receipts' }).waitFor({ timeout: 15_000 });
   assert.match((await view.locator('.todo-row', { hasText: 'Collect the receipts' }).locator('.todo-meta').textContent()) ?? '', /Tax return 2026/);
@@ -250,33 +265,32 @@ test('Tasks page: head, quests, input line with time marks, For you, calendar sl
   await page.emulateMedia({ colorScheme: 'light' });
   await quest.getByRole('button', { name: 'Close' }).click();
 
-  // 8. The line's + is the Plus menu (R2.8): Files…, Only me, Send to… – a line sent to an agent stands under "At work",
-  // which opens and closes in place.
-  await expectStable(page, ['.main-slot .task-input', '.main-slot .ai-bar'], () => view.locator('.task-input .task-input-plus').click());
-  const addMenu = page.locator('.menu[aria-label="Add"]');
-  await addMenu.waitFor({ timeout: 5_000 });
-  const addItems = (await addMenu.locator('[role^="menuitem"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
-  for (const entry of ['Files…', 'Only me']) assert.ok(addItems.includes(entry), `the + offers ${entry}: ${addItems.join(' | ')}`);
-  const sendTo = (await addMenu.locator('.menu-title').allTextContents()).includes('Send to…');
-  await shot('fix-03-plus-menu-light');
+  // 8. The receiver chip (rebuild tasks P5): its menu offers Only me and – with agents – Send to…; a line sent to an agent
+  // stands under "Working", and its view's log starts with the person's words.
+  await expectStable(page, ['.main-slot .task-input', '.main-slot .tasks-list > .tasks-sec'], () => receiver.click());
+  await whoMenu.waitFor({ timeout: 5_000 });
+  const whoItems = (await whoMenu.locator('[role^="menuitem"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
+  assert.ok(whoItems.includes('Only me'), `the chip offers Only me: ${whoItems.join(' | ')}`);
+  const sendTo = (await whoMenu.locator('.menu-title').allTextContents()).includes('Send to…');
+  await shot('fix-03-receiver-menu-light');
   if (sendTo) {
-    const agent = (await addMenu.locator('.menu-section', { hasText: 'Send to…' }).locator('[role^="menuitem"] .menu-label > span:first-child').first().textContent())?.trim() ?? '';
-    await addMenu.locator('.menu-section', { hasText: 'Send to…' }).locator('[role^="menuitem"]').first().click();
-    await view.locator('.task-input-chips .task-chip.to', { hasText: agent }).waitFor();
+    const agent = (await whoMenu.locator('.menu-section', { hasText: 'Send to…' }).locator('[role^="menuitem"] .menu-label > span:first-child').first().textContent())?.trim() ?? '';
+    await whoMenu.locator('.menu-section', { hasText: 'Send to…' }).locator('[role^="menuitem"]').first().click();
+    await view.locator('.task-input-chips .task-chip.receiver', { hasText: agent }).waitFor();
     await field.fill('Book the venue for the offsite');
     await field.press('Enter');
-    await until(async () => (await view.locator('.task-input-chips .task-chip.to').count()) === 0, 'the line is empty again');
+    await until(async () => (await field.inputValue()) === '', 'the line is empty again');
+    const venue = view.locator('ul[aria-label="Working"] .work-row', { hasText: 'Book the venue for the offsite' });
+    await venue.waitFor({ timeout: 15_000 });
+    assert.equal((await venue.locator('.ai-who').textContent())?.trim(), agent);
+    await venue.locator('.work-open').click();
+    await detail.locator('.task-thread article.message', { hasText: 'Book the venue for the offsite' }).waitFor({ timeout: 15_000 });
+    await shot('tasks-09-working-view-light');
+    await detail.getByRole('button', { name: 'Close' }).click();
   } else {
     await page.keyboard.press('Escape');
   }
-  await expectStable(page, ['.main-slot .task-input', '.main-slot .ai-bar'], () => view.locator('.ai-bar').click());
-  await view.locator('.ai-list').waitFor();
-  assert.match((await view.locator('.ai-bar b').textContent()) ?? '', /^At work/);
-  if (sendTo) await view.locator('.ai-line', { hasText: 'Book the venue for the offsite' }).waitFor({ timeout: 15_000 });
-  await shot('tasks-09-ai-open-light');
-  await shot('fix-04-at-work-open-light');
-  await view.locator('.ai-bar').click();
-  assert.equal(await view.locator('.ai-list').count(), 0);
+  await shot('tasks-09-lists-light');
   await until(async () => (await overflow()) <= 1, `no horizontal page scroll at 1280 px (${await overflow()}px)`, 5_000);
 
   // 9. The phone: one column (Tasks | Calendar as two symbols beside the day line), quests as chips, the detail as its own view.

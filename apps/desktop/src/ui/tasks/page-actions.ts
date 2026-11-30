@@ -1,8 +1,8 @@
-// The Tasks page's calls, each with its calm failure toast (Quests round 20.11.2026): the input line's to-dos
+// The Tasks page's calls, each with its calm failure toast (Quests round 20.11.2026): the one field's tasks
 // (tasks.addLine – the one task door, Einfach-Runde 29.11.2026: the raw text goes there, the runtime makes each line stand
-// at once as the person's, in the quest they picked and at the time the line or a calendar slot gave, with the files the
-// line's + added; their assistant is woken and sorts it – or it goes straight to whom "Send to…" named; "Only me" stays
-// the person's), a new quest, a tick, "Later", "Repeat", "Can't do",
+// at once – rebuild tasks P5: as the person's assistant's task by default, as whom the receiver chip names, or with "Only
+// me" as the person's own to-do (their assistant sorts it) –, in the task they picked and at the time the line or a
+// calendar slot gave, with the files the field's + added), a new quest, a tick, "Later", "Repeat", "Can't do",
 // "Send to team", "Only me", "Important", "Undo last change", removing one's own to-do, a new title, a new time, moving
 // a to-do into a quest, and moving a to-do on the calendar (calendar.move: its `at`). A fresh view goes into the store
 // and the task cache at once; the events follow anyway.
@@ -39,15 +39,15 @@ async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | u
 /** The assistant the line woke for the person's new to-do – its row says "<name> is sorting…" while its run is live. */
 export const told = signal<Told | null>(null);
 
-/** What the line's + set for all of its to-dos: the quest, whom they go to, "Only me", the files (on the first one). */
+/** What goes with all of the line's tasks: the task they become parts of, whom they go to, "Only me", the files (on the first one). */
 export interface LineExtras { quest?: string; target?: QuickTaskTarget; private?: boolean; files?: readonly Attachment[] }
 
 /**
- * The input line: the raw text goes to the one task door (tasks.addLine – it makes one to-do per line, the used time phrase
- * leaving the title; see the header). Answers the titles of the lines that did not stand (none: all stood), or undefined when
- * the call failed whole (its toast is shown; nothing stood).
+ * The one field: the raw text goes to the one task door (tasks.addLine – it makes one task per line, the used time phrase
+ * leaving the title; see the header). Answers the tasks that stand and the titles of the lines that did not (none: all
+ * stood), or undefined when the call failed whole (its toast is shown; nothing stood).
  */
-export async function sendLine(text: string, choice: PhraseChoice, extras: LineExtras = {}, slotAt?: number): Promise<string[] | undefined> {
+export async function sendLine(text: string, choice: PhraseChoice, extras: LineExtras = {}, slotAt?: number): Promise<{ tasks: TaskView[]; failed: string[] } | undefined> {
   const files = extras.files?.length ? { attachments: extras.files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
   const result = await attempt(() => rpc.call('tasks.addLine', {
     text, clientId: newId('up'), ...files, ...(slotAt !== undefined ? { slotAt } : {}),
@@ -58,7 +58,7 @@ export async function sendLine(text: string, choice: PhraseChoice, extras: LineE
   if (!result) return undefined;
   for (const task of result.tasks) applyTask(task);
   if (result.assistantId) told.value = { agentId: result.assistantId, at: Date.now(), ids: result.tasks.map((task) => task.id) };
-  return result.failed;
+  return { tasks: result.tasks, failed: result.failed };
 }
 
 /** "+" in the quest column: a quest of the person's own, named by the line. */

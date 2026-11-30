@@ -31,8 +31,9 @@ const todo = { id: 'task_edit0001', rev: 7 } as Task;
 test('one tasks.addLine call for the whole text: raw text, the choice, the slot, the quest, whom it goes to, Only me, the files; the assistant told once', async () => {
   calls.length = 0;
   const choice = { picked: 'morgen', dropped: new Set(['freitag']) };
-  const failed = await sendLine('Milch kaufen\nAnna anrufen morgen', choice, { quest: 'task_quest0001', target: { kind: 'agent', id: 'ag_mira' }, private: false, files: [FILE] }, 5);
-  assert.deepEqual(failed, []);
+  const sent = await sendLine('Milch kaufen\nAnna anrufen morgen', choice, { quest: 'task_quest0001', target: { kind: 'agent', id: 'ag_mira' }, private: false, files: [FILE] }, 5);
+  assert.deepEqual(sent?.failed, []);
+  assert.deepEqual(sent?.tasks.map((task) => task.title), ['Milch kaufen', 'Anna anrufen morgen'], 'the tasks that stand (the field names who got them)');
   assert.deepEqual(calls.map((call) => call.method), ['tasks.addLine']);
   const [only] = calls.map((call) => call.params);
   assert.deepEqual([only.text, only.quest, only.target, only.private, only.attachments, only.slotAt, only.picked, only.dropped],
@@ -44,7 +45,7 @@ test('one tasks.addLine call for the whole text: raw text, the choice, the slot,
 test('the titles that did not stand are given back; a call that failed whole gives undefined', async () => {
   calls.length = 0;
   nextFailed = ['Zwei'];
-  assert.deepEqual(await sendLine('Eins\nZwei\nDrei', NO_CHOICE), ['Zwei']);
+  assert.deepEqual((await sendLine('Eins\nZwei\nDrei', NO_CHOICE))?.failed, ['Zwei']);
   assert.equal('private' in calls[0].params, false, 'Only me unsaid: the runtime\'s default');
   assert.equal('picked' in calls[0].params || 'dropped' in calls[0].params || 'slotAt' in calls[0].params, false, 'no choice, no slot: nothing sent');
   refuse = 'Hin';

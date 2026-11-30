@@ -1,6 +1,6 @@
 // Pure task center rules of the UI (src/ui/tasks/center-model.ts): the recipient menu (agents,
 // managers' branches, teams; archived agents left out; the active people when
-// the owner's composer passes them – F-52; "Me" – B-041) and its labels, and which task message is only a reference.
+// the owner's composer passes them – F-52; "Me" – B-041) and its labels, what the one field sends for its receiver chip and whose\n// assistant names its default (rebuild tasks P5), and which task message is only a reference.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,9 +8,10 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import {
-  ME_RECIPIENT, ME_TARGET, TO_TASKS, isReference, recipientGroups, sameTarget,
+  ME_RECIPIENT, ME_TARGET, TO_TASKS, isReference, lineReceiver, recipientGroups, sameTarget,
   targetLabel,
 } from '../../../src/ui/tasks/center-model.ts';
+import { ownAssistant } from '../../../src/shared/model/assistant.ts';
 
 const agent = (id: string, name: string, extra: Partial<Agent> = {}) => ({ id, name, role: '', ...extra }) as Agent;
 const ORG = [
@@ -84,4 +85,21 @@ test('a task message is a reference when the task is anchored elsewhere', () => 
   assert.equal(isReference({ id: 'msg_inbox' }, view({ messageId: 'msg_owner' })), true, 'a task anchored in another chat');
   assert.equal(isReference({ id: 'msg_1' }, view()), false, 'the anchor is the task itself');
   assert.equal(isReference({ id: 'msg_x' }, view({ messageId: undefined })), true, 'B-054: a chat-free task shared here is a reference, never a second full card');
+});
+
+test('the receiver chip (rebuild tasks P5): nothing picked is the assistant – "Only me" while "AI helps" is off –, "Me" is "Only me", anyone else gets it', () => {
+  assert.deepEqual(lineReceiver(undefined, true), { onlyMe: false }, 'no target: the runtime gives it to the assistant');
+  assert.deepEqual(lineReceiver(undefined, false), { onlyMe: true });
+  assert.deepEqual(lineReceiver(ME_TARGET, true), { onlyMe: true });
+  assert.deepEqual(lineReceiver({ kind: 'agent', id: 'ag_vic' }, false), { target: { kind: 'agent', id: 'ag_vic' }, onlyMe: false });
+  const staff = [
+    agent('ag_boss', 'Boss', { template: 'manager', createdAt: 1 }),
+    agent('ag_sec', 'Sara', { template: 'secretary', managerId: 'ag_boss', createdAt: 3 }),
+    agent('ag_ceo', 'Cleo', { template: 'ceo-assistant', createdAt: 5 }),
+    agent('ag_gone', 'Gone', { template: 'secretary', archivedAt: 1, createdAt: 0 }),
+    agent('ag_hers', 'Hanna', { template: 'secretary', managerId: 'per_anna0000001', createdAt: 2 }),
+  ];
+  assert.equal(ownAssistant(staff, 'human')?.id, 'ag_ceo', 'the owner\'s: the shallowest, then the oldest; an archived one never');
+  assert.equal(ownAssistant(staff, 'per_anna0000001')?.id, 'ag_hers', 'a colleague\'s own');
+  assert.equal(ownAssistant(staff.slice(0, 1), 'human'), undefined);
 });

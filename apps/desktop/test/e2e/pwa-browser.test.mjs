@@ -161,7 +161,7 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
     assert.deepEqual(forbidden, [], `no call is refused while the phone boots (${when})`);
   };
   /** A to-do's row on Tasks › For you; a tap opens its detail in the list's place (`detail`, Close goes back). */
-  const item = (task) => page.locator(`.mobile-shell ul[aria-label="For you"] .todo-row[data-task-id="${task.id}"]`);
+  const item = (task) => page.locator(`.mobile-shell .tasks-list .todo-row[data-task-id="${task.id}"]`);
   const detail = page.locator('.mobile-shell .tasks-page .task-detail');
   const badgeMatches = async () => {
     const open = countNow(await owner.call('todos.list'), Date.now()); // B-041: the badge counts Needs you

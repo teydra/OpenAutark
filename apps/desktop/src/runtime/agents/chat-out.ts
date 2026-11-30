@@ -21,7 +21,10 @@
 // Quests 20.11.2026: `to="<task id>"` is that task's own thread (tasks/thread.ts) – made, or joined, when I write there
 // (rebuild tasks P1: an id a task has, whatever its form); the not-member repair note otherwise. Rebuild tasks P4: a part's
 // id is its top task's room – the line lands there and carries the task it names (Message.taskId: its part title shows,
-// an ask in it becomes a part of that task – tasks/human.ts).
+// an ask in it becomes a part of that task – tasks/human.ts). Rebuild tasks P5 (plan §2.5, owner's answer Q5): progress is
+// quiet – a line without a level in a task's room is posted quiet (no dot, no push, wakes only whom it @mentions) unless it
+// asks (an ask block or an app to-do in it – asks()) or @mentions a person (chat/service.ts quietUnlessPerson makes that a
+// normal line); `push` stays push. The end of a task tells whoever gave it, once (tasks/lifecycle.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -195,9 +198,10 @@ export class ChatOutbox {
       if (!this.member(conversationId)) { this.note(notMemberNote(to), live); continue; }
       const files = block.files.length ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;
       if (files?.errors.length) this.note(`Files of my block to ${to}: ${files.errors.join(' ')} The text went out without them.`, live);
+      const quiet = block.level === 'quiet' || (joined !== undefined && block.level === 'normal' && !asks(block.body)); // a task's room: quiet by default
       const message = this.services.chats.send({
         conversationId, body: block.body, authorId: this.agentId, authorKind: 'agent', runId: this.runId,
-        priority: block.level === 'push' ? 'important' : 'normal', silent: block.level === 'quiet',
+        priority: block.level === 'push' ? 'important' : 'normal', silent: quiet,
         ...(joined ? { taskId: to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
       });
       this.posted.push(conversationId);
@@ -212,6 +216,11 @@ export class ChatOutbox {
     try { this.services.runs.item(this.runId, { kind: 'note', data: { chatOut: line }, effectStatus: 'none' }); } catch { /* the log line below stays */ }
     this.services.log.info('chat block not posted', { runId: this.runId, note: line });
   }
+}
+
+/** Whether a text asks the person something: an ask block or an ```app todo block in it (each becomes their to-do – todos()). */
+export function asks(body: string): boolean {
+  return uiBlocksOf(body).length > 0 || appTodosOf(body).length > 0;
 }
 
 /** Ask blocks and ```app todo blocks of a posted message become the person's to-dos, in their own savepoint (a failing one is logged). */

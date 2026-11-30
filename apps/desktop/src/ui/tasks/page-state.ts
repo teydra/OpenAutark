@@ -2,10 +2,10 @@
 // the route's #/tasks/<id>, so Back closes it and a notification or search hit opens it; in the side pane a selection
 // of its own, so the pane never moves the main zone), the day shown (the route's ?date=, else the day the person chose
 // last – kept across a switch to the chats and back, and in the app's storage for the rest of that day; owner 23.11.2026),
-// where the day line's arrows left it, Day | Week, Tasks | Calendar of a one-column page (kept the same way), "At work" and "Done today" open or closed, "Other" only, the one the route's
-// ?owner= narrows "At work" to, the to-do whose detail opens on its "Can't do" reason line, the task whose title takes
-// the caret ("Rename…"), and each page's input line (its text, files, addressee and "Only me" survive a switch to another
-// view; a calendar slot click reads it).
+// where the day line's arrows left it, Day | Week, Tasks | Calendar of a one-column page (kept the same way), "Done today"
+// open or closed, "Other" only, the one the route's ?owner= narrows the others' work to, the to-do whose task view opens on
+// its "Can't do" reason line, the task whose title takes the caret ("Rename…"), and each page's one field (its text,
+// files and receiver survive a switch to another view; a calendar slot click reads it).
 // Owns: these signals and the selection rule. Never: data (page-data.ts, lib/store.ts), renders, or decides lists.
 
 import { signal, type Signal } from '@preact/signals';
@@ -19,10 +19,8 @@ import { NO_CHOICE, type PhraseChoice } from '../../shared/model/task-line.ts';
 export type PageScope = 'main' | 'pane';
 
 export const calendarSpan = signal<'day' | 'week'>('day');
-/** "At work" is open (the calendar's AI lane shows with it). */
-export const workOpen = signal(false);
 export const doneOpen = signal(false);
-/** "Other" in the quest column: For you shows only to-dos without a quest. */
+/** "Other" in the quest column: Needs you and Yours show only the person's tasks that are no part of another. */
 export const otherOnly = signal(false);
 /** A one-column page shows the list or the calendar. */
 export const oneColumn = signal<'list' | 'calendar'>('list');
@@ -38,7 +36,7 @@ const paneDate = signal<string | null>(null);
 /** The main zone's chosen day when the route names none (a tab switch drops ?date=; the page keeps the day). */
 const mainDate = signal<string | null>(null);
 
-/** The route's part of the page: the open task, the day, the one "At work" is narrowed to. */
+/** The route's part of the page: the open task, the day, the one the others' work is narrowed to. */
 export function routePart(): { task?: string; date?: string; owner?: string } {
   const current = route.value;
   return current.view === 'tasks' ? { task: current.task, date: current.date, owner: current.owner } : {};
@@ -130,7 +128,7 @@ export function keepView(today: string): void {
   try { localStorage.setItem(KEPT_KEY, JSON.stringify(kept)); } catch { /* storage blocked */ }
 }
 
-/** Clears the route's ?owner= ("At work" for everyone again). */
+/** Clears the route's ?owner= (the others' work of everyone again). */
 export function clearOwner(): void {
   const current = route.peek();
   if (current.view !== 'tasks' || !current.owner) return;
@@ -142,9 +140,10 @@ export function clearOwner(): void {
 export function toggle(flag: Signal<boolean>): void { flag.value = !flag.value; }
 
 /**
- * The input line of a page: its text, what the person did with its time phrases, its field, whether "+" in the quest
- * column made it name a quest, and what its own + set – files for the new to-do, whom it goes to (Send to…), and "Only
- * me" (null: as the settings' "AI helps" says).
+ * The one field of a page: its text, what the person did with its time phrases, its field, whether "+" in the quest
+ * column made it name a quest, the files its + added for the new task, and whom it goes to – the receiver chip
+ * (undefined: the default – the person's assistant, or "Only me" while the settings' "AI helps" is off; {kind: 'me'}:
+ * "Only me"; else an agent, a branch, a team or a colleague).
  */
 export interface Line {
   text: Signal<string>;
@@ -152,24 +151,22 @@ export interface Line {
   field: { current: HTMLTextAreaElement | null };
   questMode: Signal<boolean>;
   files: Signal<Attachment[]>;
-  target: Signal<QuickTaskTarget | undefined>;
-  onlyMe: Signal<boolean | null>;
+  receiver: Signal<QuickTaskTarget | undefined>;
 }
 
 const newLine = (): Line => ({
   text: signal(''), choice: signal(NO_CHOICE), field: { current: null }, questMode: signal(false),
-  files: signal([]), target: signal(undefined), onlyMe: signal(null),
+  files: signal([]), receiver: signal(undefined),
 });
 
 const lines: Record<PageScope, Line> = { main: newLine(), pane: newLine() };
 
 export function lineOf(scope: PageScope): Line { return lines[scope]; }
 
-/** After a line was added: empty again, its choices gone. */
+/** After a line was added: empty again, its choices gone (the receiver back to the default). */
 export function clearLine(line: Line): void {
   line.text.value = '';
   line.choice.value = NO_CHOICE;
   line.files.value = [];
-  line.target.value = undefined;
-  line.onlyMe.value = null;
+  line.receiver.value = undefined;
 }

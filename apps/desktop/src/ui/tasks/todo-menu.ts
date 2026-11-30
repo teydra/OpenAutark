@@ -1,8 +1,8 @@
 // The ONE right-click menu of a to-do on the Tasks page (row, detail): Later › (in 10 minutes, in 1 hour, tomorrow at
 // the start of work – its time moves), Repeat › Daily · Weekdays · Weekly (the to-do repeats at its time – a timer with
 // the repeat, stored as its schedule and ticked here when it is one of these; a Done moves it to the next time) and Stop
-// repeating on a repeating one, Show as › (the widget), Move to
-// quest › (one of the open quests, or out of its own), Can't do… (an asked to-do: declined with a reason, its asker
+// repeating on a repeating one, Show as › (the widget), Make it a part of › (one of the open tasks with parts, or out of
+// its own – rebuild tasks P5: "task" and "parts" on screen), Can't do… (an asked to-do: declined with a reason, its asker
 // hears it – the detail opens with the reason line), Send to team (the person's own: Autark picks an owner), Only me (the
 // person does it; the AI keeps it in view and never takes it over), Important (priority 1, a mark on the row), Rename… (the detail opens with the caret in
 // its title), Undo last change, Open in chat, Done (a mini-app that never reports back), Remove (one's own). Text only.
@@ -38,7 +38,7 @@ function moveItems(task: Task, quests: readonly QuestChoice[]): MenuItem[] {
   const own = task.parentId ? quests.find((quest) => quest.id === task.parentId) : undefined;
   return [
     ...quests.filter((quest) => quest.id !== task.parentId).map((quest) => ({ label: quest.title, onSelect: () => void moveToQuest(task, quest.id) })),
-    ...(task.parentId ? [{ label: own ? `Out of ${own.title}` : 'Out of its quest', onSelect: () => void moveToQuest(task, null) }] : []),
+    ...(task.parentId ? [{ label: own ? `Out of ${own.title}` : 'Out of its task', onSelect: () => void moveToQuest(task, null) }] : []),
   ];
 }
 
@@ -65,7 +65,7 @@ export function todoMenu(task: Task, handlers: TodoMenuHandlers, quests: readonl
     });
   }
   const move = actions.move ? moveItems(task, quests) : [];
-  if (move.length) sections.push({ title: 'Move to quest', items: move });
+  if (move.length) sections.push({ title: 'Make it a part of', items: move });
   const more: MenuItem[] = [];
   if (actions.decline) more.push({ label: "Can't do…", onSelect: handlers.onDecline });
   if (actions.sendToTeam) more.push({ label: 'Send to team', onSelect: () => void sendToTeam(task) });

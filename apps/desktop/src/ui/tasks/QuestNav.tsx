@@ -1,10 +1,11 @@
 // The quest column of the Tasks page (the sidebar on a computer; owner 19.11.2026: "dann wären das verschiedene To-dos
-// drin gewesen"): its header – "Quests" with + (the input line then names a new quest) – then "With you": the open
-// quests that hold the person's open to-dos, with their count; "Other": the person's to-dos without a quest (a click
-// narrows For you to them, again shows all); "AI only": quests where only agents or colleagues have open to-dos, with
-// theirs. Each quest has its colour from its id; a click opens it where the calendar is, a right-click its menu
-// (task-menu.ts: Rename…, Give to…, Done, Drop, Delete). At the end the connected calendars (on/off each) and "Connect
-// a calendar…" (the AI connects it). The header's "Quests" has the page's title size (tasks-page.css .quest-nav-head).
+// drin gewesen"; rebuild tasks P5, 30.11.2026: "task" and "parts" on screen): its header – "Tasks" with + (the field then
+// names a new task with parts the person leads) – then "With you": the open tasks with parts that hold the person's open
+// parts, with their count; "Other": the person's tasks that are no part of another (a click narrows Needs you and Yours
+// to them, again shows all); "AI only": tasks with parts where only agents or colleagues have open parts, with theirs.
+// Each has its colour from its id; a click opens it where the calendar is, a right-click its menu (task-menu.ts:
+// Rename…, Give to…, Done, Drop, Delete). At the end the connected calendars (on/off each) and "Connect a calendar…" (the
+// AI connects it). The header's "Tasks" has the page's title size (tasks-page.css .quest-nav-head).
 // Owns: this column. Never: the lists' rules (page-model.ts) or header markup (lib/header.tsx).
 
 import { useEffect } from 'preact/hooks';
@@ -19,7 +20,7 @@ import { taskIndex } from './page-data.ts';
 import { questLines, type QuestLine } from './page-model.ts';
 import { lineOf, openDetail, otherOnly, selected, type PageScope } from './page-state.ts';
 import { taskMenu } from './task-menu.ts';
-import { asView } from './TodoDetail.tsx';
+import { asView } from './work-model.ts';
 
 /** "+": the main page's input line names a new quest. */
 export function startQuest(scope: PageScope): void {
@@ -28,9 +29,9 @@ export function startQuest(scope: PageScope): void {
   line.field.current?.focus();
 }
 
-/** The quest column's header data: "Quests" and its +. */
+/** The quest column's header data: "Tasks" and its +. */
 export function questNavHeader(): HeaderProps {
-  return { title: 'Quests', class: 'quest-nav-head', cells: [{ id: 'new-quest', icon: 'plus', label: 'New quest', onClick: () => startQuest('main') }] };
+  return { title: 'Tasks', class: 'quest-nav-head', cells: [{ id: 'new-quest', icon: 'plus', label: 'New task with parts', onClick: () => startQuest('main') }] };
 }
 
 const connect = () => void setUpWithAi(connectCalendarRequest());
@@ -72,7 +73,7 @@ export function QuestNav() {
   useEffect(() => watchSources(), []);
   const lists = questLines(taskIndex.value);
   const open = selected('main');
-  const menu = useContextMenu(() => [{ items: [{ label: 'New quest', onSelect: () => startQuest('main') }, connectItem] }]);
+  const menu = useContextMenu(() => [{ items: [{ label: 'New task with parts', onSelect: () => startQuest('main') }, connectItem] }]);
   return (
     <div class="sidebar-section quest-nav" {...menu}>
       <h3 class="quest-label">With you</h3>

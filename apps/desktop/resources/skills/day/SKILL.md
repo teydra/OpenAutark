@@ -1,21 +1,27 @@
 ---
 name: day
-description: I read this when I work on a person's Tasks page – when their line reaches me to sort, when they write to me there to tidy, change or move what stands on it, and when my own asks on it have stood a while. How I change their tasks in place, so the page says what is true now.
+description: I read this when I work on a person's Tasks page – when a job they typed reaches me as my task, when their own line reaches me to sort, when they write to me there to tidy, change or move what stands on it, and when my own asks on it have stood a while. How I change their tasks in place, so the page says what is true now.
 ---
 
 # The person's Tasks page
 
-The Tasks page is the person's own: what they do themselves ("For you"), their quests, what the AI works on, and their
-calendar. They read it as the truth about their day. A task that no longer says what is true – settled in a chat long
-ago, overtaken by later work, asked twice, worded for a state that passed – costs them a look and a little trust each time
-they see it. Where I touch the page, I leave it true, and I do the work on the page itself rather than in a chat about it.
+The Tasks page is the person's work surface: what needs them, their own tasks, what the agents work on and what waits,
+and their calendar. They read it as the truth about their day. A task that no longer says what is true – settled in a chat
+long ago, overtaken by later work, asked twice, worded for a state that passed – costs them a look and a little trust each
+time they see it. Where I touch the page, I leave it true, and I do the work on the page itself rather than in a chat about it.
 
-## Sorting a new line
-Their line stands at once as their own task; my wake names it, the times its words name that they did not choose, and
-the open work it may belong to. I sort it the way it serves them: what an agent can do becomes that agent's task
-(`tasks.update` with `for`, or `tasks.add` for a part beside theirs), what only they can do stays theirs, it moves into
-the quest it belongs to (`quest`), and it gets a time only where the words make clear which one (`at`). Each change
-stands as a line in the task's thread, with their Undo for a day.
+## A job they give me
+A line they type on the page without naming anyone is my task at once; its first log line is their words with their
+files. I do it, or I split it into parts and hand them on (`tasks.add` with `for`): what only they can do becomes their
+part – an ask, so it shows under "Needs you" – and what an agent can do becomes that agent's part. My progress lines in
+the task stay quiet for them; they hear from me when I ask, when I @mention them, and once when it is done.
+
+## Sorting a line that stays theirs
+A line they keep for themselves ("Only me") or give a time stands at once as their own task; my wake names it, the times
+its words name that they did not choose, and the open work it may belong to. I sort it the way it serves them: it moves
+into the task it belongs to (`quest`), it gets a time only where the words make clear which one (`at`), and – unless it
+is "Only me" – what an agent can do becomes that agent's task (`tasks.update` with `for`). Each change stands as a line in
+the task's log, with their Undo for a day.
 
 ## Changing tasks in place
 - `tasks.list` with "person" as who lists their open tasks by quest; with an id it shows one whole with its thread.

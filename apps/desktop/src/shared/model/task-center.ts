@@ -1,6 +1,8 @@
-// The person's line (Quests round 20.11.2026, runtime/tasks/quick.ts – the one intake): their own to-do at once, in a
-// quest, at a time they confirmed; their assistant sorts it. Bridge until the old composer goes: a target other than
-// 'me' hands the line straight to an agent, a manager's branch, a team or a person of the organisation.
+// The person's line (Quests round 20.11.2026, runtime/tasks/quick.ts – the one intake): a task at once. Rebuild tasks P5
+// (30.11.2026): no target and not "Only me" – their assistant's task (it does it or splits and hands it on), unless it
+// carries a time they confirmed (then their own, on their calendar, their assistant sorting it); "Only me" – their own
+// to-do, in a quest, at a time they confirmed, their assistant sorting it, never handing it on; a target other than 'me'
+// – straight to that agent, manager's branch, team or person of the organisation.
 // Joins Methods by module augmentation.
 // Owns: the shapes only. Never: behaviour or a second task store.
 
@@ -18,7 +20,7 @@ export interface QuickTaskTarget {
   id: string;
 }
 
-/** `tasks.quickCreate`: the person's line – their to-do now, sorted by their assistant (target: the bridge, see the header). */
+/** `tasks.quickCreate`: the person's line – a task now: their assistant's, the target's, or their own with "Only me" (see the header). */
 export interface QuickTaskParams {
   text: string;
   /** Files uploaded with files.upload (kept with the task). */
@@ -32,7 +34,7 @@ export interface QuickTaskParams {
   minutes?: number;
   /** The quest the to-do goes into. */
   quest?: string;
-  /** "Only me": the person does it themselves; the AI keeps it in view and never takes it over. */
+  /** "Only me": the person does it themselves; the AI keeps it in view and never takes it over. Absent: Settings › day.aiHelps (on: the assistant gets it). */
   private?: boolean;
   /** Idempotency key: a retried post returns the task the first one made. */
   clientId?: string;
@@ -78,9 +80,9 @@ export interface AddLineResult {
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** 'todo': the one task door – the raw text, one to-do per line, the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
+    /** 'todo': the one task door – the raw text, one task per line (each as tasks.quickCreate makes it), the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
     'tasks.addLine': { params: AddLineParams; result: AddLineResult };
-    /** 'tasks': the person's line (runtime/tasks/quick.ts) – their to-do now, their assistant woken to sort it ("Only me" too, never handed on). */
+    /** 'tasks': the person's line (runtime/tasks/quick.ts) – a task now: their assistant's by default, the target's, or their own ("Only me": their assistant sorts it, never hands it on); the words with the files are its first log line. */
     'tasks.quickCreate': { params: QuickTaskParams; result: QuickTaskResult };
   }
 }

@@ -1,7 +1,8 @@
 // RPC handlers: the person's line – tasks.addLine, the one task door (runtime/tasks/line.ts, same scope as quickCreate),
-// and tasks.quickCreate – runtime/tasks/quick.ts, the one intake: their to-do now, in a quest, at a time they confirmed, "Only me" (`private`, stays theirs) or not, their assistant woken. Files are checked
-// like a chat message's (chats.ts attachmentsOf: stored files only). Tier 'todo' (the line is the person's own to-do);
-// `target` (Send to…), `priority` and `spaceId` hand work to others – that takes 'tasks'.
+// and tasks.quickCreate – runtime/tasks/quick.ts, the one intake: a task now – their assistant's by default (rebuild tasks
+// P5), or their own with "Only me" (`private`), in a quest, at a time they confirmed. Files are checked like a chat
+// message's (chats.ts attachmentsOf: stored files only). Tier 'todo' (the line is the person's own job, their assistant
+// its default receiver); an explicit `target` (Send to…), `priority` and `spaceId` hand work to others – that takes 'tasks'.
 // Owns: param checks and scope rules. Never: business logic.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';

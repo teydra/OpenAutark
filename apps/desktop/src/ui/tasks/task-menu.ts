@@ -1,8 +1,9 @@
 // The ONE menu of a task (a quest on the Tasks page – its detail and its row in the quest column –, the task bubble in a
 // chat): Open (not where it is open already) · Open in chat · Rename… (its detail with the caret in the title) · Give
 // to… (me, "Team – Autark picks", the agents and – in the owner's session – the people; tasks.give) · Resume · Done ·
-// Reopen · Drop · Delete. Closing a quest (Done or Drop) ends its open to-dos with it – the confirmation says how many.
-// Owner 19.11.2026: "zum Erstellen, zum Löschen". Text only.
+// Reopen · Drop · Delete. Closing a task with parts (Done or Drop) ends its open parts with it – the confirmation says how
+// many. Owner 19.11.2026: "zum Erstellen, zum Löschen"; rebuild tasks P5: also an open task's own menu on the Tasks page's
+// lists and in its view, "task" and "parts" on screen. Text only.
 // Owns: which items a task offers and what each one sends. Never: draws the menu (lib/context-menu.tsx) or settles an
 // agent's to-do as verified (Done is the person's own work, or closing a quest).
 
@@ -35,18 +36,17 @@ function openTodos(task: TaskView): number {
   return task.kind === 'quest' ? (task.steps ?? []).filter((step) => !isFinished(step.status)).length : 0;
 }
 
-const noun = (task: TaskView) => (task.kind === 'quest' ? 'quest' : 'task');
-const endsToo = (task: TaskView) => { const open = openTodos(task); return open ? ` Its ${open === 1 ? 'open to-do ends' : `${open} open to-dos end`} with it.` : ''; };
+const endsToo = (task: TaskView) => { const open = openTodos(task); return open ? ` Its ${open === 1 ? 'open part ends' : `${open} open parts end`} with it.` : ''; };
 
 async function finishTask(task: TaskView, status: 'done' | 'dropped'): Promise<void> {
   const ask = status === 'dropped' || openTodos(task) > 0;
-  if (ask && !(await confirm({ title: status === 'done' ? `Close this ${noun(task)} as done?` : `Drop this ${noun(task)}?`, body: `${task.title}.${endsToo(task)}`, confirmLabel: status === 'done' ? 'Done' : `Drop ${noun(task)}` }))) return;
+  if (ask && !(await confirm({ title: status === 'done' ? 'Close this task as done?' : 'Drop this task?', body: `${task.title}.${endsToo(task)}`, confirmLabel: status === 'done' ? 'Done' : 'Drop task' }))) return;
   await run(() => rpc.call('tasks.finish', { id: task.id, ...(status === 'dropped' ? { status } : {}), clientId: newId('up') }), status === 'done' ? 'Could not complete' : 'Could not drop it');
 }
 
 async function deleteTask(task: TaskView): Promise<void> {
-  const body = task.kind === 'quest' ? 'The quest and its to-dos are removed.' : 'The task and its steps are removed.'; // no chat holds it (rebuild tasks P2)
-  if (!(await confirm({ title: `Delete this ${noun(task)}?`, body, confirmLabel: 'Delete', danger: true }))) return;
+  const body = task.kind === 'quest' ? 'The task and its parts are removed.' : 'The task is removed.'; // no chat holds it (rebuild tasks P2)
+  if (!(await confirm({ title: 'Delete this task?', body, confirmLabel: 'Delete', danger: true }))) return;
   await run(async () => {
     await rpc.call('tasks.delete', { id: task.id });
     removeById(tasks, task.id);

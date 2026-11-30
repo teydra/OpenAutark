@@ -1,7 +1,10 @@
-// A task's own thread in its detail (Quests 20.11.2026, owner: "pro einzelnen Task einen Chat …, also einen Verlauf"):
-// the person's and the AI's lines about this quest or to-do and its quiet event lines (given, waiting, done … – status
-// lines, drawn small), with the chat's composer as one slim line ("Write to <lead> about this…" – dictation, files,
-// recordings) and the live bar of whoever works there.
+// A task's room – its log – in its view (Quests 20.11.2026, owner: "pro einzelnen Task einen Chat …, also einen Verlauf";
+// rebuild tasks P5, plan §2.5: the room view, filling the task view under its head): the person's and the agents' lines
+// about the task and its quiet event lines (given, waiting, done … – status lines, drawn small), the asks standing where
+// they were asked (their widgets answer in place), the live bar of whoever works there, and at its bottom the same field
+// as the page's – the chat's composer as one slim line, "Write in this task…" (a line goes to the task's owner, @name
+// reaches anyone else in it; dictation, files, recordings). Agents' progress lines there are quiet (runtime/agents/chat-out.ts):
+// no dot unless they ask, @mention the person or are marked push.
 // It makes sure the room exists – chats.thread with the task's id, found or made (runtime/tasks/thread.ts) – and shows
 // it with ThreadPanel.tsx (loads the page, keeps its topic while shown, marks it read). Rebuild tasks P4 (30.11.2026): one
 // log per task – a part's room is its top task's (the runtime answers with that room), and a part that had a thread of

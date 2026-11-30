@@ -108,7 +108,7 @@ test('voice-over: video silent, lines follow its time, the take is a WAV from th
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const openOnTasks = async (id) => {
     await go('#/tasks');
-    const row = tasksPage.locator(`ul[aria-label="For you"] .todo-row[data-task-id="${id}"]`);
+    const row = tasksPage.locator(`.tasks-list .todo-row[data-task-id="${id}"]`);
     await row.waitFor({ timeout: 20_000 });
     await row.locator('.todo-open').click();
     const tool = tasksPage.locator('.task-detail .todo-tool');
