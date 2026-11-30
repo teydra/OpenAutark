@@ -1954,7 +1954,9 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   from it only its person's own lines and task changes) on the CEO's PC, while the CEO's agents can use tools on it.
 * **The mesh** (`devices/mesh.ts`): one live, encrypted connection per linked PC – pinned Ed25519 keys, an X25519
   handshake into an AES-256 channel (`handshake.ts`, `channel.ts`), JSON-RPC over it (`rpc-peer.ts`). Dialing
-  (`reach.ts`) opens the stored addresses and the address the meeting server saw at once (the first socket wins);
+  (`reach.ts`) opens the stored addresses and the address the meeting server saw one after another, every 250 ms or
+  when one fails (`flow/stagger.ts`; the first socket wins, a socket closed before its first frame is a lost race and
+  only a debug line on the other PC, `http/peer.ts`);
   the tunnel is the last fallback. PCs exchange their current addresses over the link (`device.addresses`). Only the
   smaller device id retries with backoff (1, 2, 5, 15, then every 30 s – B-077, before up to 5 min) – in a link's first
   minute both sides do (B-084, `mesh-retry.ts`); only a refusal (close code 4003 before the handshake answer: unknown
@@ -2182,7 +2184,8 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   on both screens, Accept on the PC; access exists exactly while its accepted device row exists (no "Phone access"
   switch). Android: the native app (`apps/android`, phone use via an AccessibilityService). **Direct first** (16.11.2026,
   stage 1): the Android app goes straight to a PC whenever one of its addresses answers – `phoneUse.attach` and
-  `phone.pcs` give each PC's peer `addresses` (http(s), at most 8), the app dials them all at once (`Route`, 1.5 s) to
+  `phone.pcs` give each PC's peer `addresses` (http(s), at most 8), the app dials them one after another – the one that
+  last carried a channel first, the next after 250 ms or when one fails (`Route`, 1.5 s in all) – to
   `GET /peer/phone` on the peer listener (WebSocket, `PhoneBridge.acceptDirect` in `rendezvous/phone.ts`: the same pinned
   handshake as the tunnel, only the key of an accepted phone row – checked again after the handshake, 4003 otherwise –,
   then the same streams to the runtime port, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
@@ -3170,7 +3173,9 @@ named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
   `first × 2^(tries−1)`, capped, a longer retry-after wins; replaced about twenty hand-made ladders and flat waits);
   **a chain** of ways – hearing, generating, searching, deciding – is `tryWays` (`runtime/flow/ways.ts`: skip with a
   reason, move on or stop per error, soft misses, per-way and total limits; after a stop the stopped way's own error is
-  the answer; when no way works the caller turns the misses into a try later, never into a dead end); **delivery** of
+  the answer; when no way works the caller turns the misses into a try later, never into a dead end; ways that may be
+  slow but alive – a PC's addresses – start staggered on the same shape, `staggerWays` in `runtime/flow/stagger.ts`:
+  the next after 250 ms or the one before failing, a late answer closed); **delivery** of
   something a person made is an entry with a fixed id in a durable outbox that goes out until its receiver has it – on
   the page `ui/lib/outbox.ts` `delivery()` (one loop for chat lines, reports and dictation pieces), in the runtime the
   `wakes` table; a resend is harmless by its id, and waiting is a clock, never a warning. The agent turn's own engine

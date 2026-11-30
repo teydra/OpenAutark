@@ -82,10 +82,22 @@ export async function servePair(req: IncomingMessage, res: ServerResponse, info:
   }
 }
 
+/**
+ * Einfach-Runde 2, point 6: a socket that closed before its first frame lost a race – the other side opened more than one
+ * of this PC's addresses and kept another – which is a debug line, not a failed handshake (live: 1,062 of 1,181
+ * "phone handshake failed" lines). A timeout or a bad hello still logs as a failure.
+ */
+function lostRace(ws: WebSocket): () => boolean {
+  let heard = false;
+  ws.once('message', () => { heard = true; });
+  return () => !heard && ws.readyState !== ws.OPEN && ws.readyState !== ws.CONNECTING;
+}
+
 /** Hands an upgraded `/peer` socket to the mesh; a failed handshake closes it. 'peer connected' only for a link that stays. True once the handshake succeeded. */
 export function acceptPeer(ws: WebSocket, deps: { mesh: MeshAccept; log: () => Logger }, remote: string): Promise<boolean> {
   // `ws` emits 'error' for protocol violations (oversized frame …); without a listener it throws.
   ws.on('error', (error) => deps.log().debug('peer socket error', { remote, error: error.message }));
+  const lost = lostRace(ws);
   return deps.mesh.accept(wrapWs(ws)).then(
     // B-087: a link the mesh closed at once (the other link of a race stays) is no reconnect – agents watch these lines
     (deviceId) => {
@@ -93,7 +105,8 @@ export function acceptPeer(ws: WebSocket, deps: { mesh: MeshAccept; log: () => L
       return true;
     },
     (error: unknown) => {
-      deps.log().warn('peer handshake failed', { remote, error: error instanceof Error ? error.message : String(error) });
+      if (lost()) deps.log().debug('peer socket closed before its handshake (another way won)', { remote });
+      else deps.log().warn('peer handshake failed', { remote, error: error instanceof Error ? error.message : String(error) });
       // B-077: 4000, not the refusal 4003 – a refusal (unknown device, bad key) already closed with 4003 in devices/channel.ts;
       // anything else (a slow handshake) must not stop the other PC from trying again.
       if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close(4000, 'handshake failed');
@@ -105,10 +118,12 @@ export function acceptPeer(ws: WebSocket, deps: { mesh: MeshAccept; log: () => L
 /** F29: hands an upgraded `/peer/phone` socket to the phone bridge; a refused key was closed with 4003 in the handshake already. True once the handshake succeeded. */
 export function acceptPhone(ws: WebSocket, deps: { phones: PhoneAccept; log: () => Logger }, remote: string): Promise<boolean> {
   ws.on('error', (error) => deps.log().debug('phone socket error', { remote, error: error.message }));
+  const lost = lostRace(ws);
   return deps.phones.acceptDirect(wrapWs(ws)).then(
     (deviceId) => { deps.log().info('phone connected directly', { deviceId, remote }); return true; },
     (error: unknown) => {
-      deps.log().info('phone handshake failed', { remote, error: error instanceof Error ? error.message : String(error) });
+      if (lost()) deps.log().debug('phone socket closed before its handshake (another way won)', { remote });
+      else deps.log().info('phone handshake failed', { remote, error: error instanceof Error ? error.message : String(error) });
       if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close(4000, 'handshake failed');
       return false;
     },

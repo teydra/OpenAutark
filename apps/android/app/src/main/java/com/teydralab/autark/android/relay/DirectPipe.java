@@ -19,7 +19,7 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     /** One try per address: the TCP connect and the upgrade answer each within this. */
     static final int CONNECT_MS = 1_500;
     private static final long WATCHDOG_MS = 65_000;
-    /** Addresses tried at once per PC (the PC lists at most 8). */
+    /** Addresses tried per PC (the PC lists at most 8). */
     static final int MAX_ADDRESSES = 8;
 
     private volatile WebSocketClient ws;
@@ -52,7 +52,7 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
         List<Route.Opener> out = new ArrayList<>();
         for (String address : addresses) {
             String url = url(address);
-            if (url != null && out.size() < MAX_ADDRESSES) out.add(() -> open(url));
+            if (url != null && out.size() < MAX_ADDRESSES) out.add(Route.keyed(url, () -> open(url))); // Route tries the one that last carried a channel first
         }
         return out;
     }

@@ -9,8 +9,12 @@ import { REFUSED_CLOSE, connectSecure, type SecureChannel, type SocketLike } fro
 import type { Signer } from './handshake.ts';
 import { validAddress } from './pair-proof.ts';
 import type { DeviceRecord } from './repo.ts';
+import { staggerWays } from '../flow/stagger.ts';
+import { NoWay } from '../flow/ways.ts';
 
 export const MAX_ADDRESSES = 8;
+/** How long one address dials alone before the next one starts too (a LAN or a direct tailnet path opens well within it). */
+export const STAGGER_MS = 250;
 
 /** The meeting server's ways to a linked PC (devices/rendezvous/service.ts; the mesh dials them). */
 export interface MeshMeeting {
@@ -41,17 +45,12 @@ export function mergeAddresses(received: readonly string[], known: readonly stri
 }
 
 /** The first socket of several dials that opens (the others close as they open); rejects when all fail. */
-export function firstOpen(opens: Array<() => Promise<SocketLike>>): Promise<SocketLike> {
-  return new Promise((resolve, reject) => {
-    let left = opens.length;
-    let won = false;
-    for (const open of opens) {
-      open().then(
-        (socket) => { if (won) socket.close(); else { won = true; resolve(socket); } },
-        (error: unknown) => { if (--left === 0 && !won) reject(error); },
-      );
-    }
-  });
+export async function firstOpen(opens: Array<() => Promise<SocketLike>>): Promise<SocketLike> {
+  // Einfach-Runde 2, point 6: in their order, not all at once – the next dial starts when the one before failed or after
+  // STAGGER_MS without a socket (flow/stagger.ts), dials not started yet never start, and the error is the last dial's.
+  const ways = opens.map((open, index) => ({ name: `address ${index + 1}`, run: () => open() }));
+  try { return (await staggerWays(ways, { staggerMs: STAGGER_MS, drop: (socket) => socket.close() })).value; }
+  catch (error) { throw error instanceof NoWay && error.cause !== undefined ? error.cause : error; }
 }
 
 /**
