@@ -182,7 +182,7 @@ test('F29: a listed file reaches the page with the PC’s bytes and is kept; a t
   assert.equal(await chunk!.text(), 'export const a = 1');
   const main = await sw.fetchVia(`${SCOPE}main.js`, { destination: 'script' });
   assert.equal(main!.status, 403);
-  assert.match(await main!.text(), /did not run main\.js: it is not one of your PC’s own files/);
+  assert.match(await main!.text(), /did not run main\.js: it is not one of Autark’s own files/);
   assert.deepEqual(refusals(sw.posted), [{ type: 'hosted.refused', file: 'main.js' }]);
   assert.ok(sw.asked.some((m) => m.path === '/ui-hashes.json'), 'the PC was asked for its own list before the no');
   await new Promise((resolve) => setTimeout(resolve, 5));

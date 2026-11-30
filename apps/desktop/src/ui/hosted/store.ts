@@ -1,15 +1,20 @@
 // What the iPhone web app keeps (B-078 follow-up), in its own IndexedDB 'autark-hosted' (the PC UI keeps its own
 // 'workforce-pwa' and the token in localStorage 'wf.token'): 'identity' – the phone's Ed25519 key as a non-extractable
 // CryptoKey (IndexedDB structured-clones it; its bytes never reach script) with the raw public key and the device id;
-// 'pairing' – the meeting server, the device token and the PCs it pins; 'ui' – the PC UI's entry files from the last
-// marker check, so a start without a tunnel boots from the service worker's copy. The key is stored only after Accept;
-// before Connect, keepsKeys() round-trips a throwaway key ('probe', removed again) to prove the browser can.
+// 'company' (identity-sync P5, 30.11.2026) – its place in the company (company.ts Membership): the company key's public
+// half, name and Company ID, the company key's private half as a non-extractable CryptoKey next to the device key, the
+// certificate, the signed row and the phone's numbers (absent on a phone paired before: it re-enrols, connection.ts);
+// 'pairing' – the meeting server, the device token (until P8) and the PCs it pins; 'ui' – the PC UI's entry files from
+// the last marker check, so a start without a tunnel boots from the service worker's copy. The keys are stored only after
+// Accept; before Connect, keepsKeys() round-trips a throwaway key ('probe', removed again) to prove the browser can.
 // The backend is injectable (tests use memoryBackend).
-// Owns: these records and their checks. Never: sends them anywhere, or keeps a key that does not match its public half.
+// Owns: these records and their checks. Never: sends them anywhere, or keeps a key that does not match its public half
+// (company.ts checked the company key before it got here).
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
 import { b64url, fromB64url, utf8 } from '../../shared/bytes.ts';
 import { newDeviceKey, sign, verify, type DeviceKey, type Key } from '../../shared/link/index.ts';
+import { MAX_PCS, type Membership } from './company.ts';
 
 export const DB_NAME = 'autark-hosted';
 const STORE = 'kv';
@@ -44,7 +49,7 @@ export async function keepsKeys(backend: Backend): Promise<boolean> {
 export interface HostedIdentity { privateKey: Key; pub: string; deviceId: string }
 export interface HostedPairing { relay: string; token: string; pcs: PhonePc[]; pairedAt: number }
 export interface HostedUi { css: string; js: string }
-export interface Saved { key: DeviceKey; deviceId: string; relay: string; token: string; pcs: PhonePc[] }
+export interface Saved { key: DeviceKey; deviceId: string; relay: string; token: string; pcs: PhonePc[]; company?: Membership }
 
 export function memoryBackend(): Backend & { data: Map<string, unknown> } {
   const data = new Map<string, unknown>();
@@ -98,6 +103,16 @@ const validPc = (row: unknown): row is PhonePc => {
   return Boolean(pc && typeof pc.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(pc.fingerprint) && typeof pc.publicKey === 'string' && typeof pc.name === 'string');
 };
 
+const isN = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+
+/** The kept membership when its record holds together (its signatures were checked when it was taken). */
+function validCompany(value: unknown): Membership | undefined {
+  const c = value as Partial<Membership> | null | undefined;
+  if (!c || typeof c.pub !== 'string' || typeof c.name !== 'string' || typeof c.companyId !== 'string' || !/^\d{9}$/.test(c.companyId) || !c.privateKey) return undefined;
+  if (!c.cert || c.cert.company !== c.pub || !c.row || typeof c.row.sig !== 'string' || !isN(c.me?.user) || !isN(c.me?.device)) return undefined;
+  return { pub: c.pub, name: c.name, companyId: c.companyId, privateKey: c.privateKey, cert: c.cert, row: c.row, me: { user: c.me.user, device: c.me.device } };
+}
+
 export class HostedStore {
   private readonly backend: Backend;
 
@@ -114,14 +129,17 @@ export class HostedStore {
     let pub;
     try { pub = fromB64url(identity.pub); } catch { return undefined; }
     if (pub.length !== 32) return undefined;
-    const pcs = pairing.pcs.filter(validPc).slice(0, 16);
+    const pcs = pairing.pcs.filter(validPc).slice(0, MAX_PCS);
     if (!pcs.length) return undefined;
-    return { key: { privateKey: identity.privateKey, pub }, deviceId: identity.deviceId, relay: pairing.relay, token: pairing.token, pcs };
+    const company = validCompany(await this.backend.get('company'));
+    return { key: { privateKey: identity.privateKey, pub }, deviceId: identity.deviceId, relay: pairing.relay, token: pairing.token, pcs, ...(company ? { company } : {}) };
   }
 
-  /** After Accept: the key, the token and the first PC. */
+  /** After Accept: the key, the company, the token and the company's PCs. */
   async save(saved: Saved, now = Date.now()): Promise<void> {
     await this.backend.set('identity', { privateKey: saved.key.privateKey, pub: b64url(saved.key.pub), deviceId: saved.deviceId } satisfies HostedIdentity);
+    if (saved.company) await this.backend.set('company', saved.company);
+    else await this.backend.remove('company');
     await this.backend.set('pairing', { relay: saved.relay, token: saved.token, pcs: saved.pcs, pairedAt: now } satisfies HostedPairing);
   }
 
@@ -129,7 +147,13 @@ export class HostedStore {
   async savePcs(pcs: PhonePc[]): Promise<void> {
     const pairing = (await this.backend.get('pairing')) as HostedPairing | undefined;
     if (!pairing) return;
-    await this.backend.set('pairing', { ...pairing, pcs: pcs.filter(validPc).slice(0, 16) });
+    await this.backend.set('pairing', { ...pairing, pcs: pcs.filter(validPc).slice(0, MAX_PCS) });
+  }
+
+  /** A phone paired before re-enrolled (connection.ts): its company, and the company's PCs as its pins. */
+  async saveCompany(company: Membership, pcs: PhonePc[]): Promise<void> {
+    await this.backend.set('company', company);
+    await this.savePcs(pcs);
   }
 
   async ui(): Promise<HostedUi | undefined> {

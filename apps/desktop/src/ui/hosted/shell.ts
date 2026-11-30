@@ -1,10 +1,11 @@
 // Entry of the iPhone web app (B-078 follow-up; built to apps/website/src/app/shell.js, served at the website's appUrl –
 // an origin of its own, since storage and keys belong to the origin): an iPhone without an Apple developer account
 // installs it with Share → Add to Home Screen. It does what the Android app does:
-// pairs with a PC by its Remote ID (pair.ts: the same code on both screens, Accept on the PC), keeps the phone's
-// non-extractable key and token (store.ts), holds one encrypted channel to one of my PCs that is online through the meeting
-// server (connection.ts), and then shows the PC's own UI – "the screens come from your PC": it fetches the PC's '/' over
-// the tunnel, checks the `autark-hosted` marker (else "Update Autark on your PC"), and injects the PC's main.css and
+// joins the company by a code (identity-sync P5, 30.11.2026, pair.ts: a Company ID or My ID, the same 4 digits on both
+// screens, Accept on a device of the company), keeps the phone's non-extractable key, its company (certificate, row,
+// company key) and token (store.ts), holds one encrypted channel to one of the company's PCs that is online through the
+// meeting server (connection.ts; a phone paired before re-enrols there), and then shows that PC's own UI: it fetches the PC's '/' over
+// the tunnel, checks the `autark-hosted` marker (else "Update Autark"), and injects the PC's main.css and
 // main.js into this document; their relative paths go through the service worker (sw.ts) and bridge.ts. The UI reaches
 // back through window.autarkHosted v1 (ui/pwa/hosted.ts): its /ws socket (ws.ts), the base path, frame URLs, Forget, Wake.
 // Without a tunnel within 4 s it boots from the worker's copy and shows its own "connecting" state. Every start step
@@ -28,7 +29,7 @@ import { startBridge } from './bridge.ts';
 import { Connection } from './connection.ts';
 import { startEdgeBack } from './gesture.ts';
 import { httpFetch } from './http.ts';
-import { pairByRemoteId, Pairing, phoneName } from './pair.ts';
+import { CANCELLED, pairByCode, Pairing, phoneName } from './pair.ts';
 import { Screens } from './screens.ts';
 import { HostedStore, idbBackend, keepsKeys, pcEntry, type HostedUi, type Saved } from './store.ts';
 import type { StreamMux } from './streams.ts';
@@ -61,7 +62,7 @@ async function supported(): Promise<string | undefined> {
     await crypto.subtle.generateKey({ name: 'X25519' }, false, ['deriveBits']);
     return undefined;
   } catch {
-    return 'Autark needs iOS 17 or newer: older Safari has none of the keys the encrypted connection to your PC uses.';
+    return 'Autark needs iOS 17 or newer: older Safari has none of the keys Autark’s encrypted connection uses.';
   }
 }
 
@@ -109,39 +110,39 @@ async function main(screens: Screens): Promise<void> {
   await run(screens, store, saved);
 }
 
-/** Connect → code → Accept on the PC; resolves with what was stored. */
+/** Enter a code → compare the code → Accept on a device of the company; resolves with what was stored. */
 function pairScreens(screens: Screens, store: HostedStore): Promise<Saved> {
   return new Promise((resolve) => {
     const ask = (initial = '', failure = '') => {
-      screens.connect((remoteId) => void attempt(remoteId), initial);
+      screens.connect((code) => void attempt(code), initial);
       if (failure) screens.status(failure);
     };
-    const attempt = async (remoteId: string) => {
+    const attempt = async (code: string) => {
       const pairing = new Pairing();
       let lock: WakeLock | undefined;
       let showing = false;
-      // The person walks to the PC while the code is up: the screen stays on, and a return from a lock checks the socket.
+      // The person walks to the other device while the code is up: the screen stays on, and a return from a lock checks the socket.
       const back = () => {
         if (document.visibilityState !== 'visible') return;
         pairing.resume?.();
         if (showing) void wakeLock().then((next) => { lock = next; });
       };
       document.addEventListener('visibilitychange', back);
-      screens.waiting('Finding your PC');
+      screens.waiting('Finding the company');
       screens.status('Reaching the meeting server…');
       try {
-        const paired = await pairByRemoteId({
-          relay: RELAY, remoteId, name: phoneName(navigator.userAgent, navigator.maxTouchPoints), pairing,
-          code: (code, pcName) => { showing = true; void wakeLock().then((next) => { lock = next; }); screens.code(code, pcName, () => pairing.cancel()); },
+        const paired = await pairByCode({
+          relay: RELAY, code, name: phoneName(navigator.userAgent, navigator.maxTouchPoints), pairing,
+          shown: (asked) => { showing = true; void wakeLock().then((next) => { lock = next; }); screens.code(asked, () => pairing.cancel()); },
         });
-        const next: Saved = { key: paired.key, deviceId: paired.deviceId, relay: paired.relay, token: paired.token, pcs: paired.pcs };
+        const next: Saved = { key: paired.key, deviceId: paired.deviceId, relay: paired.relay, token: paired.token, pcs: paired.pcs, company: paired.company };
         try { await store.save(next); } catch {
-          throw new Error('This browser did not keep the phone’s key. Your PC may now list an unused iPhone: remove it there (Settings › Devices).');
+          throw new Error('This browser did not keep the phone’s key. The company may now list an unused iPhone: remove it in Settings › Devices on a device of the company.');
         }
         try { localStorage.setItem(TOKEN_KEY, paired.token); } catch { /* storage blocked: rpc.ts reads #token */ }
         resolve(next);
       } catch (error) {
-        ask(remoteId, error instanceof Error && error.message !== 'Cancelled.' ? error.message : '');
+        ask(code, error instanceof Error && error.message !== CANCELLED ? error.message : '');
       } finally {
         showing = false;
         document.removeEventListener('visibilitychange', back);
@@ -182,14 +183,15 @@ async function run(screens: Screens, store: HostedStore, saved: Saved): Promise<
   };
   const forget = async (): Promise<void> => {
     const live = connection.mux;
-    if (!confirm(live ? 'Forget this phone? It signs out here and on your PCs.' : 'Forget this phone? Your PCs are not reachable now: remove it there too (Settings › Devices).')) return;
+    if (!confirm(live ? 'Forget this phone? It signs out here and on the company’s devices.' : 'Forget this phone? No device of the company is reachable now: remove it there too (Settings › Devices).')) return;
     const done = live ? await forgetOnPc(live, saved.token) : false;
-    await clearHere(live && !done ? 'Your PC did not confirm the Forget: remove this iPhone there too (Settings › Devices).' : undefined);
+    await clearHere(live && !done ? 'Autark did not confirm the Forget: remove this iPhone in Settings › Devices on a device of the company too.' : undefined);
   };
   const connection = new Connection({
     saved,
     status: (text, connected) => { screens.status(text); if (connected) (window as { autarkResume?: () => void }).autarkResume?.(); },
     pcsChanged: (pcs) => void store.savePcs(pcs),
+    enrolled: (company, pcs) => void store.saveCompany(company, pcs), // P5: a phone paired before re-enrolled
     refused: () => { gone = true; connection.stop(); screens.removed(() => void clearHere()); },
     // 19.11.2026 (D4): PCs that stop answering are said in the waiting line (connection.ts); Forget is not offered here.
   });
@@ -278,7 +280,7 @@ function mount(screens: Screens, ui: HostedUi): void {
   const script = document.createElement('script');
   script.type = 'module';
   script.src = `${BASE}${ui.js}`;
-  script.onerror = () => { if (!fileRefused) screens.status('Your PC’s interface did not load. Check that Autark runs there, then open this app again.'); };
+  script.onerror = () => { if (!fileRefused) screens.status('Autark’s interface did not load. Check that Autark runs on a device of the company, then open this app again.'); };
   document.head.append(script);
 }
 

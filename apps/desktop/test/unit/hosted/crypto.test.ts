@@ -1,7 +1,8 @@
 // The link core's primitives on WebCrypto (src/shared/link/crypto.ts – the runtime's and the iPhone web app's one
 // implementation, identity-sync P3): the RFC 8032 / 7748 / 5869 vectors, a device key made in WebCrypto signs what
-// node:crypto verifies (and the other way round), and the web app's Remote ID (hosted/remote-id.ts) equals the runtime's
-// remote/id.ts on random fingerprints. The link wire's own bytes: test/unit/link/vectors.test.ts.
+// node:crypto verifies (and the other way round), and the ID the web app finds a wake helper under (hosted/wake.ts
+// wakeIdOf, on shared/company codeOf) equals the runtime's remote/id.ts on random fingerprints. The link wire's own bytes:
+// test/unit/link/vectors.test.ts.
 // Owns: these assertions. Never: a network.
 
 import { test } from 'node:test';
@@ -10,7 +11,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign as nodeSign } from '
 import { b64url, hex, utf8 } from '../../../src/shared/bytes.ts';
 import { fingerprint, hkdf, newDeviceKey, sign, verify, x25519 } from '../../../src/shared/link/crypto.ts';
 import { sas } from '../../../src/shared/link/index.ts';
-import { remoteIdOf } from '../../../src/ui/hosted/remote-id.ts';
+import { wakeIdOf } from '../../../src/ui/hosted/wake.ts';
 import { validRemoteId } from '../../../src/shared/model/remote.ts';
 import { remoteIdOf as runtimeRemoteId } from '../../../src/runtime/remote/id.ts';
 import { verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
@@ -35,10 +36,10 @@ test('RFC vectors: Ed25519 verify (8032 test 1), X25519 (7748 §6.1), HKDF-SHA25
   assert.equal(hex(okm), '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865');
 });
 
-test('the length-prefixed hash and the Remote ID agree with the runtime on random inputs', async () => {
+test('the length-prefixed hash and the wake helper\'s ID agree with the runtime on random inputs', async () => {
   for (let round = 0; round < 25; round++) {
     const fp = createHash('sha256').update(randomBytes(32)).digest('hex');
-    const id = await remoteIdOf(fp);
+    const id = await wakeIdOf(fp);
     assert.equal(id, runtimeRemoteId(fp));
     assert.equal(validRemoteId(id.slice(0, 8) + String((Number(id[8]) + 1) % 10)), false);
     const na = randomBytes(16);
