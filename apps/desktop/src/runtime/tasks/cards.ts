@@ -57,11 +57,11 @@ function wordsOf(input: CardAnswer, ask: Task | undefined): string {
   return ask?.widget?.type === 'approve' || ask?.widget?.type === 'review' ? 'Accepted' : 'Yes, ready';
 }
 
-/** The person's line in a task's thread, as their own words – stored there, no second wake (the owner hears it from answerCard). */
+/** The person's line in a task's room (a part's: its top task's), as their own words – stored there, no second wake (the owner hears it from answerCard). */
 function personLine(t: TaskServiceImpl, task: Task, body: string, by: string): void {
   try {
-    threadOf({ ...t.s, tasks: t }, task.id, by);
-    t.s.chats.send({ conversationId: task.id, body, authorId: by, authorKind: 'human', taskId: task.id, deliver: false });
+    const room = threadOf({ ...t.s, tasks: t }, task.id, by).id;
+    t.s.chats.send({ conversationId: room, body, authorId: by, authorKind: 'human', taskId: task.id, deliver: false });
   } catch (error) {
     t.s.log?.warn('the card answer line was not written', { taskId: task.id, error: String(error) });
   }
@@ -125,7 +125,7 @@ export function answerCard(t: TaskServiceImpl, input: CardAnswer, by: string = H
     const names = list.map((task) => `"${excerpt(task.title, 80)}" (${task.id})`).join(', ');
     const affected = list.length === 1 ? `My task ${names}` : `My ${list.length} tasks: ${names}`;
     const note = `${who} answered "${excerpt(question, 160)}": ${excerpt(words, 600)}. ${affected}. No longer waiting on this answer.`;
-    tell(t.s, owner, { reason: 'task', taskId: first.id, conversationId: first.conversationId, key: `card:${ask?.id ?? first.id}`, note });
+    tell(t.s, owner, { reason: 'task', taskId: first.id, key: `card:${ask?.id ?? first.id}`, note });
   }
   return tasks.flatMap((task) => { const view = t.get(task.id); return view ? [view] : []; });
 }
@@ -172,9 +172,8 @@ export function askDropped(t: TaskServiceImpl, task: Task, by: string): void {
   for (const who of new Set([task.createdBy, questOwner])) {
     if (!who || who === by || isHumanActor(who) || who === SYSTEM_ID) continue;
     const onQuest = who === questOwner && quest;
-    const chat = task.ledger.givenIn ?? task.conversationId;
     tell(t.s, who, {
-      reason: 'child', taskId: onQuest ? quest.id : task.id, ...(chat ? { conversationId: chat } : {}), key: `asked:${task.id}`,
+      reason: 'child', taskId: onQuest ? quest.id : task.id, key: `asked:${task.id}`,
       note: who === task.createdBy ? line : line.replace(/^My ask/, 'An ask in my quest'),
     });
   }

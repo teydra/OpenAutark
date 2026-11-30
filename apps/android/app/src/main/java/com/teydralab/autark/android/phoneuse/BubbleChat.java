@@ -1,10 +1,13 @@
 // Owns: the frames the bubble (TodoButton) speaks to Autark. Einfach-Runde 29.11.2026: the bubble sends tasks through
 // tasks.addLine, the Tasks line's own door (owner: what is typed or said in the bubble and sent is a TASK – exactly what
 // typing it into the Tasks page's input line and pressing Send does, its screenshots attached like that line's + files):
-// addLine builds the params {text, clientId, attachments?} and assistantId/allFailed read the result {tasks, assistantId?,
-// failed}. What stays of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the chat the
-// person used last (ui.state's lastConversationId, which only the person moves) and its agent, and one silent line with
-// the draft's shots before a call (shotsLine). Each shot is named for the agent, which reads "[Image: <name>]" with the
+// addLine builds the params {text, clientId, attachments?, from: "phone"} and assistantId/allFailed read the result {tasks,
+// assistantId?, failed}. Rebuild tasks P7 (30.11.2026): `from` makes the phone the task's origin; a PC from before it
+// refuses the key, and the send goes once more without it (olderPc); the toast names the task and who got it (sentLine:
+// its agent owner, else the assistant that sorts it – receiverId; the door's own default, none is picked here). What stays
+// of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the chat the person used last
+// (ui.state's lastConversationId, which only the person moves) and its agent, and one silent line with the draft's shots
+// before a call (shotsLine). Each shot is named for the agent, which reads "[Image: <name>]" with the
 // picture: SHOT. The plus menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
 // Pure, so a host test pins it.
@@ -79,8 +82,18 @@ final class BubbleChat {
 
     // ------------------------------------------------------------------ a send: tasks.addLine
 
-    /** tasks.addLine's params: the person's words (at most TEXT_MAX), the post's client id, the uploaded files {fileId, name} on the first to-do. */
+    /** Where the bubble's line comes from (tasks.addLine `from`): the phone – the task's origin. */
+    static final String FROM = "phone";
+
+    /** tasks.addLine's params: the person's words (at most TEXT_MAX), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
     static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
+        Map<String, Object> params = addLineAsBefore(text, clientId, attachments);
+        params.put("from", FROM);
+        return params;
+    }
+
+    /** The same params without `from`, for a PC from before rebuild tasks P7 (it refuses keys it does not know: olderPc). */
+    static Map<String, Object> addLineAsBefore(String text, String clientId, List<String[]> attachments) {
         Map<String, Object> params = new LinkedHashMap<>();
         String words = text == null ? "" : text;
         params.put("text", words.length() > TEXT_MAX ? words.substring(0, TEXT_MAX) : words);
@@ -102,6 +115,43 @@ final class BubbleChat {
         String text = words == null ? "" : words.replaceAll("\\s+$", "");
         if (note == null || note.isEmpty()) return text;
         return text.isEmpty() ? note : text + " " + note;
+    }
+
+    /** True when a PC refused the send only for not knowing `from` (a PC from before rebuild tasks P7: "Invalid parameter "params.from""). */
+    static boolean olderPc(String refusal) {
+        return refusal != null && refusal.contains("\"params.from\"");
+    }
+
+    /** Who got the task, as an agent id: its owner when that is an agent, else the assistant woken to sort it; null when neither. */
+    static String receiverId(Object result) {
+        Map<?, ?> task = firstTask(result);
+        Object owner = task == null ? null : task.get("assigneeId");
+        if (task != null && "agent".equals(task.get("assigneeKind")) && owner instanceof String && !((String) owner).isEmpty()) return (String) owner;
+        return assistantId(result);
+    }
+
+    /** The first task's title, or null. */
+    static String taskTitle(Object result) {
+        Map<?, ?> task = firstTask(result);
+        Object title = task == null ? null : task.get("title");
+        return title instanceof String && !((String) title).trim().isEmpty() ? ((String) title).trim() : null;
+    }
+
+    private static Map<?, ?> firstTask(Object result) {
+        Object tasks = result instanceof Map ? ((Map<?, ?>) result).get("tasks") : null;
+        Object first = tasks instanceof List && !((List<?>) tasks).isEmpty() ? ((List<?>) tasks).get(0) : null;
+        return first instanceof Map ? (Map<?, ?>) first : null;
+    }
+
+    /** How much of a task's title the toast shows. */
+    static final int TITLE_MAX = 40;
+
+    /** The toast after a send: ✓, the task (its title, cut to TITLE_MAX) and who got it – "✓ Aufgabe „…“ → Mia" / "✓ Task “…” → Mia". */
+    static String sentLine(String title, String name, boolean german) {
+        String what = title == null ? "" : title.length() <= TITLE_MAX ? title : title.substring(0, TITLE_MAX - 1).trim() + "…";
+        String task = what.isEmpty() ? (german ? "Aufgabe" : "Task") : german ? "Aufgabe „" + what + "“" : "Task “" + what + "”";
+        if (name != null && !name.isEmpty()) return "✓ " + task + " → " + name;
+        return "✓ " + task + (german ? " angelegt" : " added");
     }
 
     /** The assistant that took the line (`assistantId` in the result), or null. */

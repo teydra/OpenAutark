@@ -1,8 +1,9 @@
-// The one intake of a person's line (runtime/tasks/quick.ts – tasks.quickCreate, Quests round 20.11.2026): their own
-// to-do at once (title first line, notes the rest, a plain Done widget), in the quest they picked and at the time they
-// chose; their assistant woken once with the line, the times its words name that they did not choose, the open work it
-// is about and the sorting text; "Only me" (theirs, not hidden – the default with day.aiHelps off) is sorted, never
-// handed on; a retry makes nothing twice; Send to… hands the line straight to an agent (its time into the notes).
+// The one intake of a person's line (runtime/tasks/quick.ts – tasks.quickCreate, Quests round 20.11.2026; rebuild tasks
+// P5, 30.11.2026): a line that names nobody is the person's assistant's task at once (title first line, notes the rest),
+// the assistant woken once on it; "Only me" (theirs, not hidden – the default with day.aiHelps off) is their own to-do (a
+// plain Done widget) in the quest they picked and at the time they chose, their assistant woken once with the line, the
+// times its words name that they did not choose, the open work it is about and the sorting text – sorted, never handed
+// on; a retry makes nothing twice; Send to… hands the line straight to an agent (its time into the notes).
 // Owns: checks of that flow only.
 
 import { test } from 'node:test';
@@ -13,10 +14,21 @@ import { agent, dayFixture } from './fixture.ts';
 const EVENING = Date.parse('2026-10-26T21:30:00Z'); // Monday 22:30 in Berlin
 const secretary = () => agent('ag_sec', 'Sara', { role: 'Secretary', template: 'secretary', mode: 'secretary', createdAt: 1 });
 
-test('the line stands at once as the person\'s own to-do; their assistant is told once with it', async () => {
+test('a line that names nobody is the assistant\'s task at once, the assistant woken once on it', async () => {
   const f = dayFixture({ now: EVENING });
   f.org.add(secretary());
   const { task, assistantId } = await f.line({ text: 'Steuern machen\nmit allen Belegen' });
+  assert.deepEqual([task.title, task.notes, task.kind, task.assigneeKind, task.assigneeId, task.conversationId], ['Steuern machen', 'mit allen Belegen', 'todo', 'agent', 'ag_sec', undefined]);
+  assert.equal(assistantId, undefined, 'no sorting wake: the job is the assistant\'s');
+  const wakes = f.wakes.list('ag_sec');
+  assert.equal(wakes.length, 1);
+  assert.equal(wakes[0].taskId, task.id, 'woken on the task');
+});
+
+test('"Only me": the line stands at once as the person\'s own to-do; their assistant is told once with it', async () => {
+  const f = dayFixture({ now: EVENING });
+  f.org.add(secretary());
+  const { task, assistantId } = await f.line({ text: 'Steuern machen\nmit allen Belegen', private: true });
   assert.deepEqual([task.title, task.notes, task.kind, task.assigneeKind, task.widget?.type, task.conversationId], ['Steuern machen', 'mit allen Belegen', 'todo', 'human', 'confirm', undefined]);
   assert.equal(assistantId, 'ag_sec');
   const wakes = f.wakes.list('ag_sec');
@@ -30,7 +42,7 @@ test('the assistant reads the times the words name that the person did not choos
   f.org.add(secretary());
   f.org.add(agent('ag_felix', 'Felix'));
   const quest = f.tasks.create({ kind: 'quest', title: 'Windows-Signierung', assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: HUMAN_ID });
-  const { task } = await f.line({ text: 'Morgen Felix schreiben, dass wir am Freitag den Call zur Windows-Signierung haben' });
+  const { task } = await f.line({ text: 'Morgen Felix schreiben, dass wir am Freitag den Call zur Windows-Signierung haben', private: true });
   const note = f.wakes.list('ag_sec')[0]?.note ?? '';
   assert.match(note, /times in their words, none chosen: "Morgen" = 2026-10-27, "(?:am )?Freitag" = 2026-10-30/, note);
   assert.ok(note.includes(`open work it is about: ${quest.id} "Windows-Signierung" (quest of Felix)`), note);
@@ -44,7 +56,7 @@ test('a chosen time and a picked quest: the to-do stands there; the assistant he
   f.org.add(secretary());
   const quest = f.tasks.create({ kind: 'quest', title: 'Umzug', doneWhen: 'Wir wohnen in der neuen Wohnung', assigneeKind: 'human', createdBy: HUMAN_ID });
   const at = Date.parse('2026-10-27T08:00:00Z');
-  const { task } = await f.line({ text: 'Umzugswagen buchen', at, minutes: 45, quest: quest.id });
+  const { task } = await f.line({ text: 'Umzugswagen buchen', at, minutes: 45, quest: quest.id, private: true });
   assert.deepEqual([task.parentId, task.at, task.minutes], [quest.id, at, 45]);
   const note = f.wakes.list('ag_sec')[0]?.note ?? '';
   assert.match(note, /at Tue 27 Oct 09:00 \(they chose it\) · in task_/);

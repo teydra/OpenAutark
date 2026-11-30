@@ -1,8 +1,9 @@
-// "Waiting on you" on the Tasks page (P7, Mika's task system): what hangs on the person, one card per question
-// (shared/model/waiting-cards.ts bundles them). Each card says the question in one sentence, who asks, since when and
-// how many tasks hang on it, with 44-px answers: Yes, ready · Accept / Decline · a short choice's options · Reply (a
-// line of the person's own) · Later (back tomorrow 09:00) – or Open for an ask that needs its own tool. One answer
-// reaches every task on the card. At most three cards show; "See all" opens the rest (Konrad E4), put-off ones last.
+// The cards of what waits on the person, at the top of "Needs you" on the Tasks page (P7, Mika's task system; rebuild
+// tasks P5: under Needs you, TaskLists.tsx): one card per question (shared/model/waiting-cards.ts bundles them). Each
+// card says the question in one sentence – a click on it opens the task it is about –, who asks, since when and how many
+// tasks hang on it, with 44-px answers: Yes, ready · Accept / Decline · a short choice's options · Reply (a line of the
+// person's own) · Later (back tomorrow 09:00) – or Open for an ask that needs its own tool. One answer reaches every task
+// on the card. At most three cards show; "See all" opens the rest (Konrad E4), put-off ones last.
 // Owns: the cards' markup. Never: the bundling (waiting-cards.ts) or the answer itself (runtime/tasks/cards.ts).
 
 import { useState } from 'preact/hooks';
@@ -44,9 +45,10 @@ function Card(props: { scope: PageScope; card: WaitingCard; now: number }) {
         <button key={option.value} type="button" class={`wcard-btn${index === 0 ? ' primary' : ''}`} onClick={() => answer({ choice: option.value })}>{option.label}</button>
       ))
     : [<button key="o" type="button" class="wcard-btn primary" onClick={() => { if (card.askId) openDetail(props.scope, card.askId); }} disabled={!card.askId}>Open</button>];
+  const about = card.askId ?? card.waiting[0];
   return (
     <li class={`wcard${card.later ? ' resting' : ''}`} data-card={card.key} aria-busy={busy}>
-      <p class="wcard-question">{card.question}</p>
+      <p class="wcard-question">{about ? <button type="button" class="wcard-open" title="Open the task" onClick={() => openDetail(props.scope, about)}>{card.question}</button> : card.question}</p>
       <p class="wcard-meta">
         {askers(card.from)} · since {momentText(card.since, now, zone)} · <span class="tabular">{count}</span> {count === 1 ? 'task' : 'tasks'}
         {card.later && card.until !== undefined && <> · Follow up on {noteWhenText(card.until, now, zone)}</>}
@@ -70,16 +72,14 @@ function Card(props: { scope: PageScope; card: WaitingCard; now: number }) {
   );
 }
 
-export function WaitingOnYou(props: { scope: PageScope; cards: readonly WaitingCard[]; now: number }) {
+export function WaitingCards(props: { scope: PageScope; cards: readonly WaitingCard[]; now: number }) {
   const [all, setAll] = useState(false);
   const { cards } = props;
   if (!cards.length) return null;
-  const awake = cards.filter((card) => !card.later).length;
   const shown = all ? cards : cards.slice(0, CARDS_SHOWN);
   const rest = cards.length - shown.length;
   return (
     <section class="wcards" aria-label="Waiting on you">
-      <h3 class="tasks-sec">Waiting on you <span class="tabular">{awake}</span></h3>
       <ul class="wcard-list">
         {shown.map((card) => <Card key={card.key} scope={props.scope} card={card} now={props.now} />)}
       </ul>

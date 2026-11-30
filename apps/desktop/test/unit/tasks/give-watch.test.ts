@@ -8,11 +8,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { PAUSED_REASON } from '../../../src/shared/model/tasks.ts';
 import { isRestartNote } from '../../../src/runtime/agents/restart-note.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -98,7 +98,7 @@ test('a wait on the person: their line in the task\'s chat wakes its owner with 
   assert.ok(h.wakesOf('ag_ida').some((row) => row.task_id === task.id), 'its owner is woken with the task');
   h.tasks.pause(task.id, HUMAN_ID);
   const paused = h.tasks.get(task.id)!;
-  assert.deepEqual([paused.status, paused.waitingOn?.why], ['waiting', PAUSED_REASON]);
+  assert.deepEqual([paused.status, paused.waitingOn?.on, paused.waitingOn?.who], ['waiting', 'paused', HUMAN_ID], 'a pause is a kind of wait (rebuild tasks P8)');
   h.tasks.update(task.id, { status: 'open' }, HUMAN_ID);
   assert.equal(h.tasks.get(task.id)!.status, 'open');
 });
@@ -169,20 +169,22 @@ test('an archived owner with no successor: the person hears it once, however oft
   assert.deepEqual([after.status, after.waitingOn?.who], ['waiting', HUMAN_ID]);
 });
 
-test('a wait on a colleague ends with their line – in the task chat or in our 1:1', async () => {
+test('a wait on a colleague ends with their line – in the task\'s room or in our 1:1; in a group chat it is talk (rebuild tasks P2)', async () => {
   const h = setup();
-  const room = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID });
+  const group = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID });
   const direct = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID, settings: { direct: true } });
-  const here = h.tasks.create({ conversationId: room.id, title: 'Build prüfen', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const here = h.tasks.create({ conversationId: group.id, title: 'Build prüfen', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.tasks.update(here.id, { status: 'waiting', waitingOn: { on: 'who', who: 'ag_jonas', why: 'Build-Nummer' } }, 'ag_ida');
-  h.chats.send({ conversationId: room.id, body: 'Build 412.', authorId: 'ag_jonas', authorKind: 'agent' });
-  assert.equal(h.tasks.get(here.id)!.status, 'open', 'his line in the task chat');
+  h.chats.send({ conversationId: group.id, body: 'Build 412.', authorId: 'ag_jonas', authorKind: 'agent' });
+  assert.equal(h.tasks.get(here.id)!.status, 'waiting', 'his line in the group it came from is no line in the task');
+  threadOf(h.services as RuntimeServices, here.id, 'ag_jonas'); // he writes there: <chat to="<task id>">
+  h.chats.send({ conversationId: here.id, body: 'Build 412.', authorId: 'ag_jonas', authorKind: 'agent' });
+  assert.equal(h.tasks.get(here.id)!.status, 'open', 'his line in the task\'s room');
   const elsewhere = h.tasks.create({ conversationId: h.chat.id, title: 'Release-Datum', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.tasks.update(elsewhere.id, { status: 'waiting', waitingOn: { on: 'who', who: 'ag_jonas', why: 'Datum' } }, 'ag_ida');
   h.chats.send({ conversationId: direct.id, body: 'Freitag.', authorId: 'ag_jonas', authorKind: 'agent' });
   assert.equal(h.tasks.get(elsewhere.id)!.status, 'open', 'his line in our 1:1');
 });
-
 test('a piece end merged into a queued task wake keeps the piece rank (child wins)', () => {
   const h = setup();
   h.wakes.wake({ agentId: 'ag_ida', reason: 'task', coalesceKey: 'task:task_x', note: 'go on' });
@@ -194,7 +196,7 @@ test('the watcher rings the person once when a to-do\'s time comes; a time moved
   const h = setup();
   const watcher = h.ownership as unknown as { ring(): number };
   const todo = h.tasks.create({ title: 'Zahnarzt anrufen', assigneeKind: 'human', createdBy: 'ag_ida', at: h.clock.now() + 3600_000 });
-  assert.equal(watcher.ring(), 0, 'the first pass only marks where the rings start');
+  assert.equal(watcher.ring(), 0, 'its time is ahead');
   h.clock.advance(3600_000 + 1000);
   const before = h.notified.length;
   assert.equal(watcher.ring(), 1);

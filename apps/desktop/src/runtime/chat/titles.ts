@@ -6,7 +6,6 @@
 // Owns: that lookup. Never: stores a title (the stored title stays what was named or derived).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isTaskThread } from '../../shared/model/chat.ts';
 import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { displayTitle } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -34,7 +33,7 @@ export function memberName(s: NameDeps, id: string): string | undefined {
 
 /** The title of chat `conversationId` for `viewerId` (see displayTitle); '' when the chat is unknown or nothing names it. */
 export function chatTitleFor(s: TitleDeps, conversationId: string, viewerId: string): string {
-  const task = isTaskThread(conversationId) ? s.tasks?.get(conversationId) : undefined;
+  const task = s.tasks?.get(conversationId); // a task's room: a task has its id (rebuild tasks P1)
   if (task) return task.title;
   const chat = s.chats.get(conversationId);
   if (!chat) return '';

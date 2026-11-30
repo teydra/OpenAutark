@@ -2,8 +2,8 @@
 // src/runtime/people/rpc-chats.ts): the owner's window and a person's device open a task's own thread as a summary â€“
 // made when missing; a colleague joins the thread of a task they read and never gets one they do not â€“, read which
 // tasks' threads hold lines they have not read (the dot on a task), and a colleague's device titles a pushed line with
-// the task; a colleague's own PC gets the thread and its whole history (devices/sync/tables.ts employee rules). The
-// B-078 form ({ messageId }) stays.
+// the task; a colleague's own PC gets the thread and its whole history (devices/sync/tables.ts employee rules). Rebuild
+// tasks P6: the B-078 form ({ messageId }) is gone with the message threads – it is refused.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -34,8 +34,7 @@ test('owner: chats.thread { taskId } opens the task\'s thread as a summary; chat
   assert.equal((await owner.request('chats.thread', { taskId: 'task_zz9zz9zz' })).error?.code, 'not_found');
   const room = f.chats.create({ title: 'Launch', agentIds: ['ag_tom'], createdBy: HUMAN_ID });
   const line = f.chats.send({ conversationId: room.id, authorId: HUMAN_ID, body: 'Who picks the music?' });
-  const onMessage = await owner.call<ConversationSummary>('chats.thread', { messageId: line.id });
-  assert.equal(onMessage.settings.anchorId, line.id, 'a message\'s thread as before');
+  assert.equal((await owner.request('chats.thread', { messageId: line.id })).error?.code, 'bad_request', 'no message threads any more');
 });
 
 test('a colleague: their to-do\'s thread opens on their device, its news is theirs; a task they do not read stays hidden', async (t) => {

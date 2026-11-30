@@ -76,7 +76,7 @@ export function declineTodo(t: TaskServiceImpl, at: DeclineContext, decline: Dec
   });
   // After the finish: dropping ends the to-do's queued wakes, the author's wake is new.
   const text = declineText(decline.reason); // the person's words: "I can't do this: <reason>"
-  postAnswer(s, {
+  postAnswer({ ...s, tasks: t }, {
     conversationId: at.conversationId ?? task.conversationId, text, summary: oneLine(text), question: task.title, by: at.by, message: at.message, task,
     blockKey: at.blockKey, receiptKey: at.blockKey, clientId: at.clientId, wake: true,
   });

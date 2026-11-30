@@ -54,7 +54,7 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
       // Record the delivery and the durable wake in the same SQLite transaction; a restart cannot enqueue it again.
       const marked = s.db.tx(() => {
         const changes = tasks.map((task) => t.mutate(task.id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, followedUp: true }; }));
-        if (first.assigneeKind === 'agent') tell(s, owner, { reason: 'schedule', key: `wait-follow-up:${now}`, ...(single ? { taskId: first.id, conversationId: first.conversationId } : {}), note });
+        if (first.assigneeKind === 'agent') tell(s, owner, { reason: 'schedule', key: `wait-follow-up:${now}`, ...(single ? { taskId: first.id } : {}), note });
         return changes;
       });
       for (const task of marked) t.emit(task);

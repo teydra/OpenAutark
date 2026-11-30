@@ -1,6 +1,7 @@
 // Who hears of a task change (the TaskService writes the rows, this decides the rest). Every status line goes into the
-// task's own thread (tasks/thread.ts) – a to-do's into its own, a quest's into the quest's:
+// task's room (tasks/thread.ts) – a quest's and each of its to-dos' into the quest's (one log per task, rebuild tasks P4):
 // - created: its owner hears at once ("<giver> gave me …", tasks/give.ts tellGiven) – a person by a notification or push;
+//   a new part's quiet line stands in its task's room (P4);
 // - changed: every change stands in the thread (FIXREAL 3, real run 20.11.: the assistant set a time and notes and the
 //   to-do had no thread at all) – one quiet line per update for its words, time, quest, done-when or notes, with who did
 //   it (the person's own drag in the calendar too; not the runtime's own upkeep, by the system) – no "(by …)" when the line
@@ -15,8 +16,11 @@
 //   ends quietly), the owner of its quest hears the to-do ended (the last one: the quest is ready to close,
 //   tasks/transitions.ts), what waits on it goes on (tasks/depends.ts), the checklist item it is gets ticked
 //   (tasks/checklist.ts), an ask to the person dropped without their word asks back (tasks/cards.ts), the one verification step runs;
-// - removed: wakes, schedules and mini-app takes go; the anchor message becomes a tombstone line.
+// - removed: wakes, schedules and mini-app takes go (its room goes with it – TaskService.remove).
 // An answered or declined ask ends quietly: the person's own line in the chat says it (answer-receipt.ts).
+// Rebuild tasks P2 (30.11.2026): every wake and notice is on the task – an agent's turn runs in the task's room, a notice
+// opens the task –, never in a chat; a task created waiting on other tasks tells nobody yet: its owner hears when it is
+// free (tasks/depends.ts).
 // Owns: wakes, notifications and status lines that follow a task change.
 // Never: shows unchecked work as verified, wakes the one who made the change, or wakes archived agents.
 
@@ -36,7 +40,7 @@ import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { dayZone } from '../day/clock.ts';
 import { dayName, dueText } from '../context/time.ts';
-import { threadOf } from './thread.ts';
+import { roomOf, threadOf } from './thread.ts';
 import { itemEnded } from './checklist.ts';
 import { askDropped } from './cards.ts';
 
@@ -48,10 +52,14 @@ export class TaskLifecycle {
   constructor(tasks: TaskServiceImpl) { this.t = tasks; this.verification = new TaskVerification(tasks); }
 
   created(task: Task): void {
+    // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
+    // made from a line's block needs none – that line stands there already.
+    if (task.parentId && !task.messageId) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, task.assigneeId ?? HUMAN_ID)}`, details: { taskId: task.id } }, task.createdBy);
     if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !task.dependsOn?.length)) {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
     }
+    if (task.status === 'waiting' && task.waitingOn?.on === 'task') return; // its owner hears it once it is free (tasks/depends.ts)
     tellGiven(this.t, task, task.createdBy);
   }
 
@@ -70,7 +78,7 @@ export class TaskLifecycle {
     if (awaits && !isPaused(task) && !isHumanActor(awaits) && !isPersonId(awaits) && awaits !== task.assigneeId && awaits !== by
       && (before.status !== 'waiting' || before.waitingOn?.who !== awaits || before.waitingOn?.why !== task.waitingOn?.why)) {
       const where = this.whereOf(task, awaits); // never inside the other's task: my turn runs where my own work lives
-      tell(this.t.s, awaits, { reason: where.taskId ? 'task' : 'message', ...where, key: `waits:${task.id}`, note: `${nameOf(this.t.s, task.assigneeId ?? by)} waits on me for "${excerpt(task.title, 120)}": ${excerpt(task.waitingOn?.why ?? '', 240)}` });
+      tell(this.t.s, awaits, { reason: where.taskId ? 'task' : 'message', ...where, key: `waits:${task.id}`, note: `${nameOf(this.t.s, task.assigneeId ?? by)} waits on me for "${excerpt(task.title, 120)}" (${task.id}): ${excerpt(task.waitingOn?.why ?? '', 240)}` });
     }
     // The one a wait named ending it wakes the owner too: a status change writes no line of theirs that would (24.11.2026,
     // task_1rv87q8g – the Developer handed round 2 back by tasks.update alone, the Reviewer slept 6 min).
@@ -78,7 +86,7 @@ export class TaskLifecycle {
     if (task.status === 'open' && before.status !== 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
       const what = awaited ? `ended my wait on them in "${excerpt(task.title, 120)}" – it is mine to move again.`
         : `${isFinished(before.status) ? 'reopened' : 'opened'} my task "${excerpt(task.title, 120)}" again.`;
-      tell(this.t.s, task.assigneeId, { reason: 'task', taskId: task.id, conversationId: task.conversationId, note: `${nameOf(this.t.s, by)} ${what}` });
+      tell(this.t.s, task.assigneeId, { reason: 'task', taskId: task.id, note: `${nameOf(this.t.s, by)} ${what}` });
     }
     if (task.kind === 'quest' && isFinished(before.status) && !isFinished(task.status)) this.questReopened(task, before.completedAt, by);
   }
@@ -95,7 +103,7 @@ export class TaskLifecycle {
     if (back.length) this.t.emit(this.t.repo.get(quest.id) ?? quest);
     for (const [owner, todos] of owners) {
       const list = todos.map((todo) => `"${excerpt(todo.title, 80)}" (${todo.id})`).join(', ');
-      tell(this.t.s, owner, { reason: 'task', taskId: quest.id, conversationId: quest.conversationId, note: `${nameOf(this.t.s, by)} opened the quest "${excerpt(quest.title, 120)}" again; my to-dos in it are open again: ${list}.` });
+      tell(this.t.s, owner, { reason: 'task', taskId: quest.id, note: `${nameOf(this.t.s, by)} opened the quest "${excerpt(quest.title, 120)}" again; my to-dos in it are open again: ${list}.` });
     }
   }
 
@@ -133,33 +141,25 @@ export class TaskLifecycle {
     const title = excerpt(task.title, 120);
     const word = task.status === 'done' ? 'done' : 'dropped';
     if (isHumanActor(giver)) {
-      tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${task.status === 'done' ? 'Done' : 'Dropped'}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), conversationId: task.conversationId, taskId: task.id });
+      tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${task.status === 'done' ? 'Done' : 'Dropped'}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
       return;
     }
-    const found = this.whereOf(task, giver);
-    const where = found.taskId || found.conversationId ? found : { taskId: task.id }; // else the task itself
-    const onParent = found.taskId ? { id: found.taskId } : undefined;
-    const lines = [`"${title}", which I gave ${nameOf(this.t.s, owner)}, is ${word}.`, ...endNote(task, true)];
-    tell(this.t.s, giver, { reason: 'child', ...where, key: onParent ? `task:${onParent.id}` : `child:${task.id}`, note: lines.join('\n') });
+    const onParent = this.whereOf(task, giver).taskId; // its own open task, else the ended task itself (its room)
+    const lines = [`"${title}" (${task.id}), which I gave ${nameOf(this.t.s, owner)}, is ${word}.`, ...endNote(task, true)];
+    tell(this.t.s, giver, { reason: 'child', taskId: onParent ?? task.id, key: onParent ? `task:${onParent}` : `child:${task.id}`, note: lines.join('\n') });
   }
 
-  /**
-   * Where another agent's turn about `task` runs – where its own work lives: its own open parent task, else the chat it
-   * gave the task from (its giver), else the task's chat when it is in it; else nowhere in particular.
-   */
-  private whereOf(task: Task, agentId: string): { taskId?: string; conversationId?: string } {
+  /** Where another agent's turn about `task` runs – where its own work lives: its own open parent task (its room); else nowhere in particular. */
+  private whereOf(task: Task, agentId: string): { taskId?: string } {
     const parent = task.parentId ? this.t.repo.get(task.parentId) : undefined;
-    if (parent && parent.assigneeKind === 'agent' && parent.assigneeId === agentId && !isFinished(parent.status)) return { taskId: parent.id, conversationId: parent.conversationId };
-    const inChat = task.conversationId && this.t.s.chats.members(task.conversationId).some((member) => member.memberId === agentId && !member.leftAt);
-    const chat = (giverOf(task) === agentId ? task.ledger.givenIn : undefined) ?? (inChat ? task.conversationId : undefined);
-    return chat ? { conversationId: chat } : {};
+    return parent && parent.assigneeKind === 'agent' && parent.assigneeId === agentId && !isFinished(parent.status) ? { taskId: parent.id } : {};
   }
 
   private parentOwner(task: Task): string | undefined {
     return task.parentId ? this.t.repo.get(task.parentId)?.assigneeId : undefined;
   }
 
-  /** Removed (with `parts`, the tasks under it, gone with it): nothing of them stays planned; the anchor message becomes a quiet tombstone line. */
+  /** Removed (with `parts`, the tasks under it, gone with it): nothing of them stays planned. A card an older build posted stays as history. */
   removed(task: Task, by: string, parts: Task[] = []): void {
     const s = this.t.s;
     for (const gone of [task, ...parts]) {
@@ -170,15 +170,6 @@ export class TaskLifecycle {
     }
     stopRuns(this.t, task, by);
     for (const gone of [task, ...parts]) waitsEnded(this.t, gone, 'removed');
-    if (task.messageId && task.conversationId && !task.parentId) { // its card in the chat it was handed over in becomes a tombstone line (its own thread goes with it)
-      const anchor = s.chats.message(task.messageId);
-      if (anchor?.kind === 'task') s.chats.removeMessage(task.messageId, SYSTEM_ID);
-      if (anchor) {
-        try { s.chats.status(task.conversationId, { type: 'note', text: `Task removed: ${excerpt(task.title, 60)}`, details: { taskId: task.id } }, { authorId: by, taskId: task.id }); } catch (error) {
-          s.log?.warn('task removed line failed', { taskId: task.id, error: String(error) });
-        }
-      }
-    }
   }
 }
 
@@ -212,18 +203,19 @@ function changeText(t: TaskServiceImpl, before: Task, task: Task): string | unde
  */
 function ownLine(t: TaskServiceImpl, taskId: string, by: string): boolean {
   try {
-    threadOf({ ...t.s, tasks: t }, taskId);
-    return t.s.chats.members(taskId).some((member) => member.memberId === by && member.kind === 'agent');
+    const room = threadOf({ ...t.s, tasks: t }, taskId).id;
+    return t.s.chats.members(room).some((member) => member.memberId === by && member.kind === 'agent');
   } catch {
     return false;
   }
 }
 
-/** The task's newest status line in its thread, when it is its wait line, goes – the line about the new reason stands for it (a change line between them counts as none). */
+/** The task's newest status line in its room, when it is its wait line, goes – the line about the new reason stands for it (a change line between them counts as none). */
 function dropWaitLine(t: TaskServiceImpl, task: Task): void {
-  if (!t.s.chats.get(task.id)) return;
+  const room = roomOf(task);
+  if (!t.s.chats.get(room)) return;
   try {
-    const last = t.s.chats.messages(task.id, { limit: 50 }).reverse()
+    const last = t.s.chats.messages(room, { limit: 50 }).reverse()
       .find((message) => message.kind === 'status' && message.meta.status?.details?.taskId === task.id && message.meta.status.details.status !== undefined);
     if (last?.meta.status?.details?.status === 'waiting') t.s.chats.removeMessage(last.id, SYSTEM_ID);
   } catch (error) {

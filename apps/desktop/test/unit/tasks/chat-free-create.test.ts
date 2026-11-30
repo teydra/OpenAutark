@@ -1,8 +1,7 @@
 // B-054 (owner 29.10.2026 "To-dos gehören ja nicht zum Chat"): TaskService.create without a chat
 // (src/runtime/tasks/create.ts) – no anchor, nobody joins a chat, space from the parent or the
-// creating agent, origin from the input / the creating run / the person; a step takes its parent's chat
-// only when its creator is a member there; a colleague gets chat-free work only from the owner; the
-// anchor send failing removes the task again (compensation). Also no status lines for chat-free tasks
+// creating agent, origin from the input / the creating run / the person; rebuild tasks P2: a task started in a chat lives
+// in none either – the chat is its origin and gives its space; a step never takes a chat. Also no status lines for chat-free tasks
 // (TaskService.line, P12), an always-woken assigner (tasks/assigner.ts) and taskSpace (tasks/space.ts).
 // Owns: these assertions only. Never: real timers or model calls.
 
@@ -53,40 +52,40 @@ test('space: the creating agent\'s, else the parent\'s; origin: the input, else 
   assert.deepEqual(given.origin, { source: 'approvals', label: 'Mara: Delete item 8' }, 'the caller\'s, cleaned');
 });
 
-test('a chat keeps working as before: the anchor is posted; an owner outside a chat of the person gets it in the 1:1 of the giver (KI-Runde 17.11.2026); a missing chat is still refused', () => {
+test('rebuild tasks P2: a task started in a chat lives in none – no card, nobody seated, no 1:1; the chat is its origin and gives its space; a missing chat is still refused', () => {
   const h = setup();
-  const chat = h.chats.create({ title: 'Launch', agentIds: ['ag_tom'], createdBy: HUMAN_ID });
+  const chat = h.chats.create({ title: 'Launch', agentIds: ['ag_tom'], createdBy: HUMAN_ID, spaceId: 'spc_home' });
+  const [messages, memberships] = [h.messages(), h.memberships()];
   const task = h.tasks.create({ conversationId: chat.id, title: 'Prepare the offer', assigneeKind: 'agent', assigneeId: 'ag_mara', createdBy: HUMAN_ID });
-  assert.equal(task.conversationId, findDirect(h.services, HUMAN_ID, 'ag_mara'), 'a chat of the person keeps its members: the work is in their 1:1 with Mara');
-  assert.ok(task.messageId, 'anchored');
-  assert.equal(h.chats.message(task.messageId!)?.kind, 'task');
-  assert.ok(!h.chats.members(chat.id).some((member) => member.memberId === 'ag_mara'), 'nobody is seated in a chat of the person');
-  assert.equal(h.tasks.create({ conversationId: chat.id, title: 'Draft', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: HUMAN_ID }).conversationId, chat.id, 'a member keeps the chat');
-  assert.equal(task.origin, undefined, 'a chat task needs no origin');
+  assert.deepEqual([task.conversationId, task.messageId, task.conversationTitle], [undefined, undefined, '']);
+  assert.equal(findDirect(h.services, HUMAN_ID, 'ag_mara'), undefined, 'no 1:1 is made for the work');
+  assert.deepEqual([h.messages(), h.memberships()], [messages, memberships], 'no card, nobody seated');
+  assert.equal(task.origin?.source, `chat:${chat.id}`);
+  assert.equal(task.spaceId, 'spc_home', 'the chat\'s space is its own now');
+  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.conversation_id, row.task_id]), [['ag_mara', null, task.id]], 'woken on the task');
   assert.throws(() => h.tasks.create({ conversationId: 'conv_missing', title: 'x', createdBy: HUMAN_ID }), /Chat not found/);
 });
 
-test('a step takes its parent\'s chat only when its creator is a member there', () => {
+test('a step never takes a chat: it comes from where its quest came from', () => {
   const h = setup();
   const chat = h.chats.create({ title: 'Private plans', agentIds: ['ag_tom'], createdBy: HUMAN_ID });
   const parent = h.tasks.create({ conversationId: chat.id, title: 'Plan the holiday', assigneeId: 'ag_tom', createdBy: HUMAN_ID });
   const inside = h.tasks.create({ title: 'Book the hotel', assigneeId: 'ag_tom', createdBy: 'ag_tom', parentId: parent.id });
-  assert.equal(inside.conversationId, chat.id, 'a member\'s sub-task stays in the chat');
   const outside = h.tasks.create({ title: 'Check the budget', assigneeId: 'ag_mara', createdBy: 'ag_mara', parentId: parent.id });
-  assert.equal(outside.conversationId, undefined, 'a non-member\'s sub-task is chat-free');
-  assert.ok(!h.chats.members(chat.id).some((member) => member.memberId === 'ag_mara'), 'and nobody was brought into the chat');
+  for (const step of [inside, outside]) {
+    assert.equal(step.conversationId, undefined);
+    assert.equal(step.origin?.source, `chat:${chat.id}`, 'its quest\'s origin');
+  }
+  assert.ok(!h.chats.members(chat.id).some((member) => member.memberId === 'ag_mara'), 'nobody was brought into the chat');
 });
 
-
-test('the anchor send failing removes the task and its steps again (compensation) and re-throws', () => {
+test('creating a task sends nothing into any chat: a failing chat send cannot touch it', () => {
   const h = setup();
   const chat = h.chats.create({ title: 'Launch', agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  const before = h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks')!.n;
   const send = h.chats.send.bind(h.chats);
   (h.chats as unknown as { send: ChatService['send'] }).send = () => { throw new Error('delivery down'); };
-  assert.throws(() => h.tasks.create({ conversationId: chat.id, title: 'Prepare', plan: ['One', 'Two'], createdBy: HUMAN_ID, assigneeId: 'ag_tom' }), /delivery down/);
+  const task = h.tasks.create({ conversationId: chat.id, title: 'Prepare', plan: ['One', 'Two'], createdBy: HUMAN_ID, assigneeId: 'ag_tom' });
   (h.chats as unknown as { send: ChatService['send'] }).send = send;
-  assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks')!.n, before, 'no row and no step left behind');
-  assert.equal(h.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks_fts WHERE tasks_fts MATCH 'Prepare'")!.n, 0, 'no search rows either');
+  assert.ok(h.tasks.get(task.id), 'it stands');
+  assert.equal(h.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks_fts WHERE tasks_fts MATCH 'Prepare'")!.n, 1, 'and is found');
 });
-

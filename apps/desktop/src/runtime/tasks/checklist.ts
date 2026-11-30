@@ -19,7 +19,7 @@ import type { TaskServiceImpl } from './service.ts';
 const ownerOf = (task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string => task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID;
 
 /** Hands item `itemId` of task `holderId` to `to` (an agent id, 'human' or a colleague's id); returns the item's task. */
-export async function handOverItem(t: TaskServiceImpl, holderId: string, itemId: string, to: string, by: string, options: { givenIn?: string } = {}): Promise<TaskView> {
+export async function handOverItem(t: TaskServiceImpl, holderId: string, itemId: string, to: string, by: string): Promise<TaskView> {
   const holder = t.require(holderId);
   if (isFinished(holder.status)) throw new WorkforceError('conflict', 'This task is finished; its checklist stays as it is.', { details: { taskId: holderId } });
   const items = readChecklist(holder.ledger);
@@ -27,14 +27,13 @@ export async function handOverItem(t: TaskServiceImpl, holderId: string, itemId:
   if (!item) throw new WorkforceError('not_found', `Checklist item ${itemId} not found.`, { details: { taskId: holderId, itemId } });
   const linked = item.taskId ? t.repo.get(item.taskId) : undefined;
   if (linked && !isFinished(linked.status)) {
-    const moved = ownerOf(linked) === to ? t.get(linked.id)! : await t.give(linked.id, to, by, options.givenIn ? { givenIn: options.givenIn } : {});
+    const moved = ownerOf(linked) === to ? t.get(linked.id)! : await t.give(linked.id, to, by);
     setItem(t, holder.id, item.id, { owner: ownerOf(moved), taskId: moved.id }, by);
     return moved;
   }
   const task = await t.createTo({
     title: item.text, createdBy: by, parentId: holder.id, item: { of: holder.id, id: item.id },
     notes: `Checklist item of "${excerpt(holder.title, 120)}" (${holder.id}); when this is done, the item there is ticked.`,
-    ...(options.givenIn ? { givenIn: options.givenIn } : {}),
   }, to);
   setItem(t, holder.id, item.id, { owner: ownerOf(task), taskId: task.id }, by);
   return t.get(task.id) ?? task;

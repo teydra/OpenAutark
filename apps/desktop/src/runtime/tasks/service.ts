@@ -1,6 +1,7 @@
 // TaskService ("simplified Asana", Quests round 20.11.2026): one task model – a quest holds to-dos (one level), a to-do
 // is one thing one owner does; the person's work is a to-do owned by 'human' (or a colleague's per_… id). Tasks are rows
-// of their own (a chat is only where one was handed over – its anchoring 'task' message). Four stored states: open,
+// of their own and never live in a chat (rebuild tasks P2, 30.11.2026): a task's work happens in its own room (tasks/thread.ts),
+// where it came from is its origin. Four stored states: open,
 // waiting, done, dropped; "working" is a live run on it (TaskView.running). Writes: create (tasks/create.ts), update
 // (fields, its time, its quest, a wait set or ended, the plan and facts), give (tasks/give.ts), finish (done or dropped,
 // with a result – a quest's end ends its open to-dos, tasks/quests.ts), pause / resume (the person's Stop), remove.
@@ -23,7 +24,7 @@ import { TaskRepo } from './repo.ts';
 import { HumanTodos } from './human.ts';
 import { handOver, onPersonLine, pauseTask, resumeTask } from './owners.ts';
 import { TaskLifecycle } from './lifecycle.ts';
-import { prepareWidget } from './timers.ts';
+import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
 import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
@@ -213,13 +214,13 @@ export class TaskServiceImpl implements TaskService {
    * Gives task `id` to `to` ("me", "team", an agent, the person or a colleague by id); "team" picks one owner now. An agent
    * never gives an "Only me" task to an agent or the team (onlyMeLine) – the person does that themselves if they want to.
    */
-  async give(id: string, to: string, by: string, input: { note?: string; effort?: Effort; fact?: string; givenIn?: string } = {}): Promise<TaskView> {
+  async give(id: string, to: string, by: string, input: { note?: string; effort?: Effort; fact?: string } = {}): Promise<TaskView> {
     const task = this.require(id);
     const route = input.effort ? { effort: input.effort } : undefined;
     let receiver = receiverOf(to, by);
     if (task.private && receiver.kind !== 'human' && !isHumanActor(by)) throw new WorkforceError('conflict', onlyMeLine(), { details: { taskId: id } });
     if (receiver.kind === 'team') receiver = await pickOwner(this, task, by);
-    const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}), ...(input.givenIn ? { givenIn: input.givenIn } : {}) };
+    const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}) };
     return giveTask(this, id, receiver, by, give);
   }
 
@@ -271,7 +272,7 @@ export class TaskServiceImpl implements TaskService {
     return view;
   }
 
-  /** The person's Stop: the task waits on them ("Paused by you") until they or its owner move it on. */
+  /** The person's Stop: a wait on 'paused' (who stopped it) until they or its owner move it on. */
   pause(id: string, by: string): TaskView {
     const task = pauseTask(this, id, by);
     return task ? this.emit(task) : this.views([this.require(id)])[0];
@@ -288,7 +289,7 @@ export class TaskServiceImpl implements TaskService {
     const parts = this.partsOf(id); // its to-dos go with it (ON DELETE CASCADE)
     this.repo.delete(id);
     this.life.removed(task, by, parts);
-    for (const gone of [task, ...parts]) dropThread(this.s, gone.id); // each task's own thread goes with it
+    for (const gone of [task, ...parts]) dropThread(this.s, gone.id); // its room goes with it, and each part's thread from before one log (P4)
     this.s.bus.emit('task.removed', { id, ...(task.conversationId ? { conversationId: task.conversationId } : {}) });
     if (task.parentId) { const parent = this.repo.get(task.parentId); if (parent) this.emit(parent); }
   }
@@ -303,7 +304,7 @@ export class TaskServiceImpl implements TaskService {
 
   // ------------------------------------------------------------- checklist and cards (tasks/checklist.ts, tasks/cards.ts)
 
-  handOverItem(id: string, itemId: string, to: string, by: string, options: { givenIn?: string } = {}): Promise<TaskView> { return handOverItem(this, id, itemId, to, by, options); }
+  handOverItem(id: string, itemId: string, to: string, by: string): Promise<TaskView> { return handOverItem(this, id, itemId, to, by); }
   runAgain(id: string, by: string, input: { title?: string } = {}): Promise<TaskView> { return runAgain(this, id, by, input); }
   answerCard(input: CardAnswer, by: string): TaskView[] { return answerCard(this, input, by); }
   laterCard(ids: readonly string[], until: number, by: string): TaskView[] { return laterCard(this, ids, until, by); }
@@ -326,6 +327,7 @@ export class TaskServiceImpl implements TaskService {
     change(draft);
     draft.rev = current.rev + 1;
     draft.updatedAt = this.s.clock.now();
+    settleRing(draft, current, draft.updatedAt); // a time set that came already counts as rung (tasks/timers.ts)
     if (!this.repo.save(draft, current.rev)) {
       throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id } });
     }
@@ -361,7 +363,7 @@ export class TaskServiceImpl implements TaskService {
     return out;
   }
 
-  /** Quiet event line about a task in its own thread (tasks/thread.ts) – every task, chat-free ones and to-dos too. */
+  /** Quiet event line about a task in its room (tasks/thread.ts) – every task; a to-do of a quest's in the quest's (P4). */
   line(task: Task, line: StatusLine, by: string): void {
     threadEvent({ ...this.s, tasks: this }, task.id, line, by);
   }

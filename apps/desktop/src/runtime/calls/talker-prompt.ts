@@ -122,7 +122,7 @@ function workKnows(s: RuntimeServices, agentId: string, conversationId: string, 
 function openTasks(s: RuntimeServices, agentId: string): string {
   const tasks = quiet(() => s.tasks.list({ assigneeKind: 'agent', assigneeId: agentId, status: ['open', 'waiting'], limit: TASKS }), []);
   if (!tasks.length) return 'My open tasks: none.';
-  const waitsOn = (wait: NonNullable<typeof tasks[number]['waitingOn']>) => wait.on === 'who'
+  const waitsOn = (wait: NonNullable<typeof tasks[number]['waitingOn']>) => wait.on === 'who' || wait.on === 'paused' // a pause: on who stopped it
     ? (wait.who === 'human' || !wait.who ? 'the person' : quiet(() => s.org.get(wait.who!)?.name, undefined) ?? 'someone')
     : wait.on === 'task' ? 'another task' : 'something outside';
   const line = (task: typeof tasks[number]) => {

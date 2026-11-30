@@ -94,13 +94,14 @@ import '../contracts/people.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import type { DeliveryService } from '../contracts.ts';
-import { isTaskThread, messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
+import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { announceMentions, mentionedExternalAgents, revokeOnChatRemoval, revokeOnRemoval } from '../bridges/external-agents.ts';
 import { unansweredMessages } from './delivery-recovery.ts';
 import { DeliveryRouter, type DeliveryDeps, type RouteOptions } from './delivery-route.ts';
 import { ImportantBrake, type ImportantBrakeOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
+import { isTaskRoom } from '../tasks/thread.ts';
 import { levelAllows } from '../notify/levels.ts';
 import { DictationWait, type DictationWaitDeps } from './delivery-dictation.ts';
 
@@ -232,7 +233,7 @@ export class DeliveryServiceImpl implements DeliveryService {
         const room = chatTitleFor(this.s, message.conversationId, id);
         const notice = {
           kind,
-          title: members.length > 2 || isTaskThread(message.conversationId) ? (room ? `${author} · ${room}` : author) : (room || author),
+          title: members.length > 2 || isTaskRoom(this.s, message.conversationId) ? (room ? `${author} · ${room}` : author) : (room || author),
           body: previewText(message.body, message.attachments, 160),
           conversationId: message.conversationId,
           taskId: message.taskId,

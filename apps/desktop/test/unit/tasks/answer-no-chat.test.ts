@@ -1,8 +1,9 @@
 // B-054 return path (src/runtime/tasks/human.ts answer, answer-receipt.ts, decline.ts): a to-do with no
 // chat and no message is answered and declined like any other – the answer is stored on its row, no
 // line is posted anywhere and the author agent is woken on its task with no chat (never a hidden
-// one), the person's line in its note. A line the person typed (tasks/quick.ts) has no chat either. A to-do
-// in a chat keeps the person's line there (B-076: and its author is woken as for a typed line).
+// one), the person's line in its note. A line the person typed (tasks/quick.ts) has no chat either, nor does a to-do only
+// started in a chat (rebuild tasks P2). A to-do from an ask block in a chat keeps the person's line there (B-076: and its
+// author is woken as for a typed line).
 // Owns: these assertions only. Never: real timers or model calls.
 
 import { test } from 'node:test';
@@ -49,15 +50,25 @@ test('declining a chat-free to-do cancels it and wakes its author without a chat
   assert.equal(wakes[0].note, 'Reply to my to-do "Call the venue":\nI can\'t do this: No time');
 });
 
-test('a typed line (quickCreate) has no chat; a to-do in a chat still gets its receipt there', async () => {
+test('a typed line (quickCreate) has no chat; a to-do from an ask in a chat still gets its receipt there; one only started there has none', async () => {
   const h = setup();
-  const { task: typed } = await quickCreate(h.services, { text: 'Call the dentist' }, HUMAN_ID);
+  const { task: typed } = await quickCreate(h.services, { text: 'Call the dentist', private: true }, HUMAN_ID);
   assert.equal(typed.conversationId, undefined);
   assert.deepEqual(typed.origin, { source: 'todo-list', label: 'To-do area' });
+  const { task: given } = await quickCreate(h.services, { text: 'Book the dentist' }, HUMAN_ID); // rebuild tasks P5: the default receiver's task
+  assert.equal(given.conversationId, undefined);
+  assert.deepEqual(given.origin, { source: 'intake', label: 'Quick task' });
 
   const chat = h.chats.create({ title: 'Launch', agentIds: ['ag_mara'], createdBy: HUMAN_ID });
-  const todo = h.tasks.create({ conversationId: chat.id, title: 'Approve the post', assigneeKind: 'human', widget: confirm, createdBy: 'ag_mara' });
+  const said = h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Please approve the post.' });
+  const todo = h.tasks.create({ conversationId: chat.id, title: 'Approve the post', assigneeKind: 'human', widget: confirm, createdBy: 'ag_mara' }, { anchor: said });
   h.tasks.answer({ taskId: todo.id, answer: { confirmed: true }, by: HUMAN_ID });
   assert.ok(h.chats.messages(chat.id, { limit: 20 }).some((message) => message.kind === 'answer' && message.taskId === todo.id && message.body === 'Done'), 'the person\'s line is in the chat');
   assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_mara' && (row.reason === 'answer' || row.reason === 'message')).map((row) => [row.reason, row.conversation_id, row.note]), [['message', chat.id, null]], 'woken as for a typed line');
+  h.db.run('DELETE FROM wakes');
+  const lines = h.messages();
+  const started = h.tasks.create({ conversationId: chat.id, title: 'Approve the banner', assigneeKind: 'human', widget: confirm, createdBy: 'ag_mara' });
+  h.tasks.answer({ taskId: started.id, answer: { confirmed: true }, by: HUMAN_ID });
+  assert.equal(h.messages(), lines, 'started in the chat, it lives in none: no receipt there');
+  assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_mara').map((row) => [row.reason, row.conversation_id, row.task_id]), [['answer', null, started.id]]);
 });

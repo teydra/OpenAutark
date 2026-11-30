@@ -22,7 +22,7 @@ import { DESTINATIONS } from '../lib/vocab.ts';
 import { AgentAvatar, EmptyState, Icon, type IconName } from '../lib/ui.tsx';
 import { canOpenChat } from '../tasks/jump.ts';
 import { byActivity } from '../chat/list-order.ts';
-import { isThread } from '../chat/threads.ts';
+import { isTaskRoom } from '../chat/threads.ts';
 import type { AppTab } from './browser-model.ts';
 import { browserSessions, browserSessionsLoad } from './BrowserTab.tsx';
 import { openFileTab, openFolderTab, pathMenu } from './file-tabs.ts';
@@ -64,7 +64,7 @@ function PcCells(props: { id: string; space: string }) {
 }
 
 function ChatList(props: { id: string; space: string }) {
-  const chats = conversations.value.filter((chat) => canOpenChat(chat.id) && !isThread(chat)).sort(byActivity).slice(0, 40);
+  const chats = conversations.value.filter((chat) => canOpenChat(chat.id) && !isTaskRoom(chat)).sort(byActivity).slice(0, 40);
   if (!chats.length) return <EmptyState>No chats yet.</EmptyState>;
   return <ul class="new-tab-list">{chats.map((chat) => <Row key={chat.id} icon="file-text" label={chatTitle(chat)} onClick={() => openPanel({ kind: 'notes', conversationId: chat.id }, props.id, props.space)} />)}</ul>;
 }

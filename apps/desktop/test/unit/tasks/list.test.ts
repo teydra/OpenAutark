@@ -34,7 +34,7 @@ test('completedSince: only tasks finished in the window, newest finish first', (
   const recent = h.tasks.list({ completedSince: since });
   assert.deepEqual(recent.map((task) => task.title), ['A', 'C', 'B'], 'old finished and open tasks are left out');
   assert.deepEqual(h.tasks.list({ completedSince: since, status: ['done'] }).map((task) => task.title), ['A', 'B']);
-  assert.deepEqual(h.tasks.list({ completedSince: since, conversationId: h.chat.id, limit: 1 }).map((task) => task.title), ['A']);
+  assert.deepEqual(h.tasks.list({ completedSince: since, limit: 1 }).map((task) => task.title), ['A']);
   assert.equal(h.tasks.list({ completedSince: h.clock.now() + 1 }).length, 0);
   assert.ok(h.tasks.list().some((task) => task.id === open.id), 'without the filter the board order is unchanged');
   assert.equal(h.tasks.list()[0].id, open.id, 'open work still ranks before finished work');

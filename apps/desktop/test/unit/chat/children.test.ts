@@ -1,14 +1,15 @@
-// B-078 sub-chats and threads (src/runtime/chat/children.ts, ui/chat/list-order.ts
-// nestChats): a chat goes under another one level deep (never under a sub-chat, never itself, never an app chat; a chat
-// with sub-chats stays on top), back on top with null; an agent only between chats it is in; a thread is one per
-// message, made with its chat's members, and stays on its message; the list nests sub-chats under their parent and
-// never shows a thread as a row.
+// B-078 sub-chats (src/runtime/chat/children.ts, ui/chat/list-order.ts nestChats): a chat goes under another one level deep
+// (never under a sub-chat, never itself, never an app chat; a chat with sub-chats stays on top), back on top with null; an
+// agent only between chats it is in; the list nests sub-chats under their parent and never shows a task's room as a row.
+// Rebuild tasks P6: message threads are gone – no thread is made, no summary counts replies, a deleted chat puts its
+// sub-chats on top.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { childrenOf, openThread, setParent, threadOf } from '../../../src/runtime/chat/children.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import * as children from '../../../src/runtime/chat/children.ts';
+import { childrenOf, setParent } from '../../../src/runtime/chat/children.ts';
 import { nestChats } from '../../../src/ui/chat/list-order.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { agent, harness } from './harness.ts';
@@ -50,31 +51,10 @@ test('an agent places only chats it is in, under chats it is in; app chats stay 
   assert.throws(() => setParent(h.s, h.copy.id, app.id, HUMAN_ID), /belongs to the app/);
 });
 
-test('a thread: one per message, the chat\'s members, named after the message, on its message for good', () => {
-  const h = setup();
-  const line = h.chats.send({ conversationId: h.group.id, body: 'Who picks the venue for the launch party?', authorId: HUMAN_ID, authorKind: 'human' });
-  const thread = openThread(h.s, line.id, 'ag_ada');
-  assert.equal(thread.settings.parentId, h.group.id);
-  assert.equal(thread.settings.anchorId, line.id);
-  assert.equal(thread.title, 'Who picks the venue for the launch party?');
-  assert.deepEqual(h.chats.members(thread.id).map((member) => member.memberId).sort(), ['ag_ada', 'ag_tom', HUMAN_ID]);
-  assert.equal(h.chats.lead(thread.id), 'ag_ada', 'the one who opened it leads it');
-  assert.equal(openThread(h.s, line.id, HUMAN_ID).id, thread.id, 'one thread per message');
-  assert.equal(threadOf(h.s, line.id), thread.id);
-  const inside = h.chats.send({ conversationId: thread.id, body: 'I can', authorId: 'ag_tom' });
-  assert.equal(openThread(h.s, inside.id, 'ag_tom').id, thread.id, 'a line in a thread is answered in that thread');
-  assert.throws(() => setParent(h.s, thread.id, null, HUMAN_ID), /stays on its message/);
-  assert.throws(() => openThread(h.s, h.chats.send({ conversationId: h.copy.id, body: 'x', authorId: 'ag_tom' }).id, 'ag_ada'), (error: Error) => code(error) === 'forbidden');
-  // a thread on a sub-chat's message is fine – threads are never list rows, so the one-level rule is the list's
-  setParent(h.s, h.design.id, h.group.id, HUMAN_ID);
-  const sub = openThread(h.s, h.chats.send({ conversationId: h.design.id, body: 'Logo draft', authorId: 'ag_ada' }).id, 'ag_ada');
-  assert.equal(sub.settings.parentId, h.design.id);
-});
-
-test('the list nests sub-chats under their parent, one level; threads are never rows; no chat drops out', () => {
-  const row = (id: string, settings: Record<string, string> = {}) => ({ id, settings });
+test('the list nests sub-chats under their parent, one level; a task\'s room is never a row; no chat drops out', () => {
+  const row = (id: string, settings: Record<string, string> = {}, task?: true) => ({ id, settings, ...(task ? { task } : {}) });
   const nodes = nestChats([
-    row('a'), row('b', { parentId: 'a' }), row('t', { parentId: 'a', anchorId: 'msg_1' }), row('c'),
+    row('a'), row('b', { parentId: 'a' }), row('t', {}, true), row('c'),
     row('d', { parentId: 'b' }), row('e', { parentId: 'gone' }), row('f', { parentId: 'a' }),
   ]);
   assert.deepEqual(nodes.map((node) => [node.chat.id, node.children.map((child) => child.id)]), [
@@ -82,41 +62,15 @@ test('the list nests sub-chats under their parent, one level; threads are never 
   ]);
 });
 
-test('a thread counts its real replies – no status line, no silent or streaming row – and names the last author', () => {
+test('no message threads: nothing makes one, no summary counts replies, a deleted chat puts its sub-chats on top', () => {
   const h = setup();
-  const line = h.chats.send({ conversationId: h.group.id, body: 'Who books the band?', authorId: HUMAN_ID, authorKind: 'human' });
-  const thread = openThread(h.s, line.id, HUMAN_ID);
-  const replies = () => h.chats.list({ includeHidden: true }).find((chat) => chat.id === thread.id)?.replies;
-  assert.deepEqual(replies(), { count: 0 }, 'empty: no line under the message');
-  h.chats.send({ conversationId: thread.id, body: 'I do', authorId: 'ag_tom' });
-  h.chats.status(thread.id, { type: 'note', text: 'Assigned to Tom: Book the band' }, { authorId: SYSTEM_ID });
-  h.chats.send({ conversationId: thread.id, body: 'Thanks', authorId: HUMAN_ID, authorKind: 'human' });
-  h.chats.status(thread.id, { type: 'note', text: 'Done: Book the band' }, { authorId: SYSTEM_ID });
-  assert.deepEqual(replies(), { count: 2, authorId: HUMAN_ID }, 'two replies, the person last – status lines never count');
-  assert.equal(h.chats.list({ includeHidden: true }).find((chat) => chat.id === h.group.id)?.replies, undefined, 'only threads carry it');
-});
-
-test('a deleted chat takes its threads along and puts its sub-chats on top; a deleted message keeps its thread as a sub-chat', () => {
-  const h = setup();
+  assert.deepEqual(Object.keys(children).sort(), ['childrenOf', 'parentRefusal', 'setParent'], 'no thread is found or opened here any more');
   setParent(h.s, h.design.id, h.group.id, HUMAN_ID);
   const line = h.chats.send({ conversationId: h.group.id, body: 'Venue?', authorId: HUMAN_ID, authorKind: 'human' });
-  const thread = openThread(h.s, line.id, HUMAN_ID);
+  h.chats.send({ conversationId: h.design.id, body: 'Logo draft', authorId: 'ag_ada', replyTo: line.id });
+  for (const chat of h.chats.list({ includeHidden: true })) assert.equal('replies' in chat, false, `${chat.title}: no reply count`);
+  h.chats.removeMessage(line.id, HUMAN_ID);
+  assert.equal(h.chats.get(h.design.id)!.settings.parentId, h.group.id, 'a deleted message moves no chat');
   h.chats.remove(h.group.id);
-  assert.equal(h.chats.get(thread.id), undefined, 'its thread went with it');
   assert.equal(h.chats.get(h.design.id)!.settings.parentId, undefined, 'its sub-chat is back on top');
-
-  const top = h.chats.send({ conversationId: h.copy.id, body: 'Headline?', authorId: HUMAN_ID, authorKind: 'human' });
-  const kept = openThread(h.s, top.id, HUMAN_ID);
-  h.chats.removeMessage(top.id, HUMAN_ID);
-  const after = h.chats.get(kept.id)!;
-  assert.equal(after.settings.anchorId, undefined, 'no longer a thread on a gone message');
-  assert.equal(after.settings.parentId, h.copy.id, 'a sub-chat of that chat, shown in the list');
-
-  // a thread on a sub-chat's message goes beside that sub-chat (one level)
-  const inner = h.chats.create({ title: 'Inner', agentIds: ['ag_ada'], createdBy: HUMAN_ID });
-  setParent(h.s, inner.id, h.design.id, HUMAN_ID);
-  const msg = h.chats.send({ conversationId: inner.id, body: 'Colour?', authorId: HUMAN_ID, authorKind: 'human' });
-  const deep = openThread(h.s, msg.id, HUMAN_ID);
-  h.chats.removeMessage(msg.id, HUMAN_ID);
-  assert.equal(h.chats.get(deep.id)!.settings.parentId, h.design.id, 'beside its sub-chat, under the top chat');
 });

@@ -16,14 +16,16 @@
 // Owns: those routing steps and the guards' counters. Never: notifies the person, decides what counts as important
 // (delivery does), asks a model, or writes messages other than the guard's status lines. A line of the one a task waits on
 // wakes its owner with that task; a colleague's line opens it, a person's leaves the wait to its owner. A task's thread
-// (tasks/thread.ts): every wake from it carries its task, and a person's line there that @mentions nobody is the task
-// owner's to answer (an agent owner, else the thread's lead).
+// (tasks/thread.ts): every wake from it carries a task – the woken agent's own there (its part of the task, rebuild tasks
+// P4 – one log per task), else the room's –, and a person's line there that @mentions nobody is the task owner's to answer
+// (an agent owner, else the thread's lead).
 
 import type { RuntimeServices } from '../contracts.ts';
-import { isTaskThread, messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
+import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { isExternalAgent } from '../bridges/external-agents.ts';
 import { externalAgentName } from '../../shared/model/external-agents.ts';
 import { waitIn } from '../tasks/transitions.ts';
+import { isTaskRoom, taskInRoom } from '../tasks/thread.ts';
 import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which person's lines reached whom
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
@@ -110,7 +112,7 @@ export class DeliveryRouter {
     if (message.silent) return; // rule 5: a quiet line wakes only who it @mentions (pickup: chat/quiet-pickup.ts)
     if (isExternalAgent(message.authorId)) return; // an external agent talks mention-only: its words are never consent
     if (agentLike && message.meta.via === 'voice') return; // an agent's spoken line in a call was heard by the call (calls/talker.ts)
-    this.wakeUnaddressed(message, members, agents, !agentLike && isTaskThread(message.conversationId));
+    this.wakeUnaddressed(message, members, agents, !agentLike && isTaskRoom(this.s, message.conversationId));
   }
 
   /** Rules 3 and 4: a normal line that @mentions nobody. */
@@ -146,6 +148,15 @@ export class DeliveryRouter {
     }
   }
 
+  /** The task of the room `message` is in that `agentId` works on there (tasks/thread.ts taskInRoom); the room's own when unknown. */
+  private taskIn(message: Message, agentId: string): string {
+    if (!this.s.tasks) return message.conversationId;
+    try { return taskInRoom({ tasks: this.s.tasks }, message.conversationId, agentId, message.taskId) ?? message.conversationId; } catch (error) {
+      this.s.log?.warn('the task of a room line is unknown', { conversationId: message.conversationId, error: String(error) });
+      return message.conversationId;
+    }
+  }
+
   /** B-080: the person's line into the running turn of every agent of the group at work (dispatcher.hear); 'mentions' agents only when named. */
   private hearAll(message: Message, agents: string[], mentioned: string[]): void {
     const dispatcher = this.s.dispatcher;
@@ -157,12 +168,13 @@ export class DeliveryRouter {
   }
 
   private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean } = {}): void {
-    const thread = isTaskThread(message.conversationId) ? message.conversationId : undefined; // its wakes carry the task
+    const thread = isTaskRoom(this.s, message.conversationId); // its wakes carry the task – each agent's own in that room (P4)
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
+      const own = thread && !waiting ? this.taskIn(message, agentId) : undefined;
       this.s.wakes.wake({
         agentId, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId),
-        ...(waiting ? { taskId: waiting } : { ...(thread ? { taskId: thread } : {}), ...(options.note ? { note: options.note } : {}) }),
+        ...(waiting ? { taskId: waiting } : { ...(own ? { taskId: own } : {}), ...(options.note ? { note: options.note } : {}) }),
       });
       if (waiting && message.authorKind !== 'human') this.opened(waiting, message.authorId); // a wait on a person stays until its owner moves it
     }

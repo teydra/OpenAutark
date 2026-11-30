@@ -1,13 +1,21 @@
-// The Tasks page's lists, pure (Quests round 20.11.2026): the quests on the left (with the person's to-dos first, then
-// the AI's, "Other" for the person's to-dos without a quest) with a colour from the quest's id, "For you" (the person's
-// open to-dos: overdue and today first, then Later), "Done today", and "At work" – per quest who else is on which to-do
-// (an agent, a colleague, the team), what it waits on, and the next note an agent left itself about it (a reminder).
-// Owns: these selections, their order and the At work summary line. Never: the store, rpc, the DOM or a clock – callers
-// pass the tasks, the time and the day's bounds in the person's zone.
+// The Tasks page's lists, pure (Quests round 20.11.2026; rebuild tasks P5, plan §2.5, 30.11.2026): the quest column on
+// the left (with the person's to-dos first, then the AI's, "Other" for the person's to-dos without a quest) with a colour
+// from the quest's id, and the lists by state – one job in one list:
+//   Needs you   one card per question that waits on the person (shared/model/waiting-cards.ts) and the person's tasks
+//               that need them now – shared/model/todo-later.ts needsYou, the one rule of the badge, this list and the push;
+//   Yours       the person's other open tasks (their "Only me" lines that wait for their time): today's first, then Later;
+//   Working     everyone else's open tasks – agents', colleagues', the team's –, one row per job: a top task with the work
+//               of its parts (a part's owner running makes its task run), running ones first;
+//   Waiting     the same rows while they wait (on someone, a task or outside; Paused is a kind of wait), the longest first;
+//   Done today  what finished since the day began: the person's own tasks and everyone else's jobs, in the order done.
+// A job a card or a needing part of the person stands for shows under Needs you only (its card or part).
+// Owns: these selections and their order. Never: the store, rpc, the DOM or a clock – callers pass the tasks, the time
+// and the day's bounds in the person's zone.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isLater, onForYouList } from '../../shared/model/todo-later.ts';
-import type { Schedule, Task } from '../../shared/model/tasks.ts';
+import { isLater, needsYou, onForYouList } from '../../shared/model/todo-later.ts';
+import { isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
+import { cardAsks, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 
 /** How many quest colours there are (tokens.css --wf-c1 … --wf-c8, the mockup's eight). */
 export const HUES = 8;
@@ -22,8 +30,8 @@ export function questHue(id: string): number {
 export const isOpen = (task: Pick<Task, 'status'>): boolean => task.status === 'open' || task.status === 'waiting';
 /** The person's own (this device's person: no assignee id, or 'human'). */
 export const isMine = (task: Pick<Task, 'assigneeKind' | 'assigneeId'>): boolean => task.assigneeKind === 'human' && (!task.assigneeId || task.assigneeId === HUMAN_ID);
-/** Who else has a to-do: its agent's or colleague's id, 'team' while Autark has not picked one yet. */
-export const doerOf = (task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string => (task.assigneeKind === 'team' || !task.assigneeId ? 'team' : task.assigneeId);
+/** Who has a task: 'human' for the person, its agent's or colleague's id, 'team' while Autark has not picked one yet. */
+export const doerOf = (task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string => (isMine(task) ? HUMAN_ID : task.assigneeKind === 'team' || !task.assigneeId ? 'team' : task.assigneeId);
 
 /** The to-dos of every quest in `index`, by quest id. */
 export function childrenOf(index: ReadonlyMap<string, Task>): Map<string, Task[]> {
@@ -61,7 +69,7 @@ export function questChoices(index: ReadonlyMap<string, Task>): Array<Pick<Task,
   return [...lists.withYou, ...lists.aiOnly].map((line) => ({ id: line.quest.id, title: line.quest.title }));
 }
 
-/** "For you" in order: what is due (overdue and today, timed ones by their time, then the rest by age) and Later. */
+/** The person's open to-dos in order: what is due (overdue and today, timed ones by their time, then the rest by age) and Later. */
 export function forYou<T extends Task>(todos: readonly T[], now: number, dayEnd: number, otherOnly = false): { now: T[]; later: T[] } {
   const out = { now: [] as T[], later: [] as T[] };
   for (const task of todos) {
@@ -75,18 +83,14 @@ export function forYou<T extends Task>(todos: readonly T[], now: number, dayEnd:
   return out;
 }
 
-/** "Done today": the person's own to-dos finished since `dayStart`, in the order they were done. */
+/** "Done today" of the person: their own to-dos finished since `dayStart`, in the order they were done. */
 export function doneToday<T extends Task>(finished: readonly T[], dayStart: number): T[] {
   return finished
     .filter((task) => task.kind !== 'quest' && task.status === 'done' && isMine(task) && (task.completedAt ?? 0) >= dayStart)
     .sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0));
 }
 
-/** One to-do of someone else: `who` is doerOf (an agent's or colleague's id, or 'team'). */
-export interface WorkLine { task: Task; who: string; running: boolean }
-export interface WorkGroup { key: string; quest?: Task; hue: number; lines: WorkLine[]; note?: Schedule }
-
-/** The next active reminder about the quest or one of its to-dos (the agent's own note), if any. */
+/** The next active reminder about the task or one of its parts (the agent's own note), if any. */
 export function nextNote(schedules: readonly Schedule[], ids: ReadonlySet<string>): Schedule | undefined {
   let best: Schedule | undefined;
   for (const item of schedules) {
@@ -96,73 +100,83 @@ export function nextNote(schedules: readonly Schedule[], ids: ReadonlySet<string
   return best;
 }
 
-/**
- * "At work" opened: per quest (newest first; "Other" last) the to-dos of everyone but the person – agents, colleagues
- * and the team (work the person gave on) –, running ones first, and what they finished since `dayStart`, with the
- * quest's next note. `owner`: only that one's lines.
- */
-export function atWork(
-  index: ReadonlyMap<string, Task>, running: ReadonlySet<string>, schedules: readonly Schedule[], dayStart: number, owner?: string,
-  children: ReadonlyMap<string, Task[]> = childrenOf(index),
-): WorkGroup[] {
-  const groups = new Map<string, WorkGroup>();
-  for (const task of index.values()) {
-    if (task.kind === 'quest' || isMine(task)) continue;
-    const who = doerOf(task);
-    if (owner && who !== owner) continue;
-    if (!isOpen(task) && !(task.status === 'done' && (task.completedAt ?? 0) >= dayStart)) continue;
-    const quest = task.parentId ? index.get(task.parentId) : undefined;
-    const key = quest?.kind === 'quest' ? quest.id : '';
-    let group = groups.get(key);
-    if (!group) {
-      group = { key, ...(key ? { quest } : {}), hue: key ? questHue(key) : 0, lines: [] };
-      groups.set(key, group);
-    }
-    group.lines.push({ task, who, running: running.has(task.id) });
-  }
-  const rank = (line: WorkLine) =>(line.running ? 0 : isOpen(line.task) ? 1 : 2);
-  const list = [...groups.values()];
-  for (const group of list) {
-    group.lines.sort((a, b) => rank(a) - rank(b) || a.task.createdAt - b.task.createdAt);
-    const about = group.quest ? [group.key, ...(children.get(group.key) ?? []).map((task) => task.id)] : group.lines.map((line) => line.task.id);
-    const note = nextNote(schedules, new Set(about));
-    if (note) group.note = note;
-  }
-  return list.sort((a, b) => (a.quest ? 0 : 1) - (b.quest ? 0 : 1) || (b.quest?.createdAt ?? 0) - (a.quest?.createdAt ?? 0));
-}
-
-/** The closed bar's line: "23 open to-dos in 12 quests · 3 running now · next: Clara at 11:00". */
-export function workSummary(groups: readonly WorkGroup[],next: { name: string; clock: string } | undefined): string {
-  let open = 0;
-  let runs = 0;
-  let quests = 0;
-  for (const group of groups) {
-    const count = group.lines.filter((line) => isOpen(line.task)).length;
-    open += count;
-    runs += group.lines.filter((line) => line.running).length;
-    if (count && group.quest) quests++;
-  }
-  if (!open && !runs) return next ? `Nothing open · next: ${next.name} at ${next.clock}` : 'Nothing open right now';
-  const parts = [`${open} open ${open === 1 ? 'to-do' : 'to-dos'}${quests ? ` in ${quests} ${quests === 1 ? 'quest' : 'quests'}` : ''}`];
-  if (runs) parts.push(`${runs} running now`);
-  if (next) parts.push(`next: ${next.name} at ${next.clock}`);
-  return parts.join(' · ');
-}
-
-/** The soonest active reminder from now on (the summary's "next"). */
-export function soonestNote(schedules: readonly Schedule[], now: number): Schedule | undefined {
-  let best: Schedule | undefined;
-  for (const item of schedules) {
-    if (item.kind !== 'reminder' || !item.active || item.nextAt === undefined || item.nextAt < now) continue;
-    if (!best || item.nextAt < (best.nextAt ?? Infinity)) best = item;
-  }
-  return best;
-}
-
-/** A quest's progress: its to-dos done of all (dropped ones left out). */
+/** A task's progress: its parts done of all (dropped ones left out). */
 export function questProgress(todos: readonly Task[]): { done: number; total: number } {
   const counted = todos.filter((task) => task.status !== 'dropped');
   return { done: counted.filter((task) => task.status === 'done').length, total: counted.length };
+}
+
+/**
+ * One job of someone else on the lists: a top task, who has it (doerOf), whether it or a part runs now (`runPart`: the part
+ * whose turn runs while the task's own does not), its parts and the next note its agents left themselves.
+ */
+export interface WorkRow { task: Task; who: string; running: boolean; runPart?: Task; parts: readonly Task[]; note?: Schedule }
+
+export interface ListsInput {
+  index: ReadonlyMap<string, Task>;
+  /** The person's own open to-dos (todos.list). */
+  todos: readonly Task[];
+  /** What finished since `dayStart` (every level). */
+  finished: readonly Task[];
+  cards: readonly WaitingCard[];
+  running: ReadonlySet<string>;
+  schedules: readonly Schedule[];
+  now: number;
+  dayStart: number;
+  dayEnd: number;
+  /** ?owner=: the others' work of this one only (an agent's, a colleague's, 'team'). */
+  owner?: string;
+  /** "Other": the person's lists without the parts of a task. */
+  otherOnly?: boolean;
+  children?: ReadonlyMap<string, Task[]>;
+}
+
+export interface PageLists {
+  needs: { cards: readonly WaitingCard[]; tasks: Task[]; count: number };
+  yours: { now: Task[]; later: Task[] };
+  working: WorkRow[];
+  waiting: WorkRow[];
+  /** In the order done; `row` for someone else's job, none for the person's own task. */
+  done: Array<{ task: Task; row?: WorkRow }>;
+}
+
+/** The page's lists on today (see the header). */
+export function pageLists(input: ListsInput): PageLists {
+  const { index, now, dayEnd } = input;
+  const children = input.children ?? childrenOf(index);
+  const hidden = cardAsks(input.cards);
+  const own = forYou(input.todos.filter((task) => !hidden.has(task.id)), now, dayEnd, input.otherOnly);
+  const needs = own.now.filter((task) => needsYou(task, now, dayEnd));
+  const yours = { now: own.now.filter((task) => !needs.includes(task)), later: own.later };
+  const topOf = (task: Task) => (task.parentId && index.has(task.parentId) ? task.parentId : task.id);
+  const covered = new Set([...input.cards.flatMap((card) => card.taskIds), ...needs.map((task) => task.id)].map((id) => index.get(id)).filter((task): task is Task => Boolean(task)).map(topOf));
+  const working: WorkRow[] = [];
+  const waiting: WorkRow[] = [];
+  const done: PageLists['done'] = doneToday(input.finished, input.dayStart).map((task) => ({ task }));
+  for (const task of index.values()) {
+    if (topOf(task) !== task.id) continue; // a part counts for its task
+    const parts = children.get(task.id) ?? [];
+    if (input.owner && doerOf(task) !== input.owner && !parts.some((part) => doerOf(part) === input.owner)) continue;
+    const others = parts.filter((part) => !isMine(part) && isOpen(part));
+    const row = (): WorkRow => {
+      const note = nextNote(input.schedules, new Set([task.id, ...parts.map((part) => part.id)]));
+      const runPart = input.running.has(task.id) ? undefined : parts.find((part) => input.running.has(part.id));
+      return { task, who: doerOf(task), running: input.running.has(task.id) || Boolean(runPart), ...(runPart ? { runPart } : {}), parts, ...(note ? { note } : {}) };
+    };
+    if (isFinished(task.status)) {
+      if (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart && !(isMine(task) && task.kind !== 'quest')) done.push({ task, row: row() });
+      continue;
+    }
+    if (covered.has(task.id) || (isMine(task) && !others.length)) continue; // under Needs you, or the person's own (Yours, the quest column)
+    const shown = row();
+    const waits = !shown.running && (isMine(task) ? others.every((part) => part.status === 'waiting') : task.status === 'waiting');
+    (waits ? waiting : working).push(shown);
+  }
+  const since = (row: WorkRow) => row.task.waitingOn?.since ?? Math.min(row.task.updatedAt, ...row.parts.map((part) => part.waitingOn?.since ?? Infinity));
+  working.sort((a, b) => Number(b.running) - Number(a.running) || b.task.createdAt - a.task.createdAt);
+  waiting.sort((a, b) => since(a) - since(b));
+  done.sort((a, b) => (a.task.completedAt ?? 0) - (b.task.completedAt ?? 0));
+  return { needs: { cards: input.cards, tasks: needs, count: input.cards.filter((card) => !card.later).length + needs.length }, yours, working, waiting, done };
 }
 
 /** The assistant the input line woke for new to-dos (tasks.quickCreate's answer): who, when, which. */

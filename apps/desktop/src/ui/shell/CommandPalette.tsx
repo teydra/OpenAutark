@@ -16,7 +16,7 @@ import { Marked } from '../lib/mark.tsx';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import { agents, conversations, isMobile } from '../lib/store.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
-import { isThread } from '../chat/threads.ts';
+import { isTaskRoom } from '../chat/threads.ts';
 import { go, navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { searchSections, visibleSections } from '../settings/sections.ts';
@@ -68,7 +68,7 @@ function buildEntries(): Entry[] {
     tour,
   ];
   const chats: Entry[] = conversations.value
-    .filter((chat) => !chat.archivedAt && chatSection(chat) !== 'system' && !isThread(chat)) // threads open in their chat's side panel or their task
+    .filter((chat) => !chat.archivedAt && chatSection(chat) !== 'system' && !isTaskRoom(chat)) // a task's room opens in its task
     .sort((a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
     .map((chat) => ({
       id: `c:${chat.id}`, group: 'Chats', label: chatTitle(chat) || 'Untitled chat', hint: chatSection(chat) === 'team' ? 'Team activity' : undefined,

@@ -14,7 +14,7 @@ import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { callRequest, chatRoute, navigate, route } from '../lib/router.ts';
+import { callRequest, navigate, route } from '../lib/router.ts';
 import { feedbackOpen, focusMessage, newChatOpen, paletteOpen, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { activeConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts } from '../chat/composer/draft.ts';
@@ -41,7 +41,7 @@ function watchDialogs(): void {
  * its own thread, its tool and its line in the chat); a chat with a task's message there (the floating bar's request).
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
-  if (request.taskId && !request.conversationId) { navigate(chatRoute(request.taskId)); return; }
+  if (request.taskId && !request.conversationId) { navigate({ view: 'tasks', task: request.taskId }); return; }
   let conversationId = request.conversationId;
   let messageId: string | undefined;
   if (request.taskId) {

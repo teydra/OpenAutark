@@ -15,10 +15,9 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { UNFINISHED, type Task, type TaskView } from '../../../shared/model/tasks.ts';
-import { isTaskThread } from '../../../shared/model/chat.ts';
 import { findTimes, wallOf } from '../../../shared/text/when.ts';
 import { nameOf } from '../../tasks/give.ts';
-import { LINE_ELSEWHERE, readQuote, threadEvent, threadOf, type KeptQuote } from '../../tasks/thread.ts';
+import { keepLine } from '../../tasks/thread.ts';
 import { personalAssistant } from '../../day/assistant.ts';
 import { dayName, dueText, profileZone } from '../../context/time.ts';
 import { isQuest, ownerOf, personLineOf, personLinesOf } from '../../context/quest-text.ts';
@@ -153,11 +152,8 @@ export function turnTask(ctx: ToolContext): TaskView | undefined {
 
 /** My turn began in the thread of quest `questId` or one of its to-dos, or from a note or wake on it (not a chat line). */
 function turnOn(ctx: ToolContext, questId: string): boolean {
-  const chat = ctx.conversationId;
-  if (chat && isTaskThread(chat)) {
-    const thread = ctx.services.tasks.get(chat);
-    return thread?.id === questId || thread?.parentId === questId;
-  }
+  const thread = ctx.conversationId ? ctx.services.tasks.get(ctx.conversationId) : undefined; // a task's room: a task has its id
+  if (thread) return thread.id === questId || thread.parentId === questId;
   let trigger: string | undefined;
   try { trigger = ctx.services.runs.get(ctx.runId)?.trigger; } catch { trigger = undefined; }
   return trigger !== 'message';
@@ -172,13 +168,10 @@ export function answer(ctx: ToolContext, task: Task, extra: Record<string, unkno
   };
 }
 
-/** Every person of task `taskId`'s thread (made now) reads the line `quote` names where it was written (tasks/thread.ts readQuote). */
-function threadReads(ctx: ToolContext, taskId: string, quote: KeptQuote): boolean {
-  const s = ctx.services;
-  try {
-    threadOf(s, taskId);
-    return readQuote(s, s.chats.members(taskId).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId), quote);
-  } catch { return false; }
+/** The person (the owner or a colleague) whose line in this turn's chat started it, if one did – the giver of what it starts (§2.7). */
+export function startedBy(ctx: ToolContext): string | undefined {
+  const author = personLineOf(ctx.services, ctx.agent.id, ctx.conversationId)?.authorId;
+  return author && isPerson(author) ? author : undefined;
 }
 
 /**
@@ -189,8 +182,5 @@ function threadReads(ctx: ToolContext, taskId: string, quote: KeptQuote): boolea
  */
 export function keepPersonLine(ctx: ToolContext, taskId: string): void {
   const line = personLineOf(ctx.services, ctx.agent.id, ctx.conversationId);
-  if (!line) return;
-  const quote: KeptQuote = { conversationId: line.conversationId, messageId: line.id, seq: line.seq, authorId: line.authorId, at: line.createdAt };
-  const text = threadReads(ctx, taskId, quote) ? line.body : LINE_ELSEWHERE;
-  threadEvent(ctx.services, taskId, { type: 'note', text, details: { taskId, quote } }, line.authorId);
+  if (line) keepLine(ctx.services, taskId, line); // tasks/thread.ts: whole, or only its link
 }

@@ -1,8 +1,9 @@
 // The member's personal assistant (B-041): the active agent hired as 'secretary' or 'ceo-assistant' that works for that
 // member (the first person up its chain of command – the owner 'human' at the top; the shallowest, then the oldest
 // when there are several), else – for the owner – the responsible manager of the private space (or of everything,
-// without one), else none. wakeAssistant tells it once about the person's new line (Quests round 20.11.2026, the one
-// intake tasks/quick.ts – one wake, coalesced; origin 'news'): the to-do it became, the times its words name that the
+// without one), else none. Rebuild tasks P5 (30.11.2026): a typed job is the assistant's own task (tasks/quick.ts – the
+// default receiver); wakeAssistant tells it once about a line that stays the person's own to-do ("Only me" – Quests round
+// 20.11.2026, the one intake tasks/quick.ts – one wake, coalesced; origin 'news'): the to-do it became, the times its words name that the
 // person did not confirm (shared/text/when.ts findTimes – which one is meant is the assistant's call), the open work it is
 // about (tasks/related.ts) and the sorting text (requestLine); a line can be a request to it about the page itself
 // (feedback fdfdb52a), which it carries out on the items in place; the note lists the person's other open to-dos
@@ -10,10 +11,10 @@
 // Owns: who the assistant is, those lines and that wake. Never: writes a to-do or picks a colleague's agent for the owner.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
+import { isManager } from '../../shared/model/agent-kind.ts';
+import { memberOf, ownAssistant } from '../../shared/model/assistant.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
-import { isHumanActor } from '../../shared/model/people.ts';
 import { UNFINISHED, type Task } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { findTimes, wallOf } from '../../shared/text/when.ts';
@@ -54,34 +55,21 @@ const MAX_LINES = 30;
 
 export type AssistantDeps = Pick<RuntimeServices, 'org' | 'tasks' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'settings' | 'people' | 'db'>>;
 
-/** The member an agent works for: the first person up its chain ('human' at the top). */
-function memberOf(org: Pick<RuntimeServices['org'], 'get'>, agent: Agent): string {
-  let current: Agent | undefined = agent;
-  for (let hops = 0; current && hops < 20; hops++) {
-    const boss = current.managerId;
-    if (!boss) return HUMAN_ID;
-    if (isHumanActor(boss)) return boss;
-    current = org.get(boss);
-  }
-  return HUMAN_ID;
-}
-
-/** The assistant of `ownerId` ('human' or a per_… id), or none. */
+/** The assistant of `ownerId` ('human' or a per_… id) – shared/model/assistant.ts ownAssistant, the rule the Tasks page names its receiver by –, else (the owner) the manager below, or none. */
 export function personalAssistant(s: Pick<RuntimeServices, 'org'>, ownerId: string): Agent | undefined {
-  let agents: Agent[];
-  try { agents = s.org.list().filter((agent) => agent.archivedAt === undefined); } catch { return undefined; }
-  const depth = (agent: Agent) => { try { return s.org.managers(agent.id).length; } catch { return 0; } };
-  const own = agents.filter((agent) => isAssistant(agent) && memberOf(s.org, agent) === ownerId)
-    .sort((a, b) => depth(a) - depth(b) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-  if (own[0]) return own[0];
+  let all: Agent[];
+  try { all = s.org.list({ includeArchived: true }); } catch { return undefined; }
+  const own = ownAssistant(all, ownerId);
+  if (own) return own;
   if (ownerId !== HUMAN_ID) return undefined; // a colleague's own space comes later (contract §7)
+  const agents = all.filter((agent) => agent.archivedAt === undefined);
   let privateSpace: string | undefined;
   try {
     privateSpace = s.org.spaces().filter((space) => space.kind === 'private' && space.archivedAt === undefined)
       .sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt)[0]?.id;
   } catch { privateSpace = undefined; }
   const manager = responsibleManager(s.org, privateSpace);
-  return manager && isManager(manager, agents) && memberOf(s.org, manager) === HUMAN_ID ? manager : undefined;
+  return manager && isManager(manager, agents) && memberOf(new Map(all.map((agent) => [agent.id, agent])), manager) === HUMAN_ID ? manager : undefined;
 }
 
 /** The member's open to-dos and asks (theirs – the owner's: 'human' or none – "Only me" ones too), oldest first. */

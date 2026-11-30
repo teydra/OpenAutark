@@ -97,9 +97,9 @@ export function resolveChat(ctx: ToolContext, chatId: string | undefined, option
 export const NO_CHAT_TEXT = 'This run is in no chat. Pass chatId for a chat tool. To write to someone: a <chat> block into my 1:1 with them (chat.direct finds or opens it). Tasks and to-dos need no chat.';
 
 /**
- * B-054: the chat a task, to-do or routine is handed over in, if any. An explicit chatId goes through resolveChat
- * (it must exist, the agent must be a member); otherwise the run's chat when the agent is a current member there;
- * otherwise undefined – the work is created chat-free.
+ * B-054: the chat a task, to-do or routine is started from, if any – a task's origin (rebuild tasks P2: it never enters
+ * that chat), a routine's chat. An explicit chatId goes through resolveChat (it must exist, the agent must be a member);
+ * otherwise the run's chat when the agent is a current member there; otherwise undefined.
  */
 export function chatIfAny(ctx: ToolContext, chatId: string | undefined): string | undefined {
   if (chatId) return resolveChat(ctx, chatId);

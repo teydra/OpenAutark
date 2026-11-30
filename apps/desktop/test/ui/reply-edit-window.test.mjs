@@ -8,7 +8,7 @@
 //   * Delete asks first; Cancel keeps it, Delete leaves "Message deleted" at its place and the
 //     reply's quote then reads "Deleted message";
 //   * phone width (420×860, the mobile shell): the message's "More" button opens the message menu (a finger's long press
-//     selects text natively since 17.11.2026 – lib/context-menu.tsx touchByButton) (Reply, Start thread,
+//     selects text natively since 17.11.2026 – lib/context-menu.tsx touchByButton) (Reply, New task from this message,
 //     Copy, Edit, Remember why… – F-52, the person's own message – and Delete); the reply chip, the
 //     quote line and the inline editor fit the width; no horizontal page scroll;
 //   * screenshots light, dark and phone; no renderer errors.
@@ -83,7 +83,7 @@ test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press m
   // The agent's answer: Reply and Copy only.
   await item(answer.id).locator('.message-content').click({ button: 'right' });
   await menu.waitFor({ timeout: 5_000 });
-  assert.deepEqual(await menuItems(), ['Reply', 'Start thread', 'Copy'], "no Edit or Delete on the agent's answer");
+  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message', 'Copy'], "no Edit or Delete on the agent's answer");
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
 
@@ -155,7 +155,7 @@ test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press m
   assert.ok(await item(reply.id).locator('.message-content').boundingBox(), 'the reply is on screen');
   await more(reply.id).click();
   await menu.waitFor({ timeout: 3_000 });
-  assert.deepEqual(await menuItems(), ['Reply', 'Start thread', 'Copy', 'Edit', 'Remember why…', 'Delete']);
+  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message', 'Copy', 'Edit', 'Remember why…', 'Delete']);
   await shot('reply-05-menu-phone');
   await menu.getByRole('menuitem', { name: 'Reply' }).click();
   await chip.waitFor({ timeout: 5_000 });

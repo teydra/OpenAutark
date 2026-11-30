@@ -1,6 +1,7 @@
 // Origin (B-054, owner 29.10.2026 "Läufe und To-dos gehören keinem Chat"): why a wake, a run or a task exists.
 // A chat is only one possible origin; a task, a mail, a schedule, a connector or the To-do area are others, and
-// nothing downstream asks "which chat?" – a new event source needs no special code.
+// nothing downstream asks "which chat?" – a new event source needs no special code. Rebuild tasks P2 (30.11.2026): a task
+// started from a chat has that chat as its origin (`chat:<id>`) – a fact, never where the task lives (its room does).
 // Owns: the Origin shape, the well-known source keys and the thread key (13.11.2026: one context per agent – the
 // main thread; a split's part has its own). Never: written by an agent – runtime code sets the origin; never a person, a secret or message text.
 
@@ -8,7 +9,7 @@ import { splitThread } from './splits.ts'; // B-057: a split's own thread
 
 /** Why a wake, run or task exists. Always written by runtime code, never by an agent. */
 export interface Origin {
-  /** 'app:<appId>' | 'schedule:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'system' | 'not-done' (open: new sources add keys). */
+  /** 'app:<appId>' | 'schedule:<id>' | 'chat:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'phone' | 'float' | 'system' | 'not-done' (open: new sources add keys). */
   source: string;
   /** Short human label ("New mail in office@…", "To-do area", "Routine \"Morning check\""). */
   label: string;
@@ -22,6 +23,8 @@ export interface Origin {
 export const ORIGINS = {
   todoList: { source: 'todo-list', label: 'To-do area' },
   intake: { source: 'intake', label: 'Quick task' },
+  phone: { source: 'phone', label: 'Phone bubble' }, // rebuild tasks P7: a line sent from the Android bubble (tasks.addLine from)
+  float: { source: 'float', label: 'Float bar' }, // rebuild tasks P7: a line sent from the computer's float bar
   news: { source: 'news', label: 'Task news' },
   approvals: { source: 'approvals', label: 'Approval to review' },
   system: { source: 'system', label: 'System' },
@@ -36,6 +39,20 @@ export const scheduleSource = (scheduleId: string): string => `schedule:${schedu
 
 /** Longest stored label; longer labels are cut (labels are UI lines, not content). */
 export const ORIGIN_LABEL_MAX = 120;
+
+/** The source key of the chat a task was started from ('chat:<id>'). */
+export const chatSource = (conversationId: string): string => `chat:${conversationId}`;
+
+/** The origin of a task started from chat `conversationId` – `title`: the chat's name as the person sees it. */
+export function chatOrigin(conversationId: string, title?: string): Origin {
+  const name = title?.trim();
+  return { source: chatSource(conversationId), label: name ? `Chat "${name}"`.slice(0, ORIGIN_LABEL_MAX) : 'Chat' };
+}
+
+/** The chat an origin names ('chat:<id>'), else undefined. */
+export function originChat(origin: Pick<Origin, 'source'> | undefined): string | undefined {
+  return origin?.source.startsWith('chat:') ? origin.source.slice('chat:'.length) || undefined : undefined;
+}
 
 /** A clean origin (trimmed, label cut), or undefined when the source is empty. */
 export function cleanOrigin(origin: Origin | undefined): Origin | undefined {

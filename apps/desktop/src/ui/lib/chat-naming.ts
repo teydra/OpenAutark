@@ -5,13 +5,13 @@
 // label "Untitled chat", never a blank), its partner (the one active member besides the caller: the other one of a two-member
 // room, or the only member of a room the caller is not in) and its quiet second line (the partner's role
 // or title, else how many are in it). Plain data, so `.ts` modules and unit tests use it; the picture is
-// lib/chat-face.tsx. A task's own thread (its id is the task's, Quests 20.11.2026) is named by its task – the title as
+// lib/chat-face.tsx. A task's own thread (its id is the task's, Quests 20.11.2026; marked ConversationSummary.task by the runtime –
+// rebuild tasks P1, never the id's form) is named by its task – the title as
 // the store holds it now (a quest's to-dos too), "Task" while the store holds no copy – as the runtime names it
 // (runtime/chat/titles.ts chatTitleFor), never "Untitled chat".
 // Owns: these per-viewer views of a chat for the UI. Never: stores or derives stored titles (the runtime does).
 
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
-import { isTaskThread } from '../../shared/model/chat.ts';
 import { everyTask } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { counterpartId, displayTitle } from '../../shared/text/chat-names.ts';
@@ -20,7 +20,7 @@ import { peopleMap } from './people.ts';
 import { selfIdentity } from './self-identity.ts';
 
 type ChatMembers = Pick<ConversationSummary, 'members'>;
-type ChatNaming = Pick<ConversationSummary, 'title' | 'titleNamed' | 'settings' | 'members'> & { id?: string };
+type ChatNaming = Pick<ConversationSummary, 'title' | 'titleNamed' | 'settings' | 'members' | 'task'> & { id?: string };
 
 /** Shown for a chat nobody can name (no stored title, nobody else in it). */
 export const UNTITLED_CHAT = 'Untitled chat';
@@ -44,7 +44,7 @@ function activeMembers(chat: ChatMembers): Member[] {
 
 /** The chat's name for the caller (shared/text/chat-names.ts displayTitle), never empty (see the header). */
 export function chatTitle(chat: ChatNaming): string {
-  if (chat.id && isTaskThread(chat.id)) return taskTitle(chat.id) || UNKNOWN_TASK;
+  if (chat.id && chat.task) return taskTitle(chat.id) || UNKNOWN_TASK;
   return displayTitle(chat, activeMembers(chat), HUMAN_ID, memberName) || UNTITLED_CHAT;
 }
 
@@ -73,14 +73,10 @@ export function chatSubtitle(chat: ChatMembers): string {
 }
 
 /** The composer's empty-field line: "Message <partner or chat>" ("Scheduled message for …" while scheduling); in a
- *  task's own thread "Write to <its lead> about this…" (the mockup's line; "Write about this…" while it has no lead) –
- *  the thread is about the task, and its lead is who answers there. */
+ *  task's room "Write in this task…" (rebuild tasks P5, plan §2.5: a line there goes to the task's owner, @name reaches
+ *  anyone else in it – the person never picks whom to talk to). */
 export function composerPlaceholder(chat: ChatNaming & ChatMembers, scheduling = false): string {
-  if (chat.id && isTaskThread(chat.id)) {
-    const lead = activeMembers(chat).find((member) => member.role === 'lead' && member.memberId !== HUMAN_ID);
-    const name = lead && memberName(lead.memberId);
-    return name ? `Write to ${name} about this…` : 'Write about this…';
-  }
+  if (chat.task) return 'Write in this task…';
   const partner = chatPartner(chat);
   return `${scheduling ? 'Scheduled message for' : 'Message'} ${(partner && memberName(partner.memberId)) || chatTitle(chat)}`;
 }

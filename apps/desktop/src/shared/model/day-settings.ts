@@ -22,7 +22,7 @@ export interface DaySettings {
   workEnd: string; // default '20:00'
   bufferMin: number; // 0–60, default 10: kept free around appointments when a free time is looked for (calendar/rules.ts)
   planAt: string; // default '06:00': the night window for queued agent work ends then (day/keep-awake.ts)
-  aiHelps: boolean; // the Tasks line: each line stands at once as the person's to-do and their assistant sorts it (false: each is "Only me" – sorted too, never handed to an agent), default true
+  aiHelps: boolean; // the Tasks line: each line goes to the person's assistant – one with a time they confirmed stays theirs, sorted by it (false: each is "Only me" – theirs, sorted too, never handed to an agent), default true
 }
 
 /** Before 04:00 "tomorrow" means the coming day; one constant for parser, planner, Timer. */

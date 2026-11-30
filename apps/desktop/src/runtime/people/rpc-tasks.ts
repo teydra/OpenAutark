@@ -1,5 +1,5 @@
 // What a person's device may call, part 3: tasks. A person's For you holds their own to-dos (assigneeKind 'human',
-// assigneeId = them); they read the tasks of their chats and those they own, made or gave; they create and give work
+// assigneeId = them); they read the tasks they own, made or gave and those whose room they are in (rebuild tasks P3); they create and give work
 // with the one give path (tasks/give.ts) – to themselves ("me"), a colleague, the owner, "team" or an agent of their
 // spaces (scope assignAgents) – where people/task-rules.ts lets them; they change, give on or drop only work that is
 // theirs (they own it, made it or gave it) and finish what they own – recorded as theirs ('reported_by_human', by their
@@ -25,7 +25,7 @@ import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { addLine } from '../tasks/line.ts';
 import { attachmentsOf } from '../rpc/handlers/chats.ts';
 import { LINE_KEYS, lineOf } from '../rpc/handlers/task-center.ts';
-import { chatAccess, membership, readsTask, uploadedBy } from './access.ts';
+import { chatAccess, readsTask, uploadedBy } from './access.ts';
 import { realId, viewTaskFor } from './perspective.ts';
 import { caller } from './rpc-base.ts';
 import { mayChange } from './task-rules.ts';
@@ -87,8 +87,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     const conversationId = optId(o, 'conversationId');
     const chat = conversationId ? ctx.services.chats.get(conversationId) : undefined;
     const reads = chat ? chatAccess(ctx.services.db, person.id, chat) : undefined;
-    if (conversationId && !reads) notFound('Chat', { conversationId });
-    if (chat && reads && !reads.member) ctx.services.chats.setMembers(chat.id, { add: [person.id] }, person.id); // F13: a CEO giving work in a company chat joins it, as when writing there
+    if (conversationId && !reads) notFound('Chat', { conversationId }); // the chat it is started from – its origin; the task never enters it
     const parentId = optId(o, 'parentId');
     if (parentId) readable(ctx, person, parentId);
     const priority = optNum(o, 'priority', { min: 0, max: 2 });
@@ -149,8 +148,8 @@ export function registerPersonTasks(table: HandlerTable): void {
     onlyKeys(o, ['id', 'to', 'note']);
     const task = readable(ctx, person, id(o));
     const to = toOf(person, o);
-    // their own work, or an older PC's work without an owner in a chat they are in (they take it)
-    const legacy = to === person.id && task.assigneeKind === 'team' && !!task.conversationId && membership(ctx.services.db, person.id, task.conversationId) !== undefined;
+    // their own work, or an older PC's work without an owner that they read (they take it)
+    const legacy = to === person.id && task.assigneeKind === 'team';
     if (!legacy) changeable(task, person);
     return viewTaskFor(ctx.services, person.id, await ctx.services.tasks.give(task.id, to, person.id, { note: optText(o, 'note', { max: 4000, multiline: true }) }));
   });

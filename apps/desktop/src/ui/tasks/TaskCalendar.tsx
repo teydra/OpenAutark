@@ -2,8 +2,8 @@
 // or the week, in the person's zone. The person's to-dos stand at their time in their quest's colour and move by drag
 // (calendar.move: the to-do's `at`, 15-minute steps); connected calendars' events stand grey; what the person finished
 // stays at the time it was done (the logbook, faded); to-dos of a day without a time sit in the strip above the hours.
-// With "At work" open a slim lane on the right shows the notes the agents left themselves and what they finished, at
-// that time (never a time for open agent work). A click into a free time with text in the input line adds that line
+// A slim lane on the right shows the notes the agents left themselves and what they finished, at that time (never a time
+// for open agent work; rebuild tasks P5: the others' work is always on the list now, so the lane always shows). A click into a free time with text in the input line adds that line
 // there; without text it puts the caret into the line. A click on a block opens its detail – where this calendar was.
 // A week's block shows its title whole words at a time (a long word is cut at the column's edge, never split letter by
 // letter; its tooltip has it all). The day's head names it ("Monday, November 23"; the page's head is the day line
@@ -16,7 +16,7 @@ import { calendarWindow, dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { DAY_MINUTES, HOUR_PX, aiPlaced, atMinute, clickSpan, dayView, dragged, spanClock, weekOf, type AiPlaced, type CalItem, type Laned, type Lookup } from './calendar-model.ts';
 import { moveRow } from './page-actions.ts';
-import { backToToday, lineOf, openDetail, workOpen, type PageScope } from './page-state.ts';
+import { backToToday, lineOf, openDetail, type PageScope } from './page-state.ts';
 import { submitLine } from './TaskInput.tsx';
 import { KindMark } from './DayPreview.tsx';
 import { dayWord, headTitle, weekdayOf } from './when-text.ts';
@@ -126,7 +126,7 @@ function DayGrid(props: CalendarProps) {
         ))}
       </div>
       <div class="cal-scroll" ref={scroller}>
-        <div class={`cal-grid${workOpen.value ? ' ai' : ''}${props.readOnly ? ' read-only' : ''}`} style={{ height: `${px(DAY_MINUTES)}px` }} onClick={slot}>
+        <div class={`cal-grid ai${props.readOnly ? ' read-only' : ''}`} style={{ height: `${px(DAY_MINUTES)}px` }} onClick={slot}>
           {Array.from({ length: 24 }, (_, hour) => (
             <div key={hour} class="cal-hour" style={{ top: `${hour * HOUR_PX}px` }}><span>{hour ? `${String(hour).padStart(2, '0')}:00` : ''}</span></div>
           ))}
@@ -136,7 +136,7 @@ function DayGrid(props: CalendarProps) {
           <div class="cal-blocks">
             {view.blocks.map((entry) => <Block key={entry.item.id} entry={entry} scope={props.scope} date={props.date} readOnly={!!props.readOnly} drag={drag} onDrag={(id, dy) => setDrag(id ? { id, dy } : null)} />)}
           </div>
-          {workOpen.value && aiPlaced(view.ai).map((placed) => <AiMark key={placed.item.id} placed={placed} scope={props.scope} />)}
+          {aiPlaced(view.ai).map((placed) => <AiMark key={placed.item.id} placed={placed} scope={props.scope} />)}
           {today && <div class="cal-now" style={{ top: `${px(nowMinute)}px` }} aria-hidden="true" />}
         </div>
       </div>
@@ -182,7 +182,7 @@ export function TaskCalendar(props: CalendarProps) {
   return (
     <section class="task-cal" aria-label="Calendar">
       <div class="cal-head">
-        <span class="cal-head-day">{week ? `Week of ${dayWord(weekOf(props.date)[0], props.today)}` : `${headTitle(props.date)}${workOpen.value ? ' · AI lane on' : ''}`}</span>
+        <span class="cal-head-day">{week ? `Week of ${dayWord(weekOf(props.date)[0], props.today)}` : headTitle(props.date)}</span>
         {props.todayButton && props.date !== props.today && <button type="button" class="day-list-today" onClick={() => backToToday(props.scope)}>Today</button>}
         <span class="cal-head-note">{week ? '✓ = done' : 'Logbook before now'}</span>
       </div>

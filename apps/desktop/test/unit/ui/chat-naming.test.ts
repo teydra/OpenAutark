@@ -2,8 +2,8 @@
 // ('human') sees it – the default 1:1 by its partner, a topic chat as "Name · Topic", a group by its
 // other members; and the UI's own label where the shared rule knows no name (a default 1:1 whose partner
 // was removed, or a person whose access ended): "Untitled chat", never a blank. A task's own thread is named by its task
-// (a quest's to-do too) – never "Untitled chat" – and its composer says "Write to <its lead> about this…" (the mockup's
-// line; "Write about this…" while it has no lead).
+// (a quest's to-do too) – never "Untitled chat" – and its composer says "Write in this task…" (rebuild tasks P5: a line
+// there goes to the task's owner).
 // Owns: these assertions. Never: renders (the face: lib/chat-face.tsx, checked in test/ui/team-chats-window).
 
 import { test } from 'node:test';
@@ -70,13 +70,13 @@ test('a task\'s own thread is named by its task (a quest\'s to-do too), never "U
   const step = { id: 'task_step0000001', parentId: 'task_quest000001', title: 'Collect the receipts', status: 'open', steps: [], rev: 1 } as unknown as TaskView;
   replaceTasks([[{ id: 'task_quest000001', title: 'Tax return 2026', status: 'open', steps: [step], rev: 1 } as unknown as TaskView]], false); // the one task map (lib/task-map.ts)
   try {
-    const thread = (id: string) => chat([member('human'), member('ag_lena'), member('ag_ravi')], { id });
+    const thread = (id: string) => chat([member('human'), member('ag_lena'), member('ag_ravi')], { id, task: true }); // the runtime's mark (rebuild tasks P1)
     assert.equal(chatTitle(thread('task_quest000001')), 'Tax return 2026');
     assert.equal(chatTitle(thread('task_step0000001')), 'Collect the receipts', 'a to-do inside a quest');
     assert.equal(chatTitle(thread('task_gone0000001')), UNKNOWN_TASK, 'a task the store holds no copy of');
-    assert.equal(composerPlaceholder(thread('task_step0000001')), 'Write about this…', 'no lead yet');
-    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead' }), member('ag_ravi')], { id: 'task_step0000001' })), 'Write to Lena about this…');
-    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead', leftAt: 5 })], { id: 'task_step0000001' })), 'Write about this…', 'a lead who left answers no more');
+    assert.equal(composerPlaceholder(thread('task_step0000001')), 'Write in this task…', 'the same field inside the task (rebuild tasks P5)');
+    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead' }), member('ag_ravi')], { id: 'task_step0000001', task: true })), 'Write in this task…', 'the person never picks whom to talk to: the owner answers');
+    assert.equal(chatTitle(chat([member('human'), member('ag_lena')], { id: 'task_step0000001' })), 'Lena', 'an id that only looks like a task\'s is named as a chat');
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')])), 'Message Lena', 'a chat stays as it was');
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')]), true), 'Scheduled message for Lena');
   } finally { replaceTasks([], false); }

@@ -1,27 +1,23 @@
-// TaskService.create (split out of tasks/service.ts): checks, the row, the anchoring 'task' message for top-level work and
-// a human to-do's armed widget. A chat is only where a task is handed over: with a conversationId the chat must exist and
-// the anchor is posted there (an anchor made during a run in that chat carries meta.fromRun); without one it is
-// chat-free – its space from input.spaceId (runtime callers only), else the parent's, else the creating agent's; its
-// origin from the input, else from the creating run, else 'todo-list' (the person) or 'system'. A to-do placed under a
-// task goes into that task's quest (tasks/quests.ts: a top-level to-do that gets one becomes a quest); one without a chat
-// takes its quest's when its creator is a member there. An agent receiver out of a 1:1 or a chat a person is in that it
-// is not in gets it in the creator's own 1:1 with it (chat/direct.ts workRoomFor; nobody is seated there by a task); a colleague gets it where people/task-rules.ts says. The owner is resolved before (team
-// goes through tasks/give.ts pickOwner – TaskService.createTo). The anchor is sent after the insert; when that send
-// throws, the row is deleted again and the error re-thrown. Its owner hears of it at once (lifecycle.created). The card of a
-// task an agent owns is silent (KI-Runde 17.11.2026): it stands in the chat for whoever looks, counts no unread, moves no
-// row and notifies nobody; a task for a person, and the card of work a person hands an agent themselves, stays loud.
+// TaskService.create (split out of tasks/service.ts): checks, the row and a human to-do's armed widget. Rebuild tasks P2
+// (30.11.2026): a task never enters a chat – no card is posted, nobody is seated, no 1:1 is made for work; its work happens
+// in its own room (tasks/thread.ts). The chat it was started from (`conversationId`) is its origin – a fact, `chat:<id>`
+// (shared/model/origin.ts); only a to-do made from an ask block (`anchor`, tasks/human.ts) keeps the chat of the message it
+// points to. Its space: the input's (runtime callers), else the chat's it was started from, else its quest's, else the
+// creating agent's. Its origin: the input's, else the chat it was started from (a task's room: that task's origin), else its
+// quest's, else the creating run's (or that run's task's), else 'todo-list' (the person) or 'system'. `assignedBy` (§2.7):
+// the person whose chat line started it gave it – they read it and hear how it ends. A to-do placed under a task goes into
+// that task's quest (tasks/quests.ts: a top-level to-do that gets one becomes a quest). The owner is resolved before (team
+// goes through tasks/give.ts pickOwner – TaskService.createTo). Its owner hears of it at once (lifecycle.created).
 // Owns: building and inserting a new task. Never: gives a task to an unknown or archived agent, leaves it without an
 // owner, or takes an origin from an agent's or a person's text (runtime code sets it).
 
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Attachment, Message, MessageMeta } from '../../shared/model/chat.ts';
+import type { Message } from '../../shared/model/chat.ts';
 import type { CreateTaskInput, Task, TaskView } from '../../shared/model/tasks.ts';
-import { ORIGINS, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
+import { ORIGINS, chatOrigin, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { joinChat } from './owners.ts';
-import { workRoomFor } from '../chat/direct.ts';
-import { prepareWidget } from './timers.ts';
+import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { checkMayGive } from '../people/task-rules.ts';
@@ -29,16 +25,10 @@ import { taskSpace } from './space.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { makeQuest, questFor } from './quests.ts';
 import { checklistLedger } from '../../shared/model/task-plan.ts';
+import { chatTitleFor } from '../chat/titles.ts';
 
-/** `anchorWith` (task center): who posts the anchor message and its files – the Inbox anchor of an agent's
- *  tasks.submit is the system's (the agent is no member there), a quick task's anchor carries its attachments,
- *  and `body` (B-041) stores the person's whole dictation once (the split rewrites the task into its parts). */
-export interface CreateOptions {
-  anchor?: Message; clientId?: string; runtimeWidget?: boolean;
-  anchorWith?: { authorId: string; attachments?: Attachment[]; meta?: MessageMeta; body?: string };
-  /** The run that caused the task (its anchor's meta.fromRun). */
-  fromRun?: string;
-}
+/** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
+export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
 function runsOf(t: TaskServiceImpl, createdBy: string) {
@@ -46,48 +36,29 @@ function runsOf(t: TaskServiceImpl, createdBy: string) {
   try { return t.s.dispatcher?.activity().filter((run) => run.agentId === createdBy) ?? []; } catch { return []; }
 }
 
-/** The run the anchor belongs to: the caller's, else the creating agent's turn running in this chat. */
-function runOf(t: TaskServiceImpl, options: CreateOptions, createdBy: string, conversationId: string): string | undefined {
-  if (options.fromRun) return options.fromRun;
-  return runsOf(t, createdBy).find((run) => run.conversationId === conversationId)?.runId;
+/** Where a task started from chat `id` came from: that chat – or, for a task's room, that task's own origin. */
+function fromChat(t: TaskServiceImpl, id: string | undefined): Origin | undefined {
+  if (!id) return undefined;
+  const room = t.repo.get(id);
+  if (room) return cleanOrigin(room.origin);
+  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
 }
 
-/** A chat-free task's origin: the caller's, else the creating run's (or that run's task's), else the To-do area / the system. */
-function originFor(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }): Origin {
-  const given = cleanOrigin(input.origin);
-  if (given) return given;
-  for (const run of runsOf(t, input.createdBy).filter((entry) => !entry.conversationId)) {
+/** Its origin (see the header). */
+function originFor(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }, parent: Task | undefined): Origin {
+  const known = cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? cleanOrigin(parent?.origin);
+  if (known) return known;
+  for (const run of runsOf(t, input.createdBy)) {
     const from = cleanOrigin(run.origin) ?? (run.taskId ? cleanOrigin(t.repo.get(run.taskId)?.origin) : undefined);
     if (from) return from;
   }
   return input.createdBy === HUMAN_ID ? { ...ORIGINS.todoList } : { ...ORIGINS.system };
 }
 
-/** The chat to hand the task over in: the given one, else (a sub-task) the parent's when its creator is a member there. */
-function chatFor(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }, parent: Task | undefined): string | undefined {
-  if (input.conversationId) return input.conversationId;
-  const inherited = parent?.conversationId;
-  if (!inherited) return undefined;
-  if (input.createdBy === SYSTEM_ID) return inherited;
-  let member = false;
-  try { member = t.s.chats.members(inherited).some((entry) => entry.memberId === input.createdBy && !entry.leftAt); } catch { member = false; }
-  if (member) return inherited;
-  return undefined;
-}
-
-/** D7's work room for a new agent task; a creator without a 1:1 of its own (an outside agent) keeps the given chat. */
-function workRoom(t: TaskServiceImpl, given: string | undefined, by: string, agentId: string): string | undefined {
-  try { return workRoomFor(t.s, given, by, agentId); } catch (error) {
-    t.s.log?.warn('no work room for the new task', { by, agentId, error: String(error) });
-    return given;
-  }
-}
-
 export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }, options: CreateOptions = {}): TaskView {
   const s = t.s;
-  if (input.conversationId && !s.chats.get(input.conversationId)) {
-    throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId: input.conversationId } });
-  }
+  const chat = input.conversationId ? s.chats.get(input.conversationId) : undefined;
+  if (input.conversationId && !chat) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId: input.conversationId } });
   if (!input.title?.trim()) throw new WorkforceError('bad_request', 'A task needs a title.');
   const clientId = options.clientId ?? (input.clientId ? `cli:${input.clientId}` : undefined);
   if (clientId) {
@@ -106,11 +77,8 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     const owner = s.org.get(input.assigneeId);
     if (!owner || owner.archivedAt !== undefined) throw new WorkforceError('not_found', 'Agent not found.');
   }
-  // An agent out of a 1:1 or a person's chat it is not in gets the work in the creator's own 1:1 with it; a colleague where task-rules.ts says.
-  const handed = chatFor(t, input, parent);
   const receiver = assigneeKind === 'agent' ? { kind: 'agent' as const, id: input.assigneeId! } : { kind: 'human' as const, ...(input.assigneeId && input.assigneeId !== HUMAN_ID ? { id: input.assigneeId } : {}) };
-  const placed = checkMayGive(s, input.createdBy, receiver, { conversationId: handed, widget: input.widget });
-  const conversationId = assigneeKind === 'agent' && input.assigneeId ? workRoom(t, placed, input.createdBy, input.assigneeId) : placed;
+  checkMayGive(s, input.createdBy, receiver, { widget: input.widget });
   const now = s.clock.now();
   const armed = input.widget && assigneeKind === 'human' ? prepareWidget(input.widget, now, options.runtimeWidget ? SYSTEM_ID : input.createdBy, dayZone(s)) : undefined;
   const task: Task = {
@@ -119,19 +87,14 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     ledger: {
       movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
       ...(input.item ? { item: { ...input.item } } : {}), ...(input.again ? { again: input.again } : {}),
-      ...(input.givenIn && input.givenIn !== conversationId ? { givenIn: input.givenIn } : {}), // the giving chat, when the work lands elsewhere (a 1:1)
     },
     sort: now, rev: 0, createdAt: now, updatedAt: now,
   };
-  if (conversationId) {
-    task.conversationId = conversationId;
-    const origin = cleanOrigin(input.origin);
-    if (origin) task.origin = origin;
-  } else {
-    const spaceId = input.spaceId ?? (parent ? taskSpace(s, parent) : s.org?.get(input.createdBy)?.spaceId);
-    if (spaceId) task.spaceId = spaceId;
-    task.origin = originFor(t, input);
-  }
+  if (options.anchor) { task.conversationId = options.anchor.conversationId; task.messageId = options.anchor.id; } // the message it points to
+  const spaceId = input.spaceId ?? chat?.spaceId ?? (parent ? taskSpace(s, parent) : s.org?.get(input.createdBy)?.spaceId);
+  if (spaceId) task.spaceId = spaceId;
+  task.origin = originFor(t, input, parent);
+  if (input.assignedBy && input.assignedBy !== input.createdBy) task.assignedBy = input.assignedBy;
   if (input.assigneeId && input.assigneeId !== HUMAN_ID) task.assigneeId = input.assigneeId;
   if (input.at !== undefined || armed?.at !== undefined) task.at = input.at ?? armed?.at;
   if (input.minutes !== undefined) task.minutes = input.minutes;
@@ -142,36 +105,10 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.waitingOn) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
   if (input.dependsOn?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.dependsOn), now);
   if (parent) task.parentId = parent.id;
-  if (options.anchor) task.messageId = options.anchor.id;
-  if (assigneeKind === 'agent' && task.assigneeId) joinChat(t, task.conversationId, task.assigneeId, input.createdBy);
+  settleRing(task, undefined, now); // a time that came already counts as rung (tasks/timers.ts)
   t.repo.insert(task, clientId);
-  // Top-level tasks handed over in a chat are anchored by a 'task' message there (pieces, block to-dos and chat-free tasks are not).
-  if (!parent && !options.anchor && task.conversationId) anchorTask(t, task, input, options, task.conversationId);
   const view = t.emit(task);
   if (parent) { makeQuest(t, parent); const fresh = t.repo.get(parent.id); if (fresh) t.emit(fresh); } // its quest's to-dos changed: the page shows the new one at once
   t.life.created(task);
   return view;
-}
-
-/** Posts the anchor (after the insert: delivery side effects never fire for a row that is gone again). */
-function anchorTask(t: TaskServiceImpl, task: Task, input: CreateTaskInput & { createdBy: string }, options: CreateOptions, conversationId: string): void {
-  const s = t.s;
-  try {
-    const author = options.anchorWith?.authorId ?? input.createdBy;
-    const fromRun = runOf(t, options, input.createdBy, conversationId);
-    const meta = { ...(options.anchorWith?.meta ?? {}), ...(fromRun ? { fromRun } : {}) };
-    const message = s.chats.send({
-      // an agent's bookkeeping card is silent; the person's own hand-over of work is their act and stays loud
-      conversationId, body: options.anchorWith?.body ?? task.title, kind: 'task', taskId: task.id, silent: task.assigneeKind === 'agent' && !isHumanActor(author),
-      authorId: author, authorKind: isHumanActor(author) ? 'human' : author === SYSTEM_ID ? 'system' : 'agent',
-      ...(options.anchorWith?.attachments?.length ? { attachments: options.anchorWith.attachments } : {}),
-      ...(Object.keys(meta).length ? { meta } : {}),
-    });
-    task.messageId = message.id;
-    t.repo.save(task, task.rev);
-  } catch (error) {
-    // Compensation: no task without its handover message – the row goes.
-    try { t.repo.delete(task.id); } catch (cleanup) { s.log?.warn('task not removed after a failed anchor', { taskId: task.id, error: String(cleanup) }); }
-    throw error;
-  }
 }

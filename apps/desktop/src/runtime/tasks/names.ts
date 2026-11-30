@@ -17,7 +17,7 @@ export interface NoteNames { nameOf(id: string): string; zone: string }
 export function waitWords(task: Pick<Task, 'waitingOn'>, names: Pick<NoteNames, 'nameOf'>): string {
   const wait = task.waitingOn;
   if (!wait) return 'nothing';
-  if (wait.on === 'who') return wait.who ? names.nameOf(wait.who) : 'someone';
+  if (wait.on === 'who' || wait.on === 'paused') return wait.who ? names.nameOf(wait.who) : 'someone'; // a pause: who stopped it
   if (wait.on === 'task') return `${wait.ids?.length ?? 0} task${wait.ids?.length === 1 ? '' : 's'}`;
   return 'something outside';
 }

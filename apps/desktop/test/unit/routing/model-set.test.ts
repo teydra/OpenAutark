@@ -26,6 +26,7 @@ import { RouterImpl } from '../../../src/runtime/routing/router.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { planTurn, routeRequest } from '../../../src/runtime/agents/turn-prepare.ts';
+import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { pendingRoute, returnChoice, setNextRoute, setTaskRoute, takeNextModel, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import { NO_TASK_TEXT, modelTools } from '../../../src/runtime/tools/builtin/models.ts'; // B-048: model.set moved here from skills.ts
@@ -438,14 +439,16 @@ test('B-083: the person\'s suggestion is information – my effort is stored and
   assert.equal((ok(await h.ask({ effort: 'medium' })) as unknown as { suggestion?: string }).suggestion, undefined, 'the suggestion\'s own effort: no line');
   takeNextRoute(h.db, AGENT);
 
-  // A task whose chat has the suggestion, asked from another chat: that chat is named; my turns on the task run on my request.
+  // A task whose room has the suggestion, asked from another chat: that room is named; my turns on the task run on my request
+  // (rebuild tasks P2: a task's chat is its own room, never the chat it came from).
   const elsewhere = h.tasks.create({ conversationId: h.chat.id, title: 'Port the parser', assigneeKind: 'agent', assigneeId: AGENT, createdBy: 'human' });
   const other = h.chats.create({ agentIds: [AGENT], createdBy: 'human' });
-  h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Port it carefully.', effort: 'medium' });
+  threadOf(h.services, elsewhere.id, AGENT);
+  h.chats.send({ conversationId: elsewhere.id, authorId: 'human', body: 'Port it carefully.', effort: 'medium' });
   const named = ok(await h.ask({ effort: 'xhigh', task: elsewhere.id }, undefined, other.id)) as unknown as { suggestion?: string };
   assert.equal(named.suggestion, `Stanislaus picked effort medium for their newest message in the chat of task ${elsewhere.id} – I take effort xhigh for task ${elsewhere.id}.`);
-  const onTask = await h.turn(elsewhere.id, 'go on', h.chat.id, 'task');
-  assert.deepEqual([onTask.effort, onTask.by], ['xhigh', 'request'], 'in the task\'s own chat');
+  const onTask = await h.turn(elsewhere.id, 'go on', elsewhere.id, 'task'); // the room has the task's id
+  assert.deepEqual([onTask.effort, onTask.by], ['xhigh', 'request'], 'in the task\'s own room');
 
   // A suggested model: another one is stored and named; one that cannot run now is stored as asked (like with my start model).
   const tipped = h.chats.create({ agentIds: [AGENT], createdBy: 'human' });

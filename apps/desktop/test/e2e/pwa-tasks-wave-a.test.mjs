@@ -1,4 +1,5 @@
-// The Tasks page at 360 px in a paired PWA (Mika's S9 finding, 27.11.2026): an agent's work in "At work" and its detail
+// The Tasks page at 360 px in a paired PWA (Mika's S9 finding, 27.11.2026): an agent's work on the list (rebuild tasks P5:
+// under Waiting, the person's task speaking of its agent's part) and the task's view
 // say when it was created and since when it is stuck, its checklist "☑ x/y", a wait of an earlier day with its date –
 // and a long title, wait and notes (an ID, a path) wrap inside the screen instead of running off its right edge.
 // The page's clock runs two days ahead of the runtime's, so the work made now is two days old there.
@@ -34,7 +35,7 @@ async function overflowOf(page, selector) {
   });
 }
 
-test('At work and the detail show age, checklist and an older wait, and wrap at 360 px', { timeout: 180_000, skip: !channel }, async (t) => {
+test('the list and the task view show age, checklist and an older wait, and wrap at 360 px', { timeout: 180_000, skip: !channel }, async (t) => {
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const rpc = runtime.client;
@@ -62,8 +63,8 @@ test('At work and the detail show age, checklist and an older wait, and wrap at 
   await page.locator('.mobile-shell').waitFor();
   await page.evaluate(() => { location.hash = '#/tasks'; });
   const view = page.locator('.mobile-shell .tasks-page');
-  await view.getByRole('button', { name: /At work/ }).click();
-  const line = view.locator('.ai-line', { hasText: 'CS17246974' }).first();
+  // rebuild tasks P5: the others' work stands open on the list – the person's task under Waiting speaks of its agent's part
+  const line = view.locator('ul[aria-label="Waiting"] .ai-line', { hasText: 'CS17246974' }).first();
   await line.waitFor();
   const text = await line.innerText();
   assert.match(text, /☑ 1\/3/);

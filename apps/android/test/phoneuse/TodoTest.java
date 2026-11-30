@@ -29,6 +29,7 @@ public final class TodoTest {
         place();
         post();
         chatLine();
+        olderPcSend();
         speech();
         uiLanguage();
         screenAwake();
@@ -214,9 +215,12 @@ public final class TodoTest {
 
         List<String[]> files = new ArrayList<>();
         files.add(new String[] {"abc", BubbleChat.shotName(1)});
-        // a send is tasks.addLine {text, clientId, attachments?} – nothing else (no quest, target, private, slotAt, picked, dropped)
+        // a send is tasks.addLine {text, clientId, attachments?, from: "phone"} – nothing else (no quest, target, private, slotAt,
+        // picked, dropped: the door's own default receiver – rebuild tasks P7); a PC from before P7 gets it without `from`
         Map<String, Object> line = BubbleChat.addLine("Was steht auf dieser Seite?", "cid", files);
-        check(line.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "attachments"))));
+        check(line.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "attachments", "from"))) && "phone".equals(line.get("from")));
+        check(BubbleChat.addLineAsBefore("Was steht auf dieser Seite?", "cid", files).keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "attachments"))));
+        check(BubbleChat.olderPc("Invalid parameter \"params.from\": expected one of text, clientId.") && !BubbleChat.olderPc("Invalid parameter \"params.text\": expected text.") && !BubbleChat.olderPc(null));
         check("Was steht auf dieser Seite?".equals(line.get("text")) && "cid".equals(line.get("clientId")));
         check(line.get("attachments").equals(Arrays.asList(map("fileId", "abc", "name", BubbleChat.shotName(1)))));
         check(!BubbleChat.addLine("Nur Text", "c", new ArrayList<>()).containsKey("attachments"));
@@ -229,6 +233,17 @@ public final class TodoTest {
         check(!BubbleChat.allFailed(map("tasks", Arrays.asList(map("id", "t1")), "failed", Arrays.asList("b")))); // one made it: not a failure
         check(BubbleChat.allFailed(map("tasks", new ArrayList<>(), "failed", Arrays.asList("a", "b"))) && BubbleChat.allFailed(map("failed", Arrays.asList("a"))));
         check(BubbleChat.allFailed(null) && BubbleChat.allFailed("x"));
+        // who got it: the task's agent owner, else the assistant that sorts it; the toast names the task and that receiver
+        check("ag_mia".equals(BubbleChat.receiverId(map("tasks", Arrays.asList(map("id", "t1", "assigneeKind", "agent", "assigneeId", "ag_mia")), "failed", new ArrayList<>()))));
+        check("ag_ada".equals(BubbleChat.receiverId(map("tasks", Arrays.asList(map("id", "t1", "assigneeKind", "human")), "assistantId", "ag_ada"))));
+        check(BubbleChat.receiverId(map("tasks", Arrays.asList(map("id", "t1", "assigneeKind", "human")))) == null && BubbleChat.receiverId(null) == null);
+        check("Schrauben bestellen".equals(BubbleChat.taskTitle(map("tasks", Arrays.asList(map("id", "t1", "title", " Schrauben bestellen ")))))
+                && BubbleChat.taskTitle(map("tasks", new ArrayList<>())) == null);
+        check("✓ Aufgabe „Schrauben bestellen“ → Mia".equals(BubbleChat.sentLine("Schrauben bestellen", "Mia", true)));
+        check("✓ Task “Order screws” → Mia".equals(BubbleChat.sentLine("Order screws", "Mia", false)));
+        check("✓ Task “Order screws” added".equals(BubbleChat.sentLine("Order screws", null, false)) && "✓ Aufgabe → Mia".equals(BubbleChat.sentLine(null, "Mia", true)));
+        String cut = BubbleChat.sentLine("x".repeat(80), "Mia", false);
+        check(cut.contains("…") && cut.length() < 80);
         // the call's shots: one silent line before the call
         Map<String, Object> callShots = BubbleChat.shotsLine("ch_1", files, "cid");
         check(Boolean.TRUE.equals(callShots.get("silent")) && "".equals(callShots.get("body")) && "ch_1".equals(callShots.get("conversationId")) && "bubble:cid".equals(callShots.get("clientId")));
@@ -251,6 +266,35 @@ public final class TodoTest {
         check(BubbleChat.target("ch_1", map("id", "ch_1", "archivedAt", 7, "members", Arrays.asList(map("memberId", "ag_lukas", "kind", "agent", "role", "member")))) == null);
         check(BubbleChat.target("ch_3", map("id", "ch_3", "members", Arrays.asList(map("memberId", "per_ana", "kind", "human", "role", "member")))) == null);
         check("Lukas".equals(BubbleChat.agentName(map("id", "ag_lukas", "name", " Lukas "))) && BubbleChat.agentName(map("name", " ")) == null);
+    }
+
+    /** Rebuild tasks P7 in the outbox's send (Outbox.deliver): the entry goes from the phone; a PC from before P7 refuses
+     *  `from` for good (bad_request) and gets the same send, same client id, once more without it – the entry is taken, not
+     *  refused; any other refusal for good stays one, sent once. */
+    private static void olderPcSend() throws Exception {
+        java.io.File folder = Files.createTempDirectory("todo-outbox").toFile();
+        try {
+            Outbox outbox = new Outbox(folder);
+            Outbox.Entry entry = outbox.put("place", "Schrauben bestellen", new ArrayList<>(), 1L);
+            List<Map<String, Object>> sends = new ArrayList<>();
+            Outbox.Round round = outbox.round((method, params) -> {
+                sends.add(params);
+                if (params.containsKey("from")) throw new Outbox.Refused("Invalid parameter \"params.from\": unknown property.");
+                return map("tasks", Arrays.asList(map("id", "t1", "title", "Schrauben bestellen")), "failed", new ArrayList<>());
+            }, "place");
+            check(round.sent.size() == 1 && round.refused.isEmpty() && !round.waiting && outbox.size() == 0);
+            check(sends.size() == 2 && "phone".equals(sends.get(0).get("from")) && !sends.get(1).containsKey("from")
+                    && entry.clientId.equals(sends.get(0).get("clientId")) && entry.clientId.equals(sends.get(1).get("clientId")));
+            check("✓ Task “Schrauben bestellen” added".equals(BubbleChat.sentLine(BubbleChat.taskTitle(round.results.get(0)), BubbleChat.receiverId(round.results.get(0)), false)));
+            outbox.put("place", "Schrauben bestellen", new ArrayList<>(), 2L);
+            sends.clear();
+            Outbox.Round refused = outbox.round((method, params) -> { sends.add(params); throw new Outbox.Refused("Invalid parameter \"params.text\": expected text."); }, "place");
+            check(refused.refused.size() == 1 && refused.sent.isEmpty() && sends.size() == 1 && outbox.size() == 0);
+        } finally {
+            java.io.File[] left = folder.listFiles();
+            if (left != null) for (java.io.File dir : left) { java.io.File[] in = dir.listFiles(); if (in != null) for (java.io.File file : in) file.delete(); dir.delete(); }
+            folder.delete();
+        }
     }
 
     private static void wiring(String button, String service, String link) throws Exception {
@@ -283,18 +327,22 @@ public final class TodoTest {
         check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
-        // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver)
+        // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
+        // from the phone (rebuild tasks P7) – a PC from before P7 gets the same send once more without `from` (olderPcSend)
+        String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
         check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
-                && source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java").contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)"));
-        // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it
+                && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)")
+                && outboxSource.contains("BubbleChat.olderPc(refused.getMessage())") && outboxSource.contains("BubbleChat.addLineAsBefore(entry.text, entry.clientId, attachments)"));
+        // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
+        // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("outbox.put(company, body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link), link.origin())") && sendPath.contains("BubbleChat.assistantId(result)")
-                && sendPath.contains("agentName(link, assistant)"));
+        check(sendPath.contains("outbox.put(company, body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link), link.origin())")
+                && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
         // chats.list only feeds the quick area (BubbleQuick), never a send or the call's chat
         check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 2 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\""));
-        check(button.contains("✓ Als Aufgabe angelegt") && button.contains("✓ Added as a task") && button.contains("✓ An \" + name + \" gesendet") && button.contains("✓ Sent to \" + name"));
+        check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1], german);"));
         // only the call looks a chat up (BubbleCall's route): ui.state and chats.get stay there
         String target = button.substring(button.indexOf("private String[] chatTarget("), button.indexOf("private List<String[]> uploadDraft("));
         check(target.contains("answer(link, \"ui.state\"") && target.contains("answer(link, \"chats.get\"") && target.contains("throw new Failed(") && target.contains("Nicht gesendet – kein offener Chat"));
@@ -507,7 +555,7 @@ public final class TodoTest {
         check("Hallo (x)".equals(BubbleChat.withNote("Hallo  \n", "(x)")) && "(x)".equals(BubbleChat.withNote(null, "(x)")) && "Hallo".equals(BubbleChat.withNote("Hallo", null)));
         // the task a noted send makes: the note in the text, the frame otherwise the same
         Map<String, Object> line = BubbleChat.addLine(BubbleLock.body("Wie spät?", BubbleLock.noted("note", true)), "cid", new ArrayList<>());
-        check(((String) line.get("text")).contains(BubbleLock.NOTE_TEXT) && line.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId"))));
+        check(((String) line.get("text")).contains(BubbleLock.NOTE_TEXT) && line.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "from"))));
         check(!((String) BubbleChat.addLine(BubbleLock.body("Wie spät?", BubbleLock.noted("note", false)), "cid", new ArrayList<>()).get("text")).contains("lock screen"));
         // the words, both languages, in the order shown; the quick area's row names the choice
         check(Arrays.equals(BubbleLock.ORDER, new String[] {"off", "on", "note"}));

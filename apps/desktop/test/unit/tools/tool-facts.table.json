@@ -40,7 +40,6 @@
   "chat.notes.write": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.read": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "chat.search": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "chat.thread": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.update": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "companies.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "computer.act": {"gate":["computer fp=e311ecf82e32b7cd5a70f74a832bbd66:computer"],"gateEmpty":["computer fp=e311ecf82e32b7cd5a70f74a832bbd66:computer"],"hidden":[],"vault":[],"core":["computer","computer/bare","saved-hands","saved-hands/bare"],"notOffered":[]},

@@ -1,15 +1,16 @@
 // The Tasks page's lists (src/ui/tasks/page-model.ts): the quest column (With you – quests holding the person's open
 // to-dos, with their count –, Other, AI only), a quest's colour from its id (eight hues), the quests a to-do can move
-// into, "For you" (overdue and today first, timed by time, the rest by age, then Later), "Done today", "At work" (per
-// quest the lines of everyone but the person – agents, colleagues, the team –, running first, what they finished today,
-// the quest's next note; ?owner= narrows it), its summary line and who is sorting a new line.
+// into, the person's open to-dos in order (overdue and today first, timed by time, the rest by age, then Later), their
+// "Done today", and the lists by state (rebuild tasks P5): Needs you (needsYou and the cards), Yours, Working, Waiting,
+// Done today – one job in one list, a task with parts one row; ?owner= and Other narrow them; who is sorting a new line.
 // Owns: these assertions only. Never: the DOM, rpc or a real clock.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Schedule, Task } from '../../../src/shared/model/tasks.ts';
+import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import {
-  HUES, atWork, doerOf, doneToday, forYou, nextNote, questChoices, questHue, questLines, questProgress, soonestNote, sortingAgent, workSummary,
+  HUES, doerOf, doneToday, forYou, nextNote, pageLists, questChoices, questHue, questLines, questProgress, sortingAgent, type ListsInput,
 } from '../../../src/ui/tasks/page-model.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 8, 40);
@@ -83,45 +84,87 @@ test('Done today: the person\'s own to-dos finished since the day began, in the 
   assert.deepEqual(doneToday([second, first, yesterday, dropped, agents], DAY_START).map((entry) => entry.id), [first.id, second.id]);
 });
 
-test('At work: per quest the lines of agents, colleagues and the team – running first, what they finished today –, the next note, Other last; ?owner= narrows', () => {
-  const sign = task({ kind: 'quest', title: 'Windows-Signierung', assigneeKind: 'agent', assigneeId: 'ag_lukas', createdAt: 5 });
-  const waiting = task({ parentId: sign.id, assigneeKind: 'agent', assigneeId: 'ag_felix', status: 'waiting', waitingOn: { on: 'outside', why: 'Certum', since: NOW - 1 } });
-  const running = task({ parentId: sign.id, assigneeKind: 'agent', assigneeId: 'ag_konrad' });
-  const doneToday = task({ parentId: sign.id, assigneeKind: 'agent', assigneeId: 'ag_lukas', status: 'done', completedAt: NOW - 1000 });
-  const doneBefore = task({ parentId: sign.id, assigneeKind: 'agent', assigneeId: 'ag_lukas', status: 'done', completedAt: DAY_START - 1000 });
-  const yours = task({ parentId: sign.id });
-  const loose = task({ assigneeKind: 'agent', assigneeId: 'ag_ben' });
-  const index = indexOf(sign, waiting, running, doneToday, doneBefore, yours, loose);
-  const note = reminder({ taskId: waiting.id, nextAt: NOW + 3_600_000 });
-  const groups = atWork(index, new Set([running.id]), [note, reminder({ taskId: 'task_other', nextAt: NOW + 1 })], DAY_START);
-  assert.deepEqual(groups.map((group) => group.quest?.title ?? 'Other'), ['Windows-Signierung', 'Other']);
-  assert.deepEqual(groups[0].lines.map((line) => line.task.id), [running.id, waiting.id, doneToday.id]);
-  assert.deepEqual(groups[0].lines.map((line) => line.who), ['ag_konrad', 'ag_felix', 'ag_lukas']);
-  assert.equal(groups[0].lines[0].running, true);
-  assert.equal(groups[0].note?.id, note.id, 'a note about one of its to-dos is the quest\'s next note');
-  assert.deepEqual(atWork(index, new Set(), [], DAY_START, 'ag_felix').flatMap((group) => group.lines.map((line) => line.task.id)), [waiting.id]);
-  assert.equal(workSummary(groups, { name: 'Lukas', clock: '12:00' }), '3 open to-dos in 1 quest · 1 running now · next: Lukas at 12:00');
-  assert.equal(workSummary([], undefined), 'Nothing open right now');
+/** The lists of `list` (every task in the index; the person's open ones are their to-do list) on NOW. */
+function lists(list: Task[], extra: Partial<ListsInput> = {}) {
+  const index = indexOf(...list);
+  const todos = list.filter((entry) => entry.assigneeKind === 'human' && !entry.assigneeId && entry.kind !== 'quest' && (entry.status === 'open' || entry.status === 'waiting'));
+  const finished = list.filter((entry) => entry.status === 'done' || entry.status === 'dropped');
+  return pageLists({ index, todos, finished, cards: waitingCards([...index.values()], NOW), running: new Set(), schedules: [], now: NOW, dayStart: DAY_START, dayEnd: DAY_END, ...extra });
+}
+const ids = (rows: ReadonlyArray<{ task: Task }>) => rows.map((row) => row.task.id);
+
+test('the lists by state (plan §2.5): Needs you by needsYou, Yours today then Later, Working running first, Waiting the longest first, Done today in order', () => {
+  const ask = task({ title: 'Approve the offer', createdBy: 'ag_lukas' });
+  const overdue = task({ title: 'Call the tax office', createdBy: 'human', at: NOW - 3_600_000 });
+  const own = task({ title: 'Water the plants', createdBy: 'human' });
+  const later = task({ title: 'Book the dentist', createdBy: 'human', at: DAY_END + 9 * 3_600_000 });
+  const idle = task({ title: 'Draft the newsletter', assigneeKind: 'agent', assigneeId: 'ag_mira', createdBy: 'human', createdAt: NOW - 5_000 });
+  const busy = task({ title: 'Fix the build', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'human', createdAt: NOW - 9_000 });
+  const outside = task({ title: 'Await Certum', assigneeKind: 'agent', assigneeId: 'ag_felix', status: 'waiting', waitingOn: { on: 'outside', why: 'Certum checks the papers', since: NOW - 60_000 } });
+  const paused = task({ title: 'Sort the inbox', assigneeKind: 'agent', assigneeId: 'ag_ben', status: 'waiting', waitingOn: { on: 'paused', who: 'human', why: '', since: NOW - 120_000 } });
+  const doneMine = task({ title: 'Pay the rent', createdBy: 'human', status: 'done', completedAt: NOW - 2_000 });
+  const doneTheirs = task({ title: 'Send the invoices', assigneeKind: 'agent', assigneeId: 'ag_mira', status: 'done', completedAt: NOW - 1_000 });
+  const doneYesterday = task({ title: 'Old', assigneeKind: 'agent', assigneeId: 'ag_mira', status: 'done', completedAt: DAY_START - 1_000 });
+  const shown = lists([ask, overdue, own, later, idle, busy, outside, paused, doneMine, doneTheirs, doneYesterday], { running: new Set([busy.id]) });
+  assert.deepEqual(shown.needs.tasks.map((entry) => entry.title), ['Call the tax office', 'Approve the offer'], 'an ask and what is overdue need the person; their own line waits for its time');
+  assert.equal(shown.needs.count, 2);
+  assert.deepEqual(shown.yours.now.map((entry) => entry.title), ['Water the plants']);
+  assert.deepEqual(shown.yours.later.map((entry) => entry.title), ['Book the dentist']);
+  assert.deepEqual(ids(shown.working), [busy.id, idle.id], 'running first, then the newest');
+  assert.equal(shown.working[0].running, true);
+  assert.deepEqual(ids(shown.waiting), [paused.id, outside.id], 'Paused is a kind of wait; the longest first');
+  assert.deepEqual(shown.done.map((entry) => [entry.task.title, Boolean(entry.row)]), [['Pay the rent', false], ['Send the invoices', true]], 'the person\'s own and everyone else\'s, in the order done');
 });
 
-test('At work: work the person gave to a colleague or to the team shows (R2.9); the person\'s own never', () => {
+test('one job in one list: a task with parts is one row; a part of the person that needs them, or a card, stands for its task', () => {
+  const sign = task({ kind: 'quest', title: 'Windows-Signierung', assigneeKind: 'agent', assigneeId: 'ag_max', createdAt: 5 });
+  const pick = task({ parentId: sign.id, title: 'Pick the certificate', createdBy: 'ag_max' });
+  const build = task({ parentId: sign.id, title: 'Sign the build', assigneeKind: 'agent', assigneeId: 'ag_ida' });
+  const shop = task({ kind: 'quest', title: 'Order screws', assigneeKind: 'agent', assigneeId: 'ag_mia' });
+  const compare = task({ parentId: shop.id, title: 'Compare prices', assigneeKind: 'agent', assigneeId: 'ag_mia' });
+  const order = task({ parentId: shop.id, title: 'Order them', createdBy: 'ag_mia', at: DAY_END + 3_600_000 });
+  const note = reminder({ taskId: compare.id, nextAt: NOW + 3_600_000 });
+  const shown = lists([sign, pick, build, shop, compare, order], { running: new Set([compare.id]), schedules: [note] });
+  assert.deepEqual(shown.needs.tasks.map((entry) => entry.title), ['Pick the certificate']);
+  assert.deepEqual(ids(shown.working), [shop.id], 'the task whose part needs the person is under Needs you only; parts are no rows of their own');
+  assert.equal(shown.working[0].runPart?.id, compare.id, 'a part\'s turn makes its task run');
+  assert.equal(shown.working[0].note?.id, note.id, 'a note about one of its parts');
+  assert.deepEqual(shown.working[0].parts.map((part) => part.id), [compare.id, order.id]);
+  const waits = task({ title: 'Publish the post', assigneeKind: 'agent', assigneeId: 'ag_lena', status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'Lena: May I publish it?', since: NOW - 1 } });
+  const asked = lists([waits]);
+  assert.equal(asked.needs.cards.length, 1, 'a wait on the person is a card under Needs you');
+  assert.equal(asked.needs.count, 1);
+  assert.deepEqual(ids(asked.waiting), [], 'and not under Waiting too');
+});
+
+test('the person\'s own task with parts: a row while others work on its parts, by their state; else only the quest column', () => {
+  const tax = task({ kind: 'quest', title: 'Tax return', createdBy: 'human' });
+  const mine = task({ parentId: tax.id, title: 'Collect receipts', createdBy: 'human' });
+  assert.deepEqual([...ids(lists([tax, mine]).working), ...ids(lists([tax, mine]).waiting)], [], 'only the person\'s parts: no row');
+  const theirs = task({ parentId: tax.id, title: 'Fill in the form', assigneeKind: 'agent', assigneeId: 'ag_paula', status: 'waiting', waitingOn: { on: 'outside', why: 'ELSTER', since: NOW - 1 } });
+  const shown = lists([tax, mine, theirs]);
+  assert.deepEqual(ids(shown.waiting), [tax.id], 'all of the others\' parts wait');
+  assert.equal(shown.waiting[0].who, 'human');
+  assert.deepEqual(shown.yours.now.map((entry) => entry.id), [mine.id]);
+});
+
+test('?owner= narrows the others\' work to that one (a part of theirs counts); Other narrows the person\'s lists', () => {
   const colleague = task({ title: 'Sign the lease', assigneeId: 'per_meral', createdBy: 'human' });
   const team = task({ title: 'Book the venue', assigneeKind: 'team', createdBy: 'human' });
-  const mine = task({ title: 'Water the plants' });
-  const groups = atWork(indexOf(colleague, team, mine), new Set(), [], DAY_START);
-  assert.deepEqual(groups.flatMap((group) => group.lines.map((line) => [line.task.title, line.who])), [['Sign the lease', 'per_meral'], ['Book the venue', 'team']]);
-  assert.deepEqual([doerOf(colleague), doerOf(team), doerOf(task({ assigneeKind: 'agent', assigneeId: 'ag_x' }))], ['per_meral', 'team', 'ag_x']);
-  assert.deepEqual(atWork(indexOf(colleague, team), new Set(), [], DAY_START, 'team').flatMap((group) => group.lines.map((line) => line.task.id)), [team.id], '?owner=team');
-  assert.equal(workSummary(groups, undefined), '2 open to-dos');
+  const quest = task({ kind: 'quest', title: 'Launch', assigneeKind: 'agent', assigneeId: 'ag_max' });
+  const part = task({ parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_felix' });
+  const inQuest = task({ parentId: 'task_elsewhere', createdBy: 'human' });
+  const lone = task({ createdBy: 'human' });
+  assert.deepEqual([doerOf(colleague), doerOf(team), doerOf(lone), doerOf(part)], ['per_meral', 'team', 'human', 'ag_felix']);
+  assert.deepEqual(ids(lists([colleague, team, quest, part]).working).sort(), [colleague.id, team.id, quest.id].sort(), 'work given to a colleague or the team shows (R2.9)');
+  assert.deepEqual(ids(lists([colleague, team, quest, part], { owner: 'team' }).working), [team.id]);
+  assert.deepEqual(ids(lists([colleague, team, quest, part], { owner: 'ag_felix' }).working), [quest.id]);
+  assert.deepEqual(lists([inQuest, lone], { otherOnly: true }).yours.now.map((entry) => entry.id), [lone.id]);
 });
 
-test('notes: the soonest active reminder from now on; a quest\'s next one about it or its to-dos; progress counts dropped ones out', () => {
-  const past = reminder({ nextAt: NOW - 1 });
+test('notes and progress: a task\'s next note about it or its parts; progress counts dropped ones out', () => {
   const soon = reminder({ nextAt: NOW + 60_000 });
-  const paused = reminder({ nextAt: NOW + 1, active: false });
-  const message = reminder({ kind: 'message', nextAt: NOW + 2 });
-  assert.equal(soonestNote([past, soon, paused, message], NOW)?.id, soon.id);
-  assert.equal(nextNote([soon], new Set(['task_x'])), undefined, 'not about the quest');
+  assert.equal(nextNote([soon], new Set(['task_x'])), undefined, 'not about the task');
   assert.deepEqual(questProgress([task({ status: 'done' }), task(), task({ status: 'dropped' })]), { done: 1, total: 2 });
 });
 

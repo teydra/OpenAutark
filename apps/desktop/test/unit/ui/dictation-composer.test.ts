@@ -33,9 +33,9 @@ test('FCMWNSOZ: the + turns into the × that cancels a take, in the composer and
   assert.doesNotMatch(cell, /cancelTranscribing|name="x"|Cancel transcription/, 'the old spinner with × is gone');
   assert.match(cell, /class=\{`icon-button\$\{small \? ' small' : ''\} dictation-busy`\}[^>]*disabled/, 'starting and transcribing show a spinner, nothing to click');
   for (const file of ['src/ui/tasks/TaskInput.tsx', 'src/ui/feedback/FeedbackPanel.tsx']) assert.match(read(file), /<MicCell draftKey=\{[^}]+\} size="small" hideWithoutText/, `${file}: the same cell, small`);
-  const line = read('src/ui/tasks/LineExtras.tsx'); // the input line's + (its menu) and, in quest mode, a mark – both the × of a take
+  const line = read('src/ui/tasks/LineExtras.tsx'); // the field's + (its file pick) and, in quest mode, a mark – both the × of a take
   assert.match(line, /<PlusCancel mark cancel=\{props\.mic\.cancel\}/);
-  assert.match(line, /<PlusCancel buttonRef=\{ref\} class="task-input-plus"[^>]*\n?\s*cancel=\{props\.mic\.cancel\}/);
+  assert.match(line, /<PlusCancel class="task-input-plus"[^>]*cancel=\{props\.mic\.cancel\}/);
   assert.match(read('src/ui/tasks/TaskInput.tsx'), /<LinePlus line=\{line\} mic=\{mic\} field=\{field\}/);
   assert.match(read('src/ui/tasks/use-dictation.ts'), /cancel: takeCancel\(key\),/);
 });

@@ -1,6 +1,8 @@
-// The person's line (Quests round 20.11.2026, runtime/tasks/quick.ts – the one intake): their own to-do at once, in a
-// quest, at a time they confirmed; their assistant sorts it. Bridge until the old composer goes: a target other than
-// 'me' hands the line straight to an agent, a manager's branch, a team or a person of the organisation.
+// The person's line (Quests round 20.11.2026, runtime/tasks/quick.ts – the one intake): a task at once. Rebuild tasks P5
+// (30.11.2026): no target and not "Only me" – their assistant's task (it does it or splits and hands it on), unless it
+// carries a time they confirmed (then their own, on their calendar, their assistant sorting it); "Only me" – their own
+// to-do, in a quest, at a time they confirmed, their assistant sorting it, never handing it on; a target other than 'me'
+// – straight to that agent, manager's branch, team or person of the organisation.
 // Joins Methods by module augmentation.
 // Owns: the shapes only. Never: behaviour or a second task store.
 
@@ -9,7 +11,7 @@ import type { TaskView } from './tasks.ts';
 /**
  * An optional addressee of a quick task: one agent, a manager's branch (`id` = the manager's agent id), a team
  * (`id` = the team name agents carry in Agent.team), one active person of the organisation ('per_…', the owner's
- * quick task only: handed over in the owner's 1:1 chat with her) or 'me' (`id` = 'human': the person's own to-do).
+ * quick task only: she owns it – no chat, rebuild tasks P3) or 'me' (`id` = 'human': the person's own to-do).
  */
 export type QuickTargetKind = 'agent' | 'branch' | 'team' | 'person' | 'me';
 export const QUICK_TARGET_KINDS: readonly QuickTargetKind[] = ['agent', 'branch', 'team', 'person', 'me'];
@@ -20,7 +22,7 @@ export interface QuickTaskTarget {
 
 /**
  * One line of the person's text as runtime/tasks/quick.ts quickCreate takes it (tasks.addLine makes each line through it):
- * their to-do now, sorted by their assistant (target: the bridge, see the header).
+ * a task now – their assistant's by default (rebuild tasks P5), the target's, or their own with "Only me".
  */
 export interface QuickTaskParams {
   text: string;
@@ -35,7 +37,7 @@ export interface QuickTaskParams {
   minutes?: number;
   /** The quest the to-do goes into. */
   quest?: string;
-  /** "Only me": the person does it themselves; the AI keeps it in view and never takes it over. */
+  /** "Only me": the person does it themselves; the AI keeps it in view and never takes it over. Absent: Settings › day.aiHelps (on: the assistant gets it). */
   private?: boolean;
   /** Idempotency key: a retried post returns the task the first one made. */
   clientId?: string;
@@ -68,7 +70,22 @@ export interface AddLineParams {
   picked?: string;
   /** The time phrases (lower-cased words) the person removed with ×; they are not used on their own. */
   dropped?: string[];
+  /** Where the line comes from (see LineFrom); none: typed. */
+  from?: LineFrom;
 }
+
+/**
+ * Where a line sent to tasks.addLine comes from – every door names itself, the door's rule is the same for all (rebuild
+ * tasks P7): 'phone' (the Android bubble) and 'float' (the computer's float bar) give the task that origin; `{ chat }` (the
+ * chat's /todo, a chat the caller reads) gives it that chat as origin. Rebuild tasks P6: `{ message }` – "New task from this
+ * message" in a chat message's menu: the message (one the caller reads) is the one task – its words (the text, when given,
+ * instead), its files on it, its chat as the task's origin – and its line stands quoted as the task's first log line; no
+ * time phrase is read from it (they meant the day it was written). None: typed (the Tasks page's line, a calendar slot).
+ */
+export type LineFrom = LineDevice | { chat: string } | { message: string };
+/** The devices' own doors. */
+export const LINE_DEVICES = ['phone', 'float'] as const;
+export type LineDevice = (typeof LINE_DEVICES)[number];
 
 export interface AddLineResult {
   /** The to-dos that stand, in the order of the lines. */
@@ -81,7 +98,7 @@ export interface AddLineResult {
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** 'todo': the one task door – the raw text, one to-do per line, the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
+    /** 'todo': the one task door – the raw text, one task per line (each as tasks.quickCreate makes it), the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
     'tasks.addLine': { params: AddLineParams; result: AddLineResult };
   }
 }

@@ -98,13 +98,16 @@ test('priority important asks the dispatcher to interrupt every agent of the cha
   assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom']);
 });
 
-test('a message to an agent whose task waits on the person wakes it for that task with a note', () => {
+test('a line in the room of an agent\'s task that waits on the person wakes it for that task; in a group chat it is talk (rebuild tasks P2: no task lives there)', () => {
   const t = team();
   const task = t.tasks.create({ conversationId: t.chat.id, title: 'Book the venue', assigneeKind: 'agent', assigneeId: 'ag_mara', createdBy: HUMAN_ID });
-  t.tasks.update(task.id, { status: 'waiting' as const, waitingOn: { on: 'who' as const, who: 'human', why: 'Which date?' } }, 'ag_mara');
+  t.tasks.update(task.id, { status: 'waiting' as const, waitingOn: { on: 'who' as const, who: 'human', why: 'Which date?' } }, 'ag_mara'); // its Waiting line makes its room
   t.clear();
   t.say('@Mara Friday works');
-  assert.deepEqual(t.wakeRows().map((row) => [row.agent_id, row.task_id, row.note]), [['ag_mara', task.id, null]]);
+  assert.deepEqual(t.wakeRows().map((row) => [row.agent_id, row.task_id, row.note]), [['ag_mara', null, null]], 'the group\'s line: no task');
+  t.clear();
+  t.chats.send({ conversationId: task.id, authorId: HUMAN_ID, body: 'Friday works' });
+  assert.deepEqual(t.wakeRows().map((row) => [row.agent_id, row.task_id, row.note]), [['ag_mara', task.id, null]], 'in its room: the task');
 });
 
 test('status lines, answers and silent messages wake nobody', () => {

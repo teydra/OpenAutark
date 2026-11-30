@@ -20,7 +20,7 @@ import { can } from '../lib/session.ts';
 import { setChatArea } from '../lib/shell-state.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import type { MenuSection } from '../lib/ui.tsx';
-import { isThread } from '../chat/threads.ts';
+import { isTaskRoom } from '../chat/threads.ts';
 import { isAppTab, type TabEntry } from './browser-model.ts';
 import { openPathOn } from './file-tabs.ts';
 import { openCopy } from './pages.ts';
@@ -121,9 +121,9 @@ export async function shareInChat(url: string, chat: ConversationSummary): Promi
   } catch (error) { toastError(error, 'Could not share that page'); }
 }
 
-/** The chats a page can be shared in, newest first: listed ones (no app-owned or hidden chat, no thread), not `except`'s. */
+/** The chats a page can be shared in, newest first: listed ones (no app-owned or hidden chat, no task's room), not `except`'s. */
 export function shareChats(chats: readonly ConversationSummary[], except?: string): ConversationSummary[] {
-  return chats.filter((chat) => chat.id !== except && chat.archivedAt === undefined && !chat.settings.system && !chat.settings.hiddenFromList && !isThread(chat))
+  return chats.filter((chat) => chat.id !== except && chat.archivedAt === undefined && !chat.settings.system && !chat.settings.hiddenFromList && !isTaskRoom(chat))
     .sort((a, b) => (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt)).slice(0, SHARE_CHATS);
 }
 

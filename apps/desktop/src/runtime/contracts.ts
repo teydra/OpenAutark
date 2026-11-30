@@ -161,14 +161,14 @@ export interface DeliveryService {
 export interface TaskService {
   list(filter?: TaskFilter): TaskView[];
   get(id: string): TaskView | undefined;
-  /** `fromRun`: the run that caused it – its anchor message carries meta.fromRun. The owner is set (an agent, the person or a colleague). */
-  create(input: CreateTaskInput & { createdBy: string }, options?: { fromRun?: string }): TaskView;
+  /** The owner is set (an agent, the person or a colleague). A task never enters a chat (rebuild tasks P2): `conversationId` is the chat it was started from – its origin. `clientId`: a retry answers the first; `runtimeWidget`: the widget is the runtime's own. */
+  create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean }): TaskView;
   /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" picks one owner now (tasks/give.ts). */
-  createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: { fromRun?: string; team?: string; route?: Omit<NextRoute, 'at' | 'reason'> }): Promise<TaskView>;
+  createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: { team?: string; route?: Omit<NextRoute, 'at' | 'reason'> }): Promise<TaskView>;
   /** Fields; status 'waiting' with waitingOn sets a wait, 'open' ends it (a person's 'open' reopens finished work); plan, fact. */
   update(id: string, patch: TaskPatch, by: string, rev?: number): TaskView;
   /** Gives the task to `to` (as createTo); the receiver hears at once, the giver hears how it ends. */
-  give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string; givenIn?: string }): Promise<TaskView>;
+  give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
   /** Takes back the latest logged change of a task (or `changeId`) within 24 hours: the fields it changed come back (tasks/changes.ts). */
@@ -190,12 +190,12 @@ export interface TaskService {
   stopRepeating(id: string, by: string): TaskView;
   /** Tasks an agent owns that are not finished. */
   openFor(agentId: string): TaskView[];
-  /** The person's Stop: it waits on them ("Paused by you"); nothing runs on it until they or its owner move it on. */
+  /** The person's Stop: a wait on 'paused' (who stopped it); nothing runs on it until they or its owner move it on. */
   pause(id: string, by: string): TaskView;
   /** Ends a pause: open again, its owner goes on. */
   resume(id: string, by: string): TaskView;
   /** P5: hands checklist item `itemId` of task `id` to `to` – a linked task of its own, ticked there when done (tasks/checklist.ts). */
-  handOverItem(id: string, itemId: string, to: string, by: string, options?: { givenIn?: string }): Promise<TaskView>;
+  handOverItem(id: string, itemId: string, to: string, by: string): Promise<TaskView>;
   /** P5 "Run again": a finished task as a new one with its checklist, every tick reset, the same owners. */
   runAgain(id: string, by: string, input?: { title?: string }): Promise<TaskView>;
   /** P7: the person's one answer to a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts). */

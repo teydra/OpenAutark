@@ -116,7 +116,7 @@ files/<sha256>                         attached files
 - `format`, `v`, `id`
 - `title` (stored; empty for an unnamed 1:1), `titleNamed`, `displayTitle`
 - `createdBy`, `createdAt`, `archivedAt?`
-- `settings {direct?, hiddenFromList?, parentId?, anchorId?}` (`parentId`: the chat it sits under; `anchorId`: the message a thread answers)
+- `settings {direct?, hiddenFromList?, parentId?}` (`parentId`: the chat it sits under; message threads are gone since rebuild tasks P6 – a row an older PC sends may still carry a harmless `anchorId`)
 - `members [{id, kind, name, role, joinedAt, leftAt?}]`
 - `origin {deviceId?}`
 

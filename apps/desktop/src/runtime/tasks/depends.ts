@@ -1,12 +1,13 @@
 // Waits on tasks: a task that comes after other tasks (Task.dependsOn) waits on them (waitingOn on 'task'), and so does a
 // task its owner set waiting on tasks (tasks.update on: task). When the last of them is done, dropped or removed it is
 // open again – a quiet "Ready: …" line, its agent owner hears how it ended (once for all of its tasks that one end opened:
-// fifteen asks after a release are one turn, not fifteen). It orders work and holds nothing back: anyone
-// may open such a task at any time.
+// fifteen asks after a release are one turn, not fifteen); a person whose to-do it is hears once that it is theirs now, with
+// what came out before it (rebuild tasks P2, walk-through A: Needs you, one notice – it opens the task). It orders work and
+// holds nothing back: anyone may open such a task at any time.
 // Owns: the checks of a list, the wait it causes and its end. Never: replaces another wait or a pause, or wakes anyone for
 // a task that was finished meanwhile.
 
-import { SYSTEM_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
@@ -72,6 +73,7 @@ export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropp
     try {
       const opened = stepOn(t, id, ended);
       if (opened?.assigneeKind === 'agent' && opened.assigneeId) owners.set(opened.assigneeId, [...(owners.get(opened.assigneeId) ?? []), opened]);
+      else if (opened?.assigneeKind === 'human') tellReady(t, opened, ended, how);
     } catch (error) {
       t.s.log?.warn('a task waiting on another was not released', { taskId: id, after: ended.id, error: String(error) });
     }
@@ -115,10 +117,16 @@ function tellOpened(t: TaskServiceImpl, owner: string, ended: Task, how: 'done' 
   const word = how === 'done' ? `done${ended.result?.summary ? `: ${excerpt(ended.result.summary, 400)}` : ''}` : how;
   const [first] = opened;
   if (opened.length === 1) {
-    tell(t.s, owner, { reason: 'child', taskId: first.id, conversationId: first.conversationId, note: `"${excerpt(ended.title, 80)}", which my task "${excerpt(first.title, 80)}" waited on, is ${word}. Nothing else is ahead of it.` });
+    tell(t.s, owner, { reason: 'child', taskId: first.id, note: `"${excerpt(ended.title, 80)}", which my task "${excerpt(first.title, 80)}" waited on, is ${word}. Nothing else is ahead of it.` });
     return;
   }
   const quest = opened.every((task) => task.parentId && task.parentId === first.parentId) ? first.parentId : undefined; // their one quest, else none
   const list = opened.map((task) => `"${excerpt(task.title, 80)}" (${task.id})`).join(', ');
   tell(t.s, owner, { reason: 'child', key: `after:${ended.id}`, ...(quest ? { taskId: quest } : {}), note: `"${excerpt(ended.title, 80)}", which ${opened.length} of my tasks waited on, is ${word}. Nothing else is ahead of them: ${list}.` });
+}
+
+/** A person's to-do that is free now: they hear it once, with what came out before it – the notice opens the task. */
+function tellReady(t: TaskServiceImpl, todo: Task, ended: Task, how: 'done' | 'dropped' | 'removed'): void {
+  const before = how === 'done' ? (ended.result?.summary ? `: ${excerpt(ended.result.summary, 200)}` : ' is done.') : ` was ${how}.`;
+  tell(t.s, todo.assigneeId ?? HUMAN_ID, { kind: 'todo', title: `Ready: ${excerpt(todo.title, 80)}`, body: `"${excerpt(ended.title, 60)}"${before}`, taskId: todo.id });
 }

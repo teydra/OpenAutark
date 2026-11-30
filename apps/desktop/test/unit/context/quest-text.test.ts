@@ -61,7 +61,7 @@ test('the snapshot\'s done-when ends with one period when it was written with on
 test('the snapshot: done-when, every owner\'s open to-dos with their state, the person\'s done ones, the thread since my last line', () => {
   const h = setup();
   h.tasks.finish(h.sign.id, { status: 'done', summary: 'Signed' }, HUMAN_ID);
-  h.chats.send({ conversationId: h.mine.id, authorId: HUMAN_ID, body: 'Use the new certificate, please.' });
+  h.chats.send({ conversationId: h.quest.id, taskId: h.mine.id, authorId: HUMAN_ID, body: 'Use the new certificate, please.' }); // one log: the quest's room, about the to-do (P4)
   const view = h.tasks.get(h.mine.id)!;
   const lines = questSnapshot(h.s, view, 'ag_ida', 'UTC');
   assert.equal(lines[0], `Windows signing · ${h.quest.id} – done when Every installer is signed.`);
@@ -72,7 +72,7 @@ test('the snapshot: done-when, every owner\'s open to-dos with their state, the 
   assert.match(lines[5], /^ {2}- "Activate the certificate" · task_\S+ · open since Sat 17 Oct$/);
   assert.equal(lines[7], 'Thread since my last line:');
   assert.match(lines[8], /the person on "First signed build" \(task_\S+\): Use the new certificate, please\.$/);
-  h.chats.send({ conversationId: h.mine.id, authorId: 'ag_ida', body: 'I use it.' });
+  h.chats.send({ conversationId: h.quest.id, taskId: h.mine.id, authorId: 'ag_ida', body: 'I use it.' });
   assert.equal(questSnapshot(h.s, view, 'ag_ida', 'UTC').at(-1), 'Thread since my last line: nothing new.', 'my own line closes what came before');
 });
 

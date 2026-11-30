@@ -2,8 +2,8 @@
 // a person's device receives:
 //  * chats: only chats where the person is an active member; messages from the time they joined,
 //    unless the chat shares its whole history (settings.history 'full');
-//  * tasks: assigned to them, created or assigned by them, or in a chat they belong to – there, like
-//    messages, only tasks made from their join on unless the chat shares its whole history ("Only me" hides nothing);
+//  * tasks: assigned to them, created or assigned by them, or one whose room they are in – its own or its quest's (rebuild
+//    tasks P3, 30.11.2026: a colleague reads a task by being in it; a task lives in no chat; "Only me" hides nothing);
 //  * files: attached to a message they may read, the image avatars of active agents and people, and
 //    the files they uploaded themselves (person_uploads);
 //  * agents: to work with (add to chats, give tasks): active agents of the spaces their scopes name
@@ -12,9 +12,9 @@
 // The owner (CEO) sees every chat, people's own chats included.
 // F13: a person with the role 'ceo' (isCeo) also reads every company chat from its start (companyChat: every chat but
 // an app-owned one, people's own chat and the owner's own chats – his default 1:1s, the owner alone or with one other;
-// a bridged outside contact does not count), the tasks of those chats and every chat-free task but the owner's own to-dos
-// (readsTask), the files of those chats, and works with every agent and space (their scopes are always all,
-// people/service.ts). A chat that began as the owner's own opens to a CEO from its third member's join (companySince).
+// a bridged outside contact does not count), the tasks said in those chats (a task's origin `chat:<id>` – what was said in
+// the owner's own chat stays his) and every other task but the owner's own to-dos (readsTask), the files of those chats,
+// and works with every agent and space (their scopes are always all, people/service.ts). A chat that began as the owner's own opens to a CEO from its third member's join (companySince).
 // The owner's own agents (ownersOwnAgent) keep their setup and SYSTEM.md from a CEO. mayReadMessage and mayReadTask stay
 // a member's rule: an employee's PC holds its person's own chats (devices/sync/tables.ts), the company view is the
 // CEO's phone and browser (chatAccess, readsTask, readableTasksSql, mayReadFile).
@@ -25,6 +25,7 @@ import type { Conversation, ConversationSettings, Message } from '../../shared/m
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
+import { originChat } from '../../shared/model/origin.ts';
 import type { OrgService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 
@@ -117,41 +118,48 @@ export function mayReadMessage(db: Db, personId: string, chat: Pick<Conversation
   return Boolean(member && message.createdAt >= visibleFrom(chat, member.joinedAt));
 }
 
-type ReadableTask = Pick<Task, 'conversationId' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'assignedBy' | 'createdAt'>;
+type ReadableTask = Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'assignedBy' | 'createdAt' | 'origin'>;
 
-/** Tasks the person may read as a member: theirs, made or handed on by them, or of one of their chats from their visible time on. */
+/**
+ * Tasks the person may read as a member (rebuild tasks P3, 30.11.2026 – a colleague reads a task by being in it): theirs,
+ * made or handed on by them, or one whose room they are in – its own or its quest's (tasks/thread.ts; a room shares its
+ * whole history). Never through a chat: a task lives in none.
+ */
 export function mayReadTask(db: Db, personId: string, task: ReadableTask): boolean {
   if (task.assigneeKind === 'human' && task.assigneeId === personId) return true;
   if (task.createdBy === personId || task.assignedBy === personId) return true;
-  if (!task.conversationId) return false; // a chat-free task (B-054): only its parties read it
-  const row = db.get<{ joined_at: number; settings: string }>(
-    'SELECT m.joined_at, c.settings FROM members m JOIN conversations c ON c.id = m.conversation_id WHERE m.conversation_id = ? AND m.member_id = ? AND m.left_at IS NULL',
-    [task.conversationId, personId],
-  );
-  return Boolean(row) && (fullHistory(row!.settings) || task.createdAt >= Number(row!.joined_at));
+  return Boolean(db.get(
+    'SELECT 1 FROM members WHERE conversation_id IN (?, ?) AND member_id = ? AND left_at IS NULL LIMIT 1',
+    [task.id, task.parentId ?? task.id, personId],
+  ));
 }
 
-/** The person's read of a task on their devices: a member's rule (mayReadTask), and F13 a CEO's company tasks. */
+/**
+ * The person's read of a task on their devices: a member's rule (mayReadTask), and F13 a CEO's company tasks – one said in a
+ * chat when that chat is the company's at the time (companySince: the owner's own stays his), every other but the owner's own to-dos.
+ */
 export function readsTask(db: Db, personId: string, task: ReadableTask): boolean {
   if (mayReadTask(db, personId, task)) return true;
   if (!isCeo(db, personId)) return false;
-  if (task.conversationId) {
-    const since = companySince(db, task.conversationId);
+  const chat = originChat(task.origin);
+  if (chat) {
+    const since = companySince(db, chat);
     return since !== undefined && task.createdAt >= since;
   }
   return !(task.assigneeKind === 'human' && (task.assigneeId === undefined || task.assigneeId === HUMAN_ID)); // never the owner's own to-do
 }
 
+/** SQL (alias t): the source of a task's origin – a row with only its chat (an older PC's, tasks/repo.ts originOf) came from that chat. */
+const SAID_IN = `COALESCE(t.source, 'chat:' || t.conversation_id)`;
+
 /** SQL condition (alias t) for the tasks a person may read – the same rule as readsTask. */
 export function readableTasksSql(personId: string): { sql: string; params: string[] } {
   return {
     sql: `((t.assignee_kind = 'human' AND t.assignee_id = ?) OR t.created_by = ? OR t.assigned_by = ?
-      OR EXISTS (SELECT 1 FROM members m JOIN conversations c ON c.id = m.conversation_id
-        WHERE m.conversation_id = t.conversation_id AND m.member_id = ? AND m.left_at IS NULL
-          AND (t.created_at >= m.joined_at OR json_extract(c.settings, '$.history') = 'full'))
+      OR EXISTS (SELECT 1 FROM members m WHERE m.conversation_id IN (t.id, COALESCE(t.parent_id, t.id)) AND m.member_id = ? AND m.left_at IS NULL)
       OR (EXISTS (SELECT 1 FROM people p WHERE p.id = ? AND p.status <> 'revoked' AND json_extract(p.scopes, '$.role') = 'ceo')
-        AND CASE WHEN t.conversation_id IS NULL THEN NOT (t.assignee_kind = 'human' AND COALESCE(t.assignee_id, '${HUMAN_ID}') = '${HUMAN_ID}')
-          ELSE EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND ${COMPANY_CHAT} AND t.created_at >= ${COMPANY_SINCE}) END))`,
+        AND CASE WHEN ${SAID_IN} LIKE 'chat:%' THEN EXISTS (SELECT 1 FROM conversations c WHERE c.id = substr(${SAID_IN}, 6) AND ${COMPANY_CHAT} AND t.created_at >= ${COMPANY_SINCE})
+          ELSE NOT (t.assignee_kind = 'human' AND COALESCE(t.assignee_id, '${HUMAN_ID}') = '${HUMAN_ID}') END))`,
     params: [personId, personId, personId, personId, personId],
   };
 }

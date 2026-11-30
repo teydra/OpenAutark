@@ -8,8 +8,8 @@
 // 'chat' may rename/pin/mute, change members and (un)archive; hiding a chat stays on the PC, and they edit or delete
 // only messages written by the human (never a person's message). Deleting a chat stays owner-only. A chat has no mode
 // of its own (13.11.2026: the mode belongs to the agent) – settings.mode is not written. B-078: settings.parentId places a chat under
-// another one (null: back on top; chat/children.ts checks it) and chats.thread finds or opens the thread on a message –
-// or (Quests 20.11.2026) a task's own thread (tasks/thread.ts); chats.threadNews names the tasks whose thread has unread lines.
+// another one (null: back on top; chat/children.ts checks it). Quests 20.11.2026: chats.thread finds or makes a task's room
+// (tasks/thread.ts – rebuild tasks P6: no message threads); chats.threadNews names the tasks whose room has unread lines.
 // B-085: messages.send from an agent's own wf (owner scope with agentId) posts as that agent (sendAsAgent).
 // 16.11.2026: the person's messages.send and messages.edit store a pasted key in the secrets catalog first and carry its
 // handle (secrets/text-capture.ts addKeysSaved).
@@ -24,7 +24,7 @@ import type { ScheduleSpec } from '../../../shared/model/tasks.ts';
 import { HINT_ID } from '../../../shared/model/model-guide.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { chatTitleFor } from '../../chat/titles.ts';
-import { openThread, setParent } from '../../chat/children.ts';
+import { setParent } from '../../chat/children.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
 import { POST_PRIORITIES, scheduledPost } from '../../schedules/post.ts';
 import {
@@ -243,16 +243,12 @@ export function register(table: HandlerTable): void {
   });
   table.add('chats.thread', { agent: 'open', params: {
     type: 'object',
-    description: 'the thread on a message – found, or opened now with its chat\'s members (runtime/chat/children.ts); with `taskId` the task\'s own thread, whose id is the task\'s (runtime/tasks/thread.ts).',
-    properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, taskId: { type: ['string', 'null'], maxLength: 128 } },
+    description: 'a task\'s room – found, or made with the task\'s people (runtime/tasks/thread.ts); its id is the task\'s (rebuild tasks P6: message threads are gone).',
+    properties: { taskId: { type: 'string', maxLength: 128 } },
+    required: ['taskId'],
     additionalProperties: false,
-  } }, (params, ctx) => { // B-078: the thread on a message (found, or opened with its chat's members); a task's own thread
-    const o = input(params);
-    const taskId = optId(o, 'taskId');
-    const thread = taskId ? threadOf(ctx.services, taskId, HUMAN_ID) : openThread(ctx.services, id(o, 'messageId'), HUMAN_ID);
-    return ctx.services.chats.summary(thread.id);
-  });
-  table.add('chats.threadNews', { agent: 'open', params: { type: 'object', description: 'The tasks whose thread holds lines the caller has not read – the dot on a task.' } }, (_params, ctx) => threadNews(ctx.services, HUMAN_ID));
+  } }, (params, ctx) => ctx.services.chats.summary(threadOf(ctx.services, id(input(params), 'taskId'), HUMAN_ID).id));
+  table.add('chats.threadNews', { agent: 'open', params: { type: 'object', description: 'The tasks whose room holds lines the caller has not read – the dot on a task.' } }, (_params, ctx) => threadNews(ctx.services, HUMAN_ID));
   table.add('chats.members', { agent: 'open', params: {
     type: 'object',
     properties: {

@@ -19,12 +19,12 @@ import { toTask } from './repo.ts';
 /** Widgets a typed line does not answer: a reminder rings, a mini-app hands back its own data. */
 const NOT_BY_TEXT = new Set(['timer', 'app']);
 
-/** The open to-dos anchored to `messageId` that `personId` answers (the owner's, or that colleague's own). */
-export function repliedTodos(t: TaskServiceImpl, conversationId: string, messageId: string, personId: string): Task[] {
+/** The open to-dos anchored to `messageId` (found by the message alone – rebuild tasks P6) that `personId` answers (the owner's, or that colleague's own). */
+export function repliedTodos(t: TaskServiceImpl, messageId: string, personId: string): Task[] {
   const rows = t.s.db.all<Record<string, unknown>>(
-    `SELECT * FROM tasks WHERE conversation_id = ? AND message_id = ? AND assignee_kind = 'human'
+    `SELECT * FROM tasks WHERE message_id = ? AND assignee_kind = 'human'
        AND status IN ('open', 'waiting') AND widget IS NOT NULL ORDER BY created_at LIMIT 10`,
-    [conversationId, messageId],
+    [messageId],
   );
   return rows.map(toTask).filter((task) => {
     if (NOT_BY_TEXT.has(String(task.widget?.type)) || isHostBoundTodo(task)) return false;
@@ -64,7 +64,7 @@ export function answerByReply(t: TaskServiceImpl, message: Message): void {
   const text = message.body.trim();
   if (!text) return;
   let todos: Task[];
-  try { todos = repliedTodos(t, message.conversationId, message.replyTo, message.authorId); } catch { return; }
+  try { todos = repliedTodos(t, message.replyTo, message.authorId); } catch { return; }
   const todo = answeredTodo(todos, text);
   if (todo) {
     try {

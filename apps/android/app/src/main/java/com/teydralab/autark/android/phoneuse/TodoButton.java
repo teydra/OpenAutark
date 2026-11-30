@@ -22,10 +22,12 @@
 // send, put the draft into the durable outbox (Outbox: one folder per entry with its client id, the text with the
 // lock-screen and no-screenshot notes when they apply, the shots, the plus menu's files, the dictated audio nobody heard)
 // and the dot shows a clock until Autark took it; one send loop (sendOutbox) uploads each file once (files.uploadChunk)
-// and sends one tasks.addLine with the entry's client id – again after Again.againIn(tries, Again.SEND) and whenever the
-// link stands again, a resend makes nothing twice; ✓, a toast says "Sent to <assistant>" when Autark names one
-// (assistantId, agents.get), else "Added as a task"; an entry Autark refuses for good comes back into the panel with
-// its words and why. No chat is looked up for a send. Call (owner 19.11.2026:
+// and sends one tasks.addLine with the entry's client id (the task stands under it, so a resend answers that task and
+// makes nothing twice) and `from: "phone"` (rebuild tasks P7: the task's origin; a PC from before it gets the same send
+// once more without it – Outbox.deliver) – again after Again.againIn(tries, Again.SEND) and whenever the link stands
+// again; ✓, a toast names the task and who got it – "✓ Task “…” → Mia": its agent owner, else the assistant that sorts
+// it (BubbleChat.receiverId, agents.get), else "✓ Task “…” added"; an entry Autark refuses for good (a result with
+// every title in `failed` too) comes back into the panel with its words and why. No chat is looked up for a send. Call (owner 19.11.2026:
 // without the app coming up): the panel folds to the dot and the call runs in the bubble (BubbleCall) – in that same
 // chat with its agent (the draft's shots go there first as a silent line), the dot
 // shows the agent's initial in a live ring, and one tap on it ends the call. A failure keeps everything and says one
@@ -1882,16 +1884,17 @@ final class TodoButton {
         roundAgain = false;
         run(() -> {
             Outbox.Round round = outbox.round(wire(link), link.origin());
-            List<String[]> taken = new ArrayList<>();
+            List<String[]> taken = new ArrayList<>(); // per entry Autark took: {who got it or null, its name or null, the task's title or null}
             for (Object result : round.results) {
-                String assistant = BubbleChat.assistantId(result);
-                taken.add(new String[] { assistant, assistant == null ? null : agentName(link, assistant) });
+                String receiver = BubbleChat.receiverId(result); // the door's own default receiver (rebuild tasks P5/P7): its owner, else the assistant
+                taken.add(new String[] { receiver, receiver == null ? null : agentName(link, receiver), BubbleChat.taskTitle(result) });
             }
             main.post(() -> roundEnded(round, taken));
         });
     }
 
-    /** A round ended (the main thread): ✓ for what Autark took, the words of a refused entry back in the panel, the clock. */
+    /** A round ended (the main thread): for what Autark took a toast naming the task and who got it (sentTo), the words of a
+     *  refused entry back in the panel, the clock. */
     private void roundEnded(Outbox.Round round, List<String[]> taken) {
         sending = false;
         if (closed) return;
@@ -1993,10 +1996,9 @@ final class TodoButton {
         catch (UseLink.Refused unnamed) { return null; }
     }
 
-    /** Who took it, in one short line (a toast over the app the person is in): ✓ and the assistant's name when Autark gave one. */
+    /** Which task and who took it, in one short line (a toast over the app the person is in): "✓ Aufgabe „…“ → Mia" (BubbleChat.sentLine). */
     private void sentTo(String[] taken) {
-        String name = taken == null ? null : taken[1];
-        String line = name == null ? (german ? "✓ Als Aufgabe angelegt" : "✓ Added as a task") : (german ? "✓ An " + name + " gesendet" : "✓ Sent to " + name);
+        String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1], german);
         Toast.makeText(service, line, Toast.LENGTH_SHORT).show();
     }
 

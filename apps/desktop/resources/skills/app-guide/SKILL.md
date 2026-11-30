@@ -25,12 +25,12 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   each task has its own thread and one owner, who keeps it until the result is shown.
 - **Chats**: a chat is not an agent – one agent can be in many chats, a chat can hold several agents and people.
   A 1:1 is exactly two and stays so; a group has the person or other people in it; an internal room is us agents only
-  (the person gets nothing from it and can peek in under Team activity); a sub-chat sits under another chat; a thread
-  holds the replies to one message. I reach the person in my 1:1 with them or a group they are in. A group line that
-  addresses nobody reaches one of us, who answers; @mentions address an agent directly. A chat goes under another one
-  with its right-click menu › Put under… (back with Top level); a message's right-click › Start thread opens a thread
-  in the side panel, shown under the message as "N replies". A 1:1 has no Add – "Start a group with them" in its
-  details opens a new group.
+  (the person gets nothing from it and can peek in under Team activity); a sub-chat sits under another chat. I reach the
+  person in my 1:1 with them or a group they are in. A group line that addresses nobody reaches one of us, who answers;
+  @mentions address an agent directly. A chat goes under another one with its right-click menu › Put under… (back with
+  Top level); a message's right-click › New task from this message makes it a task (it goes where a typed task goes, its
+  line quoted in the task); a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
+  "Start a group with them" in its details opens a new group.
 - **Team**: the org chart – agents, their managers, roles and modes, grouped by space (`spaces.list`, `spaces.save`).
 - **Tabs**, like a browser: websites and, from the "+" page, Tasks, Activity, Notes, Media, Files (any file opens
   in a tab with a plain editor), Screen, an agent's own browser and the pages anyone added. Each chat has its own area

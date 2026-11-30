@@ -1,11 +1,12 @@
 /* The Tasks page (Quests round 20.11.2026; ui/tasks/TasksPage.tsx and its parts): the head (the day line, the month,
    Day | Week or Tasks | Calendar), "Next" and a day's own lines,
-   the list column – the input line with its time marks and chips, "For you", "Done today", "At work" – beside the
-   calendar (or a detail, tasks-detail.css), the quest column in the sidebar and the quests as chips on a phone. One
-   title size: 14 px in the lists. Nothing moves on a click or when data arrives: rows keep their box, the chips row
-   is always one line, the side column keeps its width. The page's headers – the day and the quest column's "Quests" –
-   are one size (15 px). A week's block breaks between words only (a long word is cut at its edge, never letter by letter).
-   Owns: tasks-*, task-input-*, task-chip, task-dot, todo-*, ai-*, cal-*, quest-* (the column, its header and its chips),
+   the list column – the one field with its time marks and chips (the receiver first), Needs you, Yours, Working,
+   Waiting, Done today (rebuild tasks P5) – beside the calendar (or a task's view, tasks-detail.css), the quest column in
+   the sidebar and the quests as chips on a phone. One title size: 14 px in the lists. Nothing moves on a click or when
+   data arrives: rows keep their box, the chips row is always one line, the side column keeps its width. The page's
+   headers – the day and the quest column's "Tasks" – are one size (15 px). A week's block breaks between words only (a
+   long word is cut at its edge, never letter by letter).
+   Owns: tasks-*, task-input-*, task-chip, task-dot, todo-*, work-*, ai-*, cal-*, quest-* (the column, its header and its chips),
    day-line*, day-dot*, day-item-*, day-list, month-*, next-*.
    Never: colours outside tokens.css (quest colours are --wf-c1 … --wf-c8), the detail (tasks-detail.css). */
 
@@ -139,6 +140,10 @@
 .task-chip.important { color: var(--warn); }
 .task-chip-x { padding: 0 0 0 2px; color: var(--muted); font: inherit; line-height: 1; }
 .task-chip-x:hover { color: var(--text); }
+/* who gets it (RecipientMenu.tsx): always the row's first chip, a button with its menu; a long name ends in "…" */
+button.task-chip.receiver { flex: 0 1 auto; min-width: 0; max-width: min(200px, 100%); border-color: var(--line); background: var(--surface); }
+button.task-chip.receiver:hover, button.task-chip.receiver[aria-expanded=true] { border-color: var(--field); background: var(--hover); }
+button.task-chip.receiver > .icon:last-child { color: var(--muted); }
 
 /* ---------------------------------------------------------------- sections and rows */
 .tasks-sec { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 4px 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
@@ -168,28 +173,24 @@ li.tasks-sec.later { margin-top: 6px; list-style: none; }
 .tasks-fold .icon { transition: transform .15s; }
 .tasks-fold.open .icon { transform: rotate(90deg); }
 
-/* ---------------------------------------------------------------- At work */
-.ai-work { margin-top: 10px; }
-.ai-bar { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--sidebar); color: var(--text); text-align: left; }
-.ai-bar:hover { background: var(--hover); }
-.ai-bar > .icon { color: var(--muted); transition: transform .15s; }
-.ai-bar.open > .icon { transform: rotate(90deg); }
-.ai-bar-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
-.ai-bar-sub { overflow: hidden; color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+/* ---------------------------------------------------------------- someone else's job (WorkRow.tsx: Working, Waiting, Done today) */
+.tasks-owner { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; padding: 4px 2px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
 .ai-live { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--field); }
 .ai-live.on { background: var(--success); animation: wf-ai-live 1.6s ease-in-out infinite; }
 @keyframes wf-ai-live { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ai-live.on { animation: none; } }
-.ai-list { padding: 4px 0; }
-.ai-group { padding: 2px 0 6px; }
-.ai-group-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 8px 2px; border-radius: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
-.ai-group-head:disabled { opacity: 1; cursor: default; }
+.work-row { display: flex; align-items: flex-start; gap: 4px; border-radius: 9px; }
+.work-row:hover { background: var(--hover); }
+.work-row.on { background: var(--selected); }
 .ai-line { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; width: 100%; padding: 4px 8px; border-radius: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
-.ai-line:hover, .ai-group-head:hover:not(:disabled) { background: var(--hover); }
+.work-row .ai-line { flex: 1 1 auto; min-width: 0; padding: 8px; }
 .ai-who { overflow: hidden; color: var(--secondary); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ai-what { display: flex; flex-direction: column; min-width: 0; }
 .ai-title { overflow-wrap: anywhere; }
-.ai-line.done .ai-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
+.ai-title .task-dot { margin-right: 6px; vertical-align: 1px; }
+.work-row.done .ai-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
+.work-note { display: flex; align-items: flex-start; gap: 5px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+.work-note .icon { flex: none; margin-top: 2px; }
 .ai-state { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .ai-state .ai-live { width: 6px; height: 6px; }
 .ai-state { min-width: 0; overflow-wrap: anywhere; }

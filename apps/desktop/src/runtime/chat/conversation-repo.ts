@@ -79,12 +79,12 @@ export class ConversationRepo {
     return Number(row.last_seq);
   }
 
-  /** Visible list rows: not archived, never a task's thread (its id is the task's, tasks/thread.ts) unless `threads`, pinned first, most recent activity first. */
+  /** Visible list rows: not archived, never a task's room (a task has its id, tasks/thread.ts) unless `threads`, pinned first, most recent activity first. */
   list(options: { includeArchived?: boolean; forMember?: string; threads?: boolean } = {}): Conversation[] {
     const where: string[] = [];
     const params: string[] = [];
     if (!options.includeArchived) where.push('c.archived_at IS NULL');
-    if (!options.threads) where.push(`c.id NOT LIKE 'task\\_%' ESCAPE '\\'`);
+    if (!options.threads) where.push('NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.id)');
     if (options.forMember) {
       where.push('EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = c.id AND m.member_id = ? AND m.left_at IS NULL)');
       params.push(options.forMember);
@@ -215,6 +215,16 @@ export class ConversationRepo {
        ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, attachments = excluded.attachments, updated_at = excluded.updated_at, secret_ids = excluded.secret_ids`,
       [conversationId, text, toJson(attachments), at, toJson(secrets)],
     );
+  }
+
+  /** Which of `ids` are tasks' rooms: a task has that id (rebuild tasks P1 – never the id's form). */
+  taskRooms(ids: string[]): Set<string> {
+    const out = new Set<string>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      for (const row of this.db.all<Row>(`SELECT id FROM tasks WHERE id IN (${chunk.map(() => '?').join(',')})`, chunk)) out.add(String(row.id));
+    }
+    return out;
   }
 
   /** Open top-level tasks per conversation (list badge). */

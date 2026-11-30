@@ -54,7 +54,7 @@ test('a turn runs a microtask after start, settles its wakes and hands the slot 
   r.turns.start(r.services, tom, group!);
   assert.equal(requests.length, 0, 'never inside the caller');
   const entry = r.turns.get('ag_tom')!;
-  assert.equal(entry.conversationId, 'cv_task', 'the task\'s chat when the wakes named only the task');
+  assert.equal(entry.conversationId, 'tk_1', 'the task\'s room when the wakes named only the task (rebuild tasks P2: its id)');
   assert.deepEqual(entry.wakeIds, ['wk_1', 'wk_2']);
   assert.equal(r.turns.byRunId(entry.runId), entry);
   assert.equal(r.turns.size, 1);

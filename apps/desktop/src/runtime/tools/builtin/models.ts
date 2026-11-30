@@ -64,6 +64,7 @@ import { personName } from '../../agents/publishing.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../../engines/http/temperature.ts'; // B-083: the fact lives beside its rule
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { clip, defineTool, internal } from './util.ts';
+import { roomOf } from '../../tasks/thread.ts';
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
@@ -124,11 +125,11 @@ interface Place { conversationId?: string; mode: string; taskId?: string; text?:
 
 function placeOf(ctx: ToolContext, taskId: string | undefined): Place {
   const id = taskId ?? ctx.taskId;
-  let task: { title: string; notes: string; conversationId?: string; mode?: string } | undefined;
+  let task: { id: string; parentId?: string; title: string; notes: string; mode?: string } | undefined;
   try { task = id ? ctx.services.tasks.get(id) : undefined; } catch { task = undefined; }
   const text = task ? `${task.title}\n${task.notes}` : undefined;
   if (!taskId) return { conversationId: ctx.conversationId, mode: ctx.mode, taskId: ctx.taskId, text };
-  return { conversationId: task?.conversationId, mode: ctx.mode, taskId, text };
+  return { conversationId: task ? roomOf(task) : undefined, mode: ctx.mode, taskId, text }; // its work runs in its room
 }
 
 /** The model I am on: what my running turn runs on, else my newest done run's with its effort and kind of work (agents/next-route.ts returnChoice). */

@@ -129,11 +129,11 @@ export function removeConversation(core: ChatCore, id: string): void {
     core.s.db.run(
       'UPDATE tasks SET space_id = COALESCE(?, space_id), message_id = NULL, conversation_id = NULL, rev = rev + 1, updated_at = ? WHERE conversation_id = ?',
       [conversation?.spaceId ?? null, core.s.clock.now(), id]);
-    // Their pending wakes and reminders follow them (chat-free now); without this they would point at the gone chat
-    // and be skipped for good. A chat's own wakes (no task) end with it as before.
-    const list = JSON.stringify(detached);
-    core.s.db.run('UPDATE wakes SET conversation_id = NULL WHERE conversation_id = ? AND task_id IN (SELECT value FROM json_each(?))', [id, list]);
-    core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IN (SELECT value FROM json_each(?))`, [id, list]);
+    // Pending wakes and reminders on a task follow their task (rebuild tasks P2: a task lives in no chat – an older row may
+    // still name this one); without this they would point at the gone chat and be skipped for good. A chat's own wakes
+    // (no task) end with it as before.
+    core.s.db.run('UPDATE wakes SET conversation_id = NULL WHERE conversation_id = ? AND task_id IS NOT NULL', [id]);
+    core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IS NOT NULL`, [id]);
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
     core.convs.delete(id);
@@ -164,14 +164,15 @@ export function removeMessage(core: ChatCore, message: Message, by: string): voi
   cancelAppTodos(core, message, by);
 }
 
-/** F01: an open ```app todo=true to-do whose fence was in the deleted message cannot run any more. */
+/** F01: an open ```app todo=true to-do whose fence was in the deleted message cannot run any more (found by its message alone – rebuild tasks P6). */
 function cancelAppTodos(core: ChatCore, message: Message, by: string): void {
   const tasks = core.s.tasks;
   if (!tasks || message.kind !== 'text' || !appTodosOf(message.body).length) return;
   try {
-    const open = tasks.list({ conversationId: message.conversationId, assigneeKind: 'human', status: OPEN, includeSteps: true, limit: 1000 });
-    for (const todo of open) {
-      if (appWidgetOf(todo.widget)?.messageId === message.id) tasks.finish(todo.id, { status: 'dropped', summary: 'Its message was deleted', quiet: true }, by);
+    const open = core.s.db.all<{ id: string }>(`SELECT id FROM tasks WHERE message_id = ? AND assignee_kind = 'human' AND status IN ('open', 'waiting')`, [message.id]);
+    for (const { id } of open) {
+      const todo = tasks.get(id);
+      if (todo && appWidgetOf(todo.widget)?.messageId === message.id) tasks.finish(todo.id, { status: 'dropped', summary: 'Its message was deleted', quiet: true }, by);
     }
   } catch (error) {
     core.s.log?.warn('mini-app to-dos of a deleted message not dropped', { messageId: message.id, error: String(error) });

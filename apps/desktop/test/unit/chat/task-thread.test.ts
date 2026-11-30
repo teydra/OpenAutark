@@ -87,7 +87,7 @@ test('an "Only me" task hides nothing: an agent writes into its thread like any 
   assert.deepEqual(h.chats.messages(own.id, { limit: 5 }).map((line) => [line.authorId, line.body]), [['ag_lin', 'I found two free slots on Friday.']]);
   assert.ok(h.members(own.id).includes('ag_lin'), 'it joined');
   assert.equal(out.notes.length, 1);
-  assert.match(out.notes[0], /not posted: Task task_zz9zz9zz not found/);
+  assert.match(out.notes[0], /not posted: I am no member of a chat task_zz9zz9zz/, 'no task has that id (rebuild tasks P1: its form says nothing)');
   assert.throws(() => threadOf(h.s, 'task_zz9zz9zz', 'ag_lin'), (error: Error) => code(error) === 'not_found');
 });
 
@@ -155,12 +155,13 @@ test('an event line makes the thread when there is none; a give makes the new ow
   assert.equal(h.chats.messages(h.mine.id, { limit: 50 }).filter((line) => /^Added |leads this chat/.test(line.body)).length, 0);
 });
 
-test('work made inside a thread turn is handed over in that thread; a removed task takes its thread along', () => {
+test('work made inside a thread turn posts no card there and comes from where the task came from (rebuild tasks P2); a removed task takes its thread along', () => {
   const h = setup();
   threadOf(h.s, h.mine.id);
   const piece = h.tasks.create({ conversationId: h.mine.id, title: 'Pick the music', assigneeKind: 'human', createdBy: 'ag_tom' });
-  assert.equal(piece.conversationId, h.mine.id);
-  assert.ok(h.chats.messages(h.mine.id, { limit: 20 }).some((line) => line.kind === 'task' && line.taskId === piece.id), 'its card is in the thread');
+  assert.equal(piece.conversationId, undefined);
+  assert.deepEqual(piece.origin, h.tasks.get(h.mine.id)!.origin, 'the room names its task: that task\'s origin');
+  assert.ok(!h.chats.messages(h.mine.id, { limit: 20 }).some((line) => line.kind === 'task'), 'no card');
   dropThread(h.s, h.mine.id);
   assert.equal(h.chats.get(h.mine.id), undefined);
   dropThread(h.s, h.mine.id); // nothing left: nothing happens
@@ -197,4 +198,30 @@ test('R2.1: a line under the person\'s own to-do reaches their assistant, the le
   assert.equal(h.chats.lead(later.id), 'ag_sec', 'the assistant stays its lead');
   h.tasks.update(later.id, { private: true }, HUMAN_ID);
   assert.deepEqual(h.members(later.id), ['ag_lin', 'ag_sec', HUMAN_ID], 'turning "Only me" takes nobody out');
+});
+
+test('rebuild tasks P1: a task\'s room is found by its task, never by the id\'s form – a short id works the same, a task_-looking chat stays a chat', async () => {
+  const h = setup();
+  h.db.run('UPDATE tasks SET id = ? WHERE id = ?', ['1.3.58', h.given.id]); // an id of another form (user.device.counter)
+  const room = threadOf(h.s, '1.3.58');
+  assert.equal(room.id, '1.3.58');
+  assert.equal(h.chats.summary('1.3.58').task, true, 'the summary marks it');
+  const plain = h.chats.create({ id: 'task_zz9zz9zz', title: 'Looks like one', agentIds: ['ag_tom'], createdBy: HUMAN_ID });
+  assert.equal(h.chats.summary(plain.id).task, undefined, 'no task has that id: a plain chat');
+  const ids = h.chats.list({ includeHidden: true }).map((chat) => chat.id);
+  assert.ok(!ids.includes('1.3.58'), 'the room is in no list');
+  assert.ok(ids.includes(plain.id), 'the task_-looking chat is listed');
+  h.clear();
+  h.chats.send({ conversationId: '1.3.58', authorId: HUMAN_ID, body: 'Use the new certificate, please.' });
+  await tick();
+  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.task_id]), [['ag_tom', '1.3.58']], 'its owner, with the task');
+  const out = new ChatOutbox(h.s, { agentId: 'ag_lin', runId: 'run_lin' });
+  out.segment('<chat to="1.3.58">I can sign it tonight.</chat>', true);
+  await out.done();
+  assert.ok(h.members('1.3.58').includes('ag_lin'), 'writing there joins it');
+  assert.deepEqual(threadNews(h.s, HUMAN_ID), [], 'progress there is quiet for the person (rebuild tasks P5)');
+  out.segment('<chat to="1.3.58" push>Signed – the installer is ready.</chat>', true);
+  await out.done();
+  assert.deepEqual(threadNews(h.s, HUMAN_ID), ['1.3.58'], 'the dot on the task');
+  assert.equal(chatTitleFor(h.s, '1.3.58', HUMAN_ID), 'Sign the Windows installer');
 });

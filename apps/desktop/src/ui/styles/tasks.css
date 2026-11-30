@@ -60,54 +60,28 @@
 .followup-chip.static { cursor: default; }
 
 
-/* ---------------------------------------------------------------- task bubble (chat) */
-.task-bubble { max-width: min(560px, 100%); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); color: var(--text); }
-.task-bubble-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.task-bubble-toggle { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding: 2px 0; color: inherit; text-align: left; }
-.task-bubble-title { min-width: 0; font-size: calc(14px * var(--ui-text, 1)); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
-.task-bubble.status-done .task-bubble-title, .task-bubble.status-dropped .task-bubble-title { color: var(--secondary); }
-.task-progress { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.task-progress-text { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.task-waiting { margin-top: 6px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
-.task-bubble-summary { margin-top: 6px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
-.task-bubble-body { margin-top: 10px; }
-.task-bubble-ask { margin-top: 10px; }
-/* The bubble is already the card and shows the title: the widget sits flat inside it. */
-.task-bubble-ask .ask-block { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
-.task-bubble-ask .w-approve-text > .w-question, .task-bubble-ask .w-choice > .w-question { display: none; }
+/* ---------------------------------------------------------------- a task in a chat: its live chip (TaskChip.tsx, rebuild
+   tasks P6) – a task id in a line and an older task card draw the same way: glyph, title, the state the person sees */
+.task-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 22px; padding: 0 8px 0 4px; vertical-align: middle;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--text);
+  font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; text-align: left;
+}
+button.task-chip:hover { background: var(--hover); }
+.task-chip > .task-glyph { flex: none; }
+.task-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-chip-state { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
+.task-chip-state::before { content: '·'; margin-right: 6px; }
+.task-chip[data-state=needs-you] .task-chip-state { color: var(--badge-bg); }
+.task-chip[data-state=done] .task-chip-title, .task-chip[data-state=dropped] .task-chip-title { color: var(--secondary); }
+.task-chip.pending, .task-chip.gone { padding-left: 8px; color: var(--secondary); }
+@media (pointer: coarse) { .task-chip { min-height: 32px; } }
+
 .task-notes { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.6; }
 /* B-078: agents' notes at most four lines until Show all (parts.tsx NotesClamp) */
 .task-notes.clamped { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-.task-bubble-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: calc(11px * var(--ui-text, 1)); }
-.task-bubble.placeholder { color: var(--secondary); }
-.task-bubble.placeholder .task-glyph { width: 18px; height: 18px; }
-.task-bubble.removed .task-bubble-title { text-decoration: line-through; }
-/* D5: a finished approval to-do or agent-made task – one 24 px line like a run step (TaskMessage.tsx
-   CompactRow): no card frame; the opened body sits below the line, which never moves. */
-.task-message:has(> .task-bubble.compact) { margin-bottom: 12px; }
-.task-bubble.compact { max-width: 100%; padding: 0; border: 0; border-radius: 0; background: none; }
-.task-line {
-  display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; min-height: 24px; margin-left: -4px; padding: 0 6px 0 4px;
-  border-radius: 6px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; text-align: left;
-}
-.task-line:hover, .task-line[aria-expanded=true] { background: var(--hover); }
-.task-line > .task-glyph { flex: none; }
-.task-line-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.task-line-state { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
-.task-line-state::before { content: '·'; margin-right: 6px; }
-.task-line > time { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
-.task-bubble.compact.status-dropped .task-line-title { color: var(--secondary); }
-.task-bubble.compact > .task-bubble-body { margin-top: 4px; padding: 0 0 4px 22px; }
-@media (pointer: coarse) { .task-line { min-height: 36px; } }
 
 .text-button.inline { padding: 0; font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
-
-/* ---------------------------------------------------------------- a task referenced in a chat, its live line */
-.task-live { margin-top: 6px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
-.task-bubble.task-reference { padding: 8px 12px; }
-.task-reference .task-bubble-title { font-weight: 400; }
-.task-reference-state { flex: none; max-width: 45%; overflow: hidden; font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
-
 @media (pointer: coarse) { .step-toggle { width: 44px; height: 44px; margin: -12px; } }
 
 
@@ -134,6 +108,8 @@
 .wcard.resting { border-left-color: var(--field); }
 .wcard[aria-busy=true] { opacity: var(--disabled-opacity); }
 .wcard-question { margin: 0; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.wcard-open { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0; color: inherit; font: inherit; text-align: left; } /* the question opens its task – a 44 px target like the answers */
+.wcard-open:hover { text-decoration: underline; text-underline-offset: 2px; }
 .wcard-meta { margin: 4px 0 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; }
 .wcard-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .wcard-btn { max-width: 100%; overflow-wrap: anywhere; min-width: 44px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); }

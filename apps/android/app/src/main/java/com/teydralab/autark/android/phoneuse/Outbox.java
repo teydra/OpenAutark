@@ -6,8 +6,10 @@
 // recording gone). deliver() sends one entry: every file up once in files.uploadChunk pieces (its file id kept in
 // entry.json, so a later try uploads nothing twice), then one tasks.addLine with the entry's client id – Autark answers a
 // repeat with the first to-dos (runtime/tasks/line.ts, tasks/quick.ts byClientId), so a resend after a lost answer makes
-// nothing twice. round() is the one send loop's round: oldest first, one at a time, the first that waits ends it; the
-// bubble runs it again after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
+// nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin), which a PC from before
+// P7 refuses: the same send goes once more without it (BubbleChat.olderPc), the entry is not refused for that. round()
+// is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
+// after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // Pure Java (relay/Json), so a host test pins it (test/phoneuse/OutboxTest.java).
 // Never: Android classes, logs the words, keeps an entry Autark took, or names an entry whose files are not all there.
 package com.teydralab.autark.android.phoneuse;
@@ -174,7 +176,9 @@ final class Outbox {
         return round;
     }
 
-    /** One entry to Autark: every file up once (its id kept), then one tasks.addLine with the entry's client id; its answer. */
+    /** One entry to Autark: every file up once (its id kept), then one tasks.addLine with the entry's client id, from the
+     *  phone (a PC from before rebuild tasks P7 refuses `from` for good – then the same send once more without it, never the
+     *  entry refused for that); its answer. */
     Object deliver(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
         List<String[]> attachments = new ArrayList<>();
         for (Item item : entry.files) {
@@ -188,7 +192,12 @@ final class Outbox {
             }
             attachments.add(new String[] { item.fileId, item.name });
         }
-        Object result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments));
+        Object result;
+        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments)); }
+        catch (Refused refused) { // bad_request "Invalid parameter "params.from"": the PC does not know `from` yet
+            if (!BubbleChat.olderPc(refused.getMessage())) throw refused;
+            result = wire.call("tasks.addLine", BubbleChat.addLineAsBefore(entry.text, entry.clientId, attachments));
+        }
         if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");
         return result;
     }

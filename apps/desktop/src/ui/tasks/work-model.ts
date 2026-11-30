@@ -1,9 +1,15 @@
-// Task ownership and filtering shared by the task surfaces, and the target of a result’s evidence chip (B-080).
+// Task ownership and filtering shared by the task surfaces, a row of the Tasks page's index as a view, and the target of
+// a result’s evidence chip (B-080).
 // Owns: these rules. Never: imports the store, rpc or the DOM, or reads a clock – callers pass data and the time in.
 
-import { isFinished, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
 
 export { isFinished };
+
+/** A row of the index as the menus and widgets take it (a quest's step copy has no view fields). */
+export function asView(task: Task | TaskView): TaskView {
+  return 'steps' in task ? task : { ...task, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false };
+}
 
 /** F-52: 'person' – another human of the organisation (on a person's device the CEO is the person 'owner'). */
 export type Owner = { kind: 'team' } | { kind: 'agent'; id: string } | { kind: 'human' } | { kind: 'person'; id: string };

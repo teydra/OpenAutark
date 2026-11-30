@@ -1,5 +1,6 @@
 // B-054 TaskRepo: a chat-free task round-trips with NULL chat (never the string "null"), its own space and origin;
-// a task with a chat stores no space of its own; the space filter reads the chat's space, else the task's.
+// rebuild tasks P2: a task that points to a message (a block to-do, the only kind with a chat) keeps its own space and reads
+// its chat as its origin; the space filter reads the task's own space, else its chat's.
 // Owns: these row-mapping checks only. Never: create/lifecycle behaviour (tasks/create.ts, track B).
 
 import { test } from 'node:test';
@@ -39,24 +40,25 @@ test('a chat-free task round-trips: NULL chat and message, its own space and ori
   assert.deepEqual([saved.title, saved.conversationId, saved.spaceId, saved.origin?.source], ['Answer Maria', undefined, 'sp_own', 'app:ap_mail']);
 });
 
-test('a task with a chat stores no space of its own; save never re-points its chat', () => {
+test('a task with a chat keeps its own space and came from its chat; save never re-points its chat', () => {
   const { db, repo } = setup();
-  repo.insert(base('tk_chat', { conversationId: 'cv_work', messageId: 'ms_1', spaceId: 'sp_ignored' }));
+  repo.insert(base('tk_chat', { conversationId: 'cv_work', messageId: 'ms_1', spaceId: 'sp_own' }));
   const read = repo.get('tk_chat')!;
-  assert.deepEqual([read.conversationId, read.messageId, read.spaceId, read.origin], ['cv_work', 'ms_1', undefined, undefined]);
+  assert.deepEqual([read.conversationId, read.messageId, read.spaceId, read.origin], ['cv_work', 'ms_1', 'sp_own', { source: 'chat:cv_work', label: 'Chat' }], 'a row with only its chat (an older PC\'s) came from it');
   // The chat is deleted: the FK detaches the row; a stale copy saved afterwards does not bring the chat back.
   db.run(`DELETE FROM conversations WHERE id = 'cv_work'`);
   assert.equal(repo.save({ ...read, title: 'Stale', rev: 1 }, 0), true);
   assert.equal(repo.get('tk_chat')!.conversationId, undefined);
 });
 
-test('the space filter reads the chat space, else the chat-free task space', () => {
+test('the space filter reads the task\'s own space, else its chat\'s', () => {
   const { repo } = setup();
   repo.insert(base('tk_chat', { conversationId: 'cv_work' }));
   repo.insert(base('tk_free', { spaceId: 'sp_chat' }));
   repo.insert(base('tk_other', { spaceId: 'sp_other' }));
+  repo.insert(base('tk_both', { conversationId: 'cv_work', spaceId: 'sp_other' })); // its own wins
   repo.insert(base('tk_none'));
   assert.deepEqual(repo.list({ spaceId: 'sp_chat' }).map((t) => t.id).sort(), ['tk_chat', 'tk_free']);
-  assert.deepEqual(repo.list({ spaceId: 'sp_other' }).map((t) => t.id), ['tk_other']);
-  assert.equal(repo.list().length, 4);
+  assert.deepEqual(repo.list({ spaceId: 'sp_other' }).map((t) => t.id).sort(), ['tk_both', 'tk_other']);
+  assert.equal(repo.list().length, 5);
 });

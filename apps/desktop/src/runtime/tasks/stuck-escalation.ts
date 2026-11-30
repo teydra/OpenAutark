@@ -58,7 +58,7 @@ export function escalationPass(t: TaskServiceImpl, here: (task: Task) => boolean
       for (let level = done + 1; level <= due; level++) {
         const to = chain[level - 1];
         if (!to) continue; // no head above the manager: only the step that exists
-        tell(s, to.id, { reason: 'task', taskId: task.id, conversationId: task.conversationId, key: `stuck:${task.id}:${level}`, note: escalationNote(t, task, since, now, level, chain) });
+        tell(s, to.id, { reason: 'task', taskId: task.id, key: `stuck:${task.id}:${level}`, note: escalationNote(t, task, since, now, level, chain) });
         told++;
       }
       t.emit(t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, escalated: { since, level: due } }; }));

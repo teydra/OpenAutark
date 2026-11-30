@@ -49,9 +49,9 @@ test('the person\'s own: Send to team outside a quest, Only me and Important che
 test('Move to quest ›: every open quest but its own, then out of its own; Rename… opens the title', () => {
   const quests = [{ id: 'task_tax000001', title: 'Tax return 2026' }, { id: 'task_sign00001', title: 'Windows-Signierung' }];
   const loose = labels(task({ createdBy: HUMAN_ID }), quests);
-  assert.ok(loose.includes('Move to quest: Tax return 2026, Windows-Signierung'), loose.join(' | '));
+  assert.ok(loose.includes('Make it a part of: Tax return 2026, Windows-Signierung'), loose.join(' | '));
   const inTax = labels(task({ createdBy: HUMAN_ID, parentId: 'task_tax000001' }), quests);
-  assert.ok(inTax.includes('Move to quest: Windows-Signierung, Out of Tax return 2026'), inTax.join(' | '));
+  assert.ok(inTax.includes('Make it a part of: Windows-Signierung, Out of Tax return 2026'), inTax.join(' | '));
   const sections = todoMenu(task(), handlers, quests);
   sections.flatMap((section) => section.items).find((item) => item.label === 'Rename…')?.onSelect();
   assert.equal(renamed, 1);

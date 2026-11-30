@@ -25,7 +25,7 @@ async function pageFor({ width, zoom }) {
     </style></head><body><div id="host">
       <form class="task-input">
         <div class="task-input-row">
-          <div class="task-input-box"><textarea class="task-input-field" rows="1" placeholder="Add anything – a to-do, a time, or just talk…"></textarea></div>
+          <div class="task-input-box"><textarea class="task-input-field" rows="1" placeholder="What should be done?"></textarea></div>
         </div>
         <div class="task-input-chips">
           <span class="task-chip quest" style="--qc: var(--wf-c1)"><span class="task-dot" aria-hidden="true"></span><span class="task-chip-text">In ${QUEST_TITLE}</span><button type="button" class="task-chip-x" aria-label="Not into this quest">×</button></span>

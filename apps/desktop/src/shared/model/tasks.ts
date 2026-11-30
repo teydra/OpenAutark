@@ -2,10 +2,13 @@
 // A task is its own row of one of two kinds (Quests round 20.11.2026): a quest – a goal with an end (doneWhen), owned by an
 // agent or a person, holding to-dos – or a to-do – one thing one owner does, in a quest (parentId) or not. One level only:
 // a quest never sits in a quest, a to-do never holds to-dos. `at`/`minutes` is the one "when" of a task: a person does it
-// then (calendar, ring); an agent's shows on the calendar's AI lane and never wakes anyone by itself. `conversationId` is
-// the chat it was handed over in, if any (its anchor message). Four stored states – open, waiting (on whom or what, why,
-// since), done, dropped; "working" is only a live run on it (TaskView.running).
-// Owns: shapes for tasks, results/evidence, schedules, and the pause marker (isPaused).
+// then (calendar, ring); an agent's shows on the calendar's AI lane and never wakes anyone by itself. Rebuild tasks P2
+// (30.11.2026): a task never lives in a chat – its work happens in its own room (runtime/tasks/thread.ts), where it came from
+// is its origin (a chat too: `chat:<id>`); only a to-do made from an ask block points to that message (`messageId`, its chat
+// `conversationId`). Four stored states – open, waiting (on whom or what, why, since), done, dropped; "working" is only a
+// live run on it (TaskView.running). Rebuild tasks P8 (30.11.2026): a pause is a kind of wait (`on: 'paused'`), the ring is
+// stored once (ledger.ringedAt), and a repeat has one form (a ScheduleSpec; daily · weekdays · weekly are presets).
+// Owns: shapes for tasks, results/evidence, schedules, the pause (pausedWait, isPaused) and the repeat presets (presetOf).
 // Never: a second task world – the Tasks page, the PWA and the phone are queries over these rows.
 
 import type { UiBlock } from '../blocks/catalog.ts';
@@ -70,16 +73,18 @@ export interface TaskLedger {
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
   movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished to-do
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
-  ringedAt?: number; // the ring time the person was last pushed for (tasks/watch.ts): the PC that comes back does not ring it twice
+  ringedAt?: number; // rung up to this moment – the one record of the person's ring, synced with the row (tasks/watch.ts): a ring is due when its time is reached and lies after it
   escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
-  givenIn?: string; // the chat of the agent turn that gave it, when that is not its own chat: where the giver hears how it ended
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
 }
 
-/** What a waiting task waits on: a person or agent (`who`), tasks (`ids`), or something outside – `why` in one short line. */
+/**
+ * What a waiting task waits on: a person or agent (`who`), tasks (`ids`), something outside, or its pause – the person's
+ * Stop (`paused`, `who` stopped it; rebuild tasks P8: a kind of wait, no magic words) – `why` in one short line.
+ */
 export interface TaskWait {
-  on: 'who' | 'task' | 'outside';
-  who?: string; // an agent id, 'human' (the owner) or a colleague's per_… id
+  on: 'who' | 'task' | 'outside' | 'paused';
+  who?: string; // an agent id, 'human' (the owner) or a colleague's per_… id; on 'paused' who stopped it
   ids?: string[]; // on 'task'
   why: string;
   since: number;
@@ -91,8 +96,8 @@ export interface TaskWait {
 export interface Task {
   id: string;
   kind: TaskKind;
-  conversationId?: string; // the chat it was handed over in; absent = a chat-free task (Tasks page, mail, reminder …)
-  messageId?: string; // anchor message (kind 'task') in its chat; to-dos of a quest and chat-free tasks have none
+  conversationId?: string; // the chat of the message it points to (messageId) – a to-do made from an ask block; no other task has one
+  messageId?: string; // the ask block's message a to-do was made from (tasks/human.ts); an older row's card no task points to any more
   parentId?: string; // a to-do's quest
   title: string; // the goal, short
   notes: string; // what is to be done now (markdown)
@@ -117,7 +122,7 @@ export interface Task {
   /** Who last gave it its owner ("given by"); that giver hears how it ends. */
   assignedBy?: string;
   private?: boolean; // "Only me": the person does it themselves – the AI sees it and helps around it, never takes it over
-  spaceId?: string; // set only on a chat-free task; a task with a chat gets its space from that chat
+  spaceId?: string; // its space (a block to-do without one: its chat's – runtime/tasks/space.ts); absent = the company-wide space
   origin?: Origin; // why it exists (runtime-written)
   files?: Attachment[]; // the files it was posted with (a quick task's)
 }
@@ -126,7 +131,7 @@ export interface Task {
 export interface TaskView extends Task {
   steps: Task[]; // a quest's to-dos (none for a to-do)
   progress: { done: number; total: number };
-  conversationTitle: string; // '' when the task has no chat
+  conversationTitle: string; // the chat of its message as the viewer names it; '' for every task that points to none
   running: boolean; // a turn runs on it right now ("Working")
 }
 
@@ -147,9 +152,9 @@ export interface TaskFilter {
 }
 
 export interface CreateTaskInput {
-  conversationId?: string; // the chat to hand it over in; absent = a chat-free task
+  conversationId?: string; // the chat it was started from: its origin (`chat:<id>`) and space – never where it lives
   origin?: Origin; // why it exists (runtime code only – never taken from an agent's or a person's input)
-  spaceId?: string; // runtime only – a chat-free task's space (a quick task's chosen space); ignored with a chat
+  spaceId?: string; // runtime only – its space (a quick task's chosen space)
   kind?: TaskKind; // default 'todo'
   title: string;
   notes?: string;
@@ -158,7 +163,7 @@ export interface CreateTaskInput {
   item?: { of: string; id: string }; // runtime only – the checklist item this task is (runtime/tasks/checklist.ts)
   again?: string; // runtime only – the finished task this one runs again
   waitingOn?: Omit<TaskWait, 'since'>; // runtime only: create directly in a wait
-  givenIn?: string; // runtime only – the giving agent turn's chat (TaskLedger.givenIn)
+  assignedBy?: string; // runtime only – the person whose chat line started it: its giver, who reads it and hears its end
   assigneeKind?: AssigneeKind;
   assigneeId?: string;
   at?: number;
@@ -177,9 +182,27 @@ export const UNFINISHED: readonly TaskStatus[] = ['open', 'waiting'];
 
 export function isFinished(status: TaskStatus): boolean { return status === 'done' || status === 'dropped'; }
 
-/** How a person's to-do repeats (its timer widget's `repeat`; a Done moves its `at` to the next time). */
+/**
+ * The words that make a person's to-do repeat (Repeat › Daily · Weekdays · Weekly, a timer block's `repeat`): presets – each
+ * writes one ScheduleSpec at the to-do's time (runtime/schedules/when.ts presetSpec, the translator of tasks.remind's words),
+ * the one stored form of a repeat (its timer widget's `repeat`; a Done moves its `at` to the spec's next time).
+ */
 export const TODO_REPEATS = ['daily', 'weekdays', 'weekly'] as const;
 export type TodoRepeat = (typeof TODO_REPEATS)[number];
+
+/**
+ * The preset a stored repeat is (the menu's tick): a word an older row still holds, or a spec of one clock time every day,
+ * Monday to Friday or on one weekday; undefined for any other rule.
+ */
+export function presetOf(repeat: unknown): TodoRepeat | undefined {
+  if (typeof repeat === 'string') return (TODO_REPEATS as readonly string[]).includes(repeat) ? repeat as TodoRepeat : undefined;
+  if (!repeat || typeof repeat !== 'object') return undefined;
+  const spec = repeat as ScheduleSpec;
+  if (spec.times?.length !== 1 || spec.cron !== undefined || spec.everyMs !== undefined || spec.window || spec.until !== undefined || spec.maxRuns !== undefined) return undefined;
+  if (!spec.days) return 'daily';
+  if (spec.days.join() === '1,2,3,4,5') return 'weekdays';
+  return spec.days.length === 1 ? 'weekly' : undefined;
+}
 
 /** Every task of the lists once by id, a quest's to-dos (its steps) included; of two copies the newer (rev) wins. */
 export function everyTask(...lists: ReadonlyArray<readonly TaskView[]>): Map<string, Task> {
@@ -189,11 +212,18 @@ export function everyTask(...lists: ReadonlyArray<readonly TaskView[]>): Map<str
   return byId;
 }
 
-/** The wait a person's Stop leaves: "Paused by you" – nothing runs on it until they or its owner move it on. */
-export const PAUSED_REASON = 'Paused by you';
+/** The wait a person's Stop leaves (`who` stopped it): nothing runs on the task until they or its owner move it on. */
+export function pausedWait(who: string, since: number): TaskWait {
+  return { on: 'paused', who, why: 'Paused', since };
+}
 
+/** The words an older PC still writes for a pause – a wait on the person "Paused by you": read as paused, never written. */
+const OLD_PAUSE = 'Paused by you';
+
+/** A paused task: a wait on 'paused' – or, on a row an older PC sends, the old words on a wait on the person. */
 export function isPaused(task: Pick<Task, 'status' | 'waitingOn'>): boolean {
-  return task.status === 'waiting' && task.waitingOn?.on === 'who' && task.waitingOn.why === PAUSED_REASON;
+  const wait = task.waitingOn;
+  return task.status === 'waiting' && (wait?.on === 'paused' || (wait?.on === 'who' && wait.why === OLD_PAUSE));
 }
 
 // ---------------------------------------------------------------- schedules

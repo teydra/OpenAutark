@@ -6,7 +6,8 @@
 //   this: …"), a reply to the asking message, with the answer's stored files attached (tasks/answer-files.ts);
 //   meta.answer keeps the block key, the to-do and the one-line summary for the block's receipt and the to-do
 //   list. For the first answer the author agent is woken as for a line the person typed – reason 'message', no
-//   note, on the chat (or on the open task the to-do is a step of, merging with that task's own wake), and a turn
+//   note, on the chat (or on the open task the to-do is a step of, merging with that task's own wake – rebuild tasks P4:
+//   on the asker's own part of that task when it has one, tasks/thread.ts taskInRoom), and a turn
 //   it runs in that chat takes the line in at its next step (dispatcher.steer). It reads the line once, in the chat.
 // - B-054: a chat-free to-do has no chat – no message is posted (the answer stays on the to-do's row) and the
 //   author is woken with reason 'answer' on its task, the line and the files' paths as the note.
@@ -23,8 +24,9 @@ import type { RuntimeServices } from '../contracts.ts';
 import { markAddressed } from '../chat/addressed.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
 import { answerLines, type AnswerFile } from './answer-files.ts';
+import { taskInRoom } from './thread.ts';
 
-export type ReceiptDeps = Pick<RuntimeServices, 'chats' | 'wakes'> & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'log' | 'db' | 'clock'>>;
+export type ReceiptDeps = Pick<RuntimeServices, 'chats' | 'wakes'> & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'log' | 'db' | 'clock' | 'tasks'>>;
 
 export interface AnswerPost {
   /** The to-do's (or the asking message's) chat; absent for a chat-free to-do. */
@@ -73,7 +75,10 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
   if (!post.wake || !author) return;
   const agent = s.org ? s.org.get(author) : undefined;
   if (s.org && (agent === undefined || agent.archivedAt !== undefined)) return;
-  const parent = post.task?.parentId;
+  // The ask is a part of a task (one log, P4): the asker is woken on its own task there – its own part when it owns the
+  // top task's part, not the top task – else on the top task, as before.
+  const top = post.task?.parentId;
+  const parent = top && s.tasks ? taskInRoom({ tasks: s.tasks }, top, author) ?? top : top;
   if (!chat) {
     const about = post.task?.title ?? post.question;
     const title = about ? ` "${excerpt(about, 120)}"` : '';
