@@ -3,7 +3,9 @@
 // 'settings' (read) and 'settings' on a secure transport (add, change, remove, sync, Google, Microsoft, CalDAV – the owner's own phone
 // reaches every setting, 16.11.2026; Google's consent then opens in this PC's pane, side.open). Everything delegates to services.calendar /
 // services.calendarSources and answers 'unavailable' while one is missing. Devices act as the owner ('human').
-// People (B-078 D20): calendar.sources, addIcs and removeSource for their own calendars (people/rpc-calendar.ts);
+// People (B-078 D20, owner 06.11.: "bei den Mitarbeitern, die sollen einfach ihren eigenen Kalender connecten"): the same
+// calendar.sources, addIcs and removeSource serve a colleague's own calendars (point 22, one handler) – only theirs listed
+// and removed, no room (rooms are the owner's to connect), so the head of staff's free/busy sees their real appointments;
 // external agents have none. B-078 (D20): calendar.person (owner) – a person's
 // next days for their page, from their own linked PC (calendar.ask) or their rows here.
 // Owns: parameter checks and scope rules. Never: calendar rules (runtime/calendar/*), or a source's address or
@@ -21,7 +23,7 @@ import { isPersonId, OWNER_ALIAS } from '../../../shared/model/people.ts';
 import '../../contracts/people.ts';
 import { resolveMember, roomId } from '../../calendar/members.ts';
 import { personCalendar } from '../../calendar/team.ts';
-import { registerPersonCalendar } from '../../people/rpc-calendar.ts';
+import { personOf } from '../actor.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The widest window calendar.list answers (a month view plus its edges). */
@@ -63,7 +65,6 @@ function icsUrl(o: Obj): string {
 const label = (o: Obj) => optText(o, 'label', { max: 80 })?.trim() || undefined;
 
 export function register(table: HandlerTable): void {
-  registerPersonCalendar(table, { icsUrl, label }); // B-078 D20: a colleague connects their own calendar
   table.add('calendar.list', { agent: 'open', params: {
     type: 'object',
     description: 'the owner\'s rows overlapping [from, to) (at most 62 days) – events, their to-dos with a time, done ones at the time they were done, the agents\' to-dos on the AI lane – with the tasks those rows show, the agents\' runs, the zone and…',
@@ -151,24 +152,27 @@ export function register(table: HandlerTable): void {
     return personCalendar(s, member, from, to, ctx.signal);
   });
 
-  table.add('calendar.sources', { agent: 'open', params: { type: 'object', description: 'the connected calendars (no addresses, no tokens).', properties: {}, additionalProperties: false } }, (params, ctx) => {
-    return sourcesOf(ctx).listWithRooms(HUMAN_ID); // B-078: the rooms' calendars too, so each has its Remove
+  table.add('calendar.sources', { agent: 'open', person: 'member', params: { type: 'object', description: 'the connected calendars (no addresses, no tokens).', properties: {}, additionalProperties: false } }, (params, ctx) => {
+    const person = personOf(ctx); // a person: only their own calendars
+    return person ? sourcesOf(ctx).list(person.id) : sourcesOf(ctx).listWithRooms(HUMAN_ID); // B-078: the rooms' calendars too, so each has its Remove
   });
 
-  table.add('calendar.addIcs', { agent: 'open', secure: true, params: {
+  table.add('calendar.addIcs', { agent: 'open', secure: true, person: 'member', params: {
     type: 'object',
-    description: 'Owner: a read-only calendar by its ICS address (stored in the vault, bound to its host); `room` (a room\'s name or room:… id): it belongs to that room.',
+    description: 'Owner: a read-only calendar by its ICS address (stored in the vault, bound to its host); `room` (a room\'s name or room:… id): it belongs to that room. A person: one of their own (no room).',
     properties: { url: { type: ['string', 'null'] }, label: { type: ['string', 'null'] }, room: { type: ['string', 'null'], maxLength: 80 } },
     additionalProperties: false,
   } }, (params, ctx) => {
+    const person = personOf(ctx);
     const o = input(params);
+    if (person) onlyKeys(o, ['url', 'label']); // rooms are the owner's to connect
     // B-078 (D20): `room` – a room's name or room:… id; the calendar then belongs to that room (calendar/members.ts roomId)
     const named = optText(o, 'room', { max: 80 })?.trim();
     const room = named ? roomId(named) : undefined;
     if (named && !room) bad('room', 'a room name with letters or digits ("Meeting room 2")');
     // a room's name labels the calendar; a bare room:… id leaves the label to the calendar's own name
     const roomName = named && !named.toLowerCase().startsWith('room:') ? named : undefined;
-    return sourcesOf(ctx).addIcs({ url: icsUrl(o), label: label(o) ?? roomName, ...(room ? { room } : {}) }, HUMAN_ID);
+    return sourcesOf(ctx).addIcs({ url: icsUrl(o), label: label(o) ?? roomName, ...(room ? { room } : {}) }, person?.id ?? HUMAN_ID);
   });
 
   table.add('calendar.updateSource', { agent: 'open', secure: true, params: {
@@ -188,14 +192,17 @@ export function register(table: HandlerTable): void {
     return sourcesOf(ctx).update(id(o), { label: label(o), visible: optBool(o, 'visible'), color }, HUMAN_ID);
   });
 
-  table.add('calendar.removeSource', { agent: 'open', secure: true, params: {
+  table.add('calendar.removeSource', { agent: 'open', secure: true, person: 'member', params: {
     type: 'object',
-    description: 'Owner: removes a source and its mirrored rows.',
+    description: 'Owner: removes a source and its mirrored rows. A person: one of their own.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, async (params, ctx) => {
-    const o = input(params);
-    await sourcesOf(ctx).remove(id(o), HUMAN_ID);
+    const person = personOf(ctx);
+    const sourceId = id(input(params));
+    const sources = sourcesOf(ctx);
+    if (person && !sources.list(person.id).some((source) => source.id === sourceId)) throw new WorkforceError('not_found', 'Calendar not found.', { details: { id: sourceId } });
+    await sources.remove(sourceId, person?.id ?? HUMAN_ID);
   });
 
   table.add('calendar.sync', { agent: 'open', secure: true, params: {
