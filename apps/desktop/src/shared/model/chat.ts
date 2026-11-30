@@ -163,9 +163,9 @@ export interface SendMessageInput {
 
 // ------------------------------------------------------------------ spoken messages
 
-/** A dictated or spoken message (meta.speech, with meta.via 'voice'); `source` 'windows' only on older rows. */
+/** A dictated or spoken message (meta.speech, with meta.via 'voice'); the transcription runs on an endpoint (a row from before 0.3.x may still say 'windows'; nothing reads it). */
 export interface SpeechMeta {
-  source: 'windows' | 'endpoint';
+  source: 'endpoint';
 }
 
 export interface SendMessageInput {

@@ -24,7 +24,6 @@ import { recordStart } from './tasks/recover-notes.ts';
 import { sendUpdateNote } from './system/update-note.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewPromptOverrides } from './context/prompt-updates.ts';
-import { runSecureWeb1125 } from './bridge/secure-web-1125.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
@@ -99,7 +98,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // of its own (a later start without the flag still seeds an empty company).
   if (options.host.app.start !== 'join') s.org.ensureSeed();
   const offDirects = keepOwnerDirects(s);
-  runSecureWeb1125(s); // 25.11.2026: Secure mode's web 'yes' becomes 'chosen' once (deleted with the bridge)
   reviewPromptOverrides(s); // an own prompt file follows the release while untouched; an edited one gets one review
   s.prompts?.invalidate();
   // Demo/test mode: one account served by the deterministic fake engine, so the app works offline.

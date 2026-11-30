@@ -1,6 +1,7 @@
 // Speech meta of a human message: a dictated or spoken message (SendMessageInput.speech) becomes meta.via 'voice' +
 // meta.speech { source, live? } – `live`: said in a live conversation or call, not dictated (such lines are never
-// folded into a running turn). Older rows may say source 'windows'. B-082: the hidden marks beside the plain body
+// folded into a running turn). The source is 'endpoint' (no 0.3.x client sent the old 'windows'; a row from before them
+// may still say it, and nothing reads it – Einfach-Runde 2, 30.11.2026). B-082: the hidden marks beside the plain body
 // (SendMessageInput.marks – unsure and dictated spans) are kept as meta.marks after cleanMarks checked them against the
 // body; an edit changes the words they were made for, so it drops them (unmarked).
 // Owns: that validation. Never: trusts more than these fields from the client, or puts marks into the body.
@@ -9,7 +10,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Message, MessageMeta, SpeechMeta } from '../../shared/model/chat.ts';
 import { cleanMarks } from '../../shared/voice/marks.ts';
 
-const SOURCES: ReadonlyArray<SpeechMeta['source']> = ['endpoint', 'windows'];
+const SOURCES: ReadonlyArray<SpeechMeta['source']> = ['endpoint'];
 
 function invalid(expected: string): never {
   throw new WorkforceError('bad_request', `Invalid parameter speech: expected ${expected}.`, { details: { param: 'speech', expected } });
