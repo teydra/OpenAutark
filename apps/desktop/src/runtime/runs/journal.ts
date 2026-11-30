@@ -11,6 +11,7 @@
 // as data.outputBlob, with data.outputChars = the full length (always set) – the context ledger restores it from
 // there (context/ledger/originals.ts). The row itself stays truncated, previews unchanged; an output the
 // registry already stored as a blob (data.blobIds, over 24,000 characters) is not stored twice.
+// guestRun(): the run of a guest's tool calls (another PC's or company's, tools/guest.ts) – written 'done', never 'running'.
 // B-057: start() stores a split run's `splitId` (runs.split_id; later saves keep it); listTopLevel leaves split runs
 // out, listBySplit reads them (contracts/splits.ts declares both on RunJournal).
 // B-059 #16: reconcile() keeps the crash marker (store/runs.ts CRASH_ERROR) for real crashes only – a run the graceful stop
@@ -112,6 +113,18 @@ export class Journal implements RunJournal {
     const run: Run = { ...input, status: 'running', startedAt: this.deps.clock.now() };
     this.runs.save(run);
     const saved = this.runs.get(run.id)!;
+    this.deps.bus.emit('run.upserted', saved);
+    return saved;
+  }
+
+  /** Einfach-Runde 2, point 24: the run that journals a guest's tool calls (tools/guest.ts) – no turn here, so written 'done'
+   *  at once, never 'running'; the same id again returns it as it is. */
+  guestRun(input: Omit<Run, 'status' | 'startedAt' | 'endedAt'>): Run {
+    const known = this.runs.get(input.id);
+    if (known) return known;
+    const now = this.deps.clock.now();
+    this.runs.save({ ...input, status: 'done', startedAt: now, endedAt: now });
+    const saved = this.runs.get(input.id)!;
     this.deps.bus.emit('run.upserted', saved);
     return saved;
   }

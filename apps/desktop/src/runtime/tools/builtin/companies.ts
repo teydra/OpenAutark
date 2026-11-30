@@ -2,10 +2,10 @@
 // Situationen da richtig arbeitet"): the companies on this PC for agents. companies.list names each one – which one is
 // this, its folder, the person's role there (owner, or employee of another firm), whether it runs, its linked PCs (asked
 // from its own runtime) – and runCompanyTool is the receiving side of tools.call with company (tools/placement.ts →
-// registry.ts → this runtime's companies.tool): one tool runs here for an agent of another company on this PC, like a
-// call of this company's own agent (a stand-in named with its company, no linked-PC limits) after this company's security
-// gate for it (Sicher-Runde 19.11.2026: security/tool-gate.ts gateForwarded); what goes back has the
-// values of this company's secrets masked.
+// registry.ts → this runtime's companies.tool): one tool runs here for an agent of another company on this PC through the
+// registry's guest door (Einfach-Runde 2, point 24: tools/guest.ts) like a call of this company's own agent – a stand-in
+// named with its company, no linked-PC limits, mode, arguments, idempotency and journal – after this company's security
+// gate for it (Sicher-Runde 19.11.2026); what goes back has the values of this company's secrets masked.
 // The person is an employee in a company that joined another firm's PC as an employee (devices/sync/home.ts 'employer').
 // Owns: that tool, the role rule and that executor. Never: runs a call from another company where the person is an
 // employee (another firm's data), runs tools.find / tools.call for one, forwards one on to another PC, or sends values of
@@ -14,17 +14,14 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { CompanyEntry, CompanyRole, CompanyToolCall } from '../../../shared/model/companies.ts';
-import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
-import { DEVICE_ARG, json, text } from '../types.ts';
-import { validate } from '../validate.ts';
-import { META_TOOLS } from '../core-sets.ts';
-import { resolveDevice, safeSelfId } from '../placement.ts';
+import type { ToolDef, ToolOutput } from '../types.ts';
+import { json, text } from '../types.ts';
+import { callAsGuest } from '../guest.ts'; // Einfach-Runde 2, point 24: the registry's one pipeline for a guest
 import { listCompanies, withOtherFacts } from '../../root/companies.ts';
 import { links } from '../../devices/sync/home.ts';
 import { linkedPcs } from '../../context/setup-facts.ts';
 import { employerFacts, type CompanyFacts } from '../../devices/company-facts.ts';
 import { defineTool, internal } from './util.ts';
-import { gateForwarded } from '../../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 
 /** How long companies.list waits for another company's own facts. */
 const FACTS_MS = 5_000;
@@ -77,42 +74,13 @@ const list = defineTool<Record<string, never>>({
 
 export const companyTools: ToolDef[] = [list];
 
-/** The calling company's agent as this company's tools see it (it is not in this org). */
-function standIn(id: string, from: string, name?: string): ToolContext['agent'] {
-  return {
-    id, name: `${name?.slice(0, 60) || 'Agent'} (${from})`, role: '', avatar: { kind: 'initials', value: 'AG' }, mode: 'general',
-    skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0,
-  } as unknown as ToolContext['agent'];
-}
-
-const refuse = (message: string): WorkforceError => new WorkforceError('bad_request', message);
-
-/** companies.tool: runs one tool here for an agent of another company on this PC (its registry checked mode and arguments there). */
+/** companies.tool: runs one tool here for an agent of another company on this PC – through the registry's guest door
+ *  (tools/guest.ts: a stand-in of that agent, mode, arguments, idempotency, journal, this company's gate for it); never
+ *  where the person is an employee of another firm. */
 export async function runCompanyTool(services: RuntimeServices, call: CompanyToolCall, signal: AbortSignal): Promise<ToolOutput> {
   if (companyRole(services) === 'employee') {
     throw new WorkforceError('forbidden', 'The person works in this company as an employee of another firm, so its data is that firm\'s: calls from the person\'s other companies are not taken here.');
   }
-  const tool = services.tools.get(call.name);
-  if (!tool) throw refuse(`This company has no tool "${call.name}".`);
-  if (META_TOOLS.includes(tool.name)) throw refuse(`Name the tool to run in this company, not ${tool.name}.`);
-  const { [DEVICE_ARG]: device, ...args } = call.args ?? {};
-  if (device !== undefined) {
-    const pc = tool.remote && typeof device === 'string' ? resolveDevice(services, device) : undefined;
-    if (!pc || 'error' in pc || !pc.self) throw refuse('A call in another company runs on this PC, so it takes no other device.');
-  }
-  const errors = validate(args, tool.inputSchema);
-  if (errors.length) throw refuse(`Invalid arguments for ${tool.name}:\n${errors.join('\n')}`);
   const from = call.from?.trim().slice(0, 80) || 'another company';
-  // No fromPc: the caller is on this PC, so the tools here work for it as for this company's own agents (fromPc is a linked PC's).
-  const ctx: ToolContext = {
-    agent: standIn(call.agentId, from, call.agentName), runId: call.runId, mode: call.mode ?? 'general', deviceId: safeSelfId(services), services, signal,
-    status: () => undefined,
-  };
-  services.log.info('company tool call', { from, tool: tool.name, agentId: call.agentId, runId: call.runId });
-  await gateForwarded(tool, args, ctx); // Sicher-Runde: this company's gate for the calling agent; a refusal travels back
-  const output = await tool.run(args, ctx);
-  const redact = (value: string): string => { try { return services.secrets.redact(value); } catch { return value; } };
-  // `structured` stays here: the text parts carry the same, masked
-  const content = (Array.isArray(output?.content) ? output.content : []).map((part) => (part.type === 'text' ? { ...part, text: redact(part.text) } : part));
-  return { content, ...(output?.isError ? { isError: true } : {}), ...(output?.effect ? { effect: output.effect } : {}) };
+  return callAsGuest(services, { ...call, args: call.args ?? {} }, { kind: 'company', id: from, name: from }, signal);
 }

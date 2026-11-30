@@ -95,6 +95,23 @@ export interface ToolContext {
 /** B-054: longest ToolContext.wakeNote. */
 export const WAKE_NOTE_MAX = 200;
 
+/** Who sends a guest call (ToolRegistry.callAsGuest): a linked PC of mine ('pc', its device id and name) or another company on this PC ('company', its name). */
+export interface Guest { kind: 'pc' | 'company'; id: string; name: string }
+
+/** One tool call a guest sends for one of its agents (devices/tools.ts 'tools.call', builtin/companies.ts 'companies.tool'). */
+export interface GuestCall {
+  name: string;
+  args: Record<string, unknown>;
+  agentId: string;
+  agentName?: string;
+  /** The caller's run and its call id there: a resend of the same call gets its result here (absent from an older caller: no resend match). */
+  runId: string;
+  callId?: string;
+  conversationId?: string;
+  taskId?: string;
+  mode?: string;
+}
+
 /** What a tool call does, for the run journal and the steps view. */
 export type ActionCategory =
   | 'read' // read local data/files/web

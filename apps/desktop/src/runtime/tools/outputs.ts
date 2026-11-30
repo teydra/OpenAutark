@@ -90,6 +90,13 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
   return { output: { ...output, content, structured }, blobIds };
 }
 
+/** `output` with every text part and its structured data redacted and nothing cut – a guest call's (tools/guest.ts): the
+ *  caller cuts a long output and keeps it on its own PC, so the note names the PC that has the file. */
+export function redactOutput(output: ToolOutput, secrets: SecretService): ToolOutput {
+  const content = (output.content ?? []).map((part) => (part.type === 'text' ? { ...part, text: safeRedact(secrets, part.text) } : part));
+  return { ...output, content, ...(output.structured === undefined ? {} : { structured: redactDeep(secrets, output.structured) }) };
+}
+
 /** The vault's known values first, then what shows itself as a key by its shape (secrets/redact.ts maskKeyShapes). */
 export function safeRedact(secrets: SecretService, value: string): string {
   let out = value;

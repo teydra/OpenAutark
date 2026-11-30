@@ -108,13 +108,15 @@ export function parseRuntimeFile(text: string): { port: number; token: string; p
   }
 }
 
-/** B-075: one agent tool call another company on this PC sends here (its registry checked it there; `from` is its name). */
+/** B-075: one agent tool call another company on this PC sends here (its registry checked it there; `from` is its name;
+ *  `callId`, Einfach-Runde 2 point 24: its call id there – a resend gets its result here). */
 export interface CompanyToolCall {
   name: string;
   args?: Record<string, unknown>;
   agentId: string;
   agentName?: string;
   runId: string;
+  callId?: string;
   mode?: string;
   from?: string;
 }
