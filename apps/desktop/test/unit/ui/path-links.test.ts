@@ -16,7 +16,7 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import type { SystemInfo } from '../../../src/shared/model/system.ts';
 import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { agents, systemInfo } from '../../../src/ui/lib/store.ts';
+import { allAgents, systemInfo } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
 import { tabsOf } from '../../../src/ui/workspace/pages.ts';
 import { NO_PATH_READ, openPathLink, pathIn, pathRenderer, pathTokenizer, plainInControl } from '../../../src/ui/workspace/path-links.ts';
@@ -119,10 +119,10 @@ const lastTab = () => tabsOf('global').at(-1);
 test('openPathLink: home PC first, then this PC; folder, media or file tab in the global pane; not found anywhere: the home PC\'s tab', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // toasts expire by timer
   const real = rpc.call;
-  t.after(() => { (rpc as unknown as { call: unknown }).call = real; session.value = null; agents.value = []; systemInfo.value = null; });
+  t.after(() => { (rpc as unknown as { call: unknown }).call = real; session.value = null; allAgents.value = []; systemInfo.value = null; });
   session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
   systemInfo.value = { deviceId: 'dev_here' } as SystemInfo;
-  agents.value = [
+  allAgents.value = [
     { id: 'ag_far', name: 'Far', deviceId: 'dev_note' } as Agent,
     { id: 'ag_here', name: 'Here' } as Agent,
     { id: 'ag_same', name: 'Same', deviceId: 'dev_here' } as Agent,
@@ -164,10 +164,10 @@ test('openPathLink: home PC first, then this PC; folder, media or file tab in th
 test('openPathLink: an offline or unlinked home PC is one toast, no tab; without files.readPath nothing is asked', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const real = rpc.call;
-  t.after(() => { (rpc as unknown as { call: unknown }).call = real; session.value = null; agents.value = []; systemInfo.value = null; toasts.value = []; });
+  t.after(() => { (rpc as unknown as { call: unknown }).call = real; session.value = null; allAgents.value = []; systemInfo.value = null; toasts.value = []; });
   session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
   systemInfo.value = { deviceId: 'dev_here' } as SystemInfo;
-  agents.value = [{ id: 'ag_far', name: 'Far', deviceId: 'dev_note' } as Agent];
+  allAgents.value = [{ id: 'ag_far', name: 'Far', deviceId: 'dev_note' } as Agent];
   toasts.value = [];
 
   const before = tabsOf('global').length;

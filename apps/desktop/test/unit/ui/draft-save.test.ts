@@ -17,19 +17,18 @@ let answer: () => Promise<unknown> = async () => ({ ok: true });
   if (method === 'ui.saveDraft') saves.push(params);
   return answer();
 };
-const { draftFor, flushDraft, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
-const { loaded, secretDrafts } = await import('../../../src/ui/lib/store.ts');
+const { draftFor, flushDraft, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 
-test('a draft read by desktop boot before ui.state hydrates its secret references once the snapshot arrives', () => {
-  loaded.value = false;
+test('a draft read by desktop boot before ui.state takes its saved secret references once the snapshot arrives; one changed here keeps its own', () => {
   const early = draftFor('cv_boot_secret');
   assert.deepEqual(early.peek().secrets, []);
-  secretDrafts.value = { ...secretDrafts.value, cv_boot_secret: ['sec_test'] };
-  loaded.value = true;
-  assert.deepEqual(draftFor('cv_boot_secret').peek().secrets, ['sec_test']);
+  seedDrafts({ drafts: {}, secretDrafts: { cv_boot_secret: ['sec_test'] } }); // store.loadAll with ui.state
+  assert.equal(draftFor('cv_boot_secret'), early, 'the same field');
+  assert.deepEqual(early.peek().secrets, ['sec_test']);
   updateDraft('cv_boot_secret', { secrets: [] });
   flushDraft('cv_boot_secret');
-  assert.deepEqual(draftFor('cv_boot_secret').peek().secrets, []);
+  seedDrafts({ drafts: {}, secretDrafts: { cv_boot_secret: ['sec_test'] } }); // a reconnect whose ui.state is older than the change
+  assert.deepEqual(draftFor('cv_boot_secret').peek().secrets, [], 'changed on this page: never overwritten by a save');
   saves.length = 0;
 });
 

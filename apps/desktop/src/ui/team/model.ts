@@ -1,6 +1,6 @@
 // Pure helpers for the team views: the org tree (managers → reports), grouping its roots by space and the space a
 // report names, "most used" ranking from real chat activity, agent status lines, the Team page headline, search,
-// the archived list and pairing of run items (tool call ↔ result).
+// and pairing of run items (tool call ↔ result).
 // Owns: these rules (unit-tested in test/unit/ui/team-model.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in.
 
@@ -122,12 +122,6 @@ export function teamHeadline(agents: ReadonlyArray<Pick<Agent, 'id' | 'status' |
   const paused = active.filter((agent) => !working(agent.id) && agent.status === 'paused').length;
   return [`${active.length} ${active.length === 1 ? 'agent' : 'agents'}`, busy ? `${busy} working` : '', paused ? `${paused} paused` : '']
     .filter(Boolean).join(' · ');
-}
-
-/** The archived agents after an 'agent.upserted' event: an archived one comes in (newest first), a restored one goes out. */
-export function applyArchived(list: Agent[], agent: Agent): Agent[] {
-  const rest = list.filter((entry) => entry.id !== agent.id);
-  return agent.archivedAt === undefined ? rest : [agent, ...rest].sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
 }
 
 export function matchesAgent(agent: Pick<Agent, 'name' | 'role' | 'team'>, query: string): boolean {

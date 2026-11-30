@@ -8,7 +8,7 @@
 import { signal } from '@preact/signals';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { agents, upsertById } from '../lib/store.ts';
+import { agents, allAgents, upsertById } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { dropChange } from './drop-model.ts';
 import type { DragItem, DropChange } from './drop-model.ts';
@@ -32,7 +32,7 @@ async function save(change: DropChange): Promise<void> {
   try {
     // null clears the manager (the owner, the top); JSON keeps null where undefined would vanish (runtime org/patch.ts).
     const patch = { managerId: change.managerId ?? null };
-    upsertById(agents, await rpc.call('agents.update', { id: change.agentId, patch }));
+    upsertById(allAgents, await rpc.call('agents.update', { id: change.agentId, patch }));
   } catch (error) {
     toastError(error, 'Could not change who it reports to');
   }

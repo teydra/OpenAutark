@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button, Dialog } from '../lib/ui.tsx';
-import { agents, upsertById } from '../lib/store.ts';
+import { allAgents, upsertById } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -28,7 +28,7 @@ export function NewAgentDialog(props: { open: boolean; onClose: () => void }) {
     setBusy(true);
     try {
       const agent = await rpc.call('agents.create', { role: role.trim(), ...(name.trim() ? { name: name.trim() } : {}) });
-      upsertById(agents, agent);
+      upsertById(allAgents, agent);
       props.onClose();
       go.agent(agent.id);
     } catch (err) {

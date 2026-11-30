@@ -4,13 +4,15 @@
 // Einfach-Runde 29.11.2026: one source for the chat client – a chat's line list is the only place a chat's lines live: the
 // summary's newest line (`last`) is put into it and every preview is read from it (newestLine); a line on its way is a
 // normal Message in it with state 'sending' until the PC's row with the same id replaces it (chat/pending-sends.ts).
+// Einfach-Runde 2 (30.11.2026, point 16): one agent list (`allAgents`; active and archived are filters), and no draft here –
+// a chat's draft lives in chat/composer/draft.ts only, where loadAll puts the PC's saved drafts (seedDrafts).
 // Owns: the data signals, loaders and small upsert helpers, and the chats' line lists.
 // Never: renders, or polls – freshness comes from events and reconnect reloads only.
 
 import { batch, computed, signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Agent } from '../../shared/model/org.ts';
-import type { Attachment, ConversationSummary, Message } from '../../shared/model/chat.ts';
+import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Account, ModelInfo, UsageSummary } from '../../shared/model/providers.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -27,6 +29,7 @@ import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { byPlace, isSending, newestStoredSeq, withSending } from './chat-order.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
+import { seedDrafts } from '../chat/composer/draft.ts';
 
 export { route, isMobile };
 
@@ -42,9 +45,12 @@ export const historyComplete = new Set<string>();
  * unloaded rows – the tombstone of a deleted oldest loaded message takes that message's place.
  */
 const pageFloor = new Map<string, number>();
-export const agents = signal<Agent[]>([]);
-/** Archived agents, kept only so their old chats (the default 1:1 above all) show a name and a picture – never as someone to work with. */
-export const archivedAgents = signal<Agent[]>([]);
+/** Every agent this device knows, archived ones too – the one agent list (Einfach-Runde 2, point 16); active and archived are filters on `archivedAt`. */
+export const allAgents = signal<Agent[]>([]);
+/** The agents to work with (not archived). */
+export const agents = computed(() => allAgents.value.filter((agent) => agent.archivedAt === undefined));
+/** Archived agents, newest first: their old chats (the default 1:1 above all) show a name and a picture, Team lists them – never as someone to work with. */
+export const archivedAgents = computed(() => allAgents.value.filter((agent) => agent.archivedAt !== undefined).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)));
 export const tasks = signal<TaskView[]>([]);
 export const todos = signal<TaskView[]>([]);
 export const settings = signal<Settings | null>(null);
@@ -54,10 +60,6 @@ export const activity = signal<AgentActivity[]>([]);
 export const models = signal<ModelInfo[]>([]);
 export const updateState = signal<UpdateState | null>(null);
 export const systemInfo = signal<SystemInfo | null>(null);
-export const drafts = signal<Record<string, string>>({});
-export const secretDrafts = signal<Record<string, string[]>>({});
-/** B-082: the saved files of each chat's draft (ui.state draftFiles) – a kept take comes back after a reload. */
-export const draftFiles = signal<Record<string, Attachment[]>>({});
 /** True once data is shown: a live load, or this device's saved copy (pwa/device-copy.ts) before it. */
 export const loaded = signal(false);
 export const loadError = signal<string | null>(null);
@@ -66,7 +68,7 @@ export const cachedAt = signal<number | null>(null);
 
 export const agentMap = computed(() => new Map(agents.value.map((agent) => [agent.id, agent])));
 /** agentMap plus the archived agents: for the name and picture of a member in a chat (not for choosing whom to work with). */
-export const knownAgentMap = computed(() => new Map([...archivedAgents.value, ...agents.value].map((agent) => [agent.id, agent])));
+export const knownAgentMap = computed(() => new Map(allAgents.value.map((agent) => [agent.id, agent])));
 export const conversationMap = computed(() => new Map(conversations.value.map((chat) => [chat.id, chat])));
 /**
  * The For-you clock (F04): the time the Tasks page's "Later" split and "since …" words are read at. Moved by
@@ -379,22 +381,16 @@ export async function loadAll(): Promise<void> {
     await loadSession(rpc.call);
     void loadPeople(); // F-52: people of the organisation (only when this connection may read them)
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method) });
-    // Drafts: what this page holds wins (unsaved edits) – but not the device's old copy (pwa/device-copy.ts): the PC's are newer.
-    const fromCopy = cachedAt.peek() !== null;
-    const merge = <T>(pc: Record<string, T> | undefined, here: Record<string, T>): Record<string, T> => (fromCopy ? { ...here, ...pc } : { ...pc, ...here });
     batch(() => {
       settings.value = snapshot.settings;
       conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row)); // `last` goes into the chat's list below
-      agents.value = snapshot.agents;
-      archivedAgents.value = snapshot.archivedAgents;
+      allAgents.value = snapshot.agents;
       activity.value = snapshot.activity;
       todos.value = snapshot.todos;
       tasks.value = snapshot.tasks;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
       if (snapshot.usage) usage.value = snapshot.usage;
-      drafts.value = merge(snapshot.drafts, drafts.value);
-      secretDrafts.value = merge(snapshot.secretDrafts, secretDrafts.value);
-      draftFiles.value = merge(snapshot.draftFiles, draftFiles.value);
+      seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
       loadError.value = null;
       loadFailures = 0;
       loaded.value = true;

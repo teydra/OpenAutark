@@ -18,7 +18,8 @@ import type { AppCopy, ChatCopy, CopyStore } from '../../../src/ui/pwa/device-co
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { can, session } from '../../../src/ui/lib/session.ts';
 import { calendarWindow } from '../../../src/ui/lib/day-store.ts';
-import { cachedAt, conversations, drafts, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos } from '../../../src/ui/lib/store.ts';
+import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos } from '../../../src/ui/lib/store.ts';
+import { draftFor, draftText, seedDrafts } from '../../../src/ui/chat/composer/draft.ts';
 import { heldTasks } from '../../../src/ui/tasks/task-cache.ts';
 
 const task = (id: string) => ({ id, title: id, status: 'open', updatedAt: 1 }) as unknown as TaskView;
@@ -33,7 +34,7 @@ const ids = (conversationId: string) => messagesFor(conversationId).peek().map((
 function stored(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     v: COPY_VERSION, at: 1_700_000_000_000, session: DEVICE, settings: { profile: { name: 'Alex' } }, systemInfo: { deviceName: 'Office-PC' },
-    conversations: [{ id: 'ch_main', title: 'Manager' }], agents: [{ id: 'ag_manager', name: 'Manager' }], archivedAgents: [],
+    conversations: [{ id: 'ch_main', title: 'Manager' }], agents: [{ id: 'ag_manager', name: 'Manager' }],
     todos: [task('ta_todo')], tasks: [task('ta_open')], taskViews: [task('ta_detail'), { nope: 1 }], accounts: [], drafts: { ch_main: 'Hello' }, secretDrafts: {}, draftFiles: {},
     calendarWindow: { from: 1, to: 2, list: { events: [], agentRuns: [], tz: 'Europe/Vienna', staleSources: [] } },
     ...extra,
@@ -60,7 +61,7 @@ function reset(): void {
   settings.value = null;
   conversations.value = [];
   todos.value = [];
-  drafts.value = {};
+  seedDrafts({}); // every draft nobody changed is empty again
   calendarWindow.value = null;
   rpc.status.value = 'connecting';
   rpc.refused.value = null;
@@ -117,7 +118,7 @@ test('restore at start: one call brings the app snapshot (data, session, calenda
     assert.equal(can('chats.list'), true, 'the phone keeps its tabs and controls');
     assert.deepEqual(todos.value.map((entry) => entry.id), ['ta_todo']);
     assert.equal(calendarWindow.value?.list.tz, 'Europe/Vienna');
-    assert.equal(drafts.value.ch_main, 'Hello');
+    assert.equal(draftText('ch_main'), 'Hello', 'the saved draft is the field again (composer/draft.ts – no store copy)');
     assert.deepEqual(heldTasks(10).map((view) => view.id), ['ta_detail'], 'the task details task-cache held come back');
     // the chats
     assert.equal(messages.has('r0'), false, 'the oldest copies stay on the device until their chat opens');
@@ -263,7 +264,9 @@ test('currentCopy holds what the signals hold, the task details too, and reads b
   reset();
   try {
     todos.value = [task('ta_x')];
+    draftFor('ch_typed').value = { ...draftFor('ch_typed').peek(), text: 'half a thought' };
     const copy = currentCopy(7);
+    assert.deepEqual(copy.drafts, { ch_typed: 'half a thought' }, 'the drafts as their fields hold them');
     assert.equal(copy.v, COPY_VERSION);
     assert.equal(copy.at, 7);
     assert.deepEqual(copy.todos.map((entry) => entry.id), ['ta_x']);

@@ -379,7 +379,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   PC has it – its row with the same id then simply replaces the line (`putMessage`). The outbox entry is the composer's
   `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is an
   entry of the same outbox (`draft:<chat>`, latest per chat), so after a reload nothing compares saved drafts with waiting
-  lines: the lines show again as `sending` and the emptied field reaches the PC with them. A
+  lines: the lines show again as `sending` and the emptied field reaches the PC with them. A chat's draft lives only in
+  its field's signal (Einfach-Runde 2, `ui/chat/composer/draft.ts`): the PC's saved drafts (ui.state) and this device's copy
+  fill the fields nobody changed on the page (`seedDrafts`), and the chat list's "Draft: …" reads the field itself. A
   `messages.send` `clientId` names the message (`chat/message-repo.ts messageIdFor`: a message id is the id, any other
   key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
   id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored

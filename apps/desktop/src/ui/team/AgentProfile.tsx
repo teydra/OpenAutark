@@ -14,7 +14,7 @@ import { useEffect, useState } from 'preact/hooks';
 import '../../shared/model/agent-core.ts'; // the 'agentCore.changed' event (module augmentation)
 import type { Agent } from '../../shared/model/org.ts';
 import { AgentAvatar, Button, HumanAvatar } from '../lib/ui.tsx';
-import { agentMap, agentName, agents, tasks, todos, upsertById } from '../lib/store.ts';
+import { agentMap, agentName, agents, allAgents, tasks, todos, upsertById } from '../lib/store.ts';
 import { isPersonSession, peopleMap } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
 import { relative } from '../lib/format.ts';
@@ -46,7 +46,7 @@ function RunsOnPick(props: { agent: Agent; where: RunsOn; readOnly?: boolean }) 
   if (props.readOnly || where.company || !can('agents.update') || targets.length < 2) return <span>{runsOnText(where)}</span>;
   const move = (deviceId: string) => {
     if (deviceId === current) return;
-    rpc.call('agents.update', { id: agent.id, patch: { deviceId } }).then((next) => upsertById(agents, next), (error: unknown) => toastError(error, `Could not move ${agent.name}`));
+    rpc.call('agents.update', { id: agent.id, patch: { deviceId } }).then((next) => upsertById(allAgents, next), (error: unknown) => toastError(error, `Could not move ${agent.name}`));
   };
   return (
     <select class="set-input agent-runs-on" aria-label={`PC ${agent.name} runs on`} value={current} onChange={(event) => move((event.currentTarget as HTMLSelectElement).value)}>

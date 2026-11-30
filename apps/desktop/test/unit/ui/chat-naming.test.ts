@@ -13,10 +13,10 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
 import { UNKNOWN_TASK, UNTITLED_CHAT, chatPartner, chatSubtitle, chatTitle, composerPlaceholder } from '../../../src/ui/lib/chat-naming.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import { agents, archivedAgents, tasks } from '../../../src/ui/lib/store.ts';
+import { allAgents, tasks } from '../../../src/ui/lib/store.ts';
 import { people } from '../../../src/ui/lib/people.ts';
 
-agents.value = [
+allAgents.value = [
   { id: 'ag_lena', name: 'Lena', role: 'Research' } as Agent,
   { id: 'ag_ravi', name: 'Ravi', role: 'Writing' } as Agent,
 ];
@@ -53,14 +53,15 @@ test('chatTitle: a chat nobody can name – a default 1:1 whose partner was remo
 });
 
 test('chatTitle: the default 1:1 of an archived agent keeps its agent name and role (agents.list leaves archived agents out)', () => {
-  archivedAgents.value = [{ id: 'ag_otto', name: 'Otto', role: 'Support', archivedAt: 9 } as Agent];
+  const before = allAgents.value;
+  allAgents.value = [...before, { id: 'ag_otto', name: 'Otto', role: 'Support', archivedAt: 9 } as Agent];
   try {
     const direct = chat([member('human'), member('ag_otto')], { settings: { direct: true } });
     assert.equal(chatTitle(direct), 'Otto', 'not "Untitled chat"');
     assert.equal(chatPartner(direct)?.memberId, 'ag_otto');
     assert.equal(chatSubtitle(direct), 'Support');
     assert.equal(chatTitle(chat([member('human'), member('ag_otto')], { title: 'Refunds', titleNamed: true })), 'Otto · Refunds');
-  } finally { archivedAgents.value = []; }
+  } finally { allAgents.value = before; }
   assert.equal(chatTitle(chat([member('human'), member('ag_otto')], { settings: { direct: true } })), UNTITLED_CHAT, 'a restored or removed agent is not remembered');
 });
 

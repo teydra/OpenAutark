@@ -64,14 +64,13 @@ function stubRpc(answers: Record<string, (params: unknown) => unknown>): Array<{
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('loadSnapshots: archived agents come apart from the active ones (their old chats still need a name and a picture)', async () => {
+test('loadSnapshots: the one agent list holds the archived agents too (their old chats still need a name and a picture)', async () => {
   const { call, calls } = fakeCall(deviceAnswers({
     'agents.list': () => [{ id: 'ag_manager', name: 'Manager' }, { id: 'ag_otto', name: 'Otto', archivedAt: 9 }],
   }));
   const snapshot = await loadSnapshots({ call, optional: () => false });
   assert.deepEqual(calls.find((entry) => entry.method === 'agents.list')?.params, { includeArchived: true });
-  assert.deepEqual(snapshot.agents.map((agent) => agent.id), ['ag_manager']);
-  assert.deepEqual(snapshot.archivedAgents.map((agent) => agent.id), ['ag_otto']);
+  assert.deepEqual(snapshot.agents.map((agent) => agent.id), ['ag_manager', 'ag_otto'], 'one list: active and archived are filters (store.ts)');
 });
 
 test('loadSnapshots: refused optional snapshots are empty and never fail the load', async () => {

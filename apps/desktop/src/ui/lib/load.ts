@@ -54,9 +54,8 @@ export interface Snapshots {
   settings: Settings;
   /** [] when this device may not read it (refused). */
   chats: ConversationSummary[];
+  /** Every agent, archived ones too (agents.list leaves them out unless asked): their old chats still show their name and picture. */
   agents: Agent[];
-  /** Archived agents (agents.list leaves them out unless asked): their old chats still show their name and picture. */
-  archivedAgents: Agent[];
   /** [] when this device may not read it (refused). */
   activity: AgentActivity[];
   todos: TaskView[];
@@ -115,7 +114,7 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
   // Started together with the other calls; allSettled never rejects, so a refusal (or a failed
   // call that ends the load early) leaves no unhandled rejection behind.
   const optional = Promise.allSettled([ask(options, 'accounts.list'), ask(options, 'usage.list')]);
-  const [settings, chats, listed, activity, todos, tasks, uiState] = await Promise.all([
+  const [settings, chats, agents, activity, todos, tasks, uiState] = await Promise.all([
     call('settings.get'),
     scoped(options, 'chats.list', CHAT_LIST),
     call('agents.list', { includeArchived: true }),
@@ -125,9 +124,7 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
     call('ui.state'),
   ]);
   const [accounts, usage] = await optional;
-  const agents = listed.filter((agent) => agent.archivedAt === undefined);
-  const archivedAgents = listed.filter((agent) => agent.archivedAt !== undefined);
-  return { settings, chats, agents, archivedAgents, activity, todos, tasks, drafts: uiState.drafts,
+  return { settings, chats, agents, activity, todos, tasks, drafts: uiState.drafts,
     ...(uiState.secretDrafts ? { secretDrafts: uiState.secretDrafts } : {}),
     ...(uiState.draftFiles ? { draftFiles: uiState.draftFiles } : {}), accounts: listOf(accounts), usage: listOf(usage) };
 }

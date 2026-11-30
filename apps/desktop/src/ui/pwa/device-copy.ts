@@ -32,15 +32,17 @@ import type { CalendarWindow } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { session } from '../lib/session.ts';
 import {
-  accounts, agents, archivedAgents, cachedAt, conversations, draftFiles, drafts, isSending, loaded, messages, onListChange,
-  restoreList, secretDrafts, settings, systemInfo, tasks, todos,
+  accounts, allAgents, cachedAt, conversations, isSending, loaded, messages, onListChange,
+  restoreList, settings, systemInfo, tasks, todos,
 } from '../lib/store.ts';
+import { heldDrafts, seedDrafts } from '../chat/composer/draft.ts';
 import { heldTasks, seedTasks, taskChanges } from '../tasks/task-cache.ts';
 import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
 
-/** Bumped when any shape changes: an older record is then not used (and is removed). 3: Einfach-Runde 29.11.2026 – one version
- *  for all three kinds, list rows without a preview copy, task details in the snapshot (2: Quests round 20.11.2026). */
-export const COPY_VERSION = 3;
+/** Bumped when any shape changes: an older record is then not used (and is removed). 4: Einfach-Runde 2 (30.11.2026) – one agent
+ *  list; drafts are the fields' own (3: Einfach-Runde 29.11.2026 – one version for all three kinds, list rows without a preview
+ *  copy, task details in the snapshot; 2: Quests round 20.11.2026). */
+export const COPY_VERSION = 4;
 /** The snapshot's IndexedDB key (the store also holds the record widget's unsent takes and the outbox). */
 export const APP_KEY = 'offline';
 export const CHAT_PREFIX = 'chat-lines:';
@@ -60,13 +62,14 @@ export interface AppCopy {
   settings: Settings | null;
   systemInfo: SystemInfo | null;
   conversations: ConversationSummary[];
+  /** Every agent, archived ones too (store.ts allAgents). */
   agents: Agent[];
-  archivedAgents: Agent[];
   todos: TaskView[];
   tasks: TaskView[];
   /** The details task-cache holds (tasks of any status that a view opened). */
   taskViews: TaskView[];
   accounts: Account[];
+  /** The chats' drafts as their fields held them (composer/draft.ts heldDrafts), in ui.state's shape. */
   drafts: Record<string, string>;
   secretDrafts: Record<string, string[]>;
   draftFiles: Record<string, Attachment[]>;
@@ -85,10 +88,9 @@ export function currentCopy(at: number): AppCopy {
   return {
     v: COPY_VERSION, at,
     session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
-    conversations: conversations.peek(), agents: agents.peek(), archivedAgents: archivedAgents.peek(),
+    conversations: conversations.peek(), agents: allAgents.peek(),
     todos: todos.peek(), tasks: tasks.peek(), taskViews: heldTasks(TASKS_KEEP), accounts: accounts.peek(),
-    drafts: drafts.peek(), secretDrafts: secretDrafts.peek(), draftFiles: draftFiles.peek(),
-    calendarWindow: calendarWindow.peek(),
+    ...heldDrafts(), calendarWindow: calendarWindow.peek(),
   };
 }
 
@@ -116,7 +118,7 @@ export function readAppCopy(value: unknown): AppCopy | null {
     session: readSession(value.session),
     settings: isObject(value.settings) ? value.settings as unknown as Settings : null,
     systemInfo: isObject(value.systemInfo) ? value.systemInfo as unknown as SystemInfo : null,
-    conversations: list(value.conversations), agents: list(value.agents), archivedAgents: list(value.archivedAgents),
+    conversations: list(value.conversations), agents: list(value.agents),
     todos: list(value.todos), tasks: list(value.tasks), taskViews: list<TaskView>(value.taskViews).filter((view) => isObject(view) && typeof view.id === 'string'),
     accounts: list(value.accounts),
     drafts: record(value.drafts), secretDrafts: record(value.secretDrafts), draftFiles: record(value.draftFiles),
@@ -144,14 +146,11 @@ export function applyCopy(copy: AppCopy): boolean {
     settings.value = copy.settings;
     systemInfo.value = copy.systemInfo;
     conversations.value = copy.conversations.map(({ last: _last, ...row }) => row); // a copy of an older shape may carry a line; its lines are the chats'
-    agents.value = copy.agents;
-    archivedAgents.value = copy.archivedAgents;
+    allAgents.value = copy.agents;
     todos.value = copy.todos;
     tasks.value = copy.tasks;
     accounts.value = copy.accounts;
-    drafts.value = { ...copy.drafts, ...drafts.peek() };
-    secretDrafts.value = { ...copy.secretDrafts, ...secretDrafts.peek() };
-    draftFiles.value = { ...copy.draftFiles, ...draftFiles.peek() };
+    seedDrafts(copy); // a draft changed on this page meanwhile stays
     calendarWindow.value = copy.calendarWindow;
     cachedAt.value = copy.at;
     loaded.value = true;
@@ -241,8 +240,8 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   };
 
   const stopData = effect(() => {
-    void [session.value, settings.value, systemInfo.value, conversations.value, agents.value, archivedAgents.value, todos.value,
-      tasks.value, taskChanges.value, accounts.value, drafts.value, secretDrafts.value, draftFiles.value, calendarWindow.value,
+    void [session.value, settings.value, systemInfo.value, conversations.value, allAgents.value, todos.value,
+      tasks.value, taskChanges.value, accounts.value, heldDrafts(), calendarWindow.value,
       loaded.value, cachedAt.value, rpc.status.value];
     if (fromPc() && rpc.status.peek() === 'open') changed = true;
     else saveApp(); // the connection went: the PC's last data is kept now – a phone put away after that has nothing new to write

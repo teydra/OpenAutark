@@ -17,11 +17,11 @@ import { newChatPlan } from '../../../src/ui/chat/new-chat.ts';
 import { directReachable } from '../../../src/ui/chat/direct.ts';
 import { parseSlash, runSlash } from '../../../src/ui/chat/composer/slash.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { agents } from '../../../src/ui/lib/store.ts';
+import { allAgents } from '../../../src/ui/lib/store.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 
 const table = createHandlerTable();
-agents.value = [{ id: 'ag_mara', name: 'Mara', role: 'Research' } as Agent]; // direct.ts tells agents from people by the store
+allAgents.value = [{ id: 'ag_mara', name: 'Mara', role: 'Research' } as Agent]; // direct.ts tells agents from people by the store
 const as = (scope: ClientScope): void => { session.value = sessionInfo(table, scope); };
 const device = (capabilities: readonly DeviceCapability[]): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', capabilities: [...capabilities], secure: true });
 const isAgent = (id: string) => id.startsWith('ag_');

@@ -13,6 +13,9 @@
 // B-082: a draft starts with its saved files (ui.state draftFiles: a kept take survives a reload) and holds the hidden
 // marks of its dictated text in memory only (draft-marks.ts; after a reload the text is just plain): a text change
 // without new marks moves them along.
+// Einfach-Runde 2 (30.11.2026, point 16): the Signal<Draft> here is the only place a draft lives on the page. The saved drafts
+// (the PC's ui.state at every load, this device's copy at start) go straight into it (seedDrafts – a field changed here wins),
+// the chat list's "Draft: …" preview reads it (draftText) and the device copy keeps it (heldDrafts); there is no store copy.
 // Owns: the draft map and persistence. Never: sends messages, or repeats a save the runtime refused.
 
 import { signal } from '@preact/signals';
@@ -21,12 +24,14 @@ import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
 import { Outbox, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
-import * as store from '../../lib/store.ts';
 import { shiftMarks } from './draft-marks.ts';
 
-const { drafts, secretDrafts, draftFiles, loaded } = store;
-/** The saved files of a chat's draft (store.ts draftFiles from ui.state). */
-const savedFiles = (conversationId: string): Attachment[] => draftFiles.value[conversationId] ?? [];
+/** Saved drafts per chat, as ui.state and this device's copy give them. */
+export interface SavedDrafts {
+  drafts?: Record<string, string>;
+  secretDrafts?: Record<string, string[]>;
+  draftFiles?: Record<string, Attachment[]>;
+}
 
 export interface Draft {
   /** Vault references only, persisted with the draft and kept across chat navigation. */
@@ -42,35 +47,71 @@ export interface Draft {
 }
 
 const map = new Map<string, Signal<Draft>>();
-const beforeLoad = new Set<string>();
+/** Chats whose draft nobody changed on this page (the empty start, or what a save gave): a newer save replaces it (seedDrafts). */
+const untouched = new Set<string>();
+/** Bumped when a chat's draft appears, so a reader of a chat that had none (draftText, heldDrafts) hears of it. */
+const entries = signal(0);
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const SAVE_DELAY = 600;
 const LOCAL_PREFIX = 'local:';
 
-export function draftFor(conversationId: string): Signal<Draft> {
-  const ready = loaded.value;
-  let entry = map.get(conversationId);
-  if (!entry) {
-    entry = signal<Draft>({ text: drafts.value[conversationId] ?? '', attachments: savedFiles(conversationId), level: 'normal', secrets: secretDrafts.value[conversationId] ?? [] });
-    map.set(conversationId, entry);
-    if (!ready) beforeLoad.add(conversationId);
-  }
-  // Desktop restart-readiness reads a draft before the initial snapshot has arrived.
-  // Hydrate that early placeholder once; subsequent edits keep their in-memory state.
-  if (ready && beforeLoad.delete(conversationId) && !timers.has(conversationId)) {
-    const { marks: _stale, ...early } = entry.peek(); // the saved text replaces it: its spans would not fit
-    entry.value = { ...early, text: drafts.value[conversationId] ?? '', secrets: secretDrafts.value[conversationId] ?? [],
-      attachments: early.attachments.length ? early.attachments : savedFiles(conversationId) };
-  }
+function addDraft(conversationId: string, draft: Draft): Signal<Draft> {
+  const entry = signal(draft);
+  map.set(conversationId, entry);
+  entries.value = entries.peek() + 1;
   return entry;
 }
 
-/** The store's copies of a draft (the chat list, the device copy read them). */
-function mirror(conversationId: string, draft: Pick<Draft, 'text' | 'secrets'>): void {
-  const next = { ...drafts.value, [conversationId]: draft.text };
-  if (!draft.text) delete next[conversationId];
-  drafts.value = next;
-  secretDrafts.value = { ...secretDrafts.value, [conversationId]: draft.secrets ?? [] };
+/** The chat's draft; a chat without one starts empty (a saved one arrives through seedDrafts, also after this call). */
+export function draftFor(conversationId: string): Signal<Draft> {
+  const entry = map.get(conversationId);
+  if (entry) return entry;
+  untouched.add(conversationId);
+  return addDraft(conversationId, { text: '', attachments: [], level: 'normal', secrets: [] });
+}
+
+/** The chat's draft text as its field holds it now (the chat list's "Draft: …"): reactive, also before the chat has a draft. */
+export function draftText(conversationId: string): string {
+  const entry = map.get(conversationId);
+  if (entry) return entry.value.text;
+  void entries.value;
+  return '';
+}
+
+/**
+ * Saved drafts – the PC's (ui.state, at every load: store.loadAll) or this device's copy (at start: pwa/device-copy.ts) – become
+ * the draft of every chat nobody changed on this page: a newer save replaces an older one, a chat the save leaves out is empty
+ * again. A draft changed here, or the save a reload left in the outbox (startDraftSaves), is never overwritten.
+ */
+export function seedDrafts(saved: SavedDrafts): void {
+  const texts = saved.drafts ?? {}, secrets = saved.secretDrafts ?? {}, files = saved.draftFiles ?? {};
+  for (const id of new Set([...Object.keys(texts), ...Object.keys(secrets), ...Object.keys(files), ...untouched])) {
+    const entry = map.get(id);
+    if (entry && !untouched.has(id)) continue;
+    const next = { text: texts[id] ?? '', attachments: files[id] ?? [], secrets: secrets[id] ?? [] };
+    if (!entry) {
+      if (next.text || next.attachments.length || next.secrets.length) { untouched.add(id); addDraft(id, { ...next, level: 'normal' }); }
+      continue;
+    }
+    const { marks: _stale, ...current } = entry.peek(); // a saved text replaces it: its spans would not fit
+    const same = current.text === next.text && current.attachments.length === next.attachments.length && (current.secrets ?? []).length === next.secrets.length
+      && current.attachments.every((file, i) => file.fileId === next.attachments[i].fileId) && (current.secrets ?? []).every((ref, i) => ref === next.secrets[i]);
+    if (!same) entry.value = { ...current, ...next };
+  }
+}
+
+/** Every chat's draft that holds something, in ui.state's shape (pwa/device-copy.ts keeps it): reactive. */
+export function heldDrafts(): Required<SavedDrafts> {
+  void entries.value;
+  const held: Required<SavedDrafts> = { drafts: {}, secretDrafts: {}, draftFiles: {} };
+  for (const [id, entry] of map) {
+    if (id.startsWith(LOCAL_PREFIX)) continue; // no chat
+    const { text, secrets, attachments } = entry.value;
+    if (text) held.drafts[id] = text;
+    if (secrets?.length) held.secretDrafts[id] = secrets;
+    if (attachments.length) held.draftFiles[id] = attachments;
+  }
+  return held;
 }
 
 /** A save of a draft that no PC has answered yet: one outbox entry per chat, the latest. */
@@ -115,7 +156,6 @@ sender.start();
 function persist(conversationId: string): void {
   timers.delete(conversationId);
   const draft = draftFor(conversationId).value;
-  mirror(conversationId, draft);
   if (conversationId.startsWith(LOCAL_PREFIX)) return; // no chat: the drafts table would refuse it
   const save: DraftSave = { conversationId, at: Date.now(), text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) };
   latest.set(conversationId, save);
@@ -140,10 +180,9 @@ export function startDraftSaves(): void {
       void saves.put(save).catch(() => undefined); // into memory too: the outbox's loop hands this very entry back
       const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [] };
       const entry = map.get(id);
+      untouched.delete(id);
       if (entry) entry.value = { ...draft, ...(entry.peek().replyTo ? { replyTo: entry.peek().replyTo } : {}) };
-      else map.set(id, signal(draft));
-      beforeLoad.delete(id);
-      mirror(id, draft);
+      else addDraft(id, draft);
     }
     if (kept.length && rpc.status.peek() === 'open') void sender.run().catch(() => undefined);
   });
@@ -151,7 +190,7 @@ export function startDraftSaves(): void {
 
 export function updateDraft(conversationId: string, patch: Partial<Draft>): void {
   const entry = draftFor(conversationId);
-  beforeLoad.delete(conversationId);
+  untouched.delete(conversationId);
   const current = entry.value;
   const moved = patch.text !== undefined && !('marks' in patch) && current.marks ? { marks: shiftMarks(current.text, patch.text, current.marks) } : {};
   entry.value = { ...current, ...patch, ...moved };
@@ -186,7 +225,7 @@ export function clearDraft(conversationId: string): void {
 
 /** Empties the field now (a Send: the chat outbox holds the line); the saved draft stays until clearDraft. */
 export function emptyDraft(conversationId: string): Draft {
-  beforeLoad.delete(conversationId);
+  untouched.delete(conversationId);
   const empty: Draft = { text: '', attachments: [], level: 'normal' };
   draftFor(conversationId).value = empty;
   clearTimeout(timers.get(conversationId));
