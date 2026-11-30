@@ -1,8 +1,10 @@
-// Owns: the static half of PhoneConnection (B-084 split, kept out so that file stays under 300 lines) – pairing a new
-// phone key with a PC under its Remote ID (the PC's own connect request with role "phone", relay/RemotePair), reading
-// the pinned PCs back from storage or phoneUse.attach (F29: with their direct addresses), and whether two lists pin the
-// same PCs.
-// Never: keeps state, stores anything, or reaches a PC outside the pairing request.
+// Owns: the static half of PhoneConnection (B-084 split, kept out so that file does not grow) – pairing a new phone key
+// with the company a code names (identity-sync P5: a Company ID or My ID; RelayLink.find checks each device's certificate,
+// relay/RemotePair runs the request – the devices found are asked in order until one answers, a stale entry does not end
+// the search), the pairing it keeps (token and id, the company's PCs from the grant as pins, the certificate, row and
+// company), reading the pinned PCs back from storage or phoneUse.attach (F29: with their direct addresses), whether two
+// lists pin the same PCs, and the order the phone dials in (its pins, then the company's unpinned devices as the fallback).
+// Never: keeps state, stores anything, or reaches a device outside the pairing request.
 package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
@@ -14,9 +16,9 @@ import java.util.Map;
 final class PhonePairing {
     private PhonePairing() {}
 
-    static PhoneConnection.Paired pair(String relay, String remoteId, String name, PhoneConnection.Pairing pairing, PhoneConnection.Codes codes) throws IOException {
-        String id = remoteId.replaceAll("[\\s-]", "");
-        if (!id.matches("\\d{9}")) throw new IOException("The Remote ID has nine digits.");
+    static PhoneConnection.Paired pair(String relay, String typed, String name, PhoneConnection.Pairing pairing, PhoneConnection.Codes codes) throws IOException {
+        String code = typed == null ? "" : typed.replaceAll("[\\s-]", "");
+        if (!Crypto.codeOk(code)) throw new IOException("Enter the 9-digit Company ID or My ID.");
         byte[] seed = Crypto.newSeed();
         RelayLink link = new RelayLink(seed, Collections.emptyMap(), new RelayLink.Events() {
             @Override public void presence(boolean online) {}
@@ -25,16 +27,25 @@ final class PhonePairing {
         pairing.link = link;
         try {
             link.connect(relay);
-            List<RelayLink.Found> found = link.find(id);
-            if (found.isEmpty()) throw new IOException("No PC with this Remote ID is online at the meeting server. Is Autark running there and accepting connection requests?");
-            RelayLink.Found pc = found.get(0); // any PC online under this ID will do – the meeting server lists them in turns (0.3.20); the person accepts on a PC either way
-            RemotePair exchange = new RemotePair((body, timeoutMs) -> link.request(pc, Json.map("op", "pair", "body", body), timeoutMs), seed, RemotePair.newDeviceId(), name);
-            RemotePair.Asked asked = exchange.ask(id, pc.fingerprint);
-            codes.code(asked.code, asked.pcName);
-            RemotePair.Accepted accepted = exchange.await(asked, () -> pairing.cancelled);
-            List<PhoneConnection.Pc> pcs = new ArrayList<>();
-            pcs.add(new PhoneConnection.Pc(pc.fingerprint, Crypto.b64url(pc.publicKey), asked.pcName, asked.pcDeviceId));
-            return new PhoneConnection.Paired(relay, Crypto.b64url(seed), accepted.deviceId, accepted.token, pcs);
+            List<RelayLink.Found> found = link.find(code);
+            if (found.isEmpty()) throw new IOException("No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID.");
+            String deviceId = RemotePair.newDeviceId();
+            IOException first = null;
+            for (RelayLink.Found device : found) { // that person's own devices first (RelayLink.find); a person accepts on any device of the company
+                if (pairing.cancelled) break;
+                RemotePair exchange = new RemotePair((body, timeoutMs) -> link.request(device, Json.map("op", "pair", "body", body), timeoutMs), seed, deviceId, name);
+                RemotePair.Asked asked;
+                try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company); }
+                catch (IOException error) { if (first == null) first = error; continue; }
+                codes.code(asked.code, asked.pcName, asked.joining());
+                RemotePair.Accepted accepted = exchange.await(asked, () -> pairing.cancelled);
+                List<PhoneConnection.Pc> pcs = new ArrayList<>(accepted.pcs);
+                boolean listed = false;
+                for (PhoneConnection.Pc pc : pcs) listed |= pc.fingerprint.equals(device.fingerprint);
+                if (!listed) pcs.add(0, new PhoneConnection.Pc(device.fingerprint, Crypto.b64url(device.publicKey), asked.pcName, asked.pcDeviceId));
+                return new PhoneConnection.Paired(relay, Crypto.b64url(seed), accepted.deviceId, accepted.token, pcs, accepted.company);
+            }
+            throw first != null ? first : new IOException("Cancelled.");
         } finally {
             link.close();
         }
@@ -62,6 +73,18 @@ final class PhonePairing {
         for (Object item : (List<?>) value) {
             if (item instanceof String && DirectPipe.url((String) item) != null && !out.contains(item) && out.size() < DirectPipe.MAX_ADDRESSES) out.add((String) item);
         }
+        return out;
+    }
+
+    /** The fingerprints the phone dials, in its order of preference: its pinned PCs; then (P5) the unpinned devices of its
+     *  company the meeting server shows – while none of the pinned is online there, minus those whose channel failed on this
+     *  server connection (`failed`: another phone of the company never answers one) – and always one whose channel stands. */
+    static List<String> order(List<PhoneConnection.Pc> pins, java.util.function.Predicate<String> online, java.util.Collection<String> mates,
+                              java.util.function.Predicate<String> live, java.util.Set<String> failed) {
+        List<String> out = new ArrayList<>();
+        boolean pinnedOnline = false;
+        for (PhoneConnection.Pc pc : pins) { out.add(pc.fingerprint); pinnedOnline |= online.test(pc.fingerprint); }
+        for (String fp : mates) if (!out.contains(fp) && (live.test(fp) || (!pinnedOnline && !failed.contains(fp)))) out.add(fp);
         return out;
     }
 

@@ -1,9 +1,12 @@
-// Owns: this phone's side of the PC's connect request (B-078: the phone pairs like a PC, role "phone"), byte for byte
-// as apps/desktop/src/runtime/remote/{sas,join}.ts and devices/pair-proof.ts: remote1 with the phone's own key and an
-// X25519 key, the PC's commitment, remote2 with the phone's nonce and signature, the PC's nonce and signature, the
-// 4-digit code both screens show, then remote3 waits until the person accepts on the PC – the accepted answer carries
-// the phone's device token (sealed by the meeting server request). Never: trusts a PC whose key is not the one found
-// under the Remote ID, or an acceptance without the session key's MAC.
+// Owns: this phone's side of a pairing request (identity-sync P5, 30.11.2026: "Enter a code" – a Company ID or My ID),
+// byte for byte as apps/desktop/src/runtime/remote/join.ts and shared/link/sas.ts: remote1 (v 2) with the phone's own
+// key, an X25519 key and the code; the device that answers must be the one found under the code and its certificate must
+// prove the code with the meaning it names (Proofs: 'company' – its company key's Company ID – or 'personal' – that
+// user's Personal ID); the transcript covers that role ('company' or 'personal:<user>'); remote2 with the phone's nonce and
+// signature, the other device's nonce and signature, the 4-digit code both screens show; then remote3 waits until a person
+// accepts on a device of the company – the accepted answer carries the grant sealed under the session key (Membership:
+// certificate, row, company, its PCs; the phone's device token). Never: trusts a device whose certificate does not prove the
+// code, an acceptance without the session key's MAC, or a grant that does not open with that key or is not for this phone.
 package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
@@ -18,45 +21,63 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 public final class RemotePair {
-    /** One sealed request step to the PC and its opened reply. */
+    /** One sealed request step to the device found and its opened reply. */
     public interface Transport { Map<String, Object> send(Map<String, Object> body, long timeoutMs) throws IOException; }
 
-    public static final String ROLE = "phone";
+    /** The pairing protocol (remote1 `v`): 2 since P5 (apps/desktop/src/runtime/remote/requests.ts PAIR_PROTOCOL). */
+    public static final int PROTOCOL = 2;
     private static final long STEP_MS = 20_000;
     private static final long WAIT_MS = 70_000;
 
-    /** What the phone shows while the person compares the code on the PC. */
+    /** What the phone shows while a person compares the code on a device of the company. */
     public static final class Asked {
         public final String code;
         public final String pcName;
         public final String pcDeviceId;
+        /** 'company' (a Company ID) or 'personal' (a My ID: `user`'s); `company` and `person` as the other device named them ("" if none). */
+        public final String kind;
+        public final long user;
+        public final String company;
+        public final String person;
         final String session;
         final byte[] key;
         final byte[] transcript;
-        final Map<String, Object> pcInfo;
-        Asked(String code, String pcName, String pcDeviceId, String session, byte[] key, byte[] transcript, Map<String, Object> pcInfo) {
-            this.code = code; this.pcName = pcName; this.pcDeviceId = pcDeviceId; this.session = session; this.key = key; this.transcript = transcript; this.pcInfo = pcInfo;
+        Asked(String code, Map<String, Object> pc, String kind, long user, String company, String person, String session, byte[] key, byte[] transcript) {
+            String name = Json.str(pc, "name");
+            this.code = code; this.pcName = name == null ? "Device" : name; this.pcDeviceId = Json.str(pc, "id");
+            this.kind = kind; this.user = user; this.company = company; this.person = person; this.session = session; this.key = key; this.transcript = transcript;
+        }
+
+        /** "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab" (a Company ID). */
+        public String joining() {
+            String into = "Joining " + (company.isEmpty() ? "the company" : company);
+            if (!"personal".equals(kind)) return into;
+            return into + (person.isEmpty() ? " as a device of person " + user : " as " + person + "'s device");
         }
     }
 
-    /** The accepted answer: the device token and id this PC gave the phone. */
+    /** The accepted answer: the device token and id for the phone's pages, what it keeps of its company and the company's PCs. */
     public static final class Accepted {
         public final String token;
         public final String deviceId;
-        Accepted(String token, String deviceId) { this.token = token; this.deviceId = deviceId; }
+        public final Membership company;
+        public final List<PhoneConnection.Pc> pcs;
+        Accepted(String token, String deviceId, Membership company, List<PhoneConnection.Pc> pcs) {
+            this.token = token; this.deviceId = deviceId; this.company = company; this.pcs = pcs;
+        }
     }
 
     private final Transport transport;
     private final byte[] seed;
     private final Map<String, Object> info;
 
-    /** `deviceId` "dev_…" and `name` (≤ 60 characters) as the PC will store them; `seed` the phone's Ed25519 key. */
+    /** `deviceId` "dev_…" and `name` (≤ 60 characters) as the company will store them; `seed` the phone's Ed25519 key. */
     public RemotePair(Transport transport, byte[] seed, String deviceId, String name) {
         this.transport = transport;
         this.seed = seed;
         String label = name == null ? "" : name.replaceAll("[\\p{Cntrl}]", " ").trim();
         if (label.length() > 60) label = label.substring(0, 60).trim();
-        this.info = Json.map("id", deviceId, "name", label.isEmpty() ? "Android phone" : label, "role", "client",
+        this.info = Json.map("id", deviceId, "name", label.isEmpty() ? "Android phone" : label, "kind", "phone",
                 "pub", Crypto.b64url(Crypto.ed25519Public(seed)), "addresses", new ArrayList<Object>());
     }
 
@@ -68,59 +89,70 @@ public final class RemotePair {
         return out.toString();
     }
 
-    /** remote1 and remote2: the code both screens show. `pcFingerprint`: the key found under the Remote ID. */
-    public Asked ask(String remoteId, String pcFingerprint) throws IOException {
+    /** remote1 and remote2: the code both screens show. `pub` and `company`: the device found under `code` (its key, its certificate's company key). */
+    public Asked ask(String code, String pub, String company) throws IOException {
         byte[][] eph = Crypto.x25519Pair();
-        Map<String, Object> first = step(Json.map("kind", "remote1", "v", 1, "role", ROLE, "device", info, "eph", Crypto.b64url(eph[1]),
-                "target", Json.map("remoteId", remoteId)), STEP_MS);
+        Map<String, Object> first = step(Json.map("kind", "remote1", "v", PROTOCOL, "device", info, "eph", Crypto.b64url(eph[1]), "code", code), STEP_MS);
         Object device = first.get("device");
         String session = Json.str(first, "session");
         String commit = Json.str(first, "commit");
+        String kind = Json.str(first, "kind");
+        long user = Proofs.n(first.get("user"));
         byte[] ephA = bytes(Json.str(first, "eph"), 32);
-        if (!(device instanceof Map) || session == null || commit == null || ephA == null) throw new IOException("Update Autark on the PC.");
-        @SuppressWarnings("unchecked") Map<String, Object> pc = (Map<String, Object>) device;
-        byte[] pcPub = bytes(Json.str(pc, "pub"), 32);
-        if (pcPub == null || !Crypto.fingerprint(pcPub).equals(pcFingerprint)) throw new IOException("A different PC answered than the one with this Remote ID.");
-        byte[] t = transcript(pc, info, ephA, eph[1], commit, ROLE);
+        if (!(device instanceof Map) || session == null || commit == null || ephA == null || !("company".equals(kind) || ("personal".equals(kind) && user > 0))) {
+            throw new IOException("Update Autark on the other device.");
+        }
+        Map<String, Object> pc = cast(device);
+        String pcPubText = Json.str(pc, "pub");
+        byte[] pcPub = bytes(pcPubText, 32);
+        Proofs.Cert cert = pcPub == null ? null : Proofs.cert(first.get("cert"), pcPubText);
+        if (cert == null || !pcPubText.equals(pub) || !cert.company.equals(company) || !Proofs.means(cert, code, kind, user)) {
+            throw new IOException("A different device answered than the one found under this code.");
+        }
+        byte[] t = transcript(pc, info, ephA, eph[1], commit, Proofs.role(kind, user));
         byte[] nb = Crypto.random(16);
         Map<String, Object> second = step(Json.map("kind", "remote2", "session", session, "nb", Crypto.b64url(nb),
                 "sig", Crypto.b64url(Crypto.sign(seed, signed("B", t)))), STEP_MS);
         byte[] na = bytes(Json.str(second, "na"), 16);
         String sig = Json.str(second, "sig");
         if (na == null || sig == null || !commitment(ephA, eph[1], na).equals(commit) || !Crypto.verify(pcPub, signed("A", t), Crypto.fromB64url(sig))) {
-            throw new IOException("The PC could not prove its identity.");
+            throw new IOException("The other device could not prove its identity – or one of the two runs an older Autark: update both.");
         }
         byte[] key = Crypto.hkdf(Crypto.x25519(eph[0], ephA), t, "wf-remote-v1 key", 32);
-        String name = Json.str(pc, "name");
-        return new Asked(code(t, na, nb), name == null ? "PC" : name, Json.str(pc, "id"), session, key, t, pc);
+        return new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", session, key, t);
     }
 
-    /** remote3 until the person decides on the PC (each wait ≤ 55 s there). */
+    /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */
     public Accepted await(Asked asked, java.util.function.BooleanSupplier cancelled) throws IOException {
         while (!cancelled.getAsBoolean()) {
             Map<String, Object> reply = step(Json.map("kind", "remote3", "session", asked.session, "mac", mac(asked.key, "remote-wait", asked.session)), WAIT_MS);
             String status = Json.str(reply, "status");
             if ("pending".equals(status)) continue;
-            if ("declined".equals(status)) { String reason = Json.str(reply, "reason"); throw new IOException(reason == null ? "The PC declined." : reason); }
-            if (!"accepted".equals(status)) throw new IOException("Nobody accepted on the PC in time.");
+            if ("declined".equals(status)) { String reason = Json.str(reply, "reason"); throw new IOException(reason == null ? "The other device declined." : reason); }
+            if (!"accepted".equals(status)) throw new IOException("Nobody accepted it in time.");
             Object device = reply.get("device");
             String given = Json.str(reply, "mac");
             if (!(device instanceof Map) || given == null || !constantEquals(mac(asked.key, "remote-accept", device, Crypto.b64url(asked.transcript)), given)) {
-                throw new IOException("The PC could not prove its identity.");
+                throw new IOException("The other device could not prove its identity.");
             }
-            String token = Json.str(reply, "token");
-            String deviceId = Json.str(reply, "deviceId");
-            if (token == null || deviceId == null) throw new IOException("Update Autark on the PC.");
-            return new Accepted(token, deviceId);
+            Map<String, Object> grant = Proofs.openGrant(asked.key, asked.transcript, reply.get("grant"));
+            if (grant == null) throw new IOException("The answer did not open with this request's key – update Autark on both devices.");
+            Membership company = Membership.of(grant, Crypto.b64url(Crypto.ed25519Public(seed)));
+            Object phone = grant.get("phone");
+            String token = phone instanceof Map ? Json.str(cast(phone), "token") : null;
+            String deviceId = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
+            if (company == null) throw new IOException("The company's answer is not for this phone – update Autark on both devices.");
+            if (token == null || deviceId == null) throw new IOException("Update Autark on the other device.");
+            return new Accepted(token, deviceId, company, Membership.pcs(grant));
         }
         cancel(asked);
         throw new IOException("Cancelled.");
     }
 
-    /** Tells the PC this request ends (≤ 3 s, errors ignored). */
+    /** Tells the other device this request ends (≤ 3 s, errors ignored). */
     public void cancel(Asked asked) {
         try { transport.send(Json.map("kind", "remoteCancel", "session", asked.session, "mac", mac(asked.key, "remote-cancel", asked.session)), 3_000); }
-        catch (IOException ignored) { /* the PC lets it expire */ }
+        catch (IOException ignored) { /* the other device lets it expire */ }
     }
 
     private Map<String, Object> step(Map<String, Object> body, long timeoutMs) throws IOException {
@@ -128,7 +160,13 @@ public final class RemotePair {
         if (Boolean.TRUE.equals(reply.get("ok"))) return reply;
         Object error = reply.get("error");
         String message = error instanceof Map ? Json.str(cast(error), "message") : null;
-        throw new IOException(message == null ? "The PC refused the request." : message);
+        throw new IOException(message == null ? "The other device refused the request." : message.length() > 300 ? message.substring(0, 300) : message);
+    }
+
+    /** A name the other device told (company, person): control characters out, at most 80 characters, "" when none. */
+    private static String label(String text) {
+        String clean = text == null ? "" : text.replaceAll("[\\p{Cntrl}]", " ").replaceAll("\\s+", " ").trim();
+        return clean.length() > 80 ? clean.substring(0, 80).trim() : clean;
     }
 
     @SuppressWarnings("unchecked")

@@ -1,4 +1,5 @@
-// Owns: level 2b's one input – the 9-digit Remote ID in a large centred field on the number keyboard, grouped 3-3-3
+// Owns: level 2b's one input "Enter a code" – a Company ID or My ID (identity-sync P5), 9 digits in a large centred field on
+// the number keyboard, grouped 3-3-3
 // while typing ("482 913 071"), cut at 9 digits, with its "Connect" enabled exactly at 9 digits and the keyboard's Go
 // doing the same. Never: autofill, saved state, or any text that is not digits and the group spaces.
 package com.teydralab.autark.android.pair;

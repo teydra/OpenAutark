@@ -1,6 +1,6 @@
 // Owns: executable checks that pair/QrDecode reads the PC's pair QR the way the scanner and the photo strip hand it
 // over (a Y plane with rowStride > width, turned 90 degrees, a small code in a 1920x1080 frame, ARGB pixels) and that
-// ConnectionAddress.scanned turns it into the Remote ID, and a foreign host into nothing. Never: claims a camera works.
+// ConnectionAddress.scanned turns it into the code (a Company ID or My ID), and a foreign host into nothing. Never: claims a camera works.
 package com.teydralab.autark.android.pair;
 
 import com.google.zxing.BarcodeFormat;
@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Random;
 
 public final class QrDecodeTest {
-    private static final String LINK = "https://metajarvis.teydralab.com/autark/pair/#482913071";
+    private static final String LINK = "https://metajarvis.teydralab.com/autark/pair/#482913076";
     private static int assertions;
 
     public static void main(String[] args) throws WriterException {
@@ -25,7 +25,7 @@ public final class QrDecodeTest {
         noisePadding(frame, 640, 480, 704);
         paint(frame, 704, code, 170, 90);
         equal(LINK, QrDecode.fromLuminance(frame, 704, 640, 480));
-        equal("482913071", ConnectionAddress.scanned(QrDecode.fromLuminance(frame, 704, 640, 480)));
+        equal("482913076", ConnectionAddress.scanned(QrDecode.fromLuminance(frame, 704, 640, 480)));
         // The last row of a real Y plane can end at width, not at rowStride.
         byte[] cut = new byte[704 * 479 + 640];
         System.arraycopy(frame, 0, cut, 0, cut.length);
@@ -38,12 +38,12 @@ public final class QrDecodeTest {
         paint(wide, 1920, encode(LINK, 120), 1310, 610);
         equal(LINK, QrDecode.fromLuminance(wide, 1920, 1920, 1080));
         // A screenshot from the photo strip: ARGB pixels, the old /pair# spelling.
-        String old = "https://metajarvis.teydralab.com/autark/pair#482913071";
+        String old = "https://metajarvis.teydralab.com/autark/pair#482913076";
         int[] argb = argb(encode(old, 240), 1080, 1600, 400, 700);
         equal(old, QrDecode.fromArgb(argb, 1080, 1600));
-        equal("482913071", ConnectionAddress.scanned(QrDecode.fromArgb(argb, 1080, 1600)));
+        equal("482913076", ConnectionAddress.scanned(QrDecode.fromArgb(argb, 1080, 1600)));
         // A QR of another host decodes, but is no pair code.
-        String foreign = "https://evil.test/autark/pair/#482913071";
+        String foreign = "https://evil.test/autark/pair/#482913076";
         int[] other = argb(encode(foreign, 240), 600, 600, 180, 180);
         equal(foreign, QrDecode.fromArgb(other, 600, 600));
         check(ConnectionAddress.scanned(QrDecode.fromArgb(other, 600, 600)) == null);

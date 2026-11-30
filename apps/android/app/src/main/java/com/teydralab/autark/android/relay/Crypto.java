@@ -1,6 +1,8 @@
 // Owns: the exact primitives Autark's PCs use for the meeting server and the peer channel (Ed25519 device keys,
 // X25519, HKDF-SHA256, AES-256-GCM with counter nonces, base64url without padding), byte for byte as
-// the desktop's link core apps/desktop/src/shared/link (crypto, handshake, channel, seal; vectors: test/relay/LinkVectorsTest). Never: stores keys or logs them.
+// the desktop's link core apps/desktop/src/shared/link (crypto, handshake, channel, seal; vectors: test/relay/LinkVectorsTest),
+// and the two codes of identity-sync P5 (shared/company/codes.ts: the Company ID and a user's Personal ID, 9 digits with a
+// Luhn check digit; vectors: test/relay/CompanyVectorsTest). Never: stores keys or logs them.
 package com.teydralab.autark.android.relay;
 
 import java.nio.charset.StandardCharsets;
@@ -58,20 +60,39 @@ public final class Crypto {
     /** The device fingerprint: sha256 (hex) of the raw Ed25519 public key. */
     public static String fingerprint(byte[] publicKey) { return hex(sha256(publicKey)); }
 
-    /** The 9-digit Remote ID of a fingerprint (remote/id.ts): 8 digits from a hash plus a Luhn check digit. */
-    public static String remoteId(String fingerprint) {
-        byte[] digest = sha256(utf8("wf-remote-id-v1|" + fingerprint.toLowerCase(java.util.Locale.ROOT)));
+    /** The 9 digits of `text` (shared/company/codes.ts codeOf): 8 from its SHA-256, then the Luhn check digit. */
+    public static String codeOf(String text) {
+        byte[] digest = sha256(utf8(text));
         long high = ((digest[0] & 0xffL) << 24) | ((digest[1] & 0xffL) << 16) | ((digest[2] & 0xffL) << 8) | (digest[3] & 0xffL);
         String all = String.format(java.util.Locale.ROOT, "%010d", high * 4 + (digest[4] & 3));
         String payload = all.substring(all.length() - 8);
+        return payload + luhn(payload);
+    }
+
+    /** The Luhn check digit of a digit string. */
+    static int luhn(String payload) {
         int sum = 0;
         for (int i = 0; i < payload.length(); i++) {
             int digit = payload.charAt(payload.length() - 1 - i) - '0';
             if (i % 2 == 0) { digit *= 2; if (digit > 9) digit -= 9; }
             sum += digit;
         }
-        return payload + ((10 - (sum % 10)) % 10);
+        return (10 - (sum % 10)) % 10;
     }
+
+    /** True when the last of these 9 digits is the Luhn check digit of the first 8 (a typed code without a typo). */
+    public static boolean codeOk(String digits) {
+        return digits != null && digits.matches("\\d{9}") && luhn(digits.substring(0, 8)) == digits.charAt(8) - '0';
+    }
+
+    /** The 9-digit Remote ID of a fingerprint (remote/id.ts): 8 digits from a hash plus a Luhn check digit. */
+    public static String remoteId(String fingerprint) { return codeOf("wf-remote-id-v1|" + fingerprint.toLowerCase(java.util.Locale.ROOT)); }
+
+    /** The Company ID of a company key (raw Ed25519 public key, base64url): the Remote ID of its fingerprint. */
+    public static String companyId(String companyPub) { return remoteId(fingerprint(fromB64url(companyPub))); }
+
+    /** The Personal ID ("My ID") of user `n` in the company with this key. */
+    public static String personalId(String companyPub, long n) { return codeOf("wf-personal-id-v1|" + companyPub + "|" + n); }
 
     // ------------------------------------------------------------------ Ed25519 device key
 

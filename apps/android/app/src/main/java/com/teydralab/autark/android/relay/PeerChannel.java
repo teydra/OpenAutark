@@ -2,13 +2,15 @@
 // transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (shared/link/channel.ts:
 // [u64 counter][ciphertext‖tag], counters strictly increasing), over one Pipe (F29 stage 1): a meeting-server tunnel, or
 // this phone's own socket straight to the PC's peer listener – the same handshake and frames either way. Byte for byte as
-// the desktop's link core: apps/desktop/test/link-vectors/link-v1.json, checked by test/relay/LinkVectorsTest.
+// the desktop's link core: apps/desktop/test/link-vectors/link-v1.json, checked by test/relay/LinkVectorsTest. identity-sync
+// P5 (30.11.2026): the hello carries this phone's signed list row (`rows: [row]`) once it has one (relay/Membership).
 // Never: accepts a PC key other than the paired one, or a text frame after the handshake.
 package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -36,22 +38,34 @@ public final class PeerChannel implements Pipe.Listener {
 
     /** Runs the handshake as the dialing side over `tunnel` (a tunnel or a direct pipe); the PC must prove the key `pcPublicKey`. */
     public static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener) throws IOException {
-        return connect(tunnel, seed, deviceId, pcPublicKey, listener, Crypto.x25519Pair(), Crypto.random(16));
+        return connect(tunnel, seed, deviceId, pcPublicKey, listener, null);
     }
 
-    /** The same with a given ephemeral pair ([0] private, [1] public) and nonce (the link vectors: test/relay/LinkVectorsTest). */
+    /** The same with this phone's signed list row in the hello (identity-sync P5: `rows: [row]`, so a PC that has not heard of
+     *  this phone takes it; not in the transcript, a PC from before ignores it); null: no `rows` field at all. */
+    public static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, Map<String, Object> row) throws IOException {
+        return connect(tunnel, seed, deviceId, pcPublicKey, listener, Crypto.x25519Pair(), Crypto.random(16), row);
+    }
+
+    /** With a given ephemeral pair ([0] private, [1] public) and nonce (the link vectors: test/relay/LinkVectorsTest, CompanyVectorsTest). */
     static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, byte[][] eph, byte[] nonce) throws IOException {
+        return connect(tunnel, seed, deviceId, pcPublicKey, listener, eph, nonce, null);
+    }
+
+    static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener, byte[][] eph, byte[] nonce, Map<String, Object> row) throws IOException {
         PeerChannel channel = new PeerChannel(tunnel);
         channel.listener = listener;
         tunnel.listen(channel);
         if (tunnel.isClosed()) throw new IOException("The tunnel closed.");
         byte[] pub = Crypto.ed25519Public(seed);
         // "p": the link protocol (shared/api/protocol.ts LINK_PROTOCOL; identity-sync P2, 30.11.2026) – a PC from before ignores it
-        tunnel.sendText(Json.write(Json.map("t", "hello", "v", 1, "p", 2, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce))));
+        Map<String, Object> hello = Json.map("t", "hello", "v", 1, "p", 2, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce));
+        if (row != null) hello.put("rows", Collections.singletonList(row));
+        tunnel.sendText(Json.write(hello));
         Object reply;
         try { reply = channel.handshake.poll(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); reply = null; }
-        if (!(reply instanceof String)) { tunnel.close(); throw new IOException("Your PC did not answer the handshake."); }
+        if (!(reply instanceof String)) { tunnel.close(); throw new IOException("The device did not answer the handshake."); }
         Map<String, Object> welcome;
         try { welcome = Json.object((String) reply); } catch (IllegalArgumentException error) { tunnel.close(); throw new IOException("Bad handshake answer."); }
         byte[] pubS = key32(Json.str(welcome, "pub"));
@@ -59,12 +73,12 @@ public final class PeerChannel implements Pipe.Listener {
         String sig = Json.str(welcome, "sig");
         if (!"welcome".equals(welcome.get("t")) || pubS == null || ephS == null || sig == null || !Arrays.equals(pubS, pcPublicKey)) {
             tunnel.close();
-            throw new IOException("This is not the paired PC.");
+            throw new IOException("This is not the paired device.");
         }
         byte[] hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), pub, eph[1], nonce, pubS, ephS));
         if (!Crypto.verify(pubS, Crypto.concat(Crypto.utf8("server"), hash), Crypto.fromB64url(sig))) {
             tunnel.close();
-            throw new IOException("The PC's signature is not valid.");
+            throw new IOException("The device's signature is not valid.");
         }
         byte[] okm = Crypto.hkdf(Crypto.x25519(eph[0], ephS), hash, "wf-peer-v1 keys", 64);
         channel.sendKey = Arrays.copyOfRange(okm, 0, 32);

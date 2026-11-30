@@ -1,6 +1,9 @@
-// Owns: this phone's one connection to Autark's meeting server (services/remote-relay, protocol v1) – registration
-// with the phone's own device key, the PCs it pins (B-078: every PC of the company it belongs to, in the order the app
-// keeps them), presence of those PCs, finding a PC by Remote ID, sealed pairing requests and tunnels it opens –
+// Owns: this phone's one connection to Autark's meeting server (services/remote-relay) – registration with the phone's
+// own device key and the PCs it pins (B-078: every PC of the company it belongs to, in the order the app keeps them);
+// identity-sync P5: with protocol 2 when the server offers it (`max` ≥ 2) and the phone has its company certificate, so
+// the server shows it every device of its company (Presence: pinned PCs and those "mates", each checked) –, presence,
+// finding the devices of a company by a code (a Company ID or My ID, each entry's certificate checked – Proofs) or a wake
+// helper by its key, sealed pairing requests and tunnels it opens –
 // mirroring the PC side (rendezvous/relay-client.ts). B-084: every frame counts as traffic (the server's pings too); a
 // connection silent for 65 s ends, probe() ends one that does not answer a ping within 2 s, and a dead one is killed.
 // identity-sync P1 (30.11.2026): the server's text beat (with every 30 s ping) is echoed – inbound data that keeps its host awake.
@@ -43,13 +46,17 @@ public final class RelayLink implements WebSocketClient.Listener {
         public final String fingerprint;
         public final byte[] publicKey;
         public final String box;
-        Found(String fingerprint, byte[] publicKey, String box) { this.fingerprint = fingerprint; this.publicKey = publicKey; this.box = box; }
+        /** Its company certificate, which proves the code it was found under (null: a wake helper found by its key, findKey). */
+        public final Proofs.Cert cert;
+        Found(String fingerprint, byte[] publicKey, String box, Proofs.Cert cert) { this.fingerprint = fingerprint; this.publicKey = publicKey; this.box = box; this.cert = cert; }
     }
 
     private final byte[] seed;
     private final byte[] publicKey;
-    /** fingerprint → raw Ed25519 key of each pinned PC, in the app's order. */
-    private final Map<String, byte[]> pins;
+    /** The pinned PCs and (P5, protocol 2) the other devices of the company online now, with their box keys. */
+    private final Presence presence;
+    /** P5: this phone's certificate and numbers for a protocol-2 hello (null: protocol 1 only). */
+    private final Membership company;
     private final Events events;
     private final byte[][] box = Crypto.x25519Pair();
     private final String boxPub = Crypto.b64url(box[1]);
@@ -58,15 +65,17 @@ public final class RelayLink implements WebSocketClient.Listener {
     private final AtomicInteger nextRef = new AtomicInteger(1);
     private final CompletableFuture<Boolean> ready = new CompletableFuture<>();
     private volatile WebSocketClient socket;
-    /** Box keys of the pinned PCs online now. */
-    private final Map<String, String> boxes = new ConcurrentHashMap<>();
     private volatile boolean down;
 
     /** `pins`: fingerprint → key of the PCs this phone belongs to (empty while pairing: nothing pinned). */
-    public RelayLink(byte[] seed, Map<String, byte[]> pins, Events events) {
+    public RelayLink(byte[] seed, Map<String, byte[]> pins, Events events) { this(seed, pins, null, events); }
+
+    /** With `company` (P5): a server of protocol 2 gets the certificate in the hello and shows this phone every device of its company. */
+    public RelayLink(byte[] seed, Map<String, byte[]> pins, Membership company, Events events) {
         this.seed = seed;
         this.publicKey = Crypto.ed25519Public(seed);
-        this.pins = new java.util.LinkedHashMap<>(pins);
+        this.company = company;
+        this.presence = new Presence(pins, company == null ? null : company.companyPub);
         this.events = events;
     }
 
@@ -80,11 +89,14 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     public boolean isUp() { return !down && ready.isDone(); }
 
-    /** True when the server reported a pinned PC online (with a box key its device key signed). */
-    public boolean pcOnline() { return !boxes.isEmpty(); }
+    /** True when the server reported a pinned PC or a device of the company online (with a box key its device key signed). */
+    public boolean pcOnline() { return presence.any(); }
 
-    /** True when the server reported the pinned PC `fp` online. */
-    public boolean online(String fp) { return fp != null && boxes.containsKey(fp); }
+    /** True when the server reported the pinned PC (or device of the company) `fp` online. */
+    public boolean online(String fp) { return presence.online(fp); }
+
+    /** P5: the unpinned devices of the company online now (fingerprint → raw key, in the order they came; empty under protocol 1). */
+    public Map<String, byte[]> mates() { return presence.mates(); }
 
     /** Ends the connection when nothing arrived for 65 s (the server pings every 30 s). */
     public void checkAlive() {
@@ -109,30 +121,47 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     // ------------------------------------------------------------------ requests
 
-    /** The PCs that accept requests under this Remote ID (key checked against the ID or its code chain, box signed by that key). */
-    public List<Found> find(String remoteId) throws IOException {
-        Map<String, Object> reply = ask(Json.map("t", "find", "id", remoteId), 10_000);
-        List<Found> out = new ArrayList<>();
-        Object entries = reply.get("entries");
-        if (!(entries instanceof List)) return out;
-        for (Object item : (List<?>) entries) {
-            if (!(item instanceof Map) || out.size() >= 4) continue;
-            @SuppressWarnings("unchecked") Map<String, Object> entry = (Map<String, Object>) item;
-            String pub = Json.str(entry, "pub");
-            if (pub == null) continue;
-            byte[] key;
-            try { key = Crypto.fromB64url(pub); } catch (IllegalArgumentException error) { continue; }
-            if (key.length != 32 || !boxSigned(key, Json.str(entry, "box"), Json.str(entry, "boxSig"))) continue;
-            String fp = Crypto.fingerprint(key);
-            Object chain = entry.get("chain"); // B-084: a PC of the same person answers for the person code with its chain
-            if (Crypto.remoteId(fp).equals(remoteId) || (chain instanceof Map && CodeChain.belongs(remoteId, fp, Json.write(chain)))) {
-                out.add(new Found(fp, key, Json.str(entry, "box")));
-            }
+    /** The devices that accept requests under this code (a Company ID or My ID, P5): box signed by the device's key, its
+     *  certificate signed by the company key for that key and proving the code (Proofs.proves) – entries without one are
+     *  devices from before and skipped; for a My ID that person's own devices come before the CEOs' devices answering for it. */
+    public List<Found> find(String code) throws IOException {
+        List<Found> own = new ArrayList<>(), others = new ArrayList<>();
+        for (Map<String, Object> entry : entries(code)) {
+            byte[] key = signedKey(entry);
+            Proofs.Cert cert = Proofs.proves(entry, Json.str(entry, "pub"), code);
+            if (cert == null) continue;
+            long as = Proofs.n(entry.get("as"));
+            (as == 0 || as == cert.user ? own : others).add(new Found(Crypto.fingerprint(key), key, Json.str(entry, "box"), cert));
         }
+        own.addAll(others);
+        return own;
+    }
+
+    /** The device with exactly this key, waiting under its own key's Remote ID – a closed PC's wake helper (relay/Wake; it
+     *  registers without a certificate) – or null when it is not there. */
+    public Found findKey(byte[] key) throws IOException {
+        String fp = Crypto.fingerprint(key);
+        for (Map<String, Object> entry : entries(Crypto.remoteId(fp))) if (java.util.Arrays.equals(signedKey(entry), key)) return new Found(fp, key, Json.str(entry, "box"), null);
+        return null;
+    }
+
+    /** A find's entries (at most 4) whose box their own key signed. */
+    private List<Map<String, Object>> entries(String id) throws IOException {
+        Object entries = ask(Json.map("t", "find", "id", id), 10_000).get("entries");
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (entries instanceof List) for (Object item : (List<?>) entries) if (item instanceof Map && out.size() < 4 && signedKey(cast(item)) != null) out.add(cast(item));
         return out;
     }
 
-    /** One sealed message to a PC found by Remote ID and its opened reply. */
+    /** The raw key of a find entry whose box that key signed, else null. */
+    private static byte[] signedKey(Map<String, Object> entry) {
+        String pub = Json.str(entry, "pub");
+        byte[] key;
+        try { key = pub == null || pub.length() > 64 ? null : Crypto.fromB64url(pub); } catch (IllegalArgumentException error) { return null; }
+        return key != null && key.length == 32 && boxSigned(key, Json.str(entry, "box"), Json.str(entry, "boxSig")) ? key : null;
+    }
+
+    /** One sealed message to a device found by its code and its opened reply. */
     public Map<String, Object> request(Found pc, Object body, long timeoutMs) throws IOException {
         byte[][] eph = Crypto.x25519Pair();
         byte[] boxRaw = Crypto.fromB64url(pc.box);
@@ -149,10 +178,10 @@ public final class RelayLink implements WebSocketClient.Listener {
         return Json.object(new String(plain, java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    /** A tunnel to the pinned PC `fp`; the opener's ephemeral key is signed with this phone's device key. */
+    /** A tunnel to the pinned PC (or device of the company) `fp`; the opener's ephemeral key is signed with this phone's device key. */
     public Tunnel open(String fp) throws IOException {
-        String box = fp == null ? null : boxes.get(fp);
-        if (box == null) throw new IOException("Your PC is not online at the meeting server.");
+        String box = presence.box(fp);
+        if (box == null) throw new IOException("This device is not online at the meeting server.");
         byte[][] eph = Crypto.x25519Pair();
         byte[] boxRaw = Crypto.fromB64url(box);
         byte[] okm = Crypto.hkdf(Crypto.x25519(eph[0], boxRaw), Crypto.concat(eph[1], boxRaw), TUNNEL_INFO, 64);
@@ -192,7 +221,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         } catch (ExecutionException error) {
             throw new IOException("The meeting server connection ended.");
         } catch (TimeoutException error) {
-            throw new IOException("No answer in time. This PC may be switched off or Autark is not running on it. Switch it on, or use the ID of another PC.");
+            throw new IOException("No answer in time. The device may be switched off or Autark is not running on it. Try again, or open Autark on another device of the company.");
         } finally {
             pending.remove(ref);
         }
@@ -201,7 +230,7 @@ public final class RelayLink implements WebSocketClient.Listener {
     /** What a person reads when the meeting server refuses a request (25.11.2026): the code in words, never raw. */
     static String refusal(String code) {
         if ("unavailable".equals(code) || "offline".equals(code) || "not-found".equals(code))
-            return "This PC is not online right now. Switch it on, or use the ID of another PC.";
+            return "This device is not online right now. Try again in a moment, or open Autark on another device of the company.";
         return "The meeting server could not complete this (" + code + "). Try again in a moment.";
     }
 
@@ -222,11 +251,7 @@ public final class RelayLink implements WebSocketClient.Listener {
             case "challenge": {
                 String n = Json.str(frame, "n");
                 if (n == null || n.length() > 64) { close(); return; }
-                List<Object> peers = new ArrayList<>(pins.keySet());
-                sendJson(Json.map("t", "hello", "v", 1, "pub", Crypto.b64url(publicKey),
-                        "sig", Crypto.b64url(Crypto.sign(seed, Crypto.utf8("wf-relay-v1|hello|" + n))),
-                        "box", boxPub, "boxSig", Crypto.b64url(Crypto.sign(seed, Crypto.utf8("wf-relay-v1|box|" + boxPub))),
-                        "peers", peers, "findable", false));
+                sendJson(hello(n, Proofs.n(frame.get("max")) >= 2));
                 return;
             }
             case "ready": {
@@ -237,7 +262,7 @@ public final class RelayLink implements WebSocketClient.Listener {
             }
             case "presence":
                 if (Boolean.TRUE.equals(frame.get("online"))) seen(frame);
-                else if (frame.get("fp") instanceof String && boxes.remove((String) frame.get("fp")) != null) events.presence(false);
+                else if (presence.gone(Json.str(frame, "fp"))) events.presence(false);
                 return;
             case "closed": {
                 Tunnel tunnel = tunnels.remove((int) Json.num(frame, "tid", -1));
@@ -264,14 +289,18 @@ public final class RelayLink implements WebSocketClient.Listener {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> cast(Object value) { return (Map<String, Object>) value; }
 
-    private void seen(Map<String, Object> entry) {
-        String fp = Json.str(entry, "fp");
-        byte[] pub = fp == null ? null : pins.get(fp);
-        if (pub == null) return;
-        String box = Json.str(entry, "box");
-        if (!boxSigned(pub, box, Json.str(entry, "boxSig"))) return;
-        boolean was = boxes.put(fp, box) != null;
-        if (!was) events.presence(true);
+    private void seen(Map<String, Object> entry) { if (presence.seen(entry)) events.presence(true); }
+
+    /** The registration: protocol 1 with the pins; P5 – the server speaks protocol 2 (`max` ≥ 2) and this phone has a
+     *  certificate – protocol 2 with the certificate, the user it answers for and no removals as well (the pins stay). */
+    Map<String, Object> hello(String n, boolean v2) {
+        boolean company = v2 && this.company != null;
+        Map<String, Object> hello = Json.map("t", "hello", "v", company ? 2 : 1, "pub", Crypto.b64url(publicKey),
+                "sig", Crypto.b64url(Crypto.sign(seed, Crypto.utf8("wf-relay-v1|hello|" + n))),
+                "box", boxPub, "boxSig", Crypto.b64url(Crypto.sign(seed, Crypto.utf8("wf-relay-v1|box|" + boxPub))),
+                "peers", presence.pinned(), "findable", false);
+        if (company) { hello.put("cert", this.company.cert); hello.put("users", java.util.Collections.singletonList(this.company.user)); hello.put("removed", new ArrayList<Object>()); }
+        return hello;
     }
 
     static boolean boxSigned(byte[] pub, String box, String boxSig) {
@@ -291,7 +320,7 @@ public final class RelayLink implements WebSocketClient.Listener {
     @Override public void closed(String reason) {
         if (down) return;
         down = true;
-        boxes.clear();
+        presence.clear();
         ready.completeExceptionally(new IOException(reason));
         for (CompletableFuture<Map<String, Object>> future : new ArrayList<>(pending.values())) future.completeExceptionally(new IOException(reason));
         for (Tunnel tunnel : new ArrayList<>(tunnels.values())) tunnel.ended();
