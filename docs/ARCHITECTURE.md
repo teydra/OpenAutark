@@ -159,7 +159,10 @@ company's is `<data>/workspace`.
 **One watcher** (`root/watcher.ts`) watches `<data>` by OS events (no polling). Each entry has one owner that
 registers with it; the app's own writes are recognised (`root/marks.ts`) and not reported back. Text files the app
 writes and others may edit at the same time go through `root/text-doc.ts` (atomic writes; an unusable edit is kept
-as `<name>.rejected.md` with a quiet notice, `root/notice.ts`).
+as `<name>.rejected.md` with a quiet notice, `root/notice.ts`). A file the app reads as a value – `connectors/mcp.json`
+and `mail.json`, `theme.css`, `pages/*`, own `prompts/*.md` – is an `OpenFile` (`root/open-file.ts`, Einfach-Runde 2):
+an edit that breaks it keeps its last good value in use, and STATUS.md names the file and the problem until it passes
+again (settings.json, SYSTEM.md and the security texts keep their own last good state, see below).
 
 **settings.json rules** (`settings/schema.ts`, `read.ts`, `service.ts`): one table (`schema.ts`) lists every section and
 key – purpose, options or range, pattern, default – and everything else is built from it: the file text
