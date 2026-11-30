@@ -28,7 +28,7 @@ export function settingsNavHeader(): HeaderProps {
     title: 'Settings',
     search: {
       label: 'Search settings', placeholder: 'Search settings', open: searchOpen.value || query !== '', query,
-      onQuery: (text) => { settingsSearch.value = text; if (text.trim()) wantSettingsWords(); },
+      onQuery: (text) => { settingsSearch.value = text; wantSettingsWords(text.trim() !== ''); }, // its lists only while it holds text
       onOpenChange: (open) => { searchOpen.value = open; },
       onSubmit: (text) => {
         if (nextSearchHit()) return;

@@ -1,5 +1,5 @@
 // Pure team view helpers (src/ui/team/model.ts): org tree with cycle safety and "most used" ranking, grouping by
-// space, status lines, search, the archived list and run item pairing.
+// space, status lines, search and run item pairing (the archived list is a filter of the store's one agent list: one-source-16.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import type { RunItem } from '../../../src/shared/model/runs.ts';
 import type { OrgEntry } from '../../../src/ui/team/model.ts';
 import {
-  activeSpace, agentStatusLine, applyArchived, buildOrg, countReports, effectiveStatus, groupBySpace, interactionScores, matchesAgent, previewData,
+  activeSpace, agentStatusLine, buildOrg, countReports, effectiveStatus, groupBySpace, interactionScores, matchesAgent, previewData,
   reportSpace, runEntries, teamHeadline,
 } from '../../../src/ui/team/model.ts';
 
@@ -181,17 +181,4 @@ test('previewData formats and truncates', () => {
   assert.equal(previewData('plain'), 'plain');
   assert.equal(previewData({ a: 1 }), '{\n  "a": 1\n}');
   assert.equal(previewData('x'.repeat(10), 5), 'xxxx…');
-});
-
-test('applyArchived: an archived agent comes in newest first, a restored one goes out, active ones never join', () => {
-  const one = agent('ag_1', { archivedAt: 10 });
-  const two = agent('ag_2', { archivedAt: 20 });
-  let list = applyArchived([], one);
-  list = applyArchived(list, two);
-  assert.deepEqual(list.map((entry) => entry.id), ['ag_2', 'ag_1']);
-  list = applyArchived(list, { ...one, archivedAt: 30 });
-  assert.deepEqual(list.map((entry) => entry.id), ['ag_1', 'ag_2'], 'archived again: moved to the top, not doubled');
-  list = applyArchived(list, { ...one, archivedAt: undefined });
-  assert.deepEqual(list.map((entry) => entry.id), ['ag_2'], 'restored: out');
-  assert.deepEqual(applyArchived(list, agent('ag_3')).map((entry) => entry.id), ['ag_2'], 'active agents never join');
 });

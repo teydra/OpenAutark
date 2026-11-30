@@ -33,7 +33,8 @@ import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { DESTINATIONS } from '../lib/vocab.ts';
-import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations, drafts } from '../lib/store.ts';
+import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations } from '../lib/store.ts';
+import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { go, navigate } from '../lib/router.ts';
@@ -162,7 +163,6 @@ export function ChatList() {
   const [hits, setHits] = useState<Hit[]>([]);
   useEffect(() => () => { search.value = { open: false, query: '' }; }, []); // a list shown again starts without a search
   const activeId = activeConversationId.value;
-  const draftMap = drafts.value;
   const q = query.trim().toLowerCase();
 
   // Message-text search (debounced, only for 3+ characters).
@@ -174,8 +174,8 @@ export function ChatList() {
     return () => clearTimeout(timer);
   }, [q]);
 
-  const all = conversations.value
-    .map((chat) => (draftMap[chat.id] && chat.id !== activeId ? { ...chat, draft: draftMap[chat.id] } : { ...chat, draft: undefined }));
+  // the draft as its field holds it (composer/draft.ts – the one place a draft lives); the open chat's own field shows it
+  const all = conversations.value.map((chat) => ({ ...chat, draft: (chat.id !== activeId && draftText(chat.id)) || undefined }));
   // what the row shows: its name and its second line – a draft too ("Draft: …"), not only the last message
   const matches = (chat: ConversationSummary) => !q || chatTitle(chat).toLowerCase().includes(q) || previewText(chat).toLowerCase().includes(q);
   const section = (name: ListSection) => order(all.filter((chat) => listSection(chat) === name && !isThread(chat) && matches(chat)));

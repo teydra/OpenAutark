@@ -20,7 +20,8 @@ import { settings, updateSettings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
 import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, removeNote, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
-import { act, CLEAR, Group, Note, Row, Toggle, useAsync, useBusy } from './controls.tsx';
+import { act, CLEAR, Group, Note, Row, Toggle, useAsync, useBusy, useLive } from './controls.tsx';
+import { calendarSourceList } from '../tasks/calendar-sources.ts';
 
 const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
 
@@ -233,16 +234,16 @@ function ConnectAccount(props: { kind: Account; view: GoogleView; link: string |
 }
 
 export function CalendarsGroup() {
-  const list = useAsync(() => (can('calendar.sources') ? rpc.call('calendar.sources') : Promise.resolve([] as CalendarSource[])), []);
+  const list = useLive(calendarSourceList); // the Tasks page's list too (tasks/calendar-sources.ts): read again on 'calendar.sources'
   const google = useAsync(async () => googleView(can('calendar.google') ? await rpc.call('calendar.google') : undefined), []);
   const microsoft = useAsync(async () => googleView(can('calendar.microsoft') ? await rpc.call('calendar.microsoft') : undefined), []);
   const [links, setLinks] = useState<Partial<Record<Account, string>>>({});
   const [busy, run] = useBusy();
   useEffect(() => {
-    const reload = () => { void list.reload(); void google.reload(); void microsoft.reload(); };
-    const offs = [rpc.on('calendar.sources', reload), rpc.on('settings.updated', () => { void google.reload(); void microsoft.reload(); })]; // a reconnect: useAsync
+    const reload = () => { void google.reload(); void microsoft.reload(); };
+    const offs = [rpc.on('calendar.sources', reload), rpc.on('settings.updated', reload)]; // a reconnect: useAsync; the sources follow themselves
     return () => offs.forEach((off) => off());
-  }, [list.reload, google.reload, microsoft.reload]);
+  }, [google.reload, microsoft.reload]);
   const sources = list.data ?? [];
   const views = { google: google.data ?? googleView(undefined), microsoft: microsoft.data ?? googleView(undefined) };
   const reloads = { google: google.reload, microsoft: microsoft.reload };
@@ -252,7 +253,7 @@ export function CalendarsGroup() {
   return (
     <Group title="Calendars"
       actions={can('calendar.sync') && sources.length > 0 && (
-        <button type="button" class="button ghost small" disabled={busy || syncing} onClick={() => void run(async () => { list.set(await rpc.call('calendar.sync', {})); })}>
+        <button type="button" class="button ghost small" disabled={busy || syncing} onClick={() => void run(async () => { for (const source of await rpc.call('calendar.sync', {})) calendarSourceList.put(source); })}>
           {syncing ? 'Syncing…' : 'Sync now'}
         </button>
       )}>

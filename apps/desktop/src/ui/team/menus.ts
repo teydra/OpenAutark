@@ -19,7 +19,7 @@ import { rpc } from '../lib/rpc.ts';
 import { go, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
-import { agents, isMobile, removeById, upsertById, upsertChat } from '../lib/store.ts';
+import { allAgents, isMobile, upsertById, upsertChat } from '../lib/store.ts';
 import { dropPerson, upsertPerson } from '../lib/people.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { directReachable, messageMember, openDirect } from '../chat/direct.ts';
@@ -57,7 +57,7 @@ async function archiveAgent(agent: Agent): Promise<void> {
   if (!ok) return;
   try {
     await rpc.call('agents.archive', { id: agent.id });
-    removeById(agents, agent.id);
+    upsertById(allAgents, { ...agent, archivedAt: Date.now() }); // archived at once; its 'agent.upserted' brings the PC's row
     const current = route.value;
     if (current.view === 'team' && current.agentId === agent.id) navigate({ view: 'team' }, { replace: true });
   } catch (error) {
@@ -66,7 +66,7 @@ async function archiveAgent(agent: Agent): Promise<void> {
 }
 
 async function restoreAgent(agent: Agent): Promise<void> {
-  try { upsertById(agents, await rpc.call('agents.restore', { id: agent.id })); } catch (error) { toastError(error, 'Could not restore'); }
+  try { upsertById(allAgents, await rpc.call('agents.restore', { id: agent.id })); } catch (error) { toastError(error, 'Could not restore'); }
 }
 
 export function agentMenu(agent: Agent): MenuSection[] {

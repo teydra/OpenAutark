@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { newId } from '../../shared/ids.ts';
 import { kindForName } from '../../shared/model/key-values.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Button, Icon } from '../lib/ui.tsx';
@@ -110,12 +111,7 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
     props.onSaved();
     return { text: lines.join(' '), tone: failed ? 'error' : 'ok' };
   });
-  const pick = (event: Event) => {
-    const input = event.currentTarget as HTMLInputElement;
-    const files = [...(input.files ?? [])];
-    input.value = '';
-    if (files.length) importFiles(files);
-  };
+  const pick = () => void pickFiles({ multiple: true }).then((files) => { if (files.length) importFiles(files); });
   const carriesFiles = (event: DragEvent) => canImport && Boolean(event.dataTransfer?.types.includes('Files'));
   const sources = useContextMenu(() => exportMenu((address) => {
     navigator.clipboard.writeText(address).then(() => setLine({ text: `Copied ${address} – open it in that browser`, tone: 'ok' }), (error: unknown) => setLine({ text: errorText(error), tone: 'error' }));
@@ -135,10 +131,7 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
               <BandFoot line={line?.text ?? BAND_HINT} tone={line?.tone ?? 'muted'}>
                 <Button variant="primary" class="small" busy={busy === 'add'} disabled={!ready.length || busy !== ''} onClick={add}>Add</Button>
                 {canImport && (
-                  <label class="button secondary small">
-                    Choose file…
-                    <input type="file" hidden multiple onChange={pick} />
-                  </label>
+                  <button type="button" class="button secondary small" onClick={pick}>Choose file…</button>
                 )}
                 <button type="button" class="button ghost small secret-band-more" onClick={() => props.onForm(true)}>Login, card or fields…</button>
               </BandFoot>

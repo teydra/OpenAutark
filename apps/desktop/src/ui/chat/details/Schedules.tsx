@@ -4,26 +4,25 @@
 // · Ended – the one rule of tasks/schedule-state.ts), the level when not Normal, whose it is. The row's right-click menu:
 // Pause/Resume, Edit (the person's own scheduled message: the composer opens in schedule mode with it,
 // composer/schedule-mode.ts) and Delete. A message is scheduled from the composer ("Schedule…"); an agent sets up its own
-// ("send this every Monday at 9"). Kept fresh by schedule.upserted / schedule.removed events and loaded again after every
-// reconnect (lib/use-load.ts).
-// Owns: the list. Never: builds specs or creates schedules.
+// ("send this every Monday at 9"). This chat's rows are the window's one schedule list (tasks/schedules.ts – a liveList kept
+// fresh by schedule.upserted / schedule.removed and read again after every reconnect, Einfach-Runde 2 point 15) by chat.
+// Owns: the panel. Never: builds specs or creates schedules.
 
-import { useEffect, useState } from 'preact/hooks';
 import type { Schedule } from '../../../shared/model/tasks.ts';
 import { fullDate, locale, resetTime, time } from '../../lib/format.ts';
-import { errorText, rpc } from '../../lib/rpc.ts';
+import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agentName, isMobile } from '../../lib/store.ts';
 import { setChatPanel } from '../../lib/shell-state.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { confirm, Icon, Spinner } from '../../lib/ui.tsx';
 import type { IconName } from '../../lib/ui.tsx';
-import { useLoad } from '../../lib/use-load.ts';
 import { useContextMenu } from '../../lib/context-menu.tsx';
 import { editableSchedule } from '../composer/schedule-form.ts';
 import { editSchedule, localZone } from '../composer/schedule-mode.ts';
 import { repeats, ruleLine } from '../composer/schedule-rule.ts';
 import { byNextRun, scheduleState, type ScheduleState } from '../../tasks/schedule-state.ts';
+import { scheduleList } from '../../tasks/schedules.ts';
 
 /** The meta line of a schedule without a next run (the one state rule: tasks/schedule-state.ts). */
 export const STATE_TEXT: Record<Exclude<ScheduleState, 'next'>, string> = { none: 'No next run', paused: 'Paused', ended: 'Ended' };
@@ -42,24 +41,11 @@ export function whenText(ms: number, now = Date.now()): string {
   return resetTime(ms);
 }
 
-function useChatSchedules(conversationId: string, allowed: boolean) {
-  const [list, setList] = useState<Schedule[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => setList(null), [conversationId]); // another chat: never the last one's rows
-  useLoad(() => {
-    if (!allowed) return;
-    let alive = true;
-    rpc.call('schedules.list', { conversationId })
-      .then((items) => { if (alive) { setList(items); setError(null); } })
-      .catch((err) => { if (alive) setError(errorText(err)); });
-    const offUpsert = rpc.on('schedule.upserted', (schedule) => {
-      if (schedule.conversationId !== conversationId) return;
-      setList((current) => [...(current ?? []).filter((entry) => entry.id !== schedule.id), schedule]);
-    });
-    const offRemove = rpc.on('schedule.removed', ({ id }) => setList((current) => current?.filter((entry) => entry.id !== id) ?? current));
-    return () => { alive = false; offUpsert(); offRemove(); };
-  }, [conversationId, allowed]);
-  return { list, error };
+/** This chat's schedules from the one list (null until it answered). */
+function useChatSchedules(conversationId: string, allowed: boolean): { list: Schedule[] | null; error: string | null } {
+  const all = scheduleList.use(allowed);
+  const loaded = scheduleList.loaded.value;
+  return { list: allowed && loaded ? all.filter((entry) => entry.conversationId === conversationId) : null, error: loaded ? null : scheduleList.error.value };
 }
 
 function ScheduleRow(props: { schedule: Schedule }) {

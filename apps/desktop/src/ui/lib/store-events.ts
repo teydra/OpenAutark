@@ -14,10 +14,10 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activeConversationId, activity, agents, archivedAgents, conversations, dropMessage, forgetChat, loadAll, models,
-  putMessage, removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  accounts, activeConversationId, activity, allAgents, conversations, dropMessage, forgetChat, loadAll, models,
+  putMessage, removeById, route, settings, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
-import { onForYouList } from '../../shared/model/todo-later.ts';
+import { dropTask, putTask } from './task-map.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import type { Route } from './router.ts';
@@ -51,14 +51,6 @@ export function atToastTarget(
 ): boolean {
   if (at.view === 'chat') return item.conversationId === at.id;
   return at.view === 'tasks' && item.taskId !== undefined && (!item.conversationId || list.some((task) => task.id === item.taskId));
-}
-
-/**
- * On the For-you list – the same rule as the runtime's todos.list (tasks/repo.ts todos): the person's own
- * unfinished to-dos, in a quest or not (shared/model/todo-later.ts onForYouList); "Later" is a time, never a wait.
- */
-function isOpenTodo(task: TaskView): boolean {
-  return onForYouList(task);
 }
 
 /** setTimeout's longest reliable delay is ~24.8 days; the clock re-arms after a day at most. */
@@ -99,22 +91,15 @@ export function wireEvents(): void {
 
   // tasks
   rpc.on('task.upserted', (task) => {
-    if (task.status === 'done' || task.status === 'dropped') {
-      removeById(tasks, task.id);
-      dismissToastsWhere((toast) => toast.taskId === task.id); // answered elsewhere (phone, an agent): its toast goes
-    } else upsertById(tasks, task);
-    if (isOpenTodo(task)) upsertById(todos, task);
-    else removeById(todos, task.id);
+    putTask(task); // the window's one task map (task-map.ts): the list, the detail and the chat read it
+    if (task.status === 'done' || task.status === 'dropped') dismissToastsWhere((toast) => toast.taskId === task.id); // answered elsewhere (phone, an agent): its toast goes
   });
-  rpc.on('task.removed', ({ id }) => { removeById(tasks, id); removeById(todos, id); dismissToastsWhere((toast) => toast.taskId === id); });
+  rpc.on('task.removed', ({ id }) => { dropTask(id); dismissToastsWhere((toast) => toast.taskId === id); });
   wireDay(); // B-041: calendar.upserted/removed and the day clock
 
   // org
-  rpc.on('agent.upserted', (agent) => {
-    upsertById(agents, agent);
-    if (agent.archivedAt !== undefined) upsertById(archivedAgents, agent); else removeById(archivedAgents, agent.id);
-  });
-  rpc.on('agent.removed', ({ id }) => { removeById(agents, id); removeById(archivedAgents, id); });
+  rpc.on('agent.upserted', (agent) => upsertById(allAgents, agent)); // one list: archived or restored is its `archivedAt`
+  rpc.on('agent.removed', ({ id }) => removeById(allAgents, id));
   rpc.on('agent.activity', ({ active }) => { activity.value = active; });
   wirePeople(); // F-52: person.upserted
   wireSplits(); // B-057: split.upserted, and an agent's groups read again when its split runs start or end

@@ -1,13 +1,13 @@
 // Settings › Apps: the connected apps, read from <data>/connectors/mcp.json and mail.json (apps.list), each with its address and
 // status in one reserved line, one action in a fixed cell and its on/off switch; the menu offers tools, a token, the file
-// view (mcp.json / mail.json in the pane) and Remove. Structured apps.* calls mutate named entries. apps.changed and every
-// reconnect (useAsync) reload the list.
+// view (mcp.json / mail.json in the pane) and Remove. Structured apps.* calls mutate named entries. The list is the one the
+// settings search reads (settings-lists.ts appList): apps.changed and every reconnect read it again.
 // Sign-in and stdio commands run on the PC: on the desktop the sign-in page opens in the system browser; 16.11.2026 on the
 // owner's phone (it manages the PC's files, files.writePath) it opens in the PC's pane, which the phone's sheet shows
 // (side.open), and a mailbox is removed from there too; a device without that keeps the line "Sign in in the PC browser".
 // Owns: these rows and the tools dialog. Never: holds a token, header value or vault id.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { ConnectedApp } from '../../shared/model/apps.ts';
 import { confirm, Dialog, DialogActions } from '../lib/dialog.tsx';
 import type { MenuItem } from '../lib/popover.tsx';
@@ -18,7 +18,8 @@ import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
-import { act, ActionButton, Group, Note, Row, Toggle, useAsync, useBusy } from './controls.tsx';
+import { act, ActionButton, Group, Note, Row, Toggle, useBusy, useLive } from './controls.tsx';
+import { appList } from './settings-lists.ts';
 import { AddApps, TokenDialog } from './apps-add.tsx';
 import { appAction, appLine, toolCount } from './apps-files.ts';
 import { openInTab } from './open-file.ts';
@@ -80,10 +81,9 @@ function ToolsDialog(props: { app: ConnectedApp | undefined; onClose: () => void
 }
 
 export function AppsPage() {
-  const list = useAsync(() => rpc.call('apps.list'), []);
+  const list = useLive(appList); // the list the settings search reads too (settings-lists.ts): read again on 'apps.changed' and after a reconnect
   const [toolsOf, setToolsOf] = useState<string | undefined>();
   const [tokenFor, setTokenFor] = useState<ConnectedApp | null>(null);
-  useEffect(() => rpc.on('apps.changed', () => void list.reload()), [list.reload]); // a reconnect reloads it too (useAsync)
   const apps = list.data ?? [];
   return (
     <>

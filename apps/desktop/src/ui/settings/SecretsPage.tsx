@@ -11,12 +11,13 @@
 // Owns: the list UI. Never: displays or logs a value.
 
 import { useEffect, useState } from 'preact/hooks';
-import type { SecretGroup, SecretInfo } from '../../shared/model/security.ts';
+import type { SecretInfo } from '../../shared/model/security.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button, confirm } from '../lib/ui.tsx';
-import { act, Group, Row, useAsync } from './controls.tsx';
+import { act, Group, Row, useAsync, useLive } from './controls.tsx';
+import { secretGroupList, secretList } from './settings-lists.ts';
 import type { SecretTarget } from './SecretForm.tsx';
 import {
   catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, isSelected, noneSelected, routeLabel, selectedEntries, shownHint, toggled,
@@ -35,14 +36,14 @@ function targetOf(entry: CatalogEntry, secrets: readonly SecretInfo[]): SecretTa
 }
 
 export function SecretsPage() {
-  const list = useAsync(() => rpc.call('secrets.list'), []);
-  const groups = useAsync(() => (can('secrets.groups') ? rpc.call('secrets.groups') : Promise.resolve([] as SecretGroup[])), []);
+  const list = useLive(secretList); // the lists the settings search reads too (settings-lists.ts): read again on 'secrets.changed'
+  const groups = useLive(secretGroupList);
   const folder = useAsync(async () => (can('secrets.folder') ? rpc.call('secrets.folder') : { missing: [], notices: [] }), []);
   const [editing, setEditing] = useState<CatalogEntry | 'new' | undefined>(undefined);
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState<'' | 'export' | 'delete'>('');
   const reload = () => { void list.reload(); void groups.reload(); void folder.reload(); };
-  useEffect(() => rpc.on('secrets.changed', reload), [list.reload, groups.reload, folder.reload]);
+  useEffect(() => rpc.on('secrets.changed', () => void folder.reload()), [folder.reload]);
   const secrets = list.data ?? [];
   const entries = catalogEntries(secrets, groups.data ?? [], folder.data?.missing ?? []);
   const notices = new Map((folder.data?.notices ?? []).map((notice) => [notice.id, notice.text]));

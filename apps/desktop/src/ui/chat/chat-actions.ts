@@ -6,6 +6,7 @@
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { askText, confirm, type MenuItem, type MenuSection } from '../lib/ui.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -37,19 +38,13 @@ async function rename(chat: ConversationSummary): Promise<void> {
   if (title && title !== chat.title) await update(chat, { title }, 'Could not rename');
 }
 
-function changeImage(chat: ConversationSummary): void {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'image/*';
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      const ref = await uploadFile(file);
-      await update(chat, { settings: { image: ref.fileId } }, 'Could not change the image');
-    } catch (error) { toastError(error, 'Could not change the image'); }
-  };
-  input.click();
+async function changeImage(chat: ConversationSummary): Promise<void> {
+  const [file] = await pickFiles({ accept: 'image/*' });
+  if (!file) return;
+  try {
+    const ref = await uploadFile(file);
+    await update(chat, { settings: { image: ref.fileId } }, 'Could not change the image');
+  } catch (error) { toastError(error, 'Could not change the image'); }
 }
 
 /** Writes this chat's folder (chats.export) and opens it where this connection may; its path in a notice either way. */
@@ -128,7 +123,7 @@ export function chatMenu(chat: ConversationSummary, options: { open?: boolean } 
   ];
   const edit: MenuItem[] = editable ? [
     ...(chat.settings.direct ? [] : [{ label: 'Rename…', onSelect: () => void rename(chat) }]), // the default 1:1 is named after the other member
-    ...(chat.settings.direct ? [] : [{ label: 'Change image…', onSelect: () => changeImage(chat) }]),
+    ...(chat.settings.direct ? [] : [{ label: 'Change image…', onSelect: () => void changeImage(chat) }]),
     ...(chat.settings.parentId && !isThread(chat) ? [{ label: 'Top level', onSelect: () => void setParent(chat, null) }]
       : parentChoices(chat, conversations.peek()).length ? [{ label: 'Put under…', onSelect: () => putUnder(chat) }] : []),
   ] : [];

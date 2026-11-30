@@ -19,7 +19,8 @@ import { agents, isMobile, todoClock } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { targetLabel } from './center-model.ts';
-import { FieldMic } from './FieldMic.tsx';
+import { fitHeight } from '../lib/field/auto-height.ts';
+import { MicCell } from '../lib/field/MicCell.tsx';
 import { drop, phraseKey, pick, usedPhrase } from '../../shared/model/task-line.ts';
 import { lineHint } from './input-model.ts';
 import { ExtraChips, LinePlus, lineOnlyMe } from './LineExtras.tsx';
@@ -76,7 +77,8 @@ export function TaskInput(props: { scope: PageScope; quest?: Task; onLeaveQuest?
   const [uploads, setUploads] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
-  const mic = useFieldDictation(`tasks:${props.scope}`, (said) => { line.text.value = joinSaid(line.text.peek(), said); });
+  const micKey = `tasks:${props.scope}`;
+  const mic = useFieldDictation(micKey, (said) => { line.text.value = joinSaid(line.text.peek(), said); });
   const now = todoClock.value;
   const zone = dayZone.value;
   const phrases = questMode ? [] : findTimes(text, Date.now(), zone);
@@ -85,8 +87,7 @@ export function TaskInput(props: { scope: PageScope; quest?: Task; onLeaveQuest?
     const el = field.current;
     if (!el) return;
     line.field.current = el;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    fitHeight(el, 160);
   }, [text]);
 
   const submit = async () => {
@@ -123,7 +124,7 @@ export function TaskInput(props: { scope: PageScope; quest?: Task; onLeaveQuest?
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
             onKeyDown={onKeyDown} />
         </div>
-        <FieldMic mic={mic} disabled={busy} />
+        <MicCell draftKey={micKey} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} />
         <IconButton icon="arrow-up" size="small" label={questMode ? 'Start quest' : 'Add'} type="submit" class="task-input-go"
           disabled={busy || uploads > 0 || (!has && !mic.active && !mic.transcribing)} />
       </div>

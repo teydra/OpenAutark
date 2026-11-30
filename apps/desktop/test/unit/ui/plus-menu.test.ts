@@ -91,11 +91,10 @@ test('F23: Plus offers Photos & videos, Record audio and Record video; Take phot
   const bar = read('chat/composer/RecordBar.tsx');
   assert.match(bar, /takePhoto: phoneCamera\(\) \? \(\) => capture\('image'\) : undefined/);
   assert.match(bar, /if \(\(mode === 'video' && phoneCamera\(\)\) \|\| !canRecordLive\(mode\)\) capture\(mode\)/, 'a phone\'s video is the camera app\'s');
-  assert.match(bar, /el\.accept = `\$\{what\}\/\*`;/);
-  assert.match(bar, /if \(what === 'audio'\) el\.removeAttribute\('capture'\); else el\.setAttribute\('capture', 'environment'\);/,
-    'no capture for audio: the Android shell reads a capture chooser as the camera');
+  assert.match(bar, /pickFiles\(\{ accept: `\$\{what\}\/\*`, \.\.\.\(what === 'audio' \? \{\} : \{ capture: 'environment' as const \}\) \}\)/,
+    'no capture for audio: the Android shell reads a capture chooser as the camera (lib/field/pick-files.ts)');
   const composer = read('chat/Composer.tsx');
-  assert.match(composer, /accept="image\/\*,video\/\*"/, 'Photos & videos takes both');
+  assert.match(composer, /accept: 'image\/\*,video\/\*'/, 'Photos & videos takes both');
   assert.match(composer, /\{record\.bar\}\n\s+\{replyTo/, 'the bar sits in the slot above the text');
   assert.match(composer, /\.\.\.record\.actions,/);
   assert.match(composer, /\|\| uploading\.length > 0 \|\| record\.held\}/, 'Send waits while a take records, attaches or waits');

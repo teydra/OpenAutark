@@ -11,7 +11,7 @@
 // from it is a take like a recorded one (kept in IndexedDB until the draft holds it), a photo goes in like a picked one.
 // F23: while it records, the status cell holds two lines in the bar's height – the time (and the words per minute) and
 // under it the words heard so far on the same microphone (blocks/ui/live-words.ts), newest at the end.
-// Owns: the bar and its slot (useRecordSlot: which bar is open, the capture input, the Plus menu's three entries).
+// Owns: the bar and its slot (useRecordSlot: which bar is open, the camera app's capture, the Plus menu's three entries).
 // Never: records (blocks/ui/recorder.ts) or uploads (record-take.ts) itself, or keeps the camera or microphone open
 // once the bar closed.
 
@@ -24,6 +24,7 @@ import { RecordDevice } from '../../blocks/ui/RecordDevice.tsx';
 import { confirm } from '../../lib/dialog.tsx';
 import { Button, Icon, IconButton } from '../../lib/ui.tsx';
 import { pushToast, toastError } from '../../lib/toasts.ts';
+import { pickFiles } from '../../lib/field/pick-files.ts';
 import { attachTake, attachingIn, attachingTake, holdsTake, phoneCamera, photoName, recordKey } from './record-take.ts';
 import type { RecordKind } from './record-take.ts';
 
@@ -172,13 +173,11 @@ function RecordBar(props: BarProps) {
 interface Open { conversationId: string; mode: RecordKind; file?: File; at: number }
 
 /**
- * The composer's record slot for one chat: the bar (or null), the hidden capture input and the Plus menu's entries.
+ * The composer's record slot for one chat: the bar (or null) and the Plus menu's entries (the camera app through lib/field/pick-files.ts).
  * `addPhotos`: a photo of the camera (app or preview) goes in like a picked picture.
  */
 export function useRecordSlot(conversationId: string, addPhotos: (files: File[]) => void) {
   const [open, setOpen] = useState<Open | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const kind = useRef<'image' | RecordKind>('image');
   const show = (mode: RecordKind, file?: File) => setOpen({ conversationId, mode, file, at: Date.now() });
 
   // The chat opens: its take that is not in the draft yet (left mid-take, a reload, a failed upload) brings the bar back.
@@ -197,12 +196,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
 
   /** The camera app (photo, a phone's video) or, where nothing records live, the system's recorder or picker. */
   const capture = (what: 'image' | RecordKind) => {
-    const el = input.current;
-    if (!el) return;
-    kind.current = what;
-    el.accept = `${what}/*`;
-    if (what === 'audio') el.removeAttribute('capture'); else el.setAttribute('capture', 'environment');
-    el.click();
+    void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => picked(what, file));
   };
   const start = (mode: RecordKind) => {
     if (holdsTake(conversationId)) {
@@ -212,10 +206,10 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
     if ((mode === 'video' && phoneCamera()) || !canRecordLive(mode)) capture(mode);
     else show(mode);
   };
-  const picked = (file: File | undefined) => {
+  const picked = (what: 'image' | RecordKind, file: File | undefined) => {
     if (!file) return;
-    if (kind.current === 'image') addPhotos([file]);
-    else show(kind.current, file);
+    if (what === 'image') addPhotos([file]);
+    else show(what, file);
   };
 
   const at = open?.conversationId === conversationId ? open.at : undefined;
@@ -223,15 +217,8 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
     ? <RecordBar key={at} conversationId={conversationId} mode={open.mode} file={open.file} onCapture={() => capture(open.mode)}
         onPhoto={(file) => addPhotos([file])} onClose={() => setOpen((now) => (now?.at === at ? null : now))} />
     : null;
-  const element = <input ref={input} type="file" hidden onChange={(event) => {
-    const el = event.currentTarget as HTMLInputElement;
-    const file = el.files?.[0];
-    el.value = '';
-    picked(file);
-  }} />;
   return {
     bar,
-    input: element,
     /** Recording, attaching or holding a take of this chat: Send waits. */
     held: holdsTake(conversationId),
     actions: { recordAudio: () => start('audio'), recordVideo: () => start('video'), takePhoto: phoneCamera() ? () => capture('image') : undefined },

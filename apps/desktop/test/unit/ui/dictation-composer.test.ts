@@ -15,8 +15,9 @@ const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.m
 test('FCMWNSOZ: the + turns into the × that cancels a take, in the composer and the Tasks page\'s input line; the mic cell only shows state', () => {
   for (const file of ['src/ui/chat/Composer.tsx']) {
     const source = read(file);
-    assert.match(source, /<MicButton draftKey=\{[^}]+\} field=\{fieldRef\}/, `${file}: the shared mic button`);
-    assert.match(source, /<div class="composer-spacer"><DictationWave state=\{waveState\([^)]+\)\} \/><\/div>/, `${file}: the waveform in the spacer`);
+    assert.match(source, /<MicCell draftKey=\{chat\.id\} onToggle=/, `${file}: the shared mic cell (lib/field/MicCell.tsx)`);
+    assert.match(source, /startDictation\(chat\.id, targetOf\(fieldRef\.current\)\)/, `${file}: the take goes to the field's caret`);
+    assert.match(source, /<div class="composer-spacer"><Wave state=\{waveState\(chat\.id\)\} look=\{WAVE_FIELD\} class="dictation-wave" \/><\/div>/, `${file}: the waveform in the spacer`);
     assert.doesNotMatch(source, /discardDictation|discard=\{/, `${file}: no "Discard dictation" menu entry any more`);
   }
   assert.match(read('src/ui/chat/composer/PlusMenu.tsx'), /const cancel = takeCancel\(props\.chat\.id\);[^]*<PlusCancel buttonRef=\{ref\} class="composer-plus"/);
@@ -28,11 +29,10 @@ test('FCMWNSOZ: the + turns into the × that cancels a take, in the composer and
   assert.match(css, /\.plus-cancel \.icon \{ transition: transform \.2s/);
   assert.match(css, /\.plus-cancel\.is-cancel \.icon \{ transform: rotate\(45deg\);/);
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.plus-cancel \.icon \{ transition: none; \}/);
-  for (const file of ['src/ui/chat/composer/MicButton.tsx', 'src/ui/tasks/FieldMic.tsx']) {
-    const source = read(file);
-    assert.doesNotMatch(source, /cancelTranscribing|name="x"|Cancel transcription/, `${file}: the old spinner with × is gone`);
-    assert.match(source, /class="icon-button( small)? dictation-busy"[^>]*disabled/, `${file}: starting and transcribing show a spinner, nothing to click`);
-  }
+  const cell = read('src/ui/lib/field/MicCell.tsx'); // the one mic cell: the composer's, the Tasks line's and the feedback form's
+  assert.doesNotMatch(cell, /cancelTranscribing|name="x"|Cancel transcription/, 'the old spinner with × is gone');
+  assert.match(cell, /class=\{`icon-button\$\{small \? ' small' : ''\} dictation-busy`\}[^>]*disabled/, 'starting and transcribing show a spinner, nothing to click');
+  for (const file of ['src/ui/tasks/TaskInput.tsx', 'src/ui/feedback/FeedbackPanel.tsx']) assert.match(read(file), /<MicCell draftKey=\{[^}]+\} size="small" hideWithoutText/, `${file}: the same cell, small`);
   const line = read('src/ui/tasks/LineExtras.tsx'); // the input line's + (its menu) and, in quest mode, a mark – both the × of a take
   assert.match(line, /<PlusCancel mark cancel=\{props\.mic\.cancel\}/);
   assert.match(line, /<PlusCancel buttonRef=\{ref\} class="task-input-plus"[^>]*\n?\s*cancel=\{props\.mic\.cancel\}/);
@@ -40,12 +40,12 @@ test('FCMWNSOZ: the + turns into the × that cancels a take, in the composer and
   assert.match(read('src/ui/tasks/use-dictation.ts'), /cancel: takeCancel\(key\),/);
 });
 
-test('the mic keeps the field focused and passes its caret; starting and transcribing take the same slot', () => {
-  const mic = read('src/ui/chat/composer/MicButton.tsx');
+test('the mic keeps the field focused and passes its caret; starting and transcribing take the same slot; every mic says the speech model loads', () => {
+  const mic = read('src/ui/lib/field/MicCell.tsx');
   assert.match(mic, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}/);
-  assert.match(mic, /startDictation\(key, targetOf\(props\.field\.current\)\)/);
   assert.match(mic, /dictationStarting\.value === key/);
-  assert.match(mic, /disabled=\{waitsForSpeechModel\(note\)\}/,'while the speech model downloads the mic waits (its title says so)');
+  assert.match(mic, /const loading = waitsForSpeechModel\(note\);\n  if \(props\.hideWithoutText && note && !loading\) return null;/, 'a small cell too stays while the speech model downloads');
+  assert.match(mic, /title=\{note \?\? label\} disabled=\{props\.disabled \|\| loading\}/, 'while the speech model downloads every mic waits (its title says so)');
   assert.doesNotMatch(read('src/ui/chat/Composer.tsx'), /SpeechMarks|SpeechChips/, 'dictation inserts plain text: no unsure-word marks or chips');
 });
 

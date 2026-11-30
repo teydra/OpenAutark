@@ -4,6 +4,7 @@
 // Owns: selection, accept filtering and upload progress. Never: reads files it was not given.
 
 import { useRef, useState } from 'preact/hooks';
+import { pickFiles } from '../../lib/field/pick-files.ts';
 import { Button, Icon, IconButton, Spinner } from '../../lib/ui.tsx';
 import { fileSize } from '../../lib/format.ts';
 import { toastError } from '../../lib/toasts.ts';
@@ -40,7 +41,6 @@ export function Upload(props: AskWidgetProps) {
   const [files, setFiles] = useDraft<Done[]>(`${props.draftKey}.files`, []);
   const [running, setRunning] = useState<Running[]>([]);
   const [over, setOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const current = useRef(files);
   current.current = files;
 
@@ -80,7 +80,7 @@ export function Upload(props: AskWidgetProps) {
         type="button"
         class={`w-drop${over ? ' is-over' : ''}`}
         disabled={props.busy}
-        onClick={() => input.current?.click()}
+        onClick={() => void pickFiles({ multiple, ...(accept.length ? { accept: accept.join(',') } : {}) }).then(add)}
         onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); setOver(true); } }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
@@ -89,8 +89,6 @@ export function Upload(props: AskWidgetProps) {
         <span><Inline text={s(block.label) || 'Files'} /></span>
         {accept.length > 0 && <small class="muted">{accept.join(', ')}</small>}
       </button>
-      <input ref={input} type="file" hidden multiple={multiple} accept={accept.join(',') || undefined}
-        onChange={(event) => { const el = event.currentTarget as HTMLInputElement; void add([...(el.files ?? [])]); el.value = ''; }} />
       {(files.length > 0 || running.length > 0) && (
         <ul class="w-upload-list">
           {files.map((file) => (

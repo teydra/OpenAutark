@@ -14,8 +14,9 @@
 // (client.ts) and an attached Android crash report (FeedbackRows.tsx); a crash report alone is enough to send.
 // Owner 20.11.2026: a report is its words – a dictation goes as its transcript (`dictated`), never as a recording. While
 // a take records or is transcribed (the field's mic or the cell's talk) the + turns 45° into × in one motion and cancels
-// it: its words never reach the field. The mic is the app's one dictation cell (tasks/FieldMic.tsx over
-// tasks/use-dictation.ts, key FEEDBACK_MIC in talk.ts) – the cell's talk uses the same key.
+// it: its words never reach the field. The mic is the app's one dictation cell (lib/field/MicCell.tsx over
+// tasks/use-dictation.ts, key FEEDBACK_MIC in talk.ts) – the cell's talk uses the same key; the field's height and the photo
+// picker are the text field island's too (lib/field/).
 // Owner 24.11.2026 ("kein PC hat Vorrang, jeder PC ist gleich"; after a lost connection the dock said "Not sent" and could
 // not be closed): the close arrow stands in every state – draft, sending, sent, held, not sent – and closing loses nothing
 // (the report is in this page's outbox). Every device sends itself, straight to the mailbox (outbox.ts); there is no "Send again":
@@ -25,13 +26,15 @@
 // a failed submission or holds the app: nothing here blocks a close.
 
 import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../lib/icons.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { bridge } from '../lib/platform.ts';
 import { isMobile } from '../lib/store.ts';
 import { isPhoneApp } from '../pwa/native.ts';
-import { FieldMic } from '../tasks/FieldMic.tsx';
+import { useAutoHeight } from '../lib/field/auto-height.ts';
+import { MicCell } from '../lib/field/MicCell.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { useFieldDictation } from '../tasks/use-dictation.ts';
 import { pickedImage } from './bridge.ts';
 import { addPhotos, appendDraftText, canSubmit, clearDraft, feedbackDraft, photoRoom, sentDraft, shownDraft, updateDraft } from './draft.ts';
@@ -60,14 +63,6 @@ function focusBack(): void {
   });
 }
 
-/** The field grows with its text (one line to start; feedback.css caps it, then it scrolls). */
-function fitField(area: HTMLTextAreaElement | null): void {
-  if (!area) return;
-  area.style.height = '';
-  if (!area.scrollHeight) return; // not laid out yet (the overlay opens after the form): the stylesheet's height holds
-  area.style.height = `${area.scrollHeight + area.offsetHeight - area.clientHeight}px`;
-}
-
 /** The dock. `tools`: the overlay's screenshot box and paint tools (the first cells of the attachments row); `onInbox`: the team's inbox opens (the overlay closes). */
 export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; tools?: ComponentChildren }) {
   const draft = shownDraft(); // while a send is on its way: the draft as sent (17.11.2026)
@@ -78,7 +73,6 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
   const submitting = useRef(false);
   const mounted = useRef(true);
   const field = useRef<HTMLTextAreaElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const mic = useFieldDictation(FEEDBACK_MIC, appendDraftText); // the app's one dictation (the cell's talk uses the same key)
 
   useEffect(() => {
@@ -91,7 +85,7 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
     });
     return () => { cancelAnimationFrame(frame); mounted.current = false; };
   }, []);
-  useLayoutEffect(() => fitField(field.current), [draft.text, held]);
+  useAutoHeight(field, [draft.text, held]); // one line to start; feedback.css caps it, then it scrolls
 
   /** A delivery's outcome in the form – or, once the form is gone, in the status line. */
   const show = (outcome: Outcome, entry: OutboxEntry) => {
@@ -149,9 +143,7 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
 
   const taking = mic.active || mic.starting || mic.transcribing; // a take runs: the + is its ×
   const message = error;
-  const picked = async (input: HTMLInputElement) => {
-    const files = [...(input.files ?? [])];
-    input.value = ''; // the same file again is a new choice
+  const picked = async (files: File[]) => {
     if (!files.length) return;
     try {
       const room = photoRoom(feedbackDraft.peek());
@@ -177,8 +169,7 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
         <div class="feedback-input">
           <PlusCancel class="feedback-plus" iconSize={18} disabled={(busy || !photoRoom(draft)) && !taking}
             cancel={mic.cancel}
-            label={`${PHOTO_ADD} – ${PHOTO_HINT.toLowerCase()}`} onClick={() => picker.current?.click()} />
-          <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(event) => void picked(event.currentTarget)} />
+            label={`${PHOTO_ADD} – ${PHOTO_HINT.toLowerCase()}`} onClick={() => void pickFiles({ accept: 'image/*', multiple: true }).then(picked)} />
           <textarea
             ref={field}
             class="set-textarea"
@@ -189,7 +180,7 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
             onInput={(event) => updateDraft({ text: (event.currentTarget as HTMLTextAreaElement).value })}
             onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void submit(); }}
           />
-          <div class="feedback-mic"><FieldMic mic={mic} disabled={busy} /></div>
+          <div class="feedback-mic"><MicCell draftKey={FEEDBACK_MIC} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} /></div>
         </div>
         <button type="button" class="button primary feedback-send" disabled={busy || !canSubmit(draft)} onClick={() => void submit()}>
           {sendLabel(busy)}

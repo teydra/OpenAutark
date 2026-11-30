@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { LATER_MS } from '../../../src/shared/model/todo-later.ts';
 import { time } from '../../../src/ui/lib/format.ts';
-import { forYouCount, todoClock, todos } from '../../../src/ui/lib/store.ts';
+import { forYouCount, todoClock } from '../../../src/ui/lib/store.ts';
+import { replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { HOUR_MS, MINUTE_MS, nextListChange, nextMorning, snoozeChoices } from '../../../src/ui/tasks/todo-time.ts';
 
 const NOW = new Date(2026, 9, 20, 16, 55, 0).getTime(); // local time, 16:55
@@ -51,15 +52,15 @@ test('the badge: what needs the person now – overdue, rung, asked by someone e
   const own = todo({ createdBy: 'human' });
   const far = timer(NOW + LATER_MS + HOUR_MS);
   const overdue = todo({ createdBy: 'human', at: NOW - MINUTE_MS });
-  const before = { list: todos.value, clock: todoClock.value };
+  const before = { clock: todoClock.value };
   try {
     todoClock.value = NOW;
-    todos.value = [asked, own, far, overdue];
+    replaceTasks([[asked, own, far, overdue]], false); // For you is computed from the window's one task map
     assert.equal(forYouCount.value, 2, 'the asked one and the overdue one');
     todoClock.value = far.at! + 1;
     assert.equal(forYouCount.value, 3, 'the timer rang');
   } finally {
-    todos.value = before.list;
+    replaceTasks([], false);
     todoClock.value = before.clock;
   }
 });

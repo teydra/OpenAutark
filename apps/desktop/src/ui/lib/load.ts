@@ -15,7 +15,8 @@
 // Chats are loaded with includeHidden (archived ones come too): one list holds the main chats,
 // the agent-only "Team activity" rooms, the archived chats and the app-owned system chats, which the
 // views sort with shared/text/chat-sections.ts and chat/archive.ts – so team rooms survive a reload
-// and Home links to them.
+// and Home links to them. Einfach-Runde 2 (point 14): with `finishedSince` (the Tasks page's day, lib/task-map.ts) what
+// finished since then comes in the same load – one reload for the window's one task map.
 // Owns: which snapshots exist, their kind, and how a refused, skipped or failed one is treated.
 // Never: writes store signals (store.loadAll applies the result), retries, or reaches the
 // transport itself – `call` is injected (rpc.call in the app, a fake in unit tests).
@@ -54,14 +55,15 @@ export interface Snapshots {
   settings: Settings;
   /** [] when this device may not read it (refused). */
   chats: ConversationSummary[];
+  /** Every agent, archived ones too (agents.list leaves them out unless asked): their old chats still show their name and picture. */
   agents: Agent[];
-  /** Archived agents (agents.list leaves them out unless asked): their old chats still show their name and picture. */
-  archivedAgents: Agent[];
   /** [] when this device may not read it (refused). */
   activity: AgentActivity[];
   todos: TaskView[];
   /** [] when this device may not read it (refused). */
   tasks: TaskView[];
+  /** What finished since `finishedSince`, every level; undefined when not asked for ([] when refused). */
+  finished?: TaskView[];
   drafts: Record<string, string>;
   secretDrafts?: Record<string, string[]>;
   /** B-082: the saved files of a draft (a kept take), only for drafts that have some. */
@@ -80,6 +82,8 @@ export interface LoadOptions {
    * while the session is unknown) → asked, and a refusal is an empty list.
    */
   scoped?(method: ScopedSnapshot): boolean;
+  /** Also what finished (done or dropped) since then, steps included (0 or omitted: not asked for). */
+  finishedSince?: number;
 }
 
 /** An RPC refusal (RpcError code 'forbidden'), checked by shape so this module stays pure. */
@@ -115,7 +119,8 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
   // Started together with the other calls; allSettled never rejects, so a refusal (or a failed
   // call that ends the load early) leaves no unhandled rejection behind.
   const optional = Promise.allSettled([ask(options, 'accounts.list'), ask(options, 'usage.list')]);
-  const [settings, chats, listed, activity, todos, tasks, uiState] = await Promise.all([
+  const since = options.finishedSince ?? 0;
+  const [settings, chats, agents, activity, todos, tasks, uiState, finished] = await Promise.all([
     call('settings.get'),
     scoped(options, 'chats.list', CHAT_LIST),
     call('agents.list', { includeArchived: true }),
@@ -123,11 +128,10 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
     call('todos.list', { limit: TODO_LIMIT }),
     scoped(options, 'tasks.list', { status: OPEN_STATUSES }),
     call('ui.state'),
+    since > 0 ? scoped(options, 'tasks.list', { status: ['done', 'dropped'], completedSince: since, includeSteps: true, limit: 500 }) : undefined,
   ]);
   const [accounts, usage] = await optional;
-  const agents = listed.filter((agent) => agent.archivedAt === undefined);
-  const archivedAgents = listed.filter((agent) => agent.archivedAt !== undefined);
-  return { settings, chats, agents, archivedAgents, activity, todos, tasks, drafts: uiState.drafts,
+  return { settings, chats, agents, activity, todos, tasks, ...(finished ? { finished } : {}), drafts: uiState.drafts,
     ...(uiState.secretDrafts ? { secretDrafts: uiState.secretDrafts } : {}),
     ...(uiState.draftFiles ? { draftFiles: uiState.draftFiles } : {}), accounts: listOf(accounts), usage: listOf(usage) };
 }

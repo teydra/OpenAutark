@@ -20,7 +20,7 @@ import { isThread } from '../chat/threads.ts';
 import { go, navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { searchSections, visibleSections } from '../settings/sections.ts';
-import { settingsWords, wantSettingsWords } from '../settings/settings-words.ts';
+import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
 import { composerFill, newChatOpen, paletteOpen } from '../lib/shell-state.ts';
 import { activeConversationId } from '../lib/store.ts';
@@ -122,7 +122,7 @@ export function CommandPalette() {
   useEffect(() => { if (open) watchWorkStop(); }, [open]); // the brake entry knows whether work is stopped
   const entries = useMemo(() => (open ? buildEntries() : []), [open, workStop.value?.stopped]);
   const q = query.trim().toLowerCase();
-  useEffect(() => { if (open && q) wantSettingsWords(); }, [open, q]); // F20: what the settings pages hold
+  useSettingsWords(open && q !== ''); // F20: what the settings pages hold, read while the query holds text
   const scored = entries.map((entry) => ({ entry, s: score(entry, q) }));
   const results = [...scored, ...(q ? settingsHits(query.trim(), scored) : [])]
     .filter((item) => item.s >= 0)

@@ -10,7 +10,7 @@ import type { ParamsOf } from '../../shared/api/methods.ts';
 import { MAX_SYSTEM_MD } from '../../shared/model/agent-core.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { Button } from '../lib/ui.tsx';
-import { agents, upsertById } from '../lib/store.ts';
+import { allAgents, upsertById } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { AvatarPicker } from './AvatarPicker.tsx';
@@ -49,7 +49,7 @@ export function AgentEditor(props: { agent: Agent; instructions: string; onDone:
     if (!hasChanges(patch)) { props.onDone(); return; }
     setBusy(true);
     try {
-      upsertById(agents, await rpc.call('agents.update', { id: agent.id, patch: patch as ParamsOf<'agents.update'>['patch'] }));
+      upsertById(allAgents, await rpc.call('agents.update', { id: agent.id, patch: patch as ParamsOf<'agents.update'>['patch'] }));
       props.onDone(patch.instructions);
     } catch (error) {
       toastError(error, 'Could not save');

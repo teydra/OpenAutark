@@ -6,8 +6,9 @@
 // Owns: the search field, a short debounce, the list and the add button. Never: edits or deletes files (an agent does
 // that on request).
 
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { MediaInfo } from '../../shared/model/media.ts';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadRef } from '../lib/files.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -54,13 +55,10 @@ export function MediaLibrary() {
   );
 }
 
-/** The plus button and its hidden file field; the new rows arrive through media.upserted. */
+/** The plus button and the system's picker (lib/field/pick-files.ts); the new rows arrive through media.upserted. */
 function AddFiles() {
-  const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const picked = async (field: HTMLInputElement) => {
-    const files = [...(field.files ?? [])];
-    field.value = ''; // the same file can be picked again
+  const picked = async (files: File[]) => {
     if (!files.length) return;
     setBusy(true);
     const deps = { upload: (file: File) => uploadRef(file), describe: (params: { fileId: string; tags?: string[] }) => rpc.call('media.describe', params), phone: isPhoneApp() };
@@ -72,10 +70,9 @@ function AddFiles() {
   };
   return (
     <>
-      <button type="button" class="icon-button small" aria-label="Add files" title="Add files" aria-busy={busy} disabled={busy} onClick={() => input.current?.click()}>
+      <button type="button" class="icon-button small" aria-label="Add files" title="Add files" aria-busy={busy} disabled={busy} onClick={() => void pickFiles({ multiple: true }).then(picked)}>
         {busy ? <Spinner size={16} label="Adding files" /> : <Icon name="plus" size={16} />}
       </button>
-      <input ref={input} type="file" multiple hidden onChange={(event) => void picked(event.currentTarget)} />
     </>
   );
 }

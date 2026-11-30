@@ -87,26 +87,26 @@ const openers: Array<() => void> = [];
 };
 (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { openers.push(fn); return () => undefined; };
 (rpc as unknown as { on: unknown }).on = () => () => undefined;
-const { draftFor } = await import('../../../src/ui/chat/composer/draft.ts');
+const { draftFor, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
-const { cachedAt, drafts, loaded, messagesFor } = await import('../../../src/ui/lib/store.ts');
+const { cachedAt, loaded, messagesFor } = await import('../../../src/ui/lib/store.ts');
 
 const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(done(), 'in time'); };
 const shown = (conversationId: string) => messagesFor(conversationId).peek().map((message) => [message.id, message.body, message.state, message.meta.pending]);
 
 test('a reload: the waiting lines show again as sending in their chats\' lists, the unanswered draft save is the field again (no comparing with the line), and the lines reach the PC once', async () => {
   // This device's copy of the saved drafts (pwa/device-copy.ts) still holds the line's earlier state, and another chat's own draft.
-  batch(() => { drafts.value = { ch_stale: 'hello wor', ch_other: 'a new thought' }; cachedAt.value = 5; loaded.value = true; });
+  batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = 5; loaded.value = true; });
   startChatOutbox();
   await until(() => messagesFor('ch_stale').peek().length === 1 && messagesFor('ch_other').peek().length === 1);
   assert.deepEqual(shown('ch_stale'), [['msg_0000000001reload01', 'hello world', 'sending', undefined]], 'a line of the older shape too');
   assert.deepEqual(shown('ch_other'), [['msg_0000000002reload02', 'second line', 'sending', undefined]]);
   assert.equal(sent.length, 0, 'no PC yet');
-  await until(() => draftFor('ch_stale').peek().text === '' && drafts.peek().ch_stale === undefined);
+  await until(() => draftFor('ch_stale').peek().text === '');
   assert.equal(draftFor('ch_other').peek().text, 'a new thought', 'a draft of its own stays');
 
   // The PC answers: its saved draft is still the old one – the emptying never reached it – and the entry says it again, then the lines go.
-  batch(() => { drafts.value = { ch_stale: 'hello wor', ch_other: 'a new thought' }; cachedAt.value = null; });
+  batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = null; });
   rpc.status.value = 'open';
   for (const fn of openers) fn();
   await until(() => sent.length === 2);

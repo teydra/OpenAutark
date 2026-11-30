@@ -43,6 +43,7 @@ import { errorText, rpc } from '../lib/rpc.ts';
 import { can, holds } from '../lib/session.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { updateState } from '../lib/store.ts';
+import { deviceList } from '../lib/devices.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 import { forgetThisPhone, inHostedApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
@@ -53,24 +54,19 @@ import { ConnectionGroup } from './devices-connection.tsx';
 import { rowAction, splitDevices, UPDATE_ALL_FROM, updateAllText, updateOffered, updateQueue, versionHint, type AnswerText } from './device-version.ts';
 import { keepDevices, keptDevices, ownWay, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 
-/** The device list: live from the PC (again whenever the connection opens); on a phone or browser the kept one until then. */
+/** The device list: the window's one list (lib/devices.ts – live from the PC, again whenever the connection opens, kept
+ *  current by its events); on a phone or browser the kept one until then. */
 function useDevices() {
   const open = rpc.status.value === 'open';
-  const list = useAsync(() => (can('devices.list') ? rpc.call('devices.list') : Promise.resolve<Device[]>([])), [open]);
+  const live = deviceList.use();
+  const answered = !can('devices.list') ? [] : deviceList.loaded.value ? live : undefined;
   const [kept, setKept] = useState<Device[] | undefined>(undefined);
   const keeps = platform !== 'desktop';
   useEffect(() => { if (keeps) void keptDevices().then(setKept); }, []);
-  useEffect(() => { if (keeps && open && list.data && can('devices.list')) void keepDevices(list.data); }, [list.data]);
-  useEffect(() => {
-    const offUp = rpc.on('device.upserted', (device) => {
-      const current = list.data ?? [];
-      list.set(current.some((entry) => entry.id === device.id) ? current.map((entry) => (entry.id === device.id ? device : entry)) : [...current, device]);
-    });
-    return offUp;
-  }, [list.data]);
-  const data = list.data ?? kept;
+  useEffect(() => { if (keeps && open && answered && can('devices.list')) void keepDevices(answered); }, [answered]);
+  const data = answered ?? kept;
   // while no PC answers this page, nothing in the list is reachable from here (W)
-  return { data: keeps && data && !(open && list.data) ? unreachableView(data) : data, error: data ? null : list.error };
+  return { data: keeps && data && !(open && answered) ? unreachableView(data) : data, error: data ? null : deviceList.error.value };
 }
 
 // ------------------------------------------------------------------ phones

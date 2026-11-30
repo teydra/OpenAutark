@@ -1,5 +1,5 @@
 // The feedback cell's hold-to-talk on the app's one dictation (Einfach-Runde 29.11.2026: the feedback mics no longer have a
-// dictation of their own). The form's mic is tasks/FieldMic.tsx over tasks/use-dictation.ts useFieldDictation(FEEDBACK_MIC, …);
+// dictation of their own). The form's mic is lib/field/MicCell.tsx over tasks/use-dictation.ts useFieldDictation(FEEDBACK_MIC, …);
 // holding the cell (FeedbackButton.tsx, press.ts) drives the same microphone path by the same key – chat/composer/voice.ts
 // startDictation / stopDictation({ attach: false }) over lib/dictation.ts (recorded, transcribed by the runtime's voice.transcribe,
 // the words land in the text field through the draft: appendDraftText, which marks the draft as dictated). A take with pieces

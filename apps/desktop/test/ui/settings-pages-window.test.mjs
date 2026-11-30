@@ -229,7 +229,8 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   // A .env through Choose file…, then a dropped one: the line counts them (a plain setting is skipped); the drop tints the zone, nothing moves.
   const envFile = path.join(profile, 'shop.env');
   await writeFile(envFile, 'SHOP_WEBHOOK_SECRET=webhook-never-shown\nNODE_ENV=production\n');
-  await band.locator('input[type=file]').setInputFiles(envFile);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), band.getByRole('button', { name: 'Choose file…' }).click()]); // lib/field/pick-files.ts
+  await chooser.setFiles(envFile);
   await band.locator('.secret-band-line', { hasText: '1 secret added · 1 skipped (.env file).' }).waitFor({ timeout: 15_000 });
   assert.ok(!(await rpc.call('secrets.list')).some((info) => info.label === 'NODE_ENV'), 'a plain setting stays out of the vault');
   const dropped = await page.evaluateHandle(() => { const data = new DataTransfer(); data.items.add(new File(['DROPPED_KEY=dropped-never-shown\n'], 'dropped.env')); return data; });

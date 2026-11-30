@@ -12,7 +12,8 @@ import { errorText } from '../lib/rpc.ts';
 import { Select as ListSelect } from '../lib/select.tsx';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
-import { useLoad } from '../lib/use-load.ts';
+import { can } from '../lib/session.ts';
+import { useLoad, type LiveList } from '../lib/use-load.ts';
 
 /** Clears an optional settings field: the runtime merge treats `null` as "remove key". */
 export const CLEAR = null as unknown as undefined;
@@ -152,6 +153,14 @@ export interface AsyncState<T> {
   loading: boolean;
   reload: () => Promise<void>;
   set: (value: T) => void;
+}
+
+/** A page's view of a shared live list (lib/use-load.ts liveList) in useAsync's shape: held while shown; [] where this session may not read it. */
+export function useLive<T>(list: LiveList<T>): Omit<AsyncState<T[]>, 'set'> {
+  const items = list.use();
+  const allowed = can(list.method);
+  const data = !allowed ? [] : list.loaded.value ? items : undefined;
+  return { data, error: data ? null : list.error.value, loading: data === undefined && !list.error.value, reload: async () => list.reload() };
 }
 
 /** Loads data when shown, when `deps` change, after every reconnect (lib/use-load.ts) and on reload. Keeps the old value while reloading. */

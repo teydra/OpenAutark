@@ -388,7 +388,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   PC has it – its row with the same id then simply replaces the line (`putMessage`). The outbox entry is the composer's
   `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is an
   entry of the same outbox (`draft:<chat>`, latest per chat), so after a reload nothing compares saved drafts with waiting
-  lines: the lines show again as `sending` and the emptied field reaches the PC with them. A
+  lines: the lines show again as `sending` and the emptied field reaches the PC with them. A chat's draft lives only in
+  its field's signal (Einfach-Runde 2, `ui/chat/composer/draft.ts`): the PC's saved drafts (ui.state) and this device's copy
+  fill the fields nobody changed on the page (`seedDrafts`), and the chat list's "Draft: …" reads the field itself. A
   `messages.send` `clientId` names the message (`chat/message-repo.ts messageIdFor`: a message id is the id, any other
   key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
   id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored
@@ -720,8 +722,14 @@ rewords every scheduled message – an agent's too, still posted under its name 
   rows `TodoRow.tsx`), **Done today**, **At work** (agents', colleagues' and team work, one collapsed line, `AtWork.tsx`);
   on the right the calendar, or the open to-do's or quest's detail in its place (the list never moves). One column (a
   phone, the side pane, a narrow window): List | Calendar, quests as chips, the detail as its own view.
+* **Each task once in the window** (Einfach-Runde 2, `ui/lib/task-map.ts`): one map by id holds every task the window knows
+  – the open work, the to-dos, the finished window of today, tasks a view opened, every `task.upserted` – and nothing else is
+  stored: a quest's steps are its rows by `parentId`; `tasks`, `todos`, Done today, the page's index and every detail or chat
+  bubble are computed from it. Of two copies the newer `rev` wins; one handler (`lib/store-events.ts`), one reload
+  (`store.loadAll` asks for the finished window with the snapshot).
 * **The input line** (`TaskInput.tsx`, `input-model.ts`, `LineExtras.tsx`): typed or dictated (`use-dictation.ts`,
-  `FieldMic.tsx`); every time phrase is marked blue as it is typed (`findTimes`, below) – one phrase with a clock time is
+  the text field island `ui/lib/field/` – its height, file picker, mic cell and waveform are the composer's, the message
+  edit's and the feedback form's too, Einfach-Runde 2); every time phrase is marked blue as it is typed (`findTimes`, below) – one phrase with a clock time is
   used at once (× drops it), a day alone or two or more phrases are offered outlined until one is clicked, otherwise the
   assistant decides; each non-empty line is its own to-do (dictation stays one line); text plus a click on a calendar
   slot = a to-do at that time. Its `+` is the Plus menu: Files…, Only me, Send to… (a colleague, agent or team –
@@ -2013,7 +2021,9 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   **Pages notice silence** (`ui/lib/rpc.ts`, `shared/api/protocol.ts` `SILENT_MS` 60 s): the PC sends each page socket
   a beat `{}` with every keepalive tick (after its Hello; old pages and the CLI pass over it); 60 s without any frame
   while no call waits for its answer → the page reconnects and reloads everything; views load through `ui/lib/use-load.ts`
-  (again after every reconnect).
+  (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
+  devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
+  signal every view reads, read with its first holder and after every reconnect, kept current by its events.
 * **The meeting server** (`services/remote-relay`; address = `settings.devices.relay`, empty = off; default
   `DEFAULT_RELAY` = `wss://telecoding-relay.onrender.com/autark`, Autark's own, mounted under `/autark` in the
   TeleCoding relay process on Render behind Cloudflare, `AUTARK_IP_HEADER=cf-connecting-ip`; a test profile –

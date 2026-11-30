@@ -6,7 +6,7 @@
 // leaves here too.
 // Owns: this group. Never: decides a request (the runtime does), or posts a chat line.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
 import { SECURITY_LABELS } from '../../shared/model/security-settings.ts';
@@ -14,24 +14,18 @@ import { fullDate, logTime } from '../lib/format.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Button } from '../lib/ui.tsx';
+import { liveList } from '../lib/use-load.ts';
 import { act, Group, Note, Row } from './controls.tsx';
 import { answerOptions } from './security-model.ts';
 
-/** The waiting requests, or null where this session may not read them; reloads on the events that can change them. */
+/** The waiting requests: a liveList (lib/use-load.ts) read again on the events that can change them and after a reconnect. */
+const requestList = liveList<'security.requests', ApprovalRequest>({ method: 'security.requests', reread: ['task.upserted', 'task.removed', 'settings.updated'] });
+
+/** The waiting requests, or null where this session may not read them (undefined until the first answer). */
 function useRequests(): [ApprovalRequest[] | null | undefined, () => void] {
-  const [list, setList] = useState<ApprovalRequest[] | null | undefined>(undefined);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let live = true;
-    rpc.call('security.requests').then((next) => { if (live) setList(next); }, () => { if (live) setList(null); });
-    return () => { live = false; };
-  }, [tick]);
-  useEffect(() => {
-    const again = () => setTick((n) => n + 1);
-    const offs = [rpc.on('task.upserted', again), rpc.on('task.removed', again), rpc.on('settings.updated', again), rpc.onOpen(again)];
-    return () => { for (const off of offs) off(); };
-  }, []);
-  return [list, () => setTick((n) => n + 1)];
+  const list = requestList.use();
+  const shown = !can('security.requests') ? null : requestList.loaded.value ? list : requestList.error.value ? null : undefined;
+  return [shown, requestList.reload];
 }
 
 function RequestRow(props: { request: ApprovalRequest; answerable: boolean; onAnswered: () => void }) {

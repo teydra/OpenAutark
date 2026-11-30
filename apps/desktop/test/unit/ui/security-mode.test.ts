@@ -16,7 +16,7 @@ import { securityDefaults, type SecurityMode } from '../../../src/shared/model/s
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { agents, conversations, settings } from '../../../src/ui/lib/store.ts';
+import { allAgents, conversations, settings } from '../../../src/ui/lib/store.ts';
 
 const input = (mode: SecurityMode | undefined, extra: Partial<SecureNoticeInput> = {}): SecureNoticeInput => ({
   settings: { onboarding: { completed: true, step: 'done' }, ...(mode ? { security: securityDefaults(mode) } : {}) },
@@ -70,7 +70,7 @@ const managerChat = { id: 'ch_boss', settings: {}, createdAt: 1, members: [{ mem
 function world(mode: SecurityMode = 'trust', chats: unknown[] = [managerChat]) {
   settings.value = { onboarding: { completed: true, step: 'done' }, security: securityDefaults(mode) } as unknown as Settings;
   session.value = owner();
-  agents.value = [{ id: 'ag_boss', name: 'Manager', mode: 'manager', template: 'manager', createdAt: 1 }] as never;
+  allAgents.value = [{ id: 'ag_boss', name: 'Manager', mode: 'manager', template: 'manager', createdAt: 1 }] as never;
   conversations.value = chats as never;
 }
 
@@ -115,7 +115,7 @@ test('setSecurityMode: a refused send leaves the mode; the retry and a double cl
 
 test('setSecurityMode: no Manager or no messages.send – only the section', async () => {
   world('trust');
-  agents.value = [];
+  allAgents.value = [];
   let calls = stubRpc();
   await setSecurityMode('secure');
   assert.deepEqual(calls.map((call) => call.method), ['settings.update']);

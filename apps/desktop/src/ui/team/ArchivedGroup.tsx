@@ -1,37 +1,18 @@
 // "Archived (n)" at the end of the team sidebar list: a collapsed group of the archived agents, newest first. A row
-// opens the agent's page (read-only); its right-click menu (menus.ts agentMenu) offers Restore. Loaded with
-// agents.list {includeArchived} when the list opens and after each reconnect, then kept current by 'agent.upserted'
-// (an archived agent comes in, a restored one goes out). Nothing shows while no agent is archived; opening the group
-// only adds rows below it, so nothing above moves.
-// Owns: this group. Never: archives or restores by itself (the menu does) or polls.
+// opens the agent's page (read-only); its right-click menu (menus.ts agentMenu) offers Restore. Einfach-Runde 2 (30.11.2026,
+// point 16): it reads the store's one agent list (lib/store.ts archivedAgents – a filter on `archivedAt`, kept current by
+// 'agent.upserted'), so a restored agent leaves it the moment it joins the team, never shown twice. Nothing shows while no
+// agent is archived; opening the group only adds rows below it, so nothing above moves.
+// Owns: this group. Never: archives or restores by itself (the menu does), loads agents itself or polls.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { Agent } from '../../shared/model/org.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { relative } from '../lib/format.ts';
-import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
-import { route } from '../lib/store.ts';
+import { archivedAgents, route } from '../lib/store.ts';
 import { Avatar, Icon } from '../lib/ui.tsx';
 import { agentMenu } from './menus.ts';
-import { applyArchived } from './model.ts';
-
-function useArchived(): Agent[] {
-  const [list, setList] = useState<Agent[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const load = () => {
-      rpc.call('agents.list', { includeArchived: true })
-        .then((all) => { if (alive) setList(all.reduce(applyArchived, [] as Agent[])); })
-        .catch(() => undefined); // where the list may not be read there is simply no group
-    };
-    load();
-    const offOpen = rpc.onOpen(load);
-    const offUpserted = rpc.on('agent.upserted', (agent) => setList((current) => applyArchived(current, agent)));
-    return () => { alive = false; offOpen(); offUpserted(); };
-  }, []);
-  return list;
-}
 
 function ArchivedRow(props: { agent: Agent; active: boolean }) {
   const { agent } = props;
@@ -51,7 +32,7 @@ function ArchivedRow(props: { agent: Agent; active: boolean }) {
 }
 
 export function ArchivedGroup() {
-  const list = useArchived();
+  const list = archivedAgents.value;
   const [open, setOpen] = useState(false);
   const current = route.value;
   const activeId = current.view === 'team' ? current.agentId : undefined;

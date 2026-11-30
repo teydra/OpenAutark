@@ -11,7 +11,8 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { newId } from '../../shared/ids.ts';
 import { confirm } from '../lib/dialog.tsx';
 import { rpc } from '../lib/rpc.ts';
-import { agents, removeById, tasks, todos } from '../lib/store.ts';
+import { agents } from '../lib/store.ts';
+import { dropTask } from '../lib/task-map.ts';
 import { toastError } from '../lib/toasts.ts';
 import { recipientGroups } from './center-model.ts';
 import { recipientPeople } from './RecipientMenu.tsx';
@@ -49,8 +50,7 @@ async function deleteTask(task: TaskView): Promise<void> {
   if (!(await confirm({ title: `Delete this ${noun(task)}?`, body, confirmLabel: 'Delete', danger: true }))) return;
   await run(async () => {
     await rpc.call('tasks.delete', { id: task.id });
-    removeById(tasks, task.id);
-    removeById(todos, task.id);
+    dropTask(task.id);
     for (const scope of ['main', 'pane'] as const) if (selected(scope) === task.id) closeDetail(scope);
   }, 'Could not delete');
 }

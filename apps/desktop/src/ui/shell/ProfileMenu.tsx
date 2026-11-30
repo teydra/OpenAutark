@@ -17,8 +17,7 @@
 // Owns: the bubble and menu. Never: edits the profile itself (the AI or Settings does), opens or switches a company
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { signal } from '@preact/signals';
+import { useRef, useState } from 'preact/hooks';
 import type { CompanyEntry, CompanyStart } from '../../shared/model/companies.ts';
 import { companyLabel, roleLine } from '../../shared/model/companies.ts';
 import { HumanAvatar, IconButton, Menu, paletteIndex } from '../lib/ui.tsx';
@@ -33,6 +32,7 @@ import { toastError } from '../lib/toasts.ts';
 import { openFeedback } from '../feedback/popover-state.ts';
 import { DeleteDialog, exportCompany, importCompany, leaveCompany } from '../settings/CompaniesGroup.tsx';
 import { companyLine, companyMenu } from '../settings/company-actions.ts';
+import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction } from '../settings/company-actions.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, phoneStatus, statusLine, switchCompany } from '../pwa/phone-companies.ts';
@@ -46,13 +46,9 @@ const ITEMS: MenuItem[] = [
   { label: 'Settings', hint: comboLabel('mod+,'), onSelect: () => go.settings() },
 ];
 
-/** The companies on this PC, kept between openings: the menu opens at its full height, nothing grows under the pointer. */
-const companies = signal<CompanyEntry[]>([]);
-
-function loadCompanies(): void {
-  if (platform !== 'desktop') return; // a phone or browser belongs to the company it is paired with
-  rpc.call('companies.list', { facts: true }).then((result) => { companies.value = result.companies; }, () => { /* the last list stays */ });
-}
+/** The companies on this PC (Settings' list too, settings-lists.ts), kept between openings: the menu opens at its full height. */
+const companies = companyList.items;
+const loadCompanies = companyList.reload;
 
 function openCompany(params: { id: string | null } | { create: true; start: CompanyStart }): void {
   rpc.call('companies.open', params).catch((error: unknown) => toastError(error, 'Could not open the company'));
@@ -128,7 +124,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const canAdd = companies.value.length > 0;
   const phone = isAndroidApp(); // the page is the app's own (owner 27.11.2026): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
-  useEffect(loadCompanies, []);
+  companyList.use(platform === 'desktop'); // a phone or browser belongs to the company it is paired with
   const head = phone ? (
     <div class="profile-head-row phone-head">
       <HumanAvatar size={40} />

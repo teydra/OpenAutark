@@ -11,6 +11,7 @@ import type { Avatar as AvatarModel } from '../../shared/model/org.ts';
 import { avatarInitials } from '../../shared/text/avatar-looks.ts';
 import { Avatar, Button, Icon } from '../lib/ui.tsx';
 import { agents } from '../lib/store.ts';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Segmented } from '../settings/controls.tsx';
@@ -94,13 +95,7 @@ export function AvatarPicker(props: AvatarPickerProps) {
       setUploading(false);
     }
   };
-  const choose = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = () => void upload(input.files?.[0]);
-    input.click();
-  };
+  const choose = () => { void pickFiles({ accept: 'image/*' }).then(([file]) => upload(file)); };
 
   const preview: AvatarModel = value.kind === 'initials' ? { kind: 'initials', value: look?.text ?? letters, color } : value;
   const showPalette = tab !== 'image';
