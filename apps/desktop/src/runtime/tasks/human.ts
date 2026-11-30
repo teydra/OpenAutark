@@ -42,7 +42,7 @@ import { releaseAppFiles } from './app-files.ts';
 import { evidenceFor, postAnswer } from './answer-receipt.ts';
 import { blockTodo } from './block-todo.ts';
 import { declineFrom, declineTodo } from './decline.ts';
-import { nextRepeat, prepareWidget, repeatOf } from './timers.ts';
+import { nextRepeat, prepareWidget, repeatOf, repeats } from './timers.ts';
 import { isAskBlock, titleForBlock, widgetOfType } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { askTarget } from '../people/ask-target.ts';
@@ -160,9 +160,10 @@ export class HumanTodos {
     let view: TaskView | undefined;
     let receiptKey = blockKey;
     let first = true;
-    const repeat = task ? repeatOf(task.widget) : undefined;
+    const repeat = task ? repeatOf(task.widget, task.at, dayZone(s)) : undefined;
     if (task && repeat) {
-      // A repeating timer is done for now: its `at` moves to its next time (each Done has its own receipt).
+      // A repeating timer is done for now: its `at` moves to its schedule's next time (each Done has its own receipt); a
+      // word an older row held is stored as its schedule now (one repeat form, P8).
       const count = (task.ledger.doneCount ?? 0) + 1;
       first = count === 1;
       receiptKey = `${blockKey}@${count}`;
@@ -171,7 +172,7 @@ export class HumanTodos {
       view = this.t.emit(this.t.mutate(task.id, draft => {
         draft.ledger = { ...draft.ledger, doneCount: count };
         draft.at = next;
-        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(next).toISOString() };
+        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(next).toISOString(), repeat };
       }));
     } else if (task) {
       view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);
@@ -220,14 +221,15 @@ export class HumanTodos {
   /** "Stop repeating": the repeating timer ends and the to-do is done. */
   stopRepeating(id: string, by: string): TaskView {
     const task = this.t.require(id);
-    if (task.assigneeKind !== 'human' || !repeatOf(task.widget)) throw new WorkforceError('bad_request', 'This to-do does not repeat.');
+    if (task.assigneeKind !== 'human' || !repeats(task.widget)) throw new WorkforceError('bad_request', 'This to-do does not repeat.');
     const { repeat: _ended, ...widget } = task.widget!;
     this.t.mutate(id, (draft) => { draft.widget = widget as UiBlock; });
     return this.t.finish(id, { status: 'done', summary: 'Stopped repeating', evidence: [{ kind: 'note', label: 'Stopped repeating' }] }, by);
   }
 
   /** "Show as" another widget (mini-apps keep theirs). With `repeat` (the menu's Repeat › Daily · Weekdays · Weekly, type
-   *  'timer') the to-do repeats at its own time – without one from the start of the next working day. */
+   *  'timer') the to-do repeats at its own time – without one from the start of the next working day; the preset is stored
+   *  as its schedule (prepareWidget, one repeat form – P8). */
   changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView {
     const task = this.t.require(id);
     if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only human to-dos have a widget.');

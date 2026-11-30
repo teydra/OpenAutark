@@ -4,11 +4,12 @@
 // overrides): an ISO time without a zone is a wall time there, relative forms ("+2h", "PT30M", "2d") are from now, words
 // are one phrase of shared/text/when.ts; "until" a day is that whole local day. An interval is anchored at its start
 // (default: now + one interval), so every list and preview shows the real runs. Also the rule in a few words and
-// zone-offset ISO times for tool results.
+// zone-offset ISO times for tool results. A person's repeat preset (daily · weekdays · weekly) goes through the same
+// translation (presetSpec): one repeat form, a ScheduleSpec.
 // Owns: that translation and wording. Never: stores or fires schedules (the scheduler does), or reads times itself.
 
-import type { ScheduleSpec } from '../../shared/model/tasks.ts';
-import { addDays, findTimes, stripTime, wallOf, wallTime } from '../../shared/text/when.ts';
+import type { ScheduleSpec, TodoRepeat } from '../../shared/model/tasks.ts';
+import { addDays, findTimes, stripTime, wallOf, wallTime, weekdayOf } from '../../shared/text/when.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { MAX_TIMES, isOneOff, nextFire, validateSpec } from './spec.ts';
 
@@ -134,6 +135,19 @@ export function specFromWhen(when: WhenArgs | undefined, now: number, profileTz?
   const error = validateSpec(spec);
   if (error) return error;
   if (nextFire(spec, now) === undefined) return 'That schedule never fires.';
+  return spec;
+}
+
+/**
+ * A person's repeat preset as its schedule (rebuild tasks P8 – one repeat form): the to-do's clock time `at` in `tz` every
+ * day, Monday to Friday, or on its weekday – built from the same words tasks.remind takes ({repeat: {times, days}}).
+ */
+export function presetSpec(preset: TodoRepeat, at: number, tz?: string): ScheduleSpec {
+  const wall = wallOf(at, tz);
+  const time = `${String(Math.floor(wall.minutes / 60)).padStart(2, '0')}:${String(wall.minutes % 60).padStart(2, '0')}`;
+  const days = preset === 'weekdays' ? DAY_NAMES.slice(1, 6) : preset === 'weekly' ? [DAY_NAMES[weekdayOf(wall.date)]] : undefined;
+  const spec = specFromWhen({ repeat: { times: [time], ...(days ? { days } : {}) } }, at, tz);
+  if (typeof spec === 'string') throw new Error(`repeat preset ${preset}: ${spec}`); // cannot happen: one valid clock time
   return spec;
 }
 

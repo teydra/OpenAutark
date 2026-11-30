@@ -17,7 +17,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { CreateTaskInput, Task, TaskView } from '../../shared/model/tasks.ts';
 import { ORIGINS, chatOrigin, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { prepareWidget } from './timers.ts';
+import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { checkMayGive } from '../people/task-rules.ts';
@@ -105,6 +105,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.waitingOn) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
   if (input.dependsOn?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.dependsOn), now);
   if (parent) task.parentId = parent.id;
+  settleRing(task, undefined, now); // a time that came already counts as rung (tasks/timers.ts)
   t.repo.insert(task, clientId);
   const view = t.emit(task);
   if (parent) { makeQuest(t, parent); const fresh = t.repo.get(parent.id); if (fresh) t.emit(fresh); } // its quest's to-dos changed: the page shows the new one at once

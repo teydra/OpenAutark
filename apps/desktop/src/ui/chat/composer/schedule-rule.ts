@@ -1,7 +1,8 @@
 // A schedule's rule in a few English words, pure: "every Monday at 09:00", "every 2 hours", "every weekday at 09:00 until
 // 30 Nov", "tomorrow at 09:30". The composer's preview line says "Sends <rule>, next: …", the Chat details list
 // shows the same words (capitalised). A simple cron rule ("0 9 * * 1") is read back as weekdays and a time; any other
-// stays a cron rule. Days and dates are written the same way for everyone (the UI's words are English).
+// stays a cron rule. Days and dates are written the same way for everyone (the UI's words are English). A person's to-do's
+// repeat is such a rule too (repeatWords).
 // Owns: that wording. Never: RPC, DOM or the clock (`now` is passed in) – the form → spec step is schedule-form.ts.
 
 import type { ScheduleSpec } from '../../../shared/model/tasks.ts';
@@ -106,6 +107,15 @@ export function ruleWords(spec: ScheduleSpec, options: RuleOptions = {}): string
 export function ruleLine(spec: ScheduleSpec, options: RuleOptions = {}): string {
   const words = ruleWords(spec, options);
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * A person's to-do's repeat in lower case words (rebuild tasks P8 – one repeat form): its schedule's rule ("every weekday at
+ * 09:00"), or the preset word an older row still holds ("daily"); '' for none.
+ */
+export function repeatWords(repeat: unknown): string {
+  if (typeof repeat === 'string') return repeat;
+  return repeat && typeof repeat === 'object' && repeats(repeat as ScheduleSpec) ? ruleWords(repeat as ScheduleSpec) : '';
 }
 
 /** Is this a rule that repeats (the list shows its words; a one-off only has its next run)? */

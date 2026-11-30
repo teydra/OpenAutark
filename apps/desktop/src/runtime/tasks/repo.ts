@@ -205,10 +205,15 @@ export class TaskRepo {
     ).map(toTask);
   }
 
-  /** People's unfinished to-dos whose time falls in (from, to] – the rings the watcher sends. */
-  ringsBetween(from: number, to: number): Task[] {
+  /**
+   * People's unfinished to-dos whose time is reached and that may not have rung yet – their ring (a day-only one's lies up
+   * to a day after its `at`) can still lie after ledger.ringedAt; the watcher checks each exactly (tasks/watch.ts ring).
+   */
+  ringsDue(now: number): Task[] {
     return this.db.all<Row>(
-      `SELECT * FROM tasks WHERE assignee_kind = 'human' AND ${UNFINISHED_SQL} AND "at" > ? AND "at" <= ? ORDER BY "at" LIMIT 200`, [from, to],
+      `SELECT * FROM tasks WHERE assignee_kind = 'human' AND ${UNFINISHED_SQL} AND "at" <= ?
+         AND COALESCE(CASE WHEN json_valid(ledger) THEN json_extract(ledger, '$.ringedAt') END, 0) < "at" + ? ORDER BY "at" LIMIT 200`,
+      [now, 2 * 86_400_000],
     ).map(toTask);
   }
 

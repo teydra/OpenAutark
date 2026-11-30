@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import { PAUSED_REASON } from '../../../src/shared/model/tasks.ts';
 import { ageOf, canResume, sinceText, stateLine, waitingLine } from '../../../src/ui/tasks/waiting.ts';
 import { time } from '../../../src/ui/lib/format.ts';
 
@@ -26,9 +25,13 @@ test('the wait line names who or what, since when and why; a pause is the person
   assert.equal(waitingLine(task({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: '7:30 oder nachmittags?', since: SINCE } }), names, NOW), `Waiting on you since ${AT} · 7:30 oder nachmittags?`);
   assert.equal(waitingLine(task({ status: 'waiting', waitingOn: { on: 'who', who: 'per_mara', why: 'Freigabe', since: SINCE } }), names, NOW), `Waiting on Mara since ${AT} · Freigabe`);
   assert.equal(waitingLine(task({ status: 'waiting', waitingOn: { on: 'outside', why: 'Handy-Lauf', since: SINCE } }), names, NOW), `Waiting since ${AT} · Handy-Lauf`);
-  const paused = task({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: PAUSED_REASON, since: SINCE } });
+  const paused = task({ status: 'waiting', waitingOn: { on: 'paused', who: 'human', why: 'Paused', since: SINCE } });
   assert.equal(waitingLine(paused, names, NOW), `Paused by you since ${AT}`);
   assert.equal(canResume(paused), true);
+  assert.equal(waitingLine(task({ status: 'waiting', waitingOn: { on: 'paused', who: 'per_mara', why: 'Paused', since: SINCE } }), names, NOW), `Paused by Mara since ${AT}`);
+  const old = task({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'Paused by you', since: SINCE } }); // a row an older PC sends
+  assert.equal(waitingLine(old, names, NOW), `Paused by you since ${AT}`);
+  assert.equal(canResume(old), true);
   assert.equal(canResume(task({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'x', since: SINCE } })), false);
 });
 

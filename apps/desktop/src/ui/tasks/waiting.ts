@@ -38,7 +38,7 @@ function at(ms: number, now: number): string {
 /** Who a wait names, in the person's words (their own id is "you"). */
 function whoOf(task: Waiting, nameOf: (id: string) => string): string {
   const wait = task.waitingOn!;
-  if (wait.on === 'who') return !wait.who || wait.who === 'human' ? 'you' : nameOf(wait.who);
+  if (wait.on === 'who' || wait.on === 'paused') return !wait.who || wait.who === 'human' ? 'you' : nameOf(wait.who); // a pause: who stopped it
   if (wait.on === 'task') return (wait.ids?.length ?? 0) > 1 ? `${wait.ids!.length} tasks` : 'a task';
   return '';
 }

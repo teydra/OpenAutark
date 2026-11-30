@@ -9,6 +9,7 @@
 //   ```app      → HTML fragment mini-tool in a sandboxed iframe (no network)
 
 import { SYSTEM_ID } from '../ids.ts';
+import { TODO_REPEATS } from '../model/tasks.ts';
 
 export type DisplayBlockType =
   | 'callout' | 'steps' | 'table' | 'stats' | 'chart' | 'timeline'
@@ -123,7 +124,8 @@ export const CATALOG: readonly BlockSpec[] = [
     answer: 'their line "Checked: …" (+ "Still open: …")' },
   { type: 'timer', kind: 'ask', tier: 'full', doc: 'Reminder or countdown for the human.',
     signature: 'timer{label,at?|duration?,repeat?:daily|weekdays|weekly}',
-    props: { label: { type: 'string', required: true }, at: { type: 'string' }, duration: { type: 'string' }, repeat: { type: 'string', values: ['daily', 'weekdays', 'weekly'] } },
+    props: { label: { type: 'string', required: true }, at: { type: 'string' }, duration: { type: 'string' },
+      repeat: { type: 'string', values: TODO_REPEATS, doc: 'a preset: its to-do stores it as its schedule at the timer\'s time (rebuild tasks P8, runtime/tasks/timers.ts)' } },
     answer: 'their line "Done" (or "Snoozed", "Missed")' },
   { type: 'record', kind: 'ask', tier: 'lite', doc: 'Recorder; with "script" a teleprompter, with "video" (+ "cues") a voice-over.',
     signature: 'record{mode:audio|video|screen,script?,bullets?,instructions?,maxSeconds?,camera?:front|back|any,video?:path|fileId,cues?:[{text,start,end}]}',

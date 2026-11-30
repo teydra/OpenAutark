@@ -14,6 +14,7 @@ import { TaskPlan } from './TaskPlan.tsx';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { Markdown } from '../blocks/markdown.tsx';
 import { TaskThread } from '../chat/TaskThread.tsx';
+import { repeatWords } from '../chat/composer/schedule-rule.ts';
 import { openContextMenu, useContextMenu } from '../lib/context-menu.tsx';
 import { dayZone } from '../lib/day-store.ts';
 import type { MenuSection } from '../lib/popover.tsx';
@@ -109,7 +110,7 @@ export function TodoDetail(props: { scope: PageScope; task: Task | TaskView | nu
           <span class="task-chip state">{who}</span>
           {task.priority > 0 && <span class="task-chip important"><Icon name="exclamation-mark" size={12} />Important</span>}
           {task.private && <span class="task-chip" title="You do this one; the AI keeps it in view"><Icon name="user" size={12} />Only me</span>}
-          {task.widget?.type === 'timer' && typeof task.widget.repeat === 'string' && <span class="task-chip">repeats {task.widget.repeat}</span>}
+          {task.widget?.type === 'timer' && repeatWords(task.widget.repeat) && <span class="task-chip">repeats {repeatWords(task.widget.repeat)}</span>}
         </div>
         <TaskAge task={task} now={now} />
         {task.notes.trim() && <Markdown text={task.notes} class="task-notes" />}

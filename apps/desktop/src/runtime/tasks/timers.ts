@@ -5,17 +5,26 @@
 //    to-dos, "Show as…", the verifier's review to-do) are kept as they are. A timer's duration ("PT10M") becomes an
 //    absolute `at` from the creation time (the duration stays for display), a wall time is read in the person's zone
 //    (tools/builtin/util.ts parseWhen), and that time is the to-do's `at`;
-//  * nextRepeat: a repeating timer (repeat daily | weekdays | weekly) ticked off – its next time at the same clock time.
-// Owns: those rules. Never: arms agent tasks, or creates a schedule for a to-do.
+//  * one repeat form (rebuild tasks P8, 30.11.2026): a timer's `repeat` is a ScheduleSpec – a preset word (daily · weekdays ·
+//    weekly, the menu's or an agent's block) is written as its spec at the timer's time in the person's zone (prepareWidget;
+//    schedules/when.ts presetSpec, the translator of tasks.remind's words); a word an older row still holds is read the same
+//    way (repeatOf) and stored as its spec at its next Done; nextRepeat: ticked off, the spec's next time;
+//  * settleRing: the ring is stored once (ledger.ringedAt, tasks/watch.ts) – a time set that came already counts as rung.
+// Owns: those rules. Never: arms agent tasks, rings anyone, or creates a schedule for a to-do.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { specFor, type UiBlock } from '../../shared/blocks/catalog.ts';
 import { validateBlock } from '../../shared/blocks/validate.ts';
+import { presetOf, type ScheduleSpec, type Task } from '../../shared/model/tasks.ts';
 import { isAskBlock } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
+import { presetSpec } from '../schedules/when.ts';
+import { nextFire } from '../schedules/spec.ts';
 
 const DAY_MS = 86_400_000;
+/** How far before now a time may be set and still ring (a time "now" rounded down). */
+const LATE_MS = 60_000;
 
 /**
  * The widget as stored and the time it implies. `by` is who made it: an agent's widget is
@@ -36,29 +45,38 @@ export function prepareWidget(widget: UiBlock, from: number, by: string, zone: s
   if (block.type !== 'timer') return { widget: block };
   const at = parseWhen(block.at, from, zone) ?? parseWhen(block.duration, from, zone);
   if (at === undefined) return { widget: block };
-  return { widget: { ...block, at: new Date(at).toISOString() }, at };
+  const preset = typeof block.repeat === 'string' ? presetOf(block.repeat) : undefined; // a word becomes its spec here
+  return { widget: { ...block, at: new Date(at).toISOString(), ...(preset ? { repeat: presetSpec(preset, at, zone) } : {}) }, at };
 }
 
-/** The repeat of a timer widget, if it has one. */
-export function repeatOf(widget: UiBlock | undefined): 'daily' | 'weekdays' | 'weekly' | undefined {
+/** Whether a widget repeats (a timer with a repeat, in either form). */
+export function repeats(widget: UiBlock | undefined): boolean {
+  return widget?.type === 'timer' && widget.repeat !== undefined && widget.repeat !== null && widget.repeat !== '';
+}
+
+/**
+ * A timer's repeat as its schedule: the stored ScheduleSpec, or the preset word an older row still holds, read at the
+ * to-do's time `at` in the person's `zone`. Undefined when it does not repeat (or a word has no time to stand on).
+ */
+export function repeatOf(widget: UiBlock | undefined, at: number | undefined, zone: string): ScheduleSpec | undefined {
   const repeat = widget?.type === 'timer' ? widget.repeat : undefined;
-  return repeat === 'daily' || repeat === 'weekdays' || repeat === 'weekly' ? repeat : undefined;
+  if (repeat && typeof repeat === 'object' && !Array.isArray(repeat)) return repeat as ScheduleSpec;
+  const preset = presetOf(repeat);
+  return preset && at !== undefined ? presetSpec(preset, at, zone) : undefined;
 }
 
-/** The next time of a repeating to-do after `now`, at the clock time of `at` (this process's zone). */
-export function nextRepeat(repeat: 'daily' | 'weekdays' | 'weekly', at: number, now: number): number {
-  let next = at;
-  for (let guard = 0; guard < 800 && next <= now; guard++) {
-    const date = new Date(next);
-    date.setDate(date.getDate() + (repeat === 'weekly' ? 7 : 1));
-    next = date.getTime();
-    if (next > now) break;
-  }
-  if (next <= now) next = now + DAY_MS; // a time years back: tomorrow
-  while (repeat === 'weekdays' && (new Date(next).getDay() === 0 || new Date(next).getDay() === 6)) {
-    const date = new Date(next);
-    date.setDate(date.getDate() + 1);
-    next = date.getTime();
-  }
-  return next;
+/** The next time of a repeating to-do: its schedule's next time after both its time and now (a Done before its time is done for that time); tomorrow when the rule has none left. */
+export function nextRepeat(spec: ScheduleSpec, at: number, now: number): number {
+  return nextFire(spec, Math.max(at, now)) ?? now + DAY_MS;
+}
+
+/**
+ * The ring is stored once (rebuild tasks P8): a ring is owed for a time that comes while it is set. A write that sets a
+ * person's to-do's `at` more than a minute before `now` marks it rung up to now (ledger.ringedAt) – a day-only to-do of
+ * today still rings at its work start when that is later (tasks/watch.ts compares the ring, not the midnight). One rule for
+ * every write: TaskService.mutate and create call it.
+ */
+export function settleRing(draft: Task, before: Pick<Task, 'at'> | undefined, now: number): void {
+  if (draft.assigneeKind !== 'human' || draft.at === undefined || draft.at === before?.at || draft.at >= now - LATE_MS) return;
+  draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, now) };
 }

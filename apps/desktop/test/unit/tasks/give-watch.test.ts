@@ -8,7 +8,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { PAUSED_REASON } from '../../../src/shared/model/tasks.ts';
 import { isRestartNote } from '../../../src/runtime/agents/restart-note.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -99,7 +98,7 @@ test('a wait on the person: their line in the task\'s chat wakes its owner with 
   assert.ok(h.wakesOf('ag_ida').some((row) => row.task_id === task.id), 'its owner is woken with the task');
   h.tasks.pause(task.id, HUMAN_ID);
   const paused = h.tasks.get(task.id)!;
-  assert.deepEqual([paused.status, paused.waitingOn?.why], ['waiting', PAUSED_REASON]);
+  assert.deepEqual([paused.status, paused.waitingOn?.on, paused.waitingOn?.who], ['waiting', 'paused', HUMAN_ID], 'a pause is a kind of wait (rebuild tasks P8)');
   h.tasks.update(task.id, { status: 'open' }, HUMAN_ID);
   assert.equal(h.tasks.get(task.id)!.status, 'open');
 });
@@ -197,7 +196,7 @@ test('the watcher rings the person once when a to-do\'s time comes; a time moved
   const h = setup();
   const watcher = h.ownership as unknown as { ring(): number };
   const todo = h.tasks.create({ title: 'Zahnarzt anrufen', assigneeKind: 'human', createdBy: 'ag_ida', at: h.clock.now() + 3600_000 });
-  assert.equal(watcher.ring(), 0, 'the first pass only marks where the rings start');
+  assert.equal(watcher.ring(), 0, 'its time is ahead');
   h.clock.advance(3600_000 + 1000);
   const before = h.notified.length;
   assert.equal(watcher.ring(), 1);

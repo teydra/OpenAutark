@@ -4,7 +4,8 @@
 //   manager left a task waits on the person. Rebuild tasks P2 (30.11.2026): nothing moves into a chat or a 1:1 with it – a
 //   task never lives in a chat; its successor works in the task's room like any owner;
 // - the responsible manager owns work "team" could not place (tasks/give.ts pickOwner);
-// - a person's Stop pauses the work on a task (waiting on them: "Paused by you"); their line in the task's room, an answer
+// - a person's Stop pauses the work on a task (a wait on 'paused' with who stopped it – rebuild tasks P8; a row an older PC
+//   sends in the old words reads the same, shared/model/tasks.ts isPaused); their line in the task's room, an answer
 //   to an ask of the task, Resume, or giving it on ends the pause; a line of the person or colleague a task waits on opens
 //   it (onPersonLine). The person ending or removing a task stops a turn still running on it.
 // Owns: picking the successor / responsible manager and the pause rules.
@@ -15,7 +16,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import { PAUSED_REASON, isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
 import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
@@ -99,14 +100,14 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
   tell(t.s, HUMAN_ID, { kind: 'blocker', title: excerpt(task.title, 80), body: why, taskId: task.id });
 }
 
-/** The person stopped the work: it waits on them ("Paused by you"), quiet 'Paused' line. Undefined when nothing changed. */
+/** The person stopped the work: a wait on 'paused' (who stopped it), quiet 'Paused' line. Undefined when nothing changed. */
 export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | undefined {
   const before = t.require(id);
   if (isFinished(before.status) || isPaused(before)) return undefined;
   const since = t.s.clock.now();
   const task = t.mutate(id, (draft) => {
     draft.status = 'waiting';
-    draft.waitingOn = { on: 'who', who: by === SYSTEM_ID ? HUMAN_ID : by, why: PAUSED_REASON, since };
+    draft.waitingOn = pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since);
   });
   for (const agentId of new Set([before.assigneeId].filter((id): id is string => Boolean(id)))) t.s.wakes.cancel(agentId, { taskId: id });
   t.line(task, { type: 'note', text: `Paused:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);

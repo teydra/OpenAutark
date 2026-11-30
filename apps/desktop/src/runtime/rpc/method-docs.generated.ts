@@ -413,7 +413,7 @@ export const TYPE_DOCS: Record<string, string> = {
   "TaskLedger": "interface TaskLedger { plan?: string[]; checklist?: ChecklistItem[]; item?: { of: string; id: string }; again?: string; facts?: string[]; movedAt?: number; doneCount?: number; ringedAt?: number; escalated?: { since: number; level: number }; changes?: TaskChange[]; }",
   "TaskResult": "interface TaskResult { summary: string; alsoHandled?: string[]; evidence: Evidence[]; followUps?: Array<{ scheduleId?: string; taskId?: string; label: string }>; verification: Verification; answer?: unknown; verificationNote?: string; quiet?: true; }",
   "TaskStatus": "type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped'",
-  "TaskWait": "interface TaskWait { on: 'who' | 'task' | 'outside'; who?: string; ids?: string[]; why: string; since: number; until?: number; followedUp?: boolean; later?: true; }",
+  "TaskWait": "interface TaskWait { on: 'who' | 'task' | 'outside' | 'paused'; who?: string; ids?: string[]; why: string; since: number; until?: number; followedUp?: boolean; later?: true; }",
   "TextMarks": "interface TextMarks { uncertain?: SpanMark[]; dictated?: Array<{ start: number; end: number }> }",
   "TodoRepeat": "type TodoRepeat = (typeof TODO_REPEATS)[number]",
   "Topic": "type Topic = 'chats' | 'tasks' | 'org' | 'providers' | 'system' | `chat:${string}` | `runs:${string}` | `browser:${string}`",

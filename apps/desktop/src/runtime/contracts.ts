@@ -190,7 +190,7 @@ export interface TaskService {
   stopRepeating(id: string, by: string): TaskView;
   /** Tasks an agent owns that are not finished. */
   openFor(agentId: string): TaskView[];
-  /** The person's Stop: it waits on them ("Paused by you"); nothing runs on it until they or its owner move it on. */
+  /** The person's Stop: a wait on 'paused' (who stopped it); nothing runs on it until they or its owner move it on. */
   pause(id: string, by: string): TaskView;
   /** Ends a pause: open again, its owner goes on. */
   resume(id: string, by: string): TaskView;

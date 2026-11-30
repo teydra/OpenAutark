@@ -24,7 +24,7 @@ import { TaskRepo } from './repo.ts';
 import { HumanTodos } from './human.ts';
 import { handOver, onPersonLine, pauseTask, resumeTask } from './owners.ts';
 import { TaskLifecycle } from './lifecycle.ts';
-import { prepareWidget } from './timers.ts';
+import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
 import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
@@ -272,7 +272,7 @@ export class TaskServiceImpl implements TaskService {
     return view;
   }
 
-  /** The person's Stop: the task waits on them ("Paused by you") until they or its owner move it on. */
+  /** The person's Stop: a wait on 'paused' (who stopped it) until they or its owner move it on. */
   pause(id: string, by: string): TaskView {
     const task = pauseTask(this, id, by);
     return task ? this.emit(task) : this.views([this.require(id)])[0];
@@ -327,6 +327,7 @@ export class TaskServiceImpl implements TaskService {
     change(draft);
     draft.rev = current.rev + 1;
     draft.updatedAt = this.s.clock.now();
+    settleRing(draft, current, draft.updatedAt); // a time set that came already counts as rung (tasks/timers.ts)
     if (!this.repo.save(draft, current.rev)) {
       throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id } });
     }

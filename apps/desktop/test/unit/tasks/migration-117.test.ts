@@ -48,7 +48,7 @@ test('migration 117: the hand-over chat becomes the origin and gives its space; 
   old('task_free', {});
   const messages = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages')!.n;
 
-  migrate(db);
+  migrate(db, { until: 117 }); // 117 alone (118 follows in its own test)
 
   assert.deepEqual({ ...row(db, 'task_card') }, { conversation_id: null, message_id: null, space_id: 'sp_brand', source: 'chat:ch_launch', source_label: 'Chat "Launch"', ledger: '{}' });
   assert.deepEqual([row(db, 'task_step').conversation_id, row(db, 'task_step').source, row(db, 'task_step').space_id], [null, 'chat:ch_launch', 'sp_brand'], 'a step that took its quest\'s chat');
@@ -67,10 +67,10 @@ test('migration 117 on a database without tasks, and a broken ledger, is a no-op
   chat('ch_x', 'X', null);
   old('task_bad', { conversationId: 'ch_x' });
   db.run(`UPDATE tasks SET ledger = 'not json' WHERE id = 'task_bad'`);
-  migrate(db);
+  migrate(db, { until: 117 }); // 117 alone (118 follows in its own test)
   assert.deepEqual([row(db, 'task_bad').conversation_id, row(db, 'task_bad').source, row(db, 'task_bad').ledger], [null, 'chat:ch_x', 'not json']);
   const empty = new Db(':memory:');
   migrate(empty, { until: 116 });
-  migrate(empty);
+  migrate(empty, { until: 117 });
   assert.equal(empty.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`)!.value, '117');
 });
