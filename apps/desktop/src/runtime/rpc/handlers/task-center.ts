@@ -6,10 +6,10 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
+import { LINE_DEVICES, QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
 import { addLine } from '../../tasks/line.ts';
 import { quickCreate } from '../../tasks/quick.ts';
-import { id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
+import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { attachmentsOf } from './chats.ts';
 
@@ -59,12 +59,15 @@ export function register(table: HandlerTable): void {
 /** The keys tasks.addLine takes (the person's variant checks the same ones). */
 export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'target', 'private', 'slotAt', 'picked', 'dropped', 'from'];
 
-/** Where the line comes from (shared/model/task-center.ts LineFrom); whether the caller reads that message is runtime/tasks/line.ts's. */
+/** Where the line comes from (shared/model/task-center.ts LineFrom); whether the caller reads that chat or message is runtime/tasks/line.ts's. */
 function fromOf(o: Obj): LineFrom | undefined {
-  const from = optObj(o, 'from');
-  if (!from) return undefined;
-  onlyKeys(from, ['message'], 'from');
-  return { message: id(from, 'message') };
+  if (o.from === undefined || o.from === null) return undefined;
+  if (typeof o.from === 'string') return oneOf(o, 'from', LINE_DEVICES);
+  const from = optObj(o, 'from')!;
+  onlyKeys(from, ['chat', 'message'], 'from');
+  if (typeof from.chat === 'string' && from.message === undefined) return { chat: id(from, 'chat') };
+  if (from.chat === undefined) return { message: id(from, 'message') };
+  return bad('from', 'one of phone, float, { chat } or { message }');
 }
 
 /** The checked text, idempotency key, slot time, phrase choice and source of a tasks.addLine call (shared by the person's variant). */

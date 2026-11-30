@@ -113,7 +113,8 @@ test('open takes a screenshot; Send uploads it and posts one quick task; the bar
   const post = calls.find((call) => call.method === 'tasks.addLine')!;
   assert.equal(post.params.text, 'The header looks broken here');
   assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'screen-2.jpg']);
-  assert.equal(post.params.target, undefined); // Autark picks the owner
+  assert.equal(post.params.target, undefined); // the door's own default picks the owner
+  assert.equal(post.params.from, 'float', 'rebuild tasks P7: the float bar names itself – the task\'s origin');
   assert.deepEqual(opened, []); // Send alone opens nothing
 });
 

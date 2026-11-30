@@ -61,7 +61,7 @@ test('walk-through A (§2.8): a quick to-do from the phone bubble – it stands 
   const h = world();
   h.org.add(agent('ag_mia', 'Mia', { template: 'secretary', role: 'Assistant' }));
   // 1–3: the bubble sends what the Tasks field sends – the one door (tasks.addLine) with the words, the screenshot and its client id.
-  const send = () => addLine(h.services, { text: 'Order the 40 mm screws, and check whether another shop has them cheaper.', clientId: 'bubble-58', attachments: [SHOT], target: { kind: 'agent', id: 'ag_mia' } }, HUMAN_ID);
+  const send = () => addLine(h.services, { text: 'Order the 40 mm screws, and check whether another shop has them cheaper.', clientId: 'bubble-58', attachments: [SHOT], target: { kind: 'agent', id: 'ag_mia' }, from: 'phone' }, HUMAN_ID);
   const [task] = (await send()).tasks;
   assert.equal((await send()).tasks[0].id, task.id, 'a resend from the outbox answers the first task');
   assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks')?.n, 1);
@@ -69,7 +69,7 @@ test('walk-through A (§2.8): a quick to-do from the phone bubble – it stands 
   assert.deepEqual(task.files, [SHOT], 'the screenshot stands with the task');
   assert.equal(task.conversationId, undefined, 'in no chat');
   assert.equal(task.messageId, undefined, 'no card anywhere');
-  assert.equal(task.origin?.source, 'intake');
+  assert.equal(task.origin?.source, 'phone', 'the bubble names itself (P7): the phone is the task\'s origin');
   // 4: Mia's wake is on the task – no chat – and her turn runs in the task's room.
   assert.equal(h.wakeOn('ag_mia', task.id).conversation_id, null);
   const first = await h.turn('ag_mia', task.id);
@@ -81,7 +81,7 @@ test('walk-through A (§2.8): a quick to-do from the phone bubble – it stands 
   assert.equal(h.tasks.get(task.id)!.kind, 'quest', 'split into parts');
   assert.deepEqual(h.tasks.get(task.id)!.steps.map((part) => part.id), [compare.taskId, order.taskId]);
   assert.equal(h.tasks.get(order.taskId)!.status, 'waiting', 'the person\'s part comes after Mia\'s');
-  assert.equal(h.tasks.get(compare.taskId)!.origin?.source, 'intake', 'a part comes from where its task came from');
+  assert.equal(h.tasks.get(compare.taskId)!.origin?.source, 'phone', 'a part comes from where its task came from');
   // 5: Mia's result makes the person's part due – they hear it once, on the task.
   const notedBefore = h.notified.length;
   await h.run(first.ctx, 'tasks.update', { id: compare.taskId, status: 'done', result: 'Cheapest at Schraubenland: 4.20 € per 100.' });

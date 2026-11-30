@@ -9,7 +9,7 @@ import { splitThread } from './splits.ts'; // B-057: a split's own thread
 
 /** Why a wake, run or task exists. Always written by runtime code, never by an agent. */
 export interface Origin {
-  /** 'app:<appId>' | 'schedule:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'system' | 'not-done' (open: new sources add keys). */
+  /** 'app:<appId>' | 'schedule:<id>' | 'chat:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'phone' | 'float' | 'system' | 'not-done' (open: new sources add keys). */
   source: string;
   /** Short human label ("New mail in office@…", "To-do area", "Routine \"Morning check\""). */
   label: string;
@@ -23,6 +23,8 @@ export interface Origin {
 export const ORIGINS = {
   todoList: { source: 'todo-list', label: 'To-do area' },
   intake: { source: 'intake', label: 'Quick task' },
+  phone: { source: 'phone', label: 'Phone bubble' }, // rebuild tasks P7: a line sent from the Android bubble (tasks.addLine from)
+  float: { source: 'float', label: 'Float bar' }, // rebuild tasks P7: a line sent from the computer's float bar
   news: { source: 'news', label: 'Task news' },
   approvals: { source: 'approvals', label: 'Approval to review' },
   system: { source: 'system', label: 'System' },
