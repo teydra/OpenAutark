@@ -44,7 +44,7 @@ test('the image avatar is copied beside SYSTEM.md, follows changes and goes with
     r.mirror.start();
     assert.equal(readFileSync(r.file('avatar.png'), 'utf8'), 'PNGDATA');
     assert.equal(r.copies(), 1);
-    r.bus.emit('agent.upserted', { ...r.agents[0], status: 'working' } as Agent);
+    r.bus.emit('agent.upserted', { ...r.agents[0], status: 'paused' } as Agent);
     assert.equal(r.copies(), 1, 'a status update copies nothing');
 
     const jpeg = r.blob('b', 'image/jpeg', 'JPEGDATA');

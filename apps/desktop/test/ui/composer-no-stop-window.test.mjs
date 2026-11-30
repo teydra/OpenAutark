@@ -139,7 +139,7 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
     return false;
   };
   assert.ok(await steered(1), 'the normal message was folded into the running turn');
-  assert.ok((await rpc.call('agents.list')).some((agent) => agent.id === manager.id && agent.status === 'working'), 'still working');
+  assert.ok((await rpc.call('agents.activity')).some((run) => run.agentId === manager.id), 'still working (a running run)');
 
   // The Send button's right-click menu › Send as important → the draft goes out as important (steered at once).
   await field.fill('Use the staging server first');

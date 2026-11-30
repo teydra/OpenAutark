@@ -39,7 +39,7 @@ function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
     },
     runs: { get: () => ({ status: 'running' }), finish() {}, items: () => [] },
   } as unknown as RuntimeServices;
-  const live = { awake() {}, status() {}, emit() {} } as unknown as LiveStatus;
+  const live = { awake() {}, emit() {} } as unknown as LiveStatus;
   const turns = new RunningTurns({ services: () => services, executor: { execute } }, live, () => {});
   const run = async (wakes: Wake[]) => {
     const [group] = groupWakes(wakes);
@@ -100,7 +100,7 @@ test('with the real queue the note survives more than three failures, backoff ca
   migrate(db);
   const clock = new ManualClock(NOW);
   const queue = new WakeQueueImpl({ db, clock });
-  const live = { awake() {}, status() {}, emit() {} } as unknown as LiveStatus;
+  const live = { awake() {}, emit() {} } as unknown as LiveStatus;
   const services = {
     clock, wakes: queue, tasks: { get: () => undefined }, runs: { get: () => ({ status: 'running' }), finish() {}, items: () => [] },
     log: { info() {}, warn() {}, error() {}, debug() {} },

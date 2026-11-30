@@ -1,8 +1,8 @@
 // What the call voice (talker.ts) is told. KI-Runde 17.11.2026 (decisions 7.1–7.4): the voice is one session that lives as
 // long as the call, so its stable part is sent once and cached – who I am (my identity and the familiar address, as the
 // realtime brief), CALL_VOICE (how I speak on a call), the tags that are never spoken, and what my main work knows right
-// now: my last run (agents/<id>/last-run.md), my open tasks with their state, the live bar's line (chat/live.ts;
-// this PC's activity for a run without a chat; for an agent at home elsewhere, that such a run there does not show), a
+// now: my last run (agents/<id>/last-run.md), my open tasks with their state, my running work and who else works in this
+// chat (the running runs, chat/live.ts; for an agent at home on a PC this one hears nothing from, where its turns run), a
 // task that waits on the person, the chat's last lines and the word list; that my work is paused when it is. Each spoken
 // line is then one short input, and so is a run of mine that ends during the call or a quiet line of my own work; a line my
 // work posted aloud to the call's chat comes with the next input, so nothing is said twice.
@@ -17,7 +17,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Message } from '../../shared/model/chat.ts';
+import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { allActivity } from '../chat/live.ts';
 import { findWorkStop } from '../agents/work-stop.ts';
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import { LAST_RUN_FILE } from '../context/last-run.ts';
@@ -201,30 +203,30 @@ function pcOf(s: RuntimeServices, agentId: string): string | undefined {
 }
 
 /** One run at work as the line says it: where, the task, what it does now and on which PC. */
-function workText(s: RuntimeServices, run: { agentId: string; conversationId?: string; taskId?: string; note?: string }, conversationId: string): string {
+function workText(s: RuntimeServices, run: AgentActivity, conversationId: string): string {
   const task = run.taskId ? quiet(() => s.tasks.get(run.taskId!)?.title, undefined) : undefined;
-  const note = run.note ? flat(run.note, NOTE_MAX).replace(/[()]/g, '') : '';
+  const doing = run.step ?? run.note;
+  const note = doing ? flat(doing, NOTE_MAX).replace(/[()]/g, '') : '';
   const pc = pcOf(s, run.agentId);
-  return `in ${run.conversationId === conversationId ? 'this' : 'another'} chat${task ? ` on the task "${flat(task, NOTE_MAX).replace(/"/g, "'")}"` : ''}${note ? ` (${note})` : ''}${pc ? ` on ${pc}` : ''}`;
+  return `in ${here(run, conversationId) ? 'this' : run.chats?.length ? 'another' : 'no'} chat${task ? ` on the task "${flat(task, NOTE_MAX).replace(/"/g, "'")}"` : ''}${note ? ` (${note})` : ''}${pc ? ` on ${pc}` : ''}`;
 }
+
+const here = (run: AgentActivity, conversationId: string): boolean => run.chats?.includes(conversationId) ?? false;
 
 /**
  * "My work right now: busy in another chat on the task "Fix the checkout" (running tests) on office-pc." and who else
- * works in this chat - from the chats' live bars (chat/live.ts), else this PC's activity (a run without a chat shows in
- * no bar). An agent at home on another PC: that PC's runs
- * without a chat do not show here, so the line says so instead of "nothing is running".
+ * works in this chat – from the running runs (chat/live.ts allActivity: this PC's and the person's other PCs'). An agent
+ * at home on another PC that this PC hears nothing from: the line says where its turns run instead of "nothing is running".
  */
 export function workLine(s: RuntimeServices, agentId: string, conversationId: string): string {
-  const runs = quiet(() => s.chats.list({ forMember: agentId, includeHidden: true }).flatMap((chat) => (chat.live ?? []).map((run) => ({ ...run, conversationId: chat.id }))), []);
-  const here = (run: { conversationId?: string }) => Number(run.conversationId === conversationId);
-  const own = runs.filter((run) => run.agentId === agentId).sort((a, b) => here(b) - here(a))[0]
-    ?? quiet(() => s.dispatcher.activity().find((entry) => entry.agentId === agentId && !entry.split), undefined);
-  const others = [...new Map(runs.filter((run) => run.agentId !== agentId && run.conversationId === conversationId).map((run) => [run.agentId, run])).values()];
+  const runs = quiet(() => allActivity(s.bus, s.dispatcher.activity()), []);
+  const own = runs.filter((run) => run.agentId === agentId && !run.split).sort((a, b) => Number(here(b, conversationId)) - Number(here(a, conversationId)))[0];
+  const others = [...new Map(runs.filter((run) => run.agentId !== agentId && here(run, conversationId)).map((run) => [run.agentId, run])).values()];
   const colleagues = others.map((run) => `${quiet(() => s.org.get(run.agentId)?.name, undefined) ?? 'A colleague'} ${workText(s, run, conversationId)}`);
   const far = own ? undefined : quiet(() => homeElsewhere(s, agentId), undefined);
   return [
     own ? `My work right now: busy ${workText(s, own, conversationId)}.`
-      : far ? `My work right now: no work of mine streams in a chat; my turns run on ${pcOf(s, agentId) ?? 'another PC'}, and a run there without a chat does not show here.`
+      : far ? `My work right now: nothing of mine runs that this PC hears of; my turns run on ${pcOf(s, agentId) ?? 'another PC'}.`
         : 'My work right now: nothing is running.',
     colleagues.length ? `At work in this chat: ${colleagues.join('; ')}.` : '',
   ].filter(Boolean).join(' ');

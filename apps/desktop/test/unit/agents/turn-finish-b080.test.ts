@@ -89,12 +89,13 @@ test('a shutdown cut posts nothing (the partial text is the journal\'s Answer); 
 // 15.11.2026 privacy fix (found at the installed 0.3.6, chat/addressed.ts): the net answers only a person's line delivery gave
 // this agent as its own. A colleague given a task in the person's chat had posted its closing text there – the person's line
 // to the manager stood unseen in its input. Negative: a line to someone else (before or after the join, in the same
-// millisecond, by @mention or by the responder pick); positive: a direct line and one addressed into a running task turn.
+// millisecond, by @mention or because another agent is the top agent); positive: a direct line and one addressed into a running task turn.
 function room(agents: 'ida' | 'ida+tom', options: { sameTick?: boolean } = {}) {
   const h = setup();
   const logged: string[] = [];
   h.services.log = { ...h.services.log, info: (message: string) => { logged.push(message); } } as typeof h.services.log;
   const ida = h.org.add(agent('ag_ida', 'Ida'));
+  if (agents === 'ida+tom') h.tom.managerId = ida.id; // Ida is the chat's one top agent: a line without @ is hers
   const chat = h.chats.create({ title: 'Report', agentIds: agents === 'ida' ? [ida.id] : [ida.id, h.tom.id], createdBy: HUMAN_ID });
   const finish = async (reason: TurnRequest['reason'], options: { lastSeq?: number; steeredSeq?: number } = {}) => {
     const request = h.request({ conversationId: chat.id, reason, control: { lastSeq: options.lastSeq ?? 0, steeredSeq: options.steeredSeq ?? 0 } });
@@ -121,7 +122,7 @@ test('privacy: a colleague given a task in the person\'s chat posts nothing – 
   }
 });
 
-test('privacy: a member woken by a colleague posts nothing – the person\'s unseen line was to someone else (@mention, responder pick)', async () => {
+test('privacy: a member woken by a colleague posts nothing – the person\'s unseen line was to someone else (@mention, top agent)', async () => {
   const mentioned = room('ida+tom');
   mentioned.chats.send({ conversationId: mentioned.chat.id, authorId: HUMAN_ID, body: '@Ida please write the report', mentions: ['ag_ida'] });
   mentioned.chats.send({ conversationId: mentioned.chat.id, authorId: 'ag_ida', body: '@Tom please start', mentions: [mentioned.tom.id] });
@@ -129,10 +130,10 @@ test('privacy: a member woken by a colleague posts nothing – the person\'s uns
   assert.deepEqual(mentioned.tomLines(), [], 'an @mention of Ida is never Tom\'s');
   assert.equal(mentioned.net(), 0);
 
-  const picked = room('ida+tom'); // no decision model: the lead (Ida) takes a line without @
+  const picked = room('ida+tom'); // Tom reports to Ida: she is the top agent and takes a line without @
   picked.chats.send({ conversationId: picked.chat.id, authorId: HUMAN_ID, body: 'Who writes the report?' });
   await picked.finish('task');
-  assert.deepEqual(picked.tomLines(), [], 'the responder is Ida, not Tom');
+  assert.deepEqual(picked.tomLines(), [], 'the top agent is Ida, not Tom');
   assert.equal(picked.net(), 0);
 });
 

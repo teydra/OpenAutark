@@ -9,7 +9,7 @@
 // KI-Runde 17.11.2026: a session starts anew only where it does anyway (an engine switch, no session, a fold, past the fit, a cold
 // cache) – marks ride on that rebuild and are no reason for one; the cases about marks and the revert path let the session rest
 // past CACHE_COLD_MS; past the fit the engine's own count calibrates the room, and a record nothing brings under the limit
-// renews the session with the record as text (the lean history is in rebuild-lean.test.ts, the fold in context-fold.test.ts).
+// renews the session with the record as text (the lean history is in rebuild-lean.test.ts, the fold in context/fold.test.ts).
 
 import { PROJECTION } from '../../../src/runtime/context/projection.ts';
 import { test } from 'node:test';
@@ -47,10 +47,11 @@ test('switch: the turn on the other engine rebuilds its session from the ledger,
 
   const input = h.codex.calls[0];
   // The rebuilt binding's own count goes with it. It follows the shipped prompt texts, whose PC section differs per
-  // platform (584 on Windows, 501 on Linux on 23.11.2026), so the test holds the binding and a count in that range.
+  // platform (584 on Windows, 501 on Linux on 23.11.2026) and include the shipped standard's "# How I work" (about 3,000
+  // tokens, read at prompt time), so the test holds the binding and a count in that range.
   const { contextTokens, ...binding } = input.session as { ref: string; generation: number; contextTokens: number };
   assert.deepEqual(binding, { ref: 'codex-r1', generation: 1 });
-  assert.ok(Number.isInteger(contextTokens) && contextTokens > 300 && contextTokens < 2_000, `contextTokens ${contextTokens}`);
+  assert.ok(Number.isInteger(contextTokens) && contextTokens > 300 && contextTokens < 6_000, `contextTokens ${contextTokens}`);
   assert.match(textOf(input), /Use CSV please/);
   assert.doesNotMatch(textOf(input), /Earlier messages:|Build the export/, 'no catch-up block: the history is native now');
   assert.equal(h.binding('codex')?.ref, 'codex-r1');

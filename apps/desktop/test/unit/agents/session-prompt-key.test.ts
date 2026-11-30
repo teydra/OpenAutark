@@ -275,7 +275,7 @@ test('S2 fix: a turn that ends without a session leaves the start record of the 
   // A turn on another account cannot resume this session (one account home per session), so it starts a fresh one – and ends
   // without one (a sign-in error before the thread opens). The bound session and its start stay as they were.
   h.db.run('UPDATE engine_sessions SET account_id = ? WHERE agent_id = ?', ['acc_other', h.vic.id]);
-  h.setInstructions('# How I work\nI write tight.\n\n## My role\nDesk work.');
+  h.setInstructions('## My role\nDesk work.\nI write tight.'); // no own How I work: the standard's stays above, only my own lines change
   h.state.reply = () => ({ text: '', stop: 'error', error: { code: 'unavailable', message: 'This account is not signed in.' }, session: undefined });
   h.send('Next');
   assert.equal((await h.turn()).status, 'failed');

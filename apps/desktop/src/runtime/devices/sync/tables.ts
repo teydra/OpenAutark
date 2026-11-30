@@ -8,7 +8,7 @@
 // (messages, tasks) or as an upsert of its columns – and the service event that follows. Which rows an employee's
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
-// A schedule's due time is set only on the PC that fires it
+// A schedule's due time is set only on the PCs that fire it
 // (placeSchedules). Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
 // sessions, kv, vectors, drafts, splits, spend, bridges, the model catalog (each PC lists what its accounts run) – the
 // devices, phone tokens and push subscriptions of my own PCs travel in the roster (roster.ts). The owner's read cursor
@@ -33,7 +33,8 @@ import { deleteRows, getRow, toItem } from '../../knowledge/rows.ts';
 import { ownHomes, sharedHome } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { firesHere, selfId } from './home.ts';
+import { scheduleFiresHere, selfId } from './home.ts';
+import { withIntervalStart } from '../../bridge/interval-start-1129.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -193,11 +194,11 @@ const conversations: Table = {
 // `instructions` column never leaves, and the one a PC on an older release still sends is no change and is not written.
 const agents: Table = {
   name: 'agents', skip: ['status_note', 'instructions'], soft: ['updated_at', 'instructions'],
-  // A home-less agent lives on this PC; of its live status only a pause travels.
+  // A home-less agent lives on this PC. Its status is the person's pause or none (store/agents.ts: an older value reads as
+  // 'idle'); whether it works travels as its running runs (sync/live.ts), never in this row.
   view: (row, self) => ({ ...row, device_id: row.device_id ?? self, status: row.status === 'paused' ? 'paused' : 'idle' }),
-  write: ({ instructions: _old, ...row }, { s }, existed) => {
-    const local = existed ? s.db.get<{ status: string }>('SELECT status FROM agents WHERE id = ?', [sqlValue(row.id)])?.status : undefined;
-    const status = row.status === 'paused' ? 'paused' : local && local !== 'paused' ? local : 'idle';
+  write: ({ instructions: _old, ...row }, { s }) => {
+    const status = row.status === 'paused' ? 'paused' : 'idle';
     const manager = row.manager_id && !exists(s.db, 'agents', row.manager_id);
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
     // Umzug 21.11.2026: one spelling for "this PC" – a row naming this PC's own id is stored without one (NULL = this PC).
@@ -239,18 +240,20 @@ const tasks: Table = {
 };
 
 /**
- * Puts the due time of each active schedule (of `ownerId`, else all) where it fires (home.ts firesHere): armed on that
- * PC, none on every other – after a schedule arrives or leaves, an agent's home moves or a PC is linked or removed.
+ * Puts the due time of each active schedule (of `ownerId`, else all) where it fires (home.ts scheduleFiresHere): an
+ * agent's armed on its one PC and none on every other, the person's posts armed on every PC – after a schedule arrives or
+ * leaves, an agent's home moves or a PC is linked or removed.
  */
 export function placeSchedules(s: RuntimeServices, ownerId?: string): void {
-  const rows = s.db.all<{ id: string; owner_id: string; spec: string; next_at: number | null }>(
-    `SELECT id, owner_id, spec, next_at FROM schedules WHERE active = 1${ownerId ? ' AND owner_id = ?' : ''}`, ownerId ? [ownerId] : []);
+  const rows = s.db.all<{ id: string; owner_id: string; spec: string; next_at: number | null; created_at: number }>(
+    `SELECT id, owner_id, spec, next_at, created_at FROM schedules WHERE active = 1${ownerId ? ' AND owner_id = ?' : ''}`, ownerId ? [ownerId] : []);
   let moved = false;
   for (const row of rows) {
-    const here = firesHere(s, String(row.owner_id));
+    const here = scheduleFiresHere(s, String(row.owner_id));
     if (here === (row.next_at !== null)) continue;
     let next: number | null = null;
-    try { next = here ? s.scheduler.next(JSON.parse(String(row.spec)), s.clock.now()) ?? null : null; } catch { continue; } // a spec that no longer computes stays as it is
+    // bridge 0.3.21: an old interval without a start starts at its synced createdAt – the same due times on every PC
+    try { next = here ? s.scheduler.next(withIntervalStart(JSON.parse(String(row.spec)), Number(row.created_at)), s.clock.now()) ?? null : null; } catch { continue; } // a spec that no longer computes stays as it is
     if (next === row.next_at) continue;
     s.db.run('UPDATE schedules SET next_at = ? WHERE id = ?', [next, row.id]);
     moved = true;
@@ -260,7 +263,7 @@ export function placeSchedules(s: RuntimeServices, ownerId?: string): void {
 
 const schedules: Table = {
   name: 'schedules', skip: ['next_at', 'last_at', 'runs', 'lease'],
-  // One PC fires a schedule; every other PC keeps its copy without a due time (placeSchedules).
+  // Each PC keeps its own due time (placeSchedules): an agent's schedule has one only where it fires, the person's posts on every PC.
   write: (row, { s }, existed) => {
     const spec = existed ? s.db.get<{ spec: string }>('SELECT spec FROM schedules WHERE id = ?', [sqlValue(row.id)])?.spec : undefined;
     upsert(s.db, 'schedules', row);

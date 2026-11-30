@@ -240,6 +240,14 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
 
 * **Wakes** (`wakes/queue.ts`): a durable queue of "agent X should look at Y". Event wakes are due now, retries
   later; wakes for the same agent and key coalesce into one.
+* **"Not done yet"** (`wakes/not-done.ts`, `tasks.remind {notDone, at?}`): an agent that ends a turn with its work still
+  open – after handing work on, while it waits on colleagues or its parts – arms ONE check-in wake per agent and thread
+  (key `not-done:<thread>`, origin `not-done`, default in 30 minutes): "I said I was not done: <reason>. Nothing woke me
+  since – I check where things stand." Another wake that comes first runs its turn as usual; every main turn that ends
+  done (or by the person's Stop) withdraws the check-in unless that turn said it again (`dispatch-runs.ts` →
+  `endUnlessRenewed`), so the heartbeat runs exactly while the agent keeps saying it, survives a restart (wakes table)
+  and travels with the agent's waiting wakes. Its live block shows it in **"## My calendar"** (`context/calendar.ts`: the
+  check-in and its schedules ahead – time and what, a repeating one with its rule – at most 6 lines, '' when none).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
@@ -270,16 +278,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   group reaches every member's running turn wherever it works (`dispatcher.hear`, `chat/delivery-route.ts` hearAll: a group
   frame, no waiting line, the pick still names who answers; a 'mentions' agent hears only its mentions); Claude Code takes a
   steered stdin line at its next request too (it is queued "next" and folded between tool calls), so a 'next' relay goes there.
-* **A fold turn and a waiting split in the dispatcher** (KI-Runde 17.11.2026, B-092): after a done main-lane turn
-  `foldAfter` asks `agents/context-fold.ts wantsFold` and, when it answers, starts the fold turn (§5.1 Compaction) before
-  `pump` – held back only by what `foldWaitsFor` names: a person's unseen line, answer or approval, a manual run, or a live
-  call of the agent (`calls/wiring.ts inLiveCall`; a call on another linked PC through its synced row while a line was said
-  in it within 30 min). The agent's own background wakes and a colleague's line (a push line too) wait the one turn. A
-  fold turn takes no steer, relay or `model.set` continuation, is not retried, gets no failed bubble, and is cut only by a
-  person's line for this agent (at its next tool boundary; nothing is marked, the partial text stays a plain note and the
-  next turn reads `FOLD_CUT_NOTE`). It never overlaps running split parts of the agent. A person's line, an important line
-  or a call voice's `now` relay also ends the running turn's waiting `agents.split {wait: true}` call (`endWait`, §4.5), so
-  the turn reaches its next step and reads it; a `next` relay does not.
+* **A waiting split call in the dispatcher** (owner 29.11.2026: no fold turn any more – the agent folds its own context, §5.1): a
+  person's line, an important line or a call voice's `now` relay ends the running turn's waiting `agents.split {wait: true}` call
+  (`endWait`, §4.5), so the turn reaches its next step and reads it; a `next` relay does not.
 * **The turn** (`agents/turn.ts`): `turn-prepare.ts` (mode: task → chat → agent; route; native session; prompt),
   `turn-attempt.ts` (engine run with our tools, every text the engine writes handed to the run's chat outbox, reasoning as
   run items, `stall-watch.ts` for a silent engine, `native-timeout.ts` for running native tools), `turn-finish.ts` (session,
@@ -306,7 +307,8 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   a normal line, and the lines of an ended call read as said in a call that has ended); the one safety net – a person's line
   woke the turn and nothing was addressed – posts the text outside blocks into the chat of that person's newest line
   (`log.info('unaddressed answer posted')`). `runs.conversation_id` is the chat of the main wake (a split part's: its
-  `chat`, migration 101), and every posted message carries its `runId` – the chat's live bar reads both.
+  `chat`, migration 101), and every posted message carries its `runId` (a run with no chat of its own works for the chat
+  it posted into last – `chat/live.ts`, §4.2).
 * **Activity log** (13.11.2026; since 16.11. on the agent's Work page `#/team/<id>/work`, `ui/team/AgentWork.tsx`, which
   the profile's "Show work" opens – the profile itself has no log; above the log `WorkNow.tsx` shows the running work and
   the really active tasks – a turn runs on it or it moved within 24 h, `team/agent-work.ts` – with older open and waiting
@@ -355,11 +357,16 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
 * One conversation type for 1:1s, groups and agent-only rooms (`chat/service.ts`). Every pair has one default 1:1
   (`chat/direct.ts`); the owner always has a 1:1 with every agent.
 * **Who is woken** (`chat/delivery.ts`, `delivery-route.ts`): in a room of two, a message wakes the other member if
-  it is an agent (agent ↔ agent too); in a group, @mentions wake the mentioned agents, otherwise the responder pick
-  (`chat/responders.ts`, a decision call: up to two agents or nobody) – without an answer a person's message wakes
-  the chat's lead. Reply modes per agent and group: auto, mentions, all (`chat/reply-modes.ts`). Everyone else reads
-  the message later through their read cursor (`context/delta.ts`) – no paid turn. An agent's push line reaches every
-  other agent of the chat at once; an @mention reaches exactly that member, from a quiet line too (the person as a push).
+  it is an agent (agent ↔ agent too). In a group the rule is the same for every author (person, colleague, agent) and
+  the author is never woken by its own line: @mentions wake the mentioned agents; an important line (a person's
+  `/important`, an agent's push) wakes or steers every agent of the chat and rings every human member; a normal line
+  that mentions nobody wakes the chat's top agents – the agent members whose manager is not a member, else the lead
+  (`chat/group-wake.ts`, no model call) – with a note that nobody is obliged to answer; in a chat with one agent that
+  agent is woken; a silent line wakes and rings nobody. Reply modes per agent and group: auto, mentions, all
+  (`chat/reply-modes.ts`). Everyone else reads the message later through their read cursor (`context/delta.ts`) – no
+  paid turn. Every human member (owner and people of the organisation, not the author) is notified by one rule
+  (`delivery.ts` notifyHumans: the owner through the notification service, a person as a `person.notice` that
+  `pwa/person-push.ts` sends to their devices). An @mention reaches exactly that member, from a quiet line too.
 * **Levels**: the person sends normal, important (`/important`) or silent (`/silent`; a silent line wakes nobody it
   does not @mention – `chat/quiet-pickup.ts` lets the agent pick a person's quiet line up when idle). Agents write
   `<chat>` blocks (§4.1 "Output only where addressed"); an agent's quiet line is nobody's to pick up. There is no
@@ -412,28 +419,28 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   (`chat/service.ts nextSeq(…, { quiet })`; the sync intake passes `{ quiet: message.silent }`). The live bar shows the
   agent's own sentence – the first sentence of its newest commentary note 'Update' (`chat/live.ts stepOf`), which stays the
   step until its next one – instead of its newest tool label.
-* **A run's status is a value in its chat row** (B-075; `chat/streaming.ts`, `chat/live-row.ts`, `shared/model/chat.ts`):
-  the run's answer row (state `streaming`) holds the streamed text and `meta.live` = {note, steps – the newest
-  `LIVE_STEPS` (6) step labels of `shared/text/step-label.ts`, never a tool's input or output –, more (how many came
-  before), model, effort, taskId, startedAt}. `live-row.ts` feeds it from `run.item` and `agent.activity`; `streaming.ts`
-  writes it throttled (the first change after a quiet moment at once, then at most one write per 500 ms) and announces it
-  as `message.updated` plus the chat's summary, so it syncs and renders like any message (§8). At the finish the row
-  becomes the answer: `meta.live` goes, `meta.ms` (time worked) and `meta.lines` (the newest 60 steps) stay. A run whose
-  answer is kept internal (`plan.publish 'internal'`, a background run) gets a **silent row**: a quiet seq that moves no
-  chat up the list, only `meta.live`, no text; posted, it moves to a new seq at the chat's end, else – failed or stopped
-  too – it is removed. `ConversationSummary.live` and `working` come from the streaming rows, so the chat header, the
-  chat list (who works and what, never a half-written answer) and Home name the same on every PC; Team, tasks,
-  keep-awake and the work stop still read `agent.activity` (windows and phones hear it with the runs of the CEO's other
-  PCs added, each with its `deviceId` – `sync.live`, §8), and `runs`/`run_items` stay this PC's journal (Team › Runs).
-  Streaming rows stay out of the full-text index until final; external agents' `messages.list` leaves them out and
-  reads on past them for a full page (`bridges/external-rpc.ts` `settledPage`); a colleague's silent live row is neither
-  shown nor a stop for the read cursor or steering (`context/delta.ts`, `agents/dispatch-steer.ts`). **A running split
-  group is a row too** (B-079, `chat/split-row.ts`): one silent streaming row of the agent in the group's chat
-  (message.runId = the parent run, found by `split:<group id>`, `meta.live.splitGroup`), its steps the parts in their
-  current state ("#2 title · model", working, waiting, done, failed), its note "N of M parts done · K working – goal";
-  it goes when the group stops being live. So the notebook, the phone and the chat list see parallel work; the home
-  PC's window draws its richer split block instead (`ui/chat/WorkingMessage.tsx` PendingWork, `message-rows.ts`
-  liveWork counts such a row by its group).
+* **Who is working: the running runs, one source** (`agents/dispatch-runs.ts` + `dispatch-live.ts`, `chat/live.ts`,
+  `devices/sync/live.ts`, UI `lib/working.ts`): an agent works exactly while it has a running run. The dispatcher's
+  running map holds a run from its start – before routing, the memory wait and the subconscious's look – to its end,
+  whatever the end (done, failed, skipped, the person's Stop, the emergency stop, an urgent cut, a crash, a shutdown, a
+  release after an ignored abort), and announces every change of it as `agent.activity`. Nothing about running work is
+  stored: `agents.status` is only the person's pause ('paused' | 'idle'; a per-step value an older version left reads as
+  'idle', `status_note` is unread), so no lost write can leave an agent "working"; after a crash or restart the map
+  starts empty and the runs left 'running' end 'interrupted' (`runs/journal.ts reconcile`). `chat/live.ts` adds to each
+  running run its `step` (its current step label from `run.item`, or the agent's own sentence – the first sentence of
+  its newest working note 'Update', which holds against tool steps for SAID_HOLD_MS) and its `chats`, by one rule: its
+  own chat (a split part's: its group's chat), a chat whose person's line was folded into it (`dispatch-steer.ts`), the
+  chat its task was given in (`TaskLedger.givenIn`), and for a run with no chat of its own the chat it posted into last;
+  a chat a run only posted into shows nothing. Windows and phones hear the list – this PC's runs and the person's other
+  PCs' with their `deviceId` (`sync.live`, §8) – as `agent.activity`: `rpc/server.ts` maps the event through
+  `allActivity`, `agents.activity` answers with it at every (re)connect, a person's device gets it narrowed to their
+  chats (`people/events.ts personActivity`); a step or chat change without a new list from the dispatcher is announced
+  by the same event (the first at once, further ones together after 500 ms). No chat summary carries it
+  (`ConversationSummary` has no `live` or `working`). The UI derives every "working" from that one list
+  (`ui/lib/working.ts` `runsIn(chatId)`, `workingIn`, `isWorking(agentId)`, `ownRun`) and says what a run does with one
+  formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, live bar, members, Team,
+  the Work page and a task bubble alike. `runs`/`run_items` stay this PC's journal (Team › Runs). A running split group
+  shows as its parts' runs (`AgentActivity.split`); the header line folds a group into one entry ("2 of 5 parts working").
 * **Loop guard** (`chat/loop-guard.ts`, B-080 `chat/worked.ts`): agent-to-agent rate, ping-pong and circular discussions without a
   person's line, task progress or work between the lines pause agent-triggered wakes until a person's line, a task change or a line
   from a turn that did work (a task, schedule, hand-over or result run counts as work); an @mention always wakes and ends a
@@ -532,10 +539,11 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   person is a notes paragraph ("Prepared by <name>: …").
 * **Per turn** (`context/quest-text.ts`, `context/prompt-volatile.ts`): `## My quests` – one line per open quest I own,
   hold an open to-do in or gave, no cap (`title · task_… · person: n open (next: …) · me: n · <colleague> n · next note
-  <when>`), then `Other:` my lone to-dos; the turn's own work as `## Current quest` or `## Current to-do` with the quest as
+  <when>`), then `Other:` my lone to-dos; `## My calendar` – my "not done" check-in and my notes and posts ahead (§4.1,
+  `context/calendar.ts`); the turn's own work as `## Current quest` or `## Current to-do` with the quest as
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
-  fold carries the `## My quests` lines into its hand-over (§5.1).
+  hand-over of a `context.fold` is written by the agent itself (§5.1).
 * **The watcher** (`tasks/watch.ts`; nothing in it wakes an agent on a timer of its own – `next_at`, the per-task looks,
   the stall pause and the 2-day nudges are gone): an owner for an ownerless row (`give.ts pickOwner`),
   an archived agent's work to its successor (`owners.ts`), the follow-up of an owner's turn (§4.4), recovery at start, and
@@ -612,12 +620,14 @@ gathered when the turn that read them ends done (a failed turn wakes the origin 
 Stop of that turn stops the waited group as a whole, as the person; a call that ends with its attempt (a failover) ends
 'stopped', so its parts wake the origin. A part's own split does not wait. All parts run on their own dispatcher lanes (`<agentId>#<splitId>`, `agents/dispatch-lanes.ts`) from the origin's
 context: a native fork (`claude --fork-session`, Codex `thread/fork`) or else a text checkpoint (`splits/fork.ts`).
-A fork part starts lean (F26, 16.11.): the origin's record is copied into the part's thread (`ledger.fork`), its
-subconscious condenses that copy once before the first start (`condensePart`, within `LOOK_MS`), and the part starts from
-it as text (`SplitFork` how `ledger`) – unless the native fork costs less: same engine, account and model, a warm cache,
+A fork part starts lean (F26, 16.11.; owner 29.11.2026: the agent's own selection): the origin's record is copied into the part's
+thread (`ledger.fork`), the items the origin left out for it – `hide`, or `hideBefore` + `keep`, the ids `context.list` shows – are
+hidden in that copy once before the first start (`context/ledger/fold.ts foldCopy`; the part's selection is stored as `splits.pick`,
+migration 115, only for a `fork` part; `context.restore` finds the originals in the copy), and the part starts from it as text
+(`SplitFork` how `ledger`) – unless the native fork costs less: same engine, account and model, a warm cache,
 and `(P − lean) × calls < writeInReads × lean` (B-092: `writeInReads` is the prior's cache-write price over its read price,
 else the input price over a tenth of it, else 40 – `models/pricing.ts cachePrices`; sizes in the engine's own unit); a
-brief part gets no copy and no call. A native fork part starts from its parent session's start record (§5.1), so changed
+brief part gets no copy. A native fork part starts from its parent session's start record (§5.1), so changed
 stable sections reach it as was/now lines. A `fork` part its origin waits for inside the turn (`wait: true`) forks the
 origin's running session on Claude Code only (`splits/fork.ts FORKS_IN_TURN`, measured 18.11.2026: 46,845 of 48,570 input
 tokens read from the cache, 1.7k written; Codex `thread/fork` read 0 and 16,768 of 34,980, so such Codex parts keep the
@@ -646,12 +656,24 @@ a quest or to-do – `taskId`; it wakes the agent with the note, and the turn re
 reminder is an agent's only "look again later"; a repeat lives in its spec, a person's ring in the to-do's own `at` –
 `routine` (tasks per fire, "Post as task") and `timer` are gone (migration 110 maps them: an agent's routine → a repeating reminder, a person's → a repeating message,
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
-exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`). Agents use `tasks.remind {text, at | repeat,
-about?, list?, cancel?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone);
-each result echoes the next runs. A schedule another PC fires shows its next run here too: `scheduler.ts` list/get fill
-a display `nextAt` (`firstFire`, never written), also in the synced `schedule.upserted`. The agent page lists active
-schedules by next run, paused ones under one closed "Paused (n)" fold, ended one-shots left off (one state rule for both
-lists, `ui/tasks/schedule-state.ts`); Chat details › Scheduled shows the two kinds (`ui/chat/details/Schedules.tsx`).
+exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`); an interval is stored anchored
+(`anchoredSpec`), so every PC computes the same runs – an older one without a start starts at its synced `createdAt`
+(bridge 0.3.21, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?, cancel?,
+notDone?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
+a note once is how an agent waits (it wakes with "I am awake again – at <set> I set this note for <time>: <note>",
+`fire.ts reminderNote`), `notDone` the heartbeat of §4.1; each result echoes the next runs. A schedule another PC fires
+shows its next run here too: `scheduler.ts` list/get fill a display `nextAt` (`firstFire`, never written), also in the
+synced `schedule.upserted`. **The agent page** (`ui/team/AgentDetails.tsx`) holds an agent's own schedules: the next three
+by next run, the rest (later ones, then the paused) under one "More (n)" fold, ended one-shots left off (one state rule
+for every list, `ui/tasks/schedule-state.ts`), each with Edit (the Settings dialog) and the schedule menu; Chat details ›
+Scheduled shows the two kinds (`ui/chat/details/Schedules.tsx`).
+**On every PC of the person's** (owner 29.11.2026: no device is "the PC"): an agent's schedule fires where the agent runs,
+the person's posts on every CEO PC that holds them (`devices/sync/home.ts scheduleFiresHere`, `tables.ts placeSchedules`)
+– whichever is online sends. A post's message id comes from the schedule and its due time (`fire.ts postKey` → clientId
+→ `chat/message-repo.ts messageIdFor`), so two PCs that send write one row after the sync; a PC that finds the post (or a
+later one) already in the chat only moves on (`scheduler.ts posted`), and after a start, a resume or a clock jump the
+person's posts wait `SETTLE_MS` (60 s) so the sync brings what another PC sent, paused or changed meanwhile. Schedules
+travel to the person's other CEO PCs (`tables.ts` `schedules`, due times per PC); an employee's PC gets none.
 
 **The person's side – the composer's schedule mode** (`ui/chat/composer/ScheduleBar.tsx`, `schedule-form.ts`,
 `schedule-rule.ts`, `schedule-next.ts`, `schedule-mode.ts`; dates and zones through `shared/text/when.ts`; it replaced the "Send later" dialog and
@@ -671,8 +693,8 @@ composer in schedule mode with the text and rule and saves through `schedules.up
 an interval keeps its anchor; the Ultra switch is inert while editing, `schedules.update` has no Ultra field); the draft
 that was in the field comes back afterwards.
 **Settings › Scheduled** (owner 21.11.2026, `ui/settings/ScheduledPage.tsx` + `ScheduleDialog.tsx`, pure part
-`ui/tasks/schedule-edit.ts`) lists every schedule of the company grouped by chat (the shared `schedules` signal, kept fresh
-by the schedule events): switch = pause/resume, Edit and Delete per row, "New message" = `messages.schedule`. The dialog
+`ui/tasks/schedule-edit.ts`) lists the person's own schedules grouped by chat – an agent's stand on its page – (the shared
+`schedules` signal, kept fresh by the schedule events): switch = pause/resume, Edit and Delete per row, "New message" = `messages.schedule`. The dialog
 reuses the composer's `ScheduleBar` (props `form`/`onChange` now, no × there) and `schedule-form.ts`. `schedules.update`
 takes `conversationId` (a message moves to a chat its author is in; `repo.save` writes `conversation_id`), and the person
 rewords every scheduled message – an agent's too, still posted under its name – and an agent's reminder note (`post.ts`).
@@ -741,28 +763,38 @@ rewords every scheduled message – an agent's too, still posted under its name 
   or to the person; people of the organisation can be managers too, and a person can be a second CEO (co-CEO, §8). Spaces are the person's life areas
   (company, personal brand, private life, custom – `org/spaces.ts`). Templates: `resources/agents/*.md` (17, front
   matter + instructions). Agents get human first names (`org/first-names.ts`); the role says what they do.
+* **Kinds** (`shared/model/agent-kind.ts`, 29.11.2026): one rule says whether an agent is a `manager`, an `assistant` or a
+  `worker` – `kindOf(agent, agents)`, `isManager`, `isAssistant`. The template is the identity (what it was hired as), the
+  mode only how it works right now, so a borrowed mode never decides: template `manager` or `head` leads, `secretary` or
+  `ceo-assistant` assists; an agent without a template is what its mode says; any other agent with an active (not
+  archived) report is a manager, and one whose last report left is a worker again; an assistant stays one with reports.
+  Everyone asks it: the standard text (`org/standard.ts`), the routing tier (`routing/router.ts` → `routing/kind.ts`), who
+  takes over work and who is responsible (`tasks/owners.ts`), the first Manager (`shared/text/manager-chat.ts`), who signs
+  in (`accounts/relogin.ts`), a chat's lead (`chat/lead.ts`), the personal assistant (`day/assistant.ts`), the setup facts
+  and the prompt-update reviewer. The one exception is `devices/sync/rows.ts retireSeed`: it retires this PC's own
+  first-run Manager, defined by the seed's template, not by a kind.
 * **Hiring** (`org/hire.ts`, tool `agents.create`, up to six at once): **any agent may hire** into any team; the new
-  agent reports to its creator unless a manager is named; a taken name gets a number. **14.11.2026: SYSTEM.md is the
-  agent's whole standing text, the team's standard is its last comment** (owner 14.11., `.local/offen-einfach-20261114/`):
-  a hire starts from the standard of its kind – `prompts/standard-manager.md` for an agent who leads (B-092,
-  `org/standard.ts leads`: an active, not archived agent reports to it, or it was hired from the manager or head template;
-  its mode no longer decides – the one answer for the standard and for routing, §6), `prompts/standard-agent.md` for
-  everyone else; since the KI-Runde (texts v1, `.local/ki-runde-20261117/texts/v1/CHANGES.md`) the lead's text is its own
-  frame with "## Leading" first, not the agent's plus a section –
-  rendered with the person's name and the hire's role: "# How I work", "## My role" (role line, the line "I start from the
-  team's standard text … skill system-prompt", the template's or creator's text) and "## What I have here" (the fields the
-  person and the agent change as plain lines: this PC, money "the way my skill money does", what goes out under the
-  person's name, agreements with their day; nothing in code reads them). In its first turn the hire makes the file its own
-  (skill `system-prompt`); the creator's first line is the brief for that. `org/standard.ts` keeps one comment
-  `<!-- Autark standard: <kind> · <rev8>` with the rendered standard at the end of every SYSTEM.md (at start for every
-  agent at home here, then on each `agent.upserted`): missing or only re-rendered (a new person name) it comes back
-  quietly; another kind (leading ↔ not) or another standard text (rev = sha256 of the unrendered file) wakes nobody (B-092):
-  an own "# How I work" that still equals the one the comment held (whitespace apart) is swapped for the new one by code; an
-  own text that differs gets the standard's changed lines (was / now; past 6,000 characters one line naming the comment at
-  the end of its SYSTEM.md) once, as a note riding with its next turn (the repair-notes row `turn-finish.ts` hands on, kept
-  through a turn that fails before the model read it), with one sentence in its voice that it brings its own text in line
-  where it fits. A new report re-checks its manager at once. No comment reaches a
-  model (`agent-core/prompt.ts coreInstructions` strips every HTML comment). Only the home PC writes the comment.
+  agent reports to its creator unless a manager is named; a taken name gets a number. **SYSTEM.md is the agent's whole
+  own standing text; the team's standard is not in it** (owner 14.11., `.local/offen-einfach-20261114/`; since 29.11.2026
+  the standard no longer sits in the file as a comment): a hire starts from the role and "What I have here" parts of the
+  standard of its kind – `prompts/standard-manager.md` for a manager, `prompts/standard-agent.md` for everyone else –
+  rendered with the person's name and the hire's role: "## My role" (role line, the line "I start from the team's
+  standard text … skill system-prompt", the template's or creator's text) and "## What I have here" (the fields the person
+  and the agent change as plain lines: this PC, money "the way my skill money does", what goes out under the person's name,
+  agreements with their day; nothing in code reads them). Since the KI-Runde (texts v1,
+  `.local/ki-runde-20261117/texts/v1/CHANGES.md`) the lead's text is its own frame with "## Leading" first, not the
+  agent's plus a section. **The standard's "# How I work" is read at prompt time** (`context/prompt-stable.ts systemMdText`
+  → `org/standard.ts standardHow`: the shipped file or the person's own in `<data>/prompts`, rendered, of the agent's kind)
+  and stands on top of the agent's own text in "# My SYSTEM.md", unless the file begins with an own "# How I work" – then
+  that stands instead and no release changes it. A new release therefore reaches every agent with its next turn (the
+  changed lines reach a resumed session as the stable prompt's was / now delta), a changed kind (a first report, the last
+  one gone) the same way, and nothing wakes or rewrites anyone. In its first turn the hire makes the file its own (skill
+  `system-prompt`); the creator's first line is the brief for that. Files from before (each ended in one comment
+  `<!-- Autark standard: <kind> · <rev8>` holding the standard) need no migration: every HTML comment is dropped from what a
+  model reads (`agent-core/prompt.ts coreInstructions`), their old "# How I work" copy stays the agent's own text, and the
+  next write of the text drops the comment block (`org/standard.ts withoutOldStandard`, in `org/service.ts` update and
+  create). A text of nothing but that comment is not written at all, so a file holding only a comment can never become the
+  newer one for the file sync and replace the real text on a linked PC.
   `agents.create` returns the hire's own part (from "## My role" on) and the line on how the creator starts it; since
   B-092 it takes an optional `model` and `effort` (the colleague's start model with the creator's name on it), its
   `instructions` say who the colleague is and for whom, and the first piece of work is a task. Nothing
@@ -797,7 +829,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   on disk or a linked PC's file is simply the new text (`agentCore.changed`). Between PCs only the file travels (§8).
   A SYSTEM.md removed while the app runs is written again from the text read last (deleting it never drops the
   instructions; a removal the file sync brought travels back the same way); without a file on disk nothing writes one –
-  the standard comment (`org/standard.ts`) waits for it, since a comment-only file would be the newer one on every PC.
+  an edit of nothing but the old standard comment is not written either (`org/service.ts`), since such a file would be the newer one on every PC.
   The **home project** (`agent-core/home.ts`) is the folder its turns start in.
   `HUMAN.md` (`agent-core/human.ts`, owner 15.11.2026) holds the person's own lines to the agent – the person writes it
   (agent page "From you", `agents.setHuman`, or the file), the agent may change it, no standard or update rewrites it;
@@ -894,14 +926,14 @@ rewords every scheduled message – an agent's too, still posted under its name 
   left again in H1: no effect, and it sends agents at anything open) – and that the fewer the words, the more the person
   leaves to the agent. This was checked live (01.11.2026); with the Codex app note (below) Codex
   hires on "set everything up", but still reads it as setting up the work basis, not as the company's own work.
-* **Prompt updates**: an agent's SYSTEM.md follows its standard through the standard comment (`org/standard.ts`, §5);
+* **Prompt updates**: an agent reads the standard's `# How I work` fresh at every prompt build (`org/standard.ts`, §5);
   there is no one-time upgrader of older heads any more (Quests-Runde 20.11.2026) – data from before 0.3.9 updates
   through 0.3.14 first, then 0.3.20 (§3 Database). Global overrides in `prompts/` (`context/prompt-updates.ts`, kv `prompt-defaults`): untouched copies
   follow a shipped revision, custom versions get one durable review request for the team's reviewer (its manager, else
   the top agent, on the PC it runs on). Full reference texts live in `prompts/updates/<name>-<sha256>.md`; no custom
   prompt is automatically overwritten. A review can adopt, adapt or keep the current text.
 * **Fortbildungen / trainings** (B-086) are gone since 14.11.2026: a lesson for agents that already work is a change of
-  the standard (`prompts/standard-*.md`), and the standard comment (`org/standard.ts`, above) brings it to every agent
+  the standard (`prompts/standard-*.md`), and the prompt builder (`org/standard.ts`, above) brings it to every agent
   once with its next turn – becoming a lead too (since B-092 without a wake of its own). Mode files (`resources/modes/*.md`) stay the live channel for every
   agent of a mode; the manager mode's text moved into `standard-manager.md` ("## Leading").
 * **Briefing** (B-086, `resources/skills/briefing`): the craft of handing work on – the receiver makes the likeliest
@@ -933,7 +965,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   (B-075, every mode: "Companies on this PC: … (this one), … · Linked PCs: … (online|offline)", only with more than one
   company or a linked PC; `environment.ts` `companiesLine`, with how to act in another company where `tools.call` is
   offered), working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, pinned notes, and
-  (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, the turn's own work as
+  (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. A manager-mode turn also carries "## Team and models
   (live)" (`context/setup-facts.ts`: agents per space, accounts, usable strong models, and one line naming the models
   that answer decisions and search by meaning now – `usesLine`, §6); the longer setup checklist
@@ -956,7 +988,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   are reachable through `tools.call` until the session starts anew. The session adopts the current prompt and offer when it
   starts anew (a rebuild, a renewal, no session). A Codex revert keeps the thread, its key and its record; a native fork
   part starts from its parent session's record; a session bound before the record existed, whose key differs from today's,
-  gets every current section once, and its start is recorded only when a turn of it ran through (a fold turn records none).
+  gets every current section once, and its start is recorded only when a turn of it ran through.
 * **Compaction** (`context/compact.ts`, `agents/compaction-policy.ts`, `context/ledger/window.ts`): B-080 (owner 08.11.:
   "keine Verdichtung bei 150k oder 128k … das muss komplett dynamisch sein") – no working set. A native session lives on like
   a plain Codex or Claude Code session; what stays in it is decided item by item (the subconscious condenses and hides what
@@ -973,46 +1005,34 @@ rewords every scheduled message – an agent's too, still posted under its name 
   is; live 05.–08.11. contexts reached p90 247k/258k per model call, 98 % of a run's growth tool output). Beside this
   backstop code keeps the transcript small at every rebuild (v1, 14.11.: `window.ts` `leanText`, the lean history of finished
   runs – no model; until then the subconscious's after-turn runs condensed and hid item by item, §5.5).
-* **The context fold** (KI-Runde 17.11.2026, B-092; `agents/context-fold.ts`, `compaction-policy.ts`, `context/ledger/*`;
-  measured 15.–17.11.: 430k real tokens per model call on average and 13 calls per run, rebuilds for savings brought −11 %
-  and cost a full cache write each – a written token costs 40 read tokens on Claude Code –, and Claude Code compacted 42
-  times unseen by the app). **The unit**: sizes are compared in the engine's own unit, `engineUnit`
-  (`shared/model/context-ledger.ts`): 2 characters per token on Claude Code, 3.4 on Codex (the app's single unit was 1.5×
-  too small, so "80 % fit" landed at 1.2M real tokens); the ledger counts at 2, rows from before were rescaled ×3/2 by
-  migration 109; the engine's own count (`session.contextTokens`) is the real one. **The causes** (`wantsFold`, at the end
-  of a main-lane turn that ended done, no part, no call turn, nothing queued or running for this agent): the run finished a
-  task (an ok `tasks.update` call and a task I own ended since the run started – Quests-Runde) and the engine counts at least `FOLD_STEP` (120,000); the count is at least `FOLD_IDLE`
-  (180,000 – the replay found 160–200k saving more than 250k, because leads that rarely finish a task sat at 120k–250k for
-  most of their calls); or the engine compacted by itself (a run note `{compacted: 'engine', before, after, ms}` from Claude
-  Code's `compact_boundary` or Codex where it says so) – that cause is kept on the binding (`compactedAt`, migration 109) for
-  every main-lane turn it happens in until a fold runs. What holds a fold back and what cuts it: §4.1. **The fold turn**: one
-  more turn on the same session, account and model (its route `context fold · the session's own model`, `reason: 'fold'`,
-  carrying the stand-in mark of the turn before), at effort max(the last turn's, high) – the last turn's where another effort
-  would re-write the cache (`effortKeepsCache`) –, with the session's own prompt and tools (cache warm), no repair notes, no
-  live block and no failover or renewal; its whole input is `FOLD_NOTE` in the agent's voice ("My turn is done, and my context
-  holds {{size}}: I read all of it again on every step. I write my hand-over to myself now – it is all my next turn starts
-  from, beside my chats with my own lines in them, my quests and my files: … an ask that is not done stays open in its
-  quest, and my quests as they stand now are added under my hand-over …"; without a count "all I read on the way"),
-  true for all three causes. Its closing text never reaches a chat (blocks it addresses go out as always); `endFold` writes,
-  in one transaction, the hand-over with the `## My quests` lines as they stand appended under `FOLD_QUESTS` (data, never
-  the agent's retelling – so a fold never drops an ask) as a pinned ledger item of its own kind (`checkpoint`, id letter `c`, "Hand-over", shown
-  in full in every later view), and marks every item of the agent's own work before it – tool calls and outputs, skills,
-  files, reasoning, commentary, earlier hand-overs – hidden with `by: 'fold'`, restorable as every hidden item is
-  (`context.restore`). What stays in view: chat lines under their reach rule, the agent's own posted words in its chats
-  (also lines posted through a block in the middle of a turn – the 'Update' note records `messageIds`), and the
-  `tasks.update` calls that finished a task (status done or dropped) since the previous hand-over (at a first fold: those of the run that just ended). A hand-over too short
-  to stand for a context of `FOLD_STEP` tokens (`compaction-policy.ts`) marks nothing. The session is marked folded (`foldedAt`, migration 109), and the
-  next turn rebuilds from the ledger view (`why: 'fold'`) and adopts the current prompt and tool offer. A fold turn that fails
-  or is cut marks nothing and the next trigger tries again; while the thread's rebuilds are blocked no fold is asked for; a
-  'fold' rebuild that cannot run clears the mark, and one that falls back (a failed probe, too large) blocks that thread's
-  rebuilds for 6 h like a refusal. Replayed on the 15,807 real Claude calls of 16./17.11. (company-2, read only): −51 to −55 %
-  at list prices, the fold turns themselves costing about $16–59 of what remains; not run against a real model yet (OFFEN).
+* **The agent folds its own context** (owner 29.11.2026: "die Haupt-KI macht das Compact-Ding selbst"; `context/ledger/fold.ts`,
+  `tools/builtin/context.ts`, `compaction-policy.ts`; it replaces the fold turn of KI-Runde 17.11.2026, B-092, and the trim of the
+  "Halb" round – there is no automatic fold turn, no `foldedAt`/`compactedAt` mark on the binding (the columns stay unused) and no
+  helper-model condensing). Measured 15.–17.11.: 430k real tokens per model call on average and 13 calls per run, rebuilds for
+  savings brought −11 % and cost a full cache write each – a written token costs 40 read tokens on Claude Code. **The unit**:
+  sizes are compared in the engine's own unit, `engineUnit` (`shared/model/context-ledger.ts`): 2 characters per token on Claude
+  Code, 3.4 on Codex; the ledger counts at 2; the engine's own count (`session.contextTokens`) is the real one. **The tools**
+  (main AI, found through `tools.find`): `context.list {after?, minTokens?}` pages the older items oldest first (id, kind, size
+  now, first words; a marked one as `condensed 300t (was 450t)` or `hidden (was 450t)`); `context.fold {hide, hideBefore + keep,
+  condense, handover}` takes items out (hide by ids – a bare number is the one item that carries it, two carriers are named –, or
+  everything before an id but `keep`), puts the agent's own short text in an item's place (shown as condensed with the restore
+  stamp; at most 60 % of the original, no value, id or path the original lacks, most of its words from the original; a person's
+  line is stored as "Keywords (not the person's words): …") and may leave a hand-over to itself (a run note `Hand-over`, recorded as
+  a pinned `checkpoint` item `c<n>`, shown whole in every view, hidden or condensed only by a later fold of the agent); every mark
+  carries `by: 'fold'`; `context.restore` brings any item back. Out of reach: the newest turn, the person's open words (their
+  newest message and, behind a bare "ja bitte", the newest one with content) and calls made inside a script. **When it applies**:
+  the ledger's `foldPending` is true while a mark of the agent's own is not held by the native session; the next turn's
+  `chooseSession` then starts the session anew from the ledger view on the same prompt and tool offer (`agents/rebuild.ts`, why
+  `fold`; `boundaryOf` reports `at: true, why: 'fold'` – so the next turn may also switch model), and `ledger.rebuilt` ends the
+  wait. A 'fold' rebuild that falls back (a failed probe, too large) blocks that thread's rebuilds for 6 h like a refusal. **The
+  nudge**: from `NUDGE_TOKENS` (100k, the engine's count of the session) the live block carries `## My context` (`foldSection`:
+  size, the biggest older items, how to fold); below it nothing is said. A part's context is never folded by itself – it ends with
+  the part; a `fork` part starts without what its origin left out (§4.5). The engine's own compaction near `RUN_CEILING` stays a
+  run note `{compacted: 'engine', before, after, ms}` and nothing more. Old journal rows may still carry trigger/reason `fold` and
+  the notes "Context folded" / "Context not folded".
 * **Since 21.11.2026 ("Halb") – what holds the context down:** inside a run the engines compact at `RUN_CEILING` (250k,
   `agents/compaction-policy.ts`; Claude Code `--autocompact` only when the installed CLI lists the flag, Codex
-  `model_auto_compact_token_limit`) – a safety net far above normal work, not a working limit. Between turns a sixth
-  rebuild cause `trim` (`agents/rebuild.ts`, `agents/rebuild-lean.ts`): from `TRIM_AT` (100k) the lean view is computed
-  and the session rebuilt when `freed × TRIM_PAYBACK_CALLS (24) × cached price ≥ rewritten × write price` at the turn
-  model's own prices (an unchanged prompt and tool offer counts at the read price). The lean view keeps whole only the
+  `model_auto_compact_token_limit`) – a safety net far above normal work, not a working limit. No warm session is rebuilt for a saving (the trim of this round went on 29.11.2026). The lean view keeps whole only the
   thread's newest `KEEP_STEPS` (6) tool steps and the reasoning of this and the newest run – also inside work that is
   still open – and cuts string arguments of set-aside calls to `ARG_KEPT` (300) characters; words stay, `context.restore`
   returns every original. The subconscious no longer condenses (its one call weighs the effort and picks hints:
@@ -1343,10 +1363,10 @@ dazuschalten. Die sollen sich gegenseitig routen können. Die haben Wissen und T
   embedding model, §5.3), `memory.browse`,
   `memory.read`, `memory.write`, `memory.forget`, `thought.keep`, `knowledge.find` (memory files by the word index, numbered for
   `done.show`, and catalog entries), `knowledge.open`, `voice.words`,
-  `context.list`, `context.read`, `context.condense`, `context.hide`, `context.restore`, `agent.tell`, `done`; how the coming
+  `agent.tell`, `done`; how the coming
   turn runs is the routing call's, not a tool's. `voice.words` adds the person's names and terms to the learned words
-  (`settings.json` `voice.vocabulary`) through the settings store; `context.condense {ids}` puts each item's lean form in its
-  place (`context/ledger/window.ts leanText`, the code of the lean history – no model wording). Bounds: 12 steps and 5 min a run (`service.ts ASK_STEPS`, `ASK_MS`), each model call at most
+  (`settings.json` `voice.vocabulary`) through the settings store; the main AI's own context is not its to touch – the main AI folds it with
+  `context.fold` (§5.1). Bounds: 12 steps and 5 min a run (`service.ts ASK_STEPS`, `ASK_MS`), each model call at most
   180 s (a step of a CLI that starts one process per call took 7–84 s on the 8 GB PC, its start alone up to 200 s when the PC
   was out of memory; a Codex helper turn whose model stays silent 90 s after it started ends sooner, §6), at most about 100k
   tokens sent; a step that got the run nowhere (no tool call, a stuck or failed model, the same call with the same output)
@@ -1421,31 +1441,25 @@ simpler: the separate gardener is gone, the subconscious's brains decide, and th
 * **Items** (`context/ledger/*`, `shared/model/context-ledger.ts`, table `context_items`): every unit of an agent's
   working context in a chat has a short id that is never reused – `m<seq>` a chat message, `t<n>` a tool call with its
   output (ours or engine-native), `s<n>` a loaded skill text, `r<n>` a reasoning summary, `a<n>` the agent's own text,
-  `f<n>` file content read, `c<n>` a hand-over a fold wrote (B-092, kind `checkpoint`, pinned; `context.list` explains
+  `f<n>` file content read, `c<n>` a hand-over the agent wrote with `context.fold` (B-092, kind `checkpoint`, pinned; `context.list` explains
   every letter). A steered call hand-over is recorded as an 'assistant' item "Live call hand-over" (ref `item:<id>`). A turn's journal is captured as it is written (`capture.ts`); a call made inside a code-mode
   script is stored as nested and costs nothing in the live context. A row keeps its title (120 characters) and condensed
-  text for good, so an id never dangles; the original (a message, a run item, a blob) stays. The brains' context tools also take a bare
-  number (`33` or `"33"`) for the one item whose id carries it; messages and the other kinds count apart, so a number two items carry
-  (`m3`, `t3`) is not guessed – `context.hide`, `condense` and `read` answer with both forms (B-074).
-* **Marks, by the brains' tools** (`subconscious/context-tools.ts`): `context.list` pages the older items one line each (id, kind, tokens – a marked one as `condensed 300t (was 4500t)` or `hidden (was 4500t)` –, the first 80 characters and what the main AI said after it; a page fits one step's output, its head points past its last line). Without `minTokens` every run sees the marked ones too (q-r1b2, 03.11.: as bare ids a run could neither take a condensed file out on the person's word nor bring it back); `minTokens` counts what an item takes now, so the tidy run's first list holds only what could still come off (q-r2a/q-r2c: with the marked ones in it, the cheap model hid them all and condensed the hidden ones back, turn after turn); condensing a hidden item says what it costs and counts so,
-  `context.read` pages one original, `context.condense {ids}` puts each item's lean form in its place (`window.ts leanText`; given texts `{texts}` keep their checks below); a mark's output says what is still big; the run logs what it cost against what it saved, `context.hide` takes it out,
-  `context.restore` brings either back: the main AI gets the originals as the call's output (every run is its own call since 14.11.; until then another run's undoing pinned and showed nothing unless `done.show` named the ids). A condensed item reaches the main AI as the short text with a **compacted JSON
-  stamp** under it: `{"compacted":"t17","was":"<n> tokens","restore":"context.restore"}`; a hidden one is not seen at all, with the
-  calls its script made: one real tool call in the rebuilt history names ids only, none of its words – under the main AI's own tool name
-  `subconscious` ("My context, kept small by the subconscious: condensed t17; hidden t9 – get any back with tools.call …"; until 03.11. it was
-  `context.hide`, a tool the main AI lacks: in q-r1b2 s15 it looked for that tool with 127,047 input tokens and told the person it could remove
-  nothing). What a run did on the person's word about the transcript the main AI learns from that run's `agent.tell` (the prompt says it sees only ids).
-  *What stays out of reach*: the newest turn (B-080; the newest 2 until then), the person's newest message and – behind a bare "ja bitte" – the newest one
-  with content, and calls made inside a script. A pinned item (one the main AI brought back) is listed as "(the main AI brought it
-  back)" and can be condensed or hidden. Every run is the main AI's own call, so its own hold does not stop what it asked for (q-r2d
-  s15: the restored file was missing from the asked run's list, it hid other items and the person heard that the file was gone). In
-  the asked run `context.restore` gives the main AI the originals as a real call with the answer and pins them; a condensed text may not name a value the original lacks, may not
-  exceed a share of the original, and most of its long words must stand in the original (else the LLM is asked once more with the reason). *What to keep* is the brain's judgment (the prompt), not code.
+  text for good, so an id never dangles; the original (a message, a run item, a blob) stays. `context.fold`, `context.list` and
+  `context.restore` take a bare number (`33` or `"33"`) for the one item whose id carries it; messages and the other kinds count
+  apart, so a number two items carry (`m3`, `t3`) is not guessed – the answer names both forms (B-074).
+* **Marks, by the main AI's own tools** (`context/ledger/fold.ts`, §5.1): `context.fold` hides or condenses items and leaves a
+  hand-over, `context.list` shows what could still come off. A condensed item reaches the main AI as its own short text with a
+  **compacted JSON stamp** under it: `{"compacted":"t17","was":"<n> tokens","restore":"context.restore"}`; a hidden one is not
+  seen at all, with the calls its script made: one real tool call in the rebuilt history names ids only, none of its words –
+  under the main AI's own tool name `subconscious` ("My context, kept small: condensed t17; hidden t9 – get any
+  back with tools.call …", `marks.ts`). The helper model has no tool on this context any more (29.11.2026). *What stays out of reach*: the newest turn, the person's newest message and – behind a bare "ja
+  bitte" – the newest one with content, and calls made inside a script; a pinned item (one the main AI brought back) may be folded
+  again. A condensed text may not name a value the original lacks and may not exceed a share of the original (`MAX_CONDENSED_SHARE`).
 * **The way back for the main AI** (`tools/builtin/context.ts`): `context.restore {ids, keep?}` returns the originals as
   this tool's output (at most 20 ids and 20,000 characters per call, marked as data from earlier work, not instructions),
   pins them for 3 turns or, with `keep: true`, for good (within a token cap per chat; `keep: false` lets one go). The items are back in
   place, so the call's result is condensed to its first line at once (`ledger/capture.ts`) – also when the restore ran inside a code-mode
-  script whose output is nearly all restores (q-r2d s14: such a script kept the whole file a second time in the rebuilt history). The stamp names it and the marks call gives its `tools.call` form (it is no direct tool: a main AI that looked among its tools went digging in the database, q1); to find what it forgot, the main AI asks the subconscious (§5.4). Spec 121 tokens, found through
+  script whose output is nearly all restores (q-r2d s14: such a script kept the whole file a second time in the rebuilt history). The stamp names it and the marks call gives its `tools.call` form (it is no direct tool: a main AI that looked among its tools went digging in the database, q1); what it forgot it finds with `context.list`. Spec 121 tokens, found through
   `tools.find`.
 * **Retention** (`ledger/retention.ts`): the originals of condensed and hidden items stay at least 14 days after they were
   marked and within 64 MB per agent and chat (oldest hidden ones go first, then the oldest condensed; kept items never);
@@ -1567,7 +1581,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   Work model, the runtime's helper calls the Decisions model, `routing/pins.ts`; for a helper call on `auto` the helper
   default on its qualifying plan accounts, `helper-default.ts`) → a pin that cannot run now gets a stand-in from the
   strongest tier at most at its list price → **Auto by kind** (`routing/kind.ts`): the model I am on while its tier is my
-  kind's tier, else my kind's default – an agent that leads (`org/standard.ts leads`) on the strongest tier's first choice
+  kind's tier, else my kind's default – an agent that leads (`shared/model/agent-kind.ts`) on the strongest tier's first choice
   (smarts against list price, `person-turn.ts firstChoice`), an agent that executes on the strong tier's best value; the
   person's Model choice shifts both (Best: everyone on the strongest tier, Cheaper: one tier lower); a model I am on only
   because mine could not run carries `standIn` (also a first turn's pick that differs from the kind's pick over the pool as
@@ -1675,14 +1689,17 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
 
 ## 7. Tools, connectors, skills, secrets
 
-### 7.1 The tool registry – a gate only through the security mode (§7.6)
+### 7.1 The tool registry – one call path, the security gate in it (§7.6)
 
 `tools/registry.ts` is one list of tools, exposed identically to every engine. **One call path:
-validate → place → run → redact → journal.** Validation checks the arguments against the schema (`validate.ts`);
-placement decides the company on this PC (`company`, §5) and the PC (`placement.ts`, §8); the output is redacted and bounded (`outputs.ts`); the journal
-(`journal.ts`) records the call with an idempotency key (a resend of a running call id gets its result). There is no
-permission, approval or judgment step. Every string argument first passes the secrets leak guard
-(`secrets/guard.ts`): a stored secret value becomes its handle, so it never lands in a note, file or message.
+validate → place → leak guard → security gate → run → redact → journal.** Validation checks the arguments against the
+schema (`validate.ts`); placement decides the company on this PC (`company`, §5) and the PC (`placement.ts`, §8); every
+string argument passes the secrets leak guard (`secrets/guard.ts`: a stored secret value becomes its handle, so it never
+lands in a note, file or message); the security gate (§7.6) asks only what the tool itself declares it needs
+(`ToolDef.needs`) – in Trust AI mode everything is open but its three switches, so a call there meets no approval step
+unless the person set one of those to Ask; the output is redacted and bounded (`outputs.ts`); the journal (`journal.ts`)
+records the call with an idempotency key (a resend of a running call id gets its result). There is no other permission
+or judgment step.
 
 **Every tool is in reach from every mode** (KI-Runde 17.11.2026, B-092; measured: 16 of 17 agents could not reach
 `phone.*`, `tools.find` answered phone questions with mail tools, 587 chat lines went out through a shell): the mode chooses
@@ -1856,10 +1873,32 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   refused by the vault, spending tools), Autark's own window for computer use (the helper's `Guard` armed with Autark's
   pids, fails closed), the `security` section and `<data>/security/secure/*` for agents.
 * **The gate** (`runtime/security/service.ts` `services.security`): `check` (open | ask | closed) and `gate` (asks and
-  waits ≤ 2 min, honouring the turn's AbortSignal). Callers: `tools/registry.ts call` (Autark tools, mapped by
-  `security/tool-gate.ts`), the receiving side of forwarded calls (linked PC `devices/tools.ts`, other company
-  `builtin/companies.ts`), the engines' native tools (§6), the RPC of non-person owner sessions (an agent's or a shell's
-  `wf`, `security/rpc-guard.ts`). Paths are compared as real paths (`\\?\`, 8.3 names, junctions resolved).
+  waits ≤ 2 min, honouring the turn's AbortSignal); `decide` (`security/policy.ts`) is the one decision. Paths are
+  compared as real paths (`\\?\`, 8.3 names, junctions resolved). **What a step needs is declared where the step is
+  defined – no list of names anywhere else:**
+  * an Autark tool: `ToolDef.needs` (`security/needs.ts` – its switch, the arguments that name files and whether it reads
+    or writes them, how a web step finds its site – a search, a step in the open tab, its URL's site –, whether a computer
+    step acts on the app its description names, the arguments that are the step for its fingerprint, a step that is the
+    person's own in Secure mode – `devices.connect` –, and needs that depend on the call: another agent for
+    `agents.update`, a shared skill for `skills.save`, the file `secrets.export` writes). `security/tool-gate.ts` reads it
+    for every caller: `tools/registry.ts call` and the receiving side of forwarded calls (linked PC `devices/tools.ts`,
+    other company `builtin/companies.ts`). For every tool alike a `file:` URL in the arguments is a read, a stored secret
+    named by handle needs accounts (card data money too). A connector's MCP tool gets a safe default (`appNeeds`: reading
+    needs nothing of its own, anything else is a message out; its path arguments are files), and a tool without a
+    declaration is judged by its category (`defaultNeeds`).
+  * an RPC method of a non-person owner session (an agent's or a shell's `wf`): its registration, `table.add(method,
+    need, handler, scope)` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
+    only, or a need that depends on the call – a file method's path, `chats.export` into a folder, a change of one's own
+    agent, a company's removal, the `security` part of `settings.update`); `security/rpc-guard.ts` reads it.
+  * an engine's own tool (§6): one table `security/native-needs.ts` for Claude Code's tools, ACP's tool-call kinds and
+    Codex's approval requests; each adapter reads it and asks the gate through `engines/codex/native-gate.ts`.
+  * a browser move the gate never sees (a click, a form, a redirect): one rule `shared/model/nav-rule.ts` for the agents'
+    own browsers (`browser/nav-guard.ts`) and a side tab an agent drives (`main/side-driver/guard.ts`).
+* **Secrets never reach a model** (every mode): besides the leak guard on tool arguments and the redaction of tool
+  outputs, every engine the registry hands out (`engines/registry.ts`, `engines/redacted.ts`) passes the whole input of
+  each model call – system prompt and live context, the turn's input and history, the trace, each tool output that goes
+  back, a steer, a rebuilt session – through the vault's redactor once (`SecurityService.redact`; known values only, a
+  value under 8 characters only right after a secret label). An engine's own tools' outputs never pass Autark.
 * **Approval requests** (`security/approvals.ts`, kv-persisted): each is also the person's to-do (`tasks/approval-todo.ts`,
   client id `apr:<id>`, origin `security`) – the Tasks page's For you and a push on PC and phone; Settings › Security lists
   them last. Answers: once (one identical call of that agent), always that setting, always that place (folder or app),
@@ -1982,13 +2021,14 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   does), sending only what is owed since the last round; after either PC changes version its cursors start from zero
   once (`stamps.ts`: one cursor per part 'rows'/'files', keyed by both PCs' versions); a PC keeps settings units it does
   not know and passes them on (`settings.ts` BASE + per-key units, kv `sync.settings`). **Live work** (16.11.2026,
-  `sync/live.ts` + `live-wire.ts`, `ceo` links only): runs do not travel; each PC sends numbered change commands with the
+  `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
+  running runs – the one source of who is working (§4.2), each with its step and chats – as numbered change commands with the
   run's ID (start = the run's entry, change = only the changed fields, end at once; counter `s` +1 per change), a pulse
   `{s,h}` (counter + 6-character hash, ~21 characters) every 5 s while it has running work, and its whole state at
   link-up or when the receiver finds a gap or a differing pulse (`w:1`); the receiver drops a PC's state 15 s after its
   last message (a 0.3.16 PC, which sends `{runs}` whole and never repeats, never expires). The receiver keeps it per PC
-  (`ChatLive.setRemote`), so the live bar, chat header, chat list and `agent.activity` (entries with `deviceId`) show the
-  other own PCs' work; a context fold's run carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
+  (`ChatLive.setRemote`) as running runs with that PC's `deviceId` in the one list its windows and phones hear
+  (`agent.activity`), so every place that says who works shows the other own PCs' work; an old context fold's run (none starts any more) carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
   a run it does not have to its PC (`sync.live.cancel` → `cancelRunHere`). At link-up and each round one mesh `ping`
   measures the link's round trip and clock offset (`devices/link-quality.ts`, below). What a link carries
   (`home.ts`, from `devices.allow` `{personId?, joinedAs?}`; whether a link is a CEO PC's is one check, `home.ts
@@ -2062,8 +2102,8 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   pull leaves the link-up incomplete. Not carried: the `models` table (each PC's own catalog), read cursors, calendar
   and media rows, browser extensions. **Home device**: a NULL `device_id` means this PC; an agent's turns run only on its home PC
   (dispatcher gate, §4.1), its due wakes are handed there (through the CEO PCs when the home is not known directly),
-  and each schedule fires on one PC (`placeSchedules`: where its agent runs – or where it would go on, below; the
-  person's on the CEO PC with the smallest id). The agent's record (`context_items`) travels too since 21.11.2026
+  and an agent's schedule fires on one PC (`placeSchedules`: where it runs – or where it would go on, below); the
+  person's posts on every CEO PC, each post with a fixed id (§4.6). The agent's record (`context_items`) travels too since 21.11.2026
   (next bullet); runs, wakes, splits and engine sessions stay per PC. Two rules of `rows.ts` (Umzug 21.11., `READ.md`):
   a wake goes to a PC only after the rows it names (`owed` PCs get a catch-up from their cursor first, else the wakes
   wait for the next link-up) – a wake ahead of its line found nothing new and was settled silently; and a row counts as
@@ -2292,8 +2332,9 @@ source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) a
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
-source. No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and a new step note
-is `agent.activity` only (`org/service.ts setStatus`) – before, that resent ~27 KB per step, ~1 GB a day to one phone.
+source. No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
+running work never changes an agent: a step travels in `agent.activity` only (the running runs, §4.2) – a per-step
+`agent.upserted` once resent ~27 KB per step, ~1 GB a day to one phone.
 
 **Still to build** (the owner's device design, not done): an employee's phone attached to the employee's PC (owner
 addendum, "only if simple").
@@ -2391,7 +2432,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   `unavailable` and the call hears so (below). Its **stable part** (cached for the call, `talker-prompt.ts voiceSystem`):
   who I am (identity, first-name line), how I speak on a call (`CALL_VOICE`: heard, not read – one or two short sentences,
   the answer first, no lists or spelled-out paths; what I do not know I do not guess but pass on; a line not for me gets
-  silence), and what my main work knows now: `agents/<id>/last-run.md`, my open tasks with their state, the live bar's line,
+  silence), and what my main work knows now: `agents/<id>/last-run.md`, my open tasks with their state, my running work
+  and who else works in the chat (the running runs, §4.2),
   the chat's last lines (a paused agent's voice is told the work is paused; the team text names who rang). The answer is
   plain text, read aloud **sentence by sentence** as the model writes it (`calls/voice-row.ts`: the row stays `streaming`
   until the answer ends; `shared/voice/conversation.ts` reads the completed sentences of a streaming row of the call voice;
@@ -2448,8 +2490,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   characters each. A later edit or deletion of a named row updates every call row this PC wrote. `messages.send` stores
   a live line (`speech.live`) of the owner or a device with `meta.call` {id, participant, name} of that device's call
   (`speech.call`, else the one open, else a new one). The voice loop (`shared/voice/conversation.ts`) starts and ends
-  its chat's call and names its id on every line; its reply wait goes on while `ConversationSummary.working` is not
-  empty (rows that stream, also from another PC), and an agent row that starts streaming later opens it again. UI: the
+  its chat's call and names its id on every line; its reply wait goes on while a running run works for the chat
+  (`agents.activity`, also another PC's, §4.2), and an agent row that starts streaming later opens it again. UI: the
   row is one bubble (`ui/chat/call/CallTranscript.tsx`) – "Call · HH:MM · m:ss" or "running", an agent's call "Call
   from <agent>" with ringing, missed or declined; open while the call
   runs; the rows its lines name fold into it and show there in full (`message-rows.ts` `callEntries`), every other row –
@@ -2896,13 +2938,14 @@ area). On the phone, files open with the system app.
   **Chat list** (`chat/ChatList.tsx`, `list-order.ts` `nestChats`): the person's 1:1s with agents nest under the 1:1 of
   their top-most manager in the list (one level; an explicit `parentId` wins; a person ends the chain), parents open by
   default.
-* **Live work in a chat** (B-075; `chat/LiveBar.tsx`, `chat/LiveBarMore.tsx`,
-  `team/run-items.tsx`): the header line, the chat list row, the live bar, the live block (the newest 6 steps,
-  "+N earlier steps", the live line) and "Worked … · N steps" above an answer render only from the run's row and its
-  meta (§4.2), the same in every window, on linked PCs and on the phone; where this connection may read the run's
-  journal (its home PC), "+N earlier steps", a stopped run's steps and the answer's list open the journal instead
-  (every step, live while the run runs). The chat does not poll runs; split groups and Team views without the runs
-  stream still re-read the items when the agent's live note changes (at most every 2 s, `useRunItems`).
+* **Live work in a chat** (`lib/working.ts`, `chat/live-text.ts`, `chat/LiveBar.tsx`, `chat/LiveBarMore.tsx`,
+  `team/run-items.tsx`): the header line (three lengths: `liveStatus`, `liveShort`, `liveNames`), the chat list row and
+  its avatar ring, the live bar and the members' rings render only from the chat's running runs (`runsIn(chatId)` – the
+  one list of §4.2), and what a run does reads the same everywhere (`doingText`: its step, else its note, a fold's
+  "Folding its context", else "Working") – in every window, on linked PCs and on the phone. A line's ▾ box shows the
+  run's journal where this connection may read it (its home PC; live while the run runs). The chat does not poll runs;
+  split groups and Team views without the runs stream still re-read the items when the agent's live note changes (at
+  most every 2 s, `useRunItems`).
 * **Rail** (`shell/Rail.tsx`): Tasks · Chats · Team (the phone's three tabs the same, `lib/vocab.ts DESTINATIONS`;
   the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`: the
   companies, "New company", "Import a company", Settings – §3), plan quotas, update. Command palette: Ctrl/Cmd+K.
@@ -3033,7 +3076,7 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   "weak for the work" step and the person's request onto the strongest tier (§6); `model` and `from` on
   `tasks.create`/`tasks.give` (`askedRoute` in `tasks/give.ts`); `EVERY_MODE` and `ToolDef.anyMode` (§7.1); the standard's
   `review` wake (§5); the call voice's one structured call per line with `relay` none/next/now (§9); the duplicate
-  `leads()` in `routing/kind.ts` (one in `org/standard.ts`).
+  `leads()` in `routing/kind.ts` (one in `org/standard.ts`); the standard comment in every SYSTEM.md and its swap, was/now note and kind re-check (`org/standard.ts`, 29.11.2026: the standard is read at prompt time).
 * **Removed in the Quests-Runde (20.11.2026)**: My day and Work with their side-pane copies, the task center views and
   the task filter nav (one Tasks page, §4.7); the day planner, morning planner and briefing, focus timer, learned
   estimates, "Handed off", the stale-asks tidy, the Next card, the stored to-do blocks of the calendar, the per-task looks
@@ -3049,6 +3092,11 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   observations, the 13.11. conversions, the role and standard upgraders; doubles – the calendar's own OAuth loopback, a
   second web-push request and signer, `isCeoLink`/`isCeo`, `chargeOf`; test helpers in `src` (ManualClock, MemoryLogger,
   memoryConnection, socketPair, §13).
+* **Removed with "one working state" (29.11.2026)**: every second representation of who works – the stored per-step
+  status (`OrgService.setStatus`, `AgentRepo.setStatus`/`resetBusy`, `Agent.statusNote`, the statuses 'working',
+  'waiting', 'error'), `ConversationSummary.live`/`working` and `LiveRun` with their per-chat `conversation.upserted`
+  announcements, the "posted into a chat" rule with its three-minute timers (`POST_CHAT_MS`), the org's own
+  `agent.activity`, and in the UI `liveRuns`, `noteText`, `liveByAgent` and the summary fallbacks (§4.2).
 
 **Leftovers still in the tree** (harmless, to remove when their callers go): compatibility stubs and legacy fields
 named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); the
@@ -3127,15 +3175,15 @@ All paths below `code/apps/desktop/src` unless stated.
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
 | Bridges (one-time, named by release) | `runtime/bridge/*` (`secure-web-1125.ts`) |
-| Chats | `runtime/chat/*` (a run's row: `streaming.ts`, `live-row.ts`, `publish-message.ts`; `live.ts` with the other PCs' live state), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `list-order.ts`) |
+| Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*`, `ui/chat/TaskThread.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
-| Fold, boundary, session start (B-092) | `runtime/agents/context-fold.ts` (causes, hold, fold turn, `FOLD_NOTE`), `agents/compaction-policy.ts` (`FOLD_STEP`, `FOLD_IDLE`, `CACHE_COLD_MS`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
+| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TodoDetail.tsx`, `QuestDetail.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer, `rpc-ceo.ts` the co-CEO's methods), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `PersonJoin.tsx` a person's device, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
-| Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits and context items, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`, `context-tools.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
+| Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
 | Transcript by IDs (§5.5) | `runtime/context/ledger/*`, `runtime/contracts/ledger.ts`, `shared/model/context-ledger.ts`, `runtime/tools/builtin/context.ts`, `runtime/agents/rebuild*.ts`, `runtime/engines/{codex,claude}/rebuild*.ts`, `runtime/engines/claude/transcript.ts`, `runtime/engines/trace-text.ts` |
 | Vectors (§5.3) | `runtime/vectors/*` (`meaning.ts` the blend and the one queue, `files.ts` added files, `store.ts`), `runtime/contracts/vectors.ts`, `runtime/models/embeddings.ts`, `runtime/tools/builtin/vector-{embed,search}.ts`, `shared/model/vectors.ts` |
 | Memory, references, find | `runtime/knowledge/*` (the tree: `memory-tree.ts`, `memory-follow.ts`; `words.ts` the word index, `tree-words.ts` the tree's, `search.ts noteHits`), `shared/text/normalize.ts` (the one stem), `runtime/tools/builtin/memory.ts`, `shared/model/memory.ts`, `runtime/references/*`, `runtime/find/*`, `runtime/work-presence/*` |

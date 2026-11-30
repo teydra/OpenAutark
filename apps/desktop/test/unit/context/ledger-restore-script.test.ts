@@ -8,8 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerSetup } from './ledger-fixture.ts';
-import { contextTools } from '../../../src/runtime/subconscious/context-tools.ts';
-import type { FlowRun } from '../../../src/runtime/subconscious/tools.ts';
+import { foldContext, listContext } from '../../../src/runtime/context/ledger/fold.ts';
 import { restoreItems } from '../../../src/runtime/context/ledger/restore.ts';
 import { rebuildItems } from '../../../src/runtime/agents/rebuild-items.ts';
 
@@ -118,11 +117,6 @@ test('a restore and its condensed result about balance; a mark after it counts i
   } finally { h.cleanup(); }
 });
 
-function runOf(h: Setup): FlowRun {
-  return { services: h.services, agent: h.tom, conversationId: h.chat.id, thread: 'main', signal: new AbortController().signal, hits: new Map(), searches: [], show: () => {}, finish: () => {} } as unknown as FlowRun;
-}
-const tool = (name: string) => contextTools.find((entry) => entry.name === name)!;
-
 /** Two more turns after the restore, so f1 is older than the newest 2 turns and still pinned. */
 async function twoMore(h: Setup): Promise<void> {
   for (let index = 6; index <= 7; index++) {
@@ -134,7 +128,7 @@ async function twoMore(h: Setup): Promise<void> {
   await h.journal.settled();
 }
 
-test('a pinned item: the main AI\'s own call sees it and takes it out', async () => {
+test('a pinned item: the main AI\'s own context.list sees it and context.fold takes it out', async () => {
   const h = ledgerSetup();
   try {
     await fileThenThree(h);
@@ -142,8 +136,9 @@ test('a pinned item: the main AI\'s own call sees it and takes it out', async ()
     await twoMore(h);
     assert.ok(byId(h).get('f1')?.pinnedUntil !== undefined, 'the restore pinned it');
 
-    assert.match(String(await tool('context.list').run({}, runOf(h))), /\nf1 file \d+t \(the main AI brought it back\) File akten\/probe\.md/);
-    assert.match(String(await tool('context.hide').run({ ids: ['f1'] }, runOf(h))), /^hidden: f1/);
+    const place = { agentId: h.tom.id, thread: 'main' };
+    assert.match(listContext(h.services, place), /\nf1 file \d+t File akten\/probe\.md/);
+    assert.match(foldContext(h.services, { ...place, runId: 'run_fold' }, { hide: ['f1'] }), /^hidden: f1/);
     assert.equal(byId(h).get('f1')?.state, 'hidden', 'the main AI asked: its own hold does not stop it');
     const history = rebuildItems(h.ledger.view(h.tom.id, 'main')).items;
     assert.ok(!history.some((entry) => (entry.call?.output ?? entry.text).includes('Zeile mit Inhalt der Akte.')), 'nothing of the file is left in the history');

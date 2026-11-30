@@ -375,7 +375,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.ok(messages.every((message) => !message.runId), 'both written by the app, no model run');
   assert.deepEqual(await page.locator('article.message').evaluateAll((list) => list.map((item) => item.dataset.messageId)), [startLine.id, welcome[0].id], 'the window shows the start line, then the greeting');
   assert.equal(await page.locator(`article.message.human[data-message-id="${startLine.id}"]`).count(), 1, 'the start line as the person\'s own');
-  assert.deepEqual((await rpc.call('chats.get', { id: chatId })).working, [], 'nobody works until the person answers');
+  assert.deepEqual((await rpc.call('agents.activity')).filter((run) => run.chats?.includes(chatId)), [], 'nobody works until the person answers');
   await shot('first-run-08-manager-welcome-light');
   const composer = page.locator('textarea').first();
   await composer.fill('English with me and inside the team. Start right away.');

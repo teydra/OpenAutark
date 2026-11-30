@@ -15,6 +15,7 @@ const listSpaces = defineTool<Record<string, never>>({
   description: "Lists the spaces – the separate areas of the person's work and life – with their agents.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List spaces'),
   async run(_args, ctx) {
     const agents = ctx.services.org.list();
@@ -35,6 +36,7 @@ const saveSpace = defineTool<{ id?: string; name: string; kind?: typeof SPACE_KI
     required: ['name'], additionalProperties: false,
   },
   category: 'agents',
+  needs: { gate: 'team' },
   describe: (args, ctx) => {
     const old = args.id ? ctx.services.org.spaces().find((space) => space.id === args.id) : undefined;
     const summary = args.id ? `Rename space "${old?.name ?? args.id}" to "${args.name}"` : `Create ${args.kind ?? 'custom'} space "${args.name}"`;

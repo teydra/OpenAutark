@@ -66,6 +66,7 @@ const callPerson = defineTool<{ why: string; say?: string; with?: string[]; chat
     required: ['why'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => internal(`Call the person: ${clip(String(args.why ?? ''), 80)}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
     const why = String(args.why ?? '').replace(/\s+/g, ' ').trim();

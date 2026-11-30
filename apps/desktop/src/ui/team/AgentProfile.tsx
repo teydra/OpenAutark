@@ -2,7 +2,7 @@
 // manager and reports (each opens that agent – a person manager their page, B-041: no manager is the top –
 // "You" on the owner's PC, the CEO on a person's device; people-model.ts managerOf), the live status – what it
 // works on now (B-054: its task's title, else what started the run, the origin's label; the status label alone
-// says "Working") and its live note –, the instructions (its SYSTEM.md read with agents.instructions; rendered Markdown,
+// says "Working") and what its run does now (live-text.ts doingText) – all from its running run (lib/working.ts) –, the instructions (its SYSTEM.md read with agents.instructions; rendered Markdown,
 // the first lines until "Show more")
 // and "Edit", which opens the small editor (AgentEditor.tsx: avatar, name, role, instructions). 21.11.2026 (owner: "ein
 // klareres System, wo ein Agent läuft"): "Runs on" names its PC (runs-on.ts) and moves one of mine to another own PC.
@@ -21,7 +21,9 @@ import { relative } from '../lib/format.ts';
 import { AGENT_STATUS_LABELS, effectiveStatus } from './model.ts';
 import { AgentStatusAvatar, AiTag } from './parts.tsx';
 import { managerOf } from './people-model.ts';
-import { liveByAgent, spaces } from './org-state.ts';
+import { spaces } from './org-state.ts';
+import { isWorking, ownRun } from '../lib/working.ts';
+import { doingText } from '../chat/live-text.ts';
 import { everyTask } from '../../shared/model/tasks.ts';
 import { AgentEditor } from './AgentEditor.tsx';
 import { Markdown } from '../blocks/markdown.tsx';
@@ -81,16 +83,16 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   const instructions = read ?? '';
   const [editing, setEditing] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const live = liveByAgent.value.get(agent.id);
-  const status = effectiveStatus(agent, live);
+  const live = ownRun(agent.id);
+  const status = effectiveStatus(agent, isWorking(agent.id));
   const manager = managerOf(agent.managerId, { isAgent: (id) => agentMap.value.has(id), isPerson: (id) => peopleMap.value.has(id), personSession: isPersonSession() });
   const reports = agents.value.filter((entry) => entry.managerId === agent.id && !entry.archivedAt);
   const space = agent.spaceId ? spaces.value.find((entry) => entry.id === agent.spaceId) : undefined;
   // B-054: Now = the run's task title, else its origin's label (a chat-free run: a mail, a routine…).
   const taskTitle = live?.taskId ? everyTask(tasks.value, todos.value).get(live.taskId)?.title : undefined; // a to-do in a quest too
   const working = live ? taskTitle ?? live.origin?.label : undefined;
-  const liveNote = live?.note || (agent.status !== 'idle' ? agent.statusNote : undefined);
-  const note = liveNote && liveNote !== working ? liveNote : undefined;
+  const doing = live ? doingText(live) : undefined;
+  const note = doing && doing !== working && doing !== AGENT_STATUS_LABELS.working ? doing : undefined;
   const longInstructions = instructions.length > 280;
   useDevices();
   const where = runsOn(agent); // 21.11.2026: shown once this PC has another PC beside it
@@ -131,7 +133,7 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
             <dd class="agent-reports">
               {reports.map((report) => (
                 <button type="button" key={report.id} class="agent-link" onClick={() => go.agent(report.id)}>
-                  <AgentAvatar agentId={report.id} size={20} working={liveByAgent.value.has(report.id)} />{report.name}
+                  <AgentAvatar agentId={report.id} size={20} working={isWorking(report.id)} />{report.name}
                 </button>
               ))}
             </dd>

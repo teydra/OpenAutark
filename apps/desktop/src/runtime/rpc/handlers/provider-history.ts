@@ -18,7 +18,7 @@ function privacy(services: RuntimeServices) {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('privacy.purgeProviderHistory', (params, ctx) => {
+  table.add('privacy.purgeProviderHistory', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['accountId', 'confirm']);
     if (o.confirm !== true) bad('confirm', 'true (deleting the provider history cannot be undone)');

@@ -36,6 +36,7 @@ export const vectorEmbed: ToolDef = defineTool<{ paths: string[] }>({
     required: ['paths'], additionalProperties: false,
   },
   category: 'read',
+  needs: { files: ['paths'] },
   describe: (args) => ({ summary: `Add ${clip(args.paths.join(', '), 120)} to the search`, resource: args.paths[0], reversible: true, external: false }),
   async run(args, ctx) {
     if (ctx.fromPc !== undefined) return failure('vector.embed runs only for agents of this PC.');

@@ -57,6 +57,7 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(args.text || args.title ? `Wait for "${String(args.text ?? args.title).slice(0, 60)}"` : `Wait ${seconds(args.ms ?? 0)} s`, ctx, true),
     async run(args, ctx) {
       if (!args.text && !args.title && args.ms === undefined) throw new WorkforceError('bad_request', 'Give text, title or ms.');
@@ -123,6 +124,7 @@ export function batchTool(tools: readonly ToolDef[]): ToolDef {
       required: ['steps'], additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'computer', app: true },
     describe: (args, ctx): ActionDescription => {
       const steps = args.steps.map((step) => {
         const tool = stepTool(step);

@@ -1,13 +1,8 @@
 // Unterbewusstsein v2 (15.11.2026), Runde „Halb“ (21.11.2026): what the subconscious reads and does before a turn besides the route
-// (subconscious/look.ts through route-turn.ts routeTurn) and at a forked part's first start (condensePart). The word search's hits for
+// (subconscious/look.ts through route-turn.ts routeTurn). The word search's hits for
 // what wakes the turn stand in its prompt and its answer's `hints` lists them; each picked one reaches the turn as the call's own line
 // in the live block's "## From my memory" (hints.ts) – redacted, as many as the call picks up to HINTS (no rule of three), never one
-// it was not offered, not again in the same version, and never as an opened entry. No call condenses before a turn any more. At a
-// part's start the biggest items still whole in its context stand in the call's prompt – tool,
-// file and skill items of at least ITEM_TOKENS, not of the newest finished run, never a message; the call says for every one whether
-// its job is done (17.11.2026: one yes or no per item), a done one keeps its note and leanText's values (a note naming a value that
-// stands neither in the original nor in what the call was shown is dropped), marked by the subconscious; the call has no way to hide
-// (measured 15.11.: hiding lost the values). An effort decided already leaves out the effort, not the rest. What another effort costs is said only where it costs something (17.11.2026: one hour, at the price table's write price). And (final6, 14.11.) the ledger keeps an
+// it was not offered, not again in the same version, and never as an opened entry. No call condenses before a turn any more, nor at a part's start (29.11.2026: the agent's own selection – context/fold.test.ts). An effort decided already leaves out the effort, not the rest. What another effort costs is said only where it costs something (17.11.2026: one hour, at the price table's write price). And (final6, 14.11.) the ledger keeps an
 // entry the call opened whole like a loaded skill, while one the main AI opened itself goes lean.
 // Owns: these assertions only. Never: real models, engines or network.
 
@@ -16,11 +11,10 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { fixture } from '../context/fixture.ts';
 import { ledgerSetup } from '../context/ledger-fixture.ts';
-import { cacheLife, condensePart, effortCost, effortKeepsCache, PART_SYSTEM, routeTurn } from '../../../src/runtime/subconscious/route-turn.ts';
-import { ITEM_TOKENS, LOOK_REASON } from '../../../src/runtime/subconscious/look.ts';
+import { cacheLife, effortCost, effortKeepsCache, routeTurn } from '../../../src/runtime/subconscious/route-turn.ts';
 import { HINT_CHARS, HINTS, hintsSection, keepHints, startHints, turnHints } from '../../../src/runtime/subconscious/hints.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
-import { LOOK_MS, ROUTE_WAIT_MS, SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
+import { ROUTE_WAIT_MS, SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import { leanMarks } from '../../../src/runtime/context/ledger/window.ts';
 import { journalResult } from '../../../src/runtime/tools/journal.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
@@ -99,50 +93,6 @@ test('hints: the live section shows one line per hint with how it opens; a call 
   assert.deepEqual(turnHints(f.services, 'ag_ida', 'main'), [], "the person's Forget reaches a kept hint");
 });
 
-test('context: the biggest whole items are listed – not small ones, messages or the newest finished run – and the call says for each whether its job is done: a done one is condensed with its note and leanText, one it wants kept stays', async () => {
-  const t = ledgerSetup();
-  try {
-    const big = (path: string, extra: string) => `Read ${path} for task_1m7fjar5fn992dvb3.\n${extra}\n${'Rows of the old offer table, now copied into the offer. '.repeat(120)}`;
-    const old = t.turn();
-    const offer = t.ourCall(old, 'files.read', { path: 'angebote/AN-2026-041.md' }, big('angebote/AN-2026-041.md', 'Total 18,400 EUR.'), 'c_offer');
-    const status = t.ourCall(old, 'web.fetch', { url: 'https://status.example.com' }, `Status page: degraded.\n${'Old status lines. '.repeat(300)}`, 'c_status');
-    t.ourCall(old, 'tasks.get', { id: 'task_1' }, 'small output', 'c_small');
-    t.done(old);
-    t.say('Bitte schick das Angebot an Larsen.');
-    const newest = t.turn();
-    t.ourCall(newest, 'files.read', { path: 'angebote/AN-2026-042.md' }, big('angebote/AN-2026-042.md', 'Total 9,900 EUR.'), 'c_newest');
-    t.done(newest);
-    await t.journal.settled();
-    const rows = t.ledger.items(t.tom.id, 'main');
-    const idOf = (callId: string) => t.ledger.view(t.tom.id, 'main').find((item) => item.call?.callId === callId)!.itemId;
-    const [offerId, statusId, newestId] = [idOf(offer), idOf(status), idOf('c_newest')];
-    assert.ok(rows.find((row) => row.itemId === offerId)!.tokens >= ITEM_TOKENS);
-    // On the code before 17.11.2026 the answer was one list of items to condense; a model that listed an item to say "keep" had it condensed (35 measured).
-    const brain = answering(() => ({
-      items: [
-        { id: offerId, done: true, note: 'Offer AN-2026-041 read and copied into the offer; total 18,400 EUR.' },
-        { id: statusId, done: false, note: 'The status page stays relevant for the coming report; keep it whole.' },
-        { id: newestId, done: true, note: 'the newest run' },
-      ],
-    }));
-    const tidy = await condensePart(t.services, brain.runner, { agent: t.tom, said: 'Ist das Angebot raus?', thread: 'main', deadlineMs: LOOK_MS });
-    const [call] = brain.calls;
-    assert.equal(call.system, PART_SYSTEM, 'its own system prompt – the route call no longer explains condensing');
-    assert.deepEqual(enumOf(call, 'items').sort(), [offerId, statusId].sort(), 'only big tool work outside the newest finished run');
-    assert.deepEqual((call.schema as unknown as { properties: { items: { items: { required: string[] } } } }).properties.items.items.required, ['id', 'done', 'note'], 'one yes or no per item');
-    assert.match(call.prompt, /The biggest items still whole in the main AI's context/);
-    assert.deepEqual([tidy.condensed, tidy.by], [1, 'fake'], 'an id it was not shown is not marked, an item it calls not done neither; the answering model rides along');
-    assert.ok(!('hide' in (call.schema as Schema).properties), 'no way to hide');
-    const after = new Map(t.ledger.items(t.tom.id, 'main').map((row) => [row.itemId, row]));
-    const condensed = after.get(offerId)!;
-    assert.deepEqual([condensed.state, condensed.markedBy, condensed.markReason], ['condensed', 'subconscious', LOOK_REASON]);
-    assert.match(condensed.condensed!, /^Offer AN-2026-041 read and copied into the offer; total 18,400 EUR\.\n/);
-    assert.match(condensed.condensed!, /task_1m7fjar5fn992dvb3/, 'leanText keeps the values under the note');
-    assert.equal(after.get(statusId)!.state, 'keep', 'not done: it stays whole, whatever the note says');
-    assert.equal(after.get(newestId)!.state, 'keep');
-  } finally { t.cleanup(); }
-});
-
 test('Runde „Halb“: before a turn one call runs – none condenses the context; the ledger stays as code leaves it', async () => {
   const t = ledgerSetup();
   try {
@@ -166,37 +116,6 @@ test('Runde „Halb“: before a turn one call runs – none condenses the conte
     assert.ok(!('items' in (seen[0].schema as Schema).properties));
     assert.doesNotMatch(seen[0].system, /biggest items still whole/);
     assert.equal(t.ledger.items(t.tom.id, 'main').find((item) => item.itemId === id)!.state, 'keep');
-  } finally { t.cleanup(); }
-});
-
-test('context: a note naming a value that stands neither in the original nor in what the call was shown is dropped – leanText alone stands in its place; a value from the chat it read stays', async () => {
-  const t = ledgerSetup();
-  try {
-    const run = t.turn();
-    const callId = t.ourCall(run, 'files.read', { path: 'report.md' }, `Report for task_1m7fjar5fn992dvb3.\n${'Figures of the quarter. '.repeat(200)}`, 'c1');
-    t.done(run);
-    t.done(t.turn()); // a newer finished run: the report's run is no longer the newest
-    await t.journal.settled();
-    const id = t.ledger.view(t.tom.id, 'main').find((item) => item.call?.callId === callId)!.itemId;
-    const brain = answering(() => ({ items: [{ id, done: true, note: 'Report done, invoice INV-77123 sent.' }] }));
-    await condensePart(t.services, brain.runner, { agent: t.tom, said: 'Und weiter?', thread: 'main', deadlineMs: LOOK_MS });
-    const row = t.ledger.items(t.tom.id, 'main').find((item) => item.itemId === id)!;
-    assert.equal(row.state, 'condensed');
-    assert.doesNotMatch(row.condensed!, /INV-77123/);
-    assert.match(row.condensed!, /^Output set aside when that piece of work was finished\./);
-
-    // On the code before 17.11.2026 the note was checked against the item alone: a value the call took from the chat it was shown cost the note (418 of 2,472 measured).
-    const second = t.turn();
-    const otherCall = t.ourCall(second, 'files.read', { path: 'ledger.md' }, `Ledger for task_1m7fjar5fn992dvb3.\n${'Rows of the ledger. '.repeat(200)}`, 'c2');
-    t.done(second);
-    t.done(t.turn());
-    await t.journal.settled();
-    const otherId = t.ledger.view(t.tom.id, 'main').find((item) => item.call?.callId === otherCall)!.itemId;
-    const shown = answering(() => ({ items: [{ id: otherId, done: true, note: 'Ledger read; the open point is invoice INV-77123.' }] }));
-    await condensePart(t.services, shown.runner, { agent: t.tom, said: 'Ist die Rechnung INV-77123 jetzt raus?', thread: 'main', deadlineMs: LOOK_MS });
-    const kept = t.ledger.items(t.tom.id, 'main').find((item) => item.itemId === otherId)!;
-    assert.equal(kept.state, 'condensed');
-    assert.match(kept.condensed!, /^Ledger read; the open point is invoice INV-77123\.\n/, 'the value stood in what the call was shown');
   } finally { t.cleanup(); }
 });
 

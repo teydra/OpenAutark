@@ -28,20 +28,20 @@ test('workNote: a note that already says what happens stays as written', () => {
 
 // fix round 2 (C-chat-header-list): the live line in three lengths for the sub line's widths (chat.css) –
 // a narrow window keeps one agent's step, a phone names who works; a 1:1 keeps its step everywhere
-test('live line: full, narrow and phone forms', async () => {
+test('live line: full, narrow and phone forms from the chat\'s running runs', async () => {
   const { liveNames, liveShort, liveStatus } = await import('../../../src/ui/chat/live-text.ts');
   const names: Record<string, string> = { m: 'Manager', a: 'Ava', i: 'Mira', j: 'Jonas' };
   const nameOf = (id: string) => names[id];
-  const chat = { id: 'c1', working: [] as string[] };
-  const one = [{ agentId: 'm', conversationId: 'c1', note: 'bash' }, { agentId: 'a', conversationId: 'other', note: 'bash' }];
-  const three = [{ agentId: 'a', conversationId: 'c1', note: 'bash' }, { agentId: 'i', conversationId: 'c1', note: 'cutting intro' }, { agentId: 'j', conversationId: 'c1', note: '' }];
-  assert.equal(liveStatus(chat, undefined, one, nameOf), 'Manager: running a command');
-  assert.equal(liveShort(chat, undefined, one, nameOf), 'Manager: running a command');
-  assert.equal(liveNames(chat, undefined, one, nameOf), 'Manager is working');
-  assert.equal(liveStatus(chat, undefined, three, nameOf), 'Ava: running a command, Mira: cutting intro +1');
-  assert.equal(liveShort(chat, undefined, three, nameOf), 'Ava, Mira +1');
-  assert.equal(liveNames(chat, undefined, three, nameOf), 'Ava, Mira +1');
-  const solo = [{ agentId: 'a', conversationId: 'c1', note: 'bash' }];
-  for (const form of [liveStatus, liveShort, liveNames]) assert.equal(form(chat, 'a', solo, nameOf), 'Running a command');
-  assert.equal(liveNames({ id: 'c1', working: ['a', 'i'] }, undefined, [], nameOf), 'Ava, Mira', 'without activity: the summary\'s names');
+  const one = [{ agentId: 'm', note: 'bash' }];
+  const three = [{ agentId: 'a', note: 'bash' }, { agentId: 'i', note: 'cutting intro' }, { agentId: 'j', note: '' }];
+  assert.equal(liveStatus(undefined, one, nameOf), 'Manager: running a command');
+  assert.equal(liveShort(undefined, one, nameOf), 'Manager: running a command');
+  assert.equal(liveNames(undefined, one, nameOf), 'Manager is working');
+  assert.equal(liveStatus(undefined, three, nameOf), 'Ava: running a command, Mira: cutting intro +1');
+  assert.equal(liveShort(undefined, three, nameOf), 'Ava, Mira +1');
+  assert.equal(liveNames(undefined, three, nameOf), 'Ava, Mira +1');
+  const solo = [{ agentId: 'a', note: 'bash' }];
+  for (const form of [liveStatus, liveShort, liveNames]) assert.equal(form('a', solo, nameOf), 'Running a command');
+  assert.equal(liveStatus('a', [{ agentId: 'a', note: 'bash', step: 'Reading a.pdf' }], nameOf), 'Reading a.pdf', 'its step before its note');
+  for (const form of [liveStatus, liveShort, liveNames]) assert.equal(form(undefined, [], nameOf), '', 'nobody works: no line (no second source to fall back on)');
 });

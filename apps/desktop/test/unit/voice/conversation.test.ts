@@ -38,7 +38,8 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
   let sendError: Error | undefined;
   const rpc: ConversationRpc = {
     call: (async (method: string, params: Record<string, unknown>) => {
-      if (method === 'chats.get') return { id: params.id, title: params.id === 'ch_b' ? 'Research' : 'Main', working: working.has(params.id as string) ? ['ag_tom'] : [] };
+      if (method === 'chats.get') return { id: params.id, title: params.id === 'ch_b' ? 'Research' : 'Main' };
+      if (method === 'agents.activity') return [...working].map((chat, index) => ({ agentId: 'ag_tom', runId: `run_${index}`, note: '', startedAt: 0, chats: [chat] }));
       if (method === 'voice.transcribe') { transcribed.push(params); if (transcribeError) throw transcribeError; return { text: heard.shift() ?? '' }; }
       if (method === 'calls.start') {
         starts.push(params);
@@ -209,7 +210,7 @@ test('the wait for a reply goes on while an agent of the chat works, ends when n
   const t = setup(['Mach den Export']);
   const view = await t.voice.start('ch_a');
   await t.voice.utterance(view.id, 'f1');
-  t.working.add('ch_a'); // e.g. a row that streams on the agent's home PC
+  t.working.add('ch_a'); // a running run works for the chat (agents.activity), e.g. on the agent's home PC
   await t.elapse();
   assert.equal(t.voice.sessions()[0].status, 'responding', 'still waiting after the reply time');
   t.working.delete('ch_a');

@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Paths, RuntimeServices } from '../contracts.ts';
+import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { readText, writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, type PromptName } from './templates.ts';
@@ -49,7 +50,7 @@ export function reviewPromptOverrides(s: Services): void {
       // An edit made against the already-observed release is intentional, not a new default to review.
       if (previous?.text === text || previous?.offered === hash) continue;
       const active = s.org.list().filter((agent) => agent.archivedAt === undefined);
-      const reviewer = active.find((agent) => agent.template === 'manager') ?? active.find((agent) => !agent.managerId) ?? active[0];
+      const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
       // Without a recipient nothing was offered; retry at the next runtime start. B-080 review: a reviewer at home on
       // another CEO PC gets the offer from that PC, so no colleague here reviews the same synced prompt beside it.
       if (!reviewer || homeElsewhere(s, reviewer.id)) continue;

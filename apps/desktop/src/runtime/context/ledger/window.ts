@@ -15,11 +15,9 @@
 // Runde "Halb" 21.11.2026: the lean view reaches into open work too – every tool and file item but the thread's newest steps
 // (LeanKeep.recent) is condensed, and only the newest runs keep their reasoning (LeanKeep.runs).
 // KI-Runde 17.11.2026: the lean history rides on a rebuild that happens anyway (agents/rebuild.ts) – nothing here weighs a
-// rebuild for savings any more. The fold (foldHides): once the agent wrote its hand-over, everything of its own work before
-// it leaves the view – restorable like any mark – while the chat lines (the agent's own posted words among them), the
-// tasks.update calls that finished a task since the hand-over before it and what it brought back stay.
+// rebuild for savings any more.
 // Owns: which items the fit hides, which items the lean history and the chat lines' reach set aside (a set-aside call's long
-// arguments cut, leanArgs), which items a fold hides,
+// arguments cut, leanArgs)
 // and the platform's token unit (tokensOf). Never: deletes anything; the fit and the lean history never mark the agent's own
 // words, the newest steps, the newest turn's reasoning or a pinned item.
 
@@ -234,18 +232,4 @@ export function leanMarks(entries: readonly LedgerViewItem[], keep: LeanKeep): L
       : leanText(entry.call?.output ?? entry.text);
     return { ...entry, tokens, cost: leanCost(entry, text), text };
   }), keep);
-}
-
-/** The reason a fold's hide carries (the ledger's mark reason). */
-export const FOLD_REASON = 'my work before my hand-over';
-
-/**
- * The fold's choice: every item before order `before` (where the hand-over starts) that is still in view and is the agent's own
- * work – tool calls and outputs (a script's inner calls with it), skills, files, reasoning, its own words, an earlier hand-over.
- * Never a chat line (its reach rule decides), an item in `stays` (the calls that finished a task: their arguments are the task's
- * summary) or one the agent brought back and that is still pinned. Pure: nothing is written.
- */
-export function foldHides(rows: readonly LedgerItem[], before: number, stays: ReadonlySet<string>): string[] {
-  return rows.filter((row) => row.order < before && row.state !== 'hidden' && row.kind !== 'message' && !stays.has(row.itemId)
-    && (row.kind === 'checkpoint' || row.pinnedUntil === undefined)).map((row) => row.itemId);
 }

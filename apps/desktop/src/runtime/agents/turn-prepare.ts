@@ -32,8 +32,7 @@
 // chat only decides which lines the input carries.
 // A native rebuild from the context ledger (agents/rebuild.ts) where the session starts anew anyway – an engine switch, a missing
 // session, a fold waiting to be replayed, past the fit, a cold cache – and nowhere else (KI-Runde 17.11.2026: no rebuild of a
-// warm session for a saving); a session that starts anew, rebuilt ones included, takes the agent's learned tools. A fold's own
-// turn (agents/context-fold.ts) is planned there and resumes its session as it stands with the fold note as its whole input. A turn
+// warm session for a saving); a session that starts anew, rebuilt ones included, takes the agent's learned tools. A turn
 // whose history starts from the projection gets the call naming what is condensed or hidden there (turnTrace).
 // B-057 (agents/split-turn.ts): a split's turn plans, routes, seeds its session and gets its parent's tool offer there (F26: a
 // 'fork' part's first start condenses its own copy of my record before it is seeded – splits/fork.ts); the
@@ -46,7 +45,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
-import { MAIN_THREAD } from '../../shared/model/origin.ts';
+import { MAIN_THREAD, ORIGINS } from '../../shared/model/origin.ts';
 import { hasTrace, type SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -69,7 +68,6 @@ import { fitLimit } from './compaction-policy.ts';
 import { engineUnit } from '../../shared/model/context-ledger.ts';
 import { historyText } from './history-text.ts';
 import { chooseSession, type SeedContext } from './session-choice.ts';
-import { foldNote, foldNow, planFold } from './context-fold.ts'; // KI-Runde 17.11.2026: the fold's own turn
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
@@ -109,7 +107,6 @@ export function resolveMode(services: RuntimeServices, keys: Array<string | unde
 /** Loads agent, task, chat and mode; the subconscious's trace; then asks whether the turn stands at a boundary and reads the request in force – model.set's, my task's or my subconscious's for this turn (B-080: turn.ts takes what the turn used up). */
 export async function planTurn(services: RuntimeServices, request: TurnRequest): Promise<TurnPlan | undefined> {
   if (request.split) return planSplit(services, request, resolveMode); // B-057: a split's own plan (agents/split-turn.ts)
-  if (request.fold) return foldNow(services, planFold(services, request, resolveMode)); // KI-Runde 17.11.2026: a context fold's own plan (agents/context-fold.ts); 0.3.19: its session checked now
   const agent = services.org.get(request.agentId);
   if (!agent || agent.archivedAt || agent.status === 'paused') return undefined;
   let task = request.taskId ? services.tasks.get(request.taskId) : undefined;
@@ -248,13 +245,13 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
 
 /**
  * Each note under the one label (note-label.ts) with its own subject: the turn's task (a reminder about a quest or to-do
- * names it), else my schedule for a schedule's note. `snapshot` – the task's quest as it stands now – follows the last
+ * names it), else my schedule for a schedule's note ("my check-in" for my "not done" one). `snapshot` – the task's quest as it stands now – follows the last
  * schedule's note (a reminder's), in the note's own text – buildTurn gives it when this turn's live block leaves the
  * quest's "## Current quest" out (a resumed session whose section did not change; FIXREAL 5), so it comes once.
  */
 export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title'>, scheduleTitle?: string, snapshot?: string): string[] {
   const id = request.origin?.source.startsWith('schedule:') ? request.origin.source.slice('schedule:'.length) : undefined;
-  const schedule = scheduleSubject(id, scheduleTitle);
+  const schedule = request.origin?.source === ORIGINS.notDone.source ? 'my check-in' : scheduleSubject(id, scheduleTitle);
   const reminder = task && snapshot ? request.notes.findLastIndex((note) => (note.reason ?? request.reason) === 'schedule') : -1;
   return request.notes.map((note, index) => {
     const subject = task ? taskSubject(task) : (note.reason ?? request.reason) === 'schedule' ? schedule : undefined;
@@ -350,17 +347,6 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // What a session that starts (or is accepted) this turn holds – recorded where its binding is saved, once it exists (turn-finish.ts).
   const sessionStart = !start && engine.caps.sessions && prompt.stableSections
     ? { key, native: offer.native.map((tool) => tool.name), hub: offer.hub, sections: prompt.stableSections } : undefined;
-  if (plan.fold) { // the context fold's own turn (agents/context-fold.ts): the session as it stands, no live block, the note as its whole input
-    if (!resumed) throw new WorkforceError('unavailable', 'The session to fold is not there to resume.');
-    return {
-      // No start is recorded here and the session keeps its own key: the fold sends no changed lines, so a session without a
-      // record gets them on its next turn.
-      route, engine, account, model, modelName: info?.name ?? model, contextWindow, session: resumed, prompt: { ...prompt, stable: system, volatile: '' }, tools: offer.native, hubTools: offer.hub,
-      promptKey: start ? key : heldKey ?? key,
-      input: [{ type: 'text', text: `${noteLabel(services.clock.now(), services.settings.get().profile.timezone)} ${foldNote(resumed.contextTokens)}` }], lastSeq: plan.memberCursor,
-    };
-  }
-
   let delta: DeltaResult = { text: '', images: [], lastSeq: 0 };
   if (plan.conversationId) {
     // Freshly attached PDFs/text files are extracted first, so the delta carries their text.

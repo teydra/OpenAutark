@@ -3,7 +3,7 @@
 // Claude Code: a new turn, a resumed turn, a fork (pending until its first turn seals the new session), a rebuild. Then a
 // restart (new engine instances over the same database): every sealed session resumes natively, one whose transcript
 // someone else extended or whose fork never ran is cold – its turn ends in the rebase conflict – and a deleted session
-// leaves no mark. The fold is a resumed turn (its drop on a cold session: agents/context-fold.test.ts).
+// leaves no mark. The agent's own fold applies at the next turn's rebuild (context/fold.test.ts).
 // Owns: these assertions only. Never starts a real binary (scripted app-server / CLI); every transcript is a synthetic
 // file in a temp folder.
 import { test } from 'node:test';

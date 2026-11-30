@@ -22,6 +22,7 @@ import { isTopic } from '../rpc/scopes.ts';
 import { allowedScope, type HandlerContext, type HandlerTable } from '../rpc/table.ts';
 import { maySeeSpace, mayUseAgent, visibleAgents } from './access.ts';
 import { personActivity, personMaySubscribe } from './events.ts';
+import { allActivity } from '../chat/live.ts';
 import { personSettings, personSystemInfo, viewAgent, viewPerson } from './perspective.ts';
 
 export const MAX_PERSON_TOPICS = 40;
@@ -96,7 +97,7 @@ export function registerPersonBase(table: HandlerTable): void {
     return ctx.services.org.list({ includeArchived: archived }).filter((agent) => sees({ ...agent, archivedAt: undefined }))
       .map((agent) => viewAgent(person.id, agent, ceo));
   });
-  table.addPerson('agents.activity', (_params, ctx) => personActivity(ctx.services, caller(ctx).id, ctx.services.dispatcher.activity()));
+  table.addPerson('agents.activity', (_params, ctx) => personActivity(ctx.services, caller(ctx).id, allActivity(ctx.services.bus, ctx.services.dispatcher.activity()))); // as the event: chat/live.ts
   table.addPerson('spaces.list', (_params, ctx) => {
     const person = caller(ctx);
     return ctx.services.org.spaces().filter((space) => maySeeSpace(person, space.id));

@@ -1,6 +1,5 @@
-// Einfach-Runde 29.11.2026: one task door (tasks.addLine, same scope as tasks.quickCreate: runtime/tasks/line.ts).
-// RPC handler: the person's line (tasks.quickCreate) – runtime/tasks/quick.ts, the one intake: their to-do now,
-// in a quest, at a time they confirmed, "Only me" (`private`, stays theirs) or not, their assistant woken. Files are checked
+// RPC handlers: the person's line – tasks.addLine, the one task door (runtime/tasks/line.ts, same scope as quickCreate),
+// and tasks.quickCreate – runtime/tasks/quick.ts, the one intake: their to-do now, in a quest, at a time they confirmed, "Only me" (`private`, stays theirs) or not, their assistant woken. Files are checked
 // like a chat message's (chats.ts attachmentsOf: stored files only). Tier 'todo' (the line is the person's own to-do);
 // `target` (Send to…), `priority` and `spaceId` hand work to others – that takes 'tasks'.
 // Owns: param checks and scope rules. Never: business logic.
@@ -25,7 +24,7 @@ function targetOf(o: Obj): QuickTaskTarget | undefined {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('tasks.quickCreate', (params, ctx) => {
+  table.add('tasks.quickCreate', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text', 'attachments', 'at', 'minutes', 'quest', 'private', 'clientId', 'target', 'priority', 'spaceId']);
     const priority = optNum(o, 'priority', { min: 0, max: 2 });
@@ -43,8 +42,8 @@ export function register(table: HandlerTable): void {
       ...(target ? { target } : {}), priority: priority === undefined ? undefined : PRIORITIES[priority], spaceId: optId(o, 'spaceId'),
     }, HUMAN_ID);
   }, TODO);
-  // Einfach-Runde 29.11.2026: one task door – the raw text, the line rule runs in runtime/tasks/line.ts.
-  table.add('tasks.addLine', (params, ctx) => {
+  // One task door – the raw text, the line rule runs in runtime/tasks/line.ts. Need 'open' like quickCreate (the team's own work).
+  table.add('tasks.addLine', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, LINE_KEYS);
     const target = targetOf(o);

@@ -1,6 +1,6 @@
 // Auto's default by an agent's kind (17.11.2026, the model settles – measured 15.–17.11.: seven of twelve employees ran on
-// their managers' model, and nobody had a model of their own). An agent that leads (org/standard.ts leads: an active
-// report, or hired from the manager or head template) runs on the strongest tier connected, on that tier's first choice;
+// their managers' model, and nobody had a model of their own). An agent that leads (shared/model/agent-kind.ts kindOf: an
+// active report, or hired from the manager or head template) runs on the strongest tier connected, on that tier's first choice;
 // an agent that executes runs on the strong tier's best value (the strongest tier where no strong one is connected). The
 // person's Model choice in Settings shifts both: Best puts everyone on the strongest tier, Cheaper one tier lower. A model
 // fits its kind while its tier is the kind's tier – an agent on such a model stays on it, one that drifted moves when its

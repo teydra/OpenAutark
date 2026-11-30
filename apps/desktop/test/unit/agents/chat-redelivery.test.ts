@@ -365,8 +365,8 @@ test('online brings a long backoff forward, and streaming status events preserve
   assert.equal(h.onlineTimers.only()?.ms, ONLINE_SETTLE_MS);
   const timer = h.onlineTimers.only();
   h.clock.advance(1000);
-  for (let index = 0; index < 20; index++) h.bus.emit('agent.upserted', { ...h.tom, status: 'working', statusNote: `Step ${index}` });
-  assert.equal(h.onlineTimers.only(), timer, 'status updates do not reschedule the retry');
+  for (let index = 0; index < 20; index++) h.bus.emit('agent.upserted', { ...h.tom, role: `Step ${index}` });
+  assert.equal(h.onlineTimers.only(), timer, 'agent updates do not reschedule the retry');
   assert.equal(h.retries().length, 0);
   h.clock.advance(ONLINE_SETTLE_MS - 1000);
   h.onlineTimers.fire();

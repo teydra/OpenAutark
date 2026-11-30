@@ -22,6 +22,7 @@ const threadTool = defineTool<{ chatId?: string; seq?: number; messageId?: strin
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => internal(`Thread on ${args.messageId ?? `#${args.seq ?? '?'}`}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
     let messageId = args.messageId;

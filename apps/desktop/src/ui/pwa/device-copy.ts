@@ -3,8 +3,8 @@
 // (offline-cache.ts, Sicher-Runde 19.11.2026 D1/D2), each chat's lines (chat-copies.ts) and the task details (tasks/task-cache.ts)
 // each had their own restore, their own watcher and their own 4403 rule). On a phone or in a browser it keeps
 //  - the app snapshot (key `offline`): the frame and everything store.loadAll loaded – the session, settings, chats list (rows
-//    without any line: a chat's lines are its own copy), agents, to-dos, the open tasks (quests with their to-dos), activity,
-//    accounts, drafts, the PC's system info and the calendar window – plus the task details task-cache holds (the newest TASKS_KEEP);
+//    without any line: a chat's lines are its own copy), agents, to-dos, the open tasks (quests with their to-dos), accounts,
+//    drafts, the PC's system info and the calendar window – plus the task details task-cache holds (the newest TASKS_KEEP);
 //  - each chat's newest KEEP lines (key `chat-lines:<id>`; owner: "eine Datei von dem Chat auf jedem Endgerät … der User klickt
 //    drauf und innerhalb von Millisekunden ist der ganze Chat da"), never a line on its way (the outbox holds those).
 // At the next start, before a PC answers, the snapshot and the 40 chats written last come back (store `cachedAt` marks the data as
@@ -12,19 +12,19 @@
 // into store.ts restoreList and are replaced by the PC's page). A cold start without a PC opens the whole app with its last data.
 // Written only from live data (loaded, not from the copy, the connection open, nothing refused): the snapshot once when the page
 // goes to the background (Android may end the process there) and once when the connection goes (a phone put away after its
-// PC went offline hides with nothing live to write), and only when something it keeps changed since the last write – agents'
-// activity changes on every step, so it is never written while the page is in use; a chat's lines a moment after they changed
-// (gathered for WRITE_AFTER_MS) and when the page hides. A phone a PC removed (4403) drops everything and writes nothing.
+// PC went offline hides with nothing live to write), and only when something it keeps changed since the last write; a chat's
+// lines a moment after they changed (gathered for WRITE_AFTER_MS) and when the page hides. A phone a PC removed (4403) drops
+// everything and writes nothing.
 // Owns: the copy's shapes and their check on reading, applying them to the signals and keeping them current. Never: holds tokens
-// or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files, or writes
-// while the shown data is the copy itself, or runs in the desktop window (its runtime is local).
+// or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files, who works
+// (agent.activity is live only: an offline phone never shows "working" from an old copy), or writes while the shown data is
+// the copy itself, or runs in the desktop window (its runtime is local).
 
 import { batch, effect } from '@preact/signals';
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { Attachment, ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Account } from '../../shared/model/providers.ts';
-import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { calendarWindow } from '../lib/day-store.ts';
@@ -32,7 +32,7 @@ import type { CalendarWindow } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { session } from '../lib/session.ts';
 import {
-  accounts, activity, agents, archivedAgents, cachedAt, conversations, draftFiles, drafts, isSending, loaded, messages, onListChange,
+  accounts, agents, archivedAgents, cachedAt, conversations, draftFiles, drafts, isSending, loaded, messages, onListChange,
   restoreList, secretDrafts, settings, systemInfo, tasks, todos,
 } from '../lib/store.ts';
 import { heldTasks, seedTasks, taskChanges } from '../tasks/task-cache.ts';
@@ -66,7 +66,6 @@ export interface AppCopy {
   tasks: TaskView[];
   /** The details task-cache holds (tasks of any status that a view opened). */
   taskViews: TaskView[];
-  activity: AgentActivity[];
   accounts: Account[];
   drafts: Record<string, string>;
   secretDrafts: Record<string, string[]>;
@@ -87,7 +86,7 @@ export function currentCopy(at: number): AppCopy {
     v: COPY_VERSION, at,
     session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
     conversations: conversations.peek(), agents: agents.peek(), archivedAgents: archivedAgents.peek(),
-    todos: todos.peek(), tasks: tasks.peek(), taskViews: heldTasks(TASKS_KEEP), activity: activity.peek(), accounts: accounts.peek(),
+    todos: todos.peek(), tasks: tasks.peek(), taskViews: heldTasks(TASKS_KEEP), accounts: accounts.peek(),
     drafts: drafts.peek(), secretDrafts: secretDrafts.peek(), draftFiles: draftFiles.peek(),
     calendarWindow: calendarWindow.peek(),
   };
@@ -119,7 +118,7 @@ export function readAppCopy(value: unknown): AppCopy | null {
     systemInfo: isObject(value.systemInfo) ? value.systemInfo as unknown as SystemInfo : null,
     conversations: list(value.conversations), agents: list(value.agents), archivedAgents: list(value.archivedAgents),
     todos: list(value.todos), tasks: list(value.tasks), taskViews: list<TaskView>(value.taskViews).filter((view) => isObject(view) && typeof view.id === 'string'),
-    activity: list(value.activity), accounts: list(value.accounts),
+    accounts: list(value.accounts),
     drafts: record(value.drafts), secretDrafts: record(value.secretDrafts), draftFiles: record(value.draftFiles),
     calendarWindow: readWindow(value.calendarWindow),
   };
@@ -149,7 +148,6 @@ export function applyCopy(copy: AppCopy): boolean {
     archivedAgents.value = copy.archivedAgents;
     todos.value = copy.todos;
     tasks.value = copy.tasks;
-    activity.value = copy.activity;
     accounts.value = copy.accounts;
     drafts.value = { ...copy.drafts, ...drafts.peek() };
     secretDrafts.value = { ...copy.secretDrafts, ...secretDrafts.peek() };
@@ -244,7 +242,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
 
   const stopData = effect(() => {
     void [session.value, settings.value, systemInfo.value, conversations.value, agents.value, archivedAgents.value, todos.value,
-      tasks.value, taskChanges.value, activity.value, accounts.value, drafts.value, secretDrafts.value, draftFiles.value, calendarWindow.value,
+      tasks.value, taskChanges.value, accounts.value, drafts.value, secretDrafts.value, draftFiles.value, calendarWindow.value,
       loaded.value, cachedAt.value, rpc.status.value];
     if (fromPc() && rpc.status.peek() === 'open') changed = true;
     else saveApp(); // the connection went: the PC's last data is kept now – a phone put away after that has nothing new to write

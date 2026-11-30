@@ -56,7 +56,7 @@ export function myPcs(s: Pick<RuntimeServices, 'db'>): PhonePc[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('phoneUse.attach', (params, ctx) => {
+  table.add('phoneUse.attach', 'phone', (params, ctx) => {
     const deviceId = deviceOf(ctx);
     const o = input(params);
     onlyKeys(o, ['model', 'screen', 'ready']);
@@ -73,7 +73,7 @@ export function register(table: HandlerTable): void {
     return { pcs: myPcs(ctx.services) };
   }, 'any');
 
-  table.add('phoneUse.reply', (params, ctx) => {
+  table.add('phoneUse.reply', 'phone', (params, ctx) => {
     const deviceId = deviceOf(ctx);
     const o = input(params);
     onlyKeys(o, ['id', 'result', 'error']);
@@ -87,7 +87,7 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   }, 'any');
 
-  table.add('phone.pcs', (params, ctx) => {
+  table.add('phone.pcs', 'open', (params, ctx) => {
     deviceOf(ctx);
     if (params !== undefined && params !== null) onlyKeys(input(params), []);
     return { pcs: myPcs(ctx.services) };
@@ -95,14 +95,14 @@ export function register(table: HandlerTable): void {
 
   // "Forget this phone" in the phone app: its own row ends like Remove on the PC (token, push subscriptions, the pin;
   // the roster carries the revoked row to my other PCs). The answer still reaches the phone: the pin drains for a moment.
-  table.add('phone.forget', async (params, ctx) => {
+  table.add('phone.forget', 'setup', async (params, ctx) => {
     const deviceId = deviceOf(ctx);
     if (params !== undefined && params !== null) onlyKeys(input(params), []);
     await ctx.extras.pwa.revoke(deviceId);
     return { ok: true as const };
   }, 'any');
 
-  table.add('phone.pairLink', async (_params, ctx) => {
+  table.add('phone.pairLink', 'person', async (_params, ctx) => {
     const fingerprint = ctx.extras.remote?.state().self.fingerprint;
     if (!fingerprint) throw new WorkforceError('unavailable', 'Connecting devices is not available on this PC.');
     const remoteId = remoteIdOf(fingerprint);

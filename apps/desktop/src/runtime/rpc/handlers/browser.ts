@@ -24,6 +24,10 @@ import { num } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { registerPointers } from '../../pointers/rpc.ts';
 import { browserPc, forwardBrowser, pullReply, type BrowserMethod } from '../../devices/browser-view.ts';
+import type { RpcNeed } from '../../security/rpc-needs.ts';
+
+/** What each of browserHandlers needs from an agent's wf: watching is open, steering an agent's browser is web. */
+const BROWSER_NEEDS: Record<BrowserMethod, RpcNeed> = { 'browser.pull': 'open', 'browser.pullPart': 'open', 'browser.navigate': 'web', 'browser.input': 'web', 'browser.takeover': 'web' };
 
 /** Browsers one connection may watch at once. */
 const MAX_WATCHES = 8;
@@ -102,9 +106,9 @@ export const browserHandlers: Record<BrowserMethod, BrowserHandler> = {
 };
 
 export function register(table: HandlerTable): void {
-  table.add('browser.list', (_params, ctx) => browserViewOf(ctx.services).list(), DEVICE);
+  table.add('browser.list', 'open', (_params, ctx) => browserViewOf(ctx.services).list(), DEVICE);
 
-  table.add('browser.subscribe', async (params, ctx) => {
+  table.add('browser.subscribe', 'open', async (params, ctx) => {
     const { agentId } = browserTarget(params);
     const view = browserViewOf(ctx.services);
     const mine = watchesOf(ctx);
@@ -116,7 +120,7 @@ export function register(table: HandlerTable): void {
     return await view.current(agentId);
   });
 
-  table.add('browser.unsubscribe', (params, ctx) => {
+  table.add('browser.unsubscribe', 'open', (params, ctx) => {
     const { agentId } = browserTarget(params);
     const mine = watchesOf(ctx);
     mine.get(agentId)?.();
@@ -125,7 +129,7 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
 
-  for (const [method, handler] of Object.entries(browserHandlers)) table.add(method as BrowserMethod, handler as never, DEVICE);
+  for (const [method, handler] of Object.entries(browserHandlers)) table.add(method as BrowserMethod, BROWSER_NEEDS[method as BrowserMethod], handler as never, DEVICE);
 
   registerPointers(table); // the person's named pointer
 }

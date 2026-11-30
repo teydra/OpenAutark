@@ -212,6 +212,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       required: ['path'], additionalProperties: false,
     },
     category: 'read', remote: true,
+    needs: { gate: 'read', files: ['path'] },
     describe: (args, ctx) => readAction(ctx, `Read ${args.path}`, args.path),
     async run(args, ctx) {
       const file = await readPath(ctx, args.path);
@@ -240,6 +241,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       required: ['path', 'content'], additionalProperties: false,
     },
     category: 'write_local',
+    needs: { gate: 'write', files: ['path'] },
     describe: (args) => ({ summary: `Write ${args.path}`, external: false }),
     async run(args, ctx) {
       const file = resolvePath(ctx, args.path);
@@ -255,6 +257,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', maxLength: 1024, description: 'Default the workspace.' } }, additionalProperties: false },
     category: 'read', remote: true,
+    needs: { gate: 'read', files: ['path'] },
     describe: (args, ctx) => readAction(ctx, `List ${args.path ?? '.'}`, args.path),
     async run(args, ctx) {
       const dir = await readPath(ctx, args.path);
@@ -279,6 +282,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       required: ['command'], additionalProperties: false,
     },
     category: 'write_system', remote: true,
+    // commands, and write for the folder it runs in (as given); the step is its command and folder
+    needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
     describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false }, args.env),
     async run(args, ctx) {
       const cwd = commandCwd(ctx, args.cwd);

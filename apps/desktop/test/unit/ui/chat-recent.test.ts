@@ -17,14 +17,14 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 const NOW = Date.UTC(2026, 10, 25, 9);
 const DAY = 86_400_000;
 
-type Row = Pick<ConversationSummary, 'id' | 'title' | 'settings' | 'members' | 'pinned' | 'unread' | 'working' | 'openTasks' | 'lastMessageAt' | 'createdAt'>;
+type Row = Pick<ConversationSummary, 'id' | 'title' | 'settings' | 'members' | 'pinned' | 'unread' | 'openTasks' | 'lastMessageAt' | 'createdAt'>;
 
 function member(memberId: string): Member {
   return { conversationId: 'c', memberId, kind: memberId === 'human' ? 'human' : 'agent', role: 'member', readSeq: 0, joinedAt: 0 } as Member;
 }
 
 function row(id: string, over: Partial<Row> = {}): Row {
-  return { id, title: id, settings: {}, members: [member('human'), member(`ag_${id}`)], pinned: false, unread: 0, working: [], openTasks: 0, createdAt: NOW - 30 * DAY, ...over };
+  return { id, title: id, settings: {}, members: [member('human'), member(`ag_${id}`)], pinned: false, unread: 0, openTasks: 0, createdAt: NOW - 30 * DAY, ...over };
 }
 
 const direct = (agentId: string, over: Partial<Row> = {}): Row =>
@@ -44,7 +44,8 @@ test('isRecent: pinned, unread, at work and open tasks stay on top whatever thei
   const old = { lastMessageAt: NOW - 60 * DAY };
   assert.equal(isRecent(row('p', { ...old, pinned: true }), NOW), true);
   assert.equal(isRecent(row('u', { ...old, unread: 2 }), NOW), true);
-  assert.equal(isRecent(row('w', { ...old, working: ['ag_w'] }), NOW), true);
+  assert.equal(isRecent(row('w', old), NOW, new Map(), (chatId) => chatId === 'w'), true, 'a running run works for it (lib/working.ts)');
+  assert.equal(isRecent(row('w', old), NOW, new Map(), (chatId) => chatId === 'x'), false);
   assert.equal(isRecent(row('t', { ...old, openTasks: 1 }), NOW), true);
 });
 

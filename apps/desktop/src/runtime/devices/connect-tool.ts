@@ -5,6 +5,7 @@
 // Its description says what a link hands over; once linked, the person gets a notice here (remote/service.ts linkedNote).
 // Review 22.11.2026 (H1): an answer that would make this PC one of someone's devices stops at 'confirm' – the tool returns
 // that state and never says yes itself (remote.confirm is the person's, in Settings › Devices).
+// Its security need: setup, and in Secure mode the person's own step (connectText).
 // Owns: devices.connect and DeviceLink (what the device tools read of connecting PCs).
 // Never: accepts on the other PC's behalf, or returns keys.
 
@@ -17,6 +18,11 @@ import type { Meeting } from './rendezvous/service.ts';
 export interface DeviceLink {
   remote: Pick<RemoteService, 'ids' | 'connect'>;
   meeting: Pick<Meeting, 'state'>;
+}
+
+/** devices.connect in Secure mode, in my own words: a linked PC gets a full copy of the company, so linking one is the person's step. */
+export function connectText(name: string): string {
+  return `A linked PC gets a full copy of this company – its secrets, settings and phones included –, so in Secure mode linking one is ${name}'s own step: they connect it in Settings › Devices › Connect a PC. I tell ${name} which PC and what it is for.`;
 }
 
 export function devicesConnect(link: DeviceLink): ToolDef {
@@ -32,6 +38,7 @@ export function devicesConnect(link: DeviceLink): ToolDef {
       additionalProperties: false,
     },
     category: 'device',
+    needs: { gate: 'setup', personal: connectText },
     describe: (args) => ({ summary: `Ask PC ${args.target} to link`, resource: args.target, reversible: true, external: true }),
     async run(args) {
       const out = await link.remote.connect({ target: args.target });

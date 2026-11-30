@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { PERSON_LINE, account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { kindTier } from '../../../src/runtime/routing/kind.ts';
-import { leads } from '../../../src/runtime/org/standard.ts';
+import { isManager } from '../../../src/shared/model/agent-kind.ts';
 import { returnChoice } from '../../../src/runtime/agents/next-route.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
 import type { Run } from '../../../src/shared/model/runs.ts';
@@ -115,20 +115,20 @@ test('a model that cannot run now moves the turn inside a live session, and the 
   assert.deepEqual([other.modelId, other.accountId], [SONNET, 'acc_claude_2'], other.reason);
 });
 
-test('who leads: an agent with reports, or one hired from the manager or head template', async () => {
+test('who leads on routing: an agent with reports, or one hired from the manager or head template', async () => {
   const w = await world();
-  assert.equal(leads(w.services.org, w.konrad), true, 'Felix reports to Konrad');
-  assert.equal(leads(w.services.org, w.felix), false);
-  assert.equal(leads(w.services.org, agent('ag_new', { template: 'head' })), true, 'a head before its first hire');
-  assert.equal(leads(w.services.org, agent('ag_new', { template: 'manager' })), true);
-  assert.equal(leads(w.services.org, agent('ag_new', { template: 'researcher' })), false);
-  // one leads() for the standard text and for routing (review 2, 17.11.2026: routing's own copy counted archived
-  // reports, so a manager whose only report left read the agent standard yet ran on the leading tier)
+  const all = w.services.org.list();
+  assert.equal(isManager(w.konrad, all), true, 'Felix reports to Konrad');
+  assert.equal(isManager(w.felix, all), false);
+  assert.equal(isManager(agent('ag_new', { template: 'head' }), all), true, 'a head before its first hire');
+  assert.equal(isManager(agent('ag_new', { template: 'manager' }), all), true);
+  assert.equal(isManager(agent('ag_new', { template: 'researcher' }), all), false);
+  // one rule for the standard text and for routing (agent-kind.ts): an archived report leads nobody, so a manager whose
+  // only report left reads the agent standard and runs on the executing tier
   w.agents.set(w.felix.id, { ...w.felix, archivedAt: 5 });
-  assert.equal(leads(w.services.org, w.konrad), false, 'an archived report leads nobody');
+  assert.equal(isManager(w.konrad, w.services.org.list()), false, 'an archived report leads nobody');
   const alone = await w.route(w.konrad);
   assert.deepEqual([alone.modelId, alone.reason], [SONNET, "executing runs on the strong tier's best value · chat · not weighed · effort medium"]);
-  assert.equal(leads({} as never, w.felix), false, 'an org without a list');
 });
 
 test('Auto at a boundary: leading runs on the strongest tier\'s first choice, executing on the strong tier\'s best value; a model that fits stays, a drifted one moves and says why', async () => {
@@ -185,7 +185,7 @@ test('a stand-in taken while my model could not run is no model of mine: at my n
   // a model of my own in my kind's tier is no stand-in and stays
   const own = await w.route(w.felix, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
   assert.deepEqual([own.modelId, own.standIn], [SONNET, undefined]);
-  // a fold turn on the stand-in carries the mark like any turn there (agents/context-fold.ts planFold), and my next
+  // a fold turn on the stand-in carries the mark like any turn there (a run of trigger 'fold' in an old journal), and my next
   // boundary reads it from that newest run (review 2, 17.11.2026: an unmarked fold run settled the stand-in for good)
   const fold = run({ trigger: 'fold', model: stood.modelId, effort: 'high', route: { reason: 'context fold', by: 'request', category: 'chat', standIn: true } });
   assert.equal(returnChoice([fold, ran], undefined, { on: stood.modelId })?.standIn, true);

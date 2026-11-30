@@ -1,8 +1,9 @@
 // The dispatcher's running turns: at most one per agent, each with its bookkeeping record (RunEntry)
 // from the start to its settled wakes. start() builds the TurnRequest and runs the executor a
 // microtask later (never inside the caller's pump); at the end the claimed wakes are done (or go back
-// to the queue after a shutdown/urgent abort), the agent shows idle, the dispatcher hands the freed slot on
-// (onEnded) and only then the keep-awake lease follows.
+// to the queue after a shutdown/urgent abort), the run leaves the running map – whatever the end: done, failed, skipped,
+// stopped, cut, crashed or released – and with it the agent's "working" (dispatch-live.ts publishes the map; nothing
+// about running work is stored), the dispatcher hands the freed slot on (onEnded) and only then the keep-awake lease follows.
 // Every abort names its kind in TurnControl.stopKind and the abort reason's details.stopKind (the
 // first one decides; the fake engine reads it, engines/fake.ts): interrupt/cancelRun = the human
 // pressed Stop ('human', the task pauses), urgent = 'urgent', stop() = 'shutdown'. The person's Stop
@@ -16,14 +17,9 @@
 // has/get name it), a split's lane `<agentId>#<splitId>` (dispatch-lanes.ts starts it through launch()). A split lane counts
 // toward its agent's SPLIT_LIMITS.runningPerAgent (B-080: no global limit), every lane stops with haltAll/stop() and shows in the activity rows (AgentActivity.split and its parent's chat,
 // listed after the main lanes – consumers that want the agent's own turn in a chat skip split rows); a split lane has no
-// wakes, sets no agent status of its own while the main lane runs, and the agent shows idle only when its last lane ends.
+// wakes, and the agent works while any of its lanes runs.
 // A split turn that planned no run or crashed tells the split service (split-turn.ts turnEndedEarly), a crashed main run too –
 // a run a mail started as well (16.11.2026: it works with every tool and can split).
-// KI-Runde 17.11.2026 (the context fold, agents/context-fold.ts): a turn whose outcome calls for a fold keeps the cause on its
-// entry (RunEntry.fold) and hands the entry to the dispatcher with the freed lane; fold() starts the fold's turn on the agent's
-// main lane – a run of its own (reason 'fold') with no wakes, shown in the chat the ended turn came from (its activity row
-// says `fold`, so the live bar names it) and stopped by that chat's Stop; a failed one is not retried (the next turn's end
-// asks again) and a crashed one leaves no bubble.
 // B-059 (dispatch-settle.ts): #17 a crashed turn's streaming bubble fails and its task gets its after-turn handling;
 // #18 a main-lane turn still running RELEASE_MS after its abort is released – run closed, cut calls unknown, its wakes
 // settled as its abort said, the slot handed on; the late end of the hung work changes no bookkeeping here. B-057: a split
@@ -31,8 +27,10 @@
 // shutdown's cut it hears the hung turn's own late end.
 // Runde „Halb“ 21.11.2026: the wakes of groups riding along in a turn (TurnRequest.riders) are done only when it ended done –
 // every other end (failed, cut, skipped, crashed, released) leaves them due again, unspent, for a turn of their own.
-// Owns: the running map, RunEntry, abort kinds, settling a turn's wakes (done, released, or released for a retry),
-// closing a crashed run, live notes and the activity rows (with the route the turn reports,
+// A main turn that ends done (or by the person's Stop) ends the agent's "not done" heartbeat unless it said it again
+// (wakes/not-done.ts endUnlessRenewed).
+// Owns: the running map (from before routing and the subconscious to the run's end), RunEntry, abort kinds, settling a
+// turn's wakes (done, released, or released for a retry), closing a crashed run, live notes and the activity rows (with the route the turn reports,
 // B-048 E4.5 – B-080: also after a model switch inside the turn, setModelInTurn – and the origin, B-054; B-083: with the
 // turn's temperature and whether its engine sends it, turn-attempt.ts liveRoute).
 // Never: decides which agent or group runs next, holds the slot FIFO or urgent picks (dispatcher.ts).
@@ -53,9 +51,8 @@ import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
-import type { FoldWhy } from './compaction-policy.ts';
 import type { TurnMemoryGate } from './dispatch-memory.ts';
-import './context-fold.ts'; // TurnRequest.fold, TurnOutcome.fold
+import { endUnlessRenewed } from '../wakes/not-done.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -112,8 +109,6 @@ export interface RunEntry {
   finished: Promise<void>;
   /** B-048 E4.5: what the turn runs on now (turn.ts bindTurn → request.onRoute; B-080: with its account; B-083: its temperature); absent while it routes. */
   route?: LiveRoute;
-  /** KI-Runde 17.11.2026: the turn ended done and its session calls for a context fold (TurnOutcome.fold) – why. */
-  fold?: FoldWhy;
 }
 
 export class RunningTurns {
@@ -153,7 +148,6 @@ export class RunningTurns {
         if (entry.route) Object.assign(item, { model: entry.route.model, modelName: entry.route.modelName, effort: entry.route.effort, engine: entry.route.engine }); // never the account
         if (entry.route?.temperature !== undefined) Object.assign(item, { temperature: entry.route.temperature, temperatureSent: entry.route.temperatureSent === true }); // B-083
         if (entry.boundary.inFlight) item.toolCalls = entry.boundary.inFlight;
-        if (entry.reason === 'fold') item.fold = true; // the live bar says what it is (22.11.2026)
         const split = entry.split; // B-057: a split's lane – its row reports its parent's chat (the chat's live block, F-52 views)
         if (split) item.split = { id: split.splitId, groupId: split.groupId, idx: split.idx, of: split.of, parentRunId: split.parentRunId, title: split.title };
         if (split?.parentConversationId) item.conversationId = split.parentConversationId;
@@ -194,26 +188,12 @@ export class RunningTurns {
     });
   }
 
-  /**
-   * KI-Runde 17.11.2026: the context fold's turn after `ended` (agents/context-fold.ts) – on the agent's main lane, a run of its
-   * own with no wakes, in the chat `ended` came from (its live bar, its Stop). The dispatcher checked that nothing else is due.
-   */
-  fold(services: RuntimeServices, ended: RunEntry, why: FoldWhy): void {
-    const now = services.clock.now();
-    const entry = runEntry({
-      runId: newId('run', now), agentId: ended.agentId, lane: ended.agentId, reason: 'fold', wakeIds: [], attempts: 0, startedAt: now,
-      ...(ended.conversationId ? { conversationId: ended.conversationId } : {}),
-    });
-    this.launch(services, entry, { runId: entry.runId, agentId: entry.agentId, reason: 'fold', fold: why, notes: [] });
-  }
-
   /** Runs `entry`'s turn on its lane (B-057: dispatch-lanes.ts starts split lanes here); the request gets the live hooks. */
   launch(services: RuntimeServices, entry: RunEntry, base: Omit<TurnRequest, 'signal' | 'control' | 'onStatus' | 'onTool' | 'onRoute'>): void {
     this.running.set(entry.lane, entry);
     armRelease(entry, this.deps.releaseMs ?? RELEASE_MS, () => this.release(entry)); // B-059 #18 (B-057: split lanes too)
     this.live.awake(true);
-    if (!entry.split || !this.has(entry.agentId)) this.live.status(entry.agentId, 'working');
-    else this.live.emit(); // B-057: the main lane keeps the agent's status line
+    this.live.emit(); // the agent works from now on, before routing and the subconscious
     const request: TurnRequest = {
       ...base, signal: entry.controller.signal, control: entry.control,
       onStatus: (note) => this.onStatus(entry, note),
@@ -248,8 +228,9 @@ export class RunningTurns {
       const outcome = await this.deps.executor.execute(request);
       // Finished work is never re-run, even when a shutdown/urgent abort arrived too late.
       if (outcome.status === 'done' || outcome.status === 'skipped') entry.settle = 'done';
+      // A main turn that ended done ends the agent's "not done" heartbeat unless it said it again; the person's Stop ends it.
+      if (!entry.split && (outcome.status === 'done' || entry.control.stopKind === 'human')) endUnlessRenewed(services.wakes, entry.agentId, entry.startedAt, entry.control.stopKind === 'human');
       entry.ridden = outcome.status === 'done'; // a skipped turn showed its riders nothing
-      if (outcome.fold) entry.fold = outcome.fold; // its session calls for a context fold: the dispatcher starts it when nothing else is due
       if (outcome.status === 'skipped' && entry.split) turnEndedEarly(services, entry.runId, entry.split, 'skipped'); // B-057: no run, no finish
       if (outcome.status === 'failed') {
         services.log.info('turn failed', { agentId: entry.agentId, runId: entry.runId, error: outcome.error });
@@ -296,11 +277,7 @@ export class RunningTurns {
         services.log.warn('wake bookkeeping failed', { agentId: entry.agentId, error: String(error) });
       }
     }
-    // B-057: idle only after the agent's last lane; its splits keep it working after the main turn.
-    const left = this.entries().filter((item) => item.agentId === entry.agentId);
-    if (!left.length) this.live.status(entry.agentId, 'idle');
-    else if (!this.has(entry.agentId) && !entry.split) this.live.status(entry.agentId, 'working');
-    else this.live.emit();
+    this.live.emit(); // B-057: its splits still running keep the agent working after the main turn
     this.onEnded(entry.agentId, entry.split !== undefined, entry);
     // After the hand-over, so a freed slot that is taken again does not flap the host lease.
     this.live.awake(this.running.size > 0);
@@ -312,7 +289,7 @@ export class RunningTurns {
   }
 
   private markRetry(services: RuntimeServices, entry: RunEntry): void {
-    if (entry.split || entry.reason === 'fold' || entry.settle === 'release' || entry.control.stopKind) return; // B-057: the split service retries a split; a fold is asked for again at the next turn's end
+    if (entry.split || entry.settle === 'release' || entry.control.stopKind) return; // B-057: the split service retries a split
     const at = retryAt(mailMarker(entry.origin) ? { attempts: entry.attempts } : entry, services.clock.now());
     if (at === undefined) return;
     entry.retryAt = at;
@@ -338,8 +315,7 @@ export class RunningTurns {
     const clean = note.replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!clean || clean === entry.note || this.running.get(entry.lane) !== entry) return;
     entry.note = clean;
-    if (entry.split) this.live.emit(); // B-057: a split's note shows in its activity row only
-    else this.live.status(entry.agentId, 'working', clean);
+    this.live.emit();
   }
 
 }

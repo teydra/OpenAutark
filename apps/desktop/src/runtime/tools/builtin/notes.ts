@@ -20,6 +20,7 @@ const readNotes = defineTool<{ chatId?: string }>({
   description: "Reads a chat's shared notes, a Markdown document every member edits.",
   inputSchema: { type: 'object', properties: { chatId: CHAT_ID_PROPERTY }, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: (args, ctx) => internal('Read chat notes', args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
     const chatId = resolveChat(ctx, args.chatId, { read: true });
@@ -38,6 +39,7 @@ const writeTool = defineTool<{ chatId?: string; text: string; append?: boolean }
     required: ['text'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => internal(`${args.append ? 'Add to' : 'Rewrite'} the notes of chat ${args.chatId ?? ctx.conversationId ?? '?'}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
     const chatId = resolveChat(ctx, args.chatId, { read: true });

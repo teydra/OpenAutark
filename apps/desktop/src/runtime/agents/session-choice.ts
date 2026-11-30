@@ -63,8 +63,7 @@ export async function chooseSession(services: RuntimeServices, plan: TurnPlan, r
     session = undefined;
     services.runs.item(request.runId, { kind: 'note', data: { sessionRenewed: 'managed-shell', reason: LEGACY_SESSION }, effectStatus: 'none' });
   }
-  if (plan.fold) return { session, contextWindow, sinceSeq: plan.memberCursor }; // a fold's turn resumes the session as it stands (agents/context-fold.ts)
-  // The native rebuild, when the session starts anew this turn (rebuild.ts: an engine switch, no session, a fold waiting, past the fit, a cold cache, a trim that pays; undefined: the path below).
+  // The native rebuild, when the session starts anew this turn (rebuild.ts: an engine switch, no session, a fold waiting, past the fit, a cold cache; undefined: the path below).
   const rebuild = async (current: SessionBinding | undefined, overLimit?: boolean) => (native && engine.caps.rebuild
     ? nativeRebuild(services, { plan, request, engine, account: native.account, route, model: native.model, session: current, offer: native.offer, prompt: native.prompt, promptKey: key, contextWindow, overLimit, anew: native.anew })
     : undefined);

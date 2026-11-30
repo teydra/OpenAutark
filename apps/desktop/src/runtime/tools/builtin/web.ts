@@ -156,6 +156,7 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
       required: ['url'], additionalProperties: false,
     },
     category: 'read',
+    needs: { gate: 'web', web: 'open' },
     describe: (args, ctx) => {
       let host = args.url;
       try { host = new URL(args.url).host; } catch { /* reported in run */ }

@@ -62,6 +62,7 @@ const list = defineTool<Record<string, never>>({
   description: "Lists the companies on this PC: this one and the person's others. Each with the person's role there and its linked PCs; I act in one with tools.call and company.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List the companies on this PC'),
   async run(_args, ctx) {
     const app = ctx.services.host.app;
@@ -80,7 +81,7 @@ export const companyTools: ToolDef[] = [list];
 function standIn(id: string, from: string, name?: string): ToolContext['agent'] {
   return {
     id, name: `${name?.slice(0, 60) || 'Agent'} (${from})`, role: '', avatar: { kind: 'initials', value: 'AG' }, mode: 'general',
-    skills: [], modelPolicy: {}, status: 'working', createdBy: 'human', createdAt: 0, updatedAt: 0,
+    skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 0, updatedAt: 0,
   } as unknown as ToolContext['agent'];
 }
 

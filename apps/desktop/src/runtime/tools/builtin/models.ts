@@ -77,6 +77,7 @@ const listModels = defineTool<{ category?: string; includeUnavailable?: boolean 
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`List models${args.category ? ` for ${categoryLabel(args.category)}` : ''}`),
   async run(args, ctx) {
     const catalog = ctx.services.catalog;
@@ -178,6 +179,7 @@ const setModel = defineTool<SetArgs>({
     additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => internal(`${args.task ? `Task ${args.task}` : args.for === 'task' ? 'This task' : 'Next step'} on ${args.need ? NEED_WORDS[args.need] ?? args.need : args.model ?? 'same model'} ${args.effort ?? ''}${args.temperature !== undefined ? ` temperature ${args.temperature}` : ''}${args.now ? ' now' : ''}`.replace(/\s+/g, ' ').trim()),
   async run(args, ctx) {
     if (args.model && args.need) return failure('Give a need or a model, not both.');

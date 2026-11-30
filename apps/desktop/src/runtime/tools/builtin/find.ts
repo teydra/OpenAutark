@@ -46,6 +46,7 @@ const find = defineTool<{ query?: string; kinds?: FindKind[]; in?: string[]; per
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(args.query ? `Find "${clip(args.query, 60)}"` : args.in?.length ? `Look in ${clip(args.in.join(', '), 60)}` : 'List my skills'),
   async run(args, ctx) {
     const places = (args.in ?? []).map((place) => place.trim()).filter(Boolean);
@@ -95,6 +96,7 @@ const open = defineTool<{ id: string; file?: string; version?: string; page?: nu
     required: ['id'], additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Open ${clip(args.id, 60)}${args.file ? ` (${clip(args.file, 40)})` : ''}`, args.id),
   async run(args, ctx) {
     const id = args.id.trim();

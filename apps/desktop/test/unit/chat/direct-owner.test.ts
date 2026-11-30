@@ -68,8 +68,8 @@ test('a hire gets the owner\'s default 1:1 at once – a sub-agent and an agent\
     .map((e) => (e.event === 'agent.upserted' ? `agent:${(e.data as { id: string }).id}` : `chat:${(e.data as { id: string }).id}`));
   assert.ok(order.indexOf(`agent:${mira.id}`) < order.indexOf(`chat:${ids[1]}`), order.join(' '));
 
-  // Every later announcement of the same agent (status, an edit) makes nothing.
-  h.org.setStatus(mira.id, 'working', 'reading');
+  // Every later announcement of the same agent (a pause, an edit) makes nothing.
+  h.org.update(mira.id, { status: 'paused' });
   h.org.update(ben.id, { role: 'Video' });
   await tick();
   assert.equal(allChats(h).length, 4);

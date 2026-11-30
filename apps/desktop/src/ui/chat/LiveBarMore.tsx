@@ -11,7 +11,7 @@
 // Owns: that box. Never: loads anything while closed, or shows more than the run journaled.
 
 import { useEffect, useRef } from 'preact/hooks';
-import type { LiveRun } from '../../shared/model/chat.ts';
+import type { AgentActivity } from '../../shared/model/runs.ts';
 import { Icon } from '../lib/ui.tsx';
 import { UNKNOWN_TASK, taskTitle } from '../lib/chat-naming.ts';
 import { can } from '../lib/session.ts';
@@ -25,7 +25,7 @@ import { pcLabel } from '../team/runs-on.ts';
 /** The newest steps the box draws ("+N earlier steps" above them opens the rest). */
 const WINDOW = 40;
 
-export function LiveBarMore(props: { run: LiveRun; name: string }) {
+export function LiveBarMore(props: { run: AgentActivity; name: string }) {
   const { run, name } = props;
   const here = !run.deviceId;
   useDevices(); // 21.11.2026: the note names the PC the run is on

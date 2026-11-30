@@ -8,6 +8,7 @@
 
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import { runsFor, type AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { isLater, timerAt } from '../../shared/model/todo-later.ts';
@@ -65,8 +66,8 @@ export function chatTitle(chat: Pick<ConversationSummary, 'id' | 'title' | 'titl
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** Two lines per chat: name with counters, then id and the last message. */
-export function formatChats(chats: readonly ConversationSummary[], name: NameOf, now: number): string[] {
+/** Two lines per chat: name with counters (who works for it: `active`, the running runs), then id and the last message. */
+export function formatChats(chats: readonly ConversationSummary[], name: NameOf, now: number, active: readonly AgentActivity[] = []): string[] {
   if (!chats.length) return ['No chats.'];
   const lines: string[] = [];
   for (const chat of chats) {
@@ -75,7 +76,8 @@ export function formatChats(chats: readonly ConversationSummary[], name: NameOf,
     if (section !== 'main') parts.push(section === 'team' ? 'team room' : 'app chat');
     if (chat.pinned) parts.push('pinned');
     if (chat.unread) parts.push(`${chat.unread} unread`);
-    if (chat.working.length) parts.push(`${chat.working.map(name).join(', ')} working`);
+    const working = [...new Set(runsFor(active, chat.id).map((run) => run.agentId))];
+    if (working.length) parts.push(`${working.map(name).join(', ')} working`);
     if (chat.openTasks) parts.push(plural(chat.openTasks, 'open task'));
     lines.push(parts.join(' · '));
     const newest = chat.last;
@@ -168,13 +170,14 @@ export function formatTasks(tasks: readonly TaskView[], name: NameOf, now: numbe
   });
 }
 
-export function formatAgents(agents: readonly Agent[], name: NameOf): string[] {
+/** One line per agent: its state – archived, paused, working (a running run in `active`) or idle –, manager and id. */
+export function formatAgents(agents: readonly Agent[], name: NameOf, active: readonly AgentActivity[] = []): string[] {
   if (!agents.length) return ['No agents.'];
+  const working = new Set(active.map((run) => run.agentId));
   return agents.map((agent) => {
     const parts = [agent.name];
     if (agent.role && agent.role !== agent.name) parts.push(agent.role);
-    parts.push(agent.archivedAt ? 'archived' : agent.status);
-    if (agent.statusNote) parts.push(agent.statusNote);
+    parts.push(agent.archivedAt ? 'archived' : agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : 'idle');
     parts.push(`reports to ${agent.managerId ? name(agent.managerId) : 'You'}`);
     parts.push(agent.id);
     return parts.join(' · ');
@@ -201,7 +204,7 @@ function eventSummary(event: string, data: unknown, name: NameOf): string {
     }
     case 'conversation.upserted': {
       const chat = value as unknown as ConversationSummary;
-      return `${chatTitle({ ...chat, members: chat.members ?? [] }, name)}${chat.unread ? ` · ${chat.unread} unread` : ''}${chat.working?.length ? ` · ${chat.working.map(name).join(', ')} working` : ''}`;
+      return `${chatTitle({ ...chat, members: chat.members ?? [] }, name)}${chat.unread ? ` · ${chat.unread} unread` : ''}`;
     }
     case 'task.upserted': {
       const task = value as unknown as TaskView;
@@ -209,11 +212,11 @@ function eventSummary(event: string, data: unknown, name: NameOf): string {
     }
     case 'agent.upserted': {
       const agent = value as unknown as Agent;
-      return `${agent.name} · ${agent.status}${agent.statusNote ? ` · ${agent.statusNote}` : ''}`;
+      return `${agent.name} · ${agent.status}`;
     }
     case 'agent.activity': {
-      const active = Array.isArray(value.active) ? value.active as Array<{ agentId: string; note: string }> : [];
-      return active.length ? active.map((entry) => `${name(entry.agentId)}: ${entry.note}`).join('; ') : 'nobody working';
+      const active = Array.isArray(value.active) ? value.active as Array<{ agentId: string; note: string; step?: string }> : [];
+      return active.length ? active.map((entry) => `${name(entry.agentId)}: ${entry.step ?? entry.note}`).join('; ') : 'nobody working';
     }
     case 'notify':
       return `${String(value.title ?? '')}: ${String(value.body ?? '')}`;

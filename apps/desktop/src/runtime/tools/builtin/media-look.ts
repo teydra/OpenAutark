@@ -80,6 +80,7 @@ export const look = defineTool<{ fileId: string; frames?: number }>({
     required: ['fileId'], additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Watch video ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`, mediaFileId(args.fileId)),
   async run(args, ctx) {
     const found = readableMedia(ctx, args.fileId, 'watch');

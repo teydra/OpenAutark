@@ -1,7 +1,7 @@
 // Chat model: conversations (WhatsApp-like channels), members and the canonical message log.
 // Owns: shapes for chats/messages/attachments, message levels (B-050), sub-chats and threads (B-078), what a task's own
-// thread is (Quests 20.11.2026: the conversation whose id is the task's – runtime/tasks/thread.ts) and the chat's live bar
-// (LiveRun: who works for the chat now – never a row in the history). A chat is NOT an agent; agents are members.
+// thread is (Quests 20.11.2026: the conversation whose id is the task's – runtime/tasks/thread.ts). Who works for a chat
+// now is no part of it: the running runs say so (AgentActivity.chats). A chat is NOT an agent; agents are members.
 // Never: duplicates message text anywhere else (tasks reference messages by id) – except a call row's transcript lines
 // (shared/model/call.ts), kept in step by runtime/calls/call-log.ts.
 
@@ -73,7 +73,6 @@ export interface ConversationSummary extends Conversation {
   last?: Message;
   /** B-078, threads only (settings.anchorId): its real replies – finished, non-silent lines that are no status line – and who wrote the last one. */
   replies?: { count: number; authorId?: string };
-  working: string[]; // agent ids at work for this chat (the agents of `live`)
   openTasks: number;
   draft?: string;
 }
@@ -270,34 +269,13 @@ export interface MessageMeta {
   modelHint?: ModelTag; // the model asked for with this message – a recommendation for whoever takes the work, shown small under it; absent = Auto
 }
 
-// ------------------------------------------------------------------ the chat's live bar (13.11.2026)
+// ------------------------------------------------------------------ a run's step
 
 /**
  * A run step as a value: a step label (shared/text/step-label.ts) – never a tool's input or output. `thought`: a
  * reasoning summary's headline; `running`: the call still runs (or the thought is still written); `failed`: the call failed.
  */
 export interface LiveStep { kind: StepKind; verb: string; active: string; target: string; running?: true; failed?: true; thought?: true }
-
-/**
- * One agent – or one part of a split agent (`split`) – at work for a chat right now: a line of the live bar above the
- * chat's composer (runtime/chat/live.ts decides where it shows). `step`: what it does at this moment ("Reading
- * invoices.pdf"); `note`: the dispatcher's live note (also a waiting note); `model` (display name) · `effort` and the
- * turn's temperature (B-083: `temperatureSent` false – the model samples at its own setting). `deviceId` (F10,
- * 16.11.2026): the run is on another of the person's PCs (devices/sync/live.ts); absent: on this PC.
- */
-export interface LiveRun {
-  runId: string; agentId: string; startedAt: number; step?: string; note?: string; model?: string; effort?: string;
-  temperature?: number; temperatureSent?: boolean; taskId?: string;
-  split?: { id: string; groupId: string; idx: number; of: number; parentRunId: string; title: string };
-  deviceId?: string;
-  /** 22.11.2026: a context fold's run (AgentActivity.fold) – the bar shows "Folding its context". */
-  fold?: true;
-}
-
-export interface ConversationSummary {
-  /** The chat's live bar (absent when nobody works for it); `working` names its agents. */
-  live?: LiveRun[];
-}
 
 // ------------------------------------------------------------------ added by B-078 (sub-chats and threads)
 

@@ -88,12 +88,35 @@ test('list holds what still runs; my paused and ended ones come with all (owner 
   assert.equal(textOf(await call({ list: true })), 'No notes or posts that still run.');
 });
 
-test('a note fires as a wake with its words and the work it is about', async (t) => {
+test('a note fires as a wake with its words and the work it is about; a note once says I am awake again (how I wait)', async (t) => {
   const { f, call } = setup(t);
   const quest = f.tasks.create({ kind: 'quest', title: 'Windows signing', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' });
-  const note = out(await call({ text: 'Look at Certum.', at: '+1h', about: quest.id }));
-  fireSchedule(f.scheduler.get(note.noteId)!, f.clock.now(), f.services);
+  f.clock.set(Date.UTC(2026, 10, 29, 13, 2)); // 14:02 in Berlin
+  const note = out(await call({ text: 'Look at Certum.', at: '+30m', about: quest.id }));
+  const stored = f.scheduler.get(note.noteId)!;
+  fireSchedule(stored, stored.nextAt!, f.services);
   const wake = f.services.wakes.list('ag_ava').find((item) => item.reason === 'schedule');
-  assert.equal(wake?.note, 'Look at Certum.');
+  assert.equal(wake?.note, 'I am awake again – at Sun 29 Nov 14:02 I set this note for Sun 29 Nov 14:32: Look at Certum.');
   assert.equal(wake?.taskId, quest.id);
+  const daily = out(await call({ text: 'Morning round.', repeat: { times: ['09:00'] }, about: 'none' }));
+  fireSchedule(f.scheduler.get(daily.noteId)!, f.clock.now(), f.services);
+  assert.ok(f.services.wakes.list('ag_ava').some((item) => item.note === 'Morning round.'), 'a repeating note is its words');
+});
+
+test('notDone: one check-in per agent, default in 30 minutes, moved by the next notDone; a part cannot say it', async (t) => {
+  const { f, chat, call } = setup(t);
+  const checkIns = () => f.services.wakes.list('ag_ava').filter((item) => item.origin?.source === 'not-done');
+  const first = await call({ notDone: 'Waiting for Bob\'s numbers.' });
+  assert.ok(!first.isError, textOf(first));
+  assert.equal(checkIns().length, 1);
+  assert.equal(checkIns()[0].dueAt, f.clock.now() + 30 * 60_000, 'default: in 30 minutes');
+  assert.equal(checkIns()[0].note, 'I said I was not done: Waiting for Bob\'s numbers. Nothing woke me since – I check where things stand.');
+  assert.equal(checkIns()[0].conversationId, chat.id, 'it wakes me where I said it');
+  await call({ notDone: 'Still waiting for Bob.', at: '+2h' });
+  assert.deepEqual(checkIns().map((item) => item.dueAt), [f.clock.now() + 2 * H], 'one check-in: the new one replaces the old');
+  assert.match(textOf(await call({ notDone: 'x', text: 'y' })), /notDone takes only/);
+  assert.match(textOf(await call({ notDone: 'x', at: 'whenever' })), /Cannot read/);
+  const ctx = { agent: f.org.get('ag_ava'), runId: 'run_2', mode: 'general', services: f.services, signal: new AbortController().signal, status() {}, split: { splitId: 'spl_1' } } as unknown as ToolContext;
+  const remind = taskTools.find((entry) => entry.name === 'tasks.remind')!;
+  assert.equal((await remind.run({ notDone: 'part' }, ctx)).isError, true, 'a part ends with its result');
 });

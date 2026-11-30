@@ -31,7 +31,7 @@ import type { SplitCreateContext } from '../../contracts/splits.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { turnCwd } from '../../git/records.ts';
 import { STEPS_MAX, stepsText } from '../../splits/results.ts';
-import { TEMPERATURE_MAX } from '../../splits/validate.ts';
+import { PICK_IDS, TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { myGroup, ownThread, tellTool } from './agents-split-tell.ts';
 
@@ -52,6 +52,9 @@ const PART_SCHEMA = {
     brief: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.briefChars, description: 'All the part knows, in plain sentences: for whom and why, what good looks like, what is known and decided, how it checks its result itself.' },
     returns: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.returnsChars, description: 'What I want back.' },
     context: { type: 'string', enum: ['brief', 'fork'], description: 'brief (default): starts fresh from its brief; fork: starts as me up to now, for a piece needing what I just learned.' },
+    hide: { type: 'array', items: { type: 'string' }, maxItems: PICK_IDS, description: 'fork: my context items (context.list ids) it starts without.' },
+    hideBefore: { type: 'string', description: 'fork: everything older than this item, but keep.' },
+    keep: { type: 'array', items: { type: 'string' }, maxItems: PICK_IDS },
     needs: { type: 'string', enum: [...SPLIT_NEEDS], description: 'What the piece\'s hardest step asks of whoever does it. check: its result can be held line by line against what is given. chain: a long way over many sources, cases or steps, each needing care. judgment: it hangs on meaning, tone, a decision or edge cases that must hold.' },
     model: { type: 'string', minLength: 1, maxLength: 200, description: 'A model by name instead; unset, needs decides.' },
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
@@ -104,6 +107,7 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     required: ['goal', 'parts'], additionalProperties: false,
   },
   category: 'think',
+  needs: {},
   describe: (args) => {
     const parts = Array.isArray(args.parts) ? args.parts : [];
     return internal(clip(`Split into ${plural(parts.length, 'part')}: ${parts.map((part) => part.title).join(', ')}`, 200));
@@ -146,6 +150,7 @@ const results = defineTool<{ groupId?: string; idx?: number; steps?: number }>({
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Read ${args.steps ? 'the steps of my parts' : 'split results'}${args.groupId ? ` of ${args.groupId}` : ''}${args.idx ? ` #${args.idx}` : ''}`),
   async run(args, ctx) {
     const splits = ctx.services.splits;

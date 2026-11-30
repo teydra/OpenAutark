@@ -3,19 +3,21 @@
 // session at once, a read-only turn (helpers, approvalPolicy 'never') declines them.
 // Sicher-Runde 19.11.2026 – Secure mode (codexSecure): an agent turn runs in Codex's write sandbox (isolation.ts
 // turnPermissions) and every approval request asks services.security's gate (native-gate.ts); the answer holds for this
-// one step ('accept' / 'approved', never for the session – an "always" lives in the security settings, not in Codex):
-// a command → `commands` when commands ask, else (Codex wants to run it outside the sandbox) → `write` with the folders it
-// asks for; a file change → `write` with its files (taken from the fileChange item Codex started before it asked); more
-// permissions → `write` (files) or `web` (network only); a network approval → `web`.
+// one step ('accept' / 'approved', never for the session – an "always" lives in the security settings, not in Codex).
+// The kind of request names its switch in the shared native table (security/native-needs.ts): a command → `commands`
+// when commands ask, else (Codex wants to run it outside the sandbox) → `write` with the folders it asks for; a file
+// change → `write` with its files (taken from the fileChange item Codex started before it asked); more permissions →
+// `write` (files) or `web` (network only); a network approval → `web` for its host.
 // Owns: the exact decision values per method (verified against the app-server's generated JSON schema, codex-cli
-// 0.167.0-alpha.3.2) and the Secure-mode mapping of a request to a gate step. Never: decides (the gate does) or answers
-// a Secure-mode request for the session.
+// 0.167.0-alpha.3.2) and the Secure-mode request → step (its kind, files and line). Never: decides (the gate does) or
+// answers a Secure-mode request for the session.
 
 import type { Allow, WebScope } from '../../../shared/model/security-settings.ts';
 import type { SecurityService } from '../../security/service.ts';
 import { isRecord, str } from '../shared.ts';
 import type { TurnAccess } from './isolation.ts';
 import { gateNative, nativeFingerprint, secureService, type NativeStep, type NativeTurn, type SecurityLookup } from './native-gate.ts';
+import { nativeNeed } from '../../security/native-needs.ts';
 
 export const APPROVAL_METHODS = new Set([
   'item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval',
@@ -119,25 +121,27 @@ export class CodexGate {
     return { response: approvalResponse(method, params, result.ok, true), ...(result.ok ? {} : { refused: result.text }) };
   }
 
+  /** The request as a step: which kind of the shared native table it is (security/native-needs.ts), its files, site and line. */
   private step(method: string, params: Record<string, unknown>): Omit<NativeStep, keyof NativeTurn | 'signal'> | undefined {
+    const as = (kind: string, step: Omit<NativeStep, keyof NativeTurn | 'signal' | 'capability'>) => ({ ...step, capability: (nativeNeed('codex', kind) ?? { capability: 'commands' as const }).capability });
     if (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') {
       const command = Array.isArray(params.command) ? list(params.command).join(' ') : str(params.command) ?? '';
       const network = isRecord(params.networkApprovalContext) ? str(params.networkApprovalContext.host) : undefined;
       const fingerprint = nativeFingerprint('codex', 'command', { command, cwd: params.cwd, kind: params.kind, more: params.additionalPermissions ?? null, network: network ?? null });
-      if (network) return { capability: 'web', site: network, summary: clip(`Reach ${network}${command ? ` for: ${command}` : ''}`), fingerprint }; // 25.11.2026: per site
-      if (this.commands === 'ask' || params.kind === 'humanCommand' || params.kind === 'writeStdin') return { capability: 'commands', summary: clip(`Run: ${command || 'a command'}`), fingerprint };
-      return { capability: 'write', paths: writePaths(params.additionalPermissions), summary: clip(`Run outside the sandbox: ${command || 'a command'}`), fingerprint };
+      if (network) return as('network', { site: network, summary: clip(`Reach ${network}${command ? ` for: ${command}` : ''}`), fingerprint }); // per site
+      if (this.commands === 'ask' || params.kind === 'humanCommand' || params.kind === 'writeStdin') return as('command', { summary: clip(`Run: ${command || 'a command'}`), fingerprint });
+      return as('outside', { paths: writePaths(params.additionalPermissions), summary: clip(`Run outside the sandbox: ${command || 'a command'}`), fingerprint });
     }
     if (method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval') {
       const known = method === 'applyPatchApproval' && isRecord(params.fileChanges) ? Object.keys(params.fileChanges) : this.files.get(str(params.itemId) ?? '') ?? [];
       const paths = known.length ? known : list([params.grantRoot]);
-      return { capability: 'write', paths, summary: clip(`Edit ${paths.join(', ') || 'files'}`), fingerprint: nativeFingerprint('codex', 'fileChange', { paths, grantRoot: params.grantRoot ?? null }) };
+      return as('fileChange', { paths, summary: clip(`Edit ${paths.join(', ') || 'files'}`), fingerprint: nativeFingerprint('codex', 'fileChange', { paths, grantRoot: params.grantRoot ?? null }) });
     }
     if (method === 'item/permissions/requestApproval') {
       const paths = writePaths(params.permissions);
       const fingerprint = nativeFingerprint('codex', 'permissions', params.permissions ?? null);
-      if (!paths.length && isRecord(params.permissions) && isRecord(params.permissions.network)) return { capability: 'web', summary: 'Reach the network', fingerprint };
-      return { capability: 'write', paths, summary: clip(`Write in ${paths.join(', ') || 'more folders'}`), fingerprint };
+      if (!paths.length && isRecord(params.permissions) && isRecord(params.permissions.network)) return as('permissionsNetwork', { summary: 'Reach the network', fingerprint });
+      return as('permissions', { paths, summary: clip(`Write in ${paths.join(', ') || 'more folders'}`), fingerprint });
     }
     return undefined;
   }

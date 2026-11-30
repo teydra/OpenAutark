@@ -55,7 +55,7 @@ test('a wake for an agent at home on a PC this one does not know goes there thro
   assert.deepEqual([a, b, c].map((pc) => pc.h.wakes.pending('ag_mara')), [0, 0, 1], 'she wakes once, on C');
 });
 
-test('a schedule fires where its owner runs: a home that moves takes it along, a removed PC hands the person\'s on', async () => {
+test('an agent\'s schedule fires where it runs and a home that moves takes it along; the person\'s posts on every PC', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b');
@@ -67,7 +67,8 @@ test('a schedule fires where its owner runs: a home that moves takes it along, a
   await settle();
   const due = (pc: Pc, id: string) => pc.h.db.get<{ next_at: number | null }>('SELECT next_at FROM schedules WHERE id = ?', [id])?.next_at ?? null;
   assert.deepEqual([due(a, routine.id) !== null, due(b, routine.id) !== null], [true, false], 'Tom\'s routine fires on his home, A');
-  assert.deepEqual([due(a, tea.id) !== null, due(b, tea.id) !== null], [true, false], 'the person\'s on the CEO PC with the smallest id');
+  assert.deepEqual([due(a, tea.id) !== null, due(b, tea.id) !== null], [true, true], 'the person\'s post is armed on every PC of theirs');
+  assert.equal(due(b, tea.id), due(a, tea.id), 'at the same due time: its interval is stored anchored');
   // F06 (16.11.2026): B keeps no due time in the row, yet shows the next run wherever it is read.
   assert.equal(b.h.scheduler.get(routine.id)?.nextAt, b.h.clock.now() + 3_600_000, 'B shows when it runs next');
   assert.deepEqual(b.h.scheduler.list({ ownerId: 'ag_tom' }).map((schedule) => schedule.nextAt), [b.h.clock.now() + 3_600_000]);
@@ -78,7 +79,7 @@ test('a schedule fires where its owner runs: a home that moves takes it along, a
 
   b.repo.patch('dev_a', { status: 'revoked', revokedAt: b.h.clock.now() });
   placeSchedules(b.h.services);
-  assert.notEqual(due(b, tea.id), null, 'A was removed: B fires the person\'s schedules');
+  assert.notEqual(due(b, tea.id), null, 'A was removed: B still fires the person\'s posts');
 });
 
 test('a wake for an agent whose home PC is away waits here and goes at the link-up', async () => {

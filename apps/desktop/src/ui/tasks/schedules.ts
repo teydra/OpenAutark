@@ -1,6 +1,6 @@
 // Schedules known to the UI (follow-up chips under task results, an agent's own schedules): loaded once on
 // demand with `schedules.list`, then kept fresh by schedule events. ONE menu per schedule (scheduleMenu: Pause
-// or Resume, Cancel) for every place a schedule is drawn.
+// or Resume, Edit where the editor can open, Cancel) for every place a schedule is drawn.
 // Owns: the schedules signal, the pause/resume/cancel actions and that menu. Never: polls or fires schedules
 // itself (the runtime scheduler owns timing).
 
@@ -55,9 +55,11 @@ export async function deleteSchedule(item: Schedule): Promise<void> {
   } catch (error) { toastError(error, 'Could not cancel the schedule'); }
 }
 
-export function scheduleMenu(item: Schedule): MenuSection[] {
+/** `onEdit`: where the schedule editor can open (the agent page), the menu offers Edit too. */
+export function scheduleMenu(item: Schedule, onEdit?: () => void): MenuSection[] {
   return [{ items: [
     { label: item.active ? 'Pause' : 'Resume', onSelect: () => void setScheduleActive(item, !item.active) },
+    ...(onEdit ? [{ label: 'Edit', onSelect: onEdit }] : []),
     { label: 'Cancel', danger: true, onSelect: () => void deleteSchedule(item) },
   ] }];
 }

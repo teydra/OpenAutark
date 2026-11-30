@@ -43,6 +43,7 @@ import { liveSyncOf } from '../../devices/sync/live.ts';
 import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
 import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { ownAgent } from '../../security/rpc-needs.ts';
 
 const TODO = { capability: 'todo' } as const;
 const CHAT = { capability: 'chat' } as const;
@@ -55,8 +56,8 @@ const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills',
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- spaces
-  table.add('spaces.list', (_params, ctx) => ctx.services.org.spaces(), CHAT);
-  table.add('spaces.save', (params, ctx) => {
+  table.add('spaces.list', 'open', (_params, ctx) => ctx.services.org.spaces(), CHAT);
+  table.add('spaces.save', 'team', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'name', 'kind', 'color', 'sort']);
     const space: Partial<Space> & { name: string } = { name: text(o, 'name', { max: 80 }) };
@@ -70,26 +71,26 @@ export function register(table: HandlerTable): void {
     if (sort !== undefined) space.sort = sort;
     return ctx.services.org.saveSpace(space);
   }, MANAGE);
-  table.add('spaces.archive', (params, ctx) => {
+  table.add('spaces.archive', 'open', (params, ctx) => {
     ctx.services.org.archiveSpace(id(input(params)));
     return { ok: true };
   }, MANAGE);
 
   // ---------------------------------------------------------------- agents
-  table.add('agents.list', (params, ctx) => ctx.services.org.list({ includeArchived: optBool(input(params), 'includeArchived') ?? false }), TODO);
-  table.add('agents.get', (params, ctx) => ctx.services.org.require(id(input(params))), CHAT);
-  table.add('agents.instructions', (params, ctx) => ({ text: ctx.services.org.instructions(ctx.services.org.require(id(input(params))).id) }), CHAT);
-  table.add('agents.org', (_params, ctx) => ctx.services.org.tree(), CHAT);
-  table.add('agents.templates', (_params, ctx) => ctx.services.org.templates(), CHAT);
+  table.add('agents.list', 'open', (params, ctx) => ctx.services.org.list({ includeArchived: optBool(input(params), 'includeArchived') ?? false }), TODO);
+  table.add('agents.get', 'open', (params, ctx) => ctx.services.org.require(id(input(params))), CHAT);
+  table.add('agents.instructions', 'setup', (params, ctx) => ({ text: ctx.services.org.instructions(ctx.services.org.require(id(input(params))).id) }), CHAT);
+  table.add('agents.org', 'open', (_params, ctx) => ctx.services.org.tree(), CHAT);
+  table.add('agents.templates', 'open', (_params, ctx) => ctx.services.org.templates(), CHAT);
   // 0.3.20 (Konrad #830): the person's new agent is at home on all of their own PCs (agents/own-homes.ts); existing ones stay as they are
-  table.add('agents.create', (params, ctx) => homeOnOwnPcs(ctx.services, ctx.services.org.create(hireInput(params, HUMAN_ID)), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' }), MANAGE);
-  table.add('agents.update', (params, ctx) => updateAgent(params, ctx, HUMAN_ID), MANAGE);
-  table.add('agents.archive', (params, ctx) => archiveAgent(params, ctx, HUMAN_ID), MANAGE);
-  table.add('agents.restore', (params, ctx) => ctx.services.org.restore(id(input(params)), PERSON), MANAGE);
-  table.add('agents.activity', (_params, ctx) => allActivity(ctx.services.bus, ctx.services.dispatcher.activity()), CHAT); // F10: with the runs of the person's other PCs
+  table.add('agents.create', 'team', (params, ctx) => homeOnOwnPcs(ctx.services, ctx.services.org.create(hireInput(params, HUMAN_ID)), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' }), MANAGE);
+  table.add('agents.update', ownAgent('setup'), (params, ctx) => updateAgent(params, ctx, HUMAN_ID), MANAGE);
+  table.add('agents.archive', 'team', (params, ctx) => archiveAgent(params, ctx, HUMAN_ID), MANAGE);
+  table.add('agents.restore', 'team', (params, ctx) => ctx.services.org.restore(id(input(params)), PERSON), MANAGE);
+  table.add('agents.activity', 'open', (_params, ctx) => allActivity(ctx.services.bus, ctx.services.dispatcher.activity()), CHAT); // F10: with the runs of the person's other PCs
 
   // ---------------------------------------------------------------- runs
-  table.add('agents.runs', (params, ctx) => {
+  table.add('agents.runs', 'open', (params, ctx) => {
     const o = input(params);
     const agentId = id(o);
     ctx.services.org.require(agentId);
@@ -98,7 +99,7 @@ export function register(table: HandlerTable): void {
     const runs = ctx.services.runs.listTopLevel?.(agentId, limit) ?? ctx.services.runs.list(agentId, limit);
     return runs.filter((run) => !run.splitId); // a journal without listTopLevel
   }, MANAGE);
-  table.add('agents.log', (params, ctx) => {
+  table.add('agents.log', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'before']);
     const agentId = id(o);
@@ -106,12 +107,12 @@ export function register(table: HandlerTable): void {
     const before = optNum(o, 'before', { min: 0 });
     return readAgentLog(ctx.services.db, agentId, before === undefined ? {} : { before });
   }, MANAGE);
-  table.add('runs.items', (params, ctx) => {
+  table.add('runs.items', 'open', (params, ctx) => {
     const runId = id(input(params), 'runId');
     checkRunAccess(ctx, ctx.services.runs.get(runId) ?? notFound('Run', { runId }));
     return ctx.services.runs.items(runId);
   }, CHAT);
-  table.add('runs.cancel', async (params, ctx) => {
+  table.add('runs.cancel', 'open', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['runId', 'agentId', 'chatId']);
     const runId = id(o, 'runId');
@@ -155,8 +156,7 @@ export async function stopShown(services: StopServices, runId: string, shown?: {
   }
   if (refused) throw new WorkforceError('unavailable', 'The PC that runs it did not stop it. Stop again in a moment.');
   if (!shown && here !== 'ended') return false;
-  live?.drop(runId); // nothing of it runs any more: an entry still held for it goes, and the bar a moment behind hears so
-  if (shown) live?.refresh(shown.chatId);
+  live?.drop(runId); // nothing of it runs any more: an entry still held for it goes, and a bar a moment behind hears so
   return true;
 }
 

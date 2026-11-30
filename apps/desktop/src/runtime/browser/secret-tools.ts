@@ -105,6 +105,7 @@ export function secretTools(browser: BrowserService): ToolDef[] {
       required: ['ref', 'name', 'description'], additionalProperties: false,
     },
     category: 'write_local', requires: 'device',
+    needs: { gate: 'accounts' },
     describe: (args) => ({ summary: `Save the value of element ${clip(args.ref, 24)} as the secret "${clip(args.name.replace(/["\s]+/g, ' '), 60)}"`, reversible: true, external: false }),
     run: (args, ctx) => saveSecret(browser, args, ctx),
   });
@@ -121,6 +122,7 @@ export function secretTools(browser: BrowserService): ToolDef[] {
       additionalProperties: false,
     },
     category: 'write_local', requires: 'device',
+    needs: { gate: 'accounts' },
     describe: () => ({ summary: 'Save the 2FA setup key shown in the browser in a login', reversible: true, external: false }),
     run: (args, ctx) => saveTotp(browser, args, ctx),
   });

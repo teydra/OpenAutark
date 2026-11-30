@@ -80,7 +80,7 @@ test('the external scope reaches exactly six methods, and those only for its own
   const reachable = table.methods().filter((method) => allowedScope(table.get(method)!.scope, scope));
   assert.deepEqual(reachable, ['chats.get', 'events.subscribe', 'events.unsubscribe', 'files.upload', 'messages.list', 'messages.send']);
   assert.equal(scopeDenial('any', scope), 'scope', 'not even session.info');
-  assert.throws(() => new HandlerTable().add('chats.list', () => [], { capability: 'chat', external: true }), /Only addExternal/);
+  assert.throws(() => new HandlerTable().add('chats.list', 'open', () => [], { capability: 'chat', external: true }), /Only addExternal/);
   for (const method of ['chats.list', 'chats.members', 'messages.edit', 'blocks.answer', 'files.read', 'ui.state', 'tasks.list']) {
     assert.equal((await client.request(method, {})).error?.code, 'forbidden', method);
   }

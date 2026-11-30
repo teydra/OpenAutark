@@ -1,6 +1,6 @@
 // Who is the person (Sicher-Runde FX1 19.11.2026, C1/H1/H2): the person token is owner scope marked `person`, the
 // launch token of runtime.json plain owner; an agent's wf (or a runtime.json token) never reaches the person's own methods;
-// every other changing method passes the switch of its kind (rpc-map.ts) – an agent's through the gate, a session
+// every other changing method passes the switch it declares (security/rpc-needs.ts) – an agent's through the gate, a session
 // without an agent's name only when it is open; an answer to a security request opens a switch only with 'settings'.
 // Owns: these assertions. Never: the decisions themselves (policy.test.ts) or the approval flow (approvals.test.ts).
 
@@ -16,7 +16,7 @@ import { securityOf } from '../../../src/shared/model/system.ts';
 import { withCaller } from '../../../src/runtime/rpc/caller.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { answerAs, isPersonScope } from '../../../src/runtime/security/rpc-guard.ts';
-import { methodNeed } from '../../../src/runtime/security/rpc-map.ts';
+import { declaredNeed, methodNeed } from './declared.ts';
 import type { GateRequest } from '../../../src/runtime/security/service.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -43,7 +43,7 @@ function rig(verdict: 'open' | 'ask' | 'closed' = 'ask') {
   const table = new HandlerTable();
   const methods = ['pwa.link', 'secrets.export', 'system.restore', 'people.invite', 'remote.connect', 'security.answer', 'settings.update',
     'chats.list', 'messages.send', 'agents.update', 'agents.create', 'files.writePath', 'files.readPath', 'secrets.save', 'secrets.list', 'companies.tool', 'privacy.purgeProviderHistory'];
-  for (const method of methods) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of methods) table.add(method as never, declaredNeed(method), (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
@@ -116,7 +116,7 @@ function rigWithMode(mode: 'trust' | 'secure') {
     security: { current: () => ({ mode }), check: () => 'open', gate: async () => ({ ok: true }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'secrets.export', 'people.invite', 'security.answer', 'settings.update']) table.add(method as never, (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of ['pwa.link', 'secrets.export', 'people.invite', 'security.answer', 'settings.update']) table.add(method as never, declaredNeed(method), (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
@@ -137,7 +137,7 @@ test('Secure mode: an agent\'s changing wf calls pass the switch of their kind; 
   await assert.rejects(r.call('files.writePath', { path: 'C:\\Users\\m\\x.txt', text: 'x' }, AGENT), /closed: write/);
   await assert.rejects(r.call('files.readPath', { path: 'C:\\Users\\m\\x.txt' }, AGENT), /closed: read/);
   await assert.rejects(r.call('secrets.save', { label: 'x' }, AGENT), /closed: accounts/);
-  await assert.rejects(r.call('privacy.purgeProviderHistory', {}, AGENT), /closed: setup/, 'a method nobody named: setup');
+  await assert.rejects(r.call('privacy.purgeProviderHistory', {}, AGENT), /closed: setup/, 'a change of Autark\'s own setup');
   assert.deepEqual(r.gated.map((g) => [g.capability, g.agentId, g.path ?? '']), [
     ['setup', 'ag_tom', ''], ['setup', 'ag_tom', ''], ['team', 'ag_tom', ''], ['write', 'ag_tom', 'C:\\Users\\m\\x.txt'], ['read', 'ag_tom', 'C:\\Users\\m\\x.txt'], ['accounts', 'ag_tom', ''], ['setup', 'ag_tom', ''],
   ]);
@@ -159,14 +159,14 @@ test('a session without an agent\'s name has nobody to ask for: only what is ope
 test('companies.tool: never from an agent\'s own wf; another company\'s runtime (no agent name) passes – gated inside', async () => {
   const services = { org: { get: (id: string) => (id === 'ag_tom' ? { id } : undefined) } };
   const table = new HandlerTable();
-  table.add('companies.tool' as never, (() => 'ran') as never, 'owner');
+  table.add('companies.tool' as never, declaredNeed('companies.tool'), (() => 'ran') as never, 'owner');
   const call = (params: unknown, scope: ClientScope) => Promise.resolve(table.get('companies.tool')!.handler(params as never, { scope, services, topics: new Set(), signal: new AbortController().signal } as unknown as HandlerContext));
   await assert.rejects(call({ name: 'files.read', agentId: 'ag_x' }, AGENT), /another company/);
   assert.equal(await call({ name: 'files.read', agentId: 'ag_tom' }, PLAIN), 'ran', 'a company made from an export has the same agent ids');
   assert.equal(await call({ name: 'files.read', agentId: 'ag_x' }, PLAIN), 'ran');
 });
 
-test('methodNeed: families, single methods and the paths', () => {
+test('declared needs: families, single methods and the paths', () => {
   assert.deepEqual(methodNeed('tasks.create', {}), { kind: 'open' });
   assert.deepEqual(methodNeed('skills.save', {}), { kind: 'switch', capability: 'setup' });
   assert.deepEqual(methodNeed('bridges.connectTelegram', {}), { kind: 'switch', capability: 'accounts' });

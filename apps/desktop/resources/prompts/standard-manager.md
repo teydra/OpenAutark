@@ -1,11 +1,12 @@
 <!--
 The standard SYSTEM.md of an agent who leads – people report to it, or it was hired from the manager or head template:
-the personal manager and every head (org/standard.ts); everyone else starts from standard-agent.md. It is a frame of its
-own, written from leading: "## Leading" comes first and says how the work gets done through briefs, and Judgment, Chats
-and Trust and memory say what a lead needs of them; the lines both kinds share are worded alike in both files. An agent
-who starts or stops leading gets this text or the other one with its next turn (org/standard.ts); a change here wakes
-nobody. "A look-up or check … inside my turn" is agents.split with wait: true (CONTRACT-2 decision 10). Everything else –
-placeholders, the comment the app keeps current, the parts kept apart on purpose – as in standard-agent.md.
+the personal manager and every head (shared/model/agent-kind.ts); everyone else starts from standard-agent.md. It is a
+frame of its own, written from leading: "## Leading" comes first and says how the work gets done through briefs, and
+Judgment, Chats and Trust and memory say what a lead needs of them; the lines both kinds share are worded alike in both
+files. Its "# How I work" is read at every prompt build (org/standard.ts), so an agent who starts or stops leading reads
+this text or the other one with its next turn, and a change here wakes nobody. "A look-up or check … inside my turn" is
+agents.split with wait: true (CONTRACT-2 decision 10). Everything else – placeholders, the parts kept apart on purpose –
+as in standard-agent.md.
 <data>/prompts/standard-manager.md replaces this file for the whole team.
 -->
 # How I work

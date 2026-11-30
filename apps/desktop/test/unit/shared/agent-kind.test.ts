@@ -1,0 +1,60 @@
+// kindOf (shared/model/agent-kind.ts): the one rule for what kind of agent this is.
+// - the template decides: manager and head lead, secretary and ceo-assistant assist, whatever mode the agent works in;
+// - without a template the mode says (the seed when its template is missing, agents from before templates);
+// - an active report makes any other agent a manager, an archived one does not; an assistant stays one with reports;
+// - the call sites ask this rule: the Manager of the chat layer, who signs in, the lead of a chat.
+// Owns: these assertions only.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isAssistant, isManager, kindOf } from '../../../src/shared/model/agent-kind.ts';
+import { managerAgent } from '../../../src/shared/text/manager-chat.ts';
+import { signInAgent } from '../../../src/runtime/accounts/relogin.ts';
+import { pickLead } from '../../../src/runtime/chat/lead.ts';
+import type { Agent } from '../../../src/shared/model/org.ts';
+
+const agent = (id: string, extra: Partial<Agent> = {}): Agent => ({
+  id, name: id, role: '', avatar: '', mode: 'general', skills: [], modelPolicy: {}, status: 'idle', createdBy: 'human', createdAt: 1, updatedAt: 1, ...extra,
+} as Agent);
+
+test('the template decides, a borrowed mode never does', () => {
+  assert.equal(kindOf(agent('a', { template: 'manager' }), []), 'manager');
+  assert.equal(kindOf(agent('a', { template: 'head', mode: 'general' }), []), 'manager', 'a head leads from the start, in any mode');
+  assert.equal(kindOf(agent('a', { template: 'secretary', mode: 'manager' }), []), 'assistant');
+  assert.equal(kindOf(agent('a', { template: 'ceo-assistant' }), []), 'assistant');
+  assert.equal(kindOf(agent('a', { template: 'researcher', mode: 'manager' }), []), 'worker', 'a worker in manager mode is no manager');
+  assert.equal(kindOf(agent('a', { template: 'researcher', mode: 'secretary' }), []), 'worker', 'nor an assistant in secretary mode');
+  assert.equal(kindOf(agent('a', { template: 'manager', mode: 'secretary' }), []), 'manager', 'a manager who borrows a screen mode still leads');
+});
+
+test('without a template the mode says', () => {
+  assert.equal(kindOf(agent('a', { mode: 'manager' }), []), 'manager');
+  assert.equal(kindOf(agent('a', { mode: 'secretary' }), []), 'assistant');
+  assert.equal(kindOf(agent('a', { mode: 'research' }), []), 'worker');
+});
+
+test('an active report makes a manager; an archived one, a missing one and an assistant\'s do not change a kind they should not', () => {
+  const boss = agent('boss', { template: 'researcher' });
+  const report = agent('r', { managerId: 'boss' });
+  assert.equal(kindOf(boss, [boss, report]), 'manager');
+  assert.equal(kindOf(boss, [boss, { ...report, archivedAt: 5 }]), 'worker', 'an archived report leads nobody');
+  assert.equal(kindOf(boss, [boss]), 'worker');
+  const secretary = agent('s', { template: 'secretary' });
+  assert.equal(kindOf(secretary, [secretary, agent('r2', { managerId: 's' })]), 'assistant', 'an assistant with reports stays an assistant');
+  assert.deepEqual([isManager(boss, [boss, report]), isAssistant(secretary), isAssistant(boss)], [true, true, false]);
+});
+
+test('every call site asks the same rule', () => {
+  const chief = agent('chief', { template: 'manager', createdAt: 1 });
+  const head = agent('head', { template: 'head', createdAt: 2 });
+  const lead = agent('lead', { template: 'researcher', mode: 'manager', createdAt: 3 }); // borrowed mode: not a manager
+  const sub = agent('sub', { template: 'writer', managerId: 'lead', createdAt: 4 }); // but it has a report: a manager
+  const all = [lead, sub, head, chief];
+  assert.equal(managerAgent(all)?.id, 'chief', 'the Manager: the manager template first');
+  assert.equal(managerAgent([lead, head])?.id, 'head', 'else any manager');
+  assert.equal(managerAgent([agent('w', { template: 'writer', mode: 'manager' })]), undefined, 'a mode alone is no manager');
+  const org = { list: () => all, get: (id: string) => all.find((item) => item.id === id), managers: () => [] } as never;
+  assert.equal(signInAgent({ org })?.id, 'lead', 'who signs in: the first manager with no manager of its own (a borrowed mode does not count, a report does)');
+  assert.equal(signInAgent({ org: { list: () => [sub, head, chief] } as never })?.id, 'head', 'without its manager, sub is a worker again');
+  assert.equal(pickLead({ agentIds: ['sub', 'head'], createdBy: 'human', org }), 'head', 'the lead of a chat: a manager among the members');
+});

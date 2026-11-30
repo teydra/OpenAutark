@@ -1,6 +1,6 @@
 // 0.3.19, the masked engine shell: no path that turns the ledger back into model context replays an old native shell or an
 // unmarked script aggregate – the Codex and Claude rebuilds, the text history, the carried trace, the automatic lean
-// marks, the journal originals, context.restore, the ledger view/trace and the subconscious's context.read. A managed
+// marks, the journal originals, context.restore, the ledger view/trace and context.fold. A managed
 // shell.exec call is kept. Ported from the reviewed draft's fixture tests (fixture-tests/projection.test.mjs), unchanged in
 // substance; the row mark that lets a marked script replay is covered in context/ledger-code-mode.test.ts.
 // Owns: these assertions only. Never: a real key or a real transcript.
@@ -14,7 +14,7 @@ import { responseItems } from '../../../src/runtime/engines/codex/rebuild.ts';
 import { transcriptMessages } from '../../../src/runtime/engines/claude/transcript.ts';
 import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
 import { restoreItems } from '../../../src/runtime/context/ledger/restore.ts';
-import { contextTools } from '../../../src/runtime/subconscious/context-tools.ts';
+import { foldContext } from '../../../src/runtime/context/ledger/fold.ts';
 
 const unrelated = {
   itemId: 't5', runId: 'past', role: 'tool', kind: 'tool', state: 'keep', origin: { engine: 'codex' }, text: 'managed sample',
@@ -148,14 +148,12 @@ test('the ledger view and trace never emit legacy args, condensed excerpts or bo
   assert.equal(opened(), 0);
 }));
 
-test('the subconscious context.read gives only a notice for an old native result', async () => {
-  const read = contextTools.find((tool) => tool.name === 'context.read')!;
-  await originalsFixture(async ({ services }) => {
-    services.runs = { list: () => [] };
-    const run = { agent: { id: 'agent' }, thread: 'thread', services } as never;
-    const old = String(await read.run({ id: 't2' } as never, run));
-    assert.match(old, /omitted/);
-    assert.doesNotMatch(old, /archived|original is gone/);
-    assert.match(String(await read.run({ id: 't5' } as never, run)), /managed body/);
+test('context.fold gives only a notice for an old native result and never condenses it', async () => {
+  await originalsFixture(async ({ services, opened }) => {
+    services.runs = { list: () => [{ id: 'run_new', startedAt: 10 }, { id: 'run_old', startedAt: 1, endedAt: 5 }] };
+    const out = foldContext(services as never, { agentId: 'agent', thread: 'thread', runId: 'run_fold' }, { condense: [{ id: 't2', text: 'what the shell printed' }] });
+    assert.match(out, /left as they are: t2 \(.*omitted/);
+    assert.doesNotMatch(out, /archived|original is gone/);
+    assert.equal(opened(), 0);
   });
 });

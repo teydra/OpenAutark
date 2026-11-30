@@ -32,7 +32,7 @@ export interface DecisionRequest {
   options?: string[]; // for choice
   context?: string; // compact state
   /** 'agent' (addition RT9): an agent's own decide tool call (tools/builtin/decide.ts). */
-  purpose: 'route' | 'responder' | 'retrieval' | 'skill' | 'classify' | 'verify' | 'other' | 'agent';
+  purpose: 'route' | 'retrieval' | 'skill' | 'classify' | 'verify' | 'other' | 'agent';
   /** Addition (F05): the request's deadline over all backend attempts; when it passes the running call is
    * aborted and the answer is none (confidence 0, by 'timeout'). Absent = the hub's per-attempt limit only. */
   timeoutMs?: number;

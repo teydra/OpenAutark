@@ -56,7 +56,12 @@ import { NEED_TEXT, NO_FIT_TEXT, needChoice, raisedText, stepUpEffort } from './
 import { splitPolicy } from './split-route.ts';
 import { topTier } from './person-turn.ts';
 import { kindDefault, kindTier } from './kind.ts';
-import { leads } from '../org/standard.ts';
+import { isManager } from '../../shared/model/agent-kind.ts';
+
+/** The agents that may report to someone (an org that cannot list them: none, so nobody leads by reports). */
+function managedBy(org: Pick<RuntimeServices['org'], 'list'>): ReturnType<RuntimeServices['org']['list']> {
+  try { return org.list(); } catch { return []; }
+}
 
 export { NO_MODEL_MESSAGE };
 const ALTERNATIVES = 3;
@@ -251,7 +256,7 @@ export class RouterImpl implements Router {
     // 5. Auto: the model I am on while it fits my kind – its tier, nothing else – and is not one I only stand on,
     //    an older version as its family's newest; else my kind's default. A part past its start stays where its session
     //    is; a fresh one that names no model starts on its origin's unless that is above what executing needs.
-    const lead = !request.split && leads(s.org, request.agent); // a part executes
+    const lead = !request.split && isManager(request.agent, managedBy(s.org)); // a part executes
     const newest = onModel ? candidates.entryFor(onModel) : undefined;
     const mine = newest ? ranked.find((entry) => entry.model.id === newest.model.id) : undefined;
     const tier = kindTier(pool, lead, costMode);

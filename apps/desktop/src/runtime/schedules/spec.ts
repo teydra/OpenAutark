@@ -21,6 +21,11 @@ export function isOneOff(spec: ScheduleSpec): boolean {
   return spec.at !== undefined && spec.cron === undefined && spec.everyMs === undefined && spec.times === undefined;
 }
 
+/** The spec as stored: an interval without an anchor gets one (now + one interval), so every PC computes the same runs. */
+export function anchoredSpec(spec: ScheduleSpec, now: number): ScheduleSpec {
+  return spec.everyMs !== undefined && spec.at === undefined && spec.cron === undefined && spec.times === undefined ? { ...spec, at: now + spec.everyMs } : spec;
+}
+
 export function validateSpec(spec: ScheduleSpec, options: { minEveryMs?: number } = {}): string | undefined {
   const kinds = [spec.cron !== undefined, spec.everyMs !== undefined, spec.times !== undefined].filter(Boolean).length;
   if (spec.at === undefined && !kinds) return 'A schedule needs "at", "cron", "everyMs" or "times".';

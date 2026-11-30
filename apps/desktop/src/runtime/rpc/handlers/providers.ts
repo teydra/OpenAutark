@@ -173,9 +173,9 @@ function mayRefresh(ctx: HandlerContext, params: unknown): boolean {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
-  table.add('accounts.list', (_params, ctx) => ctx.services.accounts.list(), ACCOUNTS);
-  table.add('accounts.detect', (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false), ACCOUNTS);
-  table.add('accounts.add', (params, ctx) => {
+  table.add('accounts.list', 'open', (_params, ctx) => ctx.services.accounts.list(), ACCOUNTS);
+  table.add('accounts.detect', 'open', (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false), ACCOUNTS);
+  table.add('accounts.add', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['provider', 'label', 'apiKey', 'baseUrl', 'envVar', 'detected']);
     // PR5: `envVar` names a key variable of the one table (its value never travels), `detected` = "Add again".
@@ -191,7 +191,7 @@ export function register(table: HandlerTable): void {
       ...(detected ? { detected } : {}),
     }, { away: ctx.scope.kind === 'device' }).then((added) => openOnPc(ctx, added));
   }, ACCOUNTS);
-  table.add('accounts.update', (params, ctx) => {
+  table.add('accounts.update', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'label', 'priority', 'enabled', 'credits', 'extraUsage', 'thisPcOnly']);
     const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean } = {};
@@ -211,7 +211,7 @@ export function register(table: HandlerTable): void {
     return ctx.services.accounts.update(id(o), patch);
   }, ACCOUNTS);
   // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits
-  table.add('accounts.setupCredits', (params, ctx) => {
+  table.add('accounts.setupCredits', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     personOnly(ctx, 'Handing the API credits of a plan to the manager');
@@ -219,13 +219,13 @@ export function register(table: HandlerTable): void {
     return { taskId: task.id, assignee };
   }, ACCOUNTS);
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out
-  table.add('accounts.useFound', (params, ctx) => {
+  table.add('accounts.useFound', 'accounts', (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
     const o = input(params);
     onlyKeys(o, ['key', 'thisPcOnly']);
     return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 }), { thisPcOnly: optBool(o, 'thisPcOnly') ?? false }) ?? notFound('Found sign-ins');
   }, ACCOUNTS);
-  table.add('accounts.declineFound', async (params, ctx) => {
+  table.add('accounts.declineFound', 'accounts', async (params, ctx) => {
     personOnly(ctx, 'Declining a found sign-in');
     const o = input(params);
     onlyKeys(o, ['key']);
@@ -234,29 +234,29 @@ export function register(table: HandlerTable): void {
   }, ACCOUNTS);
   // B-051 L4: the person's own UI gets the sign-in page the CLI printed (`url`; agent tools never do).
   // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode.
-  table.add('accounts.login', (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: true, away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)), ACCOUNTS);
-  table.add('accounts.loginCode', (params, ctx) => {
+  table.add('accounts.login', 'accounts', (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: true, away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)), ACCOUNTS);
+  table.add('accounts.loginCode', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'code']);
     const code = text(o, 'code', { max: 4096 }); // never logged or echoed
     if (/[\u0000-\u001f\u007f]/.test(code)) bad('code', 'a code without control characters');
     return ctx.services.accounts.loginCode?.(id(o), code) ?? notFound('Sign-in codes');
   }, ACCOUNTS);
-  table.add('accounts.logout', async (params, ctx) => {
+  table.add('accounts.logout', 'accounts', async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));
     return { ok: true };
   }, ACCOUNTS);
-  table.add('accounts.remove', async (params, ctx) => {
+  table.add('accounts.remove', 'accounts', async (params, ctx) => {
     await ctx.services.accounts.remove(id(input(params)));
     return { ok: true };
   }, ACCOUNTS);
-  table.add('accounts.install', async (params, ctx) => {
+  table.add('accounts.install', 'accounts', async (params, ctx) => {
     const provider = oneOf(input(params), 'provider', INSTALLABLE);
     await ctx.services.accounts.install(provider);
     return { ok: true };
   }, ACCOUNTS);
   // B-051: one tiny real turn on exactly this account (accounts/try-turn.ts) – never a routing change.
-  table.add('accounts.try', (params, ctx) => {
+  table.add('accounts.try', 'accounts', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     const s = ctx.services;
@@ -265,7 +265,7 @@ export function register(table: HandlerTable): void {
     return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o));
   }, ACCOUNTS);
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
-  table.add('accounts.useReset', async (params, ctx) => {
+  table.add('accounts.useReset', 'accounts', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'creditId']);
     const creditId = optText(o, 'creditId', { max: 200 });
@@ -273,29 +273,29 @@ export function register(table: HandlerTable): void {
     return { outcome };
   }, ACCOUNTS);
   // B-044: the API key form's Test – the key reaches the engine for this one call, never storage or logs.
-  table.add('accounts.test', (params, ctx) => {
+  table.add('accounts.test', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['provider', 'baseUrl', 'apiKey']);
     return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }) }) ?? notFound('Endpoint test');
   }, ACCOUNTS);
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
-  table.add('usage.list', (params, ctx) => ctx.services.accounts.usage(mayRefresh(ctx, params)), CHAT);
+  table.add('usage.list', 'open', (params, ctx) => ctx.services.accounts.usage(mayRefresh(ctx, params)), CHAT);
 
   // ---------------------------------------------------------------- models & routing
-  table.add('models.list', async (params, ctx) => {
+  table.add('models.list', 'open', async (params, ctx) => {
     if (mayRefresh(ctx, params)) await ctx.extras.catalogRefresh();
     return ctx.services.catalog.list();
   }, CHAT);
-  table.add('models.uses', (params, ctx) => {
+  table.add('models.uses', 'open', (params, ctx) => {
     onlyKeys(input(params), []);
     return modelUses(ctx.services);
   }, ACCOUNTS); // B-084: the phone's Settings › Models reads it like accounts.* (it was owner-only → empty pickers)
-  table.add('models.setUse', (params, ctx) => {
+  table.add('models.setUse', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['use', 'value']);
     return setUse(ctx.services, text(o, 'use', { max: 20 }), text(o, 'value', { max: 300 }), { pull: (id) => ctx.extras.voice.pullLocal(id) });
   }, ACCOUNTS); // the same keys settings.update's Models section writes
-  table.add('models.setPolicy', (params, ctx) => {
+  table.add('models.setPolicy', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['agentId', 'conversationId', 'policy', 'now']);
     const scope = policyScope(o);
@@ -315,7 +315,7 @@ export function register(table: HandlerTable): void {
     else ctx.extras.policies.set(scope, stored);
     return { ok: true };
   }, MANAGE);
-  table.add('routing.preview', (params, ctx) => {
+  table.add('routing.preview', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['agentId', 'conversationId', 'text', 'mode', 'ignorePin']);
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');

@@ -1,4 +1,4 @@
-// The subconscious and the transcript under attack: the person's still open instruction survives a bare "ja bitte"; a stamp never
+// The subconscious and the transcript under attack (the person's open instruction and the fold's reach: context/fold.test.ts): a stamp never
 // promises a way back that is gone; a trace stays in the history of a stateless engine, bounded, following the marks; a paid
 // brain's cost reaches the spend journal, each call's on the agent it ran for.
 // Owns: these assertions only. Never: real models or network.
@@ -6,60 +6,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { contextTools } from '../../../src/runtime/subconscious/context-tools.ts';
-import type { FlowRun } from '../../../src/runtime/subconscious/tools.ts';
 import type { TraceCall } from '../../../src/shared/model/subconscious.ts';
 import { traceCallId } from '../../../src/shared/model/subconscious.ts';
 import { carriedCalls, marksOf, CARRIED_TOKENS } from '../../../src/runtime/context/ledger/marks.ts';
 import { rebuildItems } from '../../../src/runtime/agents/rebuild-items.ts';
-import { restoreItems } from '../../../src/runtime/context/ledger/restore.ts';
-import { MAX_TEXT_CHARS } from '../../../src/runtime/tools/outputs.ts';
 import { mid, ledgerSetup } from '../context/ledger-fixture.ts';
 import { RESOURCES, fixture, model } from '../context/fixture.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import { createEngineRunner } from '../../../src/runtime/decision/engine-runner.ts';
-import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
 import type { Engine, EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import { routable } from './routable.ts';
-
-const tool = (name: string) => contextTools.find((entry) => entry.name === name)!;
-
-function runOf(t: ReturnType<typeof ledgerSetup>): FlowRun {
-  return {
-    services: t.services, agent: t.tom, conversationId: t.chat.id, thread: 'main', signal: new AbortController().signal,
-    hits: new Map(), searches: [], show: () => {}, finish: () => {},
-  } as unknown as FlowRun;
-}
-
-test('the person\'s instruction stays out of reach while only a bare "ja bitte" came after it', async () => {
-  const t = ledgerSetup();
-  try {
-    const old = t.say('An older finished topic about the logo, long enough to be worth a look.');
-    t.done(t.turn(old.seq));
-    t.clock.advance(1000);
-    const instruction = t.say(`Build the whole invoice export for Brightwave and send it to Lea. ${'Details follow. '.repeat(40)}`);
-    t.done(t.turn(instruction.seq));
-    t.clock.advance(1000);
-    const yes = t.say('ja bitte');
-    t.done(t.turn(yes.seq));
-    for (let index = 0; index < 4; index++) {
-      t.clock.advance(1000);
-      const run = t.turn(yes.seq);
-      t.ourCall(run, 'shell.exec', { command: `step ${index}` }, 'x'.repeat(5000), `c${index}`);
-      t.done(run);
-    }
-    const run = runOf(t);
-    const id = mid(t.db, instruction);
-    assert.doesNotMatch(String(await tool('context.list').run({}, run)), new RegExp(`\\n${id} `));
-    assert.match(String(await tool('context.condense').run({ id, text: 'export for Brightwave' }, run)), /stays as it is/);
-    assert.match(String(await tool('context.hide').run({ ids: [id] }, run)), /left as they are/);
-    assert.match(String(await tool('context.hide').run({ ids: [mid(t.db, yes)] }, run)), /left as they are/, 'the newest message too');
-    assert.match(String(await tool('context.hide').run({ ids: [mid(t.db, old)] }, run)), /^hidden: /, 'what is older may go');
-  } finally { t.cleanup(); }
-});
 
 test('a condensed item whose original is gone: the stamp no longer promises the way back, and the hidden one is not offered', async () => {
   const t = ledgerSetup({ budget: 1 });
@@ -223,27 +182,4 @@ test('a brain on an engine runner reports what each attempt used', async () => {
   await runner({ purpose: 'subconscious', system: 's', prompt: 'p' });
   assert.equal(used.length, 1);
   assert.deepEqual((used[0] as { usage: unknown }).usage, { inputTokens: 3, outputTokens: 1 });
-});
-
-test('what the main AI asks back is never cut by the limit of a tool output: restore and answer stay below it', async () => {
-  const t = ledgerSetup();
-  try {
-    for (let index = 1; index <= 5; index++) {
-      const run = t.turn(t.say(`Step ${index} please, with some words.`).seq);
-      t.ourCall(run, 'shell.exec', { command: `build ${index}` }, `${'log line\n'.repeat(1500)}THE END ${index}`, `c${index}`);
-      t.done(run);
-      t.clock.advance(1000);
-    }
-    await t.journal.settled();
-    t.ledger.mark(t.tom.id, 'main', ['t1', 't2', 't3'].map((itemId) => ({ itemId, state: 'condensed', condensed: 'a log', reason: 'old', by: 'subconscious' })));
-    assert.ok(restoreItems(t.services, t.tom.id, 'main', { ids: ['t1', 't2', 't3'] }).length < MAX_TEXT_CHARS);
-    t.ledger.mark(t.tom.id, 'main', ['t1', 't2', 't3'].map((itemId) => ({ itemId, state: 'condensed', condensed: 'a log', reason: 'again', by: 'agent' })));
-    t.services.prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
-    const steps = [{ tool: 'context.restore', args: JSON.stringify({ ids: ['t1', 't2', 't3'] }) }, { tool: 'done', args: JSON.stringify({ answer: 'Hier. '.repeat(2000) }) }];
-    const runner: StructuredRunner = async () => { const structured = steps.shift(); return { text: JSON.stringify(structured), structured, by: 'fake' }; };
-    const answer = await new SubconsciousImpl({ services: () => t.services, runner }).ask({ agent: t.tom, conversationId: t.chat.id, ask: 'Hol sie zurück', context: 'none' });
-    assert.ok(answer.length <= MAX_TEXT_CHARS, String(answer.length));
-    assert.match(answer, /^Hier\. /);
-    assert.match(answer, /THE END 1/);
-  } finally { t.cleanup(); }
 });

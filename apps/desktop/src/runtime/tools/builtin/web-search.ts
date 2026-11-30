@@ -238,6 +238,7 @@ export function webSearchTool(deps: { fetch: SearchFetch }): ToolDef {
       required: ['query'], additionalProperties: false,
     },
     category: 'read',
+    needs: { gate: 'web', web: 'search' }, // a search: the web switch without a site
     describe: (args) => ({ summary: `Search the web: "${clip(args.query.trim(), 120)}"`, resource: 'web search', reversible: true, external: false }),
     async run(args, ctx: ToolContext): Promise<ToolOutput> {
       const query = args.query.replace(/\s+/g, ' ').trim();

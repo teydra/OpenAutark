@@ -22,7 +22,8 @@ import { formatRoute, parseRoute } from '../../../src/ui/lib/router.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { activity } from '../../../src/ui/lib/store.ts';
-import { liveByAgent, runningSplits } from '../../../src/ui/team/org-state.ts';
+import { runningSplits } from '../../../src/ui/team/org-state.ts';
+import { isWorking, ownRun } from '../../../src/ui/lib/working.ts';
 
 const NOW = 1_800_000_000_000;
 
@@ -144,21 +145,21 @@ test('the chat: the header line folds a group into one', () => {
   const active = [activityEntry('run_main', { agentId: 'ag_ava', startedAt: NOW + 1 }), splitEntry('run_s1', 'sg_1', 1, { startedAt: NOW + 5 }), splitEntry('run_s2', 'sg_1', 2, { startedAt: NOW + 6 })];
   const names: Record<string, string> = { ag_mira: 'Mira', ag_ava: 'Ava' };
   const nameOf = (id: string) => names[id];
-  const chat = { id: 'c1', working: [] };
-  assert.equal(liveStatus(chat, undefined, active, nameOf), 'Ava, Mira: 2 of 5 parts working');
-  assert.equal(liveStatus(chat, 'ag_mira', [active[1]!, active[2]!], nameOf), '2 of 5 parts working', 'a 1:1: only what it does');
+  assert.equal(liveStatus(undefined, active, nameOf), 'Ava, Mira: 2 of 5 parts working');
+  assert.equal(liveStatus('ag_mira', [active[1]!, active[2]!], nameOf), '2 of 5 parts working', 'a 1:1: only what it does');
   const two = [...active, splitEntry('run_t1', 'sg_2', 1, { startedAt: NOW + 9 })];
-  assert.equal(liveStatus(chat, undefined, two, nameOf), 'Ava, Mira: 2 of 5 parts working +1', 'one line per group');
+  assert.equal(liveStatus(undefined, two, nameOf), 'Ava, Mira: 2 of 5 parts working +1', 'one line per group');
 });
 
-test('the agent\'s ring and status line ignore its split runs; the sidebar counts them', () => {
+test('the agent\'s own run ignores its split runs, which still make it work; the sidebar counts them', () => {
   const previous = activity.value;
   try {
     activity.value = [splitEntry('run_s1', 'sg_1', 1), splitEntry('run_s2', 'sg_1', 2), activityEntry('run_main', { conversationId: 'c9' })];
-    assert.equal(liveByAgent.value.get('ag_mira')?.runId, 'run_main', 'the main turn, never a split\'s run');
+    assert.equal(ownRun('ag_mira')?.runId, 'run_main', 'the main turn, never a split\'s run');
     assert.equal(runningSplits.value.get('ag_mira'), 2);
     activity.value = [splitEntry('run_s1', 'sg_1', 1)];
-    assert.equal(liveByAgent.value.has('ag_mira'), false, 'only splits run: no main live entry');
+    assert.equal(ownRun('ag_mira'), undefined, 'only splits run: no own run');
+    assert.equal(isWorking('ag_mira'), true, 'but it works');
     assert.equal(runningSplits.value.get('ag_mira'), 1);
   } finally {
     activity.value = previous;

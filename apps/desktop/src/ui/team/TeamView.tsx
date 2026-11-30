@@ -4,7 +4,7 @@
 import { Header } from '../lib/header.tsx';
 import { agents, preferences } from '../lib/store.ts';
 import { teamHeadline } from './model.ts';
-import { liveByAgent } from './org-state.ts';
+import { isWorking } from '../lib/working.ts';
 import { TeamNav, teamNavHeader } from './TeamNav.tsx';
 
 export function TeamView() {
@@ -14,7 +14,7 @@ export function TeamView() {
       <Header zone="main" class="team-header" {...(sidebar ? { title: 'Team' } : teamNavHeader())} />
       <div class="team-scroll">
         <div class="team-overview">
-          <p class="team-headline tabular">{teamHeadline(agents.value, liveByAgent.value)}</p>
+          <p class="team-headline tabular">{teamHeadline(agents.value, isWorking)}</p>
           {!sidebar && <TeamNav />}
         </div>
       </div>

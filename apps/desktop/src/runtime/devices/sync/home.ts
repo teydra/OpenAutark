@@ -7,7 +7,8 @@
 // changes come back, employee.ts); 'employer' – this PC joined the other one as an employee (it receives those and
 // sends back only its person's own part). An agent homed on a PC linked here that
 // is no 'ceo' link (an employee's PC, a removed PC) keeps its turns here, only its device tools go there; one homed
-// on a PC this PC never linked runs on the CEO PC that knows it. A schedule fires on one PC only (firesHere).
+// on a PC this PC never linked runs on the CEO PC that knows it. An agent's schedule fires on one PC only (firesHere); the
+// person's posts on every PC of theirs, each post with a fixed id (scheduleFiresHere).
 // Umzug 21.11.2026: goesOn / standIn – which PC goes on with an agent whose PC is gone (takeover.ts acts on it; firesHere
 // arms the agent's schedules there): only one of the PCs the agent is at home on (Agent.homes), and this PC only when it
 // held the agent's complete, settled record when the contact broke (settledHere – kv 'sync.settled', kept by
@@ -19,6 +20,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Device } from '../../../shared/model/devices.ts';
+import { HUMAN_ID } from '../../../shared/ids.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { randomUUID } from 'node:crypto';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
@@ -73,8 +75,8 @@ export function homeElsewhere(services: Pick<RuntimeServices, 'db' | 'org'>, age
 /**
  * Whether a wake from another PC (its `origin.source`) says that PC compared the agent's SYSTEM.md standard ('standard') or
  * a prompt ('system-prompt:…') with its own release: the agent's home PC keeps both itself and wakes nobody for them
- * (org/standard.ts, context/prompt-updates.ts), so it is never news there. 25.11.2026 (ORENDA 16:31–16:42): a 0.3.9 PC
- * re-sent "New standard SYSTEM.md" at every link-up; the guard for prompts was lost with 0.3.18 and never covered 'standard'.
+ * (context/prompt-updates.ts), so it is never news there. Only a PC on a release from before the standard left SYSTEM.md
+ * (org/standard.ts) still sends 'standard': a 0.3.9 PC re-sent "New standard SYSTEM.md" at every link-up.
  */
 export const ownWake = (source: string | undefined): boolean => source === 'standard' || (source?.startsWith('system-prompt') ?? false);
 
@@ -193,10 +195,10 @@ function gone(services: Partial<Pick<RuntimeServices, 'db' | 'clock' | 'devices'
 }
 
 /**
- * Whether this PC fires a schedule: an agent's where the agent runs – or, Umzug 21.11.2026, where it would go on while its
- * PC is gone (standIn), so a schedule alone makes it go on there –, the person's on the CEO PC with the smallest id among
- * those that are not gone (24.11.2026: a fallback while the smaller PC is out, no fixed main PC; the one that fired is
- * stamped in the synced record – the post's meta.plannedAt, the to-do's ledger.ringedAt – so a PC coming back does not fire it twice).
+ * Whether this PC acts for `ownerId`: an agent's schedules where the agent runs – or, Umzug 21.11.2026, where it would go on
+ * while its PC is gone (standIn), so a schedule alone makes it go on there –, the person's to-do rings (tasks/watch.ts) on the
+ * CEO PC with the smallest id among those that are not gone (24.11.2026: a fallback while the smaller PC is out, no fixed
+ * main PC; the to-do's ledger.ringedAt in the synced record stamps the one that rang, so a PC coming back does not ring twice).
  */
 export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'> & Partial<Pick<RuntimeServices, 'clock' | 'devices'>>, ownerId: string): boolean {
   let agent = false;
@@ -204,4 +206,13 @@ export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'> & Partia
   if (agent) return !homeElsewhere(services, ownerId) || (services.clock !== undefined && services.devices !== undefined && standIn(services as Parameters<typeof standIn>[0], ownerId) === selfId(services.db));
   const self = selfId(services.db);
   return links(services.db).every(({ record, link }) => link.kind !== 'ceo' || record.id > self || gone(services, record));
+}
+
+/**
+ * Whether this PC fires a schedule of `ownerId`: an agent's on the one PC firesHere names; the person's posts on every PC
+ * that holds them – whichever is online sends, and a post's id comes from the schedule and its due time (schedules/fire.ts
+ * postKey), so two PCs that both send write the same message: one row after the sync, no leader to pick.
+ */
+export function scheduleFiresHere(services: Parameters<typeof firesHere>[0], ownerId: string): boolean {
+  return ownerId === HUMAN_ID || firesHere(services, ownerId);
 }

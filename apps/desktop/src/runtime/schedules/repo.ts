@@ -1,14 +1,22 @@
 // Repository for `schedules`.
 // Owns: row ↔ model mapping and the compare-and-swap "take this occurrence" statement that
 // prevents double fires (also across processes sharing the DB). B-044: who paused a schedule
-// (Schedule.pausedBy) is kept in the payload column's JSON under `pausedBy` – no column of its own.
+// (Schedule.pausedBy) is kept in the payload column's JSON under `pausedBy` – no column of its own. Due rows and the next due
+// time are read for all schedules, only the person's posts or every other (`Which` – the scheduler's settle hold).
 // Never: computes times or fires anything.
 
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import { nul, opt, optNumber } from '../store/rows.ts';
+import { withIntervalStart } from '../bridge/interval-start-1129.ts';
 import type { Schedule } from '../../shared/model/tasks.ts';
 
 type Row = Record<string, unknown>;
+
+/** Which due schedules: all, only the person's posts, or every other (the scheduler holds the person's posts after a start). */
+export type Which = 'all' | 'posts' | 'others';
+const POST = `owner_id = '${HUMAN_ID}' AND kind = 'message'`;
+const WHICH: Record<Which, string> = { all: '', posts: ` AND ${POST}`, others: ` AND NOT (${POST})` };
 
 /** The payload column: the payload plus who paused the schedule. */
 const payloadColumn = (s: Schedule) => toJson(s.pausedBy ? { ...s.payload, pausedBy: s.pausedBy } : s.payload);
@@ -17,7 +25,7 @@ export function toSchedule(row: Row): Schedule {
   const { pausedBy, ...payload } = json<Schedule['payload'] & { pausedBy?: unknown }>(row.payload, {}) ?? {};
   const schedule: Schedule = {
     id: String(row.id), ownerId: String(row.owner_id), kind: String(row.kind) as Schedule['kind'], title: String(row.title),
-    spec: json<Schedule['spec']>(row.spec, {}), payload,
+    spec: withIntervalStart(json<Schedule['spec']>(row.spec, {}), Number(row.created_at)), payload, // bridge 0.3.21
     runs: Number(row.runs), active: bool(row.active), createdAt: Number(row.created_at),
   };
   if (typeof pausedBy === 'string' && pausedBy) schedule.pausedBy = pausedBy;
@@ -59,13 +67,14 @@ export class ScheduleRepo {
 
   /**
    * Takes the occurrence `expectedNext` of a schedule: moves next_at forward and records the
-   * run in ONE conditional UPDATE. Only one caller can win for a given occurrence.
+   * run in ONE conditional UPDATE. Only one caller can win for a given occurrence. `spec`: the spec as read (bridge 0.3.21
+   * stores an old interval's start with it).
    */
-  take(id: string, expectedNext: number, update: { nextAt?: number; lastAt: number; addRuns: number; active: boolean; lease: string }): boolean {
+  take(id: string, expectedNext: number, update: { nextAt?: number; lastAt: number; addRuns: number; active: boolean; lease: string; spec: Schedule['spec'] }): boolean {
     return this.db.run(
-      `UPDATE schedules SET next_at = ?, last_at = ?, runs = runs + ?, active = ?, lease = ?
+      `UPDATE schedules SET next_at = ?, last_at = ?, runs = runs + ?, active = ?, lease = ?, spec = ?
        WHERE id = ? AND active = 1 AND next_at = ?`,
-      [nul(update.nextAt), update.lastAt, update.addRuns, int(update.active), update.lease, id, expectedNext],
+      [nul(update.nextAt), update.lastAt, update.addRuns, int(update.active), update.lease, toJson(update.spec), id, expectedNext],
     ).changes > 0;
   }
 
@@ -85,15 +94,15 @@ export class ScheduleRepo {
     ).map(toSchedule);
   }
 
-  due(now: number, limit = 100): Schedule[] {
+  due(now: number, limit = 100, which: Which = 'all'): Schedule[] {
     return this.db.all<Row>(
-      'SELECT * FROM schedules WHERE active = 1 AND next_at IS NOT NULL AND next_at <= ? ORDER BY next_at LIMIT ?',
+      `SELECT * FROM schedules WHERE active = 1 AND next_at IS NOT NULL AND next_at <= ?${WHICH[which]} ORDER BY next_at LIMIT ?`,
       [now, limit],
     ).map(toSchedule);
   }
 
-  nextAt(): number | undefined {
-    const row = this.db.get<{ t: number | null }>('SELECT MIN(next_at) AS t FROM schedules WHERE active = 1 AND next_at IS NOT NULL');
+  nextAt(which: Which = 'all'): number | undefined {
+    const row = this.db.get<{ t: number | null }>(`SELECT MIN(next_at) AS t FROM schedules WHERE active = 1 AND next_at IS NOT NULL${WHICH[which]}`);
     return row?.t === null || row?.t === undefined ? undefined : Number(row.t);
   }
 

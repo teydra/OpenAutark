@@ -7,8 +7,8 @@ import { input, onlyKeys, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {
-  table.add('pages.list', (_params, ctx) => listPages(ctx.services.paths.data));
-  table.add('pages.read', (params, ctx) => {
+  table.add('pages.list', 'open', (_params, ctx) => listPages(ctx.services.paths.data));
+  table.add('pages.read', 'open', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name']);
     return { html: pageHtml(ctx.services.paths.data, text(o, 'name', { max: 200 })) };

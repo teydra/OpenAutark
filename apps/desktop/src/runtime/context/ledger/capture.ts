@@ -7,7 +7,7 @@
 //                turn-attempt) → t; knowledge.open of a skill → s; files.read → f (the call's name and args from its tool_call row)
 //   reasoning    a closed block (live: false; a later authoritative text updates it) → r
 //   note         the 'Answer' parts (agents/publishing.ts) and commentary updates → a; the hand-over of a fold turn
-//                ({checkpoint: true, text}, agents/context-fold.ts) → c; my call voice's hand-over steered into the turn
+//                ({checkpoint: true, text}, context/ledger/fold.ts) → c; my call voice's hand-over steered into the turn
 //                ({relayed: {mode, chars}, text}, agents/dispatch-steer.ts) → a; a steer note
 //                ({steered: {upToSeq, fromSeq, conversationId?}}, agents/dispatch-steer.ts) → the steered lines of that chat as m items at that point
 // Origin = the attempt's engine and model (a failover attaches again with its own). The run is let go when it

@@ -29,6 +29,7 @@ import { checkNetHost, confirmHost } from '../../files/net-hosts.ts';
 import { writeAtomic } from '../../root/text-doc.ts';
 import { bad, input, onlyKeys, optId, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { filePath } from '../../security/rpc-needs.ts';
 
 /** Larger files are not sent to the editor (a plain text field stays usable up to here). */
 export const TEXT_MAX_BYTES = 2 * 1024 * 1024;
@@ -160,11 +161,11 @@ export function callerOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): PathC
 }
 
 export function register(table: HandlerTable): void {
-  table.add('files.readPath', (params, ctx) => onDevice(ctx, params, 'read', PATH_OPS.read), PATH_RULE);
-  table.add('files.writePath', (params, ctx) => onDevice(ctx, params, 'write', PATH_OPS.write), PATH_RULE);
-  table.add('files.listPath', (params, ctx) => onDevice(ctx, params, 'list', PATH_OPS.list), PATH_RULE);
+  table.add('files.readPath', filePath('read'), (params, ctx) => onDevice(ctx, params, 'read', PATH_OPS.read), PATH_RULE);
+  table.add('files.writePath', filePath('write'), (params, ctx) => onDevice(ctx, params, 'write', PATH_OPS.write), PATH_RULE);
+  table.add('files.listPath', filePath('read'), (params, ctx) => onDevice(ctx, params, 'list', PATH_OPS.list), PATH_RULE);
   // The person's answer to a network host's question: this PC may go there from now on. An agent's call is refused.
-  table.add('files.allowHost', (params, ctx) => {
+  table.add('files.allowHost', 'setup', (params, ctx) => {
     if (!('person' in callerOf(ctx))) throw new WorkforceError('forbidden', 'Only the person confirms a network host.');
     const o = input(params);
     onlyKeys(o, ['host']);

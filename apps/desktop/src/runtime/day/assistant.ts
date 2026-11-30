@@ -10,6 +10,7 @@
 // Owns: who the assistant is, those lines and that wake. Never: writes a to-do or picks a colleague's agent for the owner.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -22,8 +23,6 @@ import { nameOf } from '../tasks/give.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { dueText } from '../context/time.ts';
 import { dayZone } from './clock.ts';
-
-export const ASSISTANT_TEMPLATES: readonly string[] = ['secretary', 'ceo-assistant'];
 
 /** The member's name, when there is one. */
 function memberName(s: Partial<Pick<RuntimeServices, 'settings' | 'people'>>, ownerId: string): string | undefined {
@@ -55,9 +54,6 @@ const MAX_LINES = 30;
 
 export type AssistantDeps = Pick<RuntimeServices, 'org' | 'tasks' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'settings' | 'people' | 'db'>>;
 
-const isAssistant = (agent: Agent) => ASSISTANT_TEMPLATES.includes(agent.template ?? '') || ASSISTANT_TEMPLATES.includes(agent.mode);
-const isManager = (agent: Agent) => agent.mode === 'manager' || agent.template === 'manager';
-
 /** The member an agent works for: the first person up its chain ('human' at the top). */
 function memberOf(org: Pick<RuntimeServices['org'], 'get'>, agent: Agent): string {
   let current: Agent | undefined = agent;
@@ -85,7 +81,7 @@ export function personalAssistant(s: Pick<RuntimeServices, 'org'>, ownerId: stri
       .sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt)[0]?.id;
   } catch { privateSpace = undefined; }
   const manager = responsibleManager(s.org, privateSpace);
-  return manager && isManager(manager) && memberOf(s.org, manager) === HUMAN_ID ? manager : undefined;
+  return manager && isManager(manager, agents) && memberOf(s.org, manager) === HUMAN_ID ? manager : undefined;
 }
 
 /** The member's open to-dos and asks (theirs – the owner's: 'human' or none – "Only me" ones too), oldest first. */

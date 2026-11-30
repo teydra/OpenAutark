@@ -46,6 +46,7 @@ const search = defineTool<{ query?: string; kind?: MediaKind; chatId?: string; l
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Search media${args.query ? ` "${clip(args.query, 60)}"` : ''}`, args.chatId),
   async run(args, ctx) {
     const conversationId = args.chatId ? resolveChat(ctx, args.chatId, { read: true }) : undefined;
@@ -69,6 +70,7 @@ const describeMedia = defineTool<{ fileId: string; description: string; tags?: s
     required: ['fileId', 'description'], additionalProperties: false,
   },
   category: 'write_local',
+  needs: {},
   describe: (args) => internal(`Describe media ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`, mediaFileId(args.fileId)),
   async run(args, ctx) {
     const found = readableMedia(ctx, args.fileId, 'describe');
@@ -88,6 +90,7 @@ const transcribe = defineTool<{ fileId: string }>({
     required: ['fileId'], additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Transcribe media ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`, mediaFileId(args.fileId)),
   async run(args, ctx) {
     const found = readableMedia(ctx, args.fileId, 'transcribe');

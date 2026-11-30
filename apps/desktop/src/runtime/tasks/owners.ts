@@ -20,6 +20,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { PAUSED_REASON, isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import { keepsItsMembers, workRoomFor } from '../chat/direct.ts';
@@ -28,8 +29,6 @@ import { giveTask, nameOf, tell } from './give.ts';
 
 
 type OrgView = Pick<OrgService, 'get' | 'list' | 'managers'>;
-
-const isManager = (agent: Agent) => agent.mode === 'manager' || agent.template === 'manager';
 
 /** Only the human, the system or a (current) member of the chat may bring an agent into it (no chat: nobody is brought in). */
 export function mayBringIn(t: TaskServiceImpl, conversationId: string | undefined, by: string): boolean {
@@ -74,7 +73,7 @@ export function successorFor(org: OrgView, agentId: string): Agent | undefined {
 export function responsibleManager(org: OrgView, spaceId?: string): Agent | undefined {
   const manager = rankedManagers(org, spaceId, undefined, !spaceId)[0];
   if (manager) return manager;
-  const rank = (agent: Agent) => (agent.mode === 'secretary' || agent.template === 'secretary' ? 0 : 1) * 2 + (org.managers(agent.id).length ? 1 : 0);
+  const rank = (agent: Agent) => (isAssistant(agent) ? 0 : 1) * 2 + (org.managers(agent.id).length ? 1 : 0);
   return org.list()
     .filter(agent => !agent.archivedAt)
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
@@ -85,8 +84,9 @@ export function responsibleManager(org: OrgView, spaceId?: string): Agent | unde
  * within a rank; `topFirst` puts the shallowest first across ranks).
  */
 function rankedManagers(org: OrgView, space: string | undefined, exclude?: string, topFirst = false): Agent[] {
-  return org.list()
-    .filter(agent => agent.id !== exclude && !agent.archivedAt && isManager(agent))
+  const all = org.list();
+  return all
+    .filter(agent => agent.id !== exclude && !agent.archivedAt && isManager(agent, all))
     .map(agent => {
       const depth = org.managers(agent.id).length;
       const rank = space && agent.spaceId === space ? 0 : !agent.spaceId ? 1 : depth === 0 ? 2 : 3;

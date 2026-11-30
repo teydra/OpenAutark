@@ -11,10 +11,11 @@
 // and the runtime tells it who set it (models.setPolicy stores pinBy). Then the agent's two files that open in
 // the pane's file tab (SYSTEM.md, last-prompt.md; B-081: a missing SYSTEM.md opens in the editor, a missing
 // last-prompt.md on the not-found page), the agent folder with its skills (the agent and the AI write
-// SKILL.md files; here only their names and "Open folder") and the schedules it owns (each row has the schedule menu:
-// pause or resume, delete) – F06: the active ones by their next run, the paused ones under one fixed "Paused (n)" toggle
-// at the end (opening it only adds rows below), ended one-shots not at all (tasks/schedule-state.ts; Chat details
-// still lists them as "Ended"). Owner 15.11.2026: "From you" – the agent's HUMAN.md as one fixed-height field the person
+// SKILL.md files; here only their names and "Open folder") and the schedules it owns – its notes and posts, the person's
+// one place for them (Settings › Scheduled holds the person's own): the next three by their next run, the rest (later
+// ones, then the paused) under one fixed "More (n)" toggle at the end (opening it only adds rows below), ended one-shots
+// not at all (tasks/schedule-state.ts; Chat details still lists them as "Ended"); each row's Edit opens the schedule editor
+// (settings/ScheduleDialog.tsx) and its menu pauses, resumes, edits or cancels. Owner 15.11.2026: "From you" – the agent's HUMAN.md as one fixed-height field the person
 // edits (saved when it loses focus, agents.setHuman); it stands last in the agent's prompt and nothing but the person
 // changes it; HUMAN.md also opens as a file. Nothing else is set here – whom it reports to, effort limits or budgets are things the AI
 // changes on request. Both model rows are always there, each with its one-line hint and its value slot, so nothing
@@ -39,15 +40,18 @@ import { isChatModel } from '../lib/model-fit.ts';
 import { modelShortName, nameWithSource } from '../lib/model-name.ts';
 import { modelLine, shownOf, temperatureTitle, withTemperature } from '../chat/live-text.ts';
 import { AUTO } from '../lib/route-preview.ts';
-import { liveByAgent } from './org-state.ts';
+import { ownRun, ownRuns } from '../lib/working.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { openFileTab, pathMenu } from '../workspace/file-tabs.ts';
-import { fullDate } from '../lib/format.ts';
+import { plainPreview } from '../lib/format.ts';
 import { toastError } from '../lib/toasts.ts';
 import { skillTitle } from './agent-core-model.ts';
 import { ensureSchedules, scheduleMenu, schedules } from '../tasks/schedules.ts';
-import { agentSchedules, scheduleState } from '../tasks/schedule-state.ts';
+import { agentSchedules } from '../tasks/schedule-state.ts';
+import { scheduleText } from '../tasks/schedule-edit.ts';
+import { rowHint } from '../settings/ScheduledPage.tsx';
+import { ScheduleDialog } from '../settings/ScheduleDialog.tsx';
 
 function Section(props: { title: string; action?: ComponentChildren; children: ComponentChildren }) {
   return (
@@ -77,7 +81,7 @@ type Route = Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'temperature
 function NowRow(props: { agent: Agent; readOnly: boolean }) {
   const { agent } = props;
   const agentId = agent.id;
-  const live = liveByAgent.value.get(agentId);
+  const live = ownRun(agentId);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string | undefined>(); // the model whose timing is being chosen ('' = Auto never gets here)
@@ -94,7 +98,7 @@ function NowRow(props: { agent: Agent; readOnly: boolean }) {
         const route: Route = { model: run.model, effort: run.effort, temperature: run.route?.temperature, temperatureSent: run.route?.temperatureSent };
         // while a live run shows, its route (the effect below) stays the newer one; otherwise the answer replaces it, so a
         // turn run while this page was disconnected shows after the reconnect
-        setLast((seen) => (liveByAgent.peek().get(agentId)?.model ? seen ?? route : route));
+        setLast((seen) => (ownRuns.peek().get(agentId)?.model ? seen ?? route : route));
       })
       .catch(() => undefined);
     return () => { alive = false; };
@@ -238,30 +242,36 @@ function FolderSection(props: { agent: Agent }) {
   );
 }
 
-function ScheduleRow(props: { item: Schedule }) {
+/** One of the agent's schedules: its words, where, rule and next run (Settings' row hint); Edit opens the schedule editor. */
+function ScheduleRow(props: { item: Schedule; onEdit: () => void }) {
   const { item } = props;
-  const menu = useContextMenu(() => scheduleMenu(item));
-  const state = scheduleState(item);
-  const hint = state === 'next' ? `Next ${fullDate(item.nextAt!)}` : state === 'none' ? 'No next run' : 'Paused';
-  return <Row label={item.title} hint={hint} menu={menu} />;
+  const editable = can('schedules.update');
+  const menu = useContextMenu(() => scheduleMenu(item, editable ? props.onEdit : undefined));
+  return (
+    <Row label={plainPreview(scheduleText(item), 120)} hint={rowHint(item, true)} menu={menu}>
+      {editable && <button type="button" class="text-button" aria-haspopup="dialog" onClick={props.onEdit}>Edit</button>}
+    </Row>
+  );
 }
 
-/** F06: the active schedules by their next run; the paused ones under one fixed "Paused (n)" toggle at the end. */
+/** The agent's own schedules: the next three by their next run; the rest – later ones, then the paused – under one fixed "More (n)" toggle. */
 function SchedulesSection(props: { agentId: string }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Schedule | null>(null);
   useEffect(() => { ensureSchedules(); }, []);
-  const { active, paused } = agentSchedules(schedules.value, props.agentId);
-  if (!active.length && !paused.length) return null;
+  const { next, more } = agentSchedules(schedules.value, props.agentId);
+  if (!next.length && !more.length) return null;
   return (
     <Section title="Schedules">
-      {active.map((item) => <ScheduleRow key={item.id} item={item} />)}
-      {paused.length > 0 && (
+      {next.map((item) => <ScheduleRow key={item.id} item={item} onEdit={() => setEditing(item)} />)}
+      {more.length > 0 && (
         <button type="button" class="agent-fold-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'caret-down' : 'caret-right'} size={12} />
-          <span>Paused ({paused.length})</span>
+          <span>More ({more.length})</span>
         </button>
       )}
-      {open && paused.map((item) => <ScheduleRow key={item.id} item={item} />)}
+      {open && more.map((item) => <ScheduleRow key={item.id} item={item} onEdit={() => setEditing(item)} />)}
+      <ScheduleDialog target={editing} onClose={() => setEditing(null)} />
     </Section>
   );
 }

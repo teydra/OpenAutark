@@ -27,9 +27,10 @@ import { hasPerson, steerOther, steerRelay, steerTurn, type SteerResult } from '
 import type { FoldRetries } from './dispatch-fold.ts';
 import { noteDeferred } from './dispatch-boundary.ts';
 import { abortTurn, type RunEntry, type RunningTurns, type TurnDeps } from './dispatch-runs.ts';
-import { personLine } from './context-fold.ts';
 
 export const SETTLE_MS = 5000;
+/** How many unseen lines of a chat are read to see whether one of them is the person's. */
+const UNSEEN_LINES = 50;
 
 /** The dispatcher's lines for a running turn (dispatcher.ts hands its calls here). */
 export class IncomingLines {
@@ -66,8 +67,6 @@ export class IncomingLines {
     // wakes for later. The task's own wake comes from the task service, a message needs the chat's wake.
     this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), taskId ? { conversationId, taskId } : { conversationId, person: hasPerson(services, conversationId) }));
     if (!taskId) services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: `chat:${conversationId}` });
-    // A context fold's turn is cut only by a person's line for me (fold() above did that); this chat (task) runs right after it.
-    if (live?.reason === 'fold') return;
     const current = this.runs.get(agentId);
     // Interrupt other work: a turn that started in this chat while we tried to steer already reads
     // the new message; urgent task work cuts off only less urgent work (yields).
@@ -102,8 +101,7 @@ export class IncomingLines {
    */
   async hear(agentId: string, conversationId: string): Promise<boolean> {
     const entry = this.runs.get(agentId);
-    // A line for someone else never cuts a context fold's turn: I would get no turn after it, and the fold would be lost.
-    if (!entry || entry.controller.signal.aborted || entry.reason === 'fold') return false;
+    if (!entry || entry.controller.signal.aborted) return false;
     return (await this.fold(entry, conversationId)) === 'all';
   }
 
@@ -119,28 +117,28 @@ export class IncomingLines {
 
   /** B-080: the unseen lines of `conversationId` into `entry`'s running turn – its own chat or another – one fold at a time per chat, a refused one tried again (dispatch-fold.ts). */
   private fold(entry: RunEntry, conversationId: string): Promise<SteerResult> {
-    if (entry.reason === 'fold') {
-      // A context fold's turn takes no line. A person's line for me goes first: it cuts the fold at its next tool boundary
-      // (nothing is marked then) and runs as its own turn; a colleague's line, also a push line, waits the one turn the fold
-      // takes. hear() never comes here with a fold: a line for someone else leaves it running.
-      // Only a person's line since the fold started counts: an older one (a quiet line) was weighed before it began.
-      if (personLine(this.deps.services(), entry.agentId, conversationId, { since: entry.startedAt })) {
-        entry.boundary.at(() => { if (!entry.controller.signal.aborted) abortTurn(entry, 'Interrupted by a line of the person.', 'urgent', 'release'); });
-      }
-      return Promise.resolve('held');
-    }
     const services = this.deps.services();
     // Only a person's line after what this turn already took (its input, its steered lines, its folds of another chat):
     // the line that started the turn never ends its wait again.
     const taken = entry.conversationId === conversationId
       ? Math.max(entry.control.lastSeq, entry.control.steeredSeq)
       : entry.control.others?.get(conversationId)?.seq ?? 0;
-    if (personLine(services, entry.agentId, conversationId, { seq: taken })) this.endWait(entry);
+    if (this.personLine(entry.agentId, conversationId, taken)) this.endWait(entry);
     const stillRunning = () => this.runs.get(entry.agentId) === entry && !entry.controller.signal.aborted;
     const attempt = () => (entry.conversationId === conversationId
       ? steerTurn(services, entry, conversationId, stillRunning)
       : steerOther(services, entry, conversationId, stillRunning));
     return this.folds.fold(`${entry.agentId}:${conversationId}`, attempt, stillRunning);
+  }
+
+  /** Whether a line of a person waits unseen for the agent in that chat after `taken` (a colleague's line does not count). */
+  private personLine(agentId: string, conversationId: string, taken: number): boolean {
+    try {
+      const chats = this.deps.services().chats;
+      const member = chats.members(conversationId).find((item) => item.memberId === agentId && !item.leftAt);
+      return chats.messages(conversationId, { afterSeq: Math.max(member?.readSeq ?? 0, taken), limit: UNSEEN_LINES })
+        .some((message) => message.authorKind === 'human' && message.kind !== 'status' && message.state !== 'streaming');
+    } catch { return true; }
   }
 
   /**
@@ -150,7 +148,7 @@ export class IncomingLines {
    */
   async relay(agentId: string, conversationId: string, text: string, mode: 'now' | 'next'): Promise<boolean> {
     const entry = this.runs.get(agentId);
-    if (!entry || entry.controller.signal.aborted || entry.reason === 'fold') return false;
+    if (!entry || entry.controller.signal.aborted) return false;
     const services = this.deps.services();
     if (mode === 'now') this.endWait(entry);
     const steered = await steerRelay(services, entry, text, mode, () => this.runs.get(agentId) === entry && !entry.controller.signal.aborted);

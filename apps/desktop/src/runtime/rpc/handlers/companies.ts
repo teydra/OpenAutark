@@ -23,6 +23,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { MeshApi } from '../extras.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { LEFT } from '../../devices/away.ts';
+import { crossCompany } from '../../security/rpc-needs.ts';
 
 /** How long companies.list with facts waits for each other company's own. */
 const FACTS_MS = 3_000;
@@ -40,14 +41,14 @@ function absolute(o: Record<string, unknown>, key: string): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('companies.list', async (params, ctx) => {
+  table.add('companies.list', 'open', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['facts']);
     const { app } = ctx.services.host;
     const companies = withOwnFacts(ctx.services, listCompanies(app));
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
-  table.add('companies.remove', async (params, ctx) => {
+  table.add('companies.remove', crossCompany, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     if (!('id' in o)) bad('id', 'a company id from companies.list, or null for the first company');
@@ -60,7 +61,7 @@ export function register(table: HandlerTable): void {
     const name = all.find((item) => item.id === id)?.label;
     return host.removeCompany({ id, ...(name ? { name } : {}) });
   });
-  table.add('companies.export', async (params, ctx) => {
+  table.add('companies.export', 'person-secure', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'dir']);
     const dir = absolute(o, 'dir');
@@ -75,12 +76,12 @@ export function register(table: HandlerTable): void {
     const name = entry?.label ?? ctx.services.settings.get().profile?.company ?? '';
     return exportCompany(ctx.services, (folder) => ctx.extras.portability.backup(folder), dir, name);
   });
-  table.add('companies.import', (params, ctx) => {
+  table.add('companies.import', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['path']);
     return importCompany(ctx.services, absolute(o, 'path'));
   });
-  table.add('companies.open', (params, ctx) => {
+  table.add('companies.open', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'create', 'start']);
     const id = o.id === undefined ? null : companyId(o.id);
@@ -90,7 +91,7 @@ export function register(table: HandlerTable): void {
     if (!host.openCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
     return host.openCompany(create ? { id, create, ...(start ? { start } : {}) } : { id });
   });
-  table.add('companies.tool', async (params, ctx) => {
+  table.add('companies.tool', 'setup', async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name', 'args', 'agentId', 'agentName', 'runId', 'mode', 'from']);
     const call = {

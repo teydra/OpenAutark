@@ -71,6 +71,7 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
     additionalProperties: false,
   },
   category: 'read',
+  needs: {},
   describe: (args, ctx) => internal('Read chat', args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
     const conversationId = resolveChat(ctx, args.chatId, { read: true });
@@ -116,6 +117,7 @@ const listChats = defineTool<{ search?: string }>({
   description: "Lists the chats I am in with id, title, members and open tasks. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above; thread: it answers one message.",
   inputSchema: { type: 'object', properties: { search: { type: 'string', description: 'Words of the title.' } }, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List chats'),
   async run(args, ctx) {
     const chats = ctx.services.chats.list({ forMember: ctx.agent.id, search: args.search, includeHidden: true });
@@ -135,6 +137,7 @@ const searchChats = defineTool<{ query: string; chatId?: string; limit?: number 
   description: 'Searches the messages of all my chats; each hit comes back as its chat line.',
   inputSchema: { type: 'object', properties: { query: { type: 'string', minLength: 1 }, chatId: { type: 'string', description: 'One chat; default all of mine.' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['query'], additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: (args) => internal(`Search chats for "${clip(args.query, 60)}"`),
   async run(args, ctx) {
     if (args.chatId) resolveChat(ctx, args.chatId, { read: true });

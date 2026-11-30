@@ -1,6 +1,7 @@
 // Org tools: who is in the company and editing agents (hiring, templates and archiving: agents-org.ts; giving work to a
 // colleague is tasks.add / tasks.update for).
-// Owns: agents.list (each agent with its avatar kind and palette colour, B-044),
+// Owns: agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
+// has a running run – chat/live.ts allActivity –, else idle),
 // agents.update (including the PC an agent works on, `device`, B-044 its home project – `home`, agent-home.ts –, who a report reports to, its space,
 // its avatar colour, emoji or – B-044 – a portrait its own run made (rules: agent-avatar.ts), its speaking voice – MM3 – and a start model (`model`) checked against the
 // catalog: exact id, bare provider model id or name, stored as the catalog id, a model several
@@ -29,6 +30,7 @@ import type { Effort } from '../../../shared/model/providers.ts';
 import { paletteIndex } from '../../org/avatar.ts';
 import { homeElsewhere, isCeoPc, liveHomes, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
 import { moveRefused, movingMyself } from '../../agents/move.ts';
+import { allActivity } from '../../chat/live.ts';
 
 /** Review L3: what agents.update says when a part of my work tries to change my own PC. */
 export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from a part of my work – this part goes on where it is.';
@@ -48,15 +50,17 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status. What one of them or I really did lately is in agents.log.',
   inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List agents'),
   async run(args, ctx) {
     const agents = ctx.services.org.list({ includeArchived: args.includeArchived }).filter((agent) => !args.team || agent.team === args.team);
     const spaceNames = new Map(ctx.services.org.spaces().map((space) => [space.id, space.name]));
     const severalPcs = otherPcs(ctx); // 21.11.2026: with another PC linked, every colleague names its PC – the same rule as the app's "Runs on"
+    const working = new Set(allActivity(ctx.services.bus, ctx.services.dispatcher.activity()).map((run) => run.agentId)); // a running run, here or on another own PC
     const local = agents.map((agent) => ({
       id: agent.id, name: agent.name, role: agent.role, team: agent.team, managerId: agent.managerId,
       spaceId: agent.spaceId, space: agent.spaceId ? spaceNames.get(agent.spaceId) : undefined,
-      mode: agent.mode, status: agent.status, note: agent.statusNote, me: agent.id === ctx.agent.id || undefined,
+      mode: agent.mode, status: agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : 'idle', me: agent.id === ctx.agent.id || undefined,
       worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
       avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
     }));
@@ -89,7 +93,7 @@ const updateAgent = defineTool<UpdateArgs>({
     type: 'object',
     properties: {
       agentId: { type: 'string' }, name: { type: 'string', minLength: 1, maxLength: 60 }, role: { type: 'string', maxLength: 120 },
-      instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: "# How I work", my role and what I have here (the app keeps the standard comment at its end).' },
+      instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: my role and what I have here (the app puts the standard "# How I work" on top of it each turn; my own "# How I work" as its first part stands instead).' },
       mode: { type: 'string', description: 'Default mode.' }, skills: { type: 'array', items: { type: 'string' }, maxItems: 50, description: "Skills beyond its mode's." },
       team: { type: 'string' },
       effort: { type: 'string', enum: ['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'], description: "For all its turns; auto: each turn's work sets it. One hard step or task I raise with model.set." },
@@ -106,6 +110,7 @@ const updateAgent = defineTool<UpdateArgs>({
     additionalProperties: false,
   },
   category: 'agents',
+  needs: { more: (args, ctx) => (typeof args.agentId === 'string' && args.agentId.trim() && args.agentId.trim() !== ctx.agentId ? [{ capability: 'team' }] : []) }, // another agent: team
   describe: (args, ctx) => {
     const id = args.agentId ?? ctx.agent.id;
     const reason = args.reason?.trim();

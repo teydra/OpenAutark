@@ -26,6 +26,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     description: 'Finds elements on the page by words of their role, name or text, with refs. Only the matching snapshot lines come back.',
     inputSchema: { type: 'object', properties: { query: { type: 'string', minLength: 1, maxLength: 200, description: 'e.g. "button send".' }, ...ON }, required: ['query'], additionalProperties: false },
     category: 'read', ...device,
+    needs: { gate: 'web', web: 'tab' },
     describe: (args) => read(`Find "${args.query.slice(0, 80)}" on the browser page`),
     async run(args, ctx) {
       const place = places.use(ctx, args);
@@ -45,6 +46,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     description: "Returns a tab's console messages and uncaught errors since it opened, newest last.",
     inputSchema: { type: 'object', properties: { pattern: { type: 'string', maxLength: 200 }, errorsOnly: { type: 'boolean' }, limit: LIMIT, ...ON }, additionalProperties: false },
     category: 'read', ...device,
+    needs: { gate: 'web', web: 'tab' },
     describe: () => read('Read the browser console'),
     async run(args, ctx) {
       const place = places.use(ctx, args);
@@ -62,6 +64,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     description: "Lists a tab's network requests since it opened, or shows one with its body. Cookies and auth headers stay out.",
     inputSchema: { type: 'object', properties: { urlPattern: { type: 'string', maxLength: 300 }, failedOnly: { type: 'boolean' }, limit: LIMIT, requestId: { type: 'string', maxLength: 40, description: 'One request with its body.' }, ...ON }, additionalProperties: false },
     category: 'read', ...device,
+    needs: { gate: 'web', web: 'tab' },
     describe: (args) => read(args.requestId ? `Read browser request ${args.requestId}` : 'List browser requests'),
     async run(args, ctx) {
       const place = places.use(ctx, args);
@@ -79,6 +82,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     description: 'Evaluates a JavaScript expression in the page and returns its JSON result. It is for debugging; I act with browser.act and read with browser.find or snapshot.',
     inputSchema: { type: 'object', properties: { expression: { type: 'string', minLength: 1, maxLength: 4000 }, ...ON }, required: ['expression'], additionalProperties: false },
     category: 'device', ...device,
+    needs: { gate: 'web' },
     describe: (args) => ({ summary: `Run a script in the browser page: ${args.expression.replace(/\s+/g, ' ').slice(0, 120)}`, reversible: false, external: false }),
     async run(args, ctx) {
       const place = places.use(ctx, args);
@@ -104,6 +108,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
       additionalProperties: false,
     },
     category: 'read', ...device,
+    needs: { gate: 'web', web: 'tab' },
     describe: () => read('Wait for the browser page'),
     async run(args, ctx) {
       const condition: WaitFor = { text: args.text, url: args.url, change: args.change, idle: args.idle, timeoutMs: args.timeoutMs };

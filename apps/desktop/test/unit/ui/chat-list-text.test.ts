@@ -26,7 +26,7 @@ const NAMES: Record<string, string> = { ag_mira: 'Mira', ag_ava: 'Ava' };
 const nameOf = (id: string) => NAMES[id];
 
 /**
- * The chat's row as the list shows it: since Einfach-Runde 29.11.2026 the preview is read from the chat's own line list
+ * The chat's row as the list shows it: the preview is read from the chat's own line list
  * (store.ts newestLine), so `last` – the newest line – is put there instead of into the summary (`text` '' is a streaming line).
  */
 function chat(over: Partial<Omit<ConversationSummary, 'last'>> & { newest?: { text: string; authorId: string } } = {}): ConversationSummary {
@@ -36,24 +36,22 @@ function chat(over: Partial<Omit<ConversationSummary, 'last'>> & { newest?: { te
     attachments: [], mentions: [], priority: 'normal', state: last.text ? 'final' : 'streaming', silent: false, meta: {}, createdAt: 1,
   }] : [];
   const members = ['human', 'ag_mira', 'ag_ava'].map((memberId) => ({ memberId, kind: memberId === 'human' ? 'human' : 'agent' }));
-  return { id: 'c1', title: 'Launch', members, working: [], ...rest } as unknown as ConversationSummary;
+  return { id: 'c1', title: 'Launch', members, ...rest } as unknown as ConversationSummary;
 }
 
 test('rowPreview: the sender in groups, never a bare "Name:" for a message without text yet', () => {
   assert.equal(rowPreview(chat({ newest: { text: 'Draft is **ready**', authorId: 'ag_mira' } }), nameOf), 'Mira: Draft is ready');
   assert.equal(rowPreview(chat({ newest: { text: 'ok', authorId: 'human' } }), nameOf), 'You: ok');
-  assert.equal(rowPreview(chat({ newest: { text: '', authorId: 'ag_mira' }, working: ['ag_mira'] }), nameOf), 'Mira is working…');
   assert.equal(rowPreview(chat({ newest: { text: '', authorId: 'ag_mira' } }), nameOf), '', 'done without text: an empty line, no "Mira:"');
   assert.equal(rowPreview(chat({ draft: 'my _draft_' }), nameOf), 'Draft: my draft');
 });
 
 test('rowPreview: while agents work on a message without text, the chat header\'s live line (one source for who works)', () => {
   const live = () => 'Ava: running a command, Mira: running a command';
-  const working = chat({ newest: { text: '', authorId: 'ag_mira' }, working: ['ag_mira', 'ag_ava'] });
-  assert.equal(rowPreview(working, nameOf, live), 'Ava: running a command, Mira: running a command');
-  assert.equal(rowPreview(working, nameOf, () => ''), 'Mira is working…', 'no live line yet: the writer');
-  assert.equal(rowPreview(chat({ newest: { text: '', authorId: 'ag_mira' } }), nameOf, live), '', 'nobody works: no live line');
-  assert.equal(rowPreview(chat({ newest: { text: 'ok', authorId: 'ag_ava' }, working: ['ag_ava'] }), nameOf, live), 'Ava: ok', 'a message with text stays the preview');
+  const empty = chat({ newest: { text: '', authorId: 'ag_mira' } });
+  assert.equal(rowPreview(empty, nameOf, live), 'Ava: running a command, Mira: running a command');
+  assert.equal(rowPreview(empty, nameOf, () => ''), '', 'nobody works (the line from the running runs is empty): nothing');
+  assert.equal(rowPreview(chat({ newest: { text: 'ok', authorId: 'ag_ava' } }), nameOf, live), 'Ava: ok', 'a message with text stays the preview');
 });
 
 test('markRanges: every query word (2+ characters, any case), merged and in order', () => {

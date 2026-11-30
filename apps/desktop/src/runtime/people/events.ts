@@ -137,9 +137,9 @@ export function personView(s: Services, scope: PersonScope, event: EventName, da
 }
 
 /**
- * Agents' live work as a person sees it: only agents they see as colleagues; in their chats with the
- * status line, elsewhere only "working" (no chat, task or note). B-057: a split's live work only in their
- * chats (elsewhere it would read as one more turn of the agent).
+ * Agents' running runs as a person sees them: only agents they see as colleagues; in their chats with the status line
+ * and step, its `chats` narrowed to theirs; elsewhere only "working" (no chat, task, note or step). B-057: a split's live
+ * work only in their chats (elsewhere it would read as one more turn of the agent).
  */
 export function personActivity(s: Services, self: string, active: readonly AgentActivity[]): AgentActivity[] {
   const person = personOf(s, self);
@@ -147,9 +147,10 @@ export function personActivity(s: Services, self: string, active: readonly Agent
   const chats = chatIdsOf(s.db, self);
   const ceo = isCeo(s.db, self); // F13: the status lines of every company chat too
   const sees = visibleAgents(s.db, person);
+  const theirs = (chat: string | null | undefined): chat is string => Boolean(chat) && (chats.has(chat!) || (ceo && companyChat(s.db, chat!)));
   return active.filter((entry) => sees(s.org?.get(entry.agentId))).flatMap((entry) => {
-    const chat = activityChat(s, entry);
-    if (chat && (chats.has(chat) || (ceo && companyChat(s.db, chat)))) return [{ ...entry }];
+    const visible = [...new Set([...(entry.chats ?? []), activityChat(s, entry)])].filter(theirs);
+    if (visible.length) return [{ ...entry, chats: visible, ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
     return entry.split ? [] : [{ agentId: entry.agentId, runId: entry.runId, note: '', startedAt: entry.startedAt }];
   });
 }

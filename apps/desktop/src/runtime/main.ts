@@ -22,10 +22,8 @@ import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts'
 import { keepOwnerDirects } from './chat/direct.ts';
 import { recordStart } from './tasks/recover-notes.ts';
 import { sendUpdateNote } from './system/update-note.ts';
-import { AgentRepo } from './store/agents.ts'; // B-059 #21
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewPromptOverrides } from './context/prompt-updates.ts';
-import { startStandards } from './org/standard.ts';
 import { runSecureWeb1125 } from './bridge/secure-web-1125.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
@@ -89,12 +87,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // ---- reconciliation after a crash, update or power loss (before anything runs)
   const stopped = s.chats.reconcileStreaming();
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels
-  const runs = s.runs.reconcile();
+  const runs = s.runs.reconcile(); // runs left 'running' end 'interrupted'; nobody works now – the dispatcher's map starts empty
   const wakes = s.wakes.reconcile();
-  // B-059 #21: no turn runs yet – a 'working'/'waiting' status and step note left from before are stale.
-  let idled = 0;
-  try { idled = new AgentRepo(s.db).resetBusy(s.clock.now()); } catch (error) { log.warn('agent statuses not reset', { error: String(error) }); }
-  log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, idled });
+  log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes });
   // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
   try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
   // First run: the Manager. B-050 K1 (Nachtrag Runde 4): the owner's default 1:1 with every active agent – the Manager's
@@ -107,7 +102,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   runSecureWeb1125(s); // 25.11.2026: Secure mode's web 'yes' becomes 'chosen' once (deleted with the bridge)
   reviewPromptOverrides(s); // an own prompt file follows the release while untouched; an edited one gets one review
   s.prompts?.invalidate();
-  const offStandards = startStandards(s); // every SYSTEM.md keeps the team's standard as its last comment (owner 14.11.2026)
   // Demo/test mode: one account served by the deterministic fake engine, so the app works offline.
   if (options.fakeEngine && !s.accounts.list().some((account) => account.provider === 'compatible')) {
     await s.accounts.add({ provider: 'compatible', label: 'Demo engine', baseUrl: 'http://127.0.0.1:9/v1', demoEngine: true });
@@ -163,7 +157,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       powerOff();
       offCliUpdate();
       offDirects();
-      offStandards();
       offPeerOpened();
       sync.stop();
       offBackWake();

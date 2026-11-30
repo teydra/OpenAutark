@@ -7,7 +7,8 @@
 //   it; the app replacing such a file keeps it once as SYSTEM.rejected.md;
 // - a deleted SYSTEM.md keeps the text read last while the app runs (with a notice) and is written again from it when the
 //   watcher hands the removal over (never dropped); removed while the app was closed there is none until the file is
-//   back, and the standard comment is not written into its place (it would be the newer file on every linked PC);
+//   back, and an edit of nothing but the old standard comment is not written into its place (it would be the newer file on
+//   every linked PC);
 //   an empty file means no instructions; the old agents.instructions column is never read;
 // - the data folder watcher hands SYSTEM.md and Main Skill changes under agents/ over (temporary files ignored).
 // Owns: these assertions only. Never: real timers beyond a debounce of 1 ms, or the person's folders.
@@ -18,7 +19,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import path from 'node:path';
 import { REJECTED_FILE } from '../../../src/runtime/agent-core/service.ts';
 import { classify } from '../../../src/runtime/agent-core/watch.ts';
-import { syncStandard } from '../../../src/runtime/org/standard.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { coreFixture, fakeWatch, skillMd } from './fixture.ts';
 
@@ -189,37 +189,33 @@ test('a SYSTEM.md (or its folder) removed while the app runs is written again fr
   } finally { f.cleanup(); }
 });
 
-test('no usable SYSTEM.md on disk (removed or a problem file while the app was closed, a linked PC\'s still on its way): the standard comment is not written in its place', () => {
+test('no usable SYSTEM.md on disk (removed or a problem file while the app was closed, a linked PC\'s still on its way): an edit of only the old standard comment writes nothing in its place', () => {
   const f = coreFixture();
   try {
     f.org.setCoreFiles(f.core);
     const writer = f.org.create({ name: 'Writer', instructions: 'Mine.', createdBy: 'human' });
-    const s = {
-      db: f.db, org: f.org, log: f.log, agentCore: f.core, clock: f.time,
-      settings: { get: () => ({ profile: { name: 'Ada' }, permissions: {} }) }, prompts: { text: () => 'The standard.' },
-    } as unknown as Parameters<typeof syncStandard>[0];
+    const comment = '<!-- Autark standard: agent · 0123abcd\nThe standard.\n\n# How I work\nThe standard text.\n-->';
     rmSync(f.file(writer.id));
     const again = f.restart(); // nothing read in this run
     f.org.setCoreFiles(again);
     again.start();
-    Object.assign(s, { agentCore: again });
     assert.equal(again.inUse(writer.id), false);
-    assert.equal(syncStandard(s, f.org.require(writer.id)), 'same');
+    f.org.update(writer.id, { instructions: comment }, { by: 'human' });
     assert.equal(existsSync(f.file(writer.id)), false, 'a file with only the comment would be the newer one for the file sync');
     assert.equal(again.info(writer.id, false).notice?.problem, 'missing', 'its own folder lost the file: named');
     writeFileSync(f.file(writer.id), 'x'.repeat(60_001)); // grown past the limit while the app was closed
-    assert.equal(syncStandard(s, f.org.require(writer.id)), 'same');
+    f.org.update(writer.id, { instructions: comment }, { by: 'human' });
     assert.equal(statSync(f.file(writer.id)).size, 60_001, 'the file is not pushed aside for a comment');
-    writeFileSync(f.file(writer.id), 'Mine.\n'); // the linked PC's file arrives, the person fixes theirs
-    assert.equal(syncStandard(s, f.org.require(writer.id)), 'quiet');
-    assert.match(read(f.file(writer.id)), /^Mine\.\n\n<!-- Autark standard: agent · /, 'then the comment follows the real text');
+    writeFileSync(f.file(writer.id), `Mine.\n\n${comment}\n`); // the linked PC's file arrives (an older release's, with its comment)
+    assert.equal(f.org.instructions(writer.id), `Mine.\n\n${comment}`);
+    f.org.update(writer.id, { instructions: `${f.org.instructions(writer.id)}\n\nMore.` }, { by: 'human' });
+    assert.equal(read(f.file(writer.id)), 'Mine.\n\nMore.\n', 'the next write of the real text drops the old comment');
     // An agent without a folder here (a linked PC's files still on their way, a company's agent on an employee's PC): nothing is missing.
     f.org.setCoreFiles(undefined);
     const guest = f.org.create({ name: 'Guest', createdBy: 'human' });
     f.org.setCoreFiles(again);
     assert.equal(f.org.instructions(guest.id), '');
     assert.equal(again.info(guest.id, false).notice, undefined);
-    assert.equal(syncStandard(s, f.org.require(guest.id)), 'same');
     assert.equal(existsSync(path.join(f.data, 'agents', guest.id)), false);
     again.stop();
   } finally { f.cleanup(); }

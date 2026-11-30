@@ -1,6 +1,6 @@
 // Repository for `split_groups` and `splits` (B-057, migration 084): the groups an agent split its work into and their
 // parts. Plain SQL, epoch ms; `after`, `fork`, `branch` and a group's `parent_session` (B-080, migration 092) are JSON
-// columns, `ultra` and `worktree` 0/1, `temperature` (B-083, migration 096) REAL. A group's `parts` and a split's `of` are not stored – both are the number of the
+// columns (pick, 29.11.2026, migration 115: what a fork part starts without), `ultra` and `worktree` 0/1, `temperature` (B-083, migration 096) REAL. A group's `parts` and a split's `of` are not stored – both are the number of the
 // group's split rows (a group and its splits are saved in one transaction by the split service). The origin is stored like a run's (source / source_label).
 // Patches (updateSplit / updateGroup): a key that is present changes the column – present with `undefined` clears it
 // (NULL) – and an absent key keeps it.
@@ -67,6 +67,7 @@ const SPLIT_COLUMNS: Record<keyof SplitPatch, { column: string; value: (v: unkno
   status: { column: 'status', value: (v) => String(v ?? 'pending') },
   attempts: { column: 'attempts', value: (v) => Number(v ?? 0) },
   error: { column: 'error', value: (v) => nul(v as string | undefined) },
+  pick: { column: 'pick', value: jsonOrNull },
   fork: { column: 'fork', value: jsonOrNull },
   branch: { column: 'branch', value: jsonOrNull },
   startedAt: { column: 'started_at', value: (v) => nul(v as number | undefined) },
@@ -123,6 +124,7 @@ function toSplit(row: Row): Split {
     status: row.status as SplitStatus,
     attempts: Number(row.attempts ?? 0),
     error: opt<string>(row.error),
+    pick: json<Split['pick']>(row.pick, undefined),
     fork: json<Split['fork']>(row.fork, undefined),
     branch: json<Split['branch']>(row.branch, undefined),
     createdAt: Number(row.created_at),
@@ -186,18 +188,18 @@ export class SplitRepo {
   saveSplit(split: Split): void {
     this.db.run(
       `INSERT INTO splits (id, group_id, agent_id, idx, title, brief, returns, context, model, effort, temperature, "after", worktree,
-         fork, branch, status, attempts, error, created_at, started_at, ended_at, chat, gathered_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         fork, branch, status, attempts, error, created_at, started_at, ended_at, chat, gathered_at, pick)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET title = excluded.title, brief = excluded.brief, returns = excluded.returns,
          context = excluded.context, model = excluded.model, effort = excluded.effort, temperature = excluded.temperature,
          "after" = excluded."after",
          worktree = excluded.worktree, fork = excluded.fork, branch = excluded.branch, status = excluded.status,
          attempts = excluded.attempts, error = excluded.error, started_at = excluded.started_at, ended_at = excluded.ended_at, chat = excluded.chat,
-         gathered_at = excluded.gathered_at`,
+         gathered_at = excluded.gathered_at, pick = excluded.pick`,
       [
         split.id, split.groupId, split.agentId, split.idx, split.title, split.brief, nul(split.returns), split.context,
         nul(split.model), nul(split.effort), nul(split.temperature), toJson(split.after ?? []), split.worktree ? 1 : 0, jsonOrNull(split.fork),
-        jsonOrNull(split.branch), split.status, split.attempts, nul(split.error), split.createdAt, nul(split.startedAt), nul(split.endedAt), nul(split.chat), nul(split.gatheredAt),
+        jsonOrNull(split.branch), split.status, split.attempts, nul(split.error), split.createdAt, nul(split.startedAt), nul(split.endedAt), nul(split.chat), nul(split.gatheredAt), jsonOrNull(split.pick),
       ],
     );
   }

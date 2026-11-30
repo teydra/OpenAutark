@@ -11,7 +11,7 @@
 // (tools/registry.ts allowed), and a call that still arrives – another company of this PC forwarding it – is refused.
 // Review 21.11.2026: blocks are fractions 0..1 of their image (the size an agent sees an image at differs by engine); the
 // screen is taken fresh when the report goes, so its blocks are fractions of the screen as it is then. The category is
-// `communicate` – the person's "messages" switch gates it (security/rpc-map.ts feedback).
+// `communicate` – the person's "messages" switch gates it (its `needs` declare 'message', as feedback.context does).
 // Owns: the agent-facing tool and its texts (feedbackOpen: feedback/service.ts). Never: sends an image whose blocks were not painted, or
 // pushes a notification to the person.
 import type { ToolDef } from '../types.ts';
@@ -90,6 +90,7 @@ export function feedbackReport(send: FeedbackSend = (services, row) => sendFeedb
       required: ['kind', 'text'], additionalProperties: false,
     },
     category: 'communicate', // it leaves the company: the "messages" switch decides, as for the RPC path
+    needs: { gate: 'message', files: ['paths'] },
     describe: (args) => ({ summary: `Feedback to Autark's maker (${args.kind}): ${clip(args.text, 60)}`, resource: 'Autark\'s maker', reversible: false, external: true }),
     async run(args, ctx) {
       if (!feedbackOpen(ctx.services)) return failure('This company runs in Secure mode, so nothing goes to Autark\'s maker from here.');
@@ -128,7 +129,8 @@ export function feedbackReport(send: FeedbackSend = (services, row) => sendFeedb
       return json({
         ok: true, number: reportNumber(sent.id), images: images.ids.length,
         ...(images.dropped.length ? { notSent: images.dropped } : {}),
-      });    },
+      });
+    },
   });
 }
 

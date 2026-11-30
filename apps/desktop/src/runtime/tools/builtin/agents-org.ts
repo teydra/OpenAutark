@@ -126,7 +126,7 @@ function hireLabel(hire: Hire, ctx: ToolContext): string {
 function systemFile(agent: Agent, ctx: ToolContext): SystemFile {
   let folder: string | undefined;
   try { folder = ctx.services.agentCore?.folder(agent.id); } catch { folder = undefined; }
-  const own = ownHowIWork(coreInstructions(ctx.services, agent)).rest; // the standard's "# How I work" above and the comment below are the same for every hire
+  const own = ownHowIWork(coreInstructions(ctx.services, agent)).rest; // an own "# How I work" on top is the same for every hire, so it is left out
   const text = own.length > SYSTEM_TEXT_MAX ? `${own.slice(0, SYSTEM_TEXT_MAX - 1)}…` : own;
   return { ...(folder ? { path: path.join(folder, SYSTEM_FILE) } : {}), text, next: startLine(agent.name) };
 }
@@ -193,6 +193,7 @@ const listTemplates = defineTool<Record<string, never>>({
   description: 'Lists the agent templates I can hire from, and who a hire reports to.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => ({ summary: 'List agent templates', reversible: true, external: false }),
   async run(_args, ctx) {
     return json(ctx.services.org.templates().map((template) => ({
@@ -214,6 +215,7 @@ const createAgent = defineTool<CreateArgs>({
     additionalProperties: false,
   },
   category: 'agents',
+  needs: { gate: 'team' },
   describe: (args, ctx) => {
     const hires = hiresOf(args);
     const labels = hires.map((item) => hireLabel(item, ctx));
@@ -244,6 +246,7 @@ const archiveAgent = defineTool<{ agentId?: string; successorId?: string; reason
     required: ['reason'], additionalProperties: false,
   },
   category: 'agents',
+  needs: { gate: 'team' },
   describe: (args, ctx) => {
     const id = args.agentId ?? ctx.agent.id;
     const name = ctx.services.org.get(id)?.name ?? id;

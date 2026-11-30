@@ -80,7 +80,7 @@ const PC_LOCAL: Record<string, string> = {
 /** The spec's tier lists (DEV2). */
 const CHAT = ['chats.update', 'chats.members', 'chats.archive', 'chats.direct' /* B-050 */, 'messages.edit', 'messages.delete', 'models.list',
   'usage.list', 'modes.list', 'spaces.list', 'agents.templates', 'knowledge.list',
-  'skills.list', 'media.describe', 
+  'skills.list', 'media.describe',
   'voice.transcribe', 'voice.retranscribe' /* B-082: my own failed recording heard again */, 'runs.items' /* C5: chat devices read run details */,
   'voice.localModels', 'voice.speak' /* B-047 D14: a phone reads answers in the PC's local voice */,
   'splits.list', 'splits.get' /* B-057: an agent's splits, with the runs.items rule through the group's parent run */];
@@ -100,7 +100,7 @@ const SETTINGS_SECURE = ['apps.reconnect', 'apps.setEnabled', 'apps.remove', 'ap
   'models.uses', 'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake' /* 19.11.2026 */, 'remote.state', 'remote.connect', 'remote.cancel', 'remote.decide',
   'remote.relay', 'remote.nearby', 'phone.pairLink', 'people.invite', 'people.closeInvite', 'voice.pullLocal',
   /* 16.11.2026 ("vom Handy alles"): Settings › Calendar, About's backup, Models' provider histories and Feedback's inbox */
-  'calendar.addIcs', 'calendar.updateSource', 'calendar.removeSource', 'calendar.sync', 'calendar.google', 'calendar.connectGoogle', 'calendar.microsoft', 'calendar.connectMicrosoft', 'calendar.addCaldav',
+  'calendar.addIcs', 'calendar.updateSource', 'calendar.removeSource', 'calendar.sync', 'calendar.google', 'calendar.connectGoogle',
   'system.backup', 'system.restore', 'system.restoreStatus', 'system.restartRuntime', 'privacy.purgeProviderHistory',
   'feedback.inboxList', 'feedback.inboxFetch', 'feedback.inboxRemove', 'feedback.inboxMark', 'feedback.inboxImage'];
 const PERMISSIONS = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.deleteGroup', 'spend.list',

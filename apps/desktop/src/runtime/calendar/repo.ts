@@ -52,7 +52,7 @@ export function toEvent(row: Row): CalendarEvent {
   return event;
 }
 
-/** The stored meeting JSON (migration 115) as an object; anything unreadable is none. */
+/** The stored meeting JSON (migration 116) as an object; anything unreadable is none. */
 function meetingOf(value: unknown): MeetingInfo | undefined {
   if (typeof value !== 'string' || !value) return undefined;
   try {

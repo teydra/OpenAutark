@@ -31,6 +31,7 @@ const listPeople = defineTool<Record<string, never>>({
   description: 'Lists the people of the organisation: the CEOs I work for (role ceo) and colleagues. Each with id, name, title, manager, PC, online and whether I reach their calendar.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
+  needs: {},
   describe: () => internal('List the people of the organisation'),
   async run(_args, ctx) {
     const people = ctx.services.people?.list().filter((person) => person.status !== 'revoked') ?? [];

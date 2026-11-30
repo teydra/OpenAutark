@@ -1,18 +1,18 @@
-// Secure mode's guard on a side tab an agent drives (25.11.2026, Konrad's decision a – after Andrea Griffiths' VM test:
-// data could leave through any URL). The runtime's security gate checks the site of each browser.open; a click, a form,
-// the page's own script or a server redirect moves the tab without a call it sees. While an agent drives the tab in
-// Secure mode (the call carries `web`, side-browser.ts) every document request of its main frame – each hop of a
-// redirect included – is paused (DevTools Fetch) and goes on only
-// - to a site in `web.sites` (the person's chosen sites; subdomains count with them),
-// - to the site of the open running now, for that open alone ("Allow once" is one call),
-// - within the site the tab shows (or a subdomain of it) – like a step in an open tab,
-// - for a new tab the page opened: within the site of the tab that opened it.
+// Secure mode's guard on a side tab an agent drives (after a VM test showed data could leave through any URL). The
+// runtime's security gate checks the site of each browser.open; a click, a form, the page's own script or a server
+// redirect moves the tab without a call it sees. While an agent drives the tab in Secure mode (the call carries `web`,
+// side-browser.ts) every document request of its main frame – each hop of a redirect included – is paused (DevTools
+// Fetch) and goes on only as the one navigation rule lets it (shared/model/nav-rule.ts heldMove): the open running now
+// for that open alone, within the site the tab shows (a new tab the page opened: within the site of the tab that opened
+// it), or a site in `web.sites` (the person's chosen sites; subdomains count with them).
 // Anything else fails (BlockedByClient) and the agent's next answer names the site. The guard goes off when the person
 // uses the tab (a click or key in it, their own address, back or reload) and when a call comes without `web`.
 // Frames inside the page load as the page wants: the page chose them, not the agent.
-// Owns: that rule and the tab's Fetch interception. Never: asks the person (the runtime's gate does) or reads settings.
+// Owns: the tab's Fetch interception and its guard state. Never: a rule of its own (nav-rule.ts), asks the person (the
+// runtime's gate does) or reads settings.
 
 import { heldMoveText, siteListed, siteOfUrl } from '../../shared/model/security-settings.ts';
+import { heldMove, SitePasses } from '../../shared/model/nav-rule.ts';
 import type { SideWeb } from '../../shared/model/side-browser.ts';
 import type { TabCdp } from './cdp.ts';
 
@@ -24,8 +24,8 @@ const PATTERNS = [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Re
 export class SideGuard {
   /** The sites open without asking while an agent drives this tab; undefined: no guard. */
   private web?: SideWeb;
-  /** The sites of the opens running now (count per site). */
-  private readonly passes = new Map<string, number>();
+  /** The sites of the opens running now. */
+  private readonly passes = new SitePasses();
   /** A new tab's opener's site: its first page counts as within it. */
   private from = '';
   private intercepting = false;
@@ -60,28 +60,14 @@ export class SideGuard {
 
   /** Opens `url`'s site for the open running now; the returned call closes it again. */
   pass(url: string): () => void {
-    const site = siteOfUrl(url);
-    if (!site) return () => undefined;
-    this.passes.set(site, (this.passes.get(site) ?? 0) + 1);
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true;
-      const left = (this.passes.get(site) ?? 1) - 1;
-      if (left > 0) this.passes.set(site, left); else this.passes.delete(site);
-    };
+    return this.passes.pass(url);
   }
 
   /** The site a top-level move to `url` is held back from (undefined: it goes through). */
   heldSite(url: string): string | undefined {
-    if (!this.web) return undefined;
-    const site = siteOfUrl(url);
-    if (!site) return undefined; // about:, data:, blob: – no site reached
-    if (siteListed([...this.passes.keys()], site)) return undefined;
-    const shown = siteOfUrl(this.cdp.mainUrl) || this.from;
-    if (shown && siteListed([shown], site)) return undefined;
-    if (siteListed(this.web.sites, site)) return undefined;
-    return site;
+    const web = this.web;
+    if (!web) return undefined;
+    return heldMove(url, { passes: this.passes.sites(), shown: siteOfUrl(this.cdp.mainUrl) || this.from, open: (site) => siteListed(web.sites, site) });
   }
 
   /** Records a site held back elsewhere for this tab (a new tab it opened). */

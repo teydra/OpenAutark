@@ -47,6 +47,7 @@ const editMessage = defineTool<{ chatId?: string; seq?: number; messageId?: stri
   description: 'Changes the text of one of my own messages; the chat marks it edited.',
   inputSchema: { type: 'object', properties: { ...WHICH, text: { type: 'string', minLength: 1, maxLength: 60_000 } }, required: ['text'], additionalProperties: false },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => internal(`Edit message ${args.messageId ?? `#${args.seq ?? '?'}`}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
     const message = ownMessage(ctx, args);
@@ -64,6 +65,7 @@ const deleteMessage = defineTool<{ chatId?: string; seq?: number; messageId?: st
   description: 'Deletes one of my own messages or work updates.',
   inputSchema: { type: 'object', properties: WHICH, additionalProperties: false },
   category: 'think',
+  needs: {},
   describe: (args, ctx) => internal(`Delete message ${args.messageId ?? `#${args.seq ?? '?'}`}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
     const message = ownMessage(ctx, args);

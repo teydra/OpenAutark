@@ -45,7 +45,7 @@ export function methodList(table: HandlerTable, match?: string): RpcMethodList {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('rpc.methods', (params) => {
+  table.add('rpc.methods', 'open', (params) => {
     const o = input(params);
     onlyKeys(o, ['match']);
     return methodList(table, optText(o, 'match', { max: 100 }));

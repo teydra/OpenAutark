@@ -8,7 +8,7 @@ import { splitThread } from './splits.ts'; // B-057: a split's own thread
 
 /** Why a wake, run or task exists. Always written by runtime code, never by an agent. */
 export interface Origin {
-  /** 'app:<appId>' | 'schedule:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'system' (open: new sources add keys). */
+  /** 'app:<appId>' | 'schedule:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'system' | 'not-done' (open: new sources add keys). */
   source: string;
   /** Short human label ("New mail in office@…", "To-do area", "Routine \"Morning check\""). */
   label: string;
@@ -25,6 +25,7 @@ export const ORIGINS = {
   news: { source: 'news', label: 'Task news' },
   approvals: { source: 'approvals', label: 'Approval to review' },
   system: { source: 'system', label: 'System' },
+  notDone: { source: 'not-done', label: 'Check-in: not done yet' }, // the agent's own heartbeat (runtime/wakes/not-done.ts)
 } as const satisfies Record<string, Origin>;
 
 /** The source key of a connected app ('app:<appId>'). */

@@ -1,9 +1,8 @@
 // Hire seed (org/hire.ts): every new agent starts from the team's standard SYSTEM.md of its kind (org/standard.ts:
-// standard-manager.md for mode manager, else standard-agent.md), rendered with the person's name and the hire's role –
-// "# How I work", "## My role" with its template's or creator's instructions right below the role lines, then
-// "## What I have here". A text that begins with "# How I work" is a whole SYSTEM.md; one that begins with "## My role"
-// is the whole own part and keeps the standard's "# How I work" above it. Without the standard (no prompt, a fake) a hire
-// is unchanged.
+// standard-manager.md for one who leads, else standard-agent.md), rendered with the person's name and the hire's role –
+// "## My role" with its template's or creator's instructions right below the role lines, then "## What I have here"; the
+// standard's "# How I work" is not copied (the prompt reads it). A text that begins with "# How I work" is a whole SYSTEM.md;
+// one that begins with "## My role" is the whole own part. Without the standard (no prompt, a fake) a hire is unchanged.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -12,7 +11,7 @@ import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { systemMdValues, withSystemMd } from '../../../src/runtime/org/hire.ts';
-import type { StandardKind } from '../../../src/runtime/org/standard.ts';
+import { standardName, type StandardKind } from '../../../src/runtime/org/standard.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
@@ -20,7 +19,7 @@ import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
 settings.profile.name = 'Ada';
 const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
-const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'agent') => prompts.renderText(`standard-${kind}`, { ...systemMdValues(settings), ...values });
+const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(standardName(kind), { ...systemMdValues(settings), ...values });
 const HAVE = /\n\n## What I have here\n- This PC is my workplace: its files and apps, [^\n]*Ada's logins[^\n]*\n- Money: how I handle it stands in what Ada and I agreed; within that I weigh a purchase the way my skill money does\.\n- Under Ada's name: [^\n]*\n- Agreements with Ada: none yet\.$/;
 const START = 'I start from the team\'s standard text. In my first turn I take my name';
 
@@ -28,18 +27,16 @@ function setup(template: (values: Readonly<Record<string, string>>, kind: Standa
   return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd: template });
 }
 
-test('owner 14.11.: a hire starts from the whole standard of its kind – How I work, its role with the template text, what it has here', () => {
+test('a hire starts from the standard of its kind – its role with the template text, what it has here; How I work stays out of the file', () => {
   const org = setup();
   const manager = org.ensureSeed()!;
-  assert.match(org.instructions(manager.id), /^# How I work\nThis company is my own work – Ada,/, 'the standard\'s How I work on top');
-  assert.ok(org.instructions(manager.id).includes('\n## Leading\n'), 'the manager standard leads');
-  assert.ok(org.instructions(manager.id).includes(`## My role\nPersonal manager.\n${START}`), 'its role line, then the line about making it its own');
+  assert.doesNotMatch(org.instructions(manager.id), /# How I work|## Leading|<!--/, 'the standard\'s How I work is read at prompt time, never copied');
+  assert.ok(org.instructions(manager.id).startsWith(`## My role\nPersonal manager.\n${START}`), 'its role line, then the line about making it its own');
   assert.match(org.instructions(manager.id), /\n\nI am the person's personal manager – their right hand/, 'the template text follows its role lines');
   assert.match(org.instructions(manager.id), HAVE, 'what it has here closes the text');
   assert.doesNotMatch(org.instructions(manager.id), /This is my SYSTEM\.md|\{\{|\}\}/, 'no preface, no placeholder');
   const writer = org.create({ template: 'writer', name: 'Wes', createdBy: manager.id });
-  assert.ok(org.instructions(writer.id).startsWith('# How I work\n'));
-  assert.ok(!org.instructions(writer.id).includes('## Leading'), 'a writer leads no one: the agent standard');
+  assert.ok(org.instructions(writer.id).startsWith('## My role\n'));
   assert.ok(org.instructions(writer.id).includes(`\n\n${org.template('writer')!.instructions.trim()}\n\n## What I have here`));
   assert.doesNotMatch(org.instructions(writer.id), /report to (Ada|Manager)/, 'the name of its manager is not frozen into the text');
   const own = org.create({ name: 'Quill', role: 'Editor', instructions: 'Edit tight.', createdBy: HUMAN_ID });
@@ -53,7 +50,7 @@ test('an own what-I-have part, a whole own part and a whole SYSTEM.md are taken 
   assert.equal((org.instructions(ownWhat.id).match(/## What I have here/g) ?? []).length, 1, 'an own what-I-have part replaces the standard\'s');
   assert.match(org.instructions(ownWhat.id), /- Only the shared drive\.$/);
   const whole = org.create({ name: 'Clara', role: 'Writer', instructions: '## My role\nI am Clara.', createdBy: HUMAN_ID });
-  assert.match(org.instructions(whole.id), /^# How I work\n[\s\S]*\n\n## My role\nI am Clara\.\n\n## What I have here\n/, 'one role heading, How I work above, what I have here below');
+  assert.match(org.instructions(whole.id), /^## My role\nI am Clara\.\n\n## What I have here\n/, 'one role heading, what I have here below');
   assert.equal((org.instructions(whole.id).match(/## My role/g) ?? []).length, 1);
   const mine = org.create({ name: 'Mo', role: 'Writer', instructions: '# How I work\nMy own way.\n\n## My role\nWriter.', createdBy: HUMAN_ID });
   assert.equal(org.instructions(mine.id), '# How I work\nMy own way.\n\n## My role\nWriter.', 'an own How I work keeps the whole text');
@@ -67,7 +64,8 @@ test('without the standard a hire is unchanged; a text that would not fit beside
   assert.equal(plain.instructions(bare.id), 'Help.');
   assert.equal(withSystemMd('Help.', ''), 'Help.');
   assert.equal(withSystemMd('Mine.', '## My role\nR.\n\n## What I have here\n- this PC'), '## My role\nR.\n\nMine.\n\n## What I have here\n- this PC', 'the own text sits between the role line and what I have here');
-  assert.equal(withSystemMd('## My role\nMine.', '# How I work\nH.\n\n## My role\nR.\n\n## What I have here\n- this PC'), '# How I work\nH.\n\n## My role\nMine.\n\n## What I have here\n- this PC');
+  assert.equal(withSystemMd('## My role\nMine.', '# How I work\nH.\n\n## My role\nR.\n\n## What I have here\n- this PC'), '## My role\nMine.\n\n## What I have here\n- this PC', 'the standard\'s How I work is never copied');
+  assert.equal(withSystemMd('Mine.', '# How I work\nH.\n\n## My role\nR.\n\n## What I have here\n- this PC'), '## My role\nR.\n\nMine.\n\n## What I have here\n- this PC');
   assert.equal(withSystemMd('x'.repeat(59_990), '## My role\nR.\n\n## What I have here\n- this PC'), 'x'.repeat(59_990));
   assert.deepEqual(systemMdValues(settings), { owner: 'Ada', user_name: 'Ada' });
   // 19.11.2026: one PC line for every mode – the mode itself is the stable prompt's "What Ada and I agreed"

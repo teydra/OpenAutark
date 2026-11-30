@@ -2,7 +2,7 @@
 // (not archived, not paused by the person – S13), a goal, 1–12 parts with a title, a brief and an optional 'returns'
 // within SPLIT_LIMITS, context fork|brief, model same|cheap|strong|a known and usable catalog model – Halb 21.11.2026: a
 // fresh part without one names its needs check|chain|judgment, stored as its model word –, an effort of the
-// Effort scale, a temperature 0..2 (B-083), `after` naming only lower parts, a worktree part only with a working folder,
+// Effort scale, a temperature 0..2 (B-083), for a fork part the items of my context it starts without (hide, hideBefore + keep: ids, 29.11.2026), `after` naming only lower parts, a worktree part only with a working folder,
 // at most SPLIT_LIMITS.activeGroupsPerAgent groups of the agent pending or running.
 // B-083 (owner 08.11.2026: parts are the agent): a part's own call adds parts to its group – depth stays 1, the group holds
 // at most partsPerCall parts, the new parts are numbered after the group's and their `after` names group numbers.
@@ -13,7 +13,7 @@
 
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
-import { SPLIT_LIMITS, SPLIT_NEEDS, type SplitContext, type SplitGroup, type SplitNeeds, type SplitPartInput } from '../../shared/model/splits.ts';
+import { SPLIT_LIMITS, SPLIT_NEEDS, type SplitContext, type SplitGroup, type SplitNeeds, type SplitPartInput, type SplitPick } from '../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../contracts/splits.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import { catalogModel } from '../agents/next-route.ts';
@@ -24,7 +24,7 @@ export const TEMPERATURE_MAX = 2;
 
 /** A part as stored: trimmed, defaults applied ('same' model = none named). */
 export interface CheckedPart {
-  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number; after: number[]; worktree: boolean; chat?: string;
+  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number; after: number[]; worktree: boolean; chat?: string; pick?: SplitPick;
 }
 
 /** What agents.split_tell changes on a part; a key that is present changes it (model undefined = 'same' again). */
@@ -78,6 +78,26 @@ function needsOf(given: unknown, context: SplitContext, part: string): SplitNeed
   return no(`${part}: ${NEEDS_TEXT}`);
 }
 
+/** The most item ids one list of a part's pick names. */
+export const PICK_IDS = 100;
+
+function idsOf(given: unknown, what: string, part: string): string[] | undefined {
+  if (given === undefined || given === null) return undefined;
+  if (!Array.isArray(given) || given.some((id) => typeof id !== 'string' || !id.trim() || id.length > 40)) return no(`${part}: ${what} must be a list of item ids as context.list shows them.`);
+  if (given.length > PICK_IDS) return no(`${part}: ${what} names ${given.length} items; at most ${PICK_IDS}.`);
+  return given.map((id: string) => id.trim());
+}
+
+/** 29.11.2026: what a 'fork' part starts without (hide, hideBefore + keep); only a fork part has a copy of my record. */
+function pickOf(given: SplitPartInput, context: SplitContext, part: string): SplitPick | undefined {
+  if (context !== 'fork') return undefined;
+  const hide = idsOf(given.hide, 'hide', part);
+  const keep = idsOf(given.keep, 'keep', part);
+  const before = given.hideBefore === undefined || given.hideBefore === null ? undefined : textOf(given.hideBefore, `${part}'s hideBefore`, 40, false);
+  const pick: SplitPick = { ...(hide?.length ? { hide } : {}), ...(before ? { hideBefore: before } : {}), ...(keep?.length ? { keep } : {}) };
+  return Object.keys(pick).length ? pick : undefined;
+}
+
 function effortOf(given: unknown, part: string): Effort | undefined {
   if (given === undefined || given === null || given === '') return undefined;
   if (typeof given === 'string' && (EFFORT_ORDER as readonly string[]).includes(given)) return given as Effort;
@@ -118,9 +138,10 @@ function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput,
   const effort = effortOf(given.effort, part);
   const temperature = temperatureOf(given.temperature, part);
   const chat = textOf(given.chat, `${part}'s chat`, 80, false);
+  const pick = pickOf(given, context, part);
   return {
     title, brief, ...(returns ? { returns } : {}), context, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
-    ...(temperature !== undefined ? { temperature } : {}), after: afterOf(given.after, idx, part), worktree, ...(chat ? { chat } : {}),
+    ...(temperature !== undefined ? { temperature } : {}), after: afterOf(given.after, idx, part), worktree, ...(chat ? { chat } : {}), ...(pick ? { pick } : {}),
   };
 }
 
