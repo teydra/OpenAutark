@@ -1,13 +1,14 @@
 // The calendar as agents see it (B-041 track A1, tools/builtin/calendar.ts): one entry per row with its time in the
 // profile zone, a to-do block named by its task ("Busy" when the task is not on this PC; an "Only me" one is named like
-// any other), and the text of connected calendars (ICS, Google) marked untrusted – one clipped line, never their
-// notes – like web results. Also the person's working hours of a day and the turn rule (F-52, B-078 D20): titles go
+// any other), and the text of connected calendars (ICS, Google, Microsoft, CalDAV) marked untrusted – one clipped line
+// and, where the calendar says them, the place, join link, organizer, up to 10 invited addresses and the person's own
+// answer (`me`), never their notes – like web results. Also the person's working hours of a day and the turn rule (F-52, B-078 D20): titles go
 // only to the one person who alone reads the turn (turnPerson – never into a chat colleagues read along, never where
 // an outsider reads: an external member such as a Telegram contact or an external agent, or a bridge); free/busy goes
 // anywhere.
 // Owns: that projection and those reads. Never: changes a row.
 
-import { LOCAL_SOURCE_ID, type CalendarEvent } from '../../shared/model/calendar.ts';
+import { LOCAL_SOURCE_ID, type CalendarEvent, type MeetingResponse } from '../../shared/model/calendar.ts';
 import { clockMinutes, daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -33,7 +34,16 @@ export interface AgentEntry {
   state?: CalendarEvent['state'];
   source: 'local' | 'connected';
   readOnly?: true;
+  /** From the connected calendar (only when it says): the place (marked), the join link, the organizer, invited addresses, the person's answer. */
+  where?: string;
+  join?: string;
+  organizer?: string;
+  people?: string[];
+  morePeople?: number;
+  me?: MeetingResponse;
 }
+
+const MAX_PEOPLE = 10;
 
 /** "Sat 24 Oct 2026, 10:00–10:30" (both ends in full when they fall on different days). */
 export function spanText(startAt: number, endAt: number, tz: string): string {
@@ -56,6 +66,17 @@ export function agentEntry(row: CalendarEvent, task: Pick<Task, 'title' | 'statu
     if (task) entry.taskId = row.taskId;
   }
   if (row.readOnly) entry.readOnly = true;
+  const meeting = external ? row.meeting : undefined;
+  if (meeting) {
+    if (meeting.location) entry.where = `${UNTRUSTED} ${excerpt(meeting.location, 120)}`;
+    if (meeting.joinUrl) entry.join = meeting.joinUrl;
+    if (meeting.organizer) entry.organizer = excerpt(meeting.organizer, 120);
+    if (meeting.attendees?.length) {
+      entry.people = meeting.attendees.slice(0, MAX_PEOPLE);
+      if (meeting.attendees.length > MAX_PEOPLE) entry.morePeople = meeting.attendees.length - MAX_PEOPLE;
+    }
+    if (meeting.response) entry.me = meeting.response;
+  }
   return entry;
 }
 

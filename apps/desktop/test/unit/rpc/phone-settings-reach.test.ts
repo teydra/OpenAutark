@@ -43,6 +43,7 @@ const OPENED: Record<string, typeof SETTINGS> = {
   // Settings › Calendar
   'calendar.addIcs': SETTINGS, 'calendar.updateSource': SETTINGS, 'calendar.removeSource': SETTINGS, 'calendar.sync': SETTINGS,
   'calendar.google': SETTINGS, 'calendar.connectGoogle': SETTINGS,
+  'calendar.microsoft': SETTINGS, 'calendar.connectMicrosoft': SETTINGS, 'calendar.addCaldav': SETTINGS,
   // Settings › About (backup, restore, restart, data folder, chat export)
   'system.backup': SETTINGS, 'system.restore': SETTINGS, 'system.restoreStatus': SETTINGS, 'system.restartRuntime': SETTINGS,
   'system.root': MANAGE, 'chats.export': MANAGE,

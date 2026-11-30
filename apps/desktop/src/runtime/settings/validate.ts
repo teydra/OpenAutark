@@ -105,6 +105,7 @@ function validTimezone(zone: unknown): boolean {
 const HHMM = new RegExp(PATTERNS.clock);
 const LANGUAGE = new RegExp(PATTERNS.language);
 const GOOGLE_CLIENT_ID = new RegExp(PATTERNS.googleClientId);
+const MICROSOFT_CLIENT_ID = new RegExp(PATTERNS.microsoftClientId);
 const NAV_KEY = new RegExp(PATTERNS.navKey);
 
 /** Validates a complete Settings object (after merging). Throws WorkforceError('bad_request'). */
@@ -183,6 +184,7 @@ export function validateSettings(s: Settings): void {
     if (!isPlain(s.calendar)) bad('calendar', 'an object');
     if (s.calendar.googleClientId !== undefined && (typeof s.calendar.googleClientId !== 'string' || !GOOGLE_CLIENT_ID.test(s.calendar.googleClientId))) bad('calendar.googleClientId', 'a Google OAuth client id');
     optStr(s.calendar.googleSecretId, 'calendar.googleSecretId', 80);
+    if (s.calendar.microsoftClientId !== undefined && (typeof s.calendar.microsoftClientId !== 'string' || !MICROSOFT_CLIENT_ID.test(s.calendar.microsoftClientId))) bad('calendar.microsoftClientId', 'a Microsoft app (client) id, a GUID');
   }
 }
 

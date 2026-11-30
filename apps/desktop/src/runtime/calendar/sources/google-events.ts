@@ -1,6 +1,7 @@
 // Google Calendar events ↔ My day's rows (B-041 track G): an event of the person's calendar becomes a read-only
 // occurrence (all-day dates in the profile zone, timed ones by their RFC 3339 instant; cancelled ones, ones the
-// person declined and the app's own mirrors are none – they would show twice), and a local row (a to-do block or an
+// person declined and the app's own mirrors are none – they would show twice) with what the calendar says of the
+// meeting (place, join link, organizer, invited people, the person's own answer), and a local row (a to-do block or an
 // event made in the app) becomes the body of its mirror in the "Workforce" calendar: the to-do's title ("Only me" ones
 // too), "✓ " once done, and
 // extendedProperties.private {eventId, taskId, pcId} to know it again. Its Google id is derived from the PC and the
@@ -8,12 +9,13 @@
 // Owns: these pure mappings. Never: I/O, or task text beyond the title of the to-do a block belongs to.
 
 import { createHash } from 'node:crypto';
-import type { CalendarEvent } from '../../../shared/model/calendar.ts';
+import { MEETING_LIMITS, type CalendarEvent, type MeetingInfo, type MeetingResponse } from '../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from './apply.ts';
 import { ICS_TEXT_LIMITS } from './ics-parse.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 
 export interface GoogleTime { date?: string; dateTime?: string; timeZone?: string }
+export interface GoogleAttendee { email?: string; self?: boolean; responseStatus?: string; comment?: string }
 export interface GoogleEvent {
   id: string;
   status?: string;
@@ -24,7 +26,11 @@ export interface GoogleEvent {
   start?: GoogleTime;
   end?: GoogleTime;
   recurringEventId?: string;
-  attendees?: Array<{ self?: boolean; responseStatus?: string }>;
+  attendees?: GoogleAttendee[];
+  organizer?: { email?: string; self?: boolean };
+  creator?: { email?: string; self?: boolean };
+  hangoutLink?: string;
+  conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> };
   extendedProperties?: { private?: Record<string, string> };
 }
 export interface GoogleEventBody {
@@ -65,6 +71,27 @@ function instant(time: GoogleTime | undefined, zone: string): { at: number; date
   return Number.isFinite(at) ? { at } : undefined;
 }
 
+const RESPONSES: Record<string, MeetingResponse> = { needsAction: 'invited', accepted: 'accepted', tentative: 'tentative', declined: 'declined' };
+
+/** What Google says of the meeting beyond its time (only the fields present; text from outside, clipped). */
+export function meetingOf(event: GoogleEvent): MeetingInfo | undefined {
+  const meeting: MeetingInfo = {};
+  const location = event.location?.trim();
+  if (location) meeting.location = clip(location, MEETING_LIMITS.location);
+  const video = event.conferenceData?.entryPoints?.find((point) => point.entryPointType === 'video' && point.uri?.startsWith('https://'))?.uri;
+  const join = event.hangoutLink?.startsWith('https://') ? event.hangoutLink : video;
+  if (join && join.length <= MEETING_LIMITS.joinUrl) meeting.joinUrl = join;
+  const organizer = event.organizer?.email?.trim();
+  if (organizer) meeting.organizer = clip(organizer, MEETING_LIMITS.organizer);
+  const people = (event.attendees ?? []).map((attendee) => attendee.email?.trim()).filter((email): email is string => Boolean(email && email.length <= MEETING_LIMITS.address));
+  if (people.length) meeting.attendees = people.slice(0, MEETING_LIMITS.attendees);
+  const own = event.attendees?.find((attendee) => attendee.self);
+  if (event.organizer?.self) meeting.response = 'organizer';
+  else if (own) { const answer = RESPONSES[own.responseStatus ?? '']; if (answer) meeting.response = answer; }
+  else if (!event.attendees?.length && event.creator?.self) meeting.response = 'organizer';
+  return Object.keys(meeting).length ? meeting : undefined;
+}
+
 /** The occurrence a Google event is in My day (undefined: cancelled, declined, a mirror of the app, or no readable time). */
 export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence | undefined {
   if (!event.id || event.status === 'cancelled' || isMirror(event)) return undefined;
@@ -76,10 +103,12 @@ export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence
   const endAt = end && end.at >= start.at ? end.at : allDay ? wallTime(addDays(start.date!, 1), 0, zone) : start.at;
   const notes = [event.location?.trim(), event.description ? plainText(event.description) : ''].filter(Boolean).join('\n\n');
   const title = event.summary?.trim();
+  const meeting = meetingOf(event);
   return {
     externalId: event.id, startAt: start.at, endAt,
     ...(title ? { title: clip(title, ICS_TEXT_LIMITS.title) } : {}), ...(notes ? { notes: clip(notes, ICS_TEXT_LIMITS.notes) } : {}),
     ...(allDay ? { allDay: true } : event.start?.timeZone ? { tz: event.start.timeZone } : {}), ...(event.etag ? { etag: event.etag } : {}),
+    ...(meeting ? { meeting } : {}),
   };
 }
 

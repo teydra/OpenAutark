@@ -34,7 +34,7 @@ test('connect: PKCE S256 consent on the loopback, opened in the browser; the tok
   const params = Object.fromEntries(url.searchParams);
   assert.deepEqual([params.client_id, params.redirect_uri, params.response_type, params.code_challenge_method, params.access_type, params.prompt],
     [CLIENT, 'http://127.0.0.1:50123', 'code', 'S256', 'offline', 'consent']);
-  assert.deepEqual(params.scope.split(' ').sort(), ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.events.readonly']);
+  assert.deepEqual(params.scope.split(' ').sort(), ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.events.owned', 'https://www.googleapis.com/auth/calendar.events.readonly']);
   assert.deepEqual(w.opened, [authUrl], 'opened in the system browser');
   assert.equal(page.status, 200);
   assert.match(page.body, /signed in/);

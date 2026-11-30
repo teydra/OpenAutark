@@ -4,11 +4,12 @@
 // window – recurring series expanded there only (rrule.ts), EXDATEs left out, RECURRENCE-ID overrides in place of
 // the occurrence they replace, cancelled ones gone. Each occurrence has a stable external id: the UID for a single
 // event, "<UID>#<original start>" for one of a series (an override keeps its occurrence's id). Event text from
-// outside is data, never instructions.
+// outside is data, never instructions. Each occurrence also carries what the event says of the meeting (location, join
+// link, organizer, attendees and – when the account's own address is given – the person's answer; a declined entry is left out).
 // Owns: the ICS reader and fetch. Never: the address in a log or an error text, or writes.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { CalendarEvent } from '../../../shared/model/calendar.ts';
+import { MEETING_LIMITS, type CalendarEvent, type MeetingInfo } from '../../../shared/model/calendar.ts';
 import { readCalendar, isCalendar, type IcsEvent } from './ics-parse.ts';
 import { daysBetween, occurrenceKey, onDate, type IcsTime } from './ics-time.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
@@ -16,7 +17,7 @@ import { expandDates, parseRRule } from './rrule.ts';
 import { readCapped, type FetchFn, type FetchResponse } from './http.ts';
 
 /** One occurrence read from an ICS file (what a mirrored calendar row is made of). */
-export type IcsOccurrence = Pick<CalendarEvent, 'title' | 'notes' | 'startAt' | 'endAt' | 'allDay' | 'tz'> & { externalId: string };
+export type IcsOccurrence = Pick<CalendarEvent, 'title' | 'notes' | 'startAt' | 'endAt' | 'allDay' | 'tz'> & { externalId: string; meeting?: MeetingInfo };
 
 export const ICS_LIMITS = Object.freeze({ bytes: 5_000_000, timeoutMs: 20_000, occurrences: 5_000 });
 
@@ -64,21 +65,71 @@ function endOf(start: IcsTime, length: { days: number; ms: number }): number {
   return (length.days ? onDate(start, addDays(start.date, length.days)).at : start.at) + length.ms;
 }
 
-function occurrence(event: IcsEvent, start: IcsTime, externalId: string, length = lengthOf(event)): IcsOccurrence {
+/** Whether `value` is an https link to a meeting service (Teams, Meet, Zoom, Webex, Whereby, Jitsi). */
+export function isMeetingUrl(value: string): boolean {
+  let url: URL;
+  try { url = new URL(value); } catch { return false; }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+  return (host === 'teams.microsoft.com' && url.pathname.startsWith('/l/meetup-join')) || host === 'teams.live.com' || host === 'meet.google.com'
+    || (on('zoom.us') && url.pathname.startsWith('/j/')) || on('webex.com') || host === 'whereby.com' || host === 'meet.jit.si';
+}
+
+/** The first meeting link of the event: its conference properties, URL, then https links in LOCATION and DESCRIPTION. */
+function joinUrlOf(event: IcsEvent): string | undefined {
+  const https = (value: string) => /^https:\/\//i.test(value);
+  const found = event.conference.find(https) ?? (event.url && isMeetingUrl(event.url) ? event.url : undefined);
+  if (found) return found;
+  for (const text of [event.location, event.description]) {
+    for (const match of text?.match(/https:\/\/[^\s<>"'\])]+/gi) ?? []) {
+      const link = match.replace(/[.,;:!?]+$/, '');
+      if (isMeetingUrl(link)) return link;
+    }
+  }
+  return undefined;
+}
+
+/** What the event says about the meeting (only present fields) and, when `me` is known, whether the person declined it. */
+function meetingOf(event: IcsEvent, me: string | undefined): { meeting?: MeetingInfo; declined: boolean } {
+  const meeting: MeetingInfo = {};
+  const limits = MEETING_LIMITS;
+  if (event.location) meeting.location = event.location.slice(0, limits.location);
+  const joinUrl = joinUrlOf(event);
+  if (joinUrl && joinUrl.length <= limits.joinUrl) meeting.joinUrl = joinUrl;
+  if (event.organizer) meeting.organizer = event.organizer.slice(0, limits.organizer);
+  const attendees = [...new Set(event.attendees.map((attendee) => attendee.address).filter((address) => address.length <= limits.address))].slice(0, limits.attendees);
+  if (attendees.length) meeting.attendees = attendees;
+  let declined = false;
+  if (me) {
+    const mine = event.attendees.find((attendee) => attendee.address === me);
+    if (event.organizer === me) meeting.response = 'organizer';
+    else if (mine) {
+      const partstat = mine.partstat;
+      declined = partstat === 'DECLINED';
+      meeting.response = partstat === 'ACCEPTED' ? 'accepted' : partstat === 'TENTATIVE' ? 'tentative' : partstat === 'DECLINED' ? 'declined' : 'invited';
+    }
+  }
+  return { ...(Object.keys(meeting).length ? { meeting } : {}), declined };
+}
+
+function occurrence(event: IcsEvent, start: IcsTime, externalId: string, meeting: MeetingInfo | undefined, length = lengthOf(event)): IcsOccurrence {
   return {
     externalId, startAt: start.at, endAt: endOf(start, length),
     ...(event.title ? { title: event.title } : {}), ...(event.notes ? { notes: event.notes } : {}),
     ...(start.allDay ? { allDay: true } : { tz: start.tz }),
+    ...(meeting ? { meeting } : {}),
   };
 }
 
 /** The occurrences of one series (master and its overrides) overlapping [from, to). */
-function seriesOccurrences(master: IcsEvent | undefined, overrides: readonly IcsEvent[], from: number, to: number, out: Map<string, IcsOccurrence>): void {
+function seriesOccurrences(master: IcsEvent | undefined, overrides: readonly IcsEvent[], from: number, to: number, out: Map<string, IcsOccurrence>, me?: string): void {
   const uid = master?.uid ?? overrides[0].uid;
   if (master?.cancelled) return;
+  const info = master ? meetingOf(master, me) : undefined;
   const replaced = new Set(overrides.map((event) => occurrenceKey(event.recurrenceId!)));
   const replacedDays = new Set(overrides.filter((event) => event.recurrenceId!.allDay).map((event) => event.recurrenceId!.date));
-  if (master) {
+  if (master && !info!.declined) {
     const length = lengthOf(master);
     const rule = master.rrule ? parseRRule(master.rrule, master.start) : undefined;
     const series = Boolean(rule) || master.rdates.length > 0;
@@ -94,19 +145,24 @@ function seriesOccurrences(master: IcsEvent | undefined, overrides: readonly Ics
       const key = occurrenceKey(start);
       const day = wallOf(start.at, master.start.tz).date;
       if (exKeys.has(key) || exDays.has(day) || replaced.has(key) || replacedDays.has(day)) continue;
-      const item = occurrence(master, start, series ? `${uid}#${key}` : uid, length);
+      const item = occurrence(master, start, series ? `${uid}#${key}` : uid, info!.meeting, length);
       if (overlaps(item.startAt, item.endAt, from, to)) out.set(item.externalId, item);
     }
   }
   for (const event of overrides) {
     if (event.cancelled) continue;
-    const item = occurrence(event, event.start, `${uid}#${occurrenceKey(event.recurrenceId!)}`);
+    const own = meetingOf(event, me);
+    if (own.declined) continue;
+    const item = occurrence(event, event.start, `${uid}#${occurrenceKey(event.recurrenceId!)}`, own.meeting);
     if (overlaps(item.startAt, item.endAt, from, to)) out.set(item.externalId, item);
   }
 }
 
-/** The calendar's name and its occurrences overlapping [from, to) (`zone`: the profile zone for dates and floating times). */
-export function readIcs(text: string, from: number, to: number, zone: string): { name?: string; occurrences: IcsOccurrence[] } {
+/**
+ * The calendar's name and its occurrences overlapping [from, to) (`zone`: the profile zone for dates and floating times).
+ * `me` (lowercase address, an account that knows who the person is): fills the meeting's `response`; an entry the person declined is left out.
+ */
+export function readIcs(text: string, from: number, to: number, zone: string, me?: string): { name?: string; occurrences: IcsOccurrence[] } {
   const calendar = readCalendar(text, zone);
   const byUid = new Map<string, { master?: IcsEvent; overrides: IcsEvent[] }>();
   for (const event of calendar.events) {
@@ -115,7 +171,7 @@ export function readIcs(text: string, from: number, to: number, zone: string): {
     byUid.set(event.uid, entry);
   }
   const out = new Map<string, IcsOccurrence>();
-  for (const { master, overrides } of byUid.values()) seriesOccurrences(master, overrides, from, to, out);
+  for (const { master, overrides } of byUid.values()) seriesOccurrences(master, overrides, from, to, out, me?.trim().toLowerCase() || undefined);
   const occurrences = [...out.values()].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt).slice(0, ICS_LIMITS.occurrences);
   return { ...(calendar.name ? { name: calendar.name } : {}), occurrences };
 }

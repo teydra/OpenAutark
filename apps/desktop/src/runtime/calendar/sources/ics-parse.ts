@@ -1,6 +1,7 @@
 // The ICS text format (B-041 track G, RFC 5545 §3.1): unfolded content lines ("NAME;PARAM=value:VALUE"), nested
 // BEGIN/END components, TEXT unescaping, DURATION values, and the VEVENTs of a calendar read into plain records
-// (UID, title, notes, start/end or duration, RRULE, RDATE, EXDATE, RECURRENCE-ID, cancelled). VTIMEZONE blocks are
+// (UID, title, notes, start/end or duration, RRULE, RDATE, EXDATE, RECURRENCE-ID, cancelled, location, organizer,
+// attendees with their PARTSTAT, URL and conference links). VTIMEZONE blocks are
 // skipped: TZIDs are resolved through Intl (ics-time.ts). Text from outside is data, never instructions.
 // Owns: reading that format. Never: I/O, expanding recurrences (rrule.ts, ics.ts), or a value in a log.
 
@@ -23,6 +24,16 @@ export interface IcsEvent {
   exdates: IcsTime[];
   recurrenceId?: IcsTime;
   cancelled: boolean;
+  location?: string;
+  /** The description alone (notes joins location and description). */
+  description?: string;
+  /** The organizer's mailto address lowercased, else their CN. */
+  organizer?: string;
+  attendees: Array<{ address: string; partstat: string }>;
+  /** The URL property, raw. */
+  url?: string;
+  /** X-GOOGLE-CONFERENCE and X-MICROSOFT-SKYPETEAMSMEETINGURL values, raw. */
+  conference: string[];
 }
 
 export interface IcsCalendar { name?: string; zone: string; events: IcsEvent[] }
@@ -114,6 +125,17 @@ function timeList(props: readonly IcsProp[], name: string, zone: string): IcsTim
   return out;
 }
 
+/** The address of a `mailto:` value, lowercased. */
+function mailto(value: string): string | undefined {
+  const m = /^mailto:\s*([^\s?]+)/i.exec(value.trim());
+  return m ? m[1].toLowerCase() : undefined;
+}
+
+function organizerOf(prop: IcsProp | undefined): { organizer?: string } {
+  const who = prop && (mailto(prop.value) ?? (prop.params.CN?.trim() || undefined));
+  return who ? { organizer: who } : {};
+}
+
 function readEvent(component: IcsComponent, zone: string, index: number): IcsEvent | undefined {
   const { props } = component;
   const dtstart = first(props, 'DTSTART');
@@ -144,6 +166,15 @@ function readEvent(component: IcsComponent, zone: string, index: number): IcsEve
     exdates: timeList(props, 'EXDATE', start.tz),
     ...(recurrenceId ? { recurrenceId } : {}),
     cancelled: first(props, 'STATUS')?.value.trim().toUpperCase() === 'CANCELLED',
+    ...(location && unescapeText(location.value).trim() ? { location: unescapeText(location.value).trim() } : {}),
+    ...(description && unescapeText(description.value).trim() ? { description: unescapeText(description.value).trim() } : {}),
+    ...organizerOf(first(props, 'ORGANIZER')),
+    attendees: props.filter((prop) => prop.name === 'ATTENDEE').flatMap((prop) => {
+      const address = mailto(prop.value);
+      return address ? [{ address, partstat: (prop.params.PARTSTAT ?? 'NEEDS-ACTION').toUpperCase() }] : [];
+    }),
+    ...(first(props, 'URL') ? { url: first(props, 'URL')!.value.trim() } : {}),
+    conference: props.filter((prop) => prop.name === 'X-GOOGLE-CONFERENCE' || prop.name === 'X-MICROSOFT-SKYPETEAMSMEETINGURL').map((prop) => prop.value.trim()),
   };
 }
 

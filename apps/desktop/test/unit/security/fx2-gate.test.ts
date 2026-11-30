@@ -203,3 +203,12 @@ test('every built-in and device tool of a changing category maps to a switch, or
     .map((tool) => `${tool.name} (${tool.category})`);
   assert.deepEqual(unmapped, []);
 });
+
+test('calendar.meeting needs message unless it creates an entry nobody is invited to (invitations, changes, cancellations and answers reach people)', () => {
+  const tool = { name: 'calendar.meeting', category: 'write_local' as const };
+  const need = (args: Record<string, unknown>) => caps(needsOf(tool, args, action(), ctx()));
+  assert.deepEqual(need({ action: 'create', title: 'Focus', start: '2026-12-01T09:00' }), []);
+  assert.deepEqual(need({ action: 'create', title: 'Focus', start: '2026-12-01T09:00', with: [] }), [], 'an empty list invites nobody');
+  assert.deepEqual(need({ action: 'create', title: 'Sync', start: '2026-12-01T09:00', with: ['a@example.com'] }), [['message', null]]);
+  for (const kind of ['change', 'cancel', 'answer']) assert.deepEqual(need({ action: kind, id: 'cev_1' }), [['message', null]], kind);
+});

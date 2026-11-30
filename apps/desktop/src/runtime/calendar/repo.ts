@@ -11,7 +11,7 @@
 
 import { bool, int, type Db } from '../db/database.ts';
 import { nul, opt } from '../store/rows.ts';
-import { DEFAULT_MINUTES, LOCAL_SOURCE_ID, type CalendarEvent } from '../../shared/model/calendar.ts';
+import { DEFAULT_MINUTES, LOCAL_SOURCE_ID, type CalendarEvent, type MeetingInfo } from '../../shared/model/calendar.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
@@ -47,8 +47,22 @@ export function toEvent(row: Row): CalendarEvent {
   if (etag) event.etag = etag;
   if (bool(row.all_day)) event.allDay = true;
   if (bool(row.read_only)) event.readOnly = true;
+  const meeting = meetingOf(row.meeting);
+  if (meeting) event.meeting = meeting;
   return event;
 }
+
+/** The stored meeting JSON (migration 115) as an object; anything unreadable is none. */
+function meetingOf(value: unknown): MeetingInfo | undefined {
+  if (typeof value !== 'string' || !value) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length ? parsed as MeetingInfo : undefined;
+  } catch { return undefined; }
+}
+
+/** The meeting as stored (NULL when it says nothing). */
+const meetingText = (meeting: MeetingInfo | undefined): string | null => (meeting && Object.keys(meeting).length ? JSON.stringify(meeting) : null);
 
 /** Whose calendar a task's row is in: the person it is for ('human' or per_…), else the agent that owns it. */
 export function todoOwner(task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string | undefined {
@@ -96,9 +110,9 @@ export class CalendarRepo {
   insert(event: CalendarEvent): void {
     this.db.run(
       `INSERT INTO calendar_events (id, owner_id, kind, task_id, title, notes, start_at, end_at, all_day, tz, source_id, external_id, etag, set_by, state,
-         read_only, created_by, rev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         read_only, meeting, created_by, rev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [event.id, event.ownerId, event.kind, nul(event.taskId), nul(event.title), nul(event.notes), event.startAt, event.endAt, int(event.allDay === true), nul(event.tz),
-        event.sourceId, nul(event.externalId), nul(event.etag), event.setBy, event.state, int(event.readOnly === true), event.createdBy, event.rev,
+        event.sourceId, nul(event.externalId), nul(event.etag), event.setBy, event.state, int(event.readOnly === true), meetingText(event.meeting), event.createdBy, event.rev,
         event.createdAt, event.updatedAt],
     );
   }
@@ -107,9 +121,9 @@ export class CalendarRepo {
   save(event: CalendarEvent, rev: number): boolean {
     return this.db.run(
       `UPDATE calendar_events SET title = ?, notes = ?, start_at = ?, end_at = ?, all_day = ?, tz = ?, external_id = ?, etag = ?, set_by = ?, state = ?,
-         read_only = ?, rev = ?, updated_at = ? WHERE id = ? AND rev = ?`,
+         read_only = ?, meeting = ?, rev = ?, updated_at = ? WHERE id = ? AND rev = ?`,
       [nul(event.title), nul(event.notes), event.startAt, event.endAt, int(event.allDay === true), nul(event.tz), nul(event.externalId), nul(event.etag), event.setBy,
-        event.state, int(event.readOnly === true), event.rev, event.updatedAt, event.id, rev],
+        event.state, int(event.readOnly === true), meetingText(event.meeting), event.rev, event.updatedAt, event.id, rev],
     ).changes > 0;
   }
 
