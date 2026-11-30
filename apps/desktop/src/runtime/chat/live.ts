@@ -11,9 +11,9 @@
 //   against its tool steps for SAID_HOLD_MS (its next sentence replaces it at once);
 // - `chats`, by one rule: its own chat (the chat whose line woke it; a split part's: the chat its group came from), a
 //   chat whose person's line was folded into it (dispatch-steer.ts: a run note with steered.conversationId – the work
-//   goes on for that person there), the chat its work was given away from (its task's giving turn's chat,
-//   TaskLedger.givenIn; a part's: its group's task's – handedChat; the person sees in the chat they asked in that the work
-//   goes on, and by whom), and for a run with no chat of its own (a schedule's, a mail's) the chat it posted into last.
+//   goes on for that person there), the chat its work was started from (its task's origin `chat:<id>` – rebuild tasks P2: the
+//   task lives in its own room, never in that chat; a part's: its group's task's – handedChat; the person sees in the chat
+//   they asked in that the work goes on, and by whom), and for a run with no chat of its own (a schedule's, a mail's) the chat it posted into last.
 //   Nothing else: a chat a run only posted into shows nothing (its message is there).
 // Windows and phones hear the result as agent.activity (rpc/server.ts maps the event through allActivity; the
 // agents.activity RPC answers with it). A new step or chat that comes without a new list from the dispatcher, and the
@@ -27,6 +27,7 @@ import type { Db } from '../db/database.ts';
 import { SplitRepo } from '../store/splits.ts';
 import { TaskRepo } from '../tasks/repo.ts';
 import type { LiveStep, Message } from '../../shared/model/chat.ts';
+import { originChat } from '../../shared/model/origin.ts';
 import { runsFor, type AgentActivity, type RunItem } from '../../shared/model/runs.ts';
 import { chatBlocks } from '../agents/chat-out.ts';
 import { firstSentence, oneLine, parsedArgs, reasoningHeadline, stepLabel, stepText, type StepKind } from '../../shared/text/step-label.ts';
@@ -77,17 +78,17 @@ export function stepOf(item: RunItem): string | undefined {
 }
 
 /** What this PC knows of one of its running runs beyond the dispatcher's entry. `said`: when the step became the agent's
- *  own sentence; `steered`: chats whose lines were folded into it; `handed`: the chat its work was given away from
+ *  own sentence; `steered`: chats whose lines were folded into it; `handed`: the chat its work was started from
  *  (read once per task – `handedFor`); `lastPosted`: the chat it posted into last. */
 interface Work { step?: string; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
 
-/** The chat a running run's work was given away from: its task's giving turn's chat (a part's: its group's task's). */
+/** The chat a running run's work was started from: its task's origin chat (a part's: its group's task's). */
 export type HandedChat = (activity: AgentActivity) => string | undefined;
 
 /** HandedChat from the task and split stores (chat/service.ts passes it with its db). */
 export function handedChat(db: Db, activity: AgentActivity): string | undefined {
   const taskId = activity.taskId ?? (activity.split ? new SplitRepo(db).getGroup(activity.split.groupId)?.taskId : undefined);
-  return taskId ? new TaskRepo(db).get(taskId)?.ledger.givenIn : undefined;
+  return taskId ? originChat(new TaskRepo(db).get(taskId)?.origin) : undefined;
 }
 
 /** The chats a running run works for (the rule in the header). */

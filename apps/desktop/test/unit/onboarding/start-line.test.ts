@@ -17,6 +17,7 @@ import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as registerChats } from '../../../src/runtime/rpc/handlers/chats.ts';
 import { register as registerApp } from '../../../src/runtime/rpc/handlers/app.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { flush, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
@@ -185,9 +186,9 @@ test('real dispatcher: no turn at Start; the answer gives exactly ONE Manager tu
   assert.equal(h.wakeRows().length, 0, 'nothing left in the queue');
 });
 
-test('"Set up team again" while a Manager task in that chat waits on the person: the first message wakes nobody, the answer carries the task', async () => {
+test('"Set up team again" while a Manager task waits on the person: the first message wakes nobody, the answer in our 1:1 carries the task', async () => {
   const h = withServices(dispatcherSetup());
-  const chat = h.chats.create({ agentIds: [h.manager.id], createdBy: 'human' }); // the Manager's first chat
+  const chat = h.chats.get(findOrCreateDirect(h.services as RuntimeServices, HUMAN_ID, h.manager.id, { createdBy: HUMAN_ID }))!; // the Manager's first chat: the owner's 1:1 with it (rebuild tasks P2: a waiting task ties a line in our 1:1 or in its room)
   const task = h.tasks.create({ conversationId: chat.id, title: 'Book the venue', assigneeKind: 'agent', assigneeId: h.manager.id, createdBy: HUMAN_ID });
   h.tasks.update(task.id, { status: 'waiting' as const, waitingOn: { on: 'who' as const, who: 'human', why: 'Which date?' } }, h.manager.id);
   h.wakes.done(h.wakes.claim(h.manager.id).map((wake) => wake.id)); // what the task itself queued is not this test's

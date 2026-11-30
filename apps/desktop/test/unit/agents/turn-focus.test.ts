@@ -39,8 +39,7 @@ test('my task is the focus; the person\'s newest line wins over it', async () =>
   const h = rig();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Postfach-Abgleich der Antworten', notes: 'Wer hat schon auf die Mail geantwortet?', assigneeId: h.tom.id, createdBy: 'human' });
   const onTask = await h.category({ taskId: task.id, reason: 'task', notes: [{ text: 'Video-Schnitt läuft nebenher', at: 0 }] });
-  // The person's card of my task (its title only) reads as the whole task.
-  assert.ok(h.chats.messages(h.chat.id, { limit: 10 }).some((message) => message.kind === 'task' && message.taskId === task.id && message.authorKind === 'human'));
+  assert.ok(!h.chats.messages(h.chat.id, { limit: 10 }).some((message) => message.kind === 'task'), 'no card of it in the chat (rebuild tasks P2)');
   assert.equal(onTask.focus, 'Postfach-Abgleich der Antworten\nWer hat schon auf die Mail geantwortet?', 'the task, not the wake note or the colleague');
   assert.equal(onTask.category, 'personal-assistant');
   h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Schneide das Video' });

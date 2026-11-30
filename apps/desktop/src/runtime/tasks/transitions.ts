@@ -6,14 +6,14 @@
 //    its to-dos; a person-owned quest gets nothing. endWaitOn: a wait on the one who ended it ends with it (for an
 //    answered ask too, whose asker hears the person's own line instead).
 //  - endNote: the note the giver of a finished task hears ("I had asked: …").
-//  - waitIn: the agent's one task that waits on whoever writes – in that chat, or anywhere when it is our 1:1
+//  - waitIn: the agent's one task that waits on whoever writes – in that task's room, or anywhere when it is our 1:1
 //    (chat/delivery-route.ts gives their line that task; calls/talker-prompt.ts names the one waiting on a person).
 // Owns: those notes and that read. Never: wakes the one who ended it, a finished or paused parent, or archived owners.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskResult, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, type TaskResult } from '../../shared/model/tasks.ts';
 import type { TaskService } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { nameOf, tell } from './give.ts';
@@ -54,7 +54,7 @@ export function pieceEnded(t: TaskServiceImpl, piece: Task, by: string): boolean
   if (open.length) lines.push(`Still open: ${open.slice(0, 6).map((item) => `"${excerpt(item.title, 60)}" (${nameOf(t.s, item.assigneeId ?? 'human')})`).join(', ')}.`);
   else lines.unshift(lastTodoNote(parent)); // the last one: the quest is ready to close
   endWaitOn(t, parent, piece, by);
-  tell(t.s, owner, { reason: 'child', taskId: parent.id, conversationId: parent.conversationId, note: lines.join('\n') });
+  tell(t.s, owner, { reason: 'child', taskId: parent.id, note: lines.join('\n') });
   return true;
 }
 
@@ -71,11 +71,15 @@ export function endWaitOn(t: TaskServiceImpl, parent: Task | undefined, piece: T
 }
 
 /**
- * The agent's only task that waits on `who` (a person, colleague or agent) – in the chat, or in any chat when it is our
- * 1:1 (`direct`); without `who`, the one waiting on a person in the chat (undefined for none or several).
+ * The agent's only task that waits on `who` (a person, colleague or agent) – the task whose room the chat is, or one of its
+ * parts; any of its tasks when the chat is our 1:1 (`direct`); without `who`, the one waiting on a person there (undefined
+ * for none or several). Rebuild tasks P2: no task lives in any other chat.
  */
-export function waitIn(tasks: Pick<TaskService, 'list'>, conversationId: string, agentId: string, who?: string, direct = false): TaskView | undefined {
-  const waiting = tasks.list({ ...(direct && who ? {} : { conversationId }), assigneeKind: 'agent', assigneeId: agentId, status: ['waiting'], includeSteps: true, limit: 50 })
-    .filter((task) => task.waitingOn?.on === 'who' && !isPaused(task) && (who === undefined ? task.waitingOn.who === HUMAN_ID || isPersonId(task.waitingOn.who) : task.waitingOn.who === who));
+export function waitIn(tasks: Pick<TaskService, 'list' | 'get'>, conversationId: string, agentId: string, who?: string, direct = false): Task | undefined {
+  const mine = (task: Task) => task.assigneeKind === 'agent' && task.assigneeId === agentId && task.status === 'waiting';
+  const room = direct && who ? undefined : tasks.get(conversationId);
+  const candidates = direct && who ? tasks.list({ assigneeKind: 'agent', assigneeId: agentId, status: ['waiting'], includeSteps: true, limit: 50 }) : room ? [room, ...room.steps] : [];
+  const waiting = candidates.filter((task) => mine(task) && task.waitingOn?.on === 'who' && !isPaused(task)
+    && (who === undefined ? task.waitingOn.who === HUMAN_ID || isPersonId(task.waitingOn.who) : task.waitingOn.who === who));
   return waiting.length === 1 ? waiting[0] : undefined;
 }

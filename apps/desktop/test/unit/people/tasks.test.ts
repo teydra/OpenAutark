@@ -90,7 +90,7 @@ test('a person finishes work an agent gave them: the agent hears how it ended', 
   const done = await anna.client.call<TaskView>('tasks.finish', { id: task.id, note: 'Blue and sand' });
   assert.equal(done.status, 'done');
   await settle();
-  assert.ok(r.wakeRows().some((row) => row.agent_id === 'ag_research' && /"Pick the colours", which I gave Anna Berg, is done/.test(row.note ?? '')), 'the giver hears it');
+  assert.ok(r.wakeRows().some((row) => row.agent_id === 'ag_research' && /"Pick the colours" \(task_\w+\), which I gave Anna Berg, is done/.test(row.note ?? '')), 'the giver hears it');
 });
 
 test('the to-do button on a colleague\'s phone: a screenshot, the line as their own to-do (their assistant sorts it), a quick task to an agent they work with', async (t) => {

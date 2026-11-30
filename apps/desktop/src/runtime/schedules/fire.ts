@@ -3,9 +3,9 @@
 //  * message  → a normal chat post by the owner (as if typed then), meta.via 'schedule' ("Send later"). Its id comes from
 //               the schedule and the occurrence (clientId `sch:<id>:<due time>`, chat/message-repo.ts messageIdFor), so every
 //               PC that fires the same occurrence writes the same message – one row after the sync, never a second post;
-//  * reminder → wakes the owning agent with its own first-person note (no chat post) – B-080 (live: 14 reminder runs
-//               in a chat its agent had left when B-078 D7 moved the task): in its task's chat while the agent is a
-//               member there, else the one it was set in. The note is the wake's – a note once says "I am awake again"
+//  * reminder → wakes the owning agent with its own first-person note (no chat post) – on its task while that exists
+//               (rebuild tasks P2: its turn runs in the task's room, agents/turn-prepare.ts), else in the chat it was
+//               set in. The note is the wake's – a note once says "I am awake again"
 //               with when it was set and for when (reminderNote: how an agent waits); the quest as it stands comes with
 //               the turn (the agent's context reads the reminder's task).
 // B-044: also the one quiet "Scheduled" chat line when a post is created (announceCreated). Reminder wakes carry the
@@ -32,16 +32,10 @@ export class ScheduleGone extends Error {}
 /** The key a post's message id comes from: the schedule and its due time – the same on every PC that fires it. */
 export const postKey = (scheduleId: string, occurrence: number): string => `sch:${scheduleId}:${occurrence}`;
 
-/**
- * B-080: where a reminder wakes – its task's chat now (the work moved, e.g. B-078 D7) while its owner is a member there,
- * else the chat it was set in (a manager's reminder on a report's task stays in the manager's own chat).
- */
+/** Where a reminder wakes: on its task – no chat, its turn runs in the task's room – while the task exists; else the chat it was set in. */
 function reminderChat(schedule: Schedule, s: FireDeps): string | undefined {
   if (!schedule.taskId) return schedule.conversationId;
-  try {
-    const chat = s.tasks.get(schedule.taskId)?.conversationId;
-    if (chat && s.chats.members(chat).some((member) => member.memberId === schedule.ownerId && !member.leftAt)) return chat;
-  } catch { /* the reminder's own chat */ }
+  try { if (s.tasks.get(schedule.taskId)) return undefined; } catch { /* the reminder's own chat */ }
   return schedule.conversationId;
 }
 

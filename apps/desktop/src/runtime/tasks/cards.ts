@@ -125,7 +125,7 @@ export function answerCard(t: TaskServiceImpl, input: CardAnswer, by: string = H
     const names = list.map((task) => `"${excerpt(task.title, 80)}" (${task.id})`).join(', ');
     const affected = list.length === 1 ? `My task ${names}` : `My ${list.length} tasks: ${names}`;
     const note = `${who} answered "${excerpt(question, 160)}": ${excerpt(words, 600)}. ${affected}. No longer waiting on this answer.`;
-    tell(t.s, owner, { reason: 'task', taskId: first.id, conversationId: first.conversationId, key: `card:${ask?.id ?? first.id}`, note });
+    tell(t.s, owner, { reason: 'task', taskId: first.id, key: `card:${ask?.id ?? first.id}`, note });
   }
   return tasks.flatMap((task) => { const view = t.get(task.id); return view ? [view] : []; });
 }
@@ -172,9 +172,8 @@ export function askDropped(t: TaskServiceImpl, task: Task, by: string): void {
   for (const who of new Set([task.createdBy, questOwner])) {
     if (!who || who === by || isHumanActor(who) || who === SYSTEM_ID) continue;
     const onQuest = who === questOwner && quest;
-    const chat = task.ledger.givenIn ?? task.conversationId;
     tell(t.s, who, {
-      reason: 'child', taskId: onQuest ? quest.id : task.id, ...(chat ? { conversationId: chat } : {}), key: `asked:${task.id}`,
+      reason: 'child', taskId: onQuest ? quest.id : task.id, key: `asked:${task.id}`,
       note: who === task.createdBy ? line : line.replace(/^My ask/, 'An ask in my quest'),
     });
   }

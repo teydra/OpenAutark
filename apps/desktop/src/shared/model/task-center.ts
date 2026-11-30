@@ -9,7 +9,7 @@ import type { TaskView } from './tasks.ts';
 /**
  * An optional addressee of a quick task: one agent, a manager's branch (`id` = the manager's agent id), a team
  * (`id` = the team name agents carry in Agent.team), one active person of the organisation ('per_…', the owner's
- * quick task only: handed over in the owner's 1:1 chat with her) or 'me' (`id` = 'human': the person's own to-do).
+ * quick task only: she owns it – no chat, rebuild tasks P3) or 'me' (`id` = 'human': the person's own to-do).
  */
 export type QuickTargetKind = 'agent' | 'branch' | 'team' | 'person' | 'me';
 export const QUICK_TARGET_KINDS: readonly QuickTargetKind[] = ['agent', 'branch', 'team', 'person', 'me'];

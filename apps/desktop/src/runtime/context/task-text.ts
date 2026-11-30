@@ -1,7 +1,7 @@
 // A quest or to-do whole, as the agent reads it (Quests round 20.11.2026: "## Current quest" / "## Current to-do" and
 // tasks.list with an id, context/quest-text.ts adds the quest as it stands): its id and state (open, waiting on whom
 // since when, paused, done, dropped), the person's time – work among agents has none (VERGESSEN.md finding 1) –, the chat
-// it was handed over in, who gave it, done-when, its wait, notes (whole – bounded where they are written), files with
+// it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written), files with
 // their place, the plan with ✓, facts and the result. The goal chain for the checkpoint. Times in the live part's one
 // absolute form (time.ts dueText; a day without a time by its day – todoWhen).
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
@@ -15,6 +15,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText, todoWhen } from './time.ts';
 import { attachmentLines } from './render.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
+import { originChat } from '../../shared/model/origin.ts';
 
 const MAX_FACTS = 8;
 
@@ -80,7 +81,9 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   const head = [task.id, stateWords(task, names, now, false)];
   if (task.priority > 0) head.push(task.priority === 2 ? 'urgent' : 'high priority');
   if (task.at !== undefined && task.assigneeKind !== 'agent') head.push(`at ${todoWhen({ at: task.at, minutes: task.minutes }, zone, now)}${task.minutes ? ` for ${task.minutes} min` : ''}`);
-  if (task.conversationId) head.push(`handed over in ${task.conversationId}`);
+  const from = originChat(task.origin);
+  if (task.conversationId) head.push(`asked in ${task.conversationId}`); // an ask block's to-do: the chat of its message
+  else if (from) head.push(`started from chat ${from}`);
   const lines = [heading, head.join(' · '), `Title: ${task.title}`, `Owner: ${names.nameOf(task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID)}`];
   lines.push(taskAge(task, zone, now));
   const giver = task.assignedBy ?? task.createdBy;

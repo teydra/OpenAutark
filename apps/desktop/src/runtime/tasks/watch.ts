@@ -14,7 +14,8 @@
 //  - a wait with until: follow up once when the date arrives (tasks/follow-up.ts);
 //  - stuck work told up the chain: its manager after a day, the head above after three (tasks/stuck-escalation.ts);
 //  - the morning pass (tasks/morning.ts): once a day an agent hears of its quests and eligible standalone to-dos without a next note.
-// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a flat 30 min per outage.
+// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a flat 30 min per outage. Rebuild tasks P2
+// (30.11.2026): every wake and ring is on the task (its room, a notice that opens it), never in a chat.
 // Where: an agent's tasks on the PC it runs on (devices/sync/home.ts).
 // Owns: those passes and their timers. Never: calls a model (except the owner pick), writes "working", plans a look, or
 // wakes a paused task.
@@ -85,7 +86,7 @@ export class TaskWatcher implements OwnershipService {
     if (isPaused(task)) return;
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
-    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, conversationId: task.conversationId, note: interruptedNote('cut', excerpt(task.title, 60)) });
+    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: interruptedNote('cut', excerpt(task.title, 60)) });
     else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + againIn(this.outageTries(task.id, 1), PACE.work, input.retryAfterMs), input.note);
   }
 
@@ -107,7 +108,7 @@ export class TaskWatcher implements OwnershipService {
     const cause = outcome === 'limit' ? 'limit' : causeOf({ code: 'unavailable', ...(message ? { message } : {}) });
     const zone = (() => { try { return profileZone(this.s); } catch { return undefined; } })();
     this.s.wakes.wake({
-      agentId: task.assigneeId!, reason: 'retry', taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), dueAt: at,
+      agentId: task.assigneeId!, reason: 'retry', taskId: task.id, dueAt: at,
       coalesceKey: `task:${task.id}`, note: restartNote({ cause, on: excerpt(task.title, 60), at: clockText(this.s.clock.now(), zone) }),
     });
   }
@@ -130,7 +131,7 @@ export class TaskWatcher implements OwnershipService {
     for (const id of cut) {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.watchesHere(task)) {
-        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, conversationId: task.conversationId, note: interruptedNote('restart', excerpt(task.title, 60)) });
+        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: interruptedNote('restart', excerpt(task.title, 60)) });
         continued++;
       }
     }
@@ -239,7 +240,7 @@ export class TaskWatcher implements OwnershipService {
           if (at === undefined || at <= from || at > now || isPaused(task)) continue;
           if ((task.ledger.ringedAt ?? 0) >= at) continue; // another PC rang it already (24.11.2026: the stamp travels with the row)
           const timer = task.widget?.type === 'timer'; // a timer rings with its own words
-          tell(this.s, task.assigneeId ?? HUMAN_ID, { kind: 'todo', title: timer ? excerpt(task.title, 80) : `Due: ${excerpt(task.title, 80)}`, body: excerpt(task.notes, 160), taskId: task.id, conversationId: task.conversationId });
+          tell(this.s, task.assigneeId ?? HUMAN_ID, { kind: 'todo', title: timer ? excerpt(task.title, 80) : `Due: ${excerpt(task.title, 80)}`, body: excerpt(task.notes, 160), taskId: task.id });
           pushed++;
           try { this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, ringedAt: at }; })); } catch { /* the ring went; a changed row keeps no stamp */ }
         }

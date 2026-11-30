@@ -29,7 +29,9 @@
 // before the delta are quoted (quoteHeaders), a 'review' wake's as the app's, never the agent's own.
 // 13.11.2026 (owner: one context per agent): the plan's thread is the agent's main thread (shared/model/origin.ts) – one
 // native session, volatile-delta record and ledger for every wake, whatever chat, task or source it comes from; the wake's
-// chat only decides which lines the input carries.
+// chat only decides which lines the input carries. Rebuild tasks P2 (30.11.2026): a wake on a task without a chat of its own
+// runs in the task's room (tasks/thread.ts roomFor – made, or joined by me, now): I read its new lines there, my live bar
+// shows there; a chat's wake stays in that chat, a mail's run in none.
 // A native rebuild from the context ledger (agents/rebuild.ts) where the session starts anew anyway – an engine switch, a missing
 // session, a fold waiting to be replayed, past the fit, a cold cache – and nowhere else (KI-Runde 17.11.2026: no rebuild of a
 // warm session for a saving); a session that starts anew, rebuilt ones included, takes the agent's learned tools. A turn
@@ -78,6 +80,8 @@ import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a rem
 import { displayZone } from '../context/time.ts';
 import { noteLabel, scheduleSubject, taskSubject } from './note-label.ts';
 import { riderInput } from './turn-riders.ts'; // Runde „Halb“ 21.11.2026
+import { roomFor } from '../tasks/thread.ts';
+import { mailMarker } from '../tools/mail-scope.ts';
 
 /** Runs read for the effort and kind of work of my newest done run on the model I am on. */
 const RETURN_WINDOW = 50;
@@ -127,7 +131,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
       }
     }
   }
-  const conversationId = request.conversationId ?? task?.conversationId;
+  const conversationId = request.conversationId ?? (task && !mailMarker(request.origin) ? roomFor(services, task, agent.id) : undefined);
   const conversation = conversationId ? services.chats.get(conversationId) : undefined;
   if (conversationId && !conversation) return undefined;
   const mode = resolveMode(services, [agent.mode]); // the mode is the agent's own (13.11.2026)

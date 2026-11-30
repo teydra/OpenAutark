@@ -168,6 +168,12 @@ export function answer(ctx: ToolContext, task: Task, extra: Record<string, unkno
   };
 }
 
+/** The person (the owner or a colleague) whose line in this turn's chat started it, if one did – the giver of what it starts (§2.7). */
+export function startedBy(ctx: ToolContext): string | undefined {
+  const author = personLineOf(ctx.services, ctx.agent.id, ctx.conversationId)?.authorId;
+  return author && isPerson(author) ? author : undefined;
+}
+
 /** Every person of task `taskId`'s thread (made now) reads the line `quote` names where it was written (tasks/thread.ts readQuote). */
 function threadReads(ctx: ToolContext, taskId: string, quote: KeptQuote): boolean {
   const s = ctx.services;

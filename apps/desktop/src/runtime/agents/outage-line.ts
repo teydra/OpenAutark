@@ -2,7 +2,7 @@
 // not again while it lasts (the task's newest line in its chat says it already) – instead of a failed agent bubble on
 // every retry. The one implementation, for turns
 // that fail before the engine (agents/turn.ts) and engine outages (agents/turn-finish.ts).
-// B-054: a chat-free task writes no status line (its history is its ledger and its runs).
+// Rebuild tasks P2 (30.11.2026): a task's line goes into its room (tasks/thread.ts – its turn made it); none while it has none.
 // B-059 #86: the line carries meta.fromRun – the run that met the outage – so the chat can fold it under that run.
 // B-080 wave 3 (T06 for chat turns): pausedLine is the line itself – a chat turn the platform re-delivers by itself
 // (agents/redelivery.ts) writes it on its first attempt, as the agent (a group shows whose turn paused).
@@ -13,6 +13,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { roomOf } from '../tasks/thread.ts';
 
 /**
  * Feedback 16.11.2026 (F24): with other PCs linked, the PC whose accounts are out – the person reads the line on another
@@ -30,15 +31,16 @@ export function pausedWhere(services: Partial<Pick<RuntimeServices, 'devices'>>)
 }
 
 /** `runId`: the run that met the outage (meta.fromRun). */
-export function outageLine(services: Pick<RuntimeServices, 'chats'> & Partial<Pick<RuntimeServices, 'devices'>>, task: Pick<TaskView, 'id' | 'conversationId'>, reason: string | undefined, runId?: string): void {
-  if (!task.conversationId) return; // no chat, no status line
+export function outageLine(services: Pick<RuntimeServices, 'chats'> & Partial<Pick<RuntimeServices, 'devices'>>, task: Pick<TaskView, 'id'>, reason: string | undefined, runId?: string): void {
+  const room = roomOf(task);
+  try { if (!services.chats.get(room)) return; } catch { return; } // no room, no status line
   let said = false;
   try {
-    const last = services.chats.messages(task.conversationId, { limit: 30 }).filter((message) => message.taskId === task.id && message.kind !== 'task').at(-1);
+    const last = services.chats.messages(room, { limit: 30 }).filter((message) => message.taskId === task.id && message.kind !== 'task').at(-1);
     said = last?.kind === 'status' && Boolean((last.meta.status?.details as { outage?: boolean } | undefined)?.outage);
   } catch { said = false; }
   if (said) return; // this outage was said already
-  pausedLine(services, task.conversationId, reason, { taskId: task.id, ...(runId ? { runId } : {}) });
+  pausedLine(services, room, reason, { taskId: task.id, ...(runId ? { runId } : {}) });
 }
 
 /** F28 (16.11.2026): how much of the reason the line keeps – the accounts it names (routing/unfit.ts accountsReason) fit. */

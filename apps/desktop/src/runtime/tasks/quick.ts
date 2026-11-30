@@ -10,7 +10,8 @@
 // clientId) answers the first to-do and wakes nobody again.
 // Send to…: a line with a `target` other than "me" is handed straight to that agent, branch, team or person (handOver) –
 // then it goes with `target`, `priority`, `spaceId`, the picked quest and its files; a time and length go with it to a
-// colleague, and into the notes of agent work (agent work has no `at`).
+// colleague, and into the notes of agent work (agent work has no `at`). Rebuild tasks P3 (30.11.2026): a colleague gets it
+// as its owner – no 1:1, no card; they read it as its party (people/access.ts).
 // Owns: that flow and the "Only me" default. Never: gives the line to anyone but the person (outside Send to…), guesses a
 // time or a widget, or calls a model.
 
@@ -27,7 +28,6 @@ import type { RuntimeServices } from '../contracts.ts';
 import { wakeAssistant } from '../day/assistant.ts';
 import { dayZone } from '../day/clock.ts';
 import { todoWhen } from '../context/time.ts';
-import { directChat } from '../people/direct-chat.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
 import { restNotes } from './todo-draft.ts';
@@ -75,7 +75,7 @@ function aiHelps(s: Deps): boolean {
   try { return daySettingsOf(s.settings?.get()).aiHelps; } catch { return true; }
 }
 
-/** Send to… (see the header): the person's pick – an agent, a manager's branch, a team or (the owner's) a colleague in their 1:1. */
+/** Send to… (see the header): the person's pick – an agent, a manager's branch, a team or (the owner's) a colleague. */
 async function handOver(s: Deps, input: QuickInput, line: { title: string; notes: string; attachments: Attachment[]; clientId?: string }, by: string): Promise<TaskView> {
   const tasks = s.tasks as unknown as CreatingTasks;
   const target = input.target!;
@@ -85,7 +85,7 @@ async function handOver(s: Deps, input: QuickInput, line: { title: string; notes
     const person = target.id.trim();
     const when = { ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}) };
     const files = line.attachments.length ? { files: line.attachments } : {};
-    return tasks.createTo({ ...fields, ...when, ...files, conversationId: directChat(s, HUMAN_ID, person) }, person, { ...options, anchorWith: { authorId: HUMAN_ID, attachments: line.attachments } });
+    return tasks.createTo({ ...fields, ...when, ...files, origin: ORIGINS.intake }, person, options);
   }
   // Agent work has no time of its own: the one the person gave stays in the notes, with whose it is.
   const given = input.at !== undefined ? `Time the person gave it: ${todoWhen({ at: input.at, ...(input.minutes !== undefined ? { minutes: input.minutes } : {}) }, dayZone(s), s.clock.now())}` : '';

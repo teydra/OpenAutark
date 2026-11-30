@@ -39,17 +39,19 @@ test('K4: a quiet reply to an agent\'s line mentions nobody – no wake, no stee
   assert.deepEqual(normal.mentions, ['ag_tom'], 'a normal reply still addresses the replied agent');
 });
 
-test('K4: a quiet owner line never ends the owner\'s pause; a normal one does', () => {
+test('K4: a quiet owner line never ends the owner\'s pause; a normal one in the task\'s room does – one in a chat never (rebuild tasks P2)', () => {
   const h = setup();
   const chat = findOrCreateDirect(h.services, HUMAN_ID, 'ag_tom', { createdBy: HUMAN_ID });
   const task = h.tasks.create({ conversationId: chat, title: 'Cut the launch video', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: HUMAN_ID });
-  h.tasks.pause(task.id, HUMAN_ID);
+  h.tasks.pause(task.id, HUMAN_ID); // its Paused line makes its room
   h.db.run('DELETE FROM wakes');
-  h.chats.send({ conversationId: chat, authorId: HUMAN_ID, body: 'note for later: blue logo', silent: true });
+  h.chats.send({ conversationId: task.id, authorId: HUMAN_ID, body: 'note for later: blue logo', silent: true });
   assert.ok(isPaused(h.tasks.get(task.id)!), 'still paused');
   assert.deepEqual(h.wakeRows().filter((row) => row.task_id === task.id), [], 'no task wake');
-  h.chats.send({ conversationId: chat, authorId: HUMAN_ID, body: 'go on' });
-  assert.ok(!isPaused(h.tasks.get(task.id)!), 'a normal line resumes it');
+  h.chats.send({ conversationId: chat, authorId: HUMAN_ID, body: 'how is the weather?' });
+  assert.ok(isPaused(h.tasks.get(task.id)!), 'a line in the chat it came from is no line in the task');
+  h.chats.send({ conversationId: task.id, authorId: HUMAN_ID, body: 'go on' });
+  assert.ok(!isPaused(h.tasks.get(task.id)!), 'a normal line in its room resumes it');
 });
 
 test('K4: an important line past the brake is stored as normal – red badge and push agree', () => {

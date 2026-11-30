@@ -1,13 +1,13 @@
-// Owner transitions (tasks/owners.ts): the owner moving a 1:1 task to another agent moves it into his 1:1 with that
-// agent (routeOwner), and archiving an agent gives its open work to its manager chain, a space or company-wide manager
-// (tasks/give.ts, a 1:1 task into the successor's own 1:1), else it waits on the person, who hears it once.
+// Owner transitions (tasks/owners.ts): giving a task to another agent moves it nowhere and seats nobody (rebuild tasks P2:
+// a task lives in its own room), and archiving an agent gives its open work to its manager chain, a space or company-wide
+// manager (tasks/give.ts – no 1:1 move), else it waits on the person, who hears it once.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { routeOwner, successorFor } from '../../../src/runtime/tasks/owners.ts';
+import { successorFor } from '../../../src/runtime/tasks/owners.ts';
 import { findDirect, findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { RESOURCES } from '../store/helpers.ts';
 import type { OrgService } from '../../../src/runtime/contracts.ts';
@@ -29,24 +29,23 @@ function withOrg() {
 
 
 
-test('B-078 D7: the owner assigning a task of his 1:1 to another agent moves it into his 1:1 with that agent (routeOwner)', () => {
+test('rebuild tasks P2: the owner giving a task to another agent moves it into no chat – nobody is seated, no 1:1 is made; the new owner is woken on the task', async () => {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_bob', 'Bob'));
   const direct = findOrCreateDirect(h.services, 'human', 'ag_ava', { createdBy: 'human' });
   const task = h.tasks.create({ conversationId: direct, title: 'Cut the trailer', assigneeId: 'ag_ava', createdBy: 'human' });
-  const room = routeOwner(h.tasks, h.tasks.get(task.id)!, 'ag_bob', 'human');
-  assert.equal(room, findDirect(h.services, 'human', 'ag_bob'));
-  assert.equal(h.tasks.get(task.id)!.conversationId, room);
+  assert.equal(task.conversationId, undefined, 'started from the 1:1, it lives in none');
+  assert.equal(task.origin?.source, `chat:${direct}`);
+  await h.tasks.give(task.id, 'ag_bob', 'human');
+  assert.equal(h.tasks.get(task.id)!.conversationId, undefined);
+  assert.equal(findDirect(h.services, 'human', 'ag_bob'), undefined, 'no 1:1 is made for the work');
   assert.equal(isMember(h, direct, 'ag_bob'), false, 'the 1:1 stays two');
   const group = h.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const other = h.tasks.create({ conversationId: group.id, title: 'Music', createdBy: 'human' });
-  assert.equal(routeOwner(h.tasks, h.tasks.get(other.id)!, 'ag_bob', 'human'), findDirect(h.services, 'human', 'ag_bob'), 'KI-Runde 17.11.2026: a group the person is in keeps its members too');
-  assert.equal(isMember(h, group.id, 'ag_bob'), false);
-  const agentsOnly = h.chats.create({ agentIds: ['ag_ava'], humans: false, createdBy: 'ag_ava' });
-  const inRoom = h.tasks.create({ conversationId: agentsOnly.id, title: 'Mails', createdBy: 'ag_ava', assigneeId: 'ag_ava' });
-  assert.equal(routeOwner(h.tasks, h.tasks.get(inRoom.id)!, 'ag_bob', 'ag_ava'), agentsOnly.id, 'a room of agents only: the agent joins it');
-  assert.ok(isMember(h, agentsOnly.id, 'ag_bob'));
+  const other = h.tasks.create({ conversationId: group.id, title: 'Music', createdBy: 'human', assigneeId: 'ag_ava' });
+  await h.tasks.give(other.id, 'ag_bob', 'ag_ava');
+  assert.equal(isMember(h, group.id, 'ag_bob'), false, 'nobody is seated in a chat by a task');
+  assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_bob').map((row) => [row.task_id, row.conversation_id]), [[task.id, null], [other.id, null]], 'woken on the task – its turn runs in the task\'s room');
 });
 
 test('without a manager chain: a manager of the space, else a company-wide manager takes over', () => {
@@ -96,19 +95,18 @@ test('archiving an agent gives its open work to its manager: the fact says where
   assert.equal(h.tasks.get(waiting.id)!.status, 'waiting', 'a wait stays a wait');
   assert.equal(h.tasks.get(done.id)!.assigneeId, ava.id, 'finished work keeps its owner');
   assert.equal(h.wakeRows().filter((row) => row.agent_id === ava.id).length, 0, 'the archived agent has no wakes left');
-  assert.ok(isMember(h, chat.id, boss.id), 'successor joined the chat');
+  assert.equal(isMember(h, chat.id, boss.id), false, 'the successor is seated nowhere: it works in the task\'s room');
 });
 
-test('a task of the archived agent\u2019s 1:1 with the owner moves to the successor\u2019s own 1:1', () => {
+test('a task started in the archived agent\u2019s 1:1 with the owner goes to the successor and moves nowhere', () => {
   const h = withOrg();
   const boss = h.realOrg.create({ name: 'Mia', mode: 'manager', createdBy: 'human' });
   const ava = h.realOrg.create({ name: 'Ava', managerId: boss.id, createdBy: 'human' });
   const direct = findOrCreateDirect(h.services, 'human', ava.id, { createdBy: 'human' });
   const task = h.tasks.create({ conversationId: direct, title: 'Renew the domain', assigneeId: ava.id, createdBy: 'human' });
   h.realOrg.archive(ava.id);
-  const room = findDirect(h.services, 'human', boss.id);
-  assert.ok(room && room !== direct, 'the successor\u2019s own 1:1 with the owner');
-  assert.deepEqual([h.tasks.get(task.id)!.assigneeId, h.tasks.get(task.id)!.conversationId], [boss.id, room]);
+  assert.deepEqual([h.tasks.get(task.id)!.assigneeId, h.tasks.get(task.id)!.conversationId], [boss.id, undefined]);
+  assert.equal(h.tasks.get(task.id)!.origin?.source, `chat:${direct}`, 'where it came from stays its origin');
   assert.equal(isMember(h, direct, boss.id), false, 'the 1:1 stays two');
 });
 

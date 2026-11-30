@@ -9,7 +9,9 @@
 // (QUEST_TIME – its to-dos carry the times); a day without a clock takes no length (DAY_LENGTH – it would ring at
 // midnight). Without an id or quest, the task my turn is about is the default only when the turn began on it – its
 // thread, a note or wake on it (tasks-util.ts turnTask); a turn from a chat line names one. A to-do made in a
-// turn a person's line started carries that line in its thread (tasks-util.ts keepPersonLine). The same open ask to the
+// turn a person's line started carries that line in its thread (tasks-util.ts keepPersonLine), and that person is its
+// giver: they read it and hear how it ends (rebuild tasks P2, plan §2.7 – a task never enters the chat it came from; the chat
+// is its origin). The same open ask to the
 // same person is made once. R2.13 (measured 20.11.: of 304 old finishes 69 were quiet, 47 had follow-ups, 19 alsoHandled):
 // a close can be quiet and carry its side work (alsoHandled); its follow-ups are what I set up in the same turn – my new
 // to-dos and reminders –, listed with the result by themselves; `priority` (normal · high · urgent) on add and update.
@@ -31,7 +33,7 @@ import { approveNotes, normalizeAskWidget } from '../../tasks/widgets.ts';
 import { askTarget } from '../../people/ask-target.ts';
 import { chatIfAny, clip, defineTool, internal } from './util.ts';
 import { isQuest, ownerOf } from '../../context/quest-text.ts';
-import { AGENT_TIME, DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, timeOf, turnTask } from './tasks-util.ts';
+import { AGENT_TIME, DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, turnTask } from './tasks-util.ts';
 import { isDayOnly } from '../../../shared/model/day-settings.ts';
 import { namesFor } from '../../tasks/names.ts';
 import { similarOpen } from '../../tasks/related.ts';
@@ -108,7 +110,7 @@ async function handOver(ctx: ToolContext, taskId: string, plan: readonly ToolIte
     if (typeof to !== 'string') { problems.push(`${point.id}: ${to.refused}`); continue; }
     if (to === ownerOf(task) && !point.taskId) continue;
     try {
-      await ctx.services.tasks.handOverItem(taskId, point.id, to, ctx.agent.id, ctx.conversationId ? { givenIn: ctx.conversationId } : {});
+      await ctx.services.tasks.handOverItem(taskId, point.id, to, ctx.agent.id);
     } catch (error) { problems.push(`${point.id}: ${error instanceof Error ? error.message : String(error)}`); }
   }
   return problems;
@@ -224,8 +226,7 @@ const addTool = defineTool<AddArgs>({
       ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...(quest ? { kind: 'quest' as const } : {}),
       title: args.title, ...(notes ? { notes } : {}), doneWhen: args.doneWhen, parentId, dependsOn: args.after, widget, waitingOn: wait?.wait, ...(args.plan?.length ? { checklist: settleItems(itemsOf(args.plan)) } : {}),
       ...(typeof time.at === 'number' ? { at: time.at } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), createdBy: ctx.agent.id,
-      ...(args.priority ? { priority: priorityOf(args.priority) } : {}),
-      ...(to !== ctx.agent.id && ctx.conversationId ? { givenIn: ctx.conversationId } : {}),
+      ...(args.priority ? { priority: priorityOf(args.priority) } : {}), ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
     }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
     keepPersonLine(ctx, task.id);
     const notHanded = args.plan ? await handOver(ctx, task.id, args.plan) : [];
@@ -331,7 +332,7 @@ const updateTool = defineTool<UpdateArgs>({
     } else if (args.status === 'open') patch.status = 'open';
     if (Object.keys(patch).length) current = ctx.services.tasks.update(current.id, patch, ctx.agent.id);
     if (typeof to === 'string' && to !== ownerOf(current)) {
-      current = await ctx.services.tasks.give(current.id, to, ctx.agent.id, { ...(args.effort ? { effort: args.effort } : {}), ...(ctx.conversationId ? { givenIn: ctx.conversationId } : {}) });
+      current = await ctx.services.tasks.give(current.id, to, ctx.agent.id, args.effort ? { effort: args.effort } : {});
     }
     const notHanded = args.plan && !ending ? await handOver(ctx, current.id, args.plan) : [];
     if (args.plan?.some((item) => item.for) && !ending) current = requireTask(ctx, current.id); // the items now name their tasks

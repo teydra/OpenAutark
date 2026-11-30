@@ -129,11 +129,11 @@ export function removeConversation(core: ChatCore, id: string): void {
     core.s.db.run(
       'UPDATE tasks SET space_id = COALESCE(?, space_id), message_id = NULL, conversation_id = NULL, rev = rev + 1, updated_at = ? WHERE conversation_id = ?',
       [conversation?.spaceId ?? null, core.s.clock.now(), id]);
-    // Their pending wakes and reminders follow them (chat-free now); without this they would point at the gone chat
-    // and be skipped for good. A chat's own wakes (no task) end with it as before.
-    const list = JSON.stringify(detached);
-    core.s.db.run('UPDATE wakes SET conversation_id = NULL WHERE conversation_id = ? AND task_id IN (SELECT value FROM json_each(?))', [id, list]);
-    core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IN (SELECT value FROM json_each(?))`, [id, list]);
+    // Pending wakes and reminders on a task follow their task (rebuild tasks P2: a task lives in no chat – an older row may
+    // still name this one); without this they would point at the gone chat and be skipped for good. A chat's own wakes
+    // (no task) end with it as before.
+    core.s.db.run('UPDATE wakes SET conversation_id = NULL WHERE conversation_id = ? AND task_id IS NOT NULL', [id]);
+    core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IS NOT NULL`, [id]);
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
     core.convs.delete(id);

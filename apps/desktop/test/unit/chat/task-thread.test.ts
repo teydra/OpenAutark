@@ -155,12 +155,13 @@ test('an event line makes the thread when there is none; a give makes the new ow
   assert.equal(h.chats.messages(h.mine.id, { limit: 50 }).filter((line) => /^Added |leads this chat/.test(line.body)).length, 0);
 });
 
-test('work made inside a thread turn is handed over in that thread; a removed task takes its thread along', () => {
+test('work made inside a thread turn posts no card there and comes from where the task came from (rebuild tasks P2); a removed task takes its thread along', () => {
   const h = setup();
   threadOf(h.s, h.mine.id);
   const piece = h.tasks.create({ conversationId: h.mine.id, title: 'Pick the music', assigneeKind: 'human', createdBy: 'ag_tom' });
-  assert.equal(piece.conversationId, h.mine.id);
-  assert.ok(h.chats.messages(h.mine.id, { limit: 20 }).some((line) => line.kind === 'task' && line.taskId === piece.id), 'its card is in the thread');
+  assert.equal(piece.conversationId, undefined);
+  assert.deepEqual(piece.origin, h.tasks.get(h.mine.id)!.origin, 'the room names its task: that task\'s origin');
+  assert.ok(!h.chats.messages(h.mine.id, { limit: 20 }).some((line) => line.kind === 'task'), 'no card');
   dropThread(h.s, h.mine.id);
   assert.equal(h.chats.get(h.mine.id), undefined);
   dropThread(h.s, h.mine.id); // nothing left: nothing happens

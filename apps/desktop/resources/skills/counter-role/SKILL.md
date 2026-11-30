@@ -16,7 +16,7 @@ who reads along and speaks up. The owner keeps the task and decides what to do w
 ## Setting one up
 1. **I pick someone whose view differs:** a colleague with another role, or I hire one for the purpose (`agents.create`). A
    copywriter beside an engineer sees other things than a second engineer. A cheaper model is often enough for reading along.
-2. **I let them in:** `chat.update {add}` to the task's chat. They can set their `chat.update {replyMode: "mentions"}`, so they
+2. **I let them in:** `chat.update {chatId: <the task's id>, add}` – a task's room has its id. They can set their `chat.update {replyMode: "mentions"}`, so they
    speak when mentioned or woken rather than on every line.
 3. **I say what to look for,** in a line or two and in their voice: "I read along on the launch and look for what the
    customers will notice and for promises we made that this breaks." Whose words these are matters, so I say that it comes from me.

@@ -51,7 +51,7 @@ test('the agent a wait names is woken at once with the task (feedback FCMWNRKJ, 
   const bobWakes = () => h.wakeRows().filter((row) => row.agent_id === 'ag_bob' && /waits on me/.test(String(row.note)));
   h.tasks.update(task.id, waitOn('ag_bob', 'Bob signs the build'), 'ag_ava');
   assert.equal(bobWakes().length, 1, 'Bob hears that Ava waits on him');
-  assert.match(String(bobWakes()[0]!.note), /Ava waits on me for "Social media start": Bob signs the build/);
+  assert.match(String(bobWakes()[0]!.note), /Ava waits on me for "Social media start" \(task_\w+\): Bob signs the build/);
   assert.equal(bobWakes()[0]!.task_id ?? null, null, "never inside Ava's task – Bob is in neither its chat nor its parent");
   h.tasks.update(task.id, { title: 'Social media start (renamed)' }, 'ag_ava');
   assert.equal(bobWakes().length, 1, 'an unrelated change does not wake him again');

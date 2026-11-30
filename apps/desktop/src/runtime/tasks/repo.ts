@@ -1,7 +1,8 @@
 // Repository for tasks (quests, to-dos – the person's included) and `tasks_fts`.
 // Owns: row ↔ model mapping, list queries, the reads of the watcher (the person's rings at
-// `at`) and of the morning pass, the FTS index. A task's chat changes only at insert or through chat deletion. A save
-// without files (an older PC's row) keeps the stored ones.
+// `at`) and of the morning pass, the FTS index. A task's chat (only a block to-do's: the chat of its message) changes only at
+// insert or through chat deletion. A save without files (an older PC's row) keeps the stored ones; its space and origin
+// too when it brings none. A row an older PC sends with only a chat reads that chat as its origin (rebuild tasks P2).
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
 import { json, toJson, type Db } from '../db/database.ts';
@@ -10,7 +11,7 @@ import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { isPaused, type Task, type TaskFilter, type TaskLedger, type TaskResult } from '../../shared/model/tasks.ts';
-import type { Origin } from '../../shared/model/origin.ts';
+import { chatOrigin, type Origin } from '../../shared/model/origin.ts';
 import { readableTasksSql } from '../people/access.ts';
 
 type Row = Record<string, unknown>;
@@ -54,14 +55,16 @@ export function toTask(row: Row): Task {
   return task;
 }
 
-/** The stored origin (source_label falls back to the source). */
+/** The stored origin (source_label falls back to the source); a row with only its chat (an older PC's) came from that chat. */
 function originOf(row: Row): Origin | undefined {
   const source = opt<string>(row.source);
-  return source === undefined ? undefined : { source: String(source), label: String(opt<string>(row.source_label) ?? source) };
+  if (source !== undefined) return { source: String(source), label: String(opt<string>(row.source_label) ?? source) };
+  const chat = opt<string>(row.conversation_id);
+  return chat === undefined ? undefined : chatOrigin(String(chat));
 }
 
-/** The own-place columns (migration 082) at insert: space_id, source, source_label. The space is stored only without a chat. */
-const ownValues = (t: Task) => [t.conversationId ? null : nul(t.spaceId), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined)];
+/** The own-place columns (migration 082) at insert: space_id, source, source_label. */
+const ownValues = (t: Task) => [nul(t.spaceId), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined)];
 
 const STATUS_RANK = `CASE status WHEN 'open' THEN 0 WHEN 'waiting' THEN 1 WHEN 'done' THEN 2 ELSE 3 END`;
 /** When a finished task finished (rows without completed_at fall back like the UI's finishedAt). */
@@ -101,8 +104,8 @@ export class TaskRepo {
 
   /**
    * Writes all mutable fields with optimistic concurrency: only when `rev` still matches. The chat is not one of
-   * them (set at insert, detached only by chat deletion), so a stale copy never re-points a detached row; the space is
-   * kept only on a chat-free row, and an absent space or origin keeps the stored one.
+   * them (set at insert, detached only by chat deletion), so a stale copy never re-points a detached row; an absent space or
+   * origin keeps the stored one.
    */
   save(t: Task, expectedRev: number): boolean {
     const changes = this.db.run(
@@ -110,7 +113,7 @@ export class TaskRepo {
          priority = ?, "at" = ?, minutes = ?, done_when = ?, widget = ?, waiting_on = ?, result = ?, ledger = ?,
          sort = ?, rev = ?, updated_at = ?, completed_at = ?, assigned_by = ?, private = ?, depends_on = ?,
          files = COALESCE(?, files),
-         space_id = CASE WHEN conversation_id IS NULL THEN COALESCE(?, space_id) END,
+         space_id = COALESCE(?, space_id),
          source = COALESCE(?, source), source_label = CASE WHEN ? IS NULL THEN source_label ELSE ? END
        WHERE id = ? AND rev = ?`,
       [nul(t.messageId), nul(t.parentId), t.kind, t.title, t.notes, t.status, t.assigneeKind, nul(t.assigneeId),
@@ -158,8 +161,8 @@ export class TaskRepo {
       where.push(`t.${UNFINISHED_SQL} AND COALESCE(t.assigned_by, t.created_by) = ? AND COALESCE(t.assignee_id, 'human') <> ?`);
       params.push(filter.givenBy, filter.givenBy);
     }
-    // The chat's space, else the chat-free task's own (a chat-free task without a space is in none).
-    if (filter.spaceId) { where.push('COALESCE((SELECT c.space_id FROM conversations c WHERE c.id = t.conversation_id), t.space_id) = ?'); params.push(filter.spaceId); }
+    // Its own space, else (a block to-do without one) its message's chat's – tasks/space.ts.
+    if (filter.spaceId) { where.push('COALESCE(t.space_id, (SELECT c.space_id FROM conversations c WHERE c.id = t.conversation_id)) = ?'); params.push(filter.spaceId); }
     if (filter.readableByPerson) { const readable = readableTasksSql(filter.readableByPerson); where.push(readable.sql); params.push(...readable.params); } // a person's queries
     if (filter.search?.trim()) {
       const query = ftsQuery(filter.search);

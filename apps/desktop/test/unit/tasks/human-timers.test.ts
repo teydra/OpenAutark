@@ -33,9 +33,10 @@ function setup() {
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const watcher = h.ownership as unknown as { ring(): number };
   watcher.ring(); // the rings start here
+  /** A timer Ava set in the chat (rebuild tasks P2: only a to-do that points to its message keeps that chat – its receipts go there). */
   const timer = (widget: Record<string, unknown>, title = 'Take the bread out') => h.tasks.create({
     conversationId: chat.id, title, assigneeKind: 'human', createdBy: 'ag_ava', widget: { type: 'timer', label: title, ...widget },
-  });
+  }, { anchor: h.chats.send({ conversationId: chat.id, authorId: 'ag_ava', authorKind: 'agent', body: title, silent: true }) });
   const at = (ms: number) => { h.clock.set(ms); watcher.ring(); };
   /** Pushes for the ring of a to-do (not the 'new to-do' notice). */
   const rings = (title: string) => h.notified.filter((note) => note.kind === 'todo' && note.title === title).length;

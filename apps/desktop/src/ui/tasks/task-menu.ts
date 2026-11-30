@@ -45,7 +45,7 @@ async function finishTask(task: TaskView, status: 'done' | 'dropped'): Promise<v
 }
 
 async function deleteTask(task: TaskView): Promise<void> {
-  const body = task.kind === 'quest' ? 'The quest and its to-dos are removed.' : task.conversationId ? 'The task message and its steps are removed from the chat.' : 'The task and its steps are removed.';
+  const body = task.kind === 'quest' ? 'The quest and its to-dos are removed.' : 'The task and its steps are removed.'; // no chat holds it (rebuild tasks P2)
   if (!(await confirm({ title: `Delete this ${noun(task)}?`, body, confirmLabel: 'Delete', danger: true }))) return;
   await run(async () => {
     await rpc.call('tasks.delete', { id: task.id });

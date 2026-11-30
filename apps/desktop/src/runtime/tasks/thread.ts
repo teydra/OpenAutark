@@ -2,8 +2,8 @@
 // one quest or to-do – a conversation whose id IS the task id (`task_…`), so an agent writes there with
 // <chat to="task_…"> and its lines arrive labelled with that id. Made on demand – the first time someone writes there, an
 // event line is posted or the person opens the task; two PCs that make it write the same id (sync merges the rows).
-// Members: the people the task concerns (its owner, maker or giver when that is a person, and the people of the chat it
-// was handed over in who read it), its owner as lead when that is an agent, and the agents that made or gave it; a
+// Members: the people the task concerns (its owner, maker or giver when that is a person – rebuild tasks P3: never the
+// people of a chat), its owner as lead when that is an agent, and the agents that made or gave it; a
 // person's to-do that names no agent at all has that person's assistant (day/assistant.ts) as lead, so their line there
 // reaches someone (R2.1) – an "Only me" one too: it is theirs to do, and the AI helps around it; an agent joins when it
 // writes there. Every later call adds who is missing and makes the current owner lead (after a give) – quietly; nobody is
@@ -13,9 +13,12 @@
 // person's line there wakes the task's owner with the task (chat/delivery-route.ts). Event lines (given, waiting, done,
 // closed …) are quiet status lines: no wake, no push, drawn small.
 // Rebuild tasks P1 (30.11.2026): "is this a task's room?" is "is there a task with this id?" (isTaskRoom) – nothing reads
-// the id's form, so the short ids (user.device.counter) come without touching tasks again.
+// the id's form, so the short ids (user.device.counter) come without touching tasks again. P2: a task never lives in a chat
+// – its room is where its work happens: an agent's turn on it runs there (roomFor, agents/turn-prepare.ts), its live bar
+// shows there. P4 makes a part's room its top task's (roomOf, the one place that says which room).
 // Owns: finding and making a task's thread, its members and lead, its event lines, which of its quoted lines a person
-// reads, which threads hold news for a person, whether a conversation is a task's room, and removing a task's thread.
+// reads, which threads hold news for a person, whether a conversation is a task's room, which room a task's work happens
+// in, and removing a task's thread.
 // Never: changes the task or takes anyone out of its thread.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -27,6 +30,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
+import { taskSpace } from './space.ts';
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
 
@@ -45,13 +49,9 @@ function isAgent(s: ThreadDeps, id: string | undefined): id is string {
   return agent !== undefined && !agent.archivedAt;
 }
 
-/** The people the task concerns: its owner, maker or giver when a person, and its chat's people who read it. */
+/** The people the task concerns: its owner, maker or giver when that is a person. */
 function peopleOf(s: ThreadDeps, task: Task): string[] {
-  const parties = [task.assigneeKind === 'human' ? task.assigneeId ?? HUMAN_ID : undefined, task.createdBy, task.assignedBy].filter((id) => isPerson(s, id));
-  const chat = task.conversationId ? s.chats.members(task.conversationId) : [];
-  const readers = chat.filter((member) => member.kind === 'human' && !member.leftAt && isPerson(s, member.memberId)
-    && (member.memberId === HUMAN_ID || readsTask(s.db, member.memberId, task))).map((member) => member.memberId);
-  return [...new Set([...parties, ...readers])];
+  return [...new Set([task.assigneeKind === 'human' ? task.assigneeId ?? HUMAN_ID : undefined, task.createdBy, task.assignedBy].filter((id) => isPerson(s, id)))];
 }
 
 /**
@@ -89,14 +89,22 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
     id: taskId, title: '', agentIds: agents, people: colleagues, createdBy: by,
     humans: people.includes(HUMAN_ID) || (!agents.length && !colleagues.length), // nobody else: the person (who reads every task)
     ...(lead ? { lead } : {}),
-    ...(spaceOf(s, task) ? { spaceId: spaceOf(s, task) } : {}),
+    ...(taskSpace(s, task) ? { spaceId: taskSpace(s, task) } : {}),
     settings: { history: 'full' },
   });
 }
 
-/** The space a chat-free task names, else its handover chat's. */
-function spaceOf(s: ThreadDeps, task: Task): string | undefined {
-  return task.spaceId ?? (task.conversationId ? s.chats.get(task.conversationId)?.spaceId : undefined);
+/** The room a task's work happens in – its own (P4 makes a part's its top task's). */
+export function roomOf(task: Pick<Task, 'id'>): string {
+  return task.id;
+}
+
+/** The room of `task` for `agentId`'s turn, made or joined now (threadOf); undefined when it cannot be (logged). */
+export function roomFor(s: ThreadDeps, task: Pick<Task, 'id'>, agentId: string): string | undefined {
+  try { return threadOf(s, roomOf(task), agentId).id; } catch (error) {
+    s.log?.warn('the task\'s room was not made', { taskId: task.id, error: String(error) });
+    return undefined;
+  }
 }
 
 /**

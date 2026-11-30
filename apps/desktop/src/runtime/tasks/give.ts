@@ -7,10 +7,11 @@
 //    its work would stand until the person resumes it; unsure, no model or
 //    fewer than two → the responsible manager; no agent at all → the giver keeps it (an agent or a colleague) or it
 //    lands on the person's own list;
-//  - giveTask: the colleague rules (people/task-rules.ts) and the chat it lives in, the owner, "given by", its last move,
-//    the giver's note as "From <name>: …", the effort the work needs, a quiet line in its chat, the receiver
-//    told at once (tell);
-//  - tell: an agent hears by a wake on the task, the person by a notification, a colleague by a push.
+//  - giveTask: the colleague rules (people/task-rules.ts), the owner, "given by", its last move, the giver's note as
+//    "From <name>: …", the effort the work needs, a quiet line in its room, the receiver told at once (tell). Rebuild tasks
+//    P2 (30.11.2026): nothing moves into a chat or a 1:1 – the new owner works in the task's room (agents/turn-prepare.ts);
+//  - tell: an agent hears by a wake on the task (its turn runs in the task's room), the person by a notification, a
+//    colleague by a push – each opens the task, never a chat.
 // Owns: those. Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -23,7 +24,7 @@ import type { Effort } from '../../shared/model/providers.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { moveTaskChat, responsibleManager, routeOwner, stopRuns } from './owners.ts';
+import { responsibleManager, stopRuns } from './owners.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { SURE_CONFIDENCE } from '../decision/service.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
@@ -68,7 +69,7 @@ function loads(s: Pick<RuntimeServices, 'db'>): Map<string, number> {
 /** A colleague gives only to agents they work with (people/task-rules.ts); everyone else to any agent. */
 function mayGiveTo(t: TaskServiceImpl, by: string, agentId: string): boolean {
   if (!isPersonId(by)) return true;
-  try { checkMayGive(t.s, by, { kind: 'agent', id: agentId }, undefined); return true; } catch { return false; }
+  try { checkMayGive(t.s, by, { kind: 'agent', id: agentId }); return true; } catch { return false; }
 }
 
 /** The agents busy right now, for the pick: those with a running run (the dispatcher's activity – the one working state). */
@@ -81,7 +82,7 @@ function candidates(t: TaskServiceImpl, by: string, team?: string): Array<{ id: 
   const fold = (text: string) => text.trim().toLowerCase();
   const agents = (s.org?.list() ?? []).filter((agent) => agent.archivedAt === undefined && agent.status !== 'paused' && agent.id !== by && (!team || fold(agent.team ?? '') === fold(team)) && mayGiveTo(t, by, agent.id));
   const people = team ? [] : (s.people?.list?.() ?? []).filter((person) => person.id !== by && !person.owner && person.status !== 'revoked' && (() => {
-    try { checkMayGive(s, by, { kind: 'human', id: person.id }, undefined); return true; } catch { return false; }
+    try { checkMayGive(s, by, { kind: 'human', id: person.id }); return true; } catch { return false; }
   })());
   const load = loads(s);
   const busy = busyNow(s);
@@ -134,8 +135,6 @@ export interface GiveInput {
   route?: Omit<NextRoute, 'at' | 'reason'>;
   /** A fact for its ledger ("Taken over from Ida (archived)."). */
   fact?: string;
-  /** The giving agent turn's chat (TaskLedger.givenIn). */
-  givenIn?: string;
 }
 
 /** Gives task `id` to `to` (resolved – "team" goes through pickOwner first); see the header. */
@@ -150,9 +149,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   }
   const toAgentFromPerson = to.kind === 'agent' && before.assigneeKind === 'human';
   if (toAgentFromPerson && before.widget?.type === 'timer') throw new WorkforceError('bad_request', 'A timer stays with the person.', { details: { taskId: id } });
-  const chat = checkMayGive(s, by, to, before);
-  if (chat && chat !== before.conversationId) moveTaskChat(s, id, chat);
-  else if (to.kind === 'agent') routeOwner(t, before, to.id, by);
+  checkMayGive(s, by, to, before);
   const now = s.clock.now();
   const receiver = receiverId(to);
   const note = input.note?.trim();
@@ -164,9 +161,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
-    const { givenIn: _before, ...ledger } = draft.ledger; // a new giver hears it where it gave it
-    const givenIn = input.givenIn && input.givenIn !== draft.conversationId ? input.givenIn : undefined;
-    draft.ledger = { ...ledger, movedAt: now, ...(givenIn ? { givenIn } : {}), ...(input.fact ? { facts: [...(draft.ledger.facts ?? []), input.fact].slice(-20) } : {}) };
+    draft.ledger = { ...draft.ledger, movedAt: now, ...(input.fact ? { facts: [...(draft.ledger.facts ?? []), input.fact].slice(-20) } : {}) };
     recordChange(draft, before, by, 'give', now);
   });
   const previous = before.assigneeKind === 'agent' ? before.assigneeId : undefined;
@@ -195,11 +190,11 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const title = excerpt(task.title, 120);
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
-    tell(t.s, owner, { reason: 'task', taskId: task.id, conversationId: task.conversationId, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
+    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
     return;
   }
   if (owner === by) return; // the person's own to-do
-  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(task.notes, 160), taskId: task.id, conversationId: task.conversationId });
+  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(task.notes, 160), taskId: task.id });
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

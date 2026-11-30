@@ -2,9 +2,11 @@
 // A task is its own row of one of two kinds (Quests round 20.11.2026): a quest – a goal with an end (doneWhen), owned by an
 // agent or a person, holding to-dos – or a to-do – one thing one owner does, in a quest (parentId) or not. One level only:
 // a quest never sits in a quest, a to-do never holds to-dos. `at`/`minutes` is the one "when" of a task: a person does it
-// then (calendar, ring); an agent's shows on the calendar's AI lane and never wakes anyone by itself. `conversationId` is
-// the chat it was handed over in, if any (its anchor message). Four stored states – open, waiting (on whom or what, why,
-// since), done, dropped; "working" is only a live run on it (TaskView.running).
+// then (calendar, ring); an agent's shows on the calendar's AI lane and never wakes anyone by itself. Rebuild tasks P2
+// (30.11.2026): a task never lives in a chat – its work happens in its own room (runtime/tasks/thread.ts), where it came from
+// is its origin (a chat too: `chat:<id>`); only a to-do made from an ask block points to that message (`messageId`, its chat
+// `conversationId`). Four stored states – open, waiting (on whom or what, why, since), done, dropped; "working" is only a
+// live run on it (TaskView.running).
 // Owns: shapes for tasks, results/evidence, schedules, and the pause marker (isPaused).
 // Never: a second task world – the Tasks page, the PWA and the phone are queries over these rows.
 
@@ -72,7 +74,6 @@ export interface TaskLedger {
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
   ringedAt?: number; // the ring time the person was last pushed for (tasks/watch.ts): the PC that comes back does not ring it twice
   escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
-  givenIn?: string; // the chat of the agent turn that gave it, when that is not its own chat: where the giver hears how it ended
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
 }
 
@@ -91,8 +92,8 @@ export interface TaskWait {
 export interface Task {
   id: string;
   kind: TaskKind;
-  conversationId?: string; // the chat it was handed over in; absent = a chat-free task (Tasks page, mail, reminder …)
-  messageId?: string; // anchor message (kind 'task') in its chat; to-dos of a quest and chat-free tasks have none
+  conversationId?: string; // the chat of the message it points to (messageId) – a to-do made from an ask block; no other task has one
+  messageId?: string; // the ask block's message a to-do was made from (tasks/human.ts); an older row's card no task points to any more
   parentId?: string; // a to-do's quest
   title: string; // the goal, short
   notes: string; // what is to be done now (markdown)
@@ -117,7 +118,7 @@ export interface Task {
   /** Who last gave it its owner ("given by"); that giver hears how it ends. */
   assignedBy?: string;
   private?: boolean; // "Only me": the person does it themselves – the AI sees it and helps around it, never takes it over
-  spaceId?: string; // set only on a chat-free task; a task with a chat gets its space from that chat
+  spaceId?: string; // its space (a block to-do without one: its chat's – runtime/tasks/space.ts); absent = the company-wide space
   origin?: Origin; // why it exists (runtime-written)
   files?: Attachment[]; // the files it was posted with (a quick task's)
 }
@@ -126,7 +127,7 @@ export interface Task {
 export interface TaskView extends Task {
   steps: Task[]; // a quest's to-dos (none for a to-do)
   progress: { done: number; total: number };
-  conversationTitle: string; // '' when the task has no chat
+  conversationTitle: string; // the chat of its message as the viewer names it; '' for every task that points to none
   running: boolean; // a turn runs on it right now ("Working")
 }
 
@@ -147,9 +148,9 @@ export interface TaskFilter {
 }
 
 export interface CreateTaskInput {
-  conversationId?: string; // the chat to hand it over in; absent = a chat-free task
+  conversationId?: string; // the chat it was started from: its origin (`chat:<id>`) and space – never where it lives
   origin?: Origin; // why it exists (runtime code only – never taken from an agent's or a person's input)
-  spaceId?: string; // runtime only – a chat-free task's space (a quick task's chosen space); ignored with a chat
+  spaceId?: string; // runtime only – its space (a quick task's chosen space)
   kind?: TaskKind; // default 'todo'
   title: string;
   notes?: string;
@@ -158,7 +159,7 @@ export interface CreateTaskInput {
   item?: { of: string; id: string }; // runtime only – the checklist item this task is (runtime/tasks/checklist.ts)
   again?: string; // runtime only – the finished task this one runs again
   waitingOn?: Omit<TaskWait, 'since'>; // runtime only: create directly in a wait
-  givenIn?: string; // runtime only – the giving agent turn's chat (TaskLedger.givenIn)
+  assignedBy?: string; // runtime only – the person whose chat line started it: its giver, who reads it and hears its end
   assigneeKind?: AssigneeKind;
   assigneeId?: string;
   at?: number;

@@ -111,8 +111,8 @@ export function sameTarget(a: QuickTaskTarget | undefined, b: QuickTaskTarget | 
 
 /**
  * A task message in a chat is the task itself (its anchor: the full card) or only a reference to
- * a task that lives on its own (B-054: handed over in another chat, or in none – a chat-free task
- * shared here has no anchor at all). A reference shows title, owner and live status and links
+ * a task that lives on its own (B-054; rebuild tasks P2: every task lives on its own now – a card an older build posted
+ * is a reference once its task no longer points to it, migration 117). A reference shows title, owner and live status and links
  * there; never a copy.
  */
 export function isReference(message: Pick<Message, 'id'>, task: Pick<Task, 'messageId' | 'parentId'>): boolean {

@@ -61,10 +61,11 @@ function managerOf(ctx: ToolContext, managerId: string, agentId: string): boolea
   try { return ctx.services.org.managers(agentId).some((agent) => agent.id === managerId); } catch { return false; }
 }
 
-/** Open tasks and steps `agentId` owns in the chat (their turns could not post there once it is out). */
+/** Open work `agentId` owns whose room this chat is – the task and its parts (rebuild tasks P2: no task lives in any other chat). */
 function openWork(ctx: ToolContext, chatId: string, agentId: string): number {
   try {
-    return ctx.services.tasks.list({ conversationId: chatId, assigneeKind: 'agent', assigneeId: agentId, status: OPEN, includeSteps: true, limit: 100 }).length;
+    const room = ctx.services.tasks.get(chatId);
+    return room ? [room, ...room.steps].filter((task) => task.assigneeKind === 'agent' && task.assigneeId === agentId && OPEN.includes(task.status)).length : 0;
   } catch { return 0; }
 }
 

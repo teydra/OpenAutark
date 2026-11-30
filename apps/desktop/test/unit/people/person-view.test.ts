@@ -1,6 +1,7 @@
 // B-050 integration for a person's device (people/perspective.ts, people/access.ts): her own important unread
 // turns her chat row red (K4 – the owner's counts never travel), the default-1:1 mark reaches her with its pair
-// in her view (K1/K2), and a task's chat is named as she sees it, never after herself (K2).
+// in her view (K1/K2), and the chat of a to-do's ask is named as she sees it, never after herself (K2) – a task lives in no
+// chat (rebuild tasks P2): only a to-do that points to a message has one.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -9,6 +10,7 @@ import { peopleRig } from './rig.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
+import type { TaskServiceImpl } from '../../../src/runtime/tasks/service.ts';
 
 test("a person's chat row: her own important unread turns it red, reading clears it; the default 1:1 mark comes with its pair in her view", async (t) => {
   const r = peopleRig();
@@ -41,12 +43,15 @@ test("a person's chat row carries the newest line whole, as messages.list gives 
   assert.equal('lastPreview' in row, false);
 });
 
-test("a person's task names its chat as she sees it – in the owner's 1:1 with her, never her own name", async (t) => {
+test("a person's to-do from an ask names its chat as she sees it – in the owner's 1:1 with her, never her own name; a task given there names none", async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg');
   const chat = findOrCreateDirect(r.services, 'human', anna.person.id, { createdBy: 'human' });
-  const task = r.tasks.create({ conversationId: chat, title: 'Sign the offer', assigneeKind: 'human', assigneeId: anna.person.id, createdBy: 'human' });
+  const given = r.tasks.create({ conversationId: chat, title: 'Read the offer', assigneeKind: 'human', assigneeId: anna.person.id, createdBy: 'human' });
+  assert.equal(r.tasks.get(given.id)!.conversationTitle, '', 'started there, it lives in no chat');
+  const ask = r.chats.send({ conversationId: chat, authorId: 'human', body: 'Please sign the offer.' });
+  const task = (r.tasks as unknown as TaskServiceImpl).create({ conversationId: chat, title: 'Sign the offer', assigneeKind: 'human', assigneeId: anna.person.id, createdBy: 'human' }, { anchor: ask });
   assert.equal(r.tasks.get(task.id)!.conversationTitle, 'Anna Berg', 'the owner sees it named after her');
   const seen = (await anna.client.call<TaskView[]>('tasks.list')).find((entry) => entry.id === task.id);
   assert.ok(seen, 'she reads her task');

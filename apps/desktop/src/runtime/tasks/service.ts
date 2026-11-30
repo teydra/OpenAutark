@@ -1,6 +1,7 @@
 // TaskService ("simplified Asana", Quests round 20.11.2026): one task model – a quest holds to-dos (one level), a to-do
 // is one thing one owner does; the person's work is a to-do owned by 'human' (or a colleague's per_… id). Tasks are rows
-// of their own (a chat is only where one was handed over – its anchoring 'task' message). Four stored states: open,
+// of their own and never live in a chat (rebuild tasks P2, 30.11.2026): a task's work happens in its own room (tasks/thread.ts),
+// where it came from is its origin. Four stored states: open,
 // waiting, done, dropped; "working" is a live run on it (TaskView.running). Writes: create (tasks/create.ts), update
 // (fields, its time, its quest, a wait set or ended, the plan and facts), give (tasks/give.ts), finish (done or dropped,
 // with a result – a quest's end ends its open to-dos, tasks/quests.ts), pause / resume (the person's Stop), remove.
@@ -213,13 +214,13 @@ export class TaskServiceImpl implements TaskService {
    * Gives task `id` to `to` ("me", "team", an agent, the person or a colleague by id); "team" picks one owner now. An agent
    * never gives an "Only me" task to an agent or the team (onlyMeLine) – the person does that themselves if they want to.
    */
-  async give(id: string, to: string, by: string, input: { note?: string; effort?: Effort; fact?: string; givenIn?: string } = {}): Promise<TaskView> {
+  async give(id: string, to: string, by: string, input: { note?: string; effort?: Effort; fact?: string } = {}): Promise<TaskView> {
     const task = this.require(id);
     const route = input.effort ? { effort: input.effort } : undefined;
     let receiver = receiverOf(to, by);
     if (task.private && receiver.kind !== 'human' && !isHumanActor(by)) throw new WorkforceError('conflict', onlyMeLine(), { details: { taskId: id } });
     if (receiver.kind === 'team') receiver = await pickOwner(this, task, by);
-    const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}), ...(input.givenIn ? { givenIn: input.givenIn } : {}) };
+    const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}) };
     return giveTask(this, id, receiver, by, give);
   }
 
@@ -303,7 +304,7 @@ export class TaskServiceImpl implements TaskService {
 
   // ------------------------------------------------------------- checklist and cards (tasks/checklist.ts, tasks/cards.ts)
 
-  handOverItem(id: string, itemId: string, to: string, by: string, options: { givenIn?: string } = {}): Promise<TaskView> { return handOverItem(this, id, itemId, to, by, options); }
+  handOverItem(id: string, itemId: string, to: string, by: string): Promise<TaskView> { return handOverItem(this, id, itemId, to, by); }
   runAgain(id: string, by: string, input: { title?: string } = {}): Promise<TaskView> { return runAgain(this, id, by, input); }
   answerCard(input: CardAnswer, by: string): TaskView[] { return answerCard(this, input, by); }
   laterCard(ids: readonly string[], until: number, by: string): TaskView[] { return laterCard(this, ids, until, by); }
