@@ -40,8 +40,17 @@ export interface SourceState {
   horizon?: number;
   /** Google: the OAuth client the refresh token belongs to. */
   clientId?: string;
-  /** Google: the scopes the person granted (one may be left out on Google's consent page). */
+  /** Google, Microsoft: the scopes the person granted (one may be left out on the consent page). */
   scopes?: string[];
+  /** Microsoft, CalDAV: the account's own address – who the person is in an entry's organizer and attendees. */
+  address?: string;
+  /** Microsoft: the online meeting kind the account makes ('teamsForBusiness', 'teamsForConsumer' …); none: no link. */
+  meetingProvider?: string;
+  /** CalDAV: the server's base address, the login name, the calendar collections read and the one written to. */
+  server?: string;
+  user?: string;
+  calendars?: string[];
+  writeHref?: string;
 }
 
 const KV_NS = 'calendar-sources';

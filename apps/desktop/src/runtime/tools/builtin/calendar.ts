@@ -1,33 +1,41 @@
-// Calendar tools for agents (Quests round 20.11.2026: two instead of seven). calendar.list reads the person's days –
-// appointments from their connected calendars (untrusted data, marked like web results – calendar/agent-view.ts), their
-// to-dos with a time, and with `minutes` the free gaps of that length within working hours, per day –; with `who`
-// (B-078 D20: colleagues per_…, 'owner' on an employee's PC, rooms room:…, calendar/members.ts) the busy times and the
-// gaps they share; titles go only to the one person who alone reads the turn (calendar/team.ts). An appointment I set for
-// the person is their to-do with a time (tasks.add), moved or removed with tasks.update. calendar.connect lists, adds,
-// syncs or removes connected calendars (ICS, Google). Times in the person's zone (tools/builtin/util.ts parseWhen).
-// Owns: these tool definitions. Never: writes an appointment itself, or writes to an outside calendar (the sources' mirror does).
+// Calendar tools for agents (Quests round 20.11.2026; 29.11.2026: three, every kind of calendar). calendar.list reads the
+// person's days – appointments from their connected calendars (untrusted data, marked like web results, with place, join
+// link, organizer, invited addresses and the person's answer – calendar/agent-view.ts), their to-dos with a time, and with
+// `minutes` the free gaps of that length within working hours, per day –; with `who` (B-078 D20: colleagues per_…,
+// 'owner' on an employee's PC, rooms room:…, outside people by e-mail address, calendar/members.ts) the busy times and the
+// gaps they share; titles go only to the one person who alone reads the turn (calendar/team.ts). calendar.meeting writes
+// into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud and other CalDAV): creates an appointment or
+// meeting (the calendar sends the invitations and makes the Teams/Meet link), changes or cancels one the person
+// organizes, answers an invitation. The person's own work block stays a to-do with a time (tasks.add), moved or removed
+// with tasks.update. calendar.connect lists, adds, syncs or removes connected calendars (ICS, Google, Microsoft, CalDAV).
+// Times in the person's zone (tools/builtin/util.ts parseWhen).
+// Owns: these tool definitions. Never: touches the calendar's rows or an outside calendar itself (the sources service does),
+// shows a password or an address of a calendar.
 
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { WHEN_PROPERTY, failure, json } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { isLocalDate } from '../../../shared/model/calendar.ts';
+import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarEvent, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
 import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
-import { resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
+import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
+import { MICROSOFT_ICS_WAY } from '../../calendar/sources/microsoft/index.ts';
 import { authorName, clip, defineTool, internal, parseWhen, readChat } from './util.ts';
 
 const DAY = 24 * 60 * 60_000;
 const MAX_LIST_DAYS = 31;
 const MAX_GAP_DAYS = 7;
 const MAX_FREE = 8;
+const SIGN_IN_NOTE = 'I send this link to the person; the calendar appears once they confirm.';
+const HANDLE_ONLY = /^secret:\/\/([A-Za-z0-9_-]{1,128})$/;
 const WHO = {
   anyOf: [{ type: 'string', minLength: 1, maxLength: 100 }, { type: 'array', items: { type: 'string', minLength: 1, maxLength: 100 }, minItems: 1, maxItems: 12 }],
-  description: '"human" (the person, default), a colleague\'s per_… id, "owner" (on an employee\'s PC: the CEO) or a room:… id; one or a list.',
+  description: '"human" (the person, default), a colleague\'s per_… id, "owner" (on an employee\'s PC: the CEO), a room:… id or an outside person\'s e-mail address (busy times only, when the person\'s Outlook / Microsoft 365 calendar can tell); one or a list.',
 };
 
 /** The members `who` names (default: the person), or why not. */
@@ -41,7 +49,7 @@ const isOutput = (value: unknown): value is ToolOutput => typeof value === 'obje
 
 /** A refusal of the service as a tool result (its message is meant for the agent). */
 function refused(error: unknown): ToolOutput {
-  if (error instanceof WorkforceError && ['conflict', 'bad_request', 'not_found'].includes(error.code)) return failure(error.message);
+  if (error instanceof WorkforceError && ['conflict', 'bad_request', 'not_found', 'unavailable', 'forbidden'].includes(error.code)) return failure(error.message);
   throw error;
 }
 
@@ -111,21 +119,27 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
 });
 
 /**
- * The person's connected calendars (ICS addresses, Google), set up by the agent: list them, add an ICS address (Google's
- * "secret address in iCal format" works too), remove one, sync now, or start the Google sign-in – its link goes to the
- * person, who confirms in the browser. Never shows an address or token. 'google' without the person's own Google client
- * answers with the iCal way (GOOGLE_ICS_WAY).
+ * The person's connected calendars (ICS addresses, Google, Microsoft, CalDAV), set up by the agent: list them, add an ICS
+ * address (Google's "secret address in iCal format" works too), remove one, sync now, start the Google or Microsoft
+ * sign-in – its link goes to the person, who confirms in the browser –, or connect a CalDAV account with an app password
+ * that comes as a secret:// handle (resolved here, never shown, never in a result or the action's summary). Never shows an
+ * address or token. 'google' / 'microsoft' without a client of their own answer with the ICS way (GOOGLE_ICS_WAY,
+ * MICROSOFT_ICS_WAY).
  */
-const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google'; url?: string; label?: string; sourceId?: string; room?: string }>({
+const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav'; url?: string; label?: string; sourceId?: string; room?: string; address?: string; password?: string; server?: string; user?: string }>({
   name: 'calendar.connect',
-  description: "Lists, adds, syncs or removes the person's and the rooms' connected calendars; once added, a calendar shows on the Tasks page and calendar.list reads it. A Google calendar connects through its secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in – the person's pane or their Chrome; add_ics takes it.",
+  description: "Lists, adds, syncs or removes the person's and the rooms' connected calendars; once added, a calendar shows on the Tasks page and calendar.list reads it (calendar.meeting writes into the ones that can). Which way: Outlook.com / Microsoft 365 / Teams – 'microsoft' (a sign-in link for the person), else the calendar's published ICS address; iCloud (an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org – 'caldav'; Google – 'google' (a sign-in link) when this app has the person's own Google client, else the secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in – the person's pane or their Chrome; anything else – add_ics with its https ICS address (read only).",
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google'], description: "list (also room ids), add_ics, remove, sync, or google: a sign-in link for the person when this app has their own Google client (list: google.configured)." },
-      url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address works." },
+      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav'], description: "list (also room ids; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
+      url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address and Outlook's published one work." },
       label: { type: 'string', maxLength: 80 }, sourceId: { type: 'string', maxLength: 100, description: 'For remove or sync; sync without it: all.' },
       room: { type: 'string', minLength: 1, maxLength: 80, description: 'The room it belongs to.' },
+      address: { type: 'string', maxLength: 254, description: "caldav: the account's e-mail address (or its login name when server is given)." },
+      password: { type: 'string', maxLength: 200, description: "caldav: the app password as a secret://<id> handle only – the person (or secrets.save) stores it first; never the password itself." },
+      server: { type: 'string', maxLength: 300, description: "caldav: the server when the address does not tell it (Nextcloud: https://cloud.example.com)." },
+      user: { type: 'string', maxLength: 254, description: 'caldav: the login name when it is not the address.' },
     },
     required: ['action'], additionalProperties: false,
   },
@@ -134,13 +148,13 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
   async run(args, ctx) {
     const sources = ctx.services.calendarSources;
     if (!sources) return failure('Connected calendars are not available.');
-    const shown = (list: readonly { id: string; kind: string; label: string; status: string; visible: boolean; lastSyncAt?: number; error?: string }[]) =>
-      list.map(({ id, kind, label, status, visible, lastSyncAt, error }) => ({ id, kind, label, status, visible, ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
+    const shown = (list: readonly { id: string; kind: string; label: string; status: string; visible: boolean; writable?: boolean; lastSyncAt?: number; error?: string }[]) =>
+      list.map(({ id, kind, label, status, visible, writable, lastSyncAt, error }) => ({ id, kind, label, status, visible, writable: writable === true, ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
     try {
       switch (args.action) {
         case 'list': {
           const known = rooms(ctx.services.db).map((room) => ({ id: room.id, name: room.name, sources: shown(sources.list(room.id)) }));
-          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: sources.google() });
+          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: sources.google(), microsoft: sources.microsoft() });
         }
         case 'add_ics': {
           if (!args.url?.trim()) return failure('Give url: the calendar\'s https ICS address.');
@@ -157,10 +171,164 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         case 'sync': return json({ ok: true, sources: shown(await sources.sync(args.sourceId, 'agent')) });
         case 'google':
           if (!sources.google().configured) return failure(`${GOOGLE_ICS_WAY} add_ics takes it.`);
-          return json({ ok: true, link: (await sources.connectGoogle()).authUrl, note: 'I send this link to the person; the calendar appears once they confirm.' });
+          return json({ ok: true, link: (await sources.connectGoogle()).authUrl, note: SIGN_IN_NOTE });
+        case 'microsoft':
+          if (!sources.microsoft().configured) return failure(`${MICROSOFT_ICS_WAY} add_ics takes it.`);
+          return json({ ok: true, link: (await sources.connectMicrosoft()).authUrl, note: SIGN_IN_NOTE });
+        case 'caldav': {
+          const address = args.address?.trim();
+          if (!address) return failure("Give address: the account's e-mail address (or its login name with server).");
+          const handle = HANDLE_ONLY.exec(args.password?.trim() ?? '');
+          if (!handle) return failure('Give password as a secret://<id> handle: the person (or secrets.save) stores the app password first; I never take it as text.');
+          const password = await ctx.services.secrets.use(handle[1], ctx.agent.id);
+          const source = await sources.addCaldav({ address, password, ...(args.server?.trim() ? { server: args.server.trim() } : {}), ...(args.user?.trim() ? { user: args.user.trim() } : {}), ...(args.label?.trim() ? { label: args.label.trim() } : {}) }, HUMAN_ID);
+          return json({ ok: true, source: shown([source])[0] });
+        }
       }
     } catch (error) { return refused(error); }
   },
 });
 
-export const calendarTools: ToolDef[] = [listCalendar, connectCalendar];
+type MeetingArgs = {
+  action: 'create' | 'change' | 'cancel' | 'answer'; id?: string; title?: string; start?: string; end?: string; minutes?: number; allDay?: boolean;
+  where?: string; notes?: string; with?: string[]; online?: boolean; answer?: MeetingReply; comment?: string; calendar?: string;
+};
+
+/** The invited addresses (lowercased, deduped), or why not. */
+function inviteesOf(list: readonly string[]): string[] | string {
+  const found = new Set<string>();
+  for (const item of list) {
+    const address = addressOf(item);
+    if (!address) return `"${clip(String(item), 60)}" is no e-mail address.`;
+    found.add(address);
+  }
+  return found.size > MEETING_LIMITS.attendees ? `At most ${MEETING_LIMITS.attendees} people.` : [...found];
+}
+
+/** start, end and allDay of a create, or of a change on `row` (what is not given stays; a moved start keeps the length), or why not. */
+function timesOf(args: MeetingArgs, now: number, tz: string, row?: CalendarEvent): { startAt: number; endAt: number; allDay?: true } | string {
+  const allDay = args.allDay ?? row?.allDay ?? false;
+  const dateOf = (value: string): string | undefined => {
+    const text = value.trim();
+    const ms = isLocalDate(text) ? undefined : parseWhen(text, now, tz);
+    return isLocalDate(text) ? text : ms === undefined ? undefined : wallOf(ms, tz).date;
+  };
+  if (allDay) {
+    const first = args.start ? dateOf(args.start) : row ? wallOf(row.startAt, tz).date : undefined;
+    if (!first) return args.start ? `I cannot read start "${clip(args.start, 60)}".` : 'Give start: the date of the all-day entry.';
+    let end = addDays(first, row?.allDay ? Math.max(1, Math.round((row.endAt - row.startAt) / DAY)) : 1);
+    if (args.end) {
+      const last = dateOf(args.end);
+      if (!last) return `I cannot read end "${clip(args.end, 60)}".`;
+      end = addDays(last, 1);
+    }
+    return end > first ? { startAt: wallTime(first, 0, tz), endAt: wallTime(end, 0, tz), allDay: true } : 'end must not be before start.';
+  }
+  let startAt = row?.startAt;
+  if (args.start) {
+    if (isLocalDate(args.start.trim())) return 'A date without a time needs allDay true; or give a time.';
+    startAt = parseWhen(args.start, now, tz);
+    if (startAt === undefined) return `I cannot read start "${clip(args.start, 60)}".`;
+  }
+  if (startAt === undefined) return 'Give start.';
+  let endAt = row && !row.allDay ? startAt + (row.endAt - row.startAt) : startAt + DEFAULT_MINUTES * 60_000;
+  if (args.end) {
+    const end = parseWhen(args.end, now, tz);
+    if (end === undefined) return `I cannot read end "${clip(args.end, 60)}".`;
+    endAt = end;
+  } else if (args.minutes) endAt = startAt + args.minutes * 60_000;
+  return endAt > startAt ? { startAt, endAt } : 'end must be after start.';
+}
+
+const SOMEONE_ELSES = "This is someone else's meeting: answer it (action answer).";
+
+/**
+ * calendar.meeting: an entry the AI writes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud and
+ * other CalDAV). create and change go through the sources' writer; the calendar sends the invitations (`with`) and makes the
+ * Teams/Meet link (`online`). A row of the app's own calendar or of a calendar by link is never written here; change and
+ * cancel are the organizer's, answer the invited person's.
+ */
+const meeting = defineTool<MeetingArgs>({
+  name: 'calendar.meeting',
+  description: "Writes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud or another CalDAV calendar): create an appointment or meeting – with `with` that calendar sends the invitations, with `online` it adds a Teams (Microsoft) or Meet (Google) link –, change or cancel one the person organizes, or answer an invitation (calendar.list shows `me: invited`). A work block for the person's own to-do stays a to-do with a time (tasks.add).",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['create', 'change', 'cancel', 'answer'] },
+      id: { type: 'string', minLength: 1, maxLength: 100, description: "The entry's id from calendar.list (change, cancel, answer)." },
+      title: { type: 'string', minLength: 1, maxLength: MEETING_LIMITS.title },
+      start: { ...WHEN_PROPERTY, description: `A bare date with allDay: the whole day. ${String(WHEN_PROPERTY.description)}` },
+      end: { ...WHEN_PROPERTY, description: 'Default start plus minutes. With allDay: the last day (a bare date).' },
+      minutes: { type: 'integer', minimum: 5, maximum: 1440, description: `The length when there is no end (create: ${DEFAULT_MINUTES}; change: kept when only start moves).` },
+      allDay: { type: 'boolean' },
+      where: { type: 'string', maxLength: MEETING_LIMITS.location, description: 'A place or address.' },
+      notes: { type: 'string', maxLength: MEETING_LIMITS.notes },
+      with: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'E-mail addresses of the people to invite; the calendar sends the invitations. On change it replaces the list.' },
+      online: { type: 'boolean', description: 'Add an online meeting link (Teams on Microsoft, Meet on Google).' },
+      answer: { type: 'string', enum: [...MEETING_REPLIES], description: 'For action answer.' },
+      comment: { type: 'string', maxLength: 500, description: 'A line that goes with the answer.' },
+      calendar: { type: 'string', maxLength: 100, description: "Create: a sourceId from calendar.connect list; default the person's first calendar that can write." },
+    },
+    required: ['action'], additionalProperties: false,
+  },
+  category: 'write_local',
+  describe: (args) => ({
+    summary: `Calendar: ${args.action}${typeof args.title === 'string' && args.title ? ` "${clip(args.title, 60)}"` : ''}${Array.isArray(args.with) && args.with.length ? ` with ${args.with.length}` : ''}`,
+    resource: 'calendar', external: true, reversible: args.action !== 'cancel',
+  }),
+  async run(args, ctx) {
+    const sources = ctx.services.calendarSources;
+    if (!sources) return failure('Connected calendars are not available.');
+    const tz = profileZone(ctx.services);
+    const now = ctx.services.clock.now();
+    try {
+      const invited = args.with === undefined ? undefined : inviteesOf(args.with);
+      if (typeof invited === 'string') return failure(invited);
+      const asked = invited?.length ? { invited: invited.length } : {};
+      if (args.action === 'create') {
+        if (!args.title?.trim()) return failure('Give title.');
+        if (!args.start?.trim()) return failure('Give start.');
+        const times = timesOf(args, now, tz);
+        if (typeof times === 'string') return failure(times);
+        const writer = sources.writer(HUMAN_ID, args.calendar);
+        if ('reason' in writer) return failure(`${writer.reason} calendar.connect connects Outlook, Google or iCloud; for the person's own work block use tasks.add.`);
+        const input: MeetingInput = { title: args.title.trim(), ...times, ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}), ...(args.where?.trim() ? { location: args.where.trim() } : {}), ...(invited?.length ? { attendees: invited } : {}), ...(args.online ? { online: true } : {}) };
+        const row = await sources.putMeeting(HUMAN_ID, input, { sourceId: writer.source.id });
+        return json({ ok: true, entry: agentEntry(row, undefined, tz), ...asked, ...(args.online && !row.meeting?.joinUrl ? { note: 'This calendar made no meeting link.' } : {}) });
+      }
+      const id = args.id?.trim();
+      if (!id) return failure('Give id: the entry\'s id from calendar.list.');
+      const row = sources.row(id);
+      if (!row) return failure('No calendar entry with this id (calendar.list shows them).');
+      if (row.sourceId === LOCAL_SOURCE_ID) return failure("This entry is in Autark's own calendar: a to-do with a time moves with tasks.update, an appointment on the Tasks page.");
+      if (row.readOnly) {
+        const own = sources.list(HUMAN_ID).find((source) => source.id === row.sourceId);
+        if (!own || own.kind === 'ics') return failure('This calendar is read only (added by link).');
+      }
+      const response = row.meeting?.response;
+      if (args.action === 'answer') {
+        if (!args.answer) return failure('Give answer: accepted, tentative or declined.');
+        if (response === 'organizer') return failure('The person organizes this one: change or cancel it.');
+        const after = await sources.replyMeeting(id, args.answer, args.comment?.trim() || undefined);
+        return json(after ? { ok: true, entry: agentEntry(after, undefined, tz) } : { ok: true, note: 'It left the calendar.' });
+      }
+      if (response && response !== 'organizer') return failure(SOMEONE_ELSES);
+      if (args.action === 'cancel') {
+        await sources.removeMeeting(id);
+        return json({ ok: true });
+      }
+      const title = args.title?.trim() || row.title?.trim();
+      if (!title) return failure('Give title.');
+      const times = timesOf(args, now, tz, row);
+      if (typeof times === 'string') return failure(times);
+      const notes = args.notes !== undefined ? args.notes.trim() : row.notes;
+      const location = args.where !== undefined ? args.where.trim() : row.meeting?.location;
+      const attendees = invited ?? row.meeting?.attendees;
+      const input: MeetingInput = { title, ...times, ...(notes ? { notes } : {}), ...(location ? { location } : {}), ...(attendees?.length ? { attendees } : {}), ...(args.online ? { online: true } : {}) };
+      const changed = await sources.putMeeting(HUMAN_ID, input, { rowId: id });
+      return json({ ok: true, entry: agentEntry(changed, undefined, tz), ...asked, ...(args.online && !changed.meeting?.joinUrl ? { note: 'This calendar made no meeting link.' } : {}) });
+    } catch (error) { return refused(error); }
+  },
+});
+
+export const calendarTools: ToolDef[] = [listCalendar, connectCalendar, meeting];

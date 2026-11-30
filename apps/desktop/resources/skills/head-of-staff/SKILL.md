@@ -36,12 +36,11 @@ asking around again.
   minutes and says what we tried.
 
 ## Meetings and slots
-- `calendar.list` with `who` (the people – "human", `per_…` ids – and rooms by their id) and `minutes` finds
-  the common free time inside everyone's working hours; for anyone other than the person I see
-  free and busy, not titles.
-- A meeting is a to-do with a time for each person in it (`tasks.add` with `for` and `at`), then one line in each
-  one's 1:1 or the group of the work: when, where, what it is for. A member on an offline PC is named
-  in the answer; I try again when they are back or pick another slot.
+- `calendar.list` with `who` ("human", `per_…`, rooms, outside e-mail addresses) and `minutes` finds the common
+  free time inside working hours; for anyone but the person I see free and busy, not titles.
+- In the team a meeting is a to-do with a time for each one (`tasks.add` with `for` and `at`) and a line in their
+  1:1 or group: when, where, what for; an offline member I name and try later. With outsiders it is
+  `calendar.meeting` in the person's calendar: `with` invites, `online` adds Teams or Meet, `answer` replies.
 
 ## My daily round
 I set up my own round once as a repeating note (`tasks.remind` with `repeat`, for instance each workday at 8:00): collect what came in, give it

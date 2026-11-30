@@ -14,12 +14,13 @@
 import type { Db } from './database.ts';
 import { sql as baseline } from './migrations/113-baseline.ts';
 import { sql as managedPaths } from './migrations/114-managed-paths.ts';
+import { sql as calendarMeeting } from './migrations/115-calendar-meeting.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (114 now).
+ * number above the highest one used so far (115 now).
  */
 export interface Migration {
   version: number;
@@ -57,6 +58,7 @@ export function olderFolder(): string {
 const MIGRATIONS: Migration[] = [
   { version: BASELINE, name: 'baseline', sql: baseline }, // Schlank 26.11.2026: the schema of 001–113 in one step (migrations/113-baseline.ts)
   { version: 114, name: 'managed-paths', sql: managedPaths }, // 0.3.19 masked engine shell: managed_paths (where Autark left a native session, this PC only), catalog_epoch
+  { version: 115, name: 'calendar-meeting', sql: calendarMeeting }, // 29.11.2026 every kind of calendar: calendar_events.meeting (place, join link, people, the person's answer)
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -7,7 +7,8 @@
 // browser.* / web.* → web (25.11.2026, webNeed: a search, the site of a URL it opens, a step in an open tab, or – eval, a
 // stored link – no site), agents.create/archive/update of another agent and spaces.save → team, modes.save, app.install,
 // devices.connect, skills.save into the shared library and other system changes → setup, secrets and sign-ins → accounts,
-// a connected app's writing tool → message, communicate → message, publish → publish, spend → money. A stored secret
+// a connected app's writing tool → message, calendar.meeting → message unless it creates an entry without invitees (an
+// invitation, a change, a cancellation or an answer reaches other people), communicate → message, publish → publish, spend → money. A stored secret
 // named by its handle in any argument → accounts, card data → money. Files a call names and the map above does not cover
 // – a `file:` URL anywhere in the arguments, devices.send_file's and secrets.import's file, a path argument of any other
 // tool – are read (by its category: a changing tool's path is write; secrets.export writes its file). Tools that only
@@ -85,6 +86,7 @@ export function needsOf(tool: Pick<ToolDef, 'name' | 'category'>, args: Record<s
   else if (TEAM_TOOLS.has(name)) needs.push({ capability: 'team' });
   else if (SETUP_TOOLS.has(name)) needs.push({ capability: 'setup' });
   else if (name === 'skills.save') { const shared = sharedSkill(args, ctx); if (shared) needs.push({ capability: 'setup', path: shared }); }
+  else if (name === 'calendar.meeting') { if (args.action !== 'create' || (Array.isArray(args.with) && args.with.length)) needs.push({ capability: 'message' }); }
   else if (tool.category === 'spend') needs.push({ capability: 'money' });
   else if (tool.category === 'publish') needs.push({ capability: 'publish' });
   else if (tool.category === 'communicate') needs.push({ capability: 'message' });

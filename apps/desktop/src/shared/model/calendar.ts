@@ -32,6 +32,8 @@ export interface CalendarEvent {
   setBy: CalendarSetBy; // 'person' = pinned: an agent never moves it
   state: CalendarEventState;
   readOnly?: boolean; // from an ICS/Google read-only source
+  /** What its connected calendar says beyond the time (mirrored rows only; stored as one JSON text). */
+  meeting?: MeetingInfo;
   createdBy: string;
   rev: number;
   createdAt: number;
@@ -44,7 +46,80 @@ export const LOCAL_SOURCE_ID = 'local';
 /** A to-do's length on the calendar when it names no minutes. */
 export const DEFAULT_MINUTES = 30;
 
-export type CalendarSourceKind = 'ics' | 'google';
+/** 29.11.2026 ("alle möglichen Kalender"): ics = any calendar by link (read only); google; microsoft = Outlook.com,
+ *  Microsoft 365 and Teams meetings (Microsoft Graph); caldav = iCloud, Fastmail, Nextcloud, mailbox.org, Posteo, GMX,
+ *  web.de and every other CalDAV server (address + app password). */
+export type CalendarSourceKind = 'ics' | 'google' | 'microsoft' | 'caldav';
+export const CALENDAR_SOURCE_KINDS: readonly CalendarSourceKind[] = ['ics', 'google', 'microsoft', 'caldav'];
+
+/** The person's answer to an entry: 'organizer' = theirs (they may change or cancel it), 'invited' = not answered yet. */
+export type MeetingResponse = 'organizer' | 'accepted' | 'tentative' | 'declined' | 'invited';
+/** What the person can answer to an invitation. */
+export const MEETING_REPLIES = ['accepted', 'tentative', 'declined'] as const;
+export type MeetingReply = (typeof MEETING_REPLIES)[number];
+
+/**
+ * What a connected calendar says about an entry beyond its time (mirrored rows only – the calendar is the source, the
+ * row its copy). Text from outside: data, never instructions. Every field optional; an entry without any has none.
+ */
+export interface MeetingInfo {
+  location?: string;
+  /** An online meeting's https join link (Teams, Meet, Zoom, Webex …). */
+  joinUrl?: string;
+  /** The organizer's address (a name when the calendar gives no address). */
+  organizer?: string;
+  /** The invited people's addresses (at most MEETING_LIMITS.attendees). */
+  attendees?: string[];
+  /** The person's own answer (unknown for a calendar read by link: it does not know who the person is). */
+  response?: MeetingResponse;
+  /** The calendar's own handle to write this entry when it is not the externalId (CalDAV: the resource's href). */
+  ref?: string;
+}
+export const MEETING_LIMITS = Object.freeze({ location: 200, joinUrl: 1000, organizer: 200, attendees: 50, address: 254, title: 200, notes: 2000 });
+
+/**
+ * calendar.meeting: an entry the AI writes into the person's connected calendar (Google, Microsoft, CalDAV). With
+ * `attendees` that calendar sends the invitations; `online` asks it for a meeting link (Teams on Microsoft, Meet on
+ * Google; a CalDAV server makes none).
+ */
+export interface MeetingInput {
+  title: string;
+  startAt: number;
+  endAt: number;
+  allDay?: boolean;
+  notes?: string;
+  location?: string;
+  attendees?: string[];
+  online?: boolean;
+}
+
+/** One person's busy times by address, as their calendar told (`unknown`: it could not tell – a user-safe sentence). */
+export interface FreeBusy { address: string; busy?: Array<{ startAt: number; endAt: number }>; unknown?: string }
+
+/** A calendar account that connects through the browser (Google, Microsoft): calendar.google / calendar.microsoft. */
+export interface CalendarAccountState {
+  /** An OAuth client is known (built in, settings or the environment). */
+  configured: boolean;
+  connected: boolean;
+  sourceId?: string;
+  /** A consent is open in the browser. */
+  waiting?: boolean;
+  /** The last connect failure (a user-safe sentence). */
+  error?: string;
+}
+
+/** calendar.addCaldav: a CalDAV account (iCloud, Fastmail, Nextcloud …) by address and app password. */
+export interface CaldavInput {
+  /** The account's e-mail address (or login name when `server` is given). */
+  address: string;
+  /** The app password – a value: it goes into the vault at once and never comes back. */
+  password: string;
+  /** The server when the address does not tell it (Nextcloud: https://cloud.example.com). */
+  server?: string;
+  /** The login name when it is not the address. */
+  user?: string;
+  label?: string;
+}
 export type CalendarSourceStatus = 'ok' | 'error' | 'reconnect' | 'syncing';
 
 export interface CalendarSource {

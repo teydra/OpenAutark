@@ -4,7 +4,9 @@
 // compose/calendar.ts. Missing = not wired (fakes): the RPC handlers answer 'unavailable', other callers skip.
 // Owns: these interfaces and the member declarations. Never: behaviour.
 
-import type { CalendarAddInput, CalendarEvent, CalendarList, CalendarSource } from '../../shared/model/calendar.ts';
+import type {
+  CaldavInput, CalendarAccountState, CalendarAddInput, CalendarEvent, CalendarList, CalendarSource, FreeBusy, MeetingInput, MeetingReply,
+} from '../../shared/model/calendar.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 
 export interface CalendarService {
@@ -33,8 +35,25 @@ export interface CalendarSources {
   /** One source now, or every source; `reason` for the log ('start', 'resume', 'button' …). */
   sync(id?: string, reason?: string): Promise<CalendarSource[]>;
   /** `waiting`: a consent is open in the browser; `error`: the last connect failure (a user-safe sentence). */
-  google(): { configured: boolean; connected: boolean; sourceId?: string; waiting?: boolean; error?: string };
+  google(): CalendarAccountState;
   connectGoogle(clientId?: string): Promise<{ authUrl: string }>;
+  /** 29.11.2026: Outlook.com, Microsoft 365 and Teams meetings (Microsoft Graph), like google(). */
+  microsoft(): CalendarAccountState;
+  connectMicrosoft(clientId?: string): Promise<{ authUrl: string }>;
+  /** A CalDAV account (iCloud, Fastmail, Nextcloud …): found from the address (or `server`), checked, then synced. */
+  addCaldav(input: CaldavInput, by: string): Promise<CalendarSource>;
+  /** A stored calendar row by id (a connected calendar's copy or the app's own event); undefined: none. */
+  row(rowId: string): CalendarEvent | undefined;
+  /** The source the AI's entries go into: `sourceId`, else the owner's first connected calendar that can write now; else why none. */
+  writer(ownerId: string, sourceId?: string): { source: CalendarSource } | { reason: string };
+  /** Creates (no `rowId`) or changes (`rowId`: a row of a connected calendar the person organizes) an entry there; the row as it is now. */
+  putMeeting(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent>;
+  /** Removes the entry a row is the copy of (the organizer's removal cancels it for everyone). */
+  removeMeeting(rowId: string): Promise<void>;
+  /** Answers the invitation a row is the copy of; the row as it is now (undefined: it left the calendar). */
+  replyMeeting(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined>;
+  /** Other people's busy times by address, through the owner's calendars that can tell (Microsoft); `unknown` where none can. */
+  freeBusy(ownerId: string, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]>;
 }
 
 declare module '../contracts.ts' {

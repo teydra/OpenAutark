@@ -34,10 +34,12 @@ export const DEFAULT_DAY_SETTINGS: Readonly<DaySettings> = Object.freeze({
   workStart: '08:00', workEnd: '20:00', bufferMin: 10, planAt: '06:00', aiHelps: true,
 });
 
-/** Settings › calendar: the person's own Google OAuth client (Desktop app type). */
+/** Settings › calendar: the person's own Google OAuth client (Desktop app type) and Microsoft app (a public client: no secret). */
 export interface CalendarSettings {
   googleClientId?: string;
   googleSecretId?: string; // vault id of the client secret – never the secret itself
+  /** 29.11.2026: the application (client) id of the person's own Microsoft Entra app (Outlook, Microsoft 365, Teams). */
+  microsoftClientId?: string;
 }
 
 /** The day settings with every key (defaults for keys missing in older stored settings). */

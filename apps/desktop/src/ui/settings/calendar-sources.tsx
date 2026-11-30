@@ -1,12 +1,13 @@
 // Settings › Calendar › Calendars: every connected calendar with what it is, its sync state (syncing, last sync, the
-// runtime's error sentence, an expired Google sign-in with "Connect again"), Show on the Tasks page and Remove; Sync now; "Add
-// calendar by link (ICS)"; "Connect Google Calendar" – disabled with one honest line while no client ID is set – and "Use
+// runtime's error sentence, an expired Google or Microsoft sign-in with "Connect again"), Show on the Tasks page and Remove;
+// Sync now; "Add calendar by link (ICS)"; "Add CalDAV account" (address, app password, optional server); "Connect Google
+// Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – disabled with one honest line while no client ID is set – and "Use
 // your own Google app" (a row whose Set up opens a dialog: the client ID into settings.calendar, the client secret into the
-// vault; settings keep its id only). Reloaded by 'calendar.sources' and settings events and on reconnect (no polling).
+// vault; settings keep its id only) and "Use your own Microsoft app" (the client ID alone: a public client). Reloaded by 'calendar.sources' and settings events and on reconnect (no polling).
 // Every control is gated with can(): 16.11.2026 the owner's phone has them all (the runtime lets its secure session do
 // them); Google's consent returns to the PC's own address, so from the phone it opens in the PC's pane, which the phone's
 // sheet shows (side.open, workspace/phone-tabs.ts).
-// Owns: these rows and the Google app dialog. Never: keeps a calendar link or a secret beyond the field (or the open
+// Owns: these rows and the two app dialogs. Never: keeps a calendar link, a password or a secret beyond the field (or the open
 // dialog) it is typed into, or words statuses itself (calendar-model.ts).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -18,7 +19,7 @@ import { can, canEditOwnerSettings } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
-import { clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
+import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, removeNote, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
 import { act, CLEAR, Group, Note, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 
 const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
@@ -26,28 +27,35 @@ const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
 /** The consent page where the person sees it: the PC's pane from the phone, else the system browser. */
 const showConsent = (url: string): void => { if (opensInPcPane()) void openInPcPane(url); else openExternal(url); };
 
-/** Starts the Google consent; the browser opens on the PC (the link is kept in case it did not) – from the phone in the PC's pane. */
-async function startGoogle(setLink: (url: string) => void): Promise<void> {
-  const result = await act(() => rpc.call('calendar.connectGoogle', {}), 'Could not connect Google Calendar');
+type Account = 'google' | 'microsoft';
+const ACCOUNTS = {
+  google: { connect: 'calendar.connectGoogle', failed: 'Could not connect Google Calendar' },
+  microsoft: { connect: 'calendar.connectMicrosoft', failed: 'Could not connect Outlook / Microsoft 365' },
+} as const;
+
+/** Starts the Google or Microsoft consent; the browser opens on the PC (the link is kept in case it did not) – from the phone in the PC's pane. */
+async function startConnect(kind: Account, setLink: (url: string) => void): Promise<void> {
+  const result = await act(() => rpc.call(ACCOUNTS[kind].connect, {}), ACCOUNTS[kind].failed);
   if (!result?.authUrl) return;
   setLink(result.authUrl);
   if (opensInPcPane()) void openInPcPane(result.authUrl);
 }
 
-function SourceRow(props: { source: CalendarSource; onChanged: () => void; onConnect: () => void }) {
+function SourceRow(props: { source: CalendarSource; onChanged: () => void; onConnect: (kind: Account) => void }) {
   const { source } = props;
   const [busy, run] = useBusy();
   const line = syncLine(source);
   const room = source.ownerId.startsWith('room:'); // B-078: a room's calendar – booked by the head of staff, never on the Tasks page
+  const account = source.kind === 'google' || source.kind === 'microsoft' ? source.kind : undefined; // CalDAV has no sign-in to renew: remove it and add it again
   const remove = async () => {
-    const body = source.kind === 'google' ? 'Its events leave the Tasks page. Nothing is deleted in Google.' : 'Its events leave the Tasks page. The calendar itself stays as it is.';
+    const body = removeNote(source.kind);
     if (!(await confirm({ title: `Remove ${source.label}?`, body, confirmLabel: 'Remove', danger: true }))) return;
     await act(async () => { await rpc.call('calendar.removeSource', { id: source.id }); props.onChanged(); }, 'Could not remove');
   };
   return (
     <Row label={source.label} hint={<>{room ? 'Room calendar' : sourceKind(source)} · <span class={line.problem ? 'calendar-settings-problem' : undefined}>{line.text}</span></>} reserve>
       <div class="set-inline">
-        {source.status === 'reconnect' && can('calendar.connectGoogle') && <button type="button" class="button small" onClick={props.onConnect}>Connect again</button>}
+        {source.status === 'reconnect' && account && can(ACCOUNTS[account].connect) && <button type="button" class="button small" onClick={() => props.onConnect(account)}>Connect again</button>}
         {can('calendar.updateSource') && !room && (
           <Toggle label={`Show ${source.label} on the Tasks page`} checked={source.visible} disabled={busy}
             onChange={(visible) => void run(async () => { await rpc.call('calendar.updateSource', { id: source.id, visible }); props.onChanged(); })} />
@@ -136,12 +144,87 @@ function OwnGoogleApp() {
   );
 }
 
-function GoogleConnect(props: { view: GoogleView; link: string | null; onConnect: () => void }) {
-  const { view } = props;
+/** The caldav and own-Microsoft-app parts, then the connect row for either account. */
+function AddCaldav(props: { onAdded: () => void }) {
+  const [address, setAddress] = useState('');
+  const [password, setPassword] = useState('');
+  const [server, setServer] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = caldavValid(address, password, server) && !busy;
+  const add = async () => {
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await rpc.call('calendar.addCaldav', { address: address.trim(), password, ...(server.trim() ? { server: server.trim() } : {}) });
+      setAddress('');
+      setServer('');
+      props.onAdded();
+    } catch (cause) { setError(errorText(cause)); } finally { setPassword(''); setBusy(false); } // the password never stays in the field
+  };
+  const enter = (event: KeyboardEvent) => { if (event.key === 'Enter') void add(); };
   return (
-    <Row label="Connect Google Calendar"
+    <Row label="Add CalDAV account (iCloud, Fastmail, Nextcloud …)" stack
+      hint={error ? <span class="calendar-settings-problem">{error}</span> : 'iCloud: appleid.apple.com › Sign-In and Security › App-Specific Passwords. Nextcloud: give the server address.'}>
+      <div class="set-inline wrap calendar-settings-form">
+        <input class="set-input wide" type="text" inputMode="email" aria-label="CalDAV address" placeholder="you@icloud.com" autoComplete="off" spellcheck={false}
+          value={address} disabled={busy} onInput={(event) => setAddress((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
+        <input class="set-input" type="password" aria-label="App password" placeholder="App password" autoComplete="new-password"
+          value={password} disabled={busy} onInput={(event) => setPassword((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
+        <input class="set-input small" type="url" inputMode="url" aria-label="Server (optional)" placeholder="Server (optional)" autoComplete="off" spellcheck={false}
+          value={server} disabled={busy} onInput={(event) => setServer((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
+        <button type="button" class="button small" disabled={!ready} onClick={() => void add()}>{busy ? 'Adding…' : 'Add'}</button>
+      </div>
+    </Row>
+  );
+}
+
+/** "Use your own Microsoft app": the client ID alone (a public client has no secret) into settings.calendar. */
+function OwnMicrosoftApp() {
+  const calendar = settings.value?.calendar ?? {};
+  const [open, setOpen] = useState(false);
+  const [clientId, setClientId] = useState(calendar.microsoftClientId ?? '');
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const id = clientId.trim();
+  const invalid = id !== '' && !microsoftIdValid(id);
+  const changed = id !== (calendar.microsoftClientId ?? '');
+  const start = () => { setClientId(calendar.microsoftClientId ?? ''); setError(undefined); setOpen(true); };
+  const save = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await updateSettings({ calendar: { microsoftClientId: id || CLEAR } });
+      setOpen(false);
+    } catch (cause) { setError(errorText(cause)); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <Row label="Use your own Microsoft app" hint="Client ID of a Microsoft Entra app (no secret)">
+        <button type="button" class="button secondary small" aria-haspopup="dialog" onClick={start}>Set up</button>
+      </Row>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Use your own Microsoft app" width={520} class="calendar-google-app anchored">
+        <p class="dialog-text calendar-google-hint">Microsoft Entra › App registrations › Mobile and desktop applications, redirect http://127.0.0.1, permissions Calendars.ReadWrite, User.Read, offline_access</p>
+        <label class="field-label" for="calendar-ms-client-id">Application (client) ID</label>
+        <input id="calendar-ms-client-id" class="input" type="text" placeholder="00000000-0000-0000-0000-000000000000" autoComplete="off" spellcheck={false}
+          value={clientId} disabled={busy} onInput={(event) => setClientId((event.currentTarget as HTMLInputElement).value)} />
+        <DialogActions message={error ?? (invalid ? 'A client ID looks like 00000000-0000-0000-0000-000000000000' : undefined)} tone={error || invalid ? 'error' : 'muted'}>
+          <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="primary" busy={busy} disabled={!changed || invalid} onClick={() => void save()}>Save</Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  );
+}
+
+/** "Connect Google Calendar" / "Connect Outlook / Microsoft 365 (Teams)": one row, its words from the kind. */
+function ConnectAccount(props: { kind: Account; view: GoogleView; link: string | null; onConnect: () => void }) {
+  const { view, kind } = props;
+  return (
+    <Row label={kind === 'google' ? 'Connect Google Calendar' : 'Connect Outlook / Microsoft 365 (Teams)'}
       hint={<>
-        <span class={view.error && !view.waiting ? 'calendar-settings-problem' : undefined}>{googleHint(view)}</span>
+        <span class={view.error && !view.waiting ? 'calendar-settings-problem' : undefined}>{kind === 'google' ? googleHint(view) : microsoftHint(view)}</span>
         {view.waiting && props.link && <> <a href={props.link} onClick={(event) => { event.preventDefault(); showConsent(props.link!); }}>Open the sign-in page</a></>}
       </>}>
       <button type="button" class="button small" disabled={!view.configured || view.waiting} onClick={props.onConnect}>{view.waiting ? 'Waiting…' : 'Connect'}</button>
@@ -152,18 +235,20 @@ function GoogleConnect(props: { view: GoogleView; link: string | null; onConnect
 export function CalendarsGroup() {
   const list = useAsync(() => (can('calendar.sources') ? rpc.call('calendar.sources') : Promise.resolve([] as CalendarSource[])), []);
   const google = useAsync(async () => googleView(can('calendar.google') ? await rpc.call('calendar.google') : undefined), []);
-  const [link, setLink] = useState<string | null>(null);
+  const microsoft = useAsync(async () => googleView(can('calendar.microsoft') ? await rpc.call('calendar.microsoft') : undefined), []);
+  const [links, setLinks] = useState<Partial<Record<Account, string>>>({});
   const [busy, run] = useBusy();
   useEffect(() => {
-    const reload = () => { void list.reload(); void google.reload(); };
-    const offs = [rpc.on('calendar.sources', reload), rpc.on('settings.updated', () => void google.reload())]; // a reconnect: useAsync
+    const reload = () => { void list.reload(); void google.reload(); void microsoft.reload(); };
+    const offs = [rpc.on('calendar.sources', reload), rpc.on('settings.updated', () => { void google.reload(); void microsoft.reload(); })]; // a reconnect: useAsync
     return () => offs.forEach((off) => off());
-  }, [list.reload, google.reload]);
+  }, [list.reload, google.reload, microsoft.reload]);
   const sources = list.data ?? [];
-  const view = google.data ?? googleView(undefined);
-  const connect = () => void startGoogle(setLink).then(() => google.reload());
+  const views = { google: google.data ?? googleView(undefined), microsoft: microsoft.data ?? googleView(undefined) };
+  const reloads = { google: google.reload, microsoft: microsoft.reload };
+  const connect = (kind: Account) => void startConnect(kind, (url) => setLinks((now) => ({ ...now, [kind]: url }))).then(() => reloads[kind]());
   const syncing = sources.some((source) => source.status === 'syncing');
-  const hasGoogle = sources.some((source) => source.kind === 'google');
+  const showConnect = (kind: Account) => can(ACCOUNTS[kind].connect) && (!sources.some((source) => source.kind === kind) || views[kind].waiting || Boolean(views[kind].error));
   return (
     <Group title="Calendars"
       actions={can('calendar.sync') && sources.length > 0 && (
@@ -177,8 +262,11 @@ export function CalendarsGroup() {
       {list.data && !sources.length && <Row label={<Note>No calendar connected</Note>} reserve />}
       {sources.map((source) => <SourceRow key={source.id} source={source} onChanged={() => void list.reload()} onConnect={connect} />)}
       {can('calendar.addIcs') && <AddLink onAdded={() => void list.reload()} />}
-      {can('calendar.connectGoogle') && (!hasGoogle || view.waiting || Boolean(view.error)) && <GoogleConnect view={view} link={link} onConnect={connect} />}
+      {can('calendar.addCaldav') && <AddCaldav onAdded={() => void list.reload()} />}
+      {showConnect('google') && <ConnectAccount kind="google" view={views.google} link={links.google ?? null} onConnect={() => connect('google')} />}
+      {showConnect('microsoft') && <ConnectAccount kind="microsoft" view={views.microsoft} link={links.microsoft ?? null} onConnect={() => connect('microsoft')} />}
       {can('calendar.connectGoogle') && can('secrets.save') && canEditOwnerSettings() && <OwnGoogleApp />}
+      {can('calendar.connectMicrosoft') && canEditOwnerSettings() && <OwnMicrosoftApp />}
     </Group>
   );
 }

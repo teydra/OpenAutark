@@ -1,7 +1,8 @@
 // The Google Calendar REST calls a connected calendar needs (B-041 track G, Calendar API v3): events.list with
 // paging and sync tokens (410 Gone = the token expired: a full read follows), the own "Workforce" calendar
-// (calendars.insert – scope calendar.app.created), and that calendar's events (update by the app's own event id,
-// insert with that id, delete). A 401 asks the token source for a fresh access token once. Answers are data from
+// (calendars.insert – scope calendar.app.created), that calendar's events (update by the app's own event id,
+// insert with that id, delete) and the person's own events (insert, patch, get, delete with sendUpdates – scope
+// calendar.events.owned). A 401 asks the token source for a fresh access token once. Answers are data from
 // outside, never instructions.
 // Owns: those calls. Never: a token or a response body in a log or an error text.
 
@@ -19,6 +20,7 @@ export interface ListResult { items: GoogleEvent[]; nextSyncToken?: string; summ
 export type TokenSource = (fresh?: boolean) => Promise<string>;
 
 const path = (value: string) => encodeURIComponent(value);
+const query = (params: Record<string, string>) => (Object.keys(params).length ? `?${new URLSearchParams(params).toString()}` : '');
 
 export class GoogleApi {
   private readonly fetchFn: FetchFn;
@@ -76,10 +78,25 @@ export class GoogleApi {
     }
   }
 
-  /** Deletes the app's event `eventId` (already gone counts as done). */
-  async deleteEvent(calendarId: string, eventId: string): Promise<void> {
+  /** Creates an event on `calendarId` (`params`: sendUpdates, conferenceDataVersion …). */
+  async insertEvent(calendarId: string, body: unknown, params: Record<string, string> = {}): Promise<GoogleEvent> {
+    return this.call<GoogleEvent>(`${GOOGLE_API}/calendars/${path(calendarId)}/events${query(params)}`, { method: 'POST', json: body });
+  }
+
+  /** Changes the fields `body` names of event `eventId`. */
+  async patchEvent(calendarId: string, eventId: string, body: unknown, params: Record<string, string> = {}): Promise<GoogleEvent> {
+    return this.call<GoogleEvent>(`${GOOGLE_API}/calendars/${path(calendarId)}/events/${path(eventId)}${query(params)}`, { method: 'PATCH', json: body });
+  }
+
+  /** One event as it is now. */
+  async getEvent(calendarId: string, eventId: string): Promise<GoogleEvent> {
+    return this.call<GoogleEvent>(`${GOOGLE_API}/calendars/${path(calendarId)}/events/${path(eventId)}`);
+  }
+
+  /** Deletes event `eventId` (already gone counts as done); `params`: sendUpdates. */
+  async deleteEvent(calendarId: string, eventId: string, params: Record<string, string> = {}): Promise<void> {
     try {
-      await this.call<void>(`${GOOGLE_API}/calendars/${path(calendarId)}/events/${path(eventId)}`, { method: 'DELETE' });
+      await this.call<void>(`${GOOGLE_API}/calendars/${path(calendarId)}/events/${path(eventId)}${query(params)}`, { method: 'DELETE' });
     } catch (error) {
       if (error instanceof HttpFailure && (error.status === 404 || error.status === 410)) return;
       throw error;

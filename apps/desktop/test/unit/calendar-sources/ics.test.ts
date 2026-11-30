@@ -131,3 +131,69 @@ test('calendar link addresses: https and http, webcal read as https, nothing els
   assert.equal(icsAddress('https://user:pw@example.com/a.ics'), undefined);
   assert.equal(icsAddress('not a url'), undefined);
 });
+
+// 29.11.2026: meeting info – location, join link, organizer, attendees and (with the account's own address) the answer.
+const meetingFeed = (...events: string[]) => `${['BEGIN:VCALENDAR', 'VERSION:2.0', ...events, 'END:VCALENDAR'].join('\r\n')}\r\n`;
+const vevent = (uid: string, ...rows: string[]) => ['BEGIN:VEVENT', `UID:${uid}`, 'DTSTART:20261021T080000Z', 'DTEND:20261021T090000Z', `SUMMARY:${uid}`, ...rows, 'END:VEVENT'].join('\r\n');
+const meetingRead = (text: string, me?: string) => new Map(readIcs(text, vienna('2026-10-19'), vienna('2026-11-02'), VIENNA, me).occurrences.map((item) => [item.title, item]));
+
+test('meeting info: location, organizer and attendees lowercased; join link from the conference property, URL, LOCATION or DESCRIPTION; only meeting hosts count', () => {
+  const feed = meetingFeed(
+    vevent('google', 'LOCATION:Room 1\\, 2nd floor', 'X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij', 'ORGANIZER;CN=Boss:mailto:Boss@Example.org', 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:A@x.org', 'ATTENDEE:mailto:b@x.org', 'ATTENDEE;CN=No Address:urn:x'),
+    vevent('teams', 'DESCRIPTION:Join now: https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=y.\\nBye'),
+    vevent('zoom', 'LOCATION:https://us02web.zoom.us/j/12345?pwd=abc'),
+    vevent('skype', 'X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.live.com/meet/9876'),
+    vevent('urlprop', 'URL:https://acme.webex.com/meet/robin'),
+    vevent('plain', 'URL:https://example.com/agenda', 'DESCRIPTION:see https://example.com/zoom.us/j/1 and http://zoom.us/j/2 and https://zoom.us/pricing'),
+    vevent('whereby', 'DESCRIPTION:https://whereby.com/room, https://meet.jit.si/x'),
+    vevent('none'),
+  );
+  const items = meetingRead(feed);
+  assert.deepEqual(items.get('google')!.meeting, { location: 'Room 1, 2nd floor', joinUrl: 'https://meet.google.com/abc-defg-hij', organizer: 'boss@example.org', attendees: ['a@x.org', 'b@x.org'] });
+  assert.equal(items.get('teams')!.meeting!.joinUrl, 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=y');
+  assert.equal(items.get('zoom')!.meeting!.joinUrl, 'https://us02web.zoom.us/j/12345?pwd=abc');
+  assert.equal(items.get('skype')!.meeting!.joinUrl, 'https://teams.live.com/meet/9876');
+  assert.equal(items.get('urlprop')!.meeting!.joinUrl, 'https://acme.webex.com/meet/robin');
+  assert.equal(items.get('plain')!.meeting, undefined, 'no meeting host, no meeting (the notes still hold the text)');
+  assert.equal(items.get('whereby')!.meeting!.joinUrl, 'https://whereby.com/room');
+  assert.equal(items.get('none')!.meeting, undefined);
+  assert.ok(!('response' in items.get('google')!.meeting!), 'a calendar read by link does not know who the person is');
+});
+
+test('meeting info with the account address: organizer, invited, accepted, tentative; a declined entry is left out', () => {
+  const me = 'robin@x.org';
+  const mine = (partstat: string) => `ATTENDEE;PARTSTAT=${partstat}:mailto:Robin@X.org`;
+  const feed = meetingFeed(
+    vevent('org', `ORGANIZER:mailto:${me}`, 'ATTENDEE:mailto:b@x.org'),
+    vevent('new', 'ORGANIZER:mailto:boss@x.org', mine('NEEDS-ACTION')),
+    vevent('yes', 'ORGANIZER:mailto:boss@x.org', mine('ACCEPTED')),
+    vevent('maybe', 'ORGANIZER:mailto:boss@x.org', mine('TENTATIVE')),
+    vevent('no', 'ORGANIZER:mailto:boss@x.org', mine('DECLINED')),
+    vevent('odd', 'ORGANIZER:mailto:boss@x.org', mine('DELEGATED')),
+    vevent('else', 'ORGANIZER:mailto:boss@x.org', 'ATTENDEE:mailto:other@x.org'),
+  );
+  const items = meetingRead(feed, me);
+  assert.deepEqual([...items.keys()].sort(), ['else', 'maybe', 'new', 'odd', 'org', 'yes']);
+  assert.deepEqual(['org', 'new', 'yes', 'maybe', 'odd'].map((key) => items.get(key)!.meeting!.response), ['organizer', 'invited', 'accepted', 'tentative', 'invited']);
+  assert.equal(items.get('else')!.meeting!.response, undefined);
+  assert.equal(meetingRead(feed).has('no'), true, 'without the address nothing is left out');
+});
+
+test('meeting info of a series: every occurrence has it; an override has its own; a declined override leaves that occurrence out', () => {
+  const me = 'robin@x.org';
+  const feed = meetingFeed(
+    ['BEGIN:VEVENT', 'UID:s', 'DTSTART:20261020T080000Z', 'DTEND:20261020T090000Z', 'RRULE:FREQ=WEEKLY;COUNT=3', 'SUMMARY:S', 'LOCATION:A', `ATTENDEE;PARTSTAT=ACCEPTED:mailto:${me}`, 'END:VEVENT'].join('\r\n'),
+    ['BEGIN:VEVENT', 'UID:s', 'RECURRENCE-ID:20261027T080000Z', 'DTSTART:20261027T090000Z', 'DTEND:20261027T100000Z', 'SUMMARY:S moved', 'LOCATION:B', `ATTENDEE;PARTSTAT=TENTATIVE:mailto:${me}`, 'END:VEVENT'].join('\r\n'),
+  );
+  const list = readIcs(feed, vienna('2026-10-19'), vienna('2026-11-10'), VIENNA, me).occurrences;
+  assert.deepEqual(list.map((item) => [item.title, item.meeting!.location, item.meeting!.response]), [['S', 'A', 'accepted'], ['S moved', 'B', 'tentative'], ['S', 'A', 'accepted']]);
+  const declined = feed.replace('PARTSTAT=TENTATIVE', 'PARTSTAT=DECLINED');
+  assert.deepEqual(readIcs(declined, vienna('2026-10-19'), vienna('2026-11-10'), VIENNA, me).occurrences.map((item) => item.title), ['S', 'S']);
+});
+
+test('meeting info is clipped to its limits', () => {
+  const many = Array.from({ length: 80 }, (_unused, i) => `ATTENDEE:mailto:p${i}@x.org`);
+  const item = meetingRead(meetingFeed(vevent('big', `LOCATION:${'L'.repeat(500)}`, ...many)))?.get('big')!;
+  assert.equal(item.meeting!.location!.length, 200);
+  assert.equal(item.meeting!.attendees!.length, 50);
+});

@@ -60,7 +60,7 @@ const FAMILY: Readonly<Record<string, SecuritySwitch>> = {
 const METHOD: Readonly<Record<string, SecuritySwitch | 'open'>> = {
   'security.saveTrustAgreement': 'setup',
   'agents.create': 'team', 'agents.archive': 'team', 'agents.restore': 'team',
-  'calendar.connectGoogle': 'accounts', 'chats.connectExternal': 'setup',
+  'calendar.connectGoogle': 'accounts', 'calendar.connectMicrosoft': 'accounts', 'calendar.addCaldav': 'accounts', 'chats.connectExternal': 'setup',
   'computer.stop': 'open', 'computer.preview': 'computer', 'spaces.save': 'team', 'bridges.connectTelegram': 'accounts', 'work.resume': 'setup', 'voice.pullLocal': 'setup', 'voice.removeLocal': 'setup',
   'files.open': 'open', 'files.read': 'open', 'files.get': 'open', 'files.upload': 'open', 'files.uploadChunk': 'open',
 };

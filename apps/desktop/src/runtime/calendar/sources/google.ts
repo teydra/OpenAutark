@@ -1,70 +1,74 @@
-// Google Calendar as a two-way source (B-041 track G, concept §5): consent in the system
-// browser on the loopback listener (apps/oauth/loopback.ts) with narrow scopes – calendar.events.readonly (read the person's events; this build
-// reads the main calendar) and calendar.app.created (an own "Workforce" calendar the app writes to-do blocks into;
-// google-mirror.ts). calendar.events.owned would also allow writing events into the main calendar; it is not asked
-// for in this build (GOOGLE_OPTIONAL_SCOPES). The refresh token goes to the vault (google-auth.ts), the access token
+// Google Calendar as a two-way source (B-041 track G, concept §5; a Provider, sources/provider.ts): consent in the system
+// browser on the loopback listener (sources/oauth-account.ts, the shared OAuth island) with narrow scopes –
+// calendar.events.readonly (read the person's events; this build reads the main calendar), calendar.events.owned (write
+// events into the main calendar: the AI's meetings, invitations, answers) and calendar.app.created (an own "Workforce"
+// calendar the app writes to-do blocks into; google-mirror.ts). The refresh token goes to the vault, the access token
 // stays in memory. Reading is incremental with the sync token; a full read (window −7 … +67 days, recurring events as
 // single instances) replaces the rows when there is no token, Google answers 410 (expired) or the window moved past
-// the stored horizon. The client: settings.calendar.googleClientId or WORKFORCE_GOOGLE_CLIENT_ID, its secret from
-// the vault (settings.calendar.googleSecretId) or WORKFORCE_GOOGLE_CLIENT_SECRET. Without a client a connect is refused
-// with the way that works then (GOOGLE_ICS_WAY: the calendar's secret iCal address, added by link).
+// the stored horizon – read() answers either as a ReadResult, the sources service applies it. The client:
+// settings.calendar.googleClientId or WORKFORCE_GOOGLE_CLIENT_ID, its secret from the vault
+// (settings.calendar.googleSecretId) or WORKFORCE_GOOGLE_CLIENT_SECRET. Without a client a connect is refused with the
+// way that works then (GOOGLE_ICS_WAY: the calendar's secret iCal address, added by link). Writes (put, remove, reply)
+// go to calendars/primary with sendUpdates=all, so Google sends the invitations, updates and answers itself.
 // Owns: the Google client of the sources. Never: a token in a log, an error text or a prompt; writes from a second PC.
 
-import { SYSTEM_ID, newId } from '../../../shared/ids.ts';
+import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { Timers } from '../../schedules/scheduler.ts';
-import { SourceRows, type SourceOccurrence } from './apply.ts';
+import { SYSTEM_ID } from '../../../shared/ids.ts';
+import type { CalendarEvent, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
+import { addDays, wallOf } from '../../../shared/text/when.ts';
+import type { SourceOccurrence } from './apply.ts';
 import { GoogleApi } from './google-api.ts';
-import { exchangeCode, GOOGLE_TOKEN_HOST, GoogleTokens, revokeToken, storeRefreshToken, type GoogleClient } from './google-auth.ts';
-import { occurrenceOf } from './google-events.ts';
-import { HttpFailure, type FetchFn } from './http.ts';
-import { openLoopback, type LoopbackListener, type LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
-import type { SourceRecord, SourcesRepo } from './repo.ts';
-import type { SourcesDeps } from './index.ts';
+import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL } from './google-auth.ts';
+import { occurrenceOf, type GoogleTime } from './google-events.ts';
+import { HttpFailure } from './http.ts';
+import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
+import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
+import type { SourceRecord } from './repo.ts';
+
+export type { SyncWindow };
 
 export const SCOPE_READ = 'https://www.googleapis.com/auth/calendar.events.readonly';
 export const SCOPE_APP_CALENDAR = 'https://www.googleapis.com/auth/calendar.app.created';
+/** Writing events into the person's main calendar (meetings, invitations, answers). */
+export const SCOPE_EVENTS_OWNED = 'https://www.googleapis.com/auth/calendar.events.owned';
 /** Asked for at connect. */
-export const GOOGLE_CALENDAR_SCOPES: readonly string[] = [SCOPE_APP_CALENDAR, SCOPE_READ];
+export const GOOGLE_CALENDAR_SCOPES: readonly string[] = [SCOPE_APP_CALENDAR, SCOPE_READ, SCOPE_EVENTS_OWNED];
 /** The way a Google calendar comes in without a Google client of the person's own (chat sweep 16.11.2026). */
 export const GOOGLE_ICS_WAY = "Google sign-in needs a Google client of the person's own here, so a Google calendar connects through its secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), added as a calendar by link (ICS).";
-/** Not asked for in this build: writing the person's own events into the main calendar (the "Workforce" calendar holds them instead). */
-export const GOOGLE_OPTIONAL_SCOPES: readonly string[] = ['https://www.googleapis.com/auth/calendar.events.owned'];
+/** Scopes that are not asked for in this build. */
+export const GOOGLE_OPTIONAL_SCOPES: readonly string[] = [];
 /** Days past the read window a full read keeps (so a daily sync does not need a full read every day). */
 const HORIZON_EXTRA_MS = 7 * 86_400_000;
-export const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 
-export interface GoogleDeps {
-  s: SourcesDeps;
-  repo: SourcesRepo;
-  rows: SourceRows;
-  fetch: FetchFn;
-  env: Readonly<Record<string, string | undefined>>;
-  timers?: Timers;
-  loopback?: LoopbackServerFactory;
-  /** This PC's id (the one PC that writes). */
-  selfPc(): string;
-  /** A source changed (status, rows, a new one): tell the owner's views. */
-  changed(): void;
-  /** A consent finished: the new or renewed source syncs now. */
-  connected(sourceId: string): void;
-}
+export const GOOGLE_PRESET: OAuthPreset = {
+  kind: 'google', name: 'Google', label: 'Google Calendar', authUrl: GOOGLE_AUTH_URL, tokenUrl: GOOGLE_TOKEN_URL, tokenHost: GOOGLE_TOKEN_HOST,
+  revokeUrl: GOOGLE_REVOKE_URL, scopes: GOOGLE_CALENDAR_SCOPES, params: { access_type: 'offline', prompt: 'consent' },
+  enough: (granted) => granted.includes(SCOPE_READ) || granted.includes(SCOPE_APP_CALENDAR) || granted.includes(SCOPE_EVENTS_OWNED),
+};
 
-export interface SyncWindow { from: number; to: number }
+/** Google sends the invitations, updates and answers itself; the conference is made with the event. */
+const SEND = { sendUpdates: 'all', conferenceDataVersion: '1' };
 
-export class GoogleCalendar {
-  readonly d: GoogleDeps;
-  readonly tokens: GoogleTokens;
-  private consent?: LoopbackListener;
-  /** The last consent's failure (user-safe), until the next consent starts or succeeds. */
-  lastError?: string;
-  /** A consent is open in the browser. */
-  waiting = false;
+export class GoogleCalendar implements SignInProvider {
+  readonly d: ProviderDeps;
+  readonly tokens: AccountTokens;
+  private readonly consent: AccountConsent;
 
-  constructor(d: GoogleDeps) {
+  constructor(d: ProviderDeps) {
     this.d = d;
-    this.tokens = new GoogleTokens({ fetch: d.fetch, clock: d.s.clock, secrets: d.s.secrets, client: (sourceId) => this.client(this.d.repo.state(sourceId).clientId) });
+    this.tokens = new AccountTokens({
+      fetch: d.fetch, clock: d.s.clock, secrets: d.s.secrets, preset: GOOGLE_PRESET,
+      client: (sourceId) => this.client(this.d.repo.state(sourceId).clientId),
+    });
+    this.consent = new AccountConsent({ d, preset: GOOGLE_PRESET, tokens: this.tokens, client: (clientId) => this.client(clientId) });
   }
+
+  /** The last consent's failure (user-safe), until the next one starts or succeeds. */
+  get lastError(): string | undefined { return this.consent.lastError; }
+
+  /** A consent is open in the browser. */
+  get waiting(): boolean { return this.consent.waiting; }
 
   /** The configured client id (settings first, then the environment). */
   clientId(): string | undefined {
@@ -74,7 +78,7 @@ export class GoogleCalendar {
   }
 
   /** The OAuth client: `clientId` (default: the configured one) and its secret, when one is known. */
-  async client(clientId = this.clientId()): Promise<GoogleClient> {
+  async client(clientId = this.clientId()): Promise<OAuthClient> {
     if (!clientId) throw new WorkforceError('unavailable', 'Google Calendar needs a client ID first.');
     let secretId: string | undefined;
     let configuredId: string | undefined;
@@ -101,59 +105,13 @@ export class GoogleCalendar {
   async connect(ownerId: string, clientId?: string): Promise<{ authUrl: string }> {
     const id = clientId?.trim() || this.clientId();
     if (!id) throw new WorkforceError('unavailable', GOOGLE_ICS_WAY);
-    this.consent?.close();
-    this.lastError = undefined;
-    const consent = await openLoopback({ ports: [0], path: '', timers: this.d.timers, server: this.d.loopback });
-    const authUrl = consent.address(GOOGLE_AUTH_URL, {
-      client_id: id, response_type: 'code', scope: GOOGLE_CALENDAR_SCOPES.join(' '), access_type: 'offline', prompt: 'consent',
-    });
-    this.consent = consent;
-    this.waiting = true;
-    void consent.answer.then((answer) => this.complete(ownerId, id, answer))
-      .catch((error: unknown) => {
-        if (this.consent !== consent) return; // replaced by a newer consent
-        this.lastError = error instanceof WorkforceError ? error.message : 'Google Calendar was not connected.'; // user-safe sentences only
-        this.d.s.log?.info('google calendar consent ended without a connection', { reason: error instanceof WorkforceError ? error.code : 'error' });
-      })
-      .finally(() => {
-        if (this.consent !== consent) return;
-        this.consent = undefined;
-        this.waiting = false;
-        this.d.changed();
-      });
-    try { await this.d.s.host?.openExternal(authUrl); } catch (error) {
-      this.d.s.log?.warn('google calendar consent page did not open', { error: String(error).slice(0, 120) }); // the UI offers the link
-    }
-    return { authUrl };
+    return this.consent.connect(ownerId, id);
   }
 
-  private async complete(ownerId: string, clientId: string, answer: { code: string; verifier: string; redirectUri: string }): Promise<void> {
-    const now = this.d.s.clock.now();
-    const granted = await exchangeCode(this.d.fetch, await this.client(clientId), answer, now);
-    const scopes = granted.scope.split(/\s+/).filter(Boolean);
-    if (!scopes.includes(SCOPE_READ) && !scopes.includes(SCOPE_APP_CALENDAR)) throw new WorkforceError('forbidden', 'Google Calendar access was not granted.');
-    const existing = this.d.repo.list(ownerId).find((source) => source.kind === 'google');
-    const secretId = await storeRefreshToken(this.d.s.secrets, granted.refreshToken, existing?.secretId);
-    const pcDeviceId = this.d.selfPc();
-    let id: string;
-    if (existing) {
-      id = existing.id;
-      const sameClient = this.d.repo.state(id).clientId === clientId;
-      this.d.repo.patch(id, { secretId, pcDeviceId, writable: true, status: 'ok', error: null, ...(sameClient ? {} : { syncToken: null, writeCalendarId: null }) });
-    } else {
-      id = newId('cal', now);
-      this.d.repo.insert({ id, ownerId, kind: 'google', label: 'Google Calendar', visible: true, writable: true, secretId, pcDeviceId, status: 'ok', createdAt: now });
-    }
-    this.d.repo.setState(id, { ...(existing ? this.d.repo.state(id) : {}), clientId, scopes, horizon: undefined }, now);
-    this.tokens.hold(id, granted.accessToken, granted.expiresAt);
-    this.d.s.log?.info('google calendar connected', { sourceId: id, renewed: Boolean(existing) });
-    this.d.connected(id);
-  }
-
-  /** Reads the person's main calendar into the source's rows (incremental when possible). */
-  async read(source: SourceRecord, window: SyncWindow, zone: string): Promise<void> {
+  /** Reads the person's main calendar: the changes since the last read when possible, else the whole window. */
+  async read(source: SourceRecord, window: SyncWindow, zone: string): Promise<ReadResult> {
     const state = this.d.repo.state(source.id);
-    if (state.scopes && !state.scopes.includes(SCOPE_READ)) return; // the person granted the to-do calendar only
+    if (state.scopes && !state.scopes.includes(SCOPE_READ)) return { upserts: [], removals: [] }; // the person granted the to-do calendar only
     const api = this.api(source);
     if (source.syncToken && state.horizon !== undefined && state.horizon >= window.to) {
       try {
@@ -165,33 +123,90 @@ export class GoogleCalendar {
           if (item && item.endAt > window.from && item.startAt < state.horizon) upserts.push(item); else removals.push(event.id);
         }
         for (const row of this.d.rows.calendar.bySource(source.id)) if (row.endAt <= window.from && row.externalId) removals.push(row.externalId); // aged out
-        this.d.rows.change(source, upserts, removals);
-        if (changes.nextSyncToken) this.d.repo.patch(source.id, { syncToken: changes.nextSyncToken });
-        return;
+        const next = changes.nextSyncToken;
+        return { upserts, removals, keep: () => { if (next) this.d.repo.patch(source.id, { syncToken: next }); } };
       } catch (error) {
         if (!(error instanceof HttpFailure) || error.status !== 410) throw error; // 410: the token expired – read everything again
       }
     }
     const horizon = window.to + HORIZON_EXTRA_MS;
     const all = await api.listEvents('primary', { timeMin: new Date(window.from).toISOString(), singleEvents: 'true' });
-    const items = all.items.map((event) => occurrenceOf(event, zone)).filter((item): item is SourceOccurrence => Boolean(item && item.endAt > window.from && item.startAt < horizon));
-    this.d.rows.replace(source, items);
-    this.d.repo.patch(source.id, { syncToken: all.complete && all.nextSyncToken ? all.nextSyncToken : null, ...(all.summary && source.label === 'Google Calendar' ? { label: all.summary.slice(0, 80) } : {}) });
-    this.d.repo.setState(source.id, { ...state, horizon }, this.d.s.clock.now());
+    const full = all.items.map((event) => occurrenceOf(event, zone)).filter((item): item is SourceOccurrence => Boolean(item && item.endAt > window.from && item.startAt < horizon));
+    const keep = () => {
+      this.d.repo.patch(source.id, { syncToken: all.complete && all.nextSyncToken ? all.nextSyncToken : null, ...(all.summary && source.label === GOOGLE_PRESET.label ? { label: all.summary.slice(0, 80) } : {}) });
+      this.d.repo.setState(source.id, { ...state, horizon }, this.d.s.clock.now());
+    };
+    return { full, keep };
+  }
+
+  /** Why this source takes no writes into the main calendar now (undefined: it does). */
+  cannotWrite(source: SourceRecord): string | undefined {
+    if (source.status === 'reconnect') return 'Google sign-in expired. Connect again.';
+    const scopes = this.d.repo.state(source.id).scopes;
+    if (scopes && !scopes.includes(SCOPE_EVENTS_OWNED)) return 'Google Calendar was connected without permission to write events. Connect it again to allow it.';
+    return undefined;
+  }
+
+  /** Creates an event in the person's main calendar, or changes the one `row` is the copy of; Google sends the invitations. */
+  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
+    this.ready(source);
+    const zone = this.d.zone();
+    const body: Record<string, unknown> = { summary: input.title, ...this.times(input, zone) };
+    if (input.notes !== undefined) body.description = input.notes;
+    if (input.location !== undefined) body.location = input.location;
+    if (input.attendees) body.attendees = input.attendees.map((email) => ({ email }));
+    if (input.online && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+    const api = this.api(source);
+    const event = row?.externalId ? await api.patchEvent('primary', row.externalId, body, SEND) : await api.insertEvent('primary', body, SEND);
+    return this.occurrence(event, zone);
+  }
+
+  /** Deletes the event (for the organizer: cancels it for everyone; Google tells the invited). Already gone is fine. */
+  async remove(source: SourceRecord, row: CalendarEvent): Promise<void> {
+    this.ready(source);
+    if (!row.externalId) throw new WorkforceError('not_found', 'This entry is not in the Google calendar.');
+    await this.api(source).deleteEvent('primary', row.externalId, { sendUpdates: 'all' });
+  }
+
+  /** Answers an invitation; the entry as it is now (undefined: declined, it left the calendar). */
+  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined> {
+    this.ready(source);
+    if (!row.externalId) throw new WorkforceError('not_found', 'This entry is not in the Google calendar.');
+    const api = this.api(source);
+    const event = await api.getEvent('primary', row.externalId);
+    if (!event.attendees?.some((attendee) => attendee.self === true)) throw new WorkforceError('bad_request', 'This entry is no invitation to the person.');
+    const attendees = event.attendees.map((attendee) => (attendee.self === true ? { ...attendee, responseStatus: answer, ...(comment ? { comment } : {}) } : attendee));
+    return occurrenceOf(await api.patchEvent('primary', row.externalId, { attendees }, { sendUpdates: 'all' }), this.d.zone());
   }
 
   /** Removing the connection: the token leaves memory and Google is told to drop the sign-in (best effort, not awaited). */
   async disconnect(source: SourceRecord): Promise<void> {
     this.tokens.forget(source.id);
     if (!source.secretId) return;
-    let token: string | undefined;
-    try { token = await this.d.s.secrets.use(source.secretId, SYSTEM_ID, GOOGLE_TOKEN_HOST); } catch { return; }
-    void revokeToken(this.d.fetch, token);
+    const token = await this.tokens.refreshToken(source.secretId);
+    if (token) void revokeToken(this.d.fetch, GOOGLE_PRESET, token);
   }
 
   stop(): void {
-    this.consent?.close();
-    this.consent = undefined;
-    this.waiting = false;
+    this.consent.stop();
+  }
+
+  private ready(source: SourceRecord): void {
+    const why = this.cannotWrite(source);
+    if (why) throw new WorkforceError('unavailable', why);
+  }
+
+  private occurrence(event: Parameters<typeof occurrenceOf>[0], zone: string): SourceOccurrence {
+    const item = occurrenceOf(event, zone);
+    if (!item) throw new WorkforceError('unavailable', 'Google Calendar did not return the entry.');
+    return item;
+  }
+
+  /** The start and end of an input: all-day ones by date (end exclusive, in the profile zone), timed ones by instant. */
+  private times(input: MeetingInput, zone: string): { start: GoogleTime; end: GoogleTime } {
+    if (!input.allDay) return { start: { dateTime: new Date(input.startAt).toISOString() }, end: { dateTime: new Date(Math.max(input.endAt, input.startAt)).toISOString() } };
+    const start = wallOf(input.startAt, zone).date;
+    const end = wallOf(input.endAt, zone).date;
+    return { start: { date: start }, end: { date: end > start ? end : addDays(start, 1) } };
   }
 }

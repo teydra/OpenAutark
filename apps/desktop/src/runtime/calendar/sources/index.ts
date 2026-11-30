@@ -1,31 +1,39 @@
-// Connected calendars (B-041 track G, concept §5, contract §4 CalendarSources): the
-// calendar_sources rows (sources/repo.ts; a vault id instead of an ICS address or a refresh token), syncing them into
-// calendar_events (sources/apply.ts) for the window −7 … +60 days – ICS links read only (sources/ics.ts), Google both
-// ways (sources/google.ts reads, sources/google-mirror.ts writes the calendar's own rows from the one writing PC) – and
-// 'calendar.sources' events (owner only) whenever a source, its status or its rows change. Sync triggers are events
-// only: shortly after start (the one timer of this module), host.onPower resume/unlock, before every plan (the day
-// service), the Sync button and the UI regaining focus (calendar.sync). A source synced in the last 30 s is not read
-// again; one sync per source runs at a time, later callers share it. Status: 'syncing' while it runs (memory only),
-// 'ok', 'error' with a user-safe sentence, 'reconnect' when Google's sign-in expired.
+// Connected calendars (B-041 track G; 29.11.2026 every kind of calendar): the calendar_sources rows (sources/repo.ts; a
+// vault id instead of an ICS address, a password or a refresh token), each read by its provider (sources/provider.ts)
+// into calendar_events (sources/apply.ts) for the window −7 … +60 days – ICS links read only (sources/ics.ts), Google
+// (sources/google.ts; sources/google-mirror.ts writes the app's own rows into a "Workforce" calendar from the one
+// writing PC), Microsoft = Outlook.com, Microsoft 365, Teams (sources/microsoft/), CalDAV = iCloud, Fastmail, Nextcloud
+// … (sources/caldav/) – and 'calendar.sources' events (owner only) whenever a source, its status or its rows change.
+// Sync triggers are events only: shortly after start (the one timer of this module), host.onPower resume/unlock,
+// before every plan (the day service), the Sync button and the UI regaining focus (calendar.sync). A source synced in
+// the last 30 s is not read again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
+// it runs (memory only), 'ok', 'error' with a user-safe sentence, 'reconnect' when a sign-in expired. The AI's writes
+// (calendar.meeting: an entry, a change, a cancellation, an answer, others' free/busy) are routed by sources/writes.ts.
 // Built by compose/calendar.ts with the late-bound services record. B-078: an ICS calendar can belong to a room
 // (owner room:<slug>; its rows are that room's – calendar.list with who reads its busy times).
-// Owns: the sources and their sync. Never: a secret value outside the vault, an address or token in a log, or a
-// periodic timer.
+// Owns: the sources and their sync. Never: a secret value outside the vault, an address or token in a log, a
+// periodic timer, or a provider's protocol.
 
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { CalendarSource } from '../../../shared/model/calendar.ts';
+import type {
+  CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, FreeBusy, MeetingInput, MeetingReply,
+} from '../../../shared/model/calendar.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CalendarSources } from '../../contracts/calendar.ts';
 import type { Timers } from '../../schedules/scheduler.ts';
 import { SourceRows } from './apply.ts';
-import { ReconnectNeeded } from './google-auth.ts';
+import { CaldavCalendar } from './caldav/index.ts';
 import { GoogleMirror } from './google-mirror.ts';
-import { GoogleCalendar, type SyncWindow } from './google.ts';
+import { GoogleCalendar } from './google.ts';
 import { globalFetch, HttpFailure, type FetchFn } from './http.ts';
 import { fetchIcs, icsAddress, readIcs } from './ics.ts';
 import { isZone } from './ics-time.ts';
+import { MicrosoftCalendar } from './microsoft/index.ts';
+import { ReconnectNeeded } from './oauth-account.ts';
+import type { Provider, ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
+import { failureText, signInExpired, SourceWrites } from './writes.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
 import { publicSource, SourcesRepo, type SourceRecord } from './repo.ts';
@@ -40,7 +48,7 @@ export interface SourcesOptions {
 }
 
 /** calendar.google: the contract's answer plus the state of an open consent and why the last one failed. */
-export interface GoogleState { configured: boolean; connected: boolean; sourceId?: string; waiting?: boolean; error?: string }
+export type GoogleState = CalendarAccountState;
 
 const BEFORE_DAYS = 7;
 const AFTER_DAYS = 60;
@@ -52,13 +60,6 @@ const realTimers: Timers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/** A user-safe sentence for a failed sync (never a URL, a token or a response body). */
-function syncError(error: unknown, kind: SourceRecord['kind']): string {
-  if (error instanceof WorkforceError) return error.message;
-  if (error instanceof HttpFailure) return `${kind === 'google' ? 'Google Calendar' : 'The calendar link'} answered with HTTP ${error.status}.`;
-  return 'The calendar could not be read.';
-}
-
 /** A room's calendar owner (members.ts roomId). */
 const isRoom = (ownerId: string): boolean => /^room:[a-z0-9-]{1,60}$/.test(ownerId);
 
@@ -67,7 +68,11 @@ export class CalendarSourcesImpl implements CalendarSources {
   readonly repo: SourcesRepo;
   readonly rows: SourceRows;
   readonly googleClient: GoogleCalendar;
+  readonly microsoftClient: MicrosoftCalendar;
+  readonly caldav: CaldavCalendar;
   readonly mirror: GoogleMirror;
+  readonly writes: SourceWrites;
+  private readonly providers: Readonly<Record<CalendarSourceKind, Provider>>;
   private readonly fetchFn: FetchFn;
   private readonly timers: Timers;
   private readonly syncing = new Map<string, Promise<void>>();
@@ -81,11 +86,19 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.rows = new SourceRows(s, this.repo);
     this.fetchFn = options.fetch ?? globalFetch;
     this.timers = options.timers ?? realTimers;
-    this.googleClient = new GoogleCalendar({
+    const deps: ProviderDeps = {
       s, repo: this.repo, rows: this.rows, fetch: this.fetchFn, env: options.env ?? process.env, timers: options.timers, loopback: options.loopback,
-      selfPc: () => this.selfPc(), changed: () => this.changed(), connected: (id) => { void this.syncOne(id, 'connect', true); },
-    });
+      selfPc: () => this.selfPc(), zone: () => this.zone(), changed: () => this.changed(), connected: (id) => { void this.syncOne(id, 'connect', true); },
+    };
+    this.googleClient = new GoogleCalendar(deps);
+    this.microsoftClient = new MicrosoftCalendar(deps);
+    this.caldav = new CaldavCalendar(deps);
+    this.providers = { ics: { read: (record, window, zone) => this.readIcsSource(record, window, zone) }, google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
     this.mirror = new GoogleMirror({ s, repo: this.repo, google: this.googleClient, selfPc: () => this.selfPc(), zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
+    this.writes = new SourceWrites({
+      repo: this.repo, rows: this.rows, providers: this.providers, log: s.log, view: (record) => this.view(record), needsReconnect: (id) => this.needsReconnect(id),
+      resync: (id) => { void this.syncOne(id, 'reply', true).catch(() => undefined); },
+    });
   }
 
   /** Subscribes the triggers: power events, the local calendar's changes (the Google mirror) and one sync shortly after start. */
@@ -105,6 +118,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     if (this.startTimer !== undefined) this.timers.clear(this.startTimer);
     this.startTimer = undefined;
     this.googleClient.stop();
+    this.microsoftClient.stop();
     this.mirror.stop();
     this.started = false;
   }
@@ -137,6 +151,15 @@ export class CalendarSourcesImpl implements CalendarSources {
     return this.view(record);
   }
 
+  /** A CalDAV account: the provider finds the server, checks the login and stores it; then it syncs once. */
+  async addCaldav(input: CaldavInput, by: string): Promise<CalendarSource> {
+    const record = await this.caldav.add(input, this.ownerOf(by));
+    this.s.log?.info('caldav calendar added', { sourceId: record.id }); // never the address or the password
+    this.changed();
+    await this.syncOne(record.id, 'connect', true);
+    return this.view(this.repo.get(record.id) ?? record);
+  }
+
   update(id: string, patch: { label?: string; visible?: boolean; color?: string }, _by: string): CalendarSource {
     const record = this.require(id);
     const next: SourceRecord = { ...record, ...(patch.label ? { label: patch.label } : {}), ...(patch.visible !== undefined ? { visible: patch.visible } : {}), ...(patch.color !== undefined ? { color: patch.color } : {}) };
@@ -148,7 +171,7 @@ export class CalendarSourcesImpl implements CalendarSources {
 
   async remove(id: string, _by: string): Promise<void> {
     const record = this.require(id);
-    if (record.kind === 'google') await this.googleClient.disconnect(record);
+    try { await this.providers[record.kind]?.disconnect?.(record); } catch { /* best effort: the source goes anyway */ }
     this.rows.clear(record);
     if (record.secretId) { try { this.s.secrets.remove(record.secretId); } catch (error) { this.s.log?.warn('calendar source secret not removed', { sourceId: id, error: String(error).slice(0, 120) }); } }
     this.repo.delete(id);
@@ -161,22 +184,34 @@ export class CalendarSourcesImpl implements CalendarSources {
     return this.listWithRooms(HUMAN_ID);
   }
 
-  google(): GoogleState {
-    const source = this.repo.list(HUMAN_ID).find((record) => record.kind === 'google');
-    return {
-      configured: Boolean(this.googleClient.clientId()), connected: Boolean(source), ...(source ? { sourceId: source.id } : {}),
-      ...(this.googleClient.waiting ? { waiting: true } : {}), ...(this.googleClient.lastError ? { error: this.googleClient.lastError } : {}),
-    };
-  }
+  google(): CalendarAccountState { return this.account('google', this.googleClient); }
+  connectGoogle(clientId?: string): Promise<{ authUrl: string }> { return this.googleClient.connect(HUMAN_ID, clientId); }
+  microsoft(): CalendarAccountState { return this.account('microsoft', this.microsoftClient); }
+  connectMicrosoft(clientId?: string): Promise<{ authUrl: string }> { return this.microsoftClient.connect(HUMAN_ID, clientId); }
 
-  connectGoogle(clientId?: string): Promise<{ authUrl: string }> {
-    return this.googleClient.connect(HUMAN_ID, clientId);
-  }
+  // ------------------------------------------------------------- the AI's writes (sources/writes.ts)
+
+  row(rowId: string): CalendarEvent | undefined { return this.writes.row(rowId); }
+  writer(ownerId: string, sourceId?: string): { source: CalendarSource } | { reason: string } { return this.writes.writer(ownerId, sourceId); }
+  putMeeting(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent> { return this.writes.put(ownerId, input, options); }
+  removeMeeting(rowId: string): Promise<void> { return this.writes.remove(rowId); }
+  replyMeeting(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined> { return this.writes.reply(rowId, answer, comment); }
+  freeBusy(ownerId: string, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> { return this.writes.freeBusy(ownerId, addresses, from, to); }
 
   // ------------------------------------------------------------- internals
 
+  private account(kind: 'google' | 'microsoft', client: SignInProvider): CalendarAccountState {
+    const source = this.repo.list(HUMAN_ID).find((record) => record.kind === kind);
+    return {
+      configured: Boolean(client.clientId()), connected: Boolean(source), ...(source ? { sourceId: source.id } : {}),
+      ...(client.waiting ? { waiting: true } : {}), ...(client.lastError ? { error: client.lastError } : {}),
+    };
+  }
+
+  /** writable: the AI's entries can go there now (Google also: this PC mirrors the to-do blocks). */
   private view(record: SourceRecord): CalendarSource {
-    return publicSource(record, this.syncing.has(record.id) ? 'syncing' : record.status, record.kind === 'google' && this.mirror.writes(record));
+    const writes = !this.writes.whyNot(record) || (record.kind === 'google' && this.mirror.writes(record));
+    return publicSource(record, this.syncing.has(record.id) ? 'syncing' : record.status, writes);
   }
 
   private require(id: string): SourceRecord {
@@ -201,30 +236,35 @@ export class CalendarSourcesImpl implements CalendarSources {
   private async run(record: SourceRecord, reason: string): Promise<void> {
     const window = this.window();
     try {
-      if (record.kind === 'ics') await this.readIcsSource(record, window);
-      else {
-        await this.googleClient.read(record, window, this.zone());
-        await this.mirror.reconcile(this.repo.get(record.id) ?? record, this.googleClient.api(record), window);
-      }
+      const provider = this.providers[record.kind];
+      if (!provider) throw new WorkforceError('unavailable', 'This kind of calendar is not known to this version of Autark.');
+      this.apply(record, await provider.read(record, window, this.zone()));
+      if (record.kind === 'google') await this.mirror.reconcile(this.repo.get(record.id) ?? record, this.googleClient.api(record), window);
       this.repo.patch(record.id, { status: 'ok', error: null, lastSyncAt: this.s.clock.now() });
     } catch (error) {
       if (error instanceof ReconnectNeeded) { this.needsReconnect(record.id, false); return; }
-      this.repo.patch(record.id, { status: 'error', error: syncError(error, record.kind) });
+      this.repo.patch(record.id, { status: 'error', error: failureText(error, record.kind, 'read') });
       this.s.log?.warn('calendar source did not sync', { sourceId: record.id, kind: record.kind, reason, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error' });
     }
   }
 
-  private async readIcsSource(record: SourceRecord, window: SyncWindow): Promise<void> {
+  /** A read's rows land; then the provider keeps what it keeps of the read (its next sync token). */
+  private apply(record: SourceRecord, read: ReadResult): void {
+    if ('full' in read) this.rows.replace(record, read.full); else this.rows.change(record, read.upserts, read.removals);
+    read.keep?.();
+  }
+
+  private async readIcsSource(record: SourceRecord, window: SyncWindow, zone: string): Promise<ReadResult> {
     if (!record.secretId) throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.');
     let url: string;
     try { url = await this.s.secrets.use(record.secretId, SYSTEM_ID); } catch { throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.'); }
-    const read = readIcs(await fetchIcs(this.fetchFn, url), window.from, window.to, this.zone());
-    this.rows.replace(record, read.occurrences);
+    return { full: readIcs(await fetchIcs(this.fetchFn, url), window.from, window.to, zone).occurrences };
   }
 
   private needsReconnect(id: string, announce = true): void {
-    this.repo.patch(id, { status: 'reconnect', error: 'Google sign-in expired. Connect again.' });
-    this.googleClient.tokens.forget(id);
+    const record = this.repo.get(id);
+    this.repo.patch(id, { status: 'reconnect', error: signInExpired(record?.kind ?? '') });
+    if (record?.kind === 'google') this.googleClient.tokens.forget(id);
     if (announce) this.changed();
   }
 
@@ -256,4 +296,3 @@ export class CalendarSourcesImpl implements CalendarSources {
     return { from: wallTime(addDays(today, -BEFORE_DAYS), 0, zone), to: wallTime(addDays(today, AFTER_DAYS + 1), 0, zone) };
   }
 }
-

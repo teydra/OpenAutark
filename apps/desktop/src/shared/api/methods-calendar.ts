@@ -2,11 +2,11 @@
 // delegating to services.calendar / services.calendarSources ('unavailable' while one is missing). Tiers: the
 // person's own rows (list, add, move, remove) with 'todo' – a To-do-only phone plans its day too; reading the
 // connected calendars with 'settings'; adding, changing, syncing and connecting them stays with the owner (an ICS
-// address and the Google sign-in are credentials of this PC). No person variants in this build (a colleague's
+// address, the Google / Microsoft sign-in and a CalDAV password are credentials of this PC). No person variants in this build (a colleague's
 // own calendar comes later). Merged into Methods by module augmentation (methods.ts is at its size limit).
 // Owns: these method shapes. Never: behaviour.
 
-import type { CalendarEvent, CalendarList, CalendarSource } from '../model/calendar.ts';
+import type { CaldavInput, CalendarAccountState, CalendarEvent, CalendarList, CalendarSource } from '../model/calendar.ts';
 import type { TaskView } from '../model/tasks.ts';
 
 declare module '../api/methods.ts' {
@@ -32,9 +32,15 @@ declare module '../api/methods.ts' {
     /** Owner: syncs one source now (or all). */
     'calendar.sync': { params: { id?: string }; result: CalendarSource[] };
     /** Owner: Google configured / connected; `waiting` while the consent is open, `error` the last connect failure. */
-    'calendar.google': { params: void; result: { configured: boolean; connected: boolean; sourceId?: string; waiting?: boolean; error?: string } };
+    'calendar.google': { params: void; result: CalendarAccountState };
     /** Owner: starts the Google consent in the system browser (loopback + PKCE); the source appears once it completes. */
     'calendar.connectGoogle': { params: { clientId?: string }; result: { authUrl: string } };
+    /** Owner: Outlook.com / Microsoft 365 (Teams meetings) configured / connected, like calendar.google. */
+    'calendar.microsoft': { params: void; result: CalendarAccountState };
+    /** Owner: starts the Microsoft sign-in in the system browser (loopback + PKCE); clientId = the person's own Microsoft app (a public client, no secret). */
+    'calendar.connectMicrosoft': { params: { clientId?: string }; result: { authUrl: string } };
+    /** Owner: a CalDAV calendar (iCloud, Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org …) by address and app password (the password goes into the vault and never comes back); server when the address does not tell it. */
+    'calendar.addCaldav': { params: CaldavInput; result: CalendarSource };
   }
 }
 

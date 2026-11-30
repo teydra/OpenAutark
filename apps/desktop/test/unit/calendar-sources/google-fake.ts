@@ -12,6 +12,8 @@ import { answer, type FetchCall } from './fixture.ts';
 const json = (status: number, body: unknown) => answer(status, body === undefined ? '' : JSON.stringify(body), { 'content-type': 'application/json' });
 
 export const BOTH_SCOPES = 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly';
+export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.events.owned`;
+export const MEET_LINK = 'https://meet.google.com/abc-defg-hij';
 
 export class FakeGoogle {
   calls: FetchCall[] = [];
@@ -27,7 +29,8 @@ export class FakeGoogle {
   /** The Calendar API answers 503 (the token endpoint still works). */
   down = false;
   refreshError?: string;
-  grantedScope = BOTH_SCOPES;
+  grantedScope = ALL_SCOPES;
+  private created = 0;
   summary = 'robin@example.com';
   private access = 0;
   validAccess = new Set<string>();
@@ -73,7 +76,7 @@ export class FakeGoogle {
     }
     const calendarId = path[2];
     if (path[3] !== 'events') return json(404, {});
-    if (calendarId === 'primary') return this.listPrimary(target.searchParams);
+    if (calendarId === 'primary') return path[4] || init.method !== 'GET' ? this.writePrimary(init.method, path[4], target.searchParams, body) : this.listPrimary(target.searchParams);
     const events = this.calendars.get(calendarId);
     if (!events) return json(404, { error: { errors: [{ reason: 'notFound' }] } });
     const eventId = path[4];
@@ -103,6 +106,31 @@ export class FakeGoogle {
     }
     return json(405, {});
   };
+
+  /** The person's own events: insert (with a Meet link on a conference request), get, patch (attendees replace the list), delete. */
+  private writePrimary(method: string, id: string | undefined, query: URLSearchParams, body?: GoogleEvent) {
+    const me = { email: 'robin@example.com', self: true };
+    const conference = (event: GoogleEvent, request: unknown): GoogleEvent => (request
+      ? { ...event, hangoutLink: MEET_LINK, conferenceData: { entryPoints: [{ entryPointType: 'video', uri: MEET_LINK }, { entryPointType: 'phone', uri: 'tel:+4312345' }] } } : event);
+    if (method === 'POST' && !id) {
+      const attendees = body!.attendees?.length ? [{ ...me, responseStatus: 'accepted' }, ...body!.attendees.map((attendee) => ({ ...attendee, responseStatus: 'needsAction' }))] : undefined;
+      const { conferenceData, ...rest } = body! as GoogleEvent & { conferenceData?: { createRequest?: unknown } };
+      const event = conference({ ...rest, id: `new-${++this.created}`, organizer: me, creator: me, ...(attendees ? { attendees } : {}) }, query.get('conferenceDataVersion') === '1' && conferenceData?.createRequest);
+      this.put(event);
+      return json(200, this.primary.get(event.id));
+    }
+    const event = id ? this.primary.get(id) : undefined;
+    if (!event || event.status === 'cancelled') return json(method === 'DELETE' ? 410 : 404, { error: { errors: [{ reason: 'notFound' }] } });
+    if (method === 'GET') return json(200, event);
+    if (method === 'DELETE') { this.cancel(id!); return answer(204, ''); }
+    if (method === 'PATCH') {
+      const { conferenceData, ...rest } = body! as GoogleEvent & { conferenceData?: { createRequest?: unknown } };
+      const { etag: _old, ...current } = event;
+      this.put(conference({ ...current, ...rest }, query.get('conferenceDataVersion') === '1' && conferenceData?.createRequest));
+      return json(200, this.primary.get(id!));
+    }
+    return json(405, {});
+  }
 
   private grant(): string {
     const token = `at-${++this.access}`;

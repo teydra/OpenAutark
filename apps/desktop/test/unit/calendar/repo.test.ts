@@ -19,7 +19,21 @@ test('a row round-trips with every field; a plain one has no optional keys', () 
   const plain = w.row({ id: 'cev_plain', startAt: at('12:00'), endAt: at('13:00') });
   const read = w.calendar.repo.get('cev_plain')!;
   assert.deepEqual(read, plain);
-  for (const key of ['taskId', 'title', 'notes', 'allDay', 'tz', 'externalId', 'etag', 'readOnly']) assert.equal(key in read, false, key);
+  for (const key of ['taskId', 'title', 'notes', 'allDay', 'tz', 'externalId', 'etag', 'readOnly', 'meeting']) assert.equal(key in read, false, key);
+});
+
+test('migration 115: what a connected calendar says of a meeting round-trips as one JSON text, is replaced on save, and an empty one is none', () => {
+  const w = world();
+  w.source('cal_outlook');
+  const meeting = { location: 'Raum 2', joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc', organizer: 'anna@firma.de', attendees: ['anna@firma.de', 'ben@firma.de'], response: 'invited' as const };
+  const row = w.row({ id: 'cev_m', startAt: at('10:00'), endAt: at('11:00'), sourceId: 'cal_outlook', readOnly: true, externalId: 'AAMk1', meeting });
+  assert.deepEqual(w.calendar.repo.get('cev_m')!.meeting, meeting);
+  assert.ok(w.calendar.repo.save({ ...row, meeting: { ...meeting, response: 'accepted' }, rev: 1 }, 0));
+  assert.equal(w.calendar.repo.get('cev_m')!.meeting?.response, 'accepted');
+  assert.ok(w.calendar.repo.save({ ...row, meeting: {}, rev: 2 }, 1));
+  assert.equal('meeting' in w.calendar.repo.get('cev_m')!, false, 'an empty meeting is stored as none');
+  w.db.run(`UPDATE calendar_events SET meeting = 'not json' WHERE id = 'cev_m'`);
+  assert.equal('meeting' in w.calendar.repo.get('cev_m')!, false, 'an unreadable text is none, never a crash');
 });
 
 test('a to-do with a time is a row read from its task (id = the task\'s, no text): open at its time, done when it was done', () => {

@@ -1,6 +1,6 @@
 // calendar.* (B-041, the Tasks page's calendar, shared/api/methods-calendar.ts): the owner's calendar rows for the window and phones
 // holding 'todo' (list, add, move, remove – a To-do-only phone plans its day), the connected calendars for
-// 'settings' (read) and 'settings' on a secure transport (add, change, remove, sync, Google – the owner's own phone
+// 'settings' (read) and 'settings' on a secure transport (add, change, remove, sync, Google, Microsoft, CalDAV – the owner's own phone
 // reaches every setting, 16.11.2026; Google's consent then opens in this PC's pane, side.open). Everything delegates to services.calendar /
 // services.calendarSources and answers 'unavailable' while one is missing. Devices act as the owner ('human').
 // People (B-078 D20): calendar.sources, addIcs and removeSource for their own calendars (people/rpc-calendar.ts);
@@ -164,5 +164,38 @@ export function register(table: HandlerTable): void {
     const clientId = optText(o, 'clientId', { max: 200 })?.trim();
     if (clientId !== undefined && !/^[A-Za-z0-9._-]{1,200}$/.test(clientId)) bad('clientId', 'a Google OAuth client id');
     return sourcesOf(ctx).connectGoogle(clientId || undefined);
+  }, SECURE_SETTINGS);
+
+  table.add('calendar.microsoft', (params, ctx) => {
+    onlyKeys(input(params), []);
+    return sourcesOf(ctx).microsoft();
+  }, SECURE_SETTINGS);
+
+  table.add('calendar.connectMicrosoft', (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['clientId']);
+    const clientId = optText(o, 'clientId', { max: 80 })?.trim();
+    if (clientId !== undefined && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(clientId)) bad('clientId', 'a Microsoft app (client) id, a GUID');
+    return sourcesOf(ctx).connectMicrosoft(clientId || undefined);
+  }, SECURE_SETTINGS);
+
+  // The password goes to the vault inside addCaldav; this handler never logs, keeps or returns it (the server logs no params).
+  table.add('calendar.addCaldav', (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['address', 'password', 'server', 'user', 'label']);
+    for (const key of ['server', 'user', 'label']) if (o[key] === '') delete o[key]; // an empty field is none
+    const address = text(o, 'address', { max: 254 }).trim();
+    if (address.length < 3) bad('address', 'an e-mail address or login name (at least 3 characters)');
+    const server = optText(o, 'server', { max: 500 })?.trim();
+    if (server) {
+      let url: URL | undefined;
+      try { url = new URL(server); } catch { /* refused below */ }
+      if (!url || url.protocol !== 'https:' || url.username || url.password) bad('server', 'the server address (https://…)');
+    }
+    const user = optText(o, 'user', { max: 254 })?.trim();
+    return sourcesOf(ctx).addCaldav({
+      address, password: text(o, 'password', { max: 500 }),
+      ...(server ? { server } : {}), ...(user ? { user } : {}), ...(label(o) ? { label: label(o) } : {}),
+    }, HUMAN_ID);
   }, SECURE_SETTINGS);
 }

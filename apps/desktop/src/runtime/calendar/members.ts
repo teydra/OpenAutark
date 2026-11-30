@@ -1,6 +1,7 @@
 // Members of a calendar request (B-078 D20, head of staff as an open capability): `who` names 'human' (this PC's
 // person), 'owner' (on an employee's PC: the company's CEO, on the company PC), a colleague (per_…) or a room
-// (room:<slug>, a connected calendar that belongs to a room). Each resolves to a calendar here (the rows keyed by
+// (room:<slug>, a connected calendar that belongs to a room) or an outside person by e-mail address (their free/busy
+// through the person's own Microsoft calendar, never their titles). Each resolves to a calendar here (the rows keyed by
 // that member) or to a linked PC that answers for its person (calendar/linked.ts calendar.ask): a colleague whose
 // own PC is linked here as an employee is asked there, else their rows here are read when they have any. Then the
 // member's availability for a window: busy spans, the spans nothing goes over (fixed), their zone, working hours
@@ -10,7 +11,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { CalendarEvent } from '../../shared/model/calendar.ts';
+import { MEETING_LIMITS, type CalendarEvent } from '../../shared/model/calendar.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { Settings } from '../../shared/model/system.ts';
@@ -29,6 +30,7 @@ export const ROOM_PREFIX = 'room:';
 export type Member =
   | { who: string; name: string; where: 'here'; ownerId: string; room?: true }
   | { who: string; name: string; where: 'linked'; deviceId: string; pc: string; online: boolean }
+  | { who: string; name: string; where: 'address'; address: string }
   | { who: string; name: string; where: 'none'; reason: string };
 
 /** A member's time for a window: busy and fixed spans (UTC ms), zone, working hours ('HH:MM'), buffer. */
@@ -44,7 +46,13 @@ export interface Availability {
   entries?: PeerEntry[];
 }
 
-export type MemberServices = Pick<RuntimeServices, 'db' | 'settings' | 'devices'> & Partial<Pick<RuntimeServices, 'calendar' | 'people' | 'log'>>;
+export type MemberServices = Pick<RuntimeServices, 'db' | 'settings' | 'devices'> & Partial<Pick<RuntimeServices, 'calendar' | 'calendarSources' | 'people' | 'log'>>;
+
+/** An e-mail address as written, lowercased; undefined when it is none. */
+export function addressOf(value: unknown): string | undefined {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return text.length <= MEETING_LIMITS.address && /^[^\s@<>,;:()"]+@[^\s@<>,;:()"]+\.[^\s@<>,;:()"]{2,}$/.test(text) ? text : undefined;
+}
 
 /** The room id of a name ("Meeting room 2" → room:meeting-room-2); undefined for a name without letters or digits. */
 export function roomId(name: string): string | undefined {
@@ -65,7 +73,7 @@ export function rooms(db: RuntimeServices['db']): Array<{ id: string; name: stri
 /** `who` as a list of ids (a string or an array of strings), or why not. */
 export function whoList(value: unknown, max = 12): string[] | string {
   const list = typeof value === 'string' ? [value] : Array.isArray(value) ? value : undefined;
-  if (!list || !list.length || list.some((item) => typeof item !== 'string' || !item.trim())) return 'Give who as "human", a colleague\'s id (per_…), "owner" or a room (room:…), or a list of them.';
+  if (!list || !list.length || list.some((item) => typeof item !== 'string' || !item.trim())) return 'Give who as "human", a colleague\'s id (per_…), "owner", a room (room:…) or an outside person\'s e-mail address, or a list of them.';
   if (list.length > max) return `At most ${max} members at once.`;
   return [...new Set(list.map((item) => item.trim()))];
 }
@@ -93,6 +101,8 @@ function pcsOf(s: MemberServices, who: string): Array<{ id: string; name: string
 /** Where `who`'s calendar is (see the header); `nameOf` names people. */
 export function resolveMember(s: MemberServices, who: string, nameOf: (id: string) => string): Member {
   if (who === HUMAN_ID) return { who, name: nameOf(HUMAN_ID), where: 'here', ownerId: HUMAN_ID };
+  const address = addressOf(who);
+  if (address) return { who: address, name: address, where: 'address', address };
   if (who.startsWith(ROOM_PREFIX)) {
     const id = roomId(who);
     const room = rooms(s.db).find((entry) => entry.id === id);
@@ -127,10 +137,21 @@ export function localAvailability(s: MemberServices, ownerId: string, from: numb
   };
 }
 
+/** An outside person's busy times, as their calendar tells the person's connected one (busy only; they keep this PC's working hours). */
+async function addressAvailability(s: MemberServices, address: string, from: number, to: number): Promise<Availability> {
+  const none = "No connected calendar here tells other people's free/busy (Outlook / Microsoft 365 does).";
+  if (!s.calendarSources) throw new WorkforceError('unavailable', none);
+  const found = (await s.calendarSources.freeBusy(HUMAN_ID, [address], from, to)).find((entry) => entry.address.toLowerCase() === address);
+  if (!found || found.unknown || !found.busy) throw new WorkforceError('unavailable', found?.unknown ?? none);
+  const own = ownHours(s);
+  return { tz: profileZone(s), hours: own.hours, bufferMin: 0, busy: found.busy.map(({ startAt, endAt }) => ({ startAt, endAt })), fixed: [] };
+}
+
 /** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable'). */
 export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal): Promise<Availability> {
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
   if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true);
+  if (member.where === 'address') return addressAvailability(s, member.address, from, to);
   const answer: AskAnswer = await askPeer(s, member.deviceId, { op, from, to }, { name: member.name, pc: member.pc }, signal);
   return { tz: answer.tz, hours: answer.hours, bufferMin: answer.bufferMin, busy: answer.busy, fixed: answer.fixed, ...(answer.entries ? { entries: answer.entries } : {}) };
 }

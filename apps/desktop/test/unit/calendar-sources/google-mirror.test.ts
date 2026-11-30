@@ -64,7 +64,7 @@ test('only the PC set as pc_device_id writes; another PC on the same account rea
   const { google, w, connect } = await setup();
   const { source } = await connect();
   w.db.run('UPDATE calendar_sources SET pc_device_id = ? WHERE id = ?', ['dev_other', source.id]);
-  assert.equal(w.sources.list('human')[0].writable, false);
+  assert.equal(w.sources.list('human')[0].writable, true, 'the AI\'s entries may still be written from here (one-off writes); only the to-do mirror stays with its PC');
   const writes = () => google.apiCalls().filter((call) => /^(PUT|POST|DELETE) /.test(call)).length;
   const before = writes();
   place(w, w.todo('Steuern').id, vienna(DAY, '16:00'), vienna(DAY, '17:00'));

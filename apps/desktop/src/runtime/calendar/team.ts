@@ -1,7 +1,8 @@
 // The calendar across members (B-078 D20, the agent tools' `who`, tools/builtin/calendar.ts): busy times of several
 // members and the free time they share on a day (each inside their own working hours, in their own zone – rules.ts
-// commonGaps over UTC spans). A meeting is a to-do with a time for each person (Quests round 20.11.2026): nothing here
-// writes into a calendar. And the owner's read of a person's calendar for their page (calendar.person).
+// commonGaps over UTC spans); an outside person by e-mail address counts with their busy times only (members.ts). A
+// meeting with them is written by calendar.meeting (tools/builtin/calendar.ts), a work block is a to-do with a time:
+// nothing here writes into a calendar. And the owner's read of a person's calendar for their page (calendar.person).
 // Owns: these reads. Never: shows titles of others (busy only).
 
 import { WorkforceError } from '../../shared/errors.ts';

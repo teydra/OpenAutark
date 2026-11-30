@@ -11,9 +11,11 @@ export interface FetchResponse {
   headers: { get(name: string): string | null };
   text(): Promise<string>;
   body?: ReadableStream<Uint8Array> | null;
+  /** The address the answer came from after redirects (CalDAV resolves relative hrefs against it). */
+  url?: string;
 }
 
-export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<FetchResponse>;
+export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: 'follow' | 'manual' | 'error' }) => Promise<FetchResponse>;
 
 export const globalFetch: FetchFn = (url, init) => fetch(url, init) as Promise<FetchResponse>;
 
@@ -62,13 +64,13 @@ export class HttpFailure extends Error {
   }
 }
 
-/** The short error code of a JSON error body: OAuth's "error": "invalid_grant", or Google's error.errors[0].reason. */
+/** The short error code of a JSON error body: OAuth's "error": "invalid_grant", Google's error.errors[0].reason, or Microsoft Graph's error.code. */
 function errorCode(text: string): string | undefined {
   try {
     const data = JSON.parse(text) as { error?: unknown };
     if (typeof data.error === 'string') return data.error.slice(0, 40);
-    const nested = data.error as { status?: unknown; errors?: Array<{ reason?: unknown }> } | undefined;
-    const reason = nested?.errors?.[0]?.reason ?? nested?.status;
+    const nested = data.error as { status?: unknown; code?: unknown; errors?: Array<{ reason?: unknown }> } | undefined;
+    const reason = nested?.errors?.[0]?.reason ?? nested?.status ?? nested?.code;
     return typeof reason === 'string' ? reason.slice(0, 40) : undefined;
   } catch { return undefined; }
 }
