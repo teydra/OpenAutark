@@ -41,6 +41,8 @@
 // Einfach-Runde 2 point 3 (30.11.2026): before it claims, the account gate (dispatch-gate.ts) asks whether routing could take
 // an account now – no: nothing is claimed, the wakes stay due and the agent is held until an account or model event or the
 // first account's free time hands it back (pumped, the split lanes fired); a split lane asks the same gate.
+// identity-sync P9 (30.11.2026): a device that is communication only starts no turn – the wakes wait until the flag goes
+// off (numbers.changed) or the agent gets another home (devices/comm-only.ts; STATUS.md says which agent waits).
 // Owns: when and what runs – pump gates, interrupt/stop, held (paused) agents, the idle moment.
 // Never: runs two main-lane turns for one agent, drops wakes of a paused agent, or polls.
 
@@ -67,6 +69,7 @@ import { homeElsewhere } from '../devices/sync/home.ts';
 import { fromEmployer } from '../devices/sync/employee.ts';
 import { noteAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
+import { commOnlyHere } from '../devices/comm-only.ts'; // identity-sync P9
 
 export class DispatcherImpl implements Dispatcher {
   private readonly deps: TurnDeps;
@@ -115,6 +118,13 @@ export class DispatcherImpl implements Dispatcher {
     // wakes.onChange subscription in a microtask batch; future ones through its single timer.
     this.unsubscribe.push(services.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.pump(id); }));
     this.unsubscribe.push(services.bus.on('agent.upserted', (agent) => this.onAgentChanged(agent)));
+    let commOnly = commOnlyHere(services.db); // identity-sync P9: once this device takes tools and agents again, what waited runs
+    this.unsubscribe.push(services.bus.on('numbers.changed', (change) => {
+      if (change?.list !== 'devices') return;
+      const was = commOnly;
+      commOnly = commOnlyHere(services.db);
+      if (was && !commOnly) this.resumeQueue();
+    }));
     for (const id of services.wakes.dueAgents()) this.pump(id);
     // K4 round 3: quiet lines still open from before the start – every agent not working now picks them up a little later.
     for (const agent of services.org.list()) if (!this.runs.has(agent.id)) this.idle(agent.id, QUIET_DELAY_MS);
@@ -288,6 +298,7 @@ export class DispatcherImpl implements Dispatcher {
       if (home && fromEmployer(services.db, agentId)) { services.wakes.done(services.wakes.claim(agentId).map((wake) => wake.id)); return false; } // 21.11.2026: my employer's agent – the company delivers the line itself
       if (home) { noteAway(services, agentId, home, this.awayTold); return false; } // its home PC runs it: the wakes stay unclaimed for the hand-over
       if (isArriving(services, agentId)) return false; // Umzug 21.11.2026: it just came here – its first turn waits for the PC it came from (agents/move.ts)
+      if (commOnlyHere(services.db)) return false; // identity-sync P9: no agent turn on a communication-only device – its wakes wait (STATUS.md names it)
       return this.pumpNow(services, agentId);
     } catch (error) {
       services.log.error('dispatcher pump failed', { agentId, error: String(error) });

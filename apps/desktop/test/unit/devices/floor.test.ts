@@ -96,10 +96,10 @@ test('two PCs of this release: a full link, nothing outdated', async () => {
 });
 
 test('the words: STATUS.md needs you, Settings › Devices names the version and offers Update, devices.list says why', () => {
-  const [line] = statusLines({ pcs: [{ name: 'Tower', online: false, outdated: '0.3.21' }], problems: [] });
+  const [line] = statusLines({ devices: [{ n: 2, name: 'Tower', kind: 'pc', state: 'outdated', version: '0.3.21' }], problems: [] });
   assert.equal(line.word, 'needs you');
-  assert.match(line.reason, /^Tower: runs Autark 0\.3\.21, below the version floor – it links only for its update; update it/);
-  assert.match(statusLines({ pcs: [{ name: 'Tower', online: false, outdated: '' }], problems: [] })[0].reason, /runs an older Autark/);
+  assert.match(line.reason, /^2 Tower: outdated – runs Autark 0\.3\.21, below the version floor, and links only for its update; update it/);
+  assert.match(statusLines({ devices: [{ n: 2, name: 'Tower', kind: 'pc', state: 'outdated', version: '' }], problems: [] })[0].reason, /runs an older Autark/);
   const tower = { id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: { version: '0.3.21' }, status: 'offline', self: false, outdated: { version: '0.3.21' } } as Device;
   assert.equal(deviceHint(tower, () => undefined, () => '12:00'), 'PC · Older Autark 0.3.21 – update it to link');
   const list = [tower, { ...tower, id: 'dev_self', name: 'Laptop', self: true, status: 'online', caps: { version: '0.3.24' }, outdated: undefined } as Device];

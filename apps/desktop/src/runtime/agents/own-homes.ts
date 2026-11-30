@@ -18,7 +18,7 @@ const MAX = 20;
 
 /** The ids of the person's own PCs – `first` (the PC an agent runs on, when it is one of them) first, then this PC, then the linked ones in id order. */
 export function ownPcIds(db: RuntimeServices['db'], first?: string): string[] {
-  const own = links(db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record.id).sort();
+  const own = links(db).filter(({ link, record }) => link.kind === 'ceo' && !record.commOnly).map(({ record }) => record.id).sort(); // P9: no agent is at home on a communication-only PC
   const self = selfId(db);
   const ids = [...new Set([...(first && (first === self || own.includes(first)) ? [first] : []), self, ...own].filter(Boolean))];
   return ids.slice(0, MAX);

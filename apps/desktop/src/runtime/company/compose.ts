@@ -9,6 +9,7 @@ import '../contracts/numbers.ts'; // RuntimeServices.numbers
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import { atHomeOn } from '../devices/agent-homes.ts';
 import { Company } from './index.ts';
 import { admitByRow } from './trust.ts';
 
@@ -39,9 +40,7 @@ export function createCompany(input: CompanyInput): Company {
       if (!record) return;
       if (record.kind === 'pc') mesh.revoke(record.id); else input.removePhone(record.id);
     },
-    homesOn: (ref) => {
-      try { return s.org.list().filter((agent) => agent.deviceId === ref || agent.homes?.includes(ref)).map((agent) => agent.name); } catch { return []; }
-    },
+    homesOn: (ref) => atHomeOn(s, ref), // P9: the agents it runs (one without a device runs here) and those at home there
   });
   mesh.setCompany({
     rows: () => company.state.rows(),

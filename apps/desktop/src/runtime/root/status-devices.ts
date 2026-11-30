@@ -1,0 +1,116 @@
+// STATUS.md's Devices part (identity-sync P9, 30.11.2026): one line per other device of the company, by its number – its
+// link state and since when: linked, waiting (off or out of reach – what is for it waits), outdated (below the version
+// floor, it links only for its update – devices/floor.ts) or removed (shown for REMOVED_SHOWN_MS after the removal) – so
+// the AI knows from the page which device is there (devices.list pings now). And one line per communication-only device an
+// agent still runs on: no turn starts for it there (agents/dispatcher.ts), so a person or an agent gives it another home.
+// A PC's "since" is its link's: devices/mesh.ts writes lastSeenAt when the link comes up and when it closes. A phone's
+// state is its phone link's (phone/linked.ts), waiting since it was last seen. A colleague's device (not linked until P6),
+// a browser and a PC still pairing stay out. Times are UTC like the problems below them and never relative, so the page
+// and the prompt's "System:" line stay the same until a state changes.
+// Owns: these facts, their lines and their words. Never: pings, or reads more than the device rows and the agents.
+
+import type { RuntimeServices } from '../contracts.ts';
+import type { StatusLine, StatusWord } from './status.ts';
+import { cleanLabel } from '../accounts/plan-hold.ts';
+import { DevicesRepo, type DeviceRecord } from '../devices/repo.ts';
+import { linkQuality } from '../devices/link-quality.ts';
+import { linkedPhones } from '../phone/linked.ts';
+import { agentPlaces } from '../devices/agent-homes.ts';
+
+/** A removed device keeps its line this long after its removal. */
+export const REMOVED_SHOWN_MS = 7 * 24 * 60 * 60_000;
+
+/** Another device of the company as STATUS.md says it. */
+export interface DeviceFact {
+  /** Its number in the devices list (the legend's); absent only before it got one. */
+  n?: number;
+  name: string;
+  kind: 'pc' | 'phone';
+  state: 'linked' | 'waiting' | 'outdated' | 'removed';
+  /** Since when it is in that state: a PC's link came up or closed, a phone was last seen, the removal. */
+  since?: number;
+  /** A linked PC's round trip now, and whether that is slow. */
+  rttMs?: number;
+  slow?: true;
+  /** outdated: the version it runs ('' unknown). */
+  version?: string;
+  /** A phone another PC holds: that PC. */
+  via?: string;
+}
+
+/** A communication-only device (as "3 Pixel") and the agents that still run there. */
+export interface CommOnlyHome { device: string; agents: string[] }
+
+const PART = 'Devices';
+const line = (word: StatusWord, reason: string): StatusLine => ({ word, part: PART, reason });
+const at = (ms: number): string => `${new Date(ms).toISOString().slice(5, 16).replace('T', ' ')} UTC`;
+const since = (fact: DeviceFact): string => (fact.since !== undefined ? ` since ${at(fact.since)}` : '');
+const numbered = (n: number | undefined, name: string): string => `${n !== undefined ? `${n} ` : ''}${name}`;
+
+/** The Devices lines: each device in number order, then each communication-only device an agent still runs on. */
+export function deviceLines(devices: readonly DeviceFact[], homes: readonly CommOnlyHome[] = []): StatusLine[] {
+  const out = devices.map((fact) => {
+    const name = `${numbered(fact.n, fact.name)}${fact.kind === 'phone' ? ' (phone)' : ''}`;
+    if (fact.state === 'linked') {
+      return fact.slow
+        ? line('fallback', `${name}: linked${since(fact)}, slow link (${fact.rttMs} ms) – calls take longer`)
+        : line('ok', `${name}: linked${since(fact)}${fact.via ? ` through ${fact.via}` : ''}${fact.rttMs !== undefined ? ` (${fact.rttMs} ms)` : ''}`);
+    }
+    if (fact.state === 'waiting') return line('waits', `${name}: waiting${since(fact)} – ${fact.kind === 'pc' ? 'work for it waits until it is back' : 'it links again when it is on'}`);
+    if (fact.state === 'outdated') {
+      return line('needs you', `${name}: outdated${since(fact)} – runs ${fact.version ? `Autark ${fact.version}` : 'an older Autark'}, below the version floor, and links only for its update; update it (Settings › Devices › Update, or on that PC)`);
+    }
+    return line('ok', `${name}: removed${since(fact)}`);
+  });
+  for (const home of homes) {
+    const one = home.agents.length === 1;
+    out.push(line('needs you', `${home.device} is communication only, yet ${home.agents.join(', ')} ${one ? 'runs' : 'run'} there – no turn starts for ${one ? 'it' : 'them'}; agents.update device moves ${one ? 'it' : 'them'} to another PC, or the person allows tools and agents there (Settings › Devices)`));
+  }
+  return out;
+}
+
+const versionOf = (version: string | undefined): string => (version ?? '').replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 40);
+
+/** The other devices of the company with their link state now, in number order. */
+export function deviceFacts(s: RuntimeServices, now: number): DeviceFact[] {
+  const phones = new Map(linkedPhones(s).filter((phone) => phone.via === 'app').map((phone) => [phone.id, phone]));
+  const live = new Map(s.devices.list().map((device) => [device.id, device]));
+  const out: DeviceFact[] = [];
+  const base = (record: DeviceRecord) => ({ ...(record.n !== undefined ? { n: record.n } : {}), name: cleanLabel(record.name), kind: record.kind as 'pc' | 'phone' });
+  for (const record of new DevicesRepo(s.db).list({ includeRevoked: true })) {
+    if (record.self || (record.kind !== 'pc' && record.kind !== 'phone')) continue;
+    if (record.revokedAt !== undefined || record.status === 'revoked') {
+      if (record.n !== undefined && record.revokedAt !== undefined && now - record.revokedAt < REMOVED_SHOWN_MS) out.push({ ...base(record), state: 'removed', since: record.revokedAt });
+      continue;
+    }
+    const seen = record.lastSeenAt !== undefined ? { since: record.lastSeenAt } : {};
+    if (record.kind === 'phone') {
+      const phone = phones.get(record.id);
+      if (!phone) continue; // a phone without the app's key: phone/linked.ts leaves it out too
+      if (phone.pc) out.push({ ...base(record), state: 'linked', via: cleanLabel(phone.pc) });
+      else out.push(phone.use === 'on' || phone.use === 'off' ? { ...base(record), state: 'linked' } : { ...base(record), state: 'waiting', ...seen });
+      continue;
+    }
+    const device = live.get(record.id);
+    if (!device || device.status === 'pairing' || record.joinedAs === 'colleague') continue;
+    if (device.outdated) out.push({ ...base(record), state: 'outdated', ...seen, version: versionOf(device.outdated.version) });
+    else if (!s.devices.online(record.id)) out.push({ ...base(record), state: 'waiting', ...seen });
+    else {
+      const link = linkQuality(record.id, now);
+      out.push({ ...base(record), state: 'linked', ...seen, ...(link ? { rttMs: link.rttMs, ...(link.slow ? { slow: true as const } : {}) } : {}) });
+    }
+  }
+  return out.sort((a, b) => (a.n ?? Number.MAX_SAFE_INTEGER) - (b.n ?? Number.MAX_SAFE_INTEGER));
+}
+
+/** The communication-only devices (this one too) an agent still runs on, with those agents ([] when there are none). */
+export function commOnlyHomes(s: RuntimeServices): CommOnlyHome[] {
+  const flagged = new Map(new DevicesRepo(s.db).list().filter((record) => record.commOnly).map((record) => [record.id, numbered(record.n, cleanLabel(record.name))]));
+  if (!flagged.size) return [];
+  const byDevice = new Map<string, string[]>();
+  for (const place of agentPlaces(s)) {
+    const device = flagged.get(place.runsOn);
+    if (device) byDevice.set(device, [...(byDevice.get(device) ?? []), place.label]);
+  }
+  return [...byDevice].map(([device, agents]) => ({ device, agents }));
+}

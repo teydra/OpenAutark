@@ -38,6 +38,7 @@ import { resolveDevice } from '../registry.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { ownHowIWork } from '../../org/system-parts.ts';
 import { homeOnOwnPcs } from '../../agents/own-homes.ts';
+import { placeRefusal } from '../../devices/comm-only.ts';
 import { clip, defineTool } from './util.ts';
 
 export const MAX_HIRES = 6;
@@ -166,6 +167,8 @@ async function hire(args: Hire, ctx: ToolContext): Promise<HireResult> {
   const { device, model, effort, ...fields } = args;
   const pc = device === undefined ? undefined : resolveDevice(ctx.services, device);
   if (pc && 'error' in pc) return { ok: false, hire: label, error: pc.error };
+  const refused = pc && !pc.self ? placeRefusal(ctx.services.db, undefined, { name: label, deviceId: pc.id }) : undefined; // P9: asked before the hire is made
+  if (refused) return { ok: false, hire: label, error: refused };
   const pin = model === undefined ? undefined : await pinFor(ctx, model);
   if (pin && 'error' in pin) return { ok: false, hire: label, error: pin.error };
   try {

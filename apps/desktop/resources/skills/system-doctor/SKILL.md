@@ -23,6 +23,12 @@ it current within seconds. I never edit it; an edit is overwritten.
 
 Under "Recent problems" stand the last 20 warnings and errors (time in UTC, message, a few safe fields).
 
+`Devices:` has one line per other device of the company, by its number in the legend: `linked since` (ok), `waiting
+since` (off or out of reach – what is for it waits; an agent running there continues on another of its homes or waits),
+`outdated` (below the version floor, it links only for its update – the person updates it there) or `removed`; times in
+UTC. A communication-only device that an agent still runs on: I move the agent to another PC (`agents.update` device) or
+tell the person. `devices.list` names each PC's agents and those at home on one PC only.
+
 ## How I find the cause
 
 1. Read `<data>/STATUS.md` – the part, the word, the reason. Often that is the answer.

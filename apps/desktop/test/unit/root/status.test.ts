@@ -23,7 +23,7 @@ const ALL_OK: StatusFacts = {
   boot: { phase: 'stable', attempts: 0 },
   engines: [{ name: 'Claude Code (Main)', state: 'ok' }, { name: 'Codex', state: 'ok' }],
   retries: 0,
-  pcs: [{ name: 'Laptop', online: true, rttMs: 42 }],
+  devices: [{ n: 2, name: 'Laptop', kind: 'pc', state: 'linked', since: Date.UTC(2026, 10, 30, 8, 5), rttMs: 42 }],
   meeting: { status: 'connected' },
   phones: [{ name: 'Pixel', via: 'app', use: 'on' }],
   apps: [{ name: 'Notion', status: 'ok' }],
@@ -38,7 +38,10 @@ const NOT_OK: StatusFacts = {
   boot: { phase: 'stable', attempts: 2, lastError: 'database busy' },
   engines: [{ name: 'Claude Code (Main)', state: 'needs_login' }, { name: 'Codex', state: 'ok', hold: 'at its limit until 30 Nov 07:00' }, { name: 'Gemini', state: 'error' }],
   retries: 3,
-  pcs: [{ name: 'Laptop', online: false }, { name: 'Desk', online: true, rttMs: 900, slow: true }],
+  devices: [
+    { n: 2, name: 'Laptop', kind: 'pc', state: 'waiting', since: Date.UTC(2026, 10, 29, 18, 2) },
+    { n: 3, name: 'Desk', kind: 'pc', state: 'linked', rttMs: 900, slow: true },
+  ],
   meeting: { status: 'connected', held: 'quota' },
   phones: [{ name: 'Pixel', via: 'app', use: 'off' }],
   apps: [{ name: 'Notion', status: 'signin', error: 'sign in again' }],
@@ -55,7 +58,7 @@ test('statusText: all parts ok, no problems', () => {
   const text = statusText(ALL_OK);
   assert.match(text, /^# System status/);
   assert.match(text, /^ok – Engines & accounts: Claude Code \(Main\), Codex signed in$/m);
-  assert.match(text, /^ok – Linked PCs: online: Laptop \(42 ms\)$/m);
+  assert.match(text, /^ok – Devices: 2 Laptop: linked since 11-30 08:05 UTC \(42 ms\)$/m);
   assert.match(text, /^ok – Meeting server: connected$/m);
   assert.doesNotMatch(text, /^(fallback|waits|needs you) –/m);
   assert.match(text, /## Recent problems\n\nnone since this start/);
@@ -69,8 +72,8 @@ test('statusText: every state word, with the part and a short reason', () => {
   assert.match(text, /^waits – Engines & accounts: Codex: at its limit until 30 Nov 07:00$/m);
   assert.match(text, /^needs you – Engines & accounts: Gemini: error and no other account runs$/m); // the others hold or lapsed
   assert.match(text, /^waits – Work waiting to retry: 3 wakes – each runs again by itself$/m);
-  assert.match(text, /^waits – Linked PCs: Laptop: offline/m);
-  assert.match(text, /^fallback – Linked PCs: Desk: online, slow link \(900 ms\)/m);
+  assert.match(text, /^waits – Devices: 2 Laptop: waiting since 11-29 18:02 UTC – work for it waits until it is back$/m);
+  assert.match(text, /^fallback – Devices: 3 Desk: linked, slow link \(900 ms\)/m);
   assert.match(text, /^fallback – Meeting server: connected, its fallback tunnel is used up for today/m);
   assert.match(text, /^needs you – Phones: Pixel: phone use is off/m);
   assert.match(text, /^needs you – Connectors: Notion: needs a sign-in – sign in again – apps\.reconnect/m);
@@ -149,7 +152,7 @@ test('the writer writes once per gather, only when the text changed, and follows
   // A run wakes it only when it failed or was interrupted; an unwatched event never.
   accounts[0].state = 'ok';
   recorder.bus.emit('run.upserted', { status: 'done' } as never);
-  recorder.bus.emit('agent.upserted', {} as never);
+  recorder.bus.emit('space.upserted', {} as never); // (P9: agent.upserted is watched – an agent's device is a Devices line)
   t.mock.timers.tick(STATUS_GATHER_MS);
   assert.equal(writes.length, 2, 'a finished run and an unwatched event wake nothing');
   recorder.bus.emit('run.upserted', { status: 'failed' } as never);

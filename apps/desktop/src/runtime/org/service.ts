@@ -14,6 +14,8 @@
 // agent works while it has a running run (agents/dispatch-live.ts, chat/live.ts) – its stored status is only the pause.
 // FIXES-3b F3: an edit that changes the start model (ModelPolicy.pin) ends the agent's older model.set request for another
 // model (agents/next-route.ts startModelSet) – the newest choice holds; an edit of any other field ends nothing.
+// identity-sync P9 (30.11.2026): a move or a new home onto a communication-only device is refused, and no agent is made on
+// one – it would run there (devices/comm-only.ts placeRefusal).
 // Never: runs agents, or gives the seed Manager a space – it spans all areas; spaces appear when the first agent of an
 // area is hired.
 
@@ -39,6 +41,7 @@ import { activePerson, personManagerId } from '../people/repo.ts';
 import { reportsUpTo } from '../people/manager.ts';
 import { startModelSet } from '../agents/next-route.ts';
 import { giveUser, syncedId } from '../numbers/index.ts';
+import { commOnlyHere, placeRefusal } from '../devices/comm-only.ts';
 
 export interface OrgDeps {
   db: Db;
@@ -162,6 +165,8 @@ export class Org implements OrgService {
       newId: () => syncedId(this.deps.db, 'ag', this.deps.clock.now(), input.createdBy), // identity-sync P4: a new agent's id is a stamp
       systemMd: (values, kind) => this.deps.systemMd?.(values, kind),
     });
+    const refused = placeRefusal(this.deps.db, undefined, agent); // identity-sync P9: it would run on this device
+    if (refused) throw new WorkforceError('conflict', refused);
     this.deps.db.tx(() => {
       this.agents.save(agent);
       giveUser(this.deps.db, agent.id, 'ai', agent.createdAt); // and the agent is a user with the next free number
@@ -238,7 +243,7 @@ export class Org implements OrgService {
    * resources/agents/manager.md; agents.update).
    */
   ensureSeed(): Agent | undefined {
-    if (this.agents.count() > 0) return undefined;
+    if (this.agents.count() > 0 || commOnlyHere(this.deps.db)) return undefined; // P9: no agent is made where none runs
     const template = this.template('manager');
     return this.create({
       template: template ? 'manager' : undefined,
@@ -301,6 +306,8 @@ export class Org implements OrgService {
       },
     });
     next.updatedAt = this.deps.clock.now();
+    const refused = placeRefusal(this.deps.db, agent, next); // identity-sync P9: never onto a communication-only device
+    if (refused) throw new WorkforceError('conflict', refused);
     let text: string | undefined; // the new SYSTEM.md, checked before anything is written
     if (Object.hasOwn(patch, 'instructions')) {
       const given = cleanText(instructions ?? '', 'instructions', MAX_SYSTEM_MD);
