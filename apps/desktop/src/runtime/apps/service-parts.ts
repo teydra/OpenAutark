@@ -30,10 +30,8 @@ export interface AttemptMode {
 
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]{1,128})/g;
 
-export const realTimers: Timers = {
-  set: (fn, ms) => { const handle = setTimeout(fn, ms); handle.unref?.(); return handle; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
+/** The runtime's one real pair (runtime/flow/timers.ts), kept under this name for the Apps service's importers. */
+export { realTimers } from '../flow/timers.ts';
 
 /** `text` with every secret://<id> handle filled in from the vault (the runtime's own use). */
 export async function resolveHandles(secrets: AppsDeps['services']['secrets'], text: string, host?: string): Promise<string> {

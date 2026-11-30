@@ -13,6 +13,7 @@ import { PREVIEW_LIMITS } from '../shared/model/video-preview.ts';
 import type { AppInfo, HostOp, HostOps, HostResponse, PowerEvent } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { pendingCalls } from '../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
+import { realTimers } from './flow/timers.ts';
 import { SIDE_WAIT_MAX_MS } from '../shared/model/side-browser.ts'; // B-055
 
 /** The subset of Electron's ParentPort the bridge needs. */
@@ -39,7 +40,7 @@ export class HostBridgeClient {
   private readonly port: ParentPortLike;
   /** The asks waiting for main (shared/flow/pending.ts): each op's deadline from TIMEOUTS. */
   private readonly calls = pendingCalls<HostOp>({
-    timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+    timers: realTimers,
     timeout: (op) => new WorkforceError('timeout', `The app did not answer (${op}).`),
   });
   private readonly power = new Set<(event: PowerEvent) => void>();

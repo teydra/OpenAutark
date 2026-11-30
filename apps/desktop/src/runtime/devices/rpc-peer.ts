@@ -14,6 +14,7 @@
 
 import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
 import { pendingCalls } from '../../shared/flow/pending.ts';
+import { realTimers } from '../flow/timers.ts';
 import type { SecureChannel } from './channel.ts';
 
 export type PeerHandler = (params: unknown, fromDeviceId: string, signal: AbortSignal) => Promise<unknown>;
@@ -36,7 +37,7 @@ export class RpcPeer {
   readonly channel: SecureChannel;
   /** This PC's calls waiting for the other's answer (shared/flow/pending.ts). */
   private readonly calls = pendingCalls<string>({
-    timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+    timers: realTimers,
     deadline: 120_000,
     timeout: () => new WorkforceError('timeout', 'The linked device did not answer in time.'),
     settled: () => this.settled(),

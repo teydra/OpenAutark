@@ -19,6 +19,7 @@ import type { Logger, RuntimeServices } from '../contracts.ts';
 import { AUDIO_TAGGER } from '../../shared/model/local-speech-models.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
+import { realTimers } from '../flow/timers.ts';
 import { sherpa, threadsFor } from '../voice/local/addon.ts';
 import { ensureTagger } from '../voice/local/auto.ts';
 import { installModel, type DownloadFetch, type InstallDeps } from '../voice/local/download.ts';
@@ -145,7 +146,7 @@ export class SoundTagger {
     this.idle = idleStop({
       ms: deps.idleMs ?? IDLE_MS,
       stop: () => { if (!this.value) return; this.unload(); this.deps.log.info('sound tagger unloaded (idle)', {}); },
-      timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+      timers: realTimers,
     });
   }
 

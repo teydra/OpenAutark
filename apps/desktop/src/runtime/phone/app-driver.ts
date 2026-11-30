@@ -24,6 +24,7 @@ import type { Device } from '../../shared/model/devices.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseReply } from '../../shared/api/methods-phone.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
+import { realTimers } from '../flow/timers.ts';
 import type { PhoneDriver, PhoneOpenTarget, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 
@@ -56,10 +57,6 @@ interface Step { deviceId: string; job?: string }
 /** Without a phone step of its run for this long (and none waiting), the phone hears 'done' – the AI is thinking or finished (owner 24.11.2026). */
 export const PHONE_IDLE_MS = 15_000;
 
-const realTimers = {
-  set: (fn: () => void, ms: number) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer as unknown; },
-  clear: (handle: unknown) => { if (handle) clearTimeout(handle as ReturnType<typeof setTimeout>); },
-};
 
 const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled']);
 

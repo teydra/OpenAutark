@@ -8,6 +8,7 @@
 
 import type { ChildLike } from '../system/supervisor.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
+import { realTimers } from '../flow/timers.ts';
 import { isRecord, readJsonLines } from './shared.ts';
 
 export interface RpcNote { method: string; params: Record<string, unknown> }
@@ -40,7 +41,7 @@ export class LineRpc {
     this.child = child;
     this.wire = wire;
     this.calls = pendingCalls<string>({
-      timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+      timers: realTimers,
       timeout: (method) => wire.timeout(method),
     });
     if (!child.stdout || !child.stdin) throw wire.closed('no piped stdio');

@@ -13,6 +13,7 @@ import type { ComputerActivityState } from '../../shared/model/computer.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { CallOptions, HelperClient } from './helper.ts';
 import type { HelperOp } from './protocol.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 
 export const STOPPED_BY_PERSON = 'Stopped by the person';
 export const ACTIVITY_EVERY_MS = 1000;
@@ -21,12 +22,9 @@ const KV = { ns: 'computer', key: 'stop' };
 /** Helper ops that move the mouse, type or change windows: refused while stopped, cut at Stop. */
 const INPUT_OPS: ReadonlySet<HelperOp> = new Set<HelperOp>(['focus_window', 'act', 'click', 'move', 'path', 'scroll', 'type', 'key']);
 
-export interface ActivityTimers { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void }
+export type ActivityTimers = Timers;
 
-const REAL_TIMERS: ActivityTimers = {
-  set: (fn, ms) => { const timer = setTimeout(fn, ms); (timer as { unref?: () => void }).unref?.(); return timer; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
+const REAL_TIMERS: ActivityTimers = realTimers;
 
 export interface ComputerActivityDeps {
   now: () => number;

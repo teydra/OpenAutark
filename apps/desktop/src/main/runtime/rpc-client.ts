@@ -9,6 +9,7 @@ import type { Topic } from '../../shared/api/protocol.ts';
 import { isEvent, isResponse } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { pendingCalls } from '../../shared/flow/pending.ts';
+import { realTimers } from '../timers.ts';
 
 /** The subset of MessagePortMain the client needs (fakes in tests). */
 export interface PortLike {
@@ -24,7 +25,7 @@ type Listener = (data: unknown) => void;
 export class RpcClient {
   private port: PortLike | null = null;
   private readonly calls = pendingCalls<string>({
-    timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+    timers: realTimers,
     timeout: () => new WorkforceError('timeout', 'The runtime did not answer in time.'),
   });
   private readonly listeners = new Map<string, Set<Listener>>();

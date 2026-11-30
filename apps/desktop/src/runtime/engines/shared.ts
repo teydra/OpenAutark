@@ -12,6 +12,7 @@ import type { Effort } from '../../shared/model/providers.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
 import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
+import { realTimers } from '../flow/timers.ts';
 
 /**
  * Calls `onLine` for every complete line. A line over `maxLine` bytes or unparseable JSON
@@ -162,7 +163,7 @@ export function addCache(a: CacheTokens, b: CacheTokens, sign: 1 | -1 = 1): Cach
  * default) – the one idle block (shared/flow/lazy.ts idleStop, Einfach-Runde 2) on real timers.
  */
 export function idleShutdown(ms: number | undefined, stop: () => void): IdleStop {
-  return idleStop({ ms: ms ?? 600_000, stop, timers: { set: (run, wait) => setTimeout(run, wait), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
+  return idleStop({ ms: ms ?? 600_000, stop, timers: realTimers });
 }
 
 /** The input the engine had cached (Codex's cached input, Claude's cache reads); a cache write is input sent in full. */

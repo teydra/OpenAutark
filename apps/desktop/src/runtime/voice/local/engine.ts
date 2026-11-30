@@ -25,6 +25,7 @@ import { SILERO_VAD, type LocalSpeechModel } from '../../../shared/model/local-s
 import { resample, type MonoAudio } from '../../../shared/voice/wav.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { idleStop, type IdleStop } from '../../../shared/flow/lazy.ts';
+import { realTimers } from '../../flow/timers.ts';
 import { recognizerConfig, sherpa, threadsFor, ttsConfig, vadConfig, type SherpaAddon, type SherpaRecognizer, type SherpaResult, type SherpaTts, type SherpaVad } from './addon.ts';
 import { packSpeech, padFor, piecesOf, quietCuts, RATE, WHOLE_SECONDS, type Piece, type Span } from './segments.ts';
 import { isInstalled, modelDir } from './store.ts';
@@ -246,7 +247,7 @@ export class LocalSpeechEngine {
   private unloadWhenIdle(resident: Omit<Resident, 'idle'>): IdleStop {
     return idleStop({
       ms: this.deps.idleMs ?? IDLE_MS,
-      timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+      timers: realTimers,
       stop: () => {
         const current = this.residents.get(resident.model.id);
         if (current !== resident || current.idle.busy) return;

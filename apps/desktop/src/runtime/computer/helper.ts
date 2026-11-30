@@ -18,6 +18,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
 import { lazy, type Lazy } from '../../shared/flow/lazy.ts';
+import { realTimers } from '../flow/timers.ts';
 import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
 
 /** A request's options: its caller's stop, and the length of the input it plans (a path, typed text), which its deadline adds. */
@@ -52,7 +53,7 @@ export interface WindowsHelperDeps {
 interface Sent { op: HelperOp; at: number; lease: Lease }
 
 const FAILURE_WINDOW_MS = 60_000;
-const TIMERS = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
+const TIMERS = realTimers;
 
 export class WindowsHelper implements HelperClient {
   private readonly deps: WindowsHelperDeps;
