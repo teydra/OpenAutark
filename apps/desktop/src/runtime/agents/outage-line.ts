@@ -31,7 +31,7 @@ export function pausedWhere(services: Partial<Pick<RuntimeServices, 'devices'>>)
 }
 
 /** `runId`: the run that met the outage (meta.fromRun). */
-export function outageLine(services: Pick<RuntimeServices, 'chats'> & Partial<Pick<RuntimeServices, 'devices'>>, task: Pick<TaskView, 'id'>, reason: string | undefined, runId?: string): void {
+export function outageLine(services: Pick<RuntimeServices, 'chats'> & Partial<Pick<RuntimeServices, 'devices'>>, task: Pick<TaskView, 'id' | 'parentId'>, reason: string | undefined, runId?: string): void {
   const room = roomOf(task);
   try { if (!services.chats.get(room)) return; } catch { return; } // no room, no status line
   let said = false;

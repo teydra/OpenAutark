@@ -1,9 +1,9 @@
 // The two walk-throughs of the tasks plan (docs/plans/tasks.md §2.8, §2.9; rebuild tasks P2 + P3, 30.11.2026): a task never
 // enters a chat – it stands at once, its owner's turn runs in the task's room, its parts are handed on with no 1:1 and no
 // card, whoever waits hears it on the task, and the person hears the end once. Nothing of the job is written into any
-// chat: every line stands in a task's room. Later packages, not proven here: one log for a task and its parts (P4 – a
-// part still has a room of its own), the assistant as the default receiver and quiet progress (P5 – the chip names the
-// receiver here, as the Tasks field's chip does).
+// chat: every line stands in a task's room – one log per task (P4): a part's turn, lines and asks are in its top task's
+// room, no part has a room of its own. Later packages, not proven here: the assistant as the default receiver and quiet
+// progress (P5 – the chip names the receiver here, as the Tasks field's chip does).
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -123,14 +123,16 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   h.tasks.answer({ taskId: pick.taskId, answer: { value: 'B: DigiCert EV' }, by: HUMAN_ID });
   assert.equal(h.tasks.get(pick.taskId)!.status, 'done');
   assert.equal(h.wakeOn('ag_ida', sign.taskId).conversation_id, null);
-  // 4: Ida works in her part's room; she needs a value from the person: an ask, Needs you again, one notice; the answer reaches her.
+  // 4: Ida works in the task's room (one log, P4); she needs a value from the person: an ask, Needs you again, one notice; the answer reaches her on her part.
   const ida = await h.turn('ag_ida', sign.taskId);
-  assert.equal(ida.plan.conversationId, sign.taskId);
+  assert.equal(ida.plan.conversationId, task.id, 'a part\'s turn runs in its task\'s room');
+  assert.ok(h.chats.members(task.id).some((member) => member.memberId === 'ag_ida' && member.role !== 'lead'), 'Ida is in it; Max leads it');
+  assert.equal(h.chats.lead(task.id), 'ag_max');
   const host = await h.run(ida.ctx, 'tasks.add', { title: 'Which build server signs?', for: 'person', ask: { type: 'form', fields: [{ name: 'host', label: 'Build server' }] } });
   assert.equal(h.tasks.get(host.taskId)!.parentId, task.id, 'the ask goes into the task');
   assert.equal(h.notices(host.taskId, 'todo').length, 1);
   h.tasks.answer({ taskId: host.taskId, answer: { values: { host: 'build-02' } }, by: HUMAN_ID });
-  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ida' && row.reason === 'answer' && row.conversation_id === null && /build-02/.test(String(row.note))), 'the answer reaches the asker, on the task');
+  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ida' && row.reason === 'answer' && row.conversation_id === null && row.task_id === sign.taskId && /build-02/.test(String(row.note))), 'the answer reaches the asker, on her own part');
   // 5: Ida hands her part to Leo – he is woken on it; nobody gets a 1:1.
   h.db.run('DELETE FROM wakes');
   await h.run(ida.ctx, 'tasks.update', { id: sign.taskId, for: 'ag_leo' });
@@ -140,7 +142,7 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   const leo = await h.turn('ag_leo', sign.taskId);
   await h.run(leo.ctx, 'tasks.update', { status: 'done', result: 'Signed with the EV certificate.' });
   const tom = await h.turn('ag_tom2', test.taskId);
-  assert.equal(tom.plan.conversationId, test.taskId);
+  assert.equal(tom.plan.conversationId, task.id);
   await h.run(tom.ctx, 'tasks.update', { status: 'done', result: 'Installs and starts on a clean Windows 11 VM.', evidence: [{ kind: 'check', label: 'Clean VM install' }] });
   const ready = h.wakeRows().filter((row) => row.agent_id === 'ag_max' && row.task_id === task.id && /Every to-do of/.test(String(row.note))); // joined with the earlier word of Leo's part
   assert.equal(ready.length, 1, 'the last part wakes the task\'s owner');
@@ -149,7 +151,11 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   assert.equal(close.plan.conversationId, task.id);
   await h.run(close.ctx, 'tasks.update', { status: 'done', result: 'Windows builds are signed and tested.' });
   assert.equal(h.notices(task.id, 'done').length, 1, 'one notice: Done');
-  // 7: the person typed in one field and read the progress only in the task; nothing went into a chat.
+  // 7: the person typed in one field and read the progress only in the task; nothing went into a chat – one log: every line
+  // of the job, its parts' too, stands in the task's room, and no part has a room of its own.
   assert.deepEqual(h.outside(), []);
   assert.deepEqual(h.newChats(), []);
+  assert.deepEqual(h.db.all<{ chat: string }>('SELECT DISTINCT conversation_id AS chat FROM messages').map((row) => row.chat), [task.id]);
+  for (const part of [pick, sign, test, host]) assert.equal(h.chats.get(part.taskId), undefined, 'no room of its own');
+  assert.ok(h.chats.messages(task.id, { limit: 200 }).some((line) => line.taskId === sign.taskId && /Ida → Leo/.test(line.body)), 'a part\'s event names the part, in the task\'s room');
 });

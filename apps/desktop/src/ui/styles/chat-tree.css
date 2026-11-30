@@ -36,6 +36,8 @@
 .task-thread { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 240px; }
 .task-thread > .thread-column { flex: 1 1 auto; }
 .task-thread > .spinner, .task-thread > .empty-state { margin: auto; }
+/* a part's own thread from before one log (TaskThread.tsx EarlierLines): one fold line, its lines read only under it */
+.task-earlier { display: flex; flex: none; flex-direction: column; max-height: 40%; padding: 4px var(--panel-x) 0; overflow: auto; }
 .thread-anchor { flex: none; padding: 8px var(--panel-x) 0; }
 
 /* a person's line kept whole in a task's thread (KeptLine.tsx): who and when, the quoted words as written – folded after

@@ -1,9 +1,10 @@
 // A to-do's detail on the Tasks page, where the calendar was (a full view with Back on a phone): its quest (a click
 // opens the quest), ⋯ (its menu) and ×, the title (15 px, edited in place – TaskEdit.tsx), its time (a person's: a
 // click sets it), who asked or who has it, "Only me", "Important", what is to be done now (notes as Markdown; headings
-// never larger than the title – tasks-detail.css), its tool (TodoWidget.tsx) and its own thread (owner 20.11.2026: "pro
+// never larger than the title – tasks-detail.css), its tool (TodoWidget.tsx) and its thread (owner 20.11.2026: "pro
 // einzelnen Task einen Chat … also einen Verlauf") – the person's and the AI's lines about it and its events, with the
-// line to write into it (chat/TaskThread.tsx). The list beside it never moves.
+// line to write into it (chat/TaskThread.tsx; a to-do of a quest: its quest's room, one log per task – rebuild tasks P4 –,
+// with its own earlier lines). The list beside it never moves.
 // Owns: the detail's frame and head. Never: the tool's body, the thread's lines, editing (TaskEdit.tsx) or loading the list.
 
 import { useState } from 'preact/hooks';

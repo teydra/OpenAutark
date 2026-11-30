@@ -125,7 +125,7 @@ interface Place { conversationId?: string; mode: string; taskId?: string; text?:
 
 function placeOf(ctx: ToolContext, taskId: string | undefined): Place {
   const id = taskId ?? ctx.taskId;
-  let task: { id: string; title: string; notes: string; mode?: string } | undefined;
+  let task: { id: string; parentId?: string; title: string; notes: string; mode?: string } | undefined;
   try { task = id ? ctx.services.tasks.get(id) : undefined; } catch { task = undefined; }
   const text = task ? `${task.title}\n${task.notes}` : undefined;
   if (!taskId) return { conversationId: ctx.conversationId, mode: ctx.mode, taskId: ctx.taskId, text };

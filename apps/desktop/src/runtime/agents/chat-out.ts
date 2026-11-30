@@ -19,7 +19,9 @@
 // A call turn's blocks to the call's chat are not posted here: the outbox keeps them (held), mid-turn ones too, and the
 // turn's end joins them to its call line (agents/turn-finish.ts).
 // Quests 20.11.2026: `to="<task id>"` is that task's own thread (tasks/thread.ts) – made, or joined, when I write there
-// (rebuild tasks P1: an id a task has, whatever its form); the not-member repair note otherwise.
+// (rebuild tasks P1: an id a task has, whatever its form); the not-member repair note otherwise. Rebuild tasks P4: a part's
+// id is its top task's room – the line lands there and carries the task it names (Message.taskId: its part title shows,
+// an ask in it becomes a part of that task – tasks/human.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -176,25 +178,27 @@ export class ChatOutbox {
     try { return this.services.chats.members(conversationId).some((member) => member.memberId === this.agentId && !member.leftAt); } catch { return false; }
   }
 
-  /** A task's thread: made or joined now (tasks/thread.ts); why not, in my words, when there is no such task. */
-  private joinThread(taskId: string): string | undefined {
-    try { threadOf(this.services, taskId, this.agentId); return undefined; } catch (error) {
-      return `My <chat to="${taskId}"> block was not posted: ${error instanceof Error ? error.message : String(error)}`;
+  /** A task's room: made or joined now (tasks/thread.ts – a part's is its top task's); why not, in my words, when it cannot be. */
+  private joinRoom(taskId: string): { room: string } | { refused: string } {
+    try { return { room: threadOf(this.services, taskId, this.agentId).id }; } catch (error) {
+      return { refused: `My <chat to="${taskId}"> block was not posted: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
 
   private async post(block: ChatBlock, live: boolean, key: string): Promise<void> {
-    for (const conversationId of block.to) {
-      if (conversationId === this.skip) continue;
-      const refused = !this.member(conversationId) && isTaskRoom(this.services, conversationId) ? this.joinThread(conversationId) : undefined;
-      if (refused) { this.note(refused, live); continue; }
-      if (!this.member(conversationId)) { this.note(notMemberNote(conversationId), live); continue; }
+    for (const to of block.to) {
+      if (to === this.skip) continue;
+      // A task's id is its room – a part's line goes into its top task's room and names the part (one log per task, P4).
+      const joined = isTaskRoom(this.services, to) ? this.joinRoom(to) : undefined;
+      if (joined && 'refused' in joined) { this.note(joined.refused, live); continue; }
+      const conversationId = joined?.room ?? to;
+      if (!this.member(conversationId)) { this.note(notMemberNote(to), live); continue; }
       const files = block.files.length ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;
-      if (files?.errors.length) this.note(`Files of my block to ${conversationId}: ${files.errors.join(' ')} The text went out without them.`, live);
+      if (files?.errors.length) this.note(`Files of my block to ${to}: ${files.errors.join(' ')} The text went out without them.`, live);
       const message = this.services.chats.send({
         conversationId, body: block.body, authorId: this.agentId, authorKind: 'agent', runId: this.runId,
         priority: block.level === 'push' ? 'important' : 'normal', silent: block.level === 'quiet',
-        ...(files?.attachments.length ? { attachments: files.attachments } : {}),
+        ...(joined ? { taskId: to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
       });
       this.posted.push(conversationId);
       this.sent.set(key, [...(this.sent.get(key) ?? []), message.id]);

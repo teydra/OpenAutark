@@ -1,6 +1,7 @@
 // Who hears of a task change (the TaskService writes the rows, this decides the rest). Every status line goes into the
-// task's own thread (tasks/thread.ts) – a to-do's into its own, a quest's into the quest's:
+// task's room (tasks/thread.ts) – a quest's and each of its to-dos' into the quest's (one log per task, rebuild tasks P4):
 // - created: its owner hears at once ("<giver> gave me …", tasks/give.ts tellGiven) – a person by a notification or push;
+//   a new part's quiet line stands in its task's room (P4);
 // - changed: every change stands in the thread (FIXREAL 3, real run 20.11.: the assistant set a time and notes and the
 //   to-do had no thread at all) – one quiet line per update for its words, time, quest, done-when or notes, with who did
 //   it (the person's own drag in the calendar too; not the runtime's own upkeep, by the system) – no "(by …)" when the line
@@ -39,7 +40,7 @@ import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { dayZone } from '../day/clock.ts';
 import { dayName, dueText } from '../context/time.ts';
-import { threadOf } from './thread.ts';
+import { roomOf, threadOf } from './thread.ts';
 import { itemEnded } from './checklist.ts';
 import { askDropped } from './cards.ts';
 
@@ -51,6 +52,9 @@ export class TaskLifecycle {
   constructor(tasks: TaskServiceImpl) { this.t = tasks; this.verification = new TaskVerification(tasks); }
 
   created(task: Task): void {
+    // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
+    // made from a line's block needs none – that line stands there already.
+    if (task.parentId && !task.messageId) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, task.assigneeId ?? HUMAN_ID)}`, details: { taskId: task.id } }, task.createdBy);
     if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !task.dependsOn?.length)) {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
@@ -199,18 +203,19 @@ function changeText(t: TaskServiceImpl, before: Task, task: Task): string | unde
  */
 function ownLine(t: TaskServiceImpl, taskId: string, by: string): boolean {
   try {
-    threadOf({ ...t.s, tasks: t }, taskId);
-    return t.s.chats.members(taskId).some((member) => member.memberId === by && member.kind === 'agent');
+    const room = threadOf({ ...t.s, tasks: t }, taskId).id;
+    return t.s.chats.members(room).some((member) => member.memberId === by && member.kind === 'agent');
   } catch {
     return false;
   }
 }
 
-/** The task's newest status line in its thread, when it is its wait line, goes – the line about the new reason stands for it (a change line between them counts as none). */
+/** The task's newest status line in its room, when it is its wait line, goes – the line about the new reason stands for it (a change line between them counts as none). */
 function dropWaitLine(t: TaskServiceImpl, task: Task): void {
-  if (!t.s.chats.get(task.id)) return;
+  const room = roomOf(task);
+  if (!t.s.chats.get(room)) return;
   try {
-    const last = t.s.chats.messages(task.id, { limit: 50 }).reverse()
+    const last = t.s.chats.messages(room, { limit: 50 }).reverse()
       .find((message) => message.kind === 'status' && message.meta.status?.details?.taskId === task.id && message.meta.status.details.status !== undefined);
     if (last?.meta.status?.details?.status === 'waiting') t.s.chats.removeMessage(last.id, SYSTEM_ID);
   } catch (error) {

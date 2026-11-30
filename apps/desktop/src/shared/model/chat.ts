@@ -205,7 +205,7 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** C2 ('chat'): the chat comes back into the list (archiving only hides it; its agents keep working). */
     'chats.unarchive': { params: { id: string }; result: { ok: true } };
-    /** B-078 ('chat'): the thread on a message – found, or opened now with its chat's members (runtime/chat/children.ts); with `taskId` the task's own thread, whose id is the task's (runtime/tasks/thread.ts). */
+    /** B-078 ('chat'): the thread on a message – found, or opened now with its chat's members (runtime/chat/children.ts); with `taskId` the task's room, whose id is the task's – a part's is its top task's (one log per task, runtime/tasks/thread.ts). */
     'chats.thread': { params: { messageId: string } | { taskId: string }; result: ConversationSummary };
     /** Quests 20.11.2026 ('chat'): the tasks whose thread holds lines the caller has not read – the dot on a task. */
     'chats.threadNews': { params: void; result: string[] };

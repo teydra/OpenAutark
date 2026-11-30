@@ -289,7 +289,7 @@ export class TaskServiceImpl implements TaskService {
     const parts = this.partsOf(id); // its to-dos go with it (ON DELETE CASCADE)
     this.repo.delete(id);
     this.life.removed(task, by, parts);
-    for (const gone of [task, ...parts]) dropThread(this.s, gone.id); // each task's own thread goes with it
+    for (const gone of [task, ...parts]) dropThread(this.s, gone.id); // its room goes with it, and each part's thread from before one log (P4)
     this.s.bus.emit('task.removed', { id, ...(task.conversationId ? { conversationId: task.conversationId } : {}) });
     if (task.parentId) { const parent = this.repo.get(task.parentId); if (parent) this.emit(parent); }
   }
@@ -362,7 +362,7 @@ export class TaskServiceImpl implements TaskService {
     return out;
   }
 
-  /** Quiet event line about a task in its own thread (tasks/thread.ts) – every task, chat-free ones and to-dos too. */
+  /** Quiet event line about a task in its room (tasks/thread.ts) – every task; a to-do of a quest's in the quest's (P4). */
   line(task: Task, line: StatusLine, by: string): void {
     threadEvent({ ...this.s, tasks: this }, task.id, line, by);
   }

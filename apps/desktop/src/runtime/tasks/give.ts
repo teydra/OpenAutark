@@ -170,7 +170,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     stopRuns(t, before, by); // the person taking work from an agent stops its running turn on it
   }
   if (to.kind === 'agent' && input.route) setTaskRoute(s.db, to.id, id, { ...input.route, reason: `given by ${nameOf(s, by)}`, at: now });
-  if (!task.parentId && receiver !== previous) {
+  if (receiver !== previous) { // a part's too: its line stands in its task's room (one log, P4)
     t.line(task, { type: 'handoff', text: `${nameOf(s, by)} → ${nameOf(s, receiver)}`, details: { taskId: id, from: by, to: receiver } }, by);
   }
   const view = t.emit(task);

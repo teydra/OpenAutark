@@ -157,7 +157,10 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
   return ['## My quests', ...(lines.length ? lines : ['Nothing open of mine.'])].join('\n');
 }
 
-/** The thread lines of `ids` since my last line or my read mark there (not mine, no event line), the newest THREAD_MAX. */
+/**
+ * The thread lines of `ids` since my last line or my read mark there (not mine, no event line), the newest THREAD_MAX – each
+ * on the task it is about (a part's line in its quest's room names the part, P4; a part's thread from before is read too).
+ */
 function threadSince(s: QuestDeps, ids: readonly string[], titles: ReadonlyMap<string, string>, readerId: string, names: NoteNames, now: number): string[] {
   if (!s.chats) return [];
   const found: Message[] = [];
@@ -170,8 +173,9 @@ function threadSince(s: QuestDeps, ids: readonly string[], titles: ReadonlyMap<s
       found.push(...recent.filter((line) => line.seq > from && line.kind !== 'status' && !line.silent && line.state !== 'streaming' && line.authorId !== readerId));
     } catch { /* a thread that cannot be read adds nothing */ }
   }
+  const about = (line: Message) => (line.taskId && titles.has(line.taskId) ? line.taskId : line.conversationId);
   const lines = found.sort((a, b) => a.createdAt - b.createdAt).map((line) =>
-    `  - ${dueText(line.createdAt, names.zone, now)} · ${names.nameOf(line.authorId)} on "${excerpt(titles.get(line.conversationId) ?? '', 60)}" (${line.conversationId}): ${excerpt(line.body, 300)}`);
+    `  - ${dueText(line.createdAt, names.zone, now)} · ${names.nameOf(line.authorId)} on "${excerpt(titles.get(about(line)) ?? '', 60)}" (${about(line)}): ${excerpt(line.body, 300)}`);
   return lines.length > THREAD_MAX ? [`  (+${lines.length - THREAD_MAX} earlier)`, ...lines.slice(-THREAD_MAX)] : lines;
 }
 

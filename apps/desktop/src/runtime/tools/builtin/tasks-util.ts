@@ -174,12 +174,12 @@ export function startedBy(ctx: ToolContext): string | undefined {
   return author && isPerson(author) ? author : undefined;
 }
 
-/** Every person of task `taskId`'s thread (made now) reads the line `quote` names where it was written (tasks/thread.ts readQuote). */
+/** Every person of task `taskId`'s room (made now; a part's: its top task's) reads the line `quote` names where it was written (tasks/thread.ts readQuote). */
 function threadReads(ctx: ToolContext, taskId: string, quote: KeptQuote): boolean {
   const s = ctx.services;
   try {
-    threadOf(s, taskId);
-    return readQuote(s, s.chats.members(taskId).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId), quote);
+    const room = threadOf(s, taskId).id;
+    return readQuote(s, s.chats.members(room).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId), quote);
   } catch { return false; }
 }
 

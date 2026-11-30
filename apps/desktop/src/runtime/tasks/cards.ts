@@ -57,11 +57,11 @@ function wordsOf(input: CardAnswer, ask: Task | undefined): string {
   return ask?.widget?.type === 'approve' || ask?.widget?.type === 'review' ? 'Accepted' : 'Yes, ready';
 }
 
-/** The person's line in a task's thread, as their own words – stored there, no second wake (the owner hears it from answerCard). */
+/** The person's line in a task's room (a part's: its top task's), as their own words – stored there, no second wake (the owner hears it from answerCard). */
 function personLine(t: TaskServiceImpl, task: Task, body: string, by: string): void {
   try {
-    threadOf({ ...t.s, tasks: t }, task.id, by);
-    t.s.chats.send({ conversationId: task.id, body, authorId: by, authorKind: 'human', taskId: task.id, deliver: false });
+    const room = threadOf({ ...t.s, tasks: t }, task.id, by).id;
+    t.s.chats.send({ conversationId: room, body, authorId: by, authorKind: 'human', taskId: task.id, deliver: false });
   } catch (error) {
     t.s.log?.warn('the card answer line was not written', { taskId: task.id, error: String(error) });
   }

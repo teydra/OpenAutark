@@ -99,7 +99,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "chats.markRead": {"params":"{ id: string; seq: number }"},
   "chats.members": {"params":"{ id: string; add?: string[]; remove?: string[]; lead?: string }"},
   "chats.search": {"params":"{ text: string; conversationId?: string; limit?: number }"},
-  "chats.thread": {"params":"{ messageId: string } | { taskId: string }","note":"the thread on a message – found, or opened now with its chat's members (runtime/chat/children.ts); with `taskId` the task's own thread, whose id is the task's (runtime/tasks/thread.ts)."},
+  "chats.thread": {"params":"{ messageId: string } | { taskId: string }","note":"the thread on a message – found, or opened now with its chat's members (runtime/chat/children.ts); with `taskId` the task's room, whose id is the task's – a part's is its top task's (one log per task, runtime/tasks/thread.ts)."},
   "chats.threadNews": {"params":"void","note":"Quests 20.11.2026 ('chat'): the tasks whose thread holds lines the caller has not read – the dot on a task."},
   "chats.unarchive": {"params":"{ id: string }","note":"the chat comes back into the list (archiving only hides it; its agents keep working)."},
   "chats.update": {"params":"{ id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }"},

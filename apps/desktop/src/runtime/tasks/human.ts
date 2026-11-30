@@ -120,9 +120,10 @@ export class HumanTodos {
     return out;
   }
 
-  /** The message's open top-level task: a to-do from its blocks becomes a step of it. */
+  /** The open top task of the task the message is about (a part's line: its top task's, P4): a to-do from its blocks becomes a part of it. */
   private openParent(message: Message): string | undefined {
-    const parent = message.taskId ? this.t.repo.get(message.taskId) : undefined;
+    const about = message.taskId ? this.t.repo.get(message.taskId) : undefined;
+    const parent = about?.parentId ? this.t.repo.get(about.parentId) : about;
     return parent && !isFinished(parent.status) && !parent.parentId ? parent.id : undefined;
   }
 
@@ -177,7 +178,7 @@ export class HumanTodos {
     }
     // The person's line (with the answer's files; only in a chat) and, for the first answer, the author's wake.
     const question = asked ? titleForBlock(asked) : task?.title; // review fix: which ask this line answers
-    postAnswer(s, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, files, wake: first });
+    postAnswer({ ...s, tasks: this.t }, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, files, wake: first });
     releaseAppFiles(s, block, files.map((file) => file.attachment.fileId)); // the takes it did not hand back go
     return view;
   }

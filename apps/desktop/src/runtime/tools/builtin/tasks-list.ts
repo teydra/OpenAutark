@@ -3,7 +3,8 @@
 // the person's or everyone's quests and lone to-dos; `search` the open work a text is about (tasks/related.ts – the word
 // index that finds a to-do's quest); `done` what ended in the last two weeks; with an id one quest or to-do whole – its
 // notes and plan (context/task-text.ts), its quest's next note (anyone's, as on every quest line), every to-do in its quest with who, when and since when, the finished ones, and
-// its thread (context/render.ts). No time is printed on agent work.
+// its thread (context/render.ts) – a to-do of a quest its quest's room, one log per task (P4), and its own earlier lines. No
+// time is printed on agent work.
 // Owns: this tool and its line format for a lone to-do. Never: writes anything.
 
 import type { ToolContext } from '../types.ts';
@@ -20,6 +21,7 @@ import { namesFor, type NoteNames } from '../../tasks/names.ts';
 import { relatedWork } from '../../tasks/related.ts';
 import { defineTool, internal } from './util.ts';
 import { receiverOf, requireTask } from './tasks-util.ts';
+import { roomOf } from '../../tasks/thread.ts';
 
 const DONE_DAYS = 14;
 const DAY = 24 * 60 * 60_000;
@@ -46,9 +48,14 @@ function whole(ctx: ToolContext, id: string): string {
   lines.push(`${note.charAt(0).toUpperCase()}${note.slice(1)}${holder.id === task.id ? '' : ` (on ${holder.id})`}.`);
   const ended = quest ? task.steps.filter((todo) => isFinished(todo.status)) : [];
   if (ended.length) lines.push('Ended:', ...ended.map((todo) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}`));
-  const thread = s.chats.get(task.id) ? s.chats.messages(task.id, { limit: THREAD_LINES }) : [];
-  const rendered = thread.length ? renderMessages({ services: s, agentId: ctx.agent.id, humanName: humanLabel(s), zone, now }, thread, { images: false }).lines : [];
-  lines.push(rendered.length ? `Thread (<chat to="${task.id}"> writes there):` : `Thread: nothing yet (<chat to="${task.id}"> writes there).`, ...rendered);
+  // One log per task (P4): a to-do of a quest reads its quest's room; its own thread from before stays readable.
+  const render = (id: string) => (s.chats.get(id) ? renderMessages({ services: s, agentId: ctx.agent.id, humanName: humanLabel(s), zone, now }, s.chats.messages(id, { limit: THREAD_LINES }), { images: false }).lines : []);
+  const room = roomOf(task);
+  const rendered = render(room);
+  const where = room === task.id ? '' : ` of its quest ${room}`;
+  lines.push(rendered.length ? `Thread${where} (<chat to="${task.id}"> writes there):` : `Thread${where}: nothing yet (<chat to="${task.id}"> writes there).`, ...rendered);
+  const earlier = room === task.id ? [] : render(task.id);
+  if (earlier.length) lines.push('Earlier lines (its own thread before one log):', ...earlier);
   return lines.join('\n');
 }
 

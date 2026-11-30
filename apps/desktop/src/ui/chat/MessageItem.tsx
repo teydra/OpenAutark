@@ -20,6 +20,7 @@
 // 16.11.2026: a key still in the text shows masked, with one quiet line under it – Show/Hide and Save as secret
 // (KeysLine, message-keys.ts).
 // Owner 24.11.2026 (task_3x012n3a): the own bubble's meta row ends with its ticks (Receipt.tsx; the list passes them).
+// Rebuild tasks P4: a line in a task's room about one of its parts (Message.taskId) shows that part's title by its author.
 // Einfach-Runde 29.11.2026: a line on its way (state 'sending', chat/pending-sends.ts) is an ordinary message of the list –
 // drawn here as the own bubble as it will stand, with the clock (Receipt.tsx) and no menu, no actions, no thread: a key in its
 // text shows masked, its files as names, and while a take is still transcribed its typed text and the words heard so far.
@@ -33,6 +34,7 @@ import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { agentName } from '../lib/store.ts';
+import { taskTitle } from '../lib/chat-naming.ts';
 import { go } from '../lib/router.ts';
 import { fullDate, time } from '../lib/format.ts';
 import { modelShortName } from '../lib/model-name.ts';
@@ -181,6 +183,8 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
   }
   const side = messageSide(message);
   const human = side === 'own'; // only the caller's own words are the right-hand bubble
+  // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author.
+  const part = message.taskId && message.taskId !== message.conversationId ? taskTitle(message.taskId) : undefined;
   const open = message.authorKind === 'agent' ? () => go.agent(message.authorId) : side === 'person' ? () => go.person(message.authorId) : undefined;
   return (
     <article class={`message ${human ? 'human' : side === 'person' ? 'person' : 'agent'}${messageLevel(message) === 'important' ? ' important' : ''}`} data-message-id={message.id}
@@ -192,6 +196,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
             ? <button type="button" class="author-name" onClick={open}>{agentName(message.authorId)}</button>
             : <span class="author-name">{message.authorKind === 'external' ? message.authorId.split(':').pop() : agentName(message.authorId)}</span>}
           {isExternalAgent(message.authorId) && <span class="author-tag">External agent</span>}
+          {part && <span class="author-tag" title="The part of this task the line is about">{part}</span>}
         </div>
       )}
       <div class={`message-content${editing ? ' editing' : ''}`}>
