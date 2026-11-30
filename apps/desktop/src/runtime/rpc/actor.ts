@@ -1,7 +1,7 @@
 // Who is calling, as one handler body sees it (Einfach-Runde 2, point 22: one handler per method – a person of the
 // organisation and an external agent are data of the call, not a second handler). The checks that differ by kind of caller
 // live here once: whether the caller still holds (a person's token and access, a connector's token and membership), which
-// topics it may hear, how many topics one call may name, and – through `actorOf` – who the call acts as, which chat it may
+// topics it may hear, how many topics one call may name, a page of a chat's lines, and – through `actorOf` – who the call acts as, which chat it may
 // read (the owner every chat, a person theirs from their visible time on, a connector its own), and how it sees what comes
 // back (ids projected for a person, run ids and meta dropped for a connector). What a person or a connector may call at all
 // stays the registration's statement (rpc/table.ts: `person`, `external`).
@@ -28,6 +28,14 @@ const TOPIC_LIMITS = { person: 40, external: 8, other: 64 } as const;
 export function topicLimit(ctx: Pick<HandlerContext, 'scope'>): number {
   const kind = ctx.scope.kind;
   return kind === 'person' ? TOPIC_LIMITS.person : kind === 'external' ? TOPIC_LIMITS.external : TOPIC_LIMITS.other;
+}
+
+/** A page of a chat's lines (messages.list): a connector reads settled lines only (never a run's live row), at most 100, 50 by default. */
+const PAGES = { external: { max: 100, size: 50, settled: true }, other: { max: 200, size: 60, settled: false } } as const;
+
+/** This caller's page rule for messages.list. */
+export function pageRule(ctx: Pick<HandlerContext, 'scope'>): { max: number; size: number; settled: boolean } {
+  return ctx.scope.kind === 'external' ? PAGES.external : PAGES.other;
 }
 
 /** Throws (forbidden) when a person's token or access, or a connector's token or membership, no longer holds. */

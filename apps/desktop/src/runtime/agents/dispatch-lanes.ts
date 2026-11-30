@@ -10,7 +10,7 @@
 // The lane builds the turn's request from the split service – turnFor (its SplitTurn), inputFor (its brief and its
 // dependencies' results as notes), the group's origin – with reason 'split', a new run id and neither chat nor task;
 // the same TurnExecutor runs it. The person's Stop of an agent in a chat ends its splits there through the split
-// service (rpc/handlers/chats.ts messages.stop, S13) – dispatcher.interrupt never does (a task's stop is no such Stop).
+// service (rpc/handlers/messages.ts messages.stop, S13) – dispatcher.interrupt never does (a task's stop is no such Stop).
 // B-083 (owner 08.11.2026: parts are the agent): a lane's turn takes notes (dispatcher.tell – agents.split_tell; the
 // body for every lane is tellRun here) and a model switch inside itself (dispatcher.continueNow with the lane's run:
 // model.set now of the part, or its origin's agents.split_tell) like the main lane; a part is never cut for a switch –

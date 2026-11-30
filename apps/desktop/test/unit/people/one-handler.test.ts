@@ -121,6 +121,19 @@ test("a CEO restores agents, reads a member's audit and removes a member's devic
   assert.equal(r.service.audit(ben.person.id)[0].actor, anna.person.id, 'the audit names her');
 });
 
+test("a member's edits never reach the owner's key catalog: their own text keeps its words, the owner's message stays his", async (t) => {
+  const { r, anna, shared } = await withAnna();
+  t.after(() => r.cleanup());
+  const key = 'sk-proj-Ab12Cd34Ef56Gh78Ij90KlMn12Op34Qr56';
+  const owners = r.chats.send({ conversationId: shared.id, body: 'the plan', authorId: 'human', authorKind: 'human' });
+  const refused = await anna.client.request('messages.edit', { id: owners.id, body: `my key ${key}` });
+  assert.equal(refused.error?.code, 'forbidden', "only the owner changes the owner's words");
+  assert.equal(r.chats.message(owners.id)!.body, 'the plan');
+  const mine = await anna.client.call<Message>('messages.send', { conversationId: shared.id, body: 'draft' });
+  const edited = await anna.client.call<Message>('messages.edit', { id: mine.id, body: `my key ${key}` });
+  assert.deepEqual([edited.authorId, r.chats.message(mine.id)!.body], ['human', `my key ${key}`], 'a person\'s text is never captured into the owner\'s vault');
+});
+
 test("a connector's page of its own chat: settled lines only (never a run's live row), at most 100, 50 by default", async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);

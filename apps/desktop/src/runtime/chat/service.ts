@@ -214,7 +214,7 @@ export class ChatServiceImpl implements ChatService {
     let resetChip = false;
     this.s.db.tx(() => {
       // Human posting into a room without them joins it (owner override, never hidden from the owner);
-      // F-52: a person of the organisation never joins a chat by posting (people/rpc-chats.ts checks membership).
+      // F-52: a person of the organisation never joins a chat by posting (people/rpc-chats.ts messages.send checks membership).
       if (authorKind === 'human' && !memberIds.has(input.authorId) && isPersonId(input.authorId)) {
         throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
       }

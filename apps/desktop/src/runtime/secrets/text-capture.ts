@@ -24,7 +24,7 @@ import type { SecretInfo } from '../../shared/model/security.ts';
 import { appRanges, findKeys, inHandle } from '../../shared/secrets/token-patterns.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { id, input, onlyKeys, optText } from '../rpc/params.ts';
-import type { Handler, HandlerTable } from '../rpc/table.ts';
+import type { Handler, HandlerTable, MethodSpec } from '../rpc/table.ts';
 import type { JsonSchema } from '../tools/types.ts';
 import { secretKind } from './capture.ts';
 import { newEntryId } from './entry-id.ts';
@@ -158,16 +158,17 @@ export function showHandleIn(s: Services, message: Message, value: string, secre
 }
 
 /**
- * Registers messages.send or messages.edit (rpc/handlers/chats.ts) so the person's text has its keys stored first (see the
+ * Registers messages.send or messages.edit (rpc/handlers/messages.ts) so the person's text has its keys stored first (see the
  * header); an agent's own wf posts as that agent and keeps its words, and an edit of anything but the person's own text
  * message goes straight to the handler, which refuses it. Dictation marks name places in the old text, so a changed text
  * goes without them.
  */
-export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, params: JsonSchema, handler: Handler<M>): void {
-  table.add(method, { agent: 'open', params }, (params, ctx) => { // a chat line: the team's own work
+export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, params: JsonSchema, handler: Handler<M>, spec: Pick<MethodSpec, 'person'> = {}): void {
+  table.add(method, { agent: 'open', ...spec, params }, (params, ctx) => { // a chat line: the team's own work
     const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; id?: unknown; marks?: unknown };
     const agents = ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined;
-    if (agents || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
+    // Only the owner's own lines (his window, his phones): a person of the organisation's text never goes into his catalog.
+    if (agents || (ctx.scope.kind !== 'owner' && ctx.scope.kind !== 'device') || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
     const edited = method === 'messages.edit' && typeof o.id === 'string' ? ctx.services.chats.message(o.id) : undefined;
     if (method === 'messages.edit' && !(edited && personalText(edited) && edited.authorId === HUMAN_ID)) return handler(params, ctx);
     const conversationId = edited?.conversationId ?? (typeof o.conversationId === 'string' ? o.conversationId : undefined);
