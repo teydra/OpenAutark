@@ -19,12 +19,13 @@ import { sql as calendarMeeting } from './migrations/116-calendar-meeting.ts';
 import { sql as numbers } from './migrations/120-numbers.ts';
 import { run as numbersConvert } from './migrations/121-numbers-convert.ts';
 import { sql as syncUnits } from './migrations/122-sync-units.ts';
+import { sql as syncCursorsGone } from './migrations/123-sync-cursors-gone.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (122 now).
+ * number above the highest one used so far (123 now).
  */
 export interface Migration {
   version: number;
@@ -67,6 +68,7 @@ const MIGRATIONS: Migration[] = [
   { version: 120, name: 'numbers', sql: numbers }, // identity-sync P4 30.11.2026: users list, device numbers, this device's stamp counters (runtime/numbers)
   { version: 121, name: 'numbers-convert', run: numbersConvert }, // identity-sync P4: the existing users and devices get their numbers (runtime/numbers/ensure.ts)
   { version: 122, name: 'sync-units', sql: syncUnits }, // identity-sync P6a: the version-vector sync's unit index and vectors (devices/sync)
+  { version: 123, name: 'sync-cursors-gone', sql: syncCursorsGone }, // identity-sync P6: the old catch-ups' stamps, cursors and held push subscriptions go
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

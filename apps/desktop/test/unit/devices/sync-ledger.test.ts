@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { fetchOriginals, flushLedger } from '../../../src/runtime/devices/sync/ledger.ts';
 import { PAGE_BYTES } from '../../../src/runtime/devices/sync/ledger-wire.ts';
-import { linkUps, type LinkUpParts } from '../../../src/runtime/devices/sync/service.ts';
+import { afterLinkUp, type AfterParts } from '../../../src/runtime/devices/sync/service.ts';
 import { ManualClock } from './fakes.ts';
 import { link, Net, settle } from './sync-net.ts';
 import { homeOf, items, journal, ledgerCalls, ledgerPc, MARA, record, row } from './sync-ledger-rig.ts';
@@ -135,17 +135,13 @@ test('fetchOriginals: the run items of kept and condensed rows missing here come
   assert.deepEqual(items(b), ['ri_kept', 'ri_kept_call'], 'the kept row\'s original and its call; the hidden one stays where it is');
 });
 
-test('the link-up sends the record right after the rows and before the waiting wakes; a record left owed keeps the rows\' cursor moving', async () => {
+test('the record goes after a device\'s link-up of the units and before the waiting wakes', async () => {
   const steps: string[] = [];
-  const cursors = new Map<string, number>();
-  const step = (name: string, done = true) => async () => { steps.push(name); return done; };
-  const parts: LinkUpParts = {
+  const parts: AfterParts = {
     wakes: { resume: () => { steps.push('wakes'); } },
-    ledger: { catchUp: step('ledger', false) },
+    ledger: { catchUp: async () => { steps.push('ledger'); return false; } },
   };
-  const log = { debug() {}, info() {}, warn() {}, error() {} };
-  linkUps({ clock: new ManualClock(5), log }, { pair: () => '', cursor: (peer) => cursors.get(peer), setCursor: (peer, at) => { cursors.set(peer, at); } }, parts, () => true)('dev_b');
+  afterLinkUp({ log: { debug() {}, info() {}, warn() {}, error() {} } }, parts, () => true)('dev_b');
   await settle();
-  assert.deepEqual(steps, ['ledger', 'wakes']);
-  assert.equal(cursors.get('dev_b'), 5, 'the record has its own cursor');
+  assert.deepEqual(steps, ['ledger', 'wakes'], 'a record left owed holds nothing up');
 });

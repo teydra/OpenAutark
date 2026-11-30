@@ -26,8 +26,7 @@
 // The same rules serve every transport: /ws, POST /rpc and GET /events (http/rpc.ts, http/sse.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
 // changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
-// 'phoneUse.reply' / 'phoneUse.attached' and the catch-up rhythm's 'sync.round' (devices/sync/service.ts – every 2 min per
-// linked PC, for runtime modules that follow the rhythm; Fest round 22.11.2026). B-078: 'phoneUse.request' (on 'system') reaches exactly the device it names –
+// 'phoneUse.reply' / 'phoneUse.attached'. B-078: 'phoneUse.request' (on 'system') reaches exactly the device it names –
 // not even the owner's window (it can carry text to type) – the phone's topic phoneUse:<deviceId> in effect.
 // Owns: topic syntax, the per-scope topic/event filter and per-scope event payloads (also the
 // external agent's chat view, `externalChat`).
@@ -55,7 +54,7 @@ const DAY_EVENTS: ReadonlySet<string> = new Set(['calendar.upserted', 'calendar.
 /** B-076: the PC's side pane and its tabs' view positions – for devices holding 'manage' (tabs.get, tabs.positions). */
 const PANE_EVENTS: ReadonlySet<string> = new Set(['tabs.changed', 'tabs.position']);
 /** Events for runtime listeners only: never sent to any client (see the header). */
-const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.reply', 'phoneUse.attached', 'sync.round']);
+const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.reply', 'phoneUse.attached']);
 /** B-078: accounts on the phone (accounts.* is 'settings' on a secure transport, rpc/handlers/providers.ts). */
 const ACCOUNT_EVENTS: ReadonlySet<string> = new Set(['account.upserted', 'account.removed']);
 /** B-084 (D6): Settings › Devices on the phone (remote.* / devices.* are 'settings' on a secure transport); 16.11.2026 its Calendar page. */

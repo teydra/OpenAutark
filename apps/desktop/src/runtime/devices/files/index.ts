@@ -18,5 +18,5 @@ export { PIECE, appendPiece, Arrivals, pull, pushPieces, readPiece, type Holder,
 export { Guard, MAX_FILES, hashFile, inside, look, rootId, walk, type Look, type Seen, type Tree } from './scan.ts';
 export { placeFile, placeFolder, putInPlace, putInPlaceSync, tempBeside, writeWhole, writeWholeSync } from './writer.ts';
 export { ROOTS, homePeers, type Conflict, type Root } from './roots.ts';
-export { copyName, decide, newer, newerToken, newerWins, type Version } from './hooks.ts';
+export { copyName, decide, newer, newerToken, type Version } from './hooks.ts';
 export { isState, joinRemoved, mergeStates, putIn, removals, without, type Removed, type SharedState } from './cookies.ts';

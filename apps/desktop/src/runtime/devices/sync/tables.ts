@@ -14,7 +14,7 @@
 // devices, phone tokens and push subscriptions of my own PCs travel in the roster (roster.ts). The owner's read cursor
 // travels with the chat's members as the last read message's id (B-078; a person's stays per PC). Not yet: calendar rows (the calendar service keeps its task blocks in memory),
 // the media library. Secrets travel encrypted (secrets.ts), files and settings in files.ts.
-// Owns: these rules. Never: decides who wins (stamps.ts) or sends anything (rows.ts).
+// Owns: these rules. Never: decides who wins (apply.ts, the version order) or sends anything (the engine).
 
 import path from 'node:path';
 import type { SQLInputValue } from 'node:sqlite';

@@ -6,9 +6,9 @@
 // profile.company – so companies.list, the profile menu and the agents name the company after the firm, never after its
 // folder ("company-2"). The Remote ID row of this company then shows the company's ID (remote/service.ts companyCode),
 // the one code everybody shares, and the person's own row here carries their title there (not "CEO").
-// Fest 22.11.2026 ("Stand statt Nachricht", contract rule 6: never store a fallback): the facts come again with every
-// round of the link's catch-up rhythm ('sync.round', sync/service.ts – every 2 min), so a renamed company or person heals on
-// its own, and a name stored before (an older version wrote the employer PC's name) is overwritten by the next answer
+// Fest 22.11.2026 ("Stand statt Nachricht", contract rule 6: never store a fallback): the facts come again each time the
+// employer link comes up (identity-sync P6: the 2-minute catch-up rhythm and its 'sync.round' went; P5 replaces this file
+// by the devices list and the company key), so a renamed company or person heals at the next link, and a name stored before (an older version wrote the employer PC's name) is overwritten by the next answer
 // that names the company. Nothing but the company's answer is written: no answer leaves profile.company as it is, and
 // the Remote ID to that PC's own. The name the company knows the
 // person by fills an empty profile.name here (a name the person chose stays; join.ts keeps the one typed while joining).
@@ -162,7 +162,7 @@ function titleMe(s: Pick<RuntimeServices, 'people' | 'log'>, facts: CompanyFacts
 
 /**
  * Both sides: answers 'company.facts' to an employee's PC, and – on an employee's PC – asks its employer's PC each time
- * that link comes up and at every round of that link's catch-up rhythm ('sync.round');
+ * that link comes up;
  * `changed` after an answer that differs from the one kept (the Remote ID row shows the company's ID). Returns the off switch.
  */
 export function startCompanyFacts(s: RuntimeServices, mesh: Pick<DeviceMesh, 'register' | 'call' | 'selfInfo'>, changed: () => void): () => void {
@@ -197,16 +197,13 @@ export function startCompanyFacts(s: RuntimeServices, mesh: Pick<DeviceMesh, 're
       // no company PC in reach: what this PC knows stays, the next answer brings the rest
     }
   };
-  const isEmployer = (peer: string) => links(s.db).some(({ record, link }) => record.id === peer && link.kind === 'employer' && record.status === 'online');
   const off = s.bus.on('device.upserted', (device) => {
     if (device?.kind !== 'pc' || device.self || device.joinedAs !== 'employee') return;
     if (device.status === 'online') void ask(device.id);
     // Eine-ID 22.11.2026: the last employer link went – this PC is its own company again (its own ID as the Company ID)
     if (device.status === 'revoked' && !employerPc(s.db)) codeFor(fingerprintOf(fromB64url(mesh.selfInfo().pub)))?.clear();
   });
-  // Fest 22.11.2026: the link's catch-up rhythm (sync/service.ts announces each round) – no timer of its own.
-  const offRound = s.bus.on('sync.round', ({ peer }) => { if (isEmployer(peer)) void ask(peer); });
-  return () => { off(); offRound(); };
+  return off;
 }
 
 /** Eine-ID 22.11.2026: the asking member PC signed into my company tree, and its chain from the root (it keeps it). */

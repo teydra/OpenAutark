@@ -3,7 +3,7 @@
 // main's replay before any port connects), and a phone's or browser's connection that joins the 'system' topic gets the
 // last one at once, so it knows after every (re)connect whether an update waits. Only the newest is kept; joining a topic
 // it already has sends nothing again; the owner's clients (the window, a CLI's `wf events system`) and a connection that
-// may not see it get nothing kept. The rhythm's internal 'sync.round' never reaches any client (scopes.ts BUS_ONLY).
+// may not see it get nothing kept.
 // Owns: these assertions only. Never: a real transport or runtime.
 
 import { test } from 'node:test';
@@ -83,15 +83,4 @@ test('the owner\'s clients (the window, a CLI\'s `wf events system`) and a conne
   await external.request('events.subscribe', { topics: ['system'] }); // refused or allowed – either way no update state reaches it
   await settle();
   assert.equal(external.events('update.state').length, 0);
-});
-
-test('the rhythm\'s sync.round stays on the bus: no client hears it, the owner\'s neither', async () => {
-  const round = 'sync.round' as EventName;
-  for (const scope of [OWNER, CLI, PHONE]) assert.equal(mayReceive(scope, 'system', round, { peer: 'dev_pc' }), false, JSON.stringify(scope));
-  const { bus, server } = setup();
-  const cli = new TestClient(server, CLI);
-  await cli.call('events.subscribe', { topics: ['system'] });
-  bus.emit(round, { peer: 'dev_pc' } as never);
-  await settle();
-  assert.equal(cli.events().length, 0);
 });

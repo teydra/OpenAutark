@@ -9,7 +9,7 @@
 // with their keys are units too (kinds/*, one list in kinds/index.ts); 'sync.file' serves the files' pieces. Not units:
 // files.path (paths.ts) and tabs.position (positions.ts) – asked or light, never stored –, sync.roster and device.sibling
 // (roster.ts, P5 removes them), sync.live and sync.live.cancel (live.ts, presence), sync.ledger (ledger.ts) and
-// sync.share (share.ts). Their catch-up still runs at link-up and every REFRESH_MS (`linkUps`, `rhythm`, 'sync.round');
+// sync.share (share.ts). What they owe goes after a device's link-up of the units (`afterLinkUp`) – no rhythm, no cursor;
 // the waiting wakes go after the units' link-up (wakes.ts).
 // Owns: this wiring and the remaining catch-up order. Never: decides what a link carries (access.ts) or logs content.
 
@@ -21,7 +21,6 @@ import type { PeerHandler } from '../rpc-peer.ts';
 import { linkOf, links } from './home.ts';
 import { RemotePaths } from './paths.ts';
 import { tabPositions } from './positions.ts';
-import { Stamps } from './stamps.ts';
 import { RosterSync, type RosterMesh } from './roster.ts';
 import { placeSchedules } from './tables.ts';
 import { EVERY_LINK, PROBE_MS, type LinkKind } from '../mesh.ts';
@@ -45,21 +44,11 @@ import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { sweepTombstones } from './tombstones.ts';
 import { DevicesRepo } from '../repo.ts';
 
-/** How often a link that stays up runs the catch-up of the parts that are no units yet (6b removes it). */
-export const REFRESH_MS = 2 * 60_000;
-
-declare module '../../../shared/api/events.ts' {
-  interface EventMap {
-    /** 22.11.2026: a round of the rhythm for one linked PC (every REFRESH_MS while its link stays up) – a module that follows the rhythm listens here instead of a timer of its own. Topic: system. */
-    'sync.round': { peer: string };
-  }
-}
-
 export interface SyncInput {
   s: RuntimeServices;
   /** Where peer methods are registered (the mesh); with add/revoke/selfInfo the roster runs too (roster.ts). */
   mesh: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[], options?: MethodOptions): void } & Partial<Omit<RosterMesh, 'register'>>;
-  /** The data folder watcher's tap, when it has one (live file changes; else the owners' events and link-ups). */
+  /** The data folder watcher's tap, when it has one (live file changes; else the owners' events and each link-up's look). */
   tap?: WatcherTap;
 }
 
@@ -67,87 +56,50 @@ export interface Sync { stop(): void; engine?: SyncEngine }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
-/** What a catch-up runs (startSync's syncs; a test stands them in). `again`: a run of a link that stays up. */
-export interface LinkUpParts {
+/** What follows a device's link-up of the units (startSync's parts; a test stands them in) – the parts that are no units. */
+export interface AfterParts {
+  /** My devices as the roster carries them (P5 replaces it by the devices list). */
   roster?: Pick<RosterSync, 'linkUp'>;
-  /** The wakes that wait for that PC (wakes.ts; they also wait for its units' link-up). */
-  wakes?: { resume(peer: string): void };
-  /** The agents' records (their own cursor and tick: at link-up only). */
+  /** The agents' records (until 6c makes them units). */
   ledger?: Pick<LedgerSync, 'catchUp'>;
   /** What an agent's home PCs keep the same (browser sign-ins awaited, home projects in the background). */
   share?: Pick<ShareSync, 'catchUp'>;
+  /** The wakes that wait for that device (wakes.ts). */
+  wakes?: { resume(peer: string): void };
 }
 
 /**
- * The catch-ups of the parts that are no units yet, one per PC at a time: `run(peer)` at link-up, `run(peer, true)` again
- * in rhythm (skipped while a run of that PC is on its way). An 'online' that comes while that PC's run is on its way (a
- * link swap cut the calls in flight) ends that run before its next step and runs it once more at once.
- * `linked`: whether the PC's link is still up; a run whose link is gone ends before its next step.
+ * What follows a device's link-up of the units (engine onSteady), one run per device at a time: the roster, the records,
+ * an agent's browser sign-ins and home projects – before the wakes, a woken turn may open a page – and then the wakes
+ * that wait for that device. A link that becomes steady again while one runs (a link swap) runs it once more after it; a
+ * run whose link is gone ends before its next step. No rhythm and no cursor: each part sends what it owes from its own
+ * state, and anything that missed comes with the next link-up or its own live path.
  */
-export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<Stamps, 'pair' | 'cursor' | 'setCursor'>, parts: LinkUpParts, linked: (peer: string) => boolean): (peer: string, again?: boolean) => void {
-  const running = new Map<string, boolean>(); // peer → an 'online' came while its run was on its way
-  const woke = new Set<string>(); // peers whose running catch-up already released its waiting wakes (its last step)
-  const linkUp = async (peer: string, again: boolean) => {
-    const pair = stamps.pair(peer);
-    const since = stamps.cursor(peer, 'rows', pair);
-    const started = s.clock.now();
-    const steps: Array<() => Promise<unknown>> = [
-      async () => parts.roster?.linkUp(peer, again).catch((error: unknown) => s.log.warn('roster not exchanged', { peer, error: errorText(error) })), // small, first: my devices know each other at once
-      async () => { if (!again) await parts.ledger?.catchUp(peer); }, // before the wakes
-      async () => parts.share?.catchUp(peer, again).catch((error: unknown) => s.log.warn('homes not shared', { peer, error: errorText(error) })), // before the wakes: a woken turn may open a page
-      async () => { woke.add(peer); parts.wakes?.resume(peer); },
-    ];
-    for (const step of steps) {
-      if (!linked(peer)) { s.log.info('link-up ended, link gone', { peer }); return; } // no dial per step; the cursors stay
-      if (running.get(peer)) { s.log.info('link-up again after a link swap', { peer }); return; } // the rerun starts at once
-      await step();
-    }
-    stamps.setCursor(peer, started, 'rows', pair);
-    if (!again) s.log.info('linked PC caught up', { peer, first: since === undefined });
-  };
-  const run = (peer: string, again = false): void => {
-    if (running.has(peer)) {
-      if (again) return; // the run on its way brings the same
-      running.set(peer, true);
-      // A swap during the last step (the files) may have cut the wakes' hand-over: release them again on the new link
-      // right after the cut call has settled, not only after the files and the rerun.
-      if (woke.delete(peer)) setTimeout(() => { if (linked(peer)) parts.wakes?.resume(peer); }, 0); // once per run
-      return;
-    }
+export function afterLinkUp(s: Pick<RuntimeServices, 'log'>, parts: AfterParts, linked: (peer: string) => boolean): (peer: string) => void {
+  const running = new Map<string, boolean>(); // peer → it became steady again while its run was on its way
+  const run = (peer: string): void => {
+    if (running.has(peer)) { running.set(peer, true); return; }
     running.set(peer, false);
-    void linkUp(peer, again)
-      .catch((error: unknown) => s.log.warn('linked PC not caught up', { peer, error: errorText(error) }))
+    const steps: Array<() => Promise<unknown> | unknown> = [
+      () => parts.roster?.linkUp(peer).catch((error: unknown) => s.log.warn('roster not exchanged', { peer, error: errorText(error) })),
+      () => parts.ledger?.catchUp(peer),
+      () => parts.share?.catchUp(peer).catch((error: unknown) => s.log.warn('homes not shared', { peer, error: errorText(error) })),
+      () => parts.wakes?.resume(peer),
+    ];
+    void (async () => {
+      for (const step of steps) {
+        if (!linked(peer)) return; // no dial per step: the next link-up runs it again
+        await step();
+      }
+    })()
+      .catch((error: unknown) => s.log.warn('link-up parts not done', { peer, error: errorText(error) }))
       .finally(() => {
-        const swapped = running.get(peer);
+        const again = running.get(peer);
         running.delete(peer);
-        woke.delete(peer);
-        if (swapped && linked(peer)) run(peer);
+        if (again && linked(peer)) run(peer);
       });
   };
   return run;
-}
-
-/** `each` runs for every PC `peers` names, every `everyMs` – one unref'd timer, armed only while there is one (`check` after each change). */
-export function rhythm(peers: () => readonly string[], each: (peer: string) => void, everyMs = REFRESH_MS): { check(): void; stop(): void } {
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const stop = () => { if (timer) clearInterval(timer); timer = undefined; };
-  return {
-    check: () => {
-      if (!peers().length) { stop(); return; }
-      if (timer) return;
-      timer = setInterval(() => { for (const peer of peers()) each(peer); }, everyMs);
-      (timer as { unref?: () => void }).unref?.();
-    },
-    stop,
-  };
-}
-
-/** One round of the rhythm for a PC: its catch-up again, then 'sync.round' on the bus. */
-export function round(s: Pick<RuntimeServices, 'bus' | 'log'>, run: (peer: string, again?: boolean) => void): (peer: string) => void {
-  return (peer) => {
-    run(peer, true);
-    try { s.bus.emit('sync.round', { peer }); } catch (error) { s.log.warn('sync round not announced', { peer, error: errorText(error) }); }
-  };
 }
 
 /** The version-vector sync on the mesh (see the header); undefined while the numbers island is not wired. */
@@ -190,7 +142,6 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
 
 export function startSync(input: SyncInput): Sync {
   const { s, mesh } = input;
-  const stamps = new Stamps(s.db, s.clock, s.host?.app?.version);
   const units = startEngine(s, mesh.register.bind(mesh), input.tap);
   const ledger = new LedgerSync(s, noteMove);
   const share = new ShareSync(s);
@@ -223,10 +174,9 @@ export function startSync(input: SyncInput): Sync {
       detach = undefined;
     }
   };
-  const run = linkUps(s, stamps, { roster, wakes: units?.wakes, ledger, share }, (peer) => online.has(peer));
-  const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping (link-quality.ts)
-  const each = round(s, run);
-  const beat = rhythm(() => [...online], (peer) => { measure(peer); each(peer); });
+  const after = afterLinkUp(s, { roster, ledger, share, wakes: units?.wakes }, (peer) => online.has(peer));
+  if (units) units.engine.onSteady = after; // what follows a device's link-up of the units
+  const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping at link-up (link-quality.ts)
   // Which PC fires a schedule follows the links (tables.ts placeSchedules).
   const place = () => { try { placeSchedules(s); } catch (error) { s.log.warn('schedules not placed', { error: errorText(error) }); } };
   const off = s.bus.on('device.upserted', (device) => {
@@ -236,20 +186,17 @@ export function startSync(input: SyncInput): Sync {
     if (device.status !== 'online') {
       online.delete(device.id);
       units?.engine.offline(device.id);
-      beat.check();
       live?.linkDown(device.id);
-      if (device.status === 'revoked') { stamps.dropCursor(device.id); ledger.dropCursor(device.id); place(); }
+      if (device.status === 'revoked') { ledger.dropCursor(device.id); place(); }
       return;
     }
     if (online.has(device.id)) return;
     online.add(device.id);
-    beat.check();
     place();
     live?.linkUp(device.id);
-    units?.engine.online(device.id);
-    run(device.id);
+    if (units) units.engine.online(device.id); else after(device.id); // without the numbers island the units wait (startEngine)
     measure(device.id);
   });
   refresh();
-  return { engine: units?.engine, stop: () => { off(); online.clear(); beat.stop(); unwatch?.(); detach?.(); detach = undefined; units?.stop(); bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
+  return { engine: units?.engine, stop: () => { off(); online.clear(); unwatch?.(); detach?.(); detach = undefined; units?.stop(); bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
 }

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { homePeers } from '../../../src/runtime/devices/files/index.ts';
 import { shareNow } from '../../../src/runtime/devices/sync/share.ts';
-import { linkUps, type LinkUpParts } from '../../../src/runtime/devices/sync/service.ts';
+import { afterLinkUp, type AfterParts } from '../../../src/runtime/devices/sync/service.ts';
 import { agent } from '../chat/harness.ts';
 import { silentLog } from './fakes.ts';
 import { MARA, calm, sharePc, until } from './share-rig.ts';
@@ -79,10 +79,10 @@ test('22.11.2026: a catch-up in rhythm looks at no project folder – the whole 
 
 test('a link-up shares before the wakes (the logins came with its units)', async () => {
   const order: string[] = [];
-  const parts: LinkUpParts = {
+  const parts: AfterParts = {
     wakes: { resume: () => { order.push('wakes'); } }, ledger: { catchUp: async () => { order.push('ledger'); return true; } }, share: { catchUp: async () => { order.push('share'); } },
-  } as unknown as LinkUpParts;
-  const run = linkUps({ clock: { now: () => 1 }, log: silentLog } as never, { pair: () => '', cursor: () => undefined, setCursor: () => {} }, parts, () => true);
+  };
+  const run = afterLinkUp({ log: silentLog }, parts, () => true);
   run('B');
   await until(() => order.includes('wakes'));
   assert.deepEqual(order, ['ledger', 'share', 'wakes']);

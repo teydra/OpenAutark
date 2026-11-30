@@ -148,43 +148,33 @@ test('Fest: the name the company knows the person by fills an empty profile.name
   assert.equal(named.e.h.services.settings.get().profile.name, 'Lena Berg', 'the name she typed while joining stays');
 });
 
-test('Fest: each round of the link\'s catch-up rhythm (sync.round) asks again – a renamed company heals; an unchanged answer is quiet', async () => {
+test('Fest: each link-up asks again – a renamed company heals at the next link; an unchanged answer is quiet (no rhythm since identity-sync P6)', async () => {
   const { a, e } = company();
   const asked = countAsks(a);
-  const round = async (peer = 'dev_a') => { e.h.services.bus.emit('sync.round', { peer }); await settle(); };
   await linkUp(e);
   assert.equal(asked(), 1, 'at link-up');
-  await round();
-  assert.equal(asked(), 2, 'again in the rhythm');
+  await linkUp(e);
+  assert.equal(asked(), 2, 'again at the next one');
   assert.equal(e.changed(), 1, 'the same answer again: the Remote ID row hears nothing new');
   a.h.services.settings.update({ profile: { company: 'Dojo AG' } });
-  await round();
+  await linkUp(e);
   assert.equal(e.h.services.settings.get().profile.company, 'Dojo AG');
   assert.equal(e.changed(), 2);
-  await round('dev_other');
-  assert.equal(asked(), 3, 'a round of another PC asks nothing');
-  e.repo.upsert(record('dev_a', { name: 'MomosDojo', joinedAs: 'employee', status: 'offline', fingerprint: 'f'.repeat(64) }));
-  await round();
-  assert.equal(asked(), 3, 'an employer PC out of reach is not asked');
 });
 
-test('Fest: after the last employer link went, and after the off switch, a round asks nothing', async () => {
+test('Fest: after the last employer link went, and after the off switch, nothing is asked', async () => {
   const gone = company();
   const asked = countAsks(gone.a);
   await linkUp(gone.e);
   await linkUp(gone.e, 'revoked');
-  gone.e.h.services.bus.emit('sync.round', { peer: 'dev_a' });
-  await settle();
   assert.equal(asked(), 1, 'no employer link: nothing asked');
   const off = company();
   const askedOff = countAsks(off.a);
   await linkUp(off.e);
   off.offE();
-  off.e.h.services.bus.emit('sync.round', { peer: 'dev_a' });
-  await settle();
+  await linkUp(off.e);
   assert.equal(askedOff(), 1, 'switched off: nothing asked');
 });
-
 test('an answer keeps only its known keys; a code needs 9 digits', () => {
   assert.deepEqual(cleanFacts({ company: ' X ', code: '12345', person: { name: 'Lena', title: 'Designer', extra: 1 }, other: 1 }), { company: 'X', person: { name: 'Lena', title: 'Designer' } });
   assert.deepEqual(cleanFacts({ code: '123456789', person: { title: 'no name' } }), { code: '123456789' });

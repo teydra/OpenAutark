@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { compared, placeSchedules, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { hashOf } from '../../../src/runtime/devices/sync/stamps.ts';
+import { hashOf } from '../../../src/runtime/devices/sync/units.ts';
 import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { link, makePc, Net, settle, unitCalls, type Pc } from './sync-net.ts';
