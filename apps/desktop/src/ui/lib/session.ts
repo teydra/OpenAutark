@@ -83,16 +83,16 @@ export const secure = computed(() => {
 
 /** Shown instead of a sensitive control on plain LAN http. */
 export const HTTPS_NOTE = 'Open the HTTPS address to do this';
-/** Shown next to a disabled control the phone may not use. */
-export const PC_NOTE = 'Change this on your PC';
+/** Shown next to a disabled control this session may not use: every device of the owner may (point 20), so it is a person's. */
+export const OWNER_NOTE = 'Only the owner can change this';
 
 /** Why a control calling `method` is unavailable here (a note), or undefined when it may be used. */
 export function blockedNote(method: MethodName): string | undefined {
   if (can(method)) return undefined;
-  return needsHttps.value.has(method) ? HTTPS_NOTE : PC_NOTE;
+  return needsHttps.value.has(method) ? HTTPS_NOTE : OWNER_NOTE;
 }
 
-/** The note for a setting a phone changes only over a secure transport (profile, day, security): HTTPS there, else the PC. */
+/** The note for a setting a phone changes only over a secure transport (profile, day, security): HTTPS there, else the owner's. */
 export function settingsLockNote(): string {
-  return session.value?.kind === 'device' && !session.value.secure ? HTTPS_NOTE : PC_NOTE;
+  return session.value?.kind === 'device' && !session.value.secure ? HTTPS_NOTE : OWNER_NOTE;
 }

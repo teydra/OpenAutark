@@ -20,7 +20,7 @@
 // F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods registered `person` (the
 // same one handler) or with a person variant (`addPerson`: the tasks, the shared pane, speech and messages.send with rules
 // of their own; push and chats.direct with the owner's same body); everything else is closed to people. F13: `ceo` is open only to a person whose scope carries the role
-// 'ceo' (people/service.ts authenticate), over a secure transport where it says `personSecure`.
+// 'ceo' (people/service.ts authenticate).
 // Owns: handler/registration types, the call rule and its check (scopeDenial). Never: business logic (handlers delegate to
 // RuntimeServices / RpcExtras), or runs a person's handler for an external agent.
 
@@ -44,8 +44,6 @@ export interface MethodSpec {
    * handler – it works through who calls (rpc/actor.ts) instead of a second variant (`addPerson`, `addExternal`).
    */
   person?: 'member' | 'ceo';
-  /** A person reaches it over a secure transport only (an answer that must not be read on the way – P5 removed the CEO's invites, its first use). `secure` is the owner's phones' rule. */
-  personSecure?: true;
   external?: true;
 }
 
@@ -54,8 +52,6 @@ export interface CallRule {
   secure?: true;
   /** F-52: people of the organisation reach the person variant; F13 'ceo': only a CEO. */
   person?: 'member' | 'ceo';
-  /** F13: the person variant over a secure transport only (its own statement – addPerson `secure`). */
-  personSecure?: true;
   /** C8: external agents reach the external variant (their own chat only). */
   external?: true;
   /** A method that exists for people only: the owner's side has no handler for it. */
@@ -89,8 +85,8 @@ export class HandlerTable {
   /** C8: what an external agent's call runs, per method (its own checks, never the person's handler). */
   private readonly externals = new Map<string, Handler<MethodName>>();
   private readonly merged = new Map<string, HandlerEntry>();
-  /** F-52: what a person's call runs, per method (its own checks, never the owner's handler); F13 `ceo`: only for a CEO person. */
-  private readonly persons = new Map<string, { handler: Handler<MethodName>; ceo?: true; secure?: true }>();
+  /** F-52: what a person's call runs, per method (its own checks, never the owner's handler). */
+  private readonly persons = new Map<string, Handler<MethodName>>();
   /** What each method declared for an owner session that is not the person (rpc-guard.ts reads it). */
   private readonly needs = new Map<string, RpcNeed>();
 
@@ -103,7 +99,7 @@ export class HandlerTable {
     const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
     const rule: CallRule = {
       ...(spec.secure ? { secure: true as const } : {}), ...(spec.external ? { external: true as const } : {}),
-      ...(spec.person ? { person: spec.person, ...(spec.personSecure ? { personSecure: true as const } : {}) } : {}),
+      ...(spec.person ? { person: spec.person } : {}),
     };
     this.entries.set(method, { handler: checked, rule, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it
@@ -118,12 +114,11 @@ export class HandlerTable {
 
   /**
    * F-52: the person variant of `method` (registered before or after the method itself; a method may also exist for people
-   * only – then the owner's call is refused). F13 `options.ceo`: open only to a CEO person; `options.secure`: over a secure
-   * transport only.
+   * only – then the owner's call is refused). A method only a CEO reaches is registered `person: 'ceo'` with its one handler.
    */
-  addPerson<M extends MethodName>(method: M, handler: Handler<M>, options: { ceo?: true; secure?: true } = {}): void {
+  addPerson<M extends MethodName>(method: M, handler: Handler<M>): void {
     if (this.persons.has(method) || this.entries.get(method)?.rule.person) throw new Error(`Person RPC variant registered twice: ${method}`);
-    this.persons.set(method, { handler: handler as unknown as Handler<MethodName>, ...(options.ceo ? { ceo: true as const } : {}), ...(options.secure ? { secure: true as const } : {}) });
+    this.persons.set(method, handler as unknown as Handler<MethodName>);
     this.merged.delete(method);
   }
 
@@ -140,9 +135,9 @@ export class HandlerTable {
         : entry ?? { rule: { personOnly: true }, handler: refuse };
       both = person
         ? {
-          rule: { ...base.rule, person: person.ceo ? 'ceo' : 'member', ...(person.secure ? { personSecure: true as const } : {}) },
+          rule: { ...base.rule, person: 'member' },
           ...(base.params ? { params: base.params } : {}),
-          handler: (params, ctx) => (ctx.scope.kind === 'person' ? person.handler(params, ctx) : base.handler(params, ctx)),
+          handler: (params, ctx) => (ctx.scope.kind === 'person' ? person(params, ctx) : base.handler(params, ctx)),
         }
         : base;
       this.merged.set(method, both);
@@ -199,10 +194,9 @@ export function scopeDenial(rule: CallRule, scope: ClientScope): 'scope' | 'inse
   switch (scope.kind) {
     case 'owner': return undefined;
     case 'device': return rule.personOnly ? 'scope' : transport(rule.secure);
-    case 'person': // F-52; F13: a `ceo` variant only for a CEO person; the variant's own transport rule
+    case 'person': // F-52; F13: a `ceo` method only for a CEO person
       if (!rule.person) return 'scope';
-      if (rule.person === 'ceo' && scope.role !== 'ceo') return 'scope';
-      return transport(rule.personSecure);
+      return rule.person === 'ceo' && scope.role !== 'ceo' ? 'scope' : undefined;
     case 'external': return rule.external ? undefined : 'scope'; // C8: only external variants
     default: return 'scope'; // peers/agents never use the client RPC surface
   }
