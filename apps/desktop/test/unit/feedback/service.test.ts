@@ -56,7 +56,7 @@ test('redaction removes keys, tokens, passwords, e-mail addresses and user names
     assert.equal(out.includes(leaked), false, `${leaked} leaked: ${out}`);
   }
   assert.match(out, /C:\\Users\\\[user\]\\AppData/);
-  assert.match(out, /state=ok/);
+  assert.match(out, /state=\[redacted\]/, 'Einfach-Runde 2 point 11: one rule – an OAuth state is hidden here as in the side tabs');
   assert.match(out, /order 1234567890123/);
   assert.equal(redactText(out), out);
 });

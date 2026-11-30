@@ -1,0 +1,101 @@
+// The one rule for what is a secret by its name (Einfach-Runde 2 point 11, 30.11.2026). Six masks had drifted apart:
+// `otp`, `nonce` and `state` were hidden in the person's side tabs but shown in an agent's own browser. Now every place
+// asks here, naming where the name stands – one word list, each word with the narrowest place it counts in (and so in
+// every wider one):
+//   - 'address': a query or fragment key of a web address. Widest: also the words that carry a one-time credential in a
+//     web flow (OAuth `code`, `state`, `nonce`, a `sid`, a `sig`) – an address loses nothing by hiding one more value;
+//   - 'web': a name others wrote – a header, a field of a page's JSON body, a pair of an .env or config file: also `key`,
+//     `pass`, `auth`, `session`, `salt`, `dsn`, `webhook`, `pin` … (a COUNTRY_CODE pair stays a setting);
+//   - 'app': a field name of the app's own data (the log) and a "name: value" in free text: only the words that name a
+//     secret everywhere – the log keeps an error `code`, a `state`, a model `pin` or a `sessionId` readable.
+// A name is split into words (camelCase, snake_case, kebab-case, dots); a word, or two neighbours joined, is a word of
+// the list or ends in one (accesstoken, clientsecret, setcookie, phpsessid). A form field's label is prose with its own
+// rule beside this one (secret-places.ts isSecretLabel – the side tabs use it now too, as the agents' browser does).
+// Owns: the word list, isSecretName and the masks built on it (maskUrl, hasSecretParam, maskFields, maskJsonText,
+// SECRET_TEXT_KEY). Never: decides what is shown at all – allow lists (devtools SAFE_HEADERS) and shape checks
+// (credential-shaped values, key patterns – token-patterns.ts) stay with their owners.
+
+export type SecretPlace = 'address' | 'web' | 'app';
+
+const RANK: Record<SecretPlace, number> = { app: 0, web: 1, address: 2 };
+/** Each word with the narrowest place it counts in (it counts in every wider one too). */
+const WORD_PLACE = new Map<string, SecretPlace>([
+  ...['token', 'tokens', 'secret', 'secrets', 'password', 'passwords', 'passwd', 'passwort', 'kennwort', 'passphrase', 'passcode', 'pwd', 'apikey',
+    'accesskey', 'privatekey', 'authorization', 'cookie', 'cookies', 'credential', 'credentials', 'cipher', 'ciphertext', 'jwt', 'bearer', 'otp'].map((word) => [word, 'app'] as const),
+  ...['key', 'pass', 'auth', 'session', 'sessionid', 'signature', 'salt', 'dsn', 'webhook', 'pat', 'private', 'cert', 'refresh', 'csrf', 'xsrf',
+    'pin', 'cvc', 'cvv'].map((word) => [word, 'web'] as const),
+  ...['code', 'state', 'nonce', 'sid', 'sig'].map((word) => [word, 'address'] as const),
+]);
+/** A longer word that ends in one of these counts like it (accesstoken, clientsecret, setcookie, xapikey, phpsessid, authcode). */
+const ENDINGS = ['token', 'secret', 'password', 'passwd', 'pwd', 'apikey', 'cookie', 'credential', 'sessionid', 'key', 'auth', 'signature', 'code', 'state', 'nonce', 'sid'];
+const counts = (word: string, place: SecretPlace): boolean => {
+  const where = WORD_PLACE.get(word);
+  return where !== undefined && RANK[where] <= RANK[place];
+};
+
+/** The name's words, lower case: "apiKey" → api key, "X-CSRF-Token" → x csrf token, "client_secret" → client secret. */
+function wordsOf(name: string): string[] {
+  return name.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+const matches = (word: string, place: SecretPlace): boolean =>
+  counts(word, place) || ENDINGS.some((end) => word.length > end.length && word.endsWith(end) && counts(end, place));
+
+/** Whether a value under this name is a secret where it stands (see the header for the three places). */
+export function isSecretName(name: string, place: SecretPlace): boolean {
+  const words = wordsOf(name);
+  return words.some((word, index) => matches(word, place) || (index > 0 && matches(`${words[index - 1]}${word}`, place)));
+}
+
+/** The WHATWG URL parts used here (shared has no DOM or Node types; every layer's runtime has the global). */
+interface UrlParts {
+  username: string; password: string; hash: string; readonly href: string;
+  readonly searchParams: { keys(): Iterable<string>; set(name: string, value: string): void };
+}
+declare const URL: new (input: string) => UrlParts;
+
+const HIDDEN = 'hidden';
+
+/** Whether a fragment like "#access_token=…&state=…" holds a secret parameter. */
+function secretFragment(hash: string): boolean {
+  if (!/[=&]/.test(hash)) return false;
+  return hash.replace(/^#/, '').split(/[&;]/).some((part) => isSecretName(part.split('=')[0] ?? '', 'address'));
+}
+
+/**
+ * The address without user info and with the value of every secret query parameter replaced by "hidden"; a fragment
+ * with a secret parameter becomes "#hidden". An address that is no URL comes back as it is (callers cut it).
+ */
+export function maskUrl(raw: string): string {
+  let url: UrlParts;
+  try { url = new URL(raw); } catch { return raw; }
+  url.username = '';
+  url.password = '';
+  for (const key of [...url.searchParams.keys()]) if (isSecretName(key, 'address')) url.searchParams.set(key, HIDDEN);
+  if (url.hash && secretFragment(url.hash)) url.hash = HIDDEN;
+  return url.href;
+}
+
+/** Whether the query (`?a=1&b=2`) or fragment of an address holds a secret parameter (a kept address drops both then). */
+export function hasSecretParam(search: string, hash = ''): boolean {
+  const query = search.replace(/^\?/, '');
+  return (query !== '' && query.split(/[&;]/).some((part) => part.includes('=') && isSecretName(part.split('=')[0], 'address'))) || secretFragment(hash);
+}
+
+/** `fields` (headers, a record of values) with the value of every secret name replaced by `mark` (one level). */
+export function maskFields(fields: Readonly<Record<string, unknown>>, place: SecretPlace, mark = '[hidden]'): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, isSecretName(name, place) ? mark : value]));
+}
+
+/** A JSON text (a page's request or response body) with the string value of every secret field hidden. */
+export function maskJsonText(body: string): string {
+  return body.replace(/"([\w.-]{1,80})"(\s*:\s*)"(?:[^"\\]|\\.)*"/g, (all, name: string, colon: string) => (isSecretName(name, 'web') ? `"${name}"${colon}"[hidden]"` : all));
+}
+
+/**
+ * The source of a regular expression for the name in "<name>: value" / "<name>=value" in free text: the 'app' words
+ * (prose keeps an exit code or a state) without their plurals ("tokens: 1200" is a count), longest first, "api_key" /
+ * "api-key" written either way.
+ */
+export const SECRET_TEXT_KEY = `[\\w-]*(?:${[...WORD_PLACE].filter(([word, place]) => place === 'app' && !(word.endsWith('s') && WORD_PLACE.has(word.slice(0, -1))))
+  .map(([word]) => word).sort((a, b) => b.length - a.length).map((word) => word.replace(/^(api|access|private)(key)$/, '$1[_-]?$2')).join('|')})`;

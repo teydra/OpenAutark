@@ -1,13 +1,14 @@
 // browser.console / browser.network in an agent's own browser: per tab, from the moment
 // sessions.ts tracks it, the newest console messages (with uncaught page errors) and requests in two
 // small ring buffers, filled by Playwright's page events (no polling, nothing stored on disk).
-// Decisions: addresses lose the values of query parameters that look like credentials (token, key,
-// secret, password, auth, session, sig, code); a request's details show only harmless headers
-// (SAFE_HEADERS – cookie, set-cookie, authorization and every other header never leave); a response body
+// Decisions: addresses lose the values of query parameters that name a secret (shared/secrets/secret-names.ts – the
+// same rule as the person's side tabs: token, key, code, state, nonce, otp …) and their fragment; a request's details
+// show only harmless headers (SAFE_HEADERS – cookie, set-cookie, authorization and every other header never leave); a response body
 // is read on request only, text types only, at most BODY_MAX characters; the tool output passes the vault's redaction.
 // Owns: the buffers, the event wiring and those cuts. Never: request interception, header values
 // outside SAFE_HEADERS, or bodies of binary responses.
 
+import { maskUrl } from '../../shared/secrets/secret-names.ts';
 import type { PageLike } from './page.ts';
 
 export const CONSOLE_MAX = 200;
@@ -20,7 +21,6 @@ const URL_MAX = 300;
 export const SAFE_HEADERS: ReadonlySet<string> = new Set([
   'content-type', 'content-length', 'content-encoding', 'cache-control', 'etag', 'last-modified', 'location', 'access-control-allow-origin', 'retry-after',
 ]);
-const SECRET_PARAM = /token|key|secret|pass|auth|session|sig|code|credential/i;
 
 export interface ConsoleEntry { type: string; text: string; source?: string; at: number }
 export interface NetworkEntry {
@@ -33,15 +33,10 @@ interface ResponseLike { status(): number; headers?(): Record<string, string>; t
 interface ConsoleLike { type(): string; text(): string; location?(): { url?: string; lineNumber?: number } }
 type Listen = (event: string, listener: (payload: unknown) => void) => unknown;
 
-/** An address without the values of query parameters that look like credentials. */
+/** An address without user info, fragment and the values of secret query parameters (shared/secrets/secret-names.ts). */
 export function safeUrl(raw: string): string {
-  let url: URL;
-  try { url = new URL(raw); } catch { return raw.slice(0, URL_MAX); }
-  for (const key of [...url.searchParams.keys()]) if (SECRET_PARAM.test(key)) url.searchParams.set(key, '…');
-  url.hash = '';
-  url.username = '';
-  url.password = '';
-  return url.href.slice(0, URL_MAX);
+  const masked = maskUrl(raw);
+  return masked.replace(/#.*$/, '').slice(0, URL_MAX);
 }
 
 export function safeHeaders(headers: Record<string, string> | undefined): Record<string, string> {

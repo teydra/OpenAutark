@@ -246,7 +246,7 @@ export class SubconsciousImpl implements Subconscious {
   /**
    * One info event of a call: what it did, the model that answered and its tokens (all input, the cached part of it, output), its time.
    * The counts sit under `use` with keys the log's safety net leaves alone: a key with "token" in its name is written as
-   * '[redacted]' (system/log.ts SECRET_KEY) – measured 18.11.2026 on the first real run, every count of this line was.
+   * '[redacted]' (system/log.ts → shared/secrets/secret-names.ts) – measured 18.11.2026 on the first real run, every count of this line was.
    */
   private logRoute(agentId: string, wake: string, outcome: string, ms: number, did: { hints?: number }, use: Partial<CallUse>): void {
     const tokens = use.usage ? { use: { input: use.usage.inputTokens, cached: cachedInput(use.usage), output: use.usage.outputTokens } } : {};

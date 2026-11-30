@@ -10,6 +10,7 @@ import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSyn
 import path from 'node:path';
 import type { Clock, Logger } from '../contracts.ts';
 import { redactText } from '../../shared/secrets/redact-text.ts';
+import { isSecretName } from '../../shared/secrets/secret-names.ts';
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
 const ORDER: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
@@ -24,7 +25,8 @@ export interface FileLoggerOptions {
   console?: boolean; // mirror to console (dev)
 }
 
-const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|cookie|cipher|private[_-]?key)/i;
+/** A field of the app's own data whose value is a secret (shared/secrets/secret-names.ts, place 'app': an error code stays readable). */
+const secretKey = (key: string): boolean => isSecretName(key, 'app');
 const MAX_STRING = 2000;
 
 /** Replaces values of secret-looking keys and caps long strings (recursive, bounded depth). */
@@ -36,7 +38,7 @@ export function redact(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.slice(0, 50).map((item) => redact(item, depth + 1));
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
-    out[key] = SECRET_KEY.test(key) && item !== undefined && item !== null && typeof item !== 'boolean' ? '[redacted]' : redact(item, depth + 1);
+    out[key] = secretKey(key) && item !== undefined && item !== null && typeof item !== 'boolean' ? '[redacted]' : redact(item, depth + 1);
   }
   return out;
 }
@@ -64,7 +66,7 @@ export class ProblemRing {
     const fields: Record<string, string | number | boolean> = {};
     if (data && typeof data === 'object' && !Array.isArray(data)) {
       for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-        if (SECRET_KEY.test(key) || key.length > 24) continue;
+        if (secretKey(key) || key.length > 24) continue;
         const text = typeof value === 'string' ? redactText(value).replace(/\s+/g, ' ').slice(0, 60) : typeof value === 'number' || typeof value === 'boolean' ? value : undefined;
         if (text === undefined || text === '[redacted]' || text === '[…]') continue;
         used += key.length + String(text).length + 3;
