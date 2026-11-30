@@ -1,8 +1,9 @@
 // B-072: companies.list and companies.open, the companies on this PC (shared/model/companies.ts) for the profile menu and
 // for agents (wf call companies.list). The list comes from the data folders (runtime/root/companies.ts); opening one is
 // main's (host op company.open, main/companies.ts). B-075: the list names the current company's role and linked PCs, and
-// companies.tool runs one agent tool here for an agent of another company on this PC (tools/builtin/companies.ts). Owner
-// scope: all are about this PC (another company's runtime calls with this one's owner token, over loopback).
+// companies.tool runs one agent tool here for an agent of another company on this PC (tools/builtin/companies.ts) – only
+// for that runtime over loopback with this company's owner token, never a phone or browser. The others are about this PC
+// and the owner's phones reach them over a secure transport (Einfach-Runde 2: the rules apply to everyone).
 // 16.11.2026: companies.list with facts (each other company's own, for Settings › General › Companies), companies.remove
 // (main takes it off this PC: main/company-remove.ts), companies.export (this one here, another one by itself over
 // loopback) and companies.import (portability/company.ts). 20.11.2026 (owner: "austreten"): the company taken off is this
@@ -41,14 +42,14 @@ function absolute(o: Record<string, unknown>, key: string): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('companies.list', 'open', async (params, ctx) => {
+  table.add('companies.list', { agent: 'open', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['facts']);
     const { app } = ctx.services.host;
     const companies = withOwnFacts(ctx.services, listCompanies(app));
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
-  table.add('companies.remove', crossCompany, async (params, ctx) => {
+  table.add('companies.remove', { agent: crossCompany, secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     if (!('id' in o)) bad('id', 'a company id from companies.list, or null for the first company');
@@ -61,7 +62,7 @@ export function register(table: HandlerTable): void {
     const name = all.find((item) => item.id === id)?.label;
     return host.removeCompany({ id, ...(name ? { name } : {}) });
   });
-  table.add('companies.export', 'person-secure', async (params, ctx) => {
+  table.add('companies.export', { agent: 'person-secure', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'dir']);
     const dir = absolute(o, 'dir');
@@ -76,12 +77,12 @@ export function register(table: HandlerTable): void {
     const name = entry?.label ?? ctx.services.settings.get().profile?.company ?? '';
     return exportCompany(ctx.services, (folder) => ctx.extras.portability.backup(folder), dir, name);
   });
-  table.add('companies.import', 'setup', (params, ctx) => {
+  table.add('companies.import', { agent: 'setup', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['path']);
     return importCompany(ctx.services, absolute(o, 'path'));
   });
-  table.add('companies.open', 'setup', (params, ctx) => {
+  table.add('companies.open', { agent: 'setup', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'create', 'start']);
     const id = o.id === undefined ? null : companyId(o.id);
@@ -91,7 +92,8 @@ export function register(table: HandlerTable): void {
     if (!host.openCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
     return host.openCompany(create ? { id, create, ...(start ? { start } : {}) } : { id });
   });
-  table.add('companies.tool', 'setup', async (params, ctx) => {
+  table.add('companies.tool', { agent: 'setup', secure: true }, async (params, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', "companies.tool carries another company's tool calls on this PC over loopback; a phone or browser asks an agent instead.");
     const o = input(params);
     onlyKeys(o, ['name', 'args', 'agentId', 'agentName', 'runId', 'mode', 'from']);
     const call = {

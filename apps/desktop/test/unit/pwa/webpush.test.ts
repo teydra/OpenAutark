@@ -6,7 +6,6 @@ import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
 import { PushService, pushTarget } from '../../../src/runtime/pwa/push.ts';
 import type { PushMessage } from '../../../src/runtime/pwa/push.ts';
 import { TokenService } from '../../../src/runtime/pwa/tokens.ts';
-import type { DeviceCapability } from '../../../src/runtime/pwa/tokens.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { ManualClock, fakeHost, memoryDb, silentLog } from '../devices/fakes.ts';
 

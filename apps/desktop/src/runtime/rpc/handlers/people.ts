@@ -27,8 +27,6 @@ import { currentCaller } from '../caller.ts';
 import { id, input, onlyKeys, optNum, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-/** B-084 (D6): device administration for my phone on a secure transport, like the PC. */
-const DEVICE_ADMIN = { capability: 'settings', secure: true } as const;
 
 export function peopleOf(services: RuntimeServices): PeopleService {
   if (!services.people) throw new WorkforceError('unavailable', 'People are not available on this PC.');
@@ -57,24 +55,24 @@ function chatsOf(services: RuntimeServices, personId: string): PersonChat[] {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- the owner (admin)
-  table.add('people.list', 'open', (_params, ctx) => peopleOf(ctx.services).list(), { capability: 'todo' }); // the owner's own phones name people too
-  table.add('people.save', 'setup', (params, ctx) => peopleOf(ctx.services).save(saveInput(params))); // F13: with the role
-  table.add('people.invite', 'person', (params, ctx) => peopleOf(ctx.services).invite(id(input(params))), DEVICE_ADMIN);
-  table.add('people.closeInvite', 'setup', (params, ctx) => { peopleOf(ctx.services).closeInvite(id(input(params))); return { ok: true }; }, DEVICE_ADMIN);
-  table.add('people.revoke', 'setup', (params, ctx) => peopleOf(ctx.services).revoke(id(input(params))));
-  table.add('people.remove', 'setup', (params, ctx) => { peopleOf(ctx.services).remove(id(input(params))); return { ok: true }; }); // F14: one who never joined
-  table.add('people.removeDevice', 'setup', (params, ctx) => {
+  table.add('people.list', { agent: 'open' }, (_params, ctx) => peopleOf(ctx.services).list()); // the owner's own phones name people too
+  table.add('people.save', { agent: 'setup', secure: true }, (params, ctx) => peopleOf(ctx.services).save(saveInput(params))); // F13: with the role
+  table.add('people.invite', { agent: 'person', secure: true }, (params, ctx) => peopleOf(ctx.services).invite(id(input(params))));
+  table.add('people.closeInvite', { agent: 'setup', secure: true }, (params, ctx) => { peopleOf(ctx.services).closeInvite(id(input(params))); return { ok: true }; });
+  table.add('people.revoke', { agent: 'setup', secure: true }, (params, ctx) => peopleOf(ctx.services).revoke(id(input(params))));
+  table.add('people.remove', { agent: 'setup', secure: true }, (params, ctx) => { peopleOf(ctx.services).remove(id(input(params))); return { ok: true }; }); // F14: one who never joined
+  table.add('people.removeDevice', { agent: 'setup', secure: true }, (params, ctx) => {
     const o = input(params);
     return peopleOf(ctx.services).removeDevice(id(o), id(o, 'deviceId'));
   });
-  table.add('people.audit', 'open', (params, ctx) => {
+  table.add('people.audit', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     return peopleOf(ctx.services).audit(id(o), optNum(o, 'limit', { min: 1, max: 500 }));
   });
-  table.add('people.chats', 'open', (params, ctx) => { const personId = id(input(params)); peopleOf(ctx.services).require(personId); return chatsOf(ctx.services, personId); });
+  table.add('people.chats', { agent: 'open', secure: true }, (params, ctx) => { const personId = id(input(params)); peopleOf(ctx.services).require(personId); return chatsOf(ctx.services, personId); });
 
   // ---------------------------------------------------------------- tokenless joining (rpc/tokenless.ts serves these)
-  table.add('people.join', 'setup', (params, ctx) => {
+  table.add('people.join', { agent: 'setup', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['ticket', 'code', 'name']);
     const ticket = optText(o, 'ticket', { max: 200 });
@@ -82,7 +80,7 @@ export function register(table: HandlerTable): void {
     if (ticket === undefined && code === undefined) throw new WorkforceError('bad_request', 'Open the invite link, scan its QR code or enter its code.');
     return peopleOf(ctx.services).join({ ticket, code, name: optText(o, 'name', { max: 60, allowEmpty: true }), remote: currentCaller()?.remote });
   });
-  table.add('people.awaitJoin', 'open', (params, ctx) => peopleOf(ctx.services).awaitJoin(optText(input(params), 'ticket', { max: 200 }) ?? '', ctx.signal));
+  table.add('people.awaitJoin', { agent: 'open', secure: true }, (params, ctx) => peopleOf(ctx.services).awaitJoin(optText(input(params), 'ticket', { max: 200 }) ?? '', ctx.signal));
 
   // ---------------------------------------------------------------- what a person's device may call
   registerPersonBase(table);

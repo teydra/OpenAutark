@@ -9,7 +9,7 @@ import { id, input, onlyKeys, optBool, optOneOf, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {
-  table.add('references.remember', 'open', (params, ctx) => {
+  table.add('references.remember', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['messageId', 'why', 'whyKind', 'keepExample', 'situation', 'audience']);
     return rememberWhy(ctx.services, {
@@ -17,5 +17,5 @@ export function register(table: HandlerTable): void {
       whyKind: optOneOf(o, 'whyKind', ['reason', 'goal', 'exception', 'style'] as const), keepExample: optBool(o, 'keepExample'),
       situation: optText(o, 'situation', { max: 300, allowEmpty: true }), audience: optText(o, 'audience', { max: 120, allowEmpty: true }),
     }, HUMAN_ID);
-  }, { capability: 'chat' });
+  });
 }

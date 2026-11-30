@@ -1,23 +1,41 @@
-// RPC handler: `session.info` – who this connection is (owner or device), its capabilities,
-// whether its transport is secure and exactly which methods it may call, computed from the
-// handler table with the same rule the server enforces (table.ts `allowedScope`). The UI gates
-// its controls with it instead of guessing from the platform.
+// RPC handler: `session.info` – who this connection is (owner or device), whether its transport is secure, exactly which
+// methods it may call and which it could call over a secure transport only (`insecure`: the interface says "Open the HTTPS
+// address" there), computed from the handler table with the rule the server enforces (table.ts scopeDenial). The UI gates
+// its controls with it instead of guessing from the platform or keeping a list of its own (Einfach-Runde 2).
 // Owns: that projection. Never: grants anything – the server still checks every call.
 
 import type { MethodName, SessionInfo } from '../../../shared/api/methods.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
-import { allowedScope, capabilitiesOf, secureScope } from '../table.ts';
+import { scopeDenial, secureScope } from '../table.ts';
 import type { HandlerTable } from '../table.ts';
+
+/** The old capability list older interfaces check (shared/api/methods-devices.ts SessionInfo.capabilities). */
+export const OLD_CAPABILITIES: Readonly<Record<'owner' | 'device' | 'person', readonly string[]>> = {
+  owner: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'],
+  device: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'],
+  person: ['todo', 'chat', 'tasks'],
+};
+
+/** The methods `scope` may call, and those it could call over a secure transport only; `also` narrows the allowed ones. */
+export function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: string) => boolean = () => true): Pick<SessionInfo, 'allowedMethods' | 'insecure'> {
+  const allowedMethods: string[] = [];
+  const insecure: string[] = [];
+  for (const method of table.methods()) {
+    const entry = table.get(method);
+    if (!entry) continue;
+    const denial = scopeDenial(entry.rule, scope);
+    if (denial === undefined && also(method)) allowedMethods.push(method);
+    else if (denial === 'insecure') insecure.push(method);
+  }
+  return { allowedMethods: allowedMethods as MethodName[], insecure: insecure as MethodName[] };
+}
 
 /** The session as `scope` sees it on this table. */
 export function sessionInfo(table: HandlerTable, scope: ClientScope): SessionInfo {
-  const allowedMethods = table.methods().filter((method) => {
-    const entry = table.get(method);
-    return entry !== undefined && allowedScope(entry.scope, scope);
-  }) as MethodName[];
-  return { kind: scope.kind === 'owner' ? 'owner' : 'device', capabilities: capabilitiesOf(scope), secure: secureScope(scope), allowedMethods };
+  const kind = scope.kind === 'owner' ? 'owner' : 'device';
+  return { kind, secure: secureScope(scope), ...methodsFor(table, scope), capabilities: OLD_CAPABILITIES[kind] };
 }
 
 export function register(table: HandlerTable): void {
-  table.add('session.info', 'open', (_params, ctx) => sessionInfo(table, ctx.scope), 'any');
+  table.add('session.info', { agent: 'open' }, (_params, ctx) => sessionInfo(table, ctx.scope));
 }

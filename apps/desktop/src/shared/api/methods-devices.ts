@@ -9,7 +9,6 @@
 import type { AwayReason, Device, PushConfig, PwaState } from '../model/devices.ts';
 import type { Settings } from '../model/system.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
-import type { DeviceCapability } from './protocol.ts';
 import type { MethodName } from './methods.ts';
 
 declare module '../api/methods.ts' {
@@ -56,14 +55,22 @@ declare module '../api/methods.ts' {
   }
 }
 
-/** Result of `session.info`: computed from the handler table for the caller's scope. */
+/**
+ * Result of `session.info`: computed from the handler table for the caller's scope with the rule the server enforces
+ * (each method's `who`, rpc/table.ts) – the interface gates its controls with it and keeps no list of its own.
+ */
 export interface SessionInfo {
   kind: 'owner' | 'device' | 'person'; // person: a person of the organisation (shared/model/people.ts)
-  /** The device's capabilities (the owner holds all of them). */
-  capabilities: DeviceCapability[];
   /** Loopback, local https proxy or tailnet. */
   secure: boolean;
   allowedMethods: MethodName[];
+  /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.24. */
+  insecure?: MethodName[];
+  /**
+   * The old capability list, fixed per kind – sent for interfaces before 0.3.24, which still check it (a phone app carries
+   * its own interface); this interface never reads it. It goes once no supported interface reads it.
+   */
+  capabilities?: readonly string[];
 }
 
 /** A device asking to join (people.join – an employee's phone): `ticket` is the page's secret for the wait, `code` the match code. */

@@ -138,7 +138,7 @@ test('REVIEW-2 5/11: links that mint a person session are the person\'s in every
     db: { get: (_sql: string, args: unknown[]) => (args[0] === 'tk_apr' ? { client_id: 'apr:req_1' } : { client_id: null }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, declaredNeed(method), (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, { agent: declaredNeed(method), secure: true }, (() => { ran.push(method); return { ok: true }; }) as never);
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
@@ -156,7 +156,7 @@ test('REVIEW-2 10: a person\'s join is admitted only by the person (or the runti
   assert.equal(mayAdmit(WINDOW), true);
   assert.equal(mayAdmit(AGENT), false, 'an agent\'s wf');
   assert.equal(mayAdmit({ kind: 'owner' }), false, 'a runtime.json token');
-  assert.equal(mayAdmit({ kind: 'device', deviceId: 'd', capabilities: ['todo', 'settings'], secure: true }), false, 'a phone, as before');
+  assert.equal(mayAdmit({ kind: 'device', deviceId: 'd', secure: true }), false, 'a phone, as before');
 });
 
 test('REVIEW-2 4: a linked PC older than GATES_FORWARDED_FROM (or of unknown version) gets its calls gated here first', async () => {

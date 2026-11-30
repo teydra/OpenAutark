@@ -7,15 +7,17 @@ import '../../../shared/api/methods-rpc.ts';
 import type { RpcMethodInfo, RpcMethodList } from '../../../shared/api/methods-rpc.ts';
 import { METHOD_DOCS, TYPE_DOCS } from '../method-docs.generated.ts';
 import { input, onlyKeys, optText } from '../params.ts';
-import type { HandlerTable, ScopeRule } from '../table.ts';
+import type { CallRule, HandlerTable } from '../table.ts';
+import type { RpcNeed } from '../../security/rpc-needs.ts';
 
 const namesIn = (text: string): string[] => [...new Set(text.match(/\b[A-Z]\w*\b/g) ?? [])].filter((name) => Object.hasOwn(TYPE_DOCS, name));
 
-function whoOf(rule: ScopeRule): Pick<RpcMethodInfo, 'who' | 'connector' | 'person'> {
-  if (typeof rule === 'string') return { who: rule };
-  if ('person' in rule) return { ...whoOf(rule.base), person: true };
-  if ('allCapabilities' in rule) return { who: rule.allCapabilities.join(' + ') };
-  return { who: rule.capability, ...(rule.external ? { connector: true as const } : {}) };
+/** The method's statement as a program reads it: the agent rule, the transport rule and the other kinds of caller it is open to. */
+function whoOf(rule: CallRule, need: RpcNeed | undefined): Pick<RpcMethodInfo, 'agent' | 'secure' | 'connector' | 'person'> {
+  return {
+    agent: need === undefined ? 'none' : typeof need === 'function' ? 'depends' : need, ...(rule.secure ? { secure: true as const } : {}),
+    ...(rule.external ? { connector: true as const } : {}), ...(rule.person ? { person: rule.person } : {}),
+  };
 }
 
 /** The named types `methods` use, the types those use included. */
@@ -36,7 +38,7 @@ export function methodList(table: HandlerTable, match?: string): RpcMethodList {
     const entry = table.get(name);
     if (!entry) return [];
     const doc = METHOD_DOCS[name];
-    return [{ name, params: doc?.params ?? 'unknown', ...(doc?.note ? { note: doc.note } : {}), ...whoOf(entry.scope) }];
+    return [{ name, params: doc?.params ?? 'unknown', ...(doc?.note ? { note: doc.note } : {}), ...whoOf(entry.rule, table.needOf(name)) }];
   });
   const wanted = match?.trim().toLowerCase();
   if (!wanted) return { methods: all };
@@ -45,9 +47,9 @@ export function methodList(table: HandlerTable, match?: string): RpcMethodList {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('rpc.methods', 'open', (params) => {
+  table.add('rpc.methods', { agent: 'open' }, (params) => {
     const o = input(params);
     onlyKeys(o, ['match']);
     return methodList(table, optText(o, 'match', { max: 100 }));
-  }, 'any');
+  });
 }

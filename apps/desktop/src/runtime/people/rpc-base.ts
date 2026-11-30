@@ -13,13 +13,14 @@
 // with agents.instructions – the owner's own agents' not: rpc-ceo.ts).
 // Owns: these person variants (table.addPerson). Never: runs the owner's handler for a person.
 
-import type { MethodName, SessionInfo } from '../../shared/api/methods.ts';
+import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
 import { bad, id, input, onlyKeys, optBool, optText } from '../rpc/params.ts';
 import { isTopic } from '../rpc/scopes.ts';
-import { allowedScope, type HandlerContext, type HandlerTable } from '../rpc/table.ts';
+import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
+import { methodsFor, OLD_CAPABILITIES } from '../rpc/handlers/session.ts';
 import { maySeeSpace, mayUseAgent, visibleAgents } from './access.ts';
 import { personActivity, personMaySubscribe } from './events.ts';
 import { allActivity } from '../chat/live.ts';
@@ -52,12 +53,9 @@ function topicsOf(params: unknown): Topic[] {
 export function registerPersonBase(table: HandlerTable): void {
   table.addPerson('session.info', (_params, ctx) => {
     const person = caller(ctx);
-    const allowedMethods = table.methods().filter((method) => {
-      const entry = table.get(method);
-      return entry !== undefined && allowedScope(entry.scope, ctx.scope) && (method !== 'chats.create' || person.scopes.startChats);
-    }) as MethodName[];
     const info: SessionInfo = {
-      kind: 'person', capabilities: ['todo', 'chat', 'tasks'], secure: ctx.scope.kind === 'person' && ctx.scope.secure === true, allowedMethods,
+      kind: 'person', secure: ctx.scope.kind === 'person' && ctx.scope.secure === true, capabilities: OLD_CAPABILITIES.person,
+      ...methodsFor(table, ctx.scope, (method) => method !== 'chats.create' || person.scopes.startChats),
       person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
     };
     return info;

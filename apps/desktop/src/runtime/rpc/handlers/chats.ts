@@ -41,14 +41,13 @@ import { callLogOf, talkerOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
 
-const CHAT = { capability: 'chat' } as const;
 const EFFORTS: readonly Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_BODY = 100_000;
 const MAX_ATTACHMENTS = 20;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
 const SETTINGS_KEYS = ['notifications', 'sound', 'models', 'efforts', 'mode', 'image', 'hiddenFromList', 'modelHints', 'temperatures', 'history', 'parentId'] as const; // modelHints: SG soft model suggestion; temperatures (B-083): the person's temperature suggestion per agent; history (F-52): what people who join later see
 
-/** Chat settings a phone/browser may change depend on its tier (the owner may change all). */
+/** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
   if (ctx.scope.kind !== 'device' || !settings) return;
   if ('hiddenFromList' in settings) {
@@ -178,12 +177,12 @@ function sendAsAgent(ctx: HandlerContext, agentId: string, conversationId: strin
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- chats
-  table.add('chats.list', 'open', (params, ctx) => {
+  table.add('chats.list', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     return ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search: optText(o, 'search', { max: 200, allowEmpty: true }) });
-  }, CHAT);
-  table.add('chats.get', 'open', (params, ctx) => ctx.services.chats.summary(id(input(params))), CHAT);
-  table.add('chats.create', 'open', (params, ctx) => {
+  });
+  table.add('chats.get', { agent: 'open' }, (params, ctx) => ctx.services.chats.summary(id(input(params))));
+  table.add('chats.create', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['title', 'agentIds', 'spaceId', 'firstMessage', 'people']);
     const { chats } = ctx.services;
@@ -195,8 +194,8 @@ export function register(table: HandlerTable): void {
     if (first?.trim()) chats.send({ conversationId: conversation.id, body: first, authorId: HUMAN_ID, authorKind: 'human' });
     rememberConversation(ctx, conversation.id);
     return chats.get(conversation.id) ?? conversation;
-  }, CHAT);
-  table.add('chats.update', 'open', (params, ctx) => {
+  });
+  table.add('chats.update', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'title', 'pinned', 'settings']);
     const settings = settingsOf(o.settings);
@@ -207,44 +206,44 @@ export function register(table: HandlerTable): void {
       delete settings.parentId;
     }
     return ctx.services.chats.update(conversationId, { title: optText(o, 'title', { max: 120 }), pinned: optBool(o, 'pinned'), settings }, HUMAN_ID);
-  }, CHAT);
-  table.add('chats.thread', 'open', (params, ctx) => { // B-078: the thread on a message (found, or opened with its chat's members); a task's own thread
+  });
+  table.add('chats.thread', { agent: 'open' }, (params, ctx) => { // B-078: the thread on a message (found, or opened with its chat's members); a task's own thread
     const o = input(params);
     onlyKeys(o, ['messageId', 'taskId']);
     const taskId = optId(o, 'taskId');
     const thread = taskId ? threadOf(ctx.services, taskId, HUMAN_ID) : openThread(ctx.services, id(o, 'messageId'), HUMAN_ID);
     return ctx.services.chats.summary(thread.id);
-  }, CHAT);
-  table.add('chats.threadNews', 'open', (_params, ctx) => threadNews(ctx.services, HUMAN_ID), CHAT);
-  table.add('chats.members', 'open', (params, ctx) => {
+  });
+  table.add('chats.threadNews', { agent: 'open' }, (_params, ctx) => threadNews(ctx.services, HUMAN_ID));
+  table.add('chats.members', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const change = { add: optIds(o, 'add', 50), remove: optMemberIds(o, 'remove', 50), lead: optId(o, 'lead') };
     return ctx.services.chats.setMembers(id(o), change, HUMAN_ID);
-  }, CHAT);
-  table.add('chats.archive', 'open', (params, ctx) => {
+  });
+  table.add('chats.archive', { agent: 'open' }, (params, ctx) => {
     const conversationId = id(input(params));
     ctx.services.chats.archive(conversationId);
     return { ok: true };
-  }, CHAT);
-  table.add('chats.unarchive', 'open', (params, ctx) => { // C2
+  });
+  table.add('chats.unarchive', { agent: 'open' }, (params, ctx) => { // C2
     const conversationId = id(input(params));
     ctx.services.chats.unarchive(conversationId);
     return { ok: true };
-  }, CHAT);
-  table.add('chats.delete', 'open', (params, ctx) => {
+  });
+  table.add('chats.delete', { agent: 'open', secure: true }, (params, ctx) => {
     const conversationId = id(input(params));
     ctx.services.chats.remove(conversationId);
     return { ok: true };
   });
-  table.add('chats.markRead', 'open', (params, ctx) => {
+  table.add('chats.markRead', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o);
     chatOrThrow(ctx.services, conversationId);
     ctx.services.chats.markRead(conversationId, HUMAN_ID, num(o, 'seq', { min: 0 }));
     rememberConversation(ctx, conversationId);
     return { ok: true };
-  }, CHAT);
-  table.add('chats.search', 'open', (params, ctx) => {
+  });
+  table.add('chats.search', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const query = text(o, 'text', { max: 200 });
     const conversationId = optId(o, 'conversationId');
@@ -254,17 +253,17 @@ export function register(table: HandlerTable): void {
       if (!titles.has(message.conversationId)) titles.set(message.conversationId, chatTitleFor(ctx.services, message.conversationId, HUMAN_ID)); // K2: as the owner sees it
       return { message, conversationTitle: titles.get(message.conversationId)!, snippet };
     });
-  }, CHAT);
+  });
 
   // ---------------------------------------------------------------- messages
-  table.add('messages.list', 'open', (params, ctx) => {
+  table.add('messages.list', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     chatOrThrow(ctx.services, conversationId);
     return ctx.services.chats.messages(conversationId, {
       beforeSeq: optNum(o, 'beforeSeq', { min: 0 }), limit: optNum(o, 'limit', { min: 1, max: 200 }) ?? 60,
     });
-  }, CHAT);
+  });
   addKeysSaved(table, 'messages.send', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'model', 'effort', 'pin', 'clientId', 'speech', 'secrets', 'ultra', 'marks']);
@@ -303,21 +302,21 @@ export function register(table: HandlerTable): void {
     if (chat.settings.hiddenFromList && !chat.settings.system) ctx.services.chats.update(conversationId, { settings: { hiddenFromList: undefined } }, HUMAN_ID);
     rememberConversation(ctx, conversationId);
     return message;
-  }, CHAT);
+  });
   addKeysSaved(table, 'messages.edit', (params, ctx) => {
     const o = input(params);
     const messageId = id(o);
     const body = text(o, 'body', { max: MAX_BODY, multiline: true });
     checkDeviceMessage(ctx, messageId);
     return ctx.services.chats.edit(messageId, body, HUMAN_ID);
-  }, CHAT);
-  table.add('messages.delete', 'open', (params, ctx) => {
+  });
+  table.add('messages.delete', { agent: 'open' }, (params, ctx) => {
     const messageId = id(input(params));
     checkDeviceMessage(ctx, messageId);
     ctx.services.chats.removeMessage(messageId, HUMAN_ID);
     return { ok: true };
-  }, CHAT);
-  table.add('messages.stop', 'open', async (params, ctx) => {
+  });
+  table.add('messages.stop', { agent: 'open' }, async (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     chatOrThrow(ctx.services, conversationId);
@@ -330,8 +329,8 @@ export function register(table: HandlerTable): void {
       ctx.services.log.warn('stopping the splits of a chat failed', { conversationId, error: String(error) });
     }
     return { ok: true };
-  }, CHAT);
-  table.add('messages.retry', 'open', (params, ctx) => {
+  });
+  table.add('messages.retry', { agent: 'open' }, (params, ctx) => {
     const messageId = id(input(params), 'messageId');
     const { chats, org, wakes } = ctx.services;
     const message = chats.message(messageId) ?? notFound('Message', { messageId });
@@ -352,8 +351,8 @@ export function register(table: HandlerTable): void {
       note: `${ctx.services.settings.get().profile.name.trim() || 'The person'} asked me to try again: my answer ${why}.`, coalesceKey: `retry:${messageId}`,
     });
     return { ok: true };
-  }, CHAT);
-  table.add('messages.schedule', 'open', (params, ctx) => {
+  });
+  table.add('messages.schedule', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'body', 'spec', 'mentions', 'priority', 'ultra']);
     const conversationId = id(o, 'conversationId');
@@ -364,7 +363,7 @@ export function register(table: HandlerTable): void {
     const post = scheduledPost(body, { mentions, priority: optOneOf(o, 'priority', POST_PRIORITIES), ultra: optBool(o, 'ultra') === true }); // B-050 K4: 'silent' too; B-057: Ultra suggested
     // The scheduler validates the spec (times, cron syntax, limits).
     return ctx.services.scheduler.create({ ownerId: HUMAN_ID, conversationId, spec: spec as ScheduleSpec, ...post });
-  }, CHAT);
+  });
 
   registerExternalAgents(table); // C8: chats.connectExternal ('manage', secure) and the external agents' variants
   registerBlocks(table);

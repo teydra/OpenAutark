@@ -7,7 +7,7 @@
 // Owns: these rows and their mapping onto settings.day. Never: invents options without effect.
 
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
-import { canEditOwnerSettings, HTTPS_NOTE, PC_NOTE, session } from '../lib/session.ts';
+import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { hoursProblem } from './calendar-model.ts';
 import { act, Group, Row, TextField } from './controls.tsx';
@@ -17,7 +17,7 @@ export function DayGroup() {
   if (!value) return null;
   const day = daySettingsOf(value);
   const locked = !canEditOwnerSettings();
-  const lockNote = session.value?.kind === 'device' && session.value.capabilities.includes('settings') && !session.value.secure ? HTTPS_NOTE : PC_NOTE;
+  const lockNote = settingsLockNote();
   const saveHours = (workStart: string, workEnd: string) => act(async () => {
     const problem = hoursProblem(workStart, workEnd);
     if (problem) throw new Error(problem);

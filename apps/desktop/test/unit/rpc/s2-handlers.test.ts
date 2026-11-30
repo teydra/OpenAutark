@@ -18,10 +18,10 @@ import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo'] };
-const BROWSER: ClientScope = { kind: 'device', deviceId: 'dev_browser00001', capabilities: ['chat'] };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001' };
+const BROWSER: ClientScope = { kind: 'device', deviceId: 'dev_browser00001' };
 /** DEV2 tiers: a full-access phone with the opt-in 'permissions' capability, on a secure transport or plain LAN http. */
-const FULL_SECURE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
+const FULL_SECURE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true };
 const FULL_LAN: ClientScope = { ...FULL_SECURE, secure: false };
 
 type Calls = Array<[string, ...unknown[]]>;
@@ -101,7 +101,7 @@ function setup() {
   async function call(method: string, params?: unknown, scope: ClientScope = OWNER): Promise<any> {
     const entry = table.get(method);
     if (!entry) throw new WorkforceError('not_found', `Unknown method ${method}`);
-    if (!allowedScope(entry.scope, scope)) throw new WorkforceError('forbidden', 'Not allowed');
+    if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx: HandlerContext = { scope, services, extras, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) };
     return entry.handler(params as never, ctx);
   }
@@ -141,39 +141,22 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'voice.localModels', 'voice.pullLocal', 'voice.speak', // B-047 D14 local speech
   ];
   assert.deepEqual(table.methods(), [...expected].sort());
-  const CHAT = { capability: 'chat' };
-  const MANAGE = { capability: 'manage' };
-  const PERMISSIONS = { capability: 'permissions', secure: true };
-  const ACCOUNTS = { capability: 'settings', secure: true }; // B-078: plans and keys from the owner's phone app
-  const special: Record<string, unknown> = {
-    ...Object.fromEntries(['accounts.list', 'accounts.detect', 'accounts.add', 'accounts.update', 'accounts.login', 'accounts.loginCode', 'accounts.logout', 'accounts.remove',
-      'accounts.install', 'accounts.useReset', 'accounts.test', 'accounts.try', 'accounts.useFound', 'accounts.declineFound', 'accounts.setupCredits', 'models.uses', 'models.setUse'].map((method) => [method, ACCOUNTS])), // B-084: models.uses for the phone's Settings › Models
-    'secrets.capture': { capability: 'chat', secure: true },
-    'secrets.fromMessage': { capability: 'chat', secure: true },
-    'pwa.pushSubscribe': 'any', 'pwa.pushConfig': 'any', 'pwa.pushUnsubscribe': 'any', 'pwa.exchange': 'any',
-    'theme.get': { person: true, base: 'any' }, // also an employee's device
-    // DEV2 tiers
-    'usage.list': CHAT, 'models.list': CHAT,
-    'models.setPolicy': MANAGE, 'routing.preview': MANAGE,
-    'spend.list': PERMISSIONS, 'secrets.list': PERMISSIONS, 'secrets.save': PERMISSIONS, 'secrets.folder': PERMISSIONS,
-    'secrets.groups': PERMISSIONS, 'secrets.saveGroup': PERMISSIONS, 'secrets.delete': PERMISSIONS, 'secrets.deleteGroup': PERMISSIONS,
-    'secrets.import': PERMISSIONS, // 29.10.2026: creates only, like a phone's saveGroup
-    'secrets.export': PERMISSIONS, // 16.11.2026: from the owner's phone too (the file stays on the PC)
-    'computer.activity': { capability: 'todo' }, 'computer.stop': { capability: 'todo' }, 'computer.resume': { capability: 'todo' },
-    'feedback.status': CHAT, 'feedback.context': CHAT,
-    'voice.transcribe': CHAT, 'voice.retranscribe': CHAT,
-    'voice.localModels': CHAT, 'voice.speak': CHAT, // B-047 D14
-    // B-084 (D6): Settings › Devices and the voice download from the owner's phone app (secure transport, 'settings')
-    'devices.list': ACCOUNTS, 'devices.rename': ACCOUNTS, 'devices.revoke': ACCOUNTS, 'devices.wake': ACCOUNTS, 'voice.pullLocal': ACCOUNTS,
-  };
-  for (const method of expected) assert.deepEqual(table.get(method)!.scope, special[method] ?? 'owner', method);
+  // Einfach-Runde 2 (one statement per method): every paired phone calls all of these; the rest is `secure` – plans, keys
+  // and sign-ins, secrets and spend, devices, the voice download, and what was the owner's alone (B-078, B-084).
+  const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'pwa.exchange', 'usage.list', 'models.list', 'models.setPolicy',
+    'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'feedback.status', 'feedback.context', 'voice.transcribe',
+    'voice.retranscribe', 'voice.localModels', 'voice.speak']);
+  for (const method of expected) {
+    const want = method === 'theme.get' ? { person: 'member' } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
+    assert.deepEqual(table.get(method)!.rule, want, method);
+  }
 });
 
-test('devices may only reach their methods; owner-only methods are forbidden for phones', async () => {
+test('a phone on plain LAN http reaches the plain methods; secrets and accounts need a secure transport', async () => {
   const { call, data } = setup();
   await rejectsCode(call('secrets.list', undefined, PHONE), 'forbidden');
   await rejectsCode(call('accounts.list', undefined, PHONE), 'forbidden');
-  await rejectsCode(call('feedback.status', undefined, PHONE), 'forbidden'); // needs 'chat'
+  assert.ok(await call('feedback.status', undefined, PHONE));
   assert.deepEqual(await call('theme.get', undefined, BROWSER), { css: '' }, 'no theme.css yet');
   writeFileSync(path.join(data, 'theme.css'), ':root { --accent: teal; }');
   assert.deepEqual(await call('theme.get', undefined, PHONE), { css: ':root { --accent: teal; }' }, 'every device reads the look');
@@ -381,40 +364,33 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   await rejectsCode(call('models.setPolicy', { agentId: AGENT, conversationId: 'cv_01jab3k9z7mx2c4q', policy: { pin: 'codex:gpt-6.1-sol' }, now: true }), 'bad_request');
 });
 
-test('DEV2: chat devices read usage and models without refreshing; manage refreshes and sets policies', async () => {
+test('every phone reads usage and models with a refresh and sets an agent\'s policy; phone access over a secure transport', async () => {
   const { call, named } = setup();
   await call('usage.list', { refresh: true }, BROWSER);
-  await call('models.list', { refresh: true }, BROWSER);
-  assert.deepEqual(named('accounts.usage')[0], ['accounts.usage', false]);
-  assert.equal(named('extras.catalogRefresh').length, 0);
-  await rejectsCode(call('models.setPolicy', { policy: { effort: 'high' } }, BROWSER), 'forbidden');
-  await rejectsCode(call('routing.preview', { agentId: 'ag_01jab3k9z7mx2c4q' }, BROWSER), 'forbidden');
-  await call('usage.list', { refresh: true }, FULL_LAN);
-  assert.deepEqual(named('accounts.usage')[1], ['accounts.usage', true]);
+  assert.deepEqual(named('accounts.usage')[0], ['accounts.usage', true]);
   await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { effort: 'high' } }, FULL_LAN);
   assert.equal(named('policies.set').length, 1);
-  await rejectsCode(call('pwa.state', undefined, FULL_SECURE), 'forbidden');
+  await rejectsCode(call('pwa.state', undefined, FULL_LAN), 'forbidden');
   await rejectsCode(call('devices.list', undefined, FULL_LAN), 'forbidden'); // B-084: secure phone yes, plain LAN no
   for (const method of ['accounts.list', 'accounts.install']) await rejectsCode(call(method, method === 'accounts.install' ? { provider: 'codex' } : undefined, FULL_LAN), 'forbidden');
 });
 
-test('pwa.link: a name and an app route to open after pairing (owner only, validated)', async () => {
+test('pwa.link: a name and an app route to open after pairing (validated; a phone over a secure transport only)', async () => {
   const { call, named } = setup();
   await call('pwa.link', { name: 'Phone' });
   await call('pwa.link', { route: '#/home' });
   assert.deepEqual(named('pwa.link').map((entry) => entry[1]), [{ name: 'Phone' }, { name: undefined, route: '#/home' }]);
   await rejectsCode(call('pwa.link', { route: 'javascript:alert(1)' }), 'bad_request');
   await rejectsCode(call('pwa.link', { access: 'todo' }), 'bad_request');
-  await rejectsCode(call('pwa.link', { name: 'x' }, FULL_SECURE), 'forbidden');
+  await rejectsCode(call('pwa.link', { name: 'x' }, FULL_LAN), 'forbidden');
 });
 
-test('DEV2: feedback and dictation from a chat device; onboarding and the import stay on the PC', async () => {
+test('feedback and dictation from every device; the voice download and onboarding over a secure transport', async () => {
   const { call, named } = setup();
   assert.deepEqual(await call('feedback.status', undefined, BROWSER), { sending: true, receiving: false });
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64) }, BROWSER), { text: 'hallo' });
-  await rejectsCode(call('voice.transcribe', { fileId: 'c'.repeat(64) }, PHONE), 'forbidden'); // todo only
   await rejectsCode(call('voice.pullLocal', { id: 'kokoro' }, FULL_LAN), 'forbidden'); // B-084: the secure phone may download, plain LAN not
   for (const method of ['onboarding.reset', 'onboarding.start']) {
-    await rejectsCode(call(method, undefined, FULL_SECURE), 'forbidden');
+    await rejectsCode(call(method, undefined, FULL_LAN), 'forbidden');
   }
 });

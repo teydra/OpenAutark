@@ -15,7 +15,7 @@ import { draftOf, editorPatch } from '../../../src/ui/team/editor-model.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
@@ -142,16 +142,16 @@ function rpcSetup(devices: Device[] = []) {
   return { ...f, org, manager };
 }
 
-const deviceScope = (capabilities: DeviceCapability[]): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', capabilities, secure: true });
+const deviceScope = (secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', secure });
 
-test('RPC agents.restore: manage tier, returns the active agent', async (t) => {
+test('RPC agents.restore: every phone of the owner, returns the active agent', async (t) => {
   const f = rpcSetup();
   t.after(f.cleanup);
   const lead = f.org.create({ name: 'Lead', managerId: f.manager.id, createdBy: 'human' });
   f.org.archive(lead.id);
-  const chatOnly = new TestClient(f.server, deviceScope(['todo', 'chat']));
-  assert.equal((await chatOnly.request('agents.restore', { id: lead.id })).error?.code, 'forbidden');
-  const phone = new TestClient(f.server, deviceScope(['todo', 'chat', 'tasks', 'settings', 'manage']));
+  const person = new TestClient(f.server, { kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't' });
+  assert.equal((await person.request('agents.restore', { id: lead.id })).error?.code, 'forbidden');
+  const phone = new TestClient(f.server, deviceScope(false));
   const back = await phone.call<Agent>('agents.restore', { id: lead.id });
   assert.equal(back.archivedAt, undefined);
   assert.equal(back.managerId, f.manager.id);

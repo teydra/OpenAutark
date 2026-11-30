@@ -1,5 +1,5 @@
 // External agents' RPC (C8, split from bridges/external-agents.ts): the person's
-// chats.connectExternal ('manage' on a secure transport – the token is shown once) and what an
+// chats.connectExternal (`secure`: a phone over a secure transport only – the token is shown once) and what an
 // external agent's call runs for exactly these methods (rpc/table.ts addExternal):
 //  * chats.get and messages.list of its chat (rpc/scopes.ts externalChat / externalMessage) – also
 //    the chat's earlier messages (the connect form says so), never a run's live row (state 'streaming');
@@ -205,7 +205,7 @@ function settledPage(s: RuntimeServices, conversationId: string, beforeSeq: numb
 
 /** chats.connectExternal and the external agents' variants (called from rpc/handlers/chats.ts). */
 export function registerExternalAgents(table: HandlerTable): void {
-  table.add('chats.connectExternal', 'setup', (params, ctx) => connectExternalAgent(ctx.services, params), { capability: 'manage', secure: true });
+  table.add('chats.connectExternal', { agent: 'setup', secure: true }, (params, ctx) => connectExternalAgent(ctx.services, params));
   table.addExternal('chats.get', (params, ctx) => {
     const scope = live(ctx);
     ownChat(scope, id(input(params)));

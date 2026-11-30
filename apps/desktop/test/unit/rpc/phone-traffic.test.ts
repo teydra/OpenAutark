@@ -36,5 +36,5 @@ test('no agent list or event carries a SYSTEM.md; agents.instructions reads it; 
     assert.ok(JSON.stringify(frames).length < 2_000, `${JSON.stringify(frames).length} B for two status changes`);
     assert.deepEqual(client.events('agentCore.changed').map((frame) => frame.data), [{ agentId: 'ag_ava' }]);
   }
-  assert.equal(todo.events('agentCore.changed').length, 0, 'a device without chat reads no agent page');
+  assert.equal(todo.events('agentCore.changed').length, 1, 'every paired device reads agent pages (Einfach-Runde 2)');
 });

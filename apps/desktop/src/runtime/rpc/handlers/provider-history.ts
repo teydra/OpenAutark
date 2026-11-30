@@ -10,7 +10,6 @@ import '../../../shared/api/methods-provider-history.ts'; // the method shapes (
 import { bad, id, input, onlyKeys } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const SECURE_SETTINGS = { capability: 'settings', secure: true } as const;
 
 function privacy(services: RuntimeServices) {
   if (!services.privacy) throw new WorkforceError('unavailable', 'Data & privacy is not available in this runtime.');
@@ -18,10 +17,10 @@ function privacy(services: RuntimeServices) {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('privacy.purgeProviderHistory', 'setup', (params, ctx) => {
+  table.add('privacy.purgeProviderHistory', { agent: 'setup', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['accountId', 'confirm']);
     if (o.confirm !== true) bad('confirm', 'true (deleting the provider history cannot be undone)');
     return privacy(ctx.services).purgeProviderHistory(id(o, 'accountId'));
-  }, SECURE_SETTINGS);
+  });
 }

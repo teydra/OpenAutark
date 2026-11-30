@@ -25,8 +25,8 @@ import { fixture, LAUNCH_TOKEN, PERSON_TOKEN, closeCode, nextMessage, openSocket
 const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_tom' };
 const PLAIN: ClientScope = { kind: 'owner' };
 const WINDOW: ClientScope = { kind: 'owner', person: true };
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_1', capabilities: ['todo', 'settings'], secure: true };
-const TODO_PHONE: ClientScope = { kind: 'device', deviceId: 'dev_2', capabilities: ['todo'], secure: true };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_1', secure: true };
+const COLLEAGUE: ClientScope = { kind: 'person', personId: 'per_2', deviceId: 'dev_2', tokenId: 'tok_2', secure: true };
 
 /** A table with stand-in handlers and a security service that records what it is asked. */
 function rig(verdict: 'open' | 'ask' | 'closed' = 'ask') {
@@ -43,7 +43,7 @@ function rig(verdict: 'open' | 'ask' | 'closed' = 'ask') {
   const table = new HandlerTable();
   const methods = ['pwa.link', 'secrets.export', 'system.restore', 'people.invite', 'remote.connect', 'security.answer', 'settings.update',
     'chats.list', 'messages.send', 'agents.update', 'agents.create', 'files.writePath', 'files.readPath', 'secrets.save', 'secrets.list', 'companies.tool', 'privacy.purgeProviderHistory'];
-  for (const method of methods) table.add(method as never, declaredNeed(method), (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of methods) table.add(method as never, { agent: declaredNeed(method), secure: true }, (() => { ran.push(method); return { ok: true }; }) as never);
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
@@ -116,7 +116,7 @@ function rigWithMode(mode: 'trust' | 'secure') {
     security: { current: () => ({ mode }), check: () => 'open', gate: async () => ({ ok: true }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'secrets.export', 'people.invite', 'security.answer', 'settings.update']) table.add(method as never, declaredNeed(method), (() => { ran.push(method); return { ok: true }; }) as never, 'owner');
+  for (const method of ['pwa.link', 'secrets.export', 'people.invite', 'security.answer', 'settings.update']) table.add(method as never, { agent: declaredNeed(method), secure: true }, (() => { ran.push(method); return { ok: true }; }) as never);
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
@@ -159,7 +159,7 @@ test('a session without an agent\'s name has nobody to ask for: only what is ope
 test('companies.tool: never from an agent\'s own wf; another company\'s runtime (no agent name) passes – gated inside', async () => {
   const services = { org: { get: (id: string) => (id === 'ag_tom' ? { id } : undefined) } };
   const table = new HandlerTable();
-  table.add('companies.tool' as never, declaredNeed('companies.tool'), (() => 'ran') as never, 'owner');
+  table.add('companies.tool' as never, { agent: declaredNeed('companies.tool'), secure: true }, (() => 'ran') as never);
   const call = (params: unknown, scope: ClientScope) => Promise.resolve(table.get('companies.tool')!.handler(params as never, { scope, services, topics: new Set(), signal: new AbortController().signal } as unknown as HandlerContext));
   await assert.rejects(call({ name: 'files.read', agentId: 'ag_x' }, AGENT), /another company/);
   assert.equal(await call({ name: 'files.read', agentId: 'ag_tom' }, PLAIN), 'ran', 'a company made from an export has the same agent ids');
@@ -179,10 +179,10 @@ test('declared needs: families, single methods and the paths', () => {
   assert.deepEqual(methodNeed('settings.update', { theme: {} }), { kind: 'switch', capability: 'setup' });
 });
 
-test('H1: an answer opens a switch only with the settings tier; a to-do-only phone\'s "Always" counts once; agents never answer', () => {
-  assert.equal(answerAs(TODO_PHONE, 'setting'), 'once');
-  assert.equal(answerAs(TODO_PHONE, 'place'), 'once');
-  assert.equal(answerAs(TODO_PHONE, 'decline'), 'decline');
+test('H1: an answer opens a switch from the owner\'s window or phone; a colleague\'s "Always" counts once; agents never answer', () => {
+  assert.equal(answerAs(COLLEAGUE, 'setting'), 'once');
+  assert.equal(answerAs(COLLEAGUE, 'place'), 'once');
+  assert.equal(answerAs(COLLEAGUE, 'decline'), 'decline');
   assert.equal(answerAs(PHONE, 'place'), 'place');
   assert.equal(answerAs(WINDOW, 'setting'), 'setting');
   assert.equal(answerAs({ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't' }, 'setting'), 'once', 'a colleague');
@@ -191,7 +191,7 @@ test('H1: an answer opens a switch only with the settings tier; a to-do-only pho
   assert.throws(() => answerAs(PLAIN, 'decline'), /answered by the person/);
 });
 
-test('H1 through the to-do: a to-do-only phone answering "Always: …" lets the waiting step through once and opens no switch', async () => {
+test('H1 through the to-do: a colleague answering "Always: …" lets the waiting step through once and opens no switch', async () => {
   const h = harness();
   const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
   settings.update({ profile: { name: 'Mia' }, security: securityDefaults('secure') } as never);
@@ -204,7 +204,7 @@ test('H1 through the to-do: a to-do-only phone answering "Always: …" lets the 
   const pending = sec.gate({ agentId: 'ag_tom', capability: 'commands', summary: 'Run: npm install', fingerprint: 'fp_h1' });
   const [todo] = h.tasks.todos(50);
   assert.equal(todo.createdBy, 'system', 'the app made it, not the asking agent');
-  withCaller({ scope: TODO_PHONE }, () => h.tasks.answer({ taskId: todo.id, answer: { choice: 'setting' }, by: 'human' }));
+  withCaller({ scope: COLLEAGUE }, () => h.tasks.answer({ taskId: todo.id, answer: { choice: 'setting' }, by: 'human' }));
   assert.deepEqual(await pending, { ok: true });
   assert.equal(securityOf(settings.get()).commands, 'ask', 'no switch opened');
   assert.throws(() => withCaller({ scope: PLAIN }, () => sec.answer('nope', 'once')), /./);

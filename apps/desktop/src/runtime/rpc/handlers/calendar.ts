@@ -23,10 +23,6 @@ import { resolveMember, roomId } from '../../calendar/members.ts';
 import { personCalendar } from '../../calendar/team.ts';
 import { registerPersonCalendar } from '../../people/rpc-calendar.ts';
 
-const TODO = { capability: 'todo' } as const;
-const SETTINGS = { capability: 'settings' } as const;
-/** The owner's own phone on a secure transport (its app tunnel, HTTPS or the tailnet) changes the calendars too. */
-const SECURE_SETTINGS = { capability: 'settings', secure: true } as const;
 const DAY_MS = 24 * 60 * 60_000;
 /** The widest window calendar.list answers (a month view plus its edges). */
 export const MAX_LIST_RANGE_MS = 62 * DAY_MS;
@@ -68,7 +64,7 @@ const label = (o: Obj) => optText(o, 'label', { max: 80 })?.trim() || undefined;
 
 export function register(table: HandlerTable): void {
   registerPersonCalendar(table, { icsUrl, label }); // B-078 D20: a colleague connects their own calendar
-  table.add('calendar.list', 'open', (params, ctx) => {
+  table.add('calendar.list', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['from', 'to', 'agentId']);
     const from = num(o, 'from', { min: 0 });
@@ -76,9 +72,9 @@ export function register(table: HandlerTable): void {
     const agentId = optId(o, 'agentId');
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
     return agentId === undefined ? calendarOf(ctx).list(HUMAN_ID, from, to) : calendarOf(ctx).list(HUMAN_ID, from, to, agentId);
-  }, TODO);
+  });
 
-  table.add('calendar.add', 'open', (params, ctx) => {
+  table.add('calendar.add', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text', 'startAt', 'endAt', 'kind', 'clientId']);
     const startAt = num(o, 'startAt', { min: 0 });
@@ -86,23 +82,23 @@ export function register(table: HandlerTable): void {
       text: text(o, 'text', { max: 2000, multiline: true }), startAt, endAt: endAfter(o, 'endAt', startAt, false),
       kind: optOneOf(o, 'kind', CALENDAR_ADD_KINDS), clientId: optText(o, 'clientId', { max: 100 }),
     }, HUMAN_ID);
-  }, TODO);
+  });
 
-  table.add('calendar.move', 'open', (params, ctx) => {
+  table.add('calendar.move', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'startAt', 'endAt', 'rev']);
     const startAt = num(o, 'startAt', { min: 0 });
     return calendarOf(ctx).move(id(o), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), HUMAN_ID);
-  }, TODO);
+  });
 
-  table.add('calendar.remove', 'open', (params, ctx) => {
+  table.add('calendar.remove', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     calendarOf(ctx).remove(id(o), HUMAN_ID);
-  }, TODO);
+  });
 
   // B-078 (D20): the owner opens a person's page and sees their next days (calendar/team.ts personCalendar).
-  table.add('calendar.person', 'open', (params, ctx) => {
+  table.add('calendar.person', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'from', 'to']);
     const who = id(o);
@@ -116,12 +112,12 @@ export function register(table: HandlerTable): void {
     return personCalendar(s, member, from, to, ctx.signal);
   });
 
-  table.add('calendar.sources', 'open', (params, ctx) => {
+  table.add('calendar.sources', { agent: 'open' }, (params, ctx) => {
     onlyKeys(input(params), []);
     return sourcesOf(ctx).listWithRooms(HUMAN_ID); // B-078: the rooms' calendars too, so each has its Remove
-  }, SETTINGS);
+  });
 
-  table.add('calendar.addIcs', 'open', (params, ctx) => {
+  table.add('calendar.addIcs', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['url', 'label', 'room']);
     // B-078 (D20): `room` – a room's name or room:… id; the calendar then belongs to that room (calendar/members.ts roomId)
@@ -131,56 +127,56 @@ export function register(table: HandlerTable): void {
     // a room's name labels the calendar; a bare room:… id leaves the label to the calendar's own name
     const roomName = named && !named.toLowerCase().startsWith('room:') ? named : undefined;
     return sourcesOf(ctx).addIcs({ url: icsUrl(o), label: label(o) ?? roomName, ...(room ? { room } : {}) }, HUMAN_ID);
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('calendar.updateSource', 'open', (params, ctx) => {
+  table.add('calendar.updateSource', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'label', 'visible', 'color']);
     const color = optText(o, 'color', { max: 32 });
     if (color !== undefined && !/^[#A-Za-z0-9_-]{1,32}$/.test(color)) bad('color', 'a colour name or #hex value');
     return sourcesOf(ctx).update(id(o), { label: label(o), visible: optBool(o, 'visible'), color }, HUMAN_ID);
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('calendar.removeSource', 'open', async (params, ctx) => {
+  table.add('calendar.removeSource', { agent: 'open', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     await sourcesOf(ctx).remove(id(o), HUMAN_ID);
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('calendar.sync', 'open', (params, ctx) => {
+  table.add('calendar.sync', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     return sourcesOf(ctx).sync(optId(o, 'id'), 'button');
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('calendar.google', 'open', (params, ctx) => {
+  table.add('calendar.google', { agent: 'open', secure: true }, (params, ctx) => {
     onlyKeys(input(params), []);
     return sourcesOf(ctx).google();
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('calendar.connectGoogle', 'accounts', (params, ctx) => {
+  table.add('calendar.connectGoogle', { agent: 'accounts', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['clientId']);
     const clientId = optText(o, 'clientId', { max: 200 })?.trim();
     if (clientId !== undefined && !/^[A-Za-z0-9._-]{1,200}$/.test(clientId)) bad('clientId', 'a Google OAuth client id');
     return sourcesOf(ctx).connectGoogle(clientId || undefined);
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('calendar.microsoft', 'open', (params, ctx) => {
+  table.add('calendar.microsoft', { agent: 'open', secure: true }, (params, ctx) => {
     onlyKeys(input(params), []);
     return sourcesOf(ctx).microsoft();
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('calendar.connectMicrosoft', 'accounts', (params, ctx) => {
+  table.add('calendar.connectMicrosoft', { agent: 'accounts', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['clientId']);
     const clientId = optText(o, 'clientId', { max: 80 })?.trim();
     if (clientId !== undefined && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(clientId)) bad('clientId', 'a Microsoft app (client) id, a GUID');
     return sourcesOf(ctx).connectMicrosoft(clientId || undefined);
-  }, SECURE_SETTINGS);
+  });
 
   // The password goes to the vault inside addCaldav; this handler never logs, keeps or returns it (the server logs no params).
-  table.add('calendar.addCaldav', 'accounts', (params, ctx) => {
+  table.add('calendar.addCaldav', { agent: 'accounts', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['address', 'password', 'server', 'user', 'label']);
     for (const key of ['server', 'user', 'label']) if (o[key] === '') delete o[key]; // an empty field is none
@@ -197,5 +193,5 @@ export function register(table: HandlerTable): void {
       address, password: text(o, 'password', { max: 500 }),
       ...(server ? { server } : {}), ...(user ? { user } : {}), ...(label(o) ? { label: label(o) } : {}),
     }, HUMAN_ID);
-  }, SECURE_SETTINGS);
+  });
 }

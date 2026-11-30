@@ -11,7 +11,6 @@ import { caller } from '../../people/rpc-base.ts';
 import { id, input, onlyKeys, optNum, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const CHAT = { capability: 'chat' } as const;
 
 function chatOf(params: unknown): string {
   const o = input(params);
@@ -27,13 +26,13 @@ function saveParams(params: unknown): { conversationId: string; text: string } {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('notes.get', 'open', (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return getNotes(ctx.services, chat); }, CHAT);
-  table.add('notes.meta', 'open', (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return notesMeta(ctx.services, chat); }, CHAT);
-  table.add('notes.save', 'open', (params, ctx) => {
+  table.add('notes.get', { agent: 'open' }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return getNotes(ctx.services, chat); });
+  table.add('notes.meta', { agent: 'open' }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return notesMeta(ctx.services, chat); });
+  table.add('notes.save', { agent: 'open' }, (params, ctx) => {
     const p = saveParams(params);
     openChat(ctx.services, p.conversationId);
     return saveNotes(ctx.services, p.conversationId, p.text, HUMAN_ID);
-  }, CHAT);
+  });
 
   // People of the organisation, in chats they are a member of.
   table.addPerson('notes.get', (params, ctx) => {

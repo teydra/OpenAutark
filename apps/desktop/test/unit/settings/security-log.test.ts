@@ -42,7 +42,7 @@ test('the person is the window or main; the launch token alone names nobody; a p
   assert.equal(token.kind, 'other');
   assert.match(token.name, /no agent named/);
   assert.deepEqual(actorOf({ kind: 'owner', person: true, agentId: 'ag_1' }, lookup), { kind: 'agent', id: 'ag_1', name: 'Felix' }, 'a named agent wins');
-  assert.deepEqual(actorOf({ kind: 'device', deviceId: 'd1', capabilities: ['settings'], secure: true } as ClientScope, lookup), { kind: 'phone', id: 'd1', name: "Stan's phone" });
+  assert.deepEqual(actorOf({ kind: 'device', deviceId: 'd1', secure: true }, lookup), { kind: 'phone', id: 'd1', name: "Stan's phone" });
   assert.deepEqual(actorOf({ kind: 'owner', agentId: 'ag_x' }, lookup), { kind: 'agent', id: 'ag_x', name: 'An agent' });
 });
 

@@ -22,7 +22,7 @@ import { agent } from '../chat/harness.ts';
 import { TODO_ONLY, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const APP = 'Record it:\n```app title="Voice take" todo=true reason=physical permissions="microphone"\n<button>Done</button>\n```';
-const CHAT_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_chat', capabilities: ['chat'] };
+const CHAT_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_chat' };
 type Fixture = ReturnType<typeof rpcFixture>;
 
 /** A short mono 16-bit WAV (RIFF header, so the store sniffs audio/wav); `salt` makes other bytes. */
@@ -76,7 +76,6 @@ test('blocks.file registers a stored WAV for an open agent mini-app to-do; repea
   assert.deepEqual(appFileIds(f.db, message.id, 0), [take.id]);
   assert.deepEqual(new KvRepo(f.db).get(APP_FILES_NS, `${message.id}:0`), { ids: [take.id], bytes: take.size });
   assert.deepEqual(reclaimed, []);
-  assert.equal(await code(new TestClient(f.server, CHAT_ONLY).call('blocks.file', { messageId: message.id, blockIndex: 0, fileId: take.id })), 'forbidden', "a device without 'todo'");
 });
 
 test('blocks.file refuses what is no open agent mini-app to-do, bad ids and types; refused known files go to the clean-up', async (t) => {

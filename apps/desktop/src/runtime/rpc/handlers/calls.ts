@@ -24,7 +24,6 @@ import { callerDeviceName } from '../device-name.ts';
 import { bad, id, input, num, onlyKeys, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
-const CHAT = { capability: 'chat' } as const;
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */
 const HEARD_BY = ['plan', 'local', 'service', 'listener', 'unknown'] as const;
 /** The model of a call turn is the id the runtime wrote into the answer's meta, so the log line holds no words of the call. */
@@ -58,7 +57,7 @@ function rings(ctx: Pick<HandlerContext, 'services'>) {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('calls.start', 'open', (params, ctx) => {
+  table.add('calls.start', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'callId', 'join']);
     const conversationId = id(o, 'conversationId');
@@ -77,25 +76,25 @@ export function register(table: HandlerTable): void {
     const taken = log.take(conversationId, take, device, ctx.signal);
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;
     return answer(taken.callId, opening?.say);
-  }, CHAT);
-  table.add('calls.end', 'open', (params, ctx) => {
+  });
+  table.add('calls.end', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['callId']);
     callLog(ctx).end(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
     return { ok: true };
-  }, CHAT);
-  table.add('calls.decline', 'open', (params, ctx) => {
+  });
+  table.add('calls.decline', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['callId']);
     rings(ctx).decline(text(o, 'callId', { max: 64 }), callDevice(ctx));
     return { ok: true };
-  }, CHAT);
-  table.add('calls.live', 'open', (params, ctx) => {
+  });
+  table.add('calls.live', { agent: 'open' }, (params, ctx) => {
     onlyKeys(input(params), []);
     callDevice(ctx); // the owner's PCs and paired devices; a person's calls come after B-080
     return { calls: ringsOf(ctx.services)?.live() ?? [] };
-  }, CHAT);
-  table.add('calls.turn', 'open', (params, ctx) => {
+  });
+  table.add('calls.turn', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['callId', 'heardMs', 'answerMs', 'speakMs', 'heardBy', 'answeredBy', 'model']);
     const ms = (key: string) => num(o, key, { min: 0, max: 3_600_000 });
@@ -105,47 +104,47 @@ export function register(table: HandlerTable): void {
       heardBy: oneOf(o, 'heardBy', HEARD_BY), answeredBy: oneOf(o, 'answeredBy', ['talker', 'turn', 'program']), model: modelId(o),
     });
     return { ok: true };
-  }, CHAT);
-  table.add('calls.realtimeOpen', 'open', (params, ctx) => {
+  });
+  table.add('calls.realtimeOpen', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'callId']);
     return realtimeOf(ctx.services).open(id(o, 'conversationId'), callDevice(ctx), ctx.signal, optText(o, 'callId', { max: 64 }));
-  }, CHAT);
-  table.add('calls.realtimeSend', 'open', (params, ctx) => {
+  });
+  table.add('calls.realtimeSend', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['sessionId', 'audio']);
     realtimeOf(ctx.services).send(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key, text(o, 'audio', { max: 40_000, allowEmpty: true }));
     return { ok: true };
-  }, CHAT);
-  table.add('calls.realtimePull', 'open', (params, ctx) => {
+  });
+  table.add('calls.realtimePull', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['sessionId', 'after']);
     return realtimeOf(ctx.services).pull(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key, optNum(o, 'after', { min: 0 }) ?? 0, ctx.signal);
-  }, CHAT);
-  table.add('calls.realtimeInterrupt', 'open', (params, ctx) => {
+  });
+  table.add('calls.realtimeInterrupt', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['sessionId', 'playedMs']);
     realtimeOf(ctx.services).interrupt(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key, optNum(o, 'playedMs', { min: 0, max: 3_600_000 }));
     return { ok: true };
-  }, CHAT);
-  table.add('calls.realtimeClose', 'open', (params, ctx) => {
+  });
+  table.add('calls.realtimeClose', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['sessionId']);
     realtimeOf(ctx.services).close(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key);
     return { ok: true };
-  }, CHAT);
+  });
   // Team-Call 21.11.2026: this PC window's peers in its call and its WebRTC signals to them (calls/call-peer.ts)
-  table.add('calls.peers', 'open', (params, ctx) => {
+  table.add('calls.peers', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'callId']);
     return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), callDevice(ctx).key);
-  }, CHAT);
-  table.add('calls.signal', 'open', async (params, ctx) => {
+  });
+  table.add('calls.signal', { agent: 'open' }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'callId', 'to', 'data']);
     const data = callSignal(o.data);
     if (!data) bad('data', 'a call signal (hello, bye, or an offer/answer with its SDP)');
     return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), callDevice(ctx).key, text(o, 'to', { max: 200 }), data) };
-  }, CHAT);
+  });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
 }

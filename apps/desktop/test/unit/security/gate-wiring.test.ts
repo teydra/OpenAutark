@@ -71,7 +71,7 @@ test('rpc: an agent\'s wf never changes the security section, saves topics or an
   const table = new HandlerTable();
   const calls: string[] = [];
   for (const method of ['settings.update', 'security.saveTopic', 'security.answer', 'secrets.save', 'secrets.list'] as const) {
-    table.add(method, declaredNeed(method), (() => { calls.push(method); return { ok: true }; }) as never, 'owner');
+    table.add(method, { agent: declaredNeed(method), secure: true }, (() => { calls.push(method); return { ok: true }; }) as never);
   }
   const run = (method: string, params: unknown, agentId?: string) => Promise.resolve(table.get(method)!.handler(params as never, agentCtx(h.services, agentId)));
   await assert.rejects(run('settings.update', { security: securityDefaults('trust') }, 'ag_tom'), /The security mode and its switches are Mia's/);

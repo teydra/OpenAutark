@@ -24,7 +24,7 @@ import type { RunItem } from '../../shared/model/runs.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { EmptyState, Icon } from '../lib/ui.tsx';
 import { RpcError, rpc, errorText } from '../lib/rpc.ts';
-import { holds } from '../lib/session.ts';
+import { isOwner, session } from '../lib/session.ts';
 import { activity } from '../lib/store.ts';
 import { runEntries } from './model.ts';
 import { liveWindow, mergeItem, shownEntry } from './step-view.ts';
@@ -139,7 +139,7 @@ export function useRunItems(runId: string, agentId: string, options: { enabled: 
   const [items, setItems] = useState<RunItem[] | null>(() => cached(runId) ?? lastLive.get(runId) ?? null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (items && live) keepLive(runId, items); }, [items, live, runId]);
-  const stream = holds('manage'); // may hold runs:<agentId> (scopes.ts) – else refresh on activity
+  const stream = isOwner() || session.value?.kind === 'device'; // may hold runs:<agentId> (scopes.ts; a person's device not) – else refresh on activity
   const running = activity.value.find((entry) => entry.runId === runId);
   const note = running ? `${running.note}\n${running.step ?? ''}` : undefined; // the run's live note and step: either moving means new items
   const state = useRef({ alive: true, inflight: false, again: false, refused: false, last: 0, timer: 0 as ReturnType<typeof setTimeout> | 0, live, note });

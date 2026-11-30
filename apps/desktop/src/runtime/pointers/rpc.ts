@@ -108,8 +108,8 @@ function list(params: unknown, ctx: HandlerContext) {
 }
 
 export function registerPointers(table: HandlerTable): void {
-  table.add('pointers.point', 'open', point);
-  table.add('pointers.list', 'open', list);
+  table.add('pointers.point', { agent: 'open', secure: true }, point);
+  table.add('pointers.list', { agent: 'open', secure: true }, list);
   table.addPerson('pointers.point', point);
   table.addPerson('pointers.list', list);
 }

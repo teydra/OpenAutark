@@ -172,19 +172,20 @@ test('an opened letter is untrusted: only v1 reports, bounded text, known kinds,
 test("RPC: the inbox is the owner's and the owner's secure phone's, setup the owner's; ids are checked", async () => {
   const table = new HandlerTable();
   registerInbox(table);
-  const widest: ClientScope = { kind: 'device', deviceId: 'dev_x', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
+  const widest: ClientScope = { kind: 'device', deviceId: 'dev_x', secure: true };
   const lan: ClientScope = { ...widest, secure: false };
   const person = { kind: 'person', personId: 'per_anna000000', deviceId: 'dev_anna00000001', tokenId: 'tok_1', secure: true } as unknown as ClientScope;
   for (const method of ['feedback.inboxList', 'feedback.inboxFetch', 'feedback.inboxRemove', 'feedback.inboxMark', 'feedback.inboxImage'] as const) {
     const entry = table.get(method)!;
-    assert.deepEqual(entry.scope, { capability: 'settings', secure: true }, method); // 16.11.2026: Settings › Feedback on the phone
-    assert.equal(allowedScope(entry.scope, widest), true, method);
-    assert.equal(allowedScope(entry.scope, lan), false, `${method}: never over plain LAN http`);
-    assert.equal(allowedScope(entry.scope, person), false, `${method}: never a person of the organisation`);
-    assert.equal(allowedScope(entry.scope, { kind: 'owner' }), true, method);
+    assert.deepEqual(entry.rule, { secure: true }, method); // 16.11.2026: Settings › Feedback on the phone
+    assert.equal(allowedScope(entry.rule, widest), true, method);
+    assert.equal(allowedScope(entry.rule, lan), false, `${method}: never over plain LAN http`);
+    assert.equal(allowedScope(entry.rule, person), false, `${method}: never a person of the organisation`);
+    assert.equal(allowedScope(entry.rule, { kind: 'owner' }), true, method);
   }
-  assert.equal(table.get('feedback.setup')!.scope, 'owner');
-  assert.equal(allowedScope(table.get('feedback.setup')!.scope, widest), false, 'setup stays on the PC');
+  assert.deepEqual(table.get('feedback.setup')!.rule, { secure: true }, 'the setup: the owner\'s phone too since Einfach-Runde 2, over a secure transport');
+  assert.equal(allowedScope(table.get('feedback.setup')!.rule, widest), true);
+  assert.equal(allowedScope(table.get('feedback.setup')!.rule, lan), false, 'never over plain LAN http');
   const removed: string[] = [];
   const ctx = { scope: { kind: 'owner' }, extras: { feedback: { inbox: { remove: (id: string) => { removed.push(id); return { ok: true }; } } } } } as unknown as HandlerContext;
   await assert.rejects(Promise.resolve().then(() => table.get('feedback.inboxRemove')!.handler({ id: '../../etc' } as never, ctx)), /report id/);

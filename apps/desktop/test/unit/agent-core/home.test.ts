@@ -157,15 +157,15 @@ test('skills.save with main: true writes a versioned Main Skill into the agent f
   } finally { f.cleanup(); }
 });
 
-test('RPC agents.setHome: owner only; null clears', async () => {
+test('RPC agents.setHome: the owner and their phone over a secure transport (Einfach-Runde 2); null clears', async () => {
   const { f, writer, project, services } = setup();
   try {
     const table = new HandlerTable();
     register(table);
     const set = table.get('agents.setHome')!;
     const OWNER: ClientScope = { kind: 'owner' };
-    const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_p', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
-    assert.ok(allowedScope(set.scope, OWNER) && !allowedScope(set.scope, PHONE));
+    const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_p', secure: true };
+    assert.ok(allowedScope(set.rule, OWNER) && allowedScope(set.rule, PHONE) && !allowedScope(set.rule, { ...PHONE, secure: false }));
     const ctx = { scope: OWNER, services, extras: {}, topics: new Set(), signal: new AbortController().signal } as unknown as HandlerContext;
     assert.deepEqual(await set.handler({ agentId: writer.id, home: project } as never, ctx), { home: { path: project, inWorkspace: false } });
     assert.deepEqual(await set.handler({ agentId: writer.id, home: null } as never, ctx), {});

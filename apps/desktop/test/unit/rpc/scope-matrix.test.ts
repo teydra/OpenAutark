@@ -1,6 +1,8 @@
-// DEV2 scope matrix: every owner-only RPC method is on an explicit PC-local allow-list (so a new
-// method must choose a tier), the spec's chat / manage / permissions lists are registered with
-// those rules, and session.info reports exactly what the server enforces.
+// One statement per method (Einfach-Runde 2, point 20 – owner 30.11.2026: "the rules simply apply to everyone"): every
+// paired phone or browser calls every method the owner calls; a `secure` method only over a secure transport (plain LAN
+// http hears that the HTTPS address is needed); people and external agents reach only their variants; session.info
+// reports exactly what the server enforces, the methods that would need a secure transport included.
+// Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,225 +11,111 @@ import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import { allowedScope, scopeDenial } from '../../../src/runtime/rpc/table.ts';
 import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
 import { PREPARE_RESTART_MAIN_ONLY } from '../../../src/runtime/rpc/handlers/system.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 
-/** Owner-only methods and why they stay on the PC. Adding an owner-only method means adding it here. */
-const PC_LOCAL: Record<string, string> = {
-  'system.resources': 'PC diagnostics',
-  'security.saveTrustAgreement': "an agent's or the person's save of a Trust agreement text on this PC (20.11.2026)",
-  'system.restartReadiness': 'desktop updater',
-  'system.prepareRestart': "desktop updater – main's own link only (16.11.2026)",
-  'devices.bye': "the goodbye before a deliberate stop – main's own link only (19.11.2026)",
-  'files.open': 'opens a file on this PC',
-  'files.openPath': 'opens a file on this PC',
-  'pages.list': 'the views in the pages folder of this PC',
-  'pages.read': 'the views in the pages folder of this PC',
-  'onboarding.reset': 'desktop first run ("Set up team again")',
-  'onboarding.start': "desktop first run: the app's start text in the Manager's chat (B-044)",
-  'computer.preview': "screenshot of this PC's screen",
-  'browser.subscribe': "live view of this PC's agent browsers (MP8)",
-  'browser.unsubscribe': "live view of this PC's agent browsers (MP8)",
-  'knowledge.forget': 'permanent deletion of knowledge – only the person on the PC (CTX5)',
-  'system.install': 'installs a build of Autark on this PC and restarts it (B-080)',
-  'bridges.linkOwner': 'messenger bridges hold bot tokens (C9)',
-  'bridges.unlinkOwner': 'messenger bridges hold bot tokens (C9)',
-  'media.uses': 'stored files are deleted only on this PC (MM6)',
-  'media.delete': 'stored files are deleted only on this PC (MM6)',
-  // B-055: the team feedback setup (keys from a service-account file of this PC into the vault) stays on the team's PC;
-  // its inbox is the owner's phone's too since 16.11.2026 (SETTINGS_SECURE).
-  'feedback.setup': 'writes the team feedback key into the vault (B-055)',
-  // B-055 Q8: the person's named pointer – the owner at the app; people of the organisation through their person variant (their chats' browsers), never a phone.
-  'pointers.point': "the person's named pointer on this PC's browsers and screen (B-055)",
-  'pointers.list': "the named pointers of a surface on this PC (B-055)",
-  // F-52: managing people of the organisation and admitting their devices stays with the owner on the PC.
-  'people.save': 'people administration (F-52)',
-  'people.revoke': 'people administration (F-52)',
-  'people.remove': 'people administration (F14: one who never joined leaves for good)',
-  'people.removeDevice': 'people administration (F-52)',
-  'people.audit': 'people administration (F-52)',
-  'people.chats': 'people administration (F-52)',
-  'people.join': 'tokenless join of a person’s device (F-52, rpc/tokenless.ts)',
-  'people.awaitJoin': 'tokenless join of a person’s device (F-52, rpc/tokenless.ts)',
-  'pwa.state': 'phone access administration',
-  'pwa.enable': 'phone access administration',
-  'pwa.link': 'phone access administration',
-  'bridges.list': 'messenger bridges hold bot tokens',
-  'bridges.connectTelegram': 'messenger bridges hold bot tokens',
-  'bridges.disconnect': 'messenger bridges hold bot tokens',
-  'chats.delete': 'destructive: desktop only',
-  'repair.state': 'start problem and pre-update copies of this PC (repair screen)',
-  'repair.retry': 'restarts this PC\'s runtime from the repair screen',
-  'repair.restore': 'replaces this PC\'s database with a pre-update copy',
-  'repair.diagnostics': 'writes a diagnostics file on this PC',
-  // B-044 AGENT-HOME: an agent's home project is a folder of this PC.
-  'agents.setHome': "an agent's home project is a folder of this PC (B-044)",
-  // B-078 (D20): the owner sees a person's calendar on their page; Fill login types a login into this PC's own browser.
-  'calendar.person': 'a person\'s calendar for the owner\'s person page, asked on their linked PC (B-078)',
-  'secrets.fillChoices': 'the logins listed in this PC\'s own browser page menu (B-078)',
-  'secrets.fillLogin': 'a login\'s values typed into this PC\'s own browser (B-078)',
-  // Connectors: a sign-in opens in this PC's browser (apps.list is 'settings').
-  // B-072: several companies on one PC, each with a data folder of its own.
-  'companies.list': 'the data folders of the companies on this PC (B-072)',
-  'companies.open': 'opens a company window on this PC (B-072)',
-  'companies.tool': 'runs an agent tool for another company of this PC, over loopback with its owner token (B-075)',
-  'companies.remove': 'takes a company off this PC: its folder goes to the recycle bin (16.11.2026)',
-  'companies.export': 'writes a company export into a folder on this PC (16.11.2026)',
-  'companies.import': 'makes an export folder on this PC a new company here (16.11.2026)',
-};
+/** What travels must not be read on the way: these stay `secure` (secrets, plans and sign-ins, devices, the PC's paths and screen). */
+const SECURE = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.export', 'secrets.import', 'spend.list', 'accounts.list', 'accounts.add',
+  'accounts.login', 'devices.list', 'devices.revoke', 'remote.connect', 'phone.pairLink', 'people.invite', 'files.readPath', 'files.writePath',
+  'files.listPath', 'browser.pull', 'browser.input', 'side.open', 'apps.add', 'calendar.addIcs', 'system.backup', 'system.restore',
+  // what was the owner's alone until Einfach-Runde 2: the owner's phone too, over a secure transport
+  'files.open', 'chats.delete', 'knowledge.forget', 'pwa.link', 'people.save', 'bridges.connectTelegram', 'computer.preview', 'system.install'];
+/** The team's own work: every phone, over plain LAN http too. */
+const PLAIN = ['chats.list', 'messages.send', 'messages.edit', 'tasks.list', 'tasks.addLine', 'todos.list', 'agents.create', 'agents.update',
+  'schedules.update', 'runs.items', 'runs.cancel', 'settings.update', 'models.setPolicy', 'skills.save', 'session.info', 'rpc.methods'];
 
-/** The spec's tier lists (DEV2). */
-const CHAT = ['chats.update', 'chats.members', 'chats.archive', 'chats.direct' /* B-050 */, 'messages.edit', 'messages.delete', 'models.list',
-  'usage.list', 'modes.list', 'spaces.list', 'agents.templates', 'knowledge.list',
-  'skills.list', 'media.describe',
-  'voice.transcribe', 'voice.retranscribe' /* B-082: my own failed recording heard again */, 'runs.items' /* C5: chat devices read run details */,
-  'voice.localModels', 'voice.speak' /* B-047 D14: a phone reads answers in the PC's local voice */,
-  'splits.list', 'splits.get' /* B-057: an agent's splits, with the runs.items rule through the group's parent run */];
-const MANAGE = ['agents.create', 'agents.update', 'agents.archive', 'agents.export', 'spaces.save', 'spaces.archive',
-  'schedules.update', 'schedules.delete', 'models.setPolicy', 'routing.preview', 'skills.save', 'agents.runs', 'agents.log' /* the agent's activity log */, 'runs.cancel',
-  'splits.stop' /* B-057: the rights of runs.cancel */,
-  // B-076: the phone's side pane is its PC's – its tabs and their view positions.
-  'tabs.get', 'tabs.set', 'tabs.position', 'tabs.positions'];
-/** B-076: the file tabs' paths (read, write, list, media) – the whole disk – for 'manage' only on a secure transport. */
-const MANAGE_SECURE = ['files.readPath', 'files.writePath', 'files.listPath', 'files.uploadPath', 'files.allowHost' /* 20.11.2026: the person's yes to a network host */,
-  /* 16.11.2026 ("vom Handy alles"): the data folder, the chat export, skills and modes, and a page opened in the PC's pane */
-  'system.root', 'chats.export', 'skills.delete', 'modes.save', 'modes.delete', 'side.open'];
-/** B-078 ("alles vom Handy"): plans, keys and sign-ins from the owner's phone app – its loopback tunnel is secure. */
-const SETTINGS_SECURE = ['apps.reconnect', 'apps.setEnabled', 'apps.remove', 'apps.validateAdd', 'apps.add', 'accounts.list', 'accounts.detect', 'accounts.add', 'accounts.update', 'accounts.login', 'accounts.loginCode' /* B-091 */, 'accounts.logout', 'accounts.remove',
-  'accounts.install', 'accounts.useReset', 'accounts.test', 'accounts.try',
-  /* B-084 (D6): Settings › Devices and Models from the owner's phone app */
-  'models.uses', 'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake' /* 19.11.2026 */, 'remote.state', 'remote.connect', 'remote.cancel', 'remote.decide',
-  'remote.relay', 'remote.nearby', 'phone.pairLink', 'people.invite', 'people.closeInvite', 'voice.pullLocal',
-  /* 16.11.2026 ("vom Handy alles"): Settings › Calendar, About's backup, Models' provider histories and Feedback's inbox */
-  'calendar.addIcs', 'calendar.updateSource', 'calendar.removeSource', 'calendar.sync', 'calendar.google', 'calendar.connectGoogle',
-  'system.backup', 'system.restore', 'system.restoreStatus', 'system.restartRuntime', 'privacy.purgeProviderHistory',
-  'feedback.inboxList', 'feedback.inboxFetch', 'feedback.inboxRemove', 'feedback.inboxMark', 'feedback.inboxImage'];
-const PERMISSIONS = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.deleteGroup', 'spend.list',
-  'secrets.groups', 'secrets.saveGroup' /* X05 */, 'secrets.folder' /* B-044 */, 'secrets.import' /* 29.10.2026 password import */,
-  'secrets.export' /* 16.11.2026: from the owner's phone too; the file stays on the PC */];
+const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_tier', secure });
+const PERSON: ClientScope = { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true };
+const EXTERNAL: ClientScope = { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' };
+/** Typed outside the loops (TS7022). */
+const OTHERS: readonly ClientScope[] = [PERSON, EXTERNAL, { kind: 'peer', deviceId: 'linked' }, { kind: 'agent', agentId: 'a', runId: 'r' }];
 
-const FULL: DeviceCapability[] = ['todo', 'chat', 'tasks', 'settings', 'manage'];
-/** F-52: a method with a person variant keeps its rule for everyone else in `base`. */
-const base = (rule: unknown): unknown => (rule && typeof rule === 'object' && 'person' in rule ? (rule as unknown as { base: unknown }).base : rule);
-const device = (capabilities: DeviceCapability[], secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_tier', capabilities, secure });
-
-test('every owner-only method is on the PC-local allow-list, and the list has no stale entries', () => {
+test('every phone calls every method the owner calls; the secure ones only over a secure transport', () => {
   const table = createHandlerTable();
-  const ownerOnly = table.methods().filter((method) => base(table.get(method)!.scope) === 'owner');
-  const missing = ownerOnly.filter((method) => !(method in PC_LOCAL));
-  assert.deepEqual(missing, [], 'owner-only methods must be PC-local (or get a device tier)');
-  const stale = Object.keys(PC_LOCAL).filter((method) => base(table.get(method)?.scope) !== 'owner');
-  assert.deepEqual(stale, [], 'allow-list entries must exist and be owner-only');
-  // Even the widest device scope reaches none of them.
-  const widest = device([...FULL, 'permissions']);
-  for (const method of ownerOnly) assert.ok(!allowedScope(table.get(method)!.scope, widest), method);
+  for (const method of SECURE) {
+    const rule = table.get(method)!.rule;
+    assert.equal(rule.secure, true, method);
+    assert.equal(scopeDenial(rule, device(true)), undefined, `${method}: a secure phone`);
+    assert.equal(scopeDenial(rule, device(false)), 'insecure', `${method}: never over plain LAN http`);
+  }
+  for (const method of PLAIN) assert.equal(scopeDenial(table.get(method)!.rule, device(false)), undefined, `${method}: plain LAN http too`);
+  const closed = table.methods().filter((method) => scopeDenial(table.get(method)!.rule, device(true)) !== undefined);
+  assert.deepEqual(closed.filter((method) => table.needOf(method) !== undefined), [], 'no owner method is closed to a secure phone');
+  // A scope without `secure` counts as plain (fail closed); a linked PC or an agent never uses the client surface.
+  assert.equal(scopeDenial({ secure: true }, { kind: 'device', deviceId: 'd' }), 'insecure');
+  assert.equal(scopeDenial({}, { kind: 'peer', deviceId: 'pc' }), 'scope');
+  assert.equal(scopeDenial({}, { kind: 'agent', agentId: 'a', runId: 'r' }), 'scope');
 });
 
-test('the chat, manage and permissions tiers are registered as specified', () => {
+test('people and external agents reach only their variants', () => {
   const table = createHandlerTable();
-  for (const method of CHAT) assert.deepEqual(base(table.get(method)?.scope), { capability: 'chat' }, method);
-  for (const method of MANAGE) assert.deepEqual(base(table.get(method)?.scope), { capability: 'manage' }, method);
-  for (const method of MANAGE_SECURE) assert.deepEqual(base(table.get(method)?.scope), { capability: 'manage', secure: true }, method);
-  for (const method of PERMISSIONS) assert.deepEqual(base(table.get(method)?.scope), { capability: 'permissions', secure: true }, method);
-  for (const method of SETTINGS_SECURE) assert.deepEqual(base(table.get(method)?.scope), { capability: 'settings', secure: true }, method);
-  assert.equal(base(table.get('session.info')?.scope), 'any');
+  for (const method of [...SECURE, ...PLAIN]) {
+    const rule = table.get(method)!.rule;
+    assert.equal(allowedScope(rule, PERSON), rule.person === 'member', `${method}: a person`);
+    assert.equal(allowedScope(rule, EXTERNAL), rule.external === true, `${method}: an external agent`);
+  }
+  assert.equal(table.get('messages.send')!.rule.external, true);
+  assert.equal(table.get('chats.list')!.rule.person, 'member');
 });
 
-test('tiers: a todo link, a full link, and the permissions opt-in on secure vs LAN transport', () => {
-  const table = createHandlerTable();
-  const may = (method: string, scope: ClientScope) => allowedScope(table.get(method)!.scope, scope);
-  const todo = device(['todo']);
-  assert.ok(may('todos.list', todo) && may('tasks.finish', todo));
-  for (const method of ['chats.list', 'messages.send', 'tasks.list', 'agents.create', 'settings.update', 'modes.list']) assert.ok(!may(method, todo), method);
-  const full = device(FULL, false); // plain LAN http
-  for (const method of [...CHAT, ...MANAGE, 'settings.update', 'tasks.create', 'todos.list']) assert.ok(may(method, full), method);
-  for (const method of PERMISSIONS) assert.ok(!may(method, full), `${method} needs the opt-in`);
-  for (const method of MANAGE_SECURE) assert.equal(scopeDenial(table.get(method)!.scope, full), 'insecure', `${method}: no paths over plain LAN http`);
-  for (const method of MANAGE_SECURE) assert.ok(may(method, device(FULL, true)), method);
-  for (const method of MANAGE_SECURE) assert.ok(!may(method, device(['todo', 'chat', 'tasks', 'settings'], true)), `${method} needs manage`);
-  const optedInLan = device([...FULL, 'permissions'], false);
-  for (const method of PERMISSIONS) assert.equal(scopeDenial(table.get(method)!.scope, optedInLan), 'insecure', method);
-  const optedIn = device([...FULL, 'permissions'], true);
-  for (const method of PERMISSIONS) assert.ok(may(method, optedIn), method);
-  // A scope without `secure` counts as insecure (fail closed).
-  assert.equal(scopeDenial({ capability: 'permissions' }, { kind: 'device', deviceId: 'd', capabilities: ['permissions'] }), 'insecure');
-  assert.equal(scopeDenial('owner', { kind: 'peer', deviceId: 'pc' }), 'scope');
-});
-
-test('session.info lists exactly the methods the server allows for the caller', async (t) => {
+test('session.info lists exactly the methods the server allows, and those it would allow over a secure transport', async (t) => {
   const table = createHandlerTable();
   const f = rpcFixture({ table });
   t.after(f.cleanup);
-  const owner = await new TestClient(f.server, OWNER).call<{ kind: string; secure: boolean; capabilities: string[]; allowedMethods: string[] }>('session.info');
+  const owner = await new TestClient(f.server, OWNER).call<{ kind: string; secure: boolean; allowedMethods: string[]; insecure: string[] }>('session.info');
   assert.equal(owner.kind, 'owner');
   assert.equal(owner.secure, true);
-  assert.deepEqual(owner.capabilities, [...FULL, 'permissions']);
   assert.deepEqual(owner.allowedMethods, table.methods());
-  for (const scope of [device(['todo']), device(FULL, false), device([...FULL, 'permissions'], false), device([...FULL, 'permissions'], true)]) {
-    const info = await new TestClient(f.server, scope).call<{ kind: string; secure: boolean; capabilities: string[]; allowedMethods: string[] }>('session.info');
+  assert.deepEqual(owner.insecure, []);
+  for (const scope of [device(false), device(true)]) {
+    const info = await new TestClient(f.server, scope).call<{ kind: string; secure: boolean; capabilities: string[]; allowedMethods: string[]; insecure: string[] }>('session.info');
     assert.equal(info.kind, 'device');
     assert.equal(info.secure, (scope as { secure?: boolean }).secure === true);
-    assert.deepEqual(info.capabilities, (scope as { capabilities: string[] }).capabilities);
-    assert.deepEqual(info.allowedMethods, table.methods().filter((method) => allowedScope(table.get(method)!.scope, scope)));
+    assert.deepEqual(info.allowedMethods, table.methods().filter((method) => allowedScope(table.get(method)!.rule, scope)));
+    assert.deepEqual(info.insecure, table.methods().filter((method) => scopeDenial(table.get(method)!.rule, scope) === 'insecure'));
+    assert.ok(info.capabilities.includes('permissions'), 'older interfaces still find their capability list');
     assert.deepEqual(sessionInfo(table, scope), info);
   }
-  const todoInfo = sessionInfo(table, device(['todo']));
-  assert.ok(todoInfo.allowedMethods.includes('todos.list') && !todoInfo.allowedMethods.includes('chats.list'));
+  const plain = sessionInfo(table, device(false));
+  assert.ok(plain.insecure?.includes('secrets.list') && !plain.allowedMethods.includes('secrets.list'));
+  assert.ok(plain.allowedMethods.includes('chats.list'));
 });
 
-test('apps methods and apps.changed are limited to secure Settings devices; subscriptions deliver only to that tier', async (t) => {
+test('apps methods and apps.changed: a phone over a secure transport, never plain LAN http, a person or another kind', async (t) => {
   const table = createHandlerTable();
-  const methods = ['apps.list', 'apps.validateAdd', 'apps.add', 'apps.setEnabled', 'apps.remove', 'apps.reconnect'];
-  const settingsSecure = device([...FULL], true);
-  const settingsOnly = device(['settings'], true);
-  const settingsLan = device([...FULL], false);
-  const settingsMissingSecure = device(['todo', 'chat', 'tasks'], true);
+  const methods = ['apps.list', 'apps.validateAdd', 'apps.add', 'apps.setEnabled', 'apps.remove', 'apps.reconnect', 'apps.setToken'];
   for (const method of methods) {
-    assert.ok(allowedScope(table.get(method)!.scope, OWNER), `${method}: owner`);
-    assert.ok(allowedScope(table.get(method)!.scope, settingsSecure), `${method}: secure Settings device`);
-    assert.equal(scopeDenial(table.get(method)!.scope, settingsLan), 'insecure', `${method}: LAN`);
-    assert.equal(scopeDenial(table.get(method)!.scope, settingsMissingSecure), 'scope', `${method}: no Settings`);
-    assert.equal(scopeDenial(table.get(method)!.scope, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true }), 'scope', `${method}: person`);
-    assert.equal(scopeDenial(table.get(method)!.scope, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), 'scope', `${method}: external`);
-    assert.equal(scopeDenial(table.get(method)!.scope, { kind: 'peer', deviceId: 'linked' }), 'scope', `${method}: peer`);
-    assert.equal(scopeDenial(table.get(method)!.scope, { kind: 'agent', agentId: 'a', runId: 'r' }), 'scope', `${method}: agent`);
+    const rule = table.get(method)!.rule;
+    assert.ok(allowedScope(rule, OWNER), `${method}: owner`);
+    assert.ok(allowedScope(rule, device(true)), `${method}: secure device`);
+    assert.equal(scopeDenial(rule, device(false)), 'insecure', `${method}: LAN`);
+    for (const scope of OTHERS) {
+      assert.equal(scopeDenial(rule, scope), 'scope', `${method}: ${scope.kind}`);
+    }
   }
-  assert.ok(allowedScope(table.get('apps.setEnabled')!.scope, settingsOnly));
-  assert.ok(!allowedScope(table.get('files.writePath')!.scope, settingsOnly), 'Apps settings do not grant the general file API');
-  const tokenRule = table.get('apps.setToken')!.scope;
-  assert.deepEqual(base(tokenRule), { allCapabilities: ['settings', 'permissions'], secure: true });
-  assert.equal(scopeDenial(tokenRule, settingsSecure), 'scope', 'token replacement also needs Secrets permission');
-  assert.equal(scopeDenial(tokenRule, device([...FULL, 'permissions'], false)), 'insecure', 'token replacement needs secure transport');
-  assert.ok(allowedScope(tokenRule, device([...FULL, 'permissions'], true)));
-  assert.equal(mayReceive(settingsSecure, 'system', 'apps.changed', { id: 'app-a' }), true);
-  assert.equal(mayReceive(settingsLan, 'system', 'apps.changed', { id: 'app-a' }), false);
-  assert.equal(mayReceive(settingsMissingSecure, 'system', 'apps.changed', { id: 'app-a' }), false);
-  assert.equal(mayReceive({ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true }, 'system', 'apps.changed', { id: 'app-a' }), false);
-  assert.equal(mayReceive({ kind: 'peer', deviceId: 'linked' }, 'system', 'apps.changed', { id: 'app-a' }), false);
+  assert.equal(mayReceive(device(true), 'system', 'apps.changed', { id: 'app-a' }), true);
+  assert.equal(mayReceive(device(false), 'system', 'apps.changed', { id: 'app-a' }), false);
+  assert.equal(mayReceive(PERSON, 'system', 'apps.changed', { id: 'app-a' }), false);
 
   const f = rpcFixture({ table });
   t.after(f.cleanup);
   const recipients = [
-    { client: new TestClient(f.server, settingsSecure), receives: true, label: 'secure Settings' },
-    { client: new TestClient(f.server, settingsLan), receives: false, label: 'LAN' },
-    { client: new TestClient(f.server, settingsMissingSecure), receives: false, label: 'no Settings' },
+    { client: new TestClient(f.server, device(true)), receives: true, label: 'secure' },
+    { client: new TestClient(f.server, device(false)), receives: false, label: 'LAN' },
   ];
   for (const { client } of recipients) await client.call('events.subscribe', { topics: ['system'] });
   f.services.bus.emit('apps.changed', { id: 'app-a' });
   await new Promise<void>((resolve) => setImmediate(resolve));
   for (const recipient of recipients) assert.equal(recipient.client.events('apps.changed').length, recipient.receives ? 1 : 0, recipient.label);
-  const info = await recipients[0].client.call<{ allowedMethods: string[] }>('session.info');
-  for (const method of methods) assert.ok(info.allowedMethods.includes(method), method);
-  assert.ok(!info.allowedMethods.includes('apps.setToken'));
 });
 
-test("system.prepareRestart answers main's own link only; the window, the CLI and an agent's wf hear that system.install is the way", async (t) => {
+test("system.prepareRestart answers main's own link only; the window, the CLI, an agent's wf and a phone hear that system.install is the way", async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const pauses: unknown[][] = [];
   Object.assign(f.extras.system, { prepareRestart: async (...args: unknown[]) => { pauses.push(args); } });
-  for (const scope of [OWNER, { kind: 'owner', agentId: 'ag_felix' }, device([...FULL, 'permissions'], true)] as ClientScope[]) {
+  for (const scope of [OWNER, { kind: 'owner', agentId: 'ag_felix' }, device(true)] as ClientScope[]) {
     const refused = await new TestClient(f.server, scope).request('system.prepareRestart', { to: '0.3.9' });
     assert.equal(refused.error?.code, 'forbidden', JSON.stringify(scope));
     if (scope.kind === 'owner') assert.equal(refused.error?.message, PREPARE_RESTART_MAIN_ONLY);
@@ -239,18 +127,13 @@ test("system.prepareRestart answers main's own link only; the window, the CLI an
   assert.deepEqual(pauses, [[undefined, '0.3.9'], [true, undefined]]);
 });
 
-test('a refused call on plain LAN http says that the HTTPS address is needed', async (t) => {
+test('a refused call on plain LAN http says that the HTTPS address is needed; the loopback-only companies.tool refuses a phone', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
-  const lan = new TestClient(f.server, device([...FULL, 'permissions'], false));
-  const insecure = await lan.request('secrets.list', {});
+  const insecure = await new TestClient(f.server, device(false)).request('secrets.list', {});
   assert.equal(insecure.error?.code, 'forbidden');
   assert.equal(insecure.error?.details?.needsSecure, true);
-  const plain = await new TestClient(f.server, device(['todo'])).request('secrets.list', {});
-  assert.equal(plain.error?.code, 'forbidden');
-  assert.equal(plain.error?.details?.needsSecure, undefined);
-  await assert.rejects(f.server.call('secrets.list', {}, device(['permissions'], false)), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+  await assert.rejects(f.server.call('secrets.list', {}, device(false)), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+  const tool = await new TestClient(f.server, device(true)).request('companies.tool', { name: 'files.read', agentId: 'ag_x', runId: 'run_x' });
+  assert.equal(tool.error?.code, 'forbidden', "another company's channel over loopback, never a phone");
 });
-
-
-

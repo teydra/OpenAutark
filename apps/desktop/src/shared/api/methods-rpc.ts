@@ -6,12 +6,18 @@ export interface RpcMethodInfo {
   /** The params as the contract writes them ('void' = none), with its named types spelled out in `types`. */
   params: string;
   note?: string;
-  /** Who may call it: 'owner' (the launch token in runtime.json), 'any' device, or the capability a device needs. */
-  who: string;
+  /**
+   * What an agent's own `wf` (or a runtime.json token) needs: 'open', a security switch it passes like a tool call of its
+   * kind, 'person' (the person's own step in every mode), 'person-secure' (in Secure mode), 'depends' (on the call's
+   * params, e.g. a file path), 'none' (a method for people of the organisation only).
+   */
+  agent: string;
+  /** A phone or browser reaches it only over a secure transport (the owner's window and every paired device call every method). */
+  secure?: true;
   /** A chat's connector token (chats.connectExternal) reaches it too, only for its own chat. */
   connector?: true;
-  /** A person of the organisation reaches it too. */
-  person?: true;
+  /** A person of the organisation reaches it too ('ceo': only a CEO). */
+  person?: 'member' | 'ceo';
 }
 
 export interface RpcMethodList {

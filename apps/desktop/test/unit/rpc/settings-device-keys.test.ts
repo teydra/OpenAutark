@@ -1,18 +1,17 @@
-// Settings audit 23.10.: a phone with the 'settings' tier changes preferences and notifications. The PC's own
-// preferences (login item, automatic update download) change the PC: owner 12.11.2026 – my securely
-// paired phone reaches all my settings, so a secure 'settings' device changes them; a plain-LAN device does not.
-// B-084: on a secure transport (my phone app) such a device also writes routing, voice and devices; on plain LAN it does not.
+// Settings audit 23.10.: every phone changes preferences and notifications. The PC's own preferences (login item,
+// automatic update download) change the PC: owner 12.11.2026 – my securely paired phone reaches all my settings; a
+// plain-LAN device does not. B-084 / Einfach-Runde 2 (owner 30.11.2026: the rules apply to everyone): on a secure
+// transport (my phone app) a device writes every section like the owner; on plain LAN only the look and notifications.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 
-const FULL: DeviceCapability[] = ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'];
-const phoneScope: ClientScope = { kind: 'device', deviceId: 'dev_keys', capabilities: FULL, secure: true };
+const phoneScope: ClientScope = { kind: 'device', deviceId: 'dev_keys', secure: true };
 
 test('a plain-LAN device may not change the PC preferences; the secure phone and the owner may; other preferences stay open', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
@@ -37,18 +36,17 @@ test('a plain-LAN device may not change the PC preferences; the secure phone and
   assert.deepEqual([mine.preferences.openAtLogin, mine.preferences.autoDownloadUpdates], [true, true]);
 });
 
-test('B-084: a secure settings device (my phone app) may write routing, voice and devices; a LAN device and one without settings may not', async (t) => {
+test('B-084: a secure device (my phone app) may write routing, voice, devices – every section; a LAN device may not', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const before = f.services.settings.get();
   const patch = { routing: { allowPaidFallback: !before.routing.allowPaidFallback }, voice: { talker: before.voice.talker === false }, devices: { findable: before.devices.findable === false } };
   const lan = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_lan', secure: false });
-  const noSettings = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_plain', capabilities: ['todo', 'chat'] });
   for (const [section, value] of Object.entries(patch)) {
     const refused = await lan.request('settings.update', { [section]: value });
     assert.equal(refused.error?.code, 'forbidden', `LAN ${section}`);
-    assert.match(refused.error?.message ?? '', /may only change appearance and notification settings/);
-    assert.equal((await noSettings.request('settings.update', { [section]: value })).error?.code, 'forbidden', `no settings ${section}`);
+    assert.match(refused.error?.message ?? '', /Open the HTTPS address/);
+    assert.equal(refused.error?.details?.needsSecure, true);
   }
   assert.equal((await lan.request('settings.update', { profile: { name: 'X' } })).error?.code, 'forbidden');
   assert.deepEqual(f.services.settings.get(), before, 'nothing of a refused patch is stored');
@@ -58,8 +56,7 @@ test('B-084: a secure settings device (my phone app) may write routing, voice an
   assert.equal(changed.routing.allowPaidFallback, patch.routing.allowPaidFallback);
   assert.equal(changed.voice.talker, patch.voice.talker);
   assert.equal(changed.devices.findable, patch.devices.findable);
-  const other = await phone.request('settings.update', { models: {} });
-  assert.equal(other.error?.code, 'forbidden', 'unlisted sections stay the PC’s');
+  assert.equal((await phone.call<Settings>('settings.update', { feedback: { includeDiagnostics: true } })).feedback.includeDiagnostics, true, 'every section from the secure phone (Einfach-Runde 2)');
   assert.equal((await phone.call<Settings>('settings.update', { preferences: { openAtLogin: true } })).preferences.openAtLogin, true, 'the secure phone sets the PC login item');
   assert.equal((await lan.request('settings.update', { preferences: { openAtLogin: false } })).error?.code, 'forbidden', 'plain LAN does not');
 });
@@ -70,7 +67,6 @@ test('mobile owner settings: secure settings device edits profile/day, other cal
   const patch = { profile: { name: 'Mobile owner', company: 'Example' }, day: { workStart: '08:00', workEnd: '17:00', planAt: '07:30' }, preferences: { keepPcAwake: false } };
   for (const scope of [
     { ...phoneScope, secure: false },
-    { ...phoneScope, capabilities: ['todo'] as DeviceCapability[] },
     { kind: 'person', personId: 'per_example', deviceId: 'dev_person', tokenId: 'token_example', secure: true } as ClientScope,
   ]) {
     const before = f.services.settings.get();
@@ -92,7 +88,7 @@ test('mobile owner settings: secure settings device edits profile/day, other cal
   assert.deepEqual(f.services.settings.get(), before, 'a plain-LAN PC preference refuses the whole patch');
 });
 
-test("the global cost mode is the owner's and his secure phone's (like settings.update's routing, B-084); other devices keep agent costs and the other global fields", async (t) => {
+test("the global cost mode is the owner's and his secure phone's (like settings.update's routing, B-084); a plain LAN browser keeps agent costs and the other global fields", async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const phone = new TestClient(f.server, phoneScope);

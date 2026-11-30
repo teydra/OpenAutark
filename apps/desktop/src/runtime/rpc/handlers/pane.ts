@@ -14,12 +14,11 @@ import { entryOf, shareChangeOf } from '../../pane/mesh.ts';
 import { input, onlyKeys, optId, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const PANE = { capability: 'manage', secure: true } as const;
 const YOU = { id: HUMAN_ID, name: 'You' };
 
 export function register(table: HandlerTable): void {
-  table.add('pane.targets', 'setup', (_params, ctx) => paneTargets(ctx.services), PANE);
-  table.add('pane.open', 'setup', async (params, ctx) => {
+  table.add('pane.targets', { agent: 'setup', secure: true }, (_params, ctx) => paneTargets(ctx.services));
+  table.add('pane.open', { agent: 'setup', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['person', 'pc', 'entry']);
     const person = optText(o, 'person', { max: 90 }) ?? HUMAN_ID;
@@ -31,10 +30,10 @@ export function register(table: HandlerTable): void {
     }
     const put = await putOn(ctx.services, { person, ...(pc ? { pc } : {}), entry, mode: 'open', by: YOU }, ctx.signal);
     return { ok: true as const, pc: put.pc.id };
-  }, PANE);
-  table.add('pane.share', 'setup', async (params, ctx) => {
+  });
+  table.add('pane.share', { agent: 'setup', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['entry', 'people', 'add', 'remove', 'pcs']);
     return { ok: true as const, people: await shareOn(ctx.services, shareChangeOf(o, YOU), ctx.signal) };
-  }, PANE);
+  });
 }

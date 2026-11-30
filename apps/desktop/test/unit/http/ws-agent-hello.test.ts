@@ -53,7 +53,7 @@ test("an owner Hello with a live agent attaches the owner scope with that agent'
 
 test('an agent that is gone or archived closes with 4403; agent on another scope with 4400; a malformed one is no Hello', () => {
   assert.deepEqual(helloWith({ agent: 'ag_old' }, { kind: 'owner' }, live), { scope: undefined, closed: CLOSE.revoked });
-  const device: ClientScope = { kind: 'device', deviceId: 'dev_1', capabilities: ['chat'] };
+  const device: ClientScope = { kind: 'device', deviceId: 'dev_1' };
   assert.deepEqual(helloWith({ agent: 'ag_ava' }, device, live), { scope: undefined, closed: CLOSE.badHello });
   assert.deepEqual(helloWith({ agent: 'ag ava; drop' }, { kind: 'owner' }, live), { scope: undefined, closed: CLOSE.badHello });
   assert.deepEqual(helloWith({ agent: 42 }, { kind: 'owner' }, live), { scope: undefined, closed: CLOSE.badHello });

@@ -1,6 +1,6 @@
 // Who may make an RPC call that changes something (Sicher-Runde 19.11.2026, FX1). The person is an owner session marked
 // `person` – the desktop window, main's link, the in-memory person token (protocol.ts) – and the person's paired phone (a
-// device scope; its tier still applies, rpc/table.ts). Everything else with the owner's scope is NOT the person: an
+// device scope; the method's transport rule still applies, rpc/table.ts). Everything else with the owner's scope is NOT the person: an
 // agent's own `wf` (its id, http/ws.ts) and whatever read <data>/runtime.json (no id: a shell, a script, another
 // company's runtime). For those:
 // What each method needs is its own declaration (rpc/table.ts add, security/rpc-needs.ts):
@@ -14,7 +14,7 @@
 //   an agent's `wf` through the same gate (open, or the approval request and its wait, or closed); a session without an
 //   agent's name has nobody to ask for, so only what is open passes. In Trust AI mode the gate opens all but its three switches.
 // rpc/table.ts wraps every method's handler with checkCall. answerAs() is the one rule for an answer to a security request
-// (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only with the 'settings' tier, else 'once'.
+// (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only from the owner's window or phone, else 'once'.
 // Owns: the person test, the refusals' words and answerAs. Never: a method's need (its registration declares it) or a
 // decision (policy.ts).
 
@@ -117,15 +117,14 @@ export function personOnlyText(method: string, name: string): string {
 
 /**
  * The answer a session gives a security request: refused for an owner session that is not the person and for an agent
- * or a linked PC's runtime; 'setting'/'place' (they open a switch) only with the 'settings' tier – a to-do-only phone or
- * a colleague answers 'once' instead. `scope` undefined: the runtime itself (no RPC caller) – the answer stands.
+ * or a linked PC's runtime; 'setting'/'place' (they open a switch) only from the owner's window or phone – a colleague
+ * answers 'once' instead. `scope` undefined: the runtime itself (no RPC caller) – the answer stands.
  */
 export function answerAs(scope: ClientScope | undefined, answer: ApprovalAnswer): ApprovalAnswer {
   if (!scope) return answer;
   if (notPerson(scope) || scope.kind === 'agent' || scope.kind === 'external') throw new WorkforceError('forbidden', 'A security request is answered by the person themselves.');
   if (answer !== 'setting' && answer !== 'place') return answer;
-  const settings = scope.kind === 'owner' || (scope.kind === 'device' && scope.capabilities.includes('settings'));
-  return settings ? answer : 'once';
+  return scope.kind === 'owner' || scope.kind === 'device' ? answer : 'once';
 }
 
 function personName(ctx: Pick<HandlerContext, 'services'>): string {

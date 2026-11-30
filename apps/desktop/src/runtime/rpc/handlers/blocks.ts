@@ -27,8 +27,6 @@ import { isAskBlock } from '../../tasks/widgets.ts';
 import { bad, capJson, id, input, notFound, num, optText, text } from '../params.ts';
 import { secureScope, type HandlerTable } from '../table.ts';
 
-const TODO = { capability: 'todo' } as const;
-const CHAT = { capability: 'chat' } as const;
 const STATE_NS = 'block_state';
 const MAX_ANSWER_JSON = 256 * 1024;
 const MAX_STATE_JSON = 64 * 1024;
@@ -87,7 +85,7 @@ export function eventData(data: unknown): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('blocks.answer', 'open', async (params, ctx) => {
+  table.add('blocks.answer', { agent: 'open' }, async (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -97,9 +95,9 @@ export function register(table: HandlerTable): void {
     const view = await answerWithSecrets(ctx.services, { messageId, blockIndex }, o.answer, { secure: secureScope(ctx.scope) },
       (answer) => ctx.services.tasks.answer({ messageId, blockIndex, answer, by: HUMAN_ID, clientId }));
     return view ? { ok: true, taskId: view.id } : { ok: true };
-  }, TODO);
+  });
 
-  table.add('blocks.state', 'open', (params, ctx) => {
+  table.add('blocks.state', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -112,26 +110,26 @@ export function register(table: HandlerTable): void {
       return { state: o.state };
     }
     return { state: kv.get<unknown>(STATE_NS, key) ?? answeredState(ctx.services, message, blockIndex) ?? null };
-  }, TODO);
+  });
 
-  table.add('blocks.appHtml', 'open', (params, ctx) => {
+  table.add('blocks.appHtml', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const message = messageOrThrow(ctx.services, id(o, 'messageId'));
     const html = appHtmlOf(message.body, num(o, 'blockIndex', { min: 0, max: 9999 }));
     if (html === undefined) notFound('Mini-app', { messageId: message.id });
     return { html };
-  }, CHAT);
+  });
 
   // PWA frames: GET /sandbox/app only serves with this short-lived token (http/sandbox-token.ts).
-  table.add('blocks.sandboxUrl', 'open', (params, ctx) => {
+  table.add('blocks.sandboxUrl', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const message = messageOrThrow(ctx.services, id(o, 'messageId'));
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
     if (appHtmlOf(message.body, blockIndex) === undefined) notFound('Mini-app', { messageId: message.id, blockIndex });
     return sandboxTokens(ctx.services).mint(message.id, blockIndex);
-  }, CHAT);
+  });
 
-  table.add('blocks.event', 'open', (params, ctx) => {
+  table.add('blocks.event', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -152,13 +150,13 @@ export function register(table: HandlerTable): void {
       coalesceKey: `ui-event:${key}`, // bursts merge into one wake (notes are joined)
     });
     return { ok: true };
-  }, TODO);
+  });
 
   // A mini-app to-do's wf.upload, after the host stored the file (files.uploadChunk).
-  table.add('blocks.file', 'open', (params, ctx) => {
+  table.add('blocks.file', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     return registerAppFile(ctx.services, {
       messageId: id(o, 'messageId'), blockIndex: num(o, 'blockIndex', { min: 0, max: 9999 }), fileId: text(o, 'fileId', { max: 64 }),
     });
-  }, TODO);
+  });
 }

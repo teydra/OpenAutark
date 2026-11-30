@@ -98,7 +98,7 @@ export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost
   const pwa = {
     authenticate: (token: string): ClientScope | undefined => {
       authCalls.push(token);
-      return token === DEVICE_TOKEN ? { kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo'] } : undefined;
+      return token === DEVICE_TOKEN ? { kind: 'device', deviceId: 'dev_phone0000001' } : undefined;
     },
     state: async () => ({ enabled: true, urls: servedUrls, secure: false, devices: [], pushReady: false }),
     revoked: (token: string) => token === REMOVED_TOKEN,

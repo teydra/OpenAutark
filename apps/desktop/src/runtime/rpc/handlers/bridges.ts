@@ -17,13 +17,13 @@ const BOT_TOKEN = /^\d{1,20}:[A-Za-z0-9_-]{20,128}$/;
 const TELEGRAM_CHAT = /^(?:-?\d{1,20}|@[A-Za-z0-9_]{4,32})$/;
 
 export function register(table: HandlerTable): void {
-  table.add('bridges.list', 'open', (params, ctx) => {
+  table.add('bridges.list', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId']);
     return ctx.extras.bridges.list(optId(o, 'conversationId'));
   });
 
-  table.add('bridges.connectTelegram', 'accounts', (params, ctx) => {
+  table.add('bridges.connectTelegram', { agent: 'accounts', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'botToken', 'secretId', 'externalChatId']);
     const botToken = optText(o, 'botToken', { max: 200 })?.trim();
@@ -38,7 +38,7 @@ export function register(table: HandlerTable): void {
     return ctx.extras.bridges.connectTelegram(request);
   });
 
-  table.add('bridges.disconnect', 'message', (params, ctx) => {
+  table.add('bridges.disconnect', { agent: 'message', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     ctx.extras.bridges.disconnect(id(o));
@@ -46,13 +46,13 @@ export function register(table: HandlerTable): void {
   });
 
   // C9: "Link my Telegram" – a one-time code for /link in the bridged chat – and unlinking it.
-  table.add('bridges.linkOwner', 'person-secure', (params, ctx) => {
+  table.add('bridges.linkOwner', { agent: 'person-secure', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     return ownerLink(ctx).linkOwner(id(o));
   });
 
-  table.add('bridges.unlinkOwner', 'message', (params, ctx) => {
+  table.add('bridges.unlinkOwner', { agent: 'message', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     return ownerLink(ctx).unlinkOwner(id(o));

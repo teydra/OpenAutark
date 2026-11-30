@@ -10,10 +10,9 @@ import { dictationOf } from '../../media/dictation.ts';
 import { id, input, notFound, onlyKeys } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const CHAT = { capability: 'chat' } as const;
 
 export function register(table: HandlerTable): void {
-  table.add('voice.retranscribe', 'open', async (params, ctx) => {
+  table.add('voice.retranscribe', { agent: 'open' }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['messageId']);
     const messageId = id(o, 'messageId');
@@ -24,5 +23,5 @@ export function register(table: HandlerTable): void {
     if (!dictation) throw new WorkforceError('unavailable', 'Hearing recordings is not available in this runtime.');
     if (!(await dictation.retry(message))) throw new WorkforceError('unavailable', 'This recording could not be heard this time; it stays here to try again.', { details: { messageId } });
     return { ok: true as const };
-  }, CHAT);
+  });
 }

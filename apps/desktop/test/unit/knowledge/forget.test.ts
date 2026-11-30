@@ -18,7 +18,7 @@ import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { insertItem } from '../../../src/runtime/knowledge/rows.ts';
 import { HandlerTable, allowedScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/knowledge.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { KnowledgeItem } from '../../../src/shared/model/knowledge.ts';
 
 function setup() {
@@ -133,13 +133,14 @@ test('RPC: forget is owner-only and needs confirm: true; list has the chat tier 
   register(table);
   const ctx = { services: { knowledge: store } } as unknown as HandlerContext;
   const call = (method: string, params: Record<string, unknown>) => Promise.resolve().then(() => table.get(method)!.handler(params as never, ctx));
-  const device = (capabilities: DeviceCapability[]): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', capabilities, secure: true });
+  const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', secure });
 
-  const forgetRule = table.get('knowledge.forget')!.scope;
+  const forgetRule = table.get('knowledge.forget')!.rule;
   assert.equal(allowedScope(forgetRule, { kind: 'owner' }), true);
-  assert.equal(allowedScope(forgetRule, device(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'])), false, 'no device token may forget');
-  assert.equal(allowedScope(table.get('knowledge.list')!.scope, device(['todo', 'chat'])), true);
-  assert.equal(allowedScope(table.get('knowledge.list')!.scope, device(['todo'])), false);
+  // Einfach-Runde 2 (owner 30.11.2026: the rules apply to everyone): the owner's phone forgets too, over a secure transport only
+  assert.equal(allowedScope(forgetRule, device(true)), true);
+  assert.equal(allowedScope(forgetRule, device(false)), false, 'never over plain LAN http');
+  assert.equal(allowedScope(table.get('knowledge.list')!.rule, device(false)), true);
 
   const item = store.save({ title: 'Secret plan', body: 'Launch on Friday.', scope: 'global', kind: 'plan', createdBy: 'human' });
   await assert.rejects(call('knowledge.forget', { id: item.id }), /confirm/);

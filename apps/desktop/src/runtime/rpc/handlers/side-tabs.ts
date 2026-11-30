@@ -9,25 +9,24 @@ import { paneTabs, setPaneTabs } from '../../devices/sync/tabs.ts';
 import { bad, capJson, input, obj, onlyKeys, optStrings } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const MANAGE = { capability: 'manage' } as const;
 /** A phone's spaces in one call (side-tabs.json holds a few dozen tabs per space). */
 const SPACES_MAX = 400_000;
 
 export function register(table: HandlerTable): void {
-  table.add('tabs.get', 'open', (_params, ctx) => paneTabs(ctx.services), MANAGE);
-  table.add('tabs.set', 'open', (params, ctx) => {
+  table.add('tabs.get', { agent: 'open' }, (_params, ctx) => paneTabs(ctx.services));
+  table.add('tabs.set', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['spaces', 'closed']);
     const spaces = obj(o, 'spaces');
     capJson('spaces', spaces, SPACES_MAX);
     setPaneTabs(ctx.services, spaces, optStrings(o, 'closed', { maxItems: 200, max: 700 }) ?? []);
     return { ok: true as const };
-  }, MANAGE);
-  table.add('tabs.position', 'open', (params, ctx) => {
+  });
+  table.add('tabs.position', { agent: 'open' }, (params, ctx) => {
     const position = positionOf(params);
     if (!position) bad('params', 'a tab position {tab, fraction, line?, time?, from}');
     tabPositions(ctx.services).report(position);
     return { ok: true as const };
-  }, MANAGE);
-  table.add('tabs.positions', 'open', (_params, ctx) => tabPositions(ctx.services).list(), MANAGE);
+  });
+  table.add('tabs.positions', { agent: 'open' }, (_params, ctx) => tabPositions(ctx.services).list());
 }

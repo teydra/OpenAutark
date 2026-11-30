@@ -1,11 +1,9 @@
 // RPC handlers: the spend journal and stored secrets.
-// Owns: param checks and scope rules. Phones reach secrets metadata and spend only with the opt-in
-// 'permissions' capability on a secure transport. Secure owner devices also edit/remove catalog
-// entries, including grouped fields; colleague sessions have no such variant. The plaintext export file stays
+// Owns: param checks and scope rules. Phones reach secrets metadata and spend only on a secure transport (every method
+// here is `secure`); there they also edit/remove catalog entries, including grouped fields; colleague sessions have no such variant. The plaintext export file stays
 // on the PC. Every secret is for every agent (no access lists); secrets.save carries the purpose (`description`);
-// secrets.folder (same tier) names the metadata files without a value and their quiet notices (secrets/files.ts).
-// Owner 04.11.2026: secrets.export (the 'permissions'
-// tier like secrets.delete – 16.11.2026 from the owner's own phone too) writes the chosen entries with their values into one CSV file on this PC (secrets/export.ts) – only its path and
+// secrets.folder names the metadata files without a value and their quiet notices (secrets/files.ts).
+// Owner 04.11.2026: secrets.export (like secrets.delete – 16.11.2026 from the owner's own phone too) writes the chosen entries with their values into one CSV file on this PC (secrets/export.ts) – only its path and
 // counts come back. B-078 (D20): secrets.fillChoices lists the catalog's logins for a page (its registrable domain
 // first, a suggestion only) and secrets.fillLogin hands one login's username and password to the owner's own desktop
 // browser (main/workspace-fill.ts types them into the page) – main's own link only (fromMain), never logged.
@@ -28,7 +26,6 @@ import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { registrableDomain } from '../../secrets/service.ts';
 
-const PERMISSIONS = { capability: 'permissions', secure: true } as const;
 const SECRET_KINDS: readonly SecretInfo['kind'][] = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text'];
 const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
 const SPEND_LIMIT = 1000;
@@ -83,7 +80,7 @@ interface SpendRow { id: string; agent_id: string; amount: number; currency: str
 export function register(table: HandlerTable): void {
   registerChatCapture(table);
   // ---------------------------------------------------------------- money
-  table.add('spend.list', 'open', (params, ctx) => {
+  table.add('spend.list', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['agentId', 'since']);
     const agentId = optId(o, 'agentId');
@@ -101,11 +98,11 @@ export function register(table: HandlerTable): void {
       if (row.ref !== null) entry.ref = row.ref;
       return entry;
     });
-  }, PERMISSIONS);
+  });
 
   // ---------------------------------------------------------------- secrets (metadata only)
-  table.add('secrets.list', 'open', (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); }, PERMISSIONS);
-  table.add('secrets.save', 'accounts', async (params, ctx) => {
+  table.add('secrets.list', { agent: 'open', secure: true }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); });
+  table.add('secrets.save', { agent: 'accounts', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'label', 'kind', 'value', 'hint', 'route', 'tags', 'description']); // nobody restricts a secret to sites or agents
     const saved = await ctx.services.secrets.save({
@@ -118,9 +115,9 @@ export function register(table: HandlerTable): void {
       description: optText(o, 'description', { max: 4000, multiline: true, allowEmpty: true }),
     });
     return publicSecret(saved);
-  }, PERMISSIONS);
+  });
   // 29.10.2026: a browser's or password manager's export, read and stored in the runtime; the Manager gets the review task.
-  table.add('secrets.import', 'accounts', async (params, ctx) => {
+  table.add('secrets.import', { agent: 'accounts', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text', 'fileName']);
     const content = text(o, 'text', { max: MAX_IMPORT_CHARS, multiline: true });
@@ -133,23 +130,23 @@ export function register(table: HandlerTable): void {
       throw new WorkforceError('bad_request', (error as Error).message);
     }
     return startReview(ctx.services, result);
-  }, PERMISSIONS);
+  });
   // B-044: the metadata files without a value ("value missing") and the files' quiet notices.
-  table.add('secrets.folder', 'open', (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }), PERMISSIONS);
-  table.add('secrets.delete', 'accounts', (params, ctx) => {
+  table.add('secrets.folder', { agent: 'open', secure: true }, (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }));
+  table.add('secrets.delete', { agent: 'accounts', secure: true }, (params, ctx) => {
     ctx.services.secrets.remove(id(input(params)));
     return { ok: true };
-  }, PERMISSIONS);
-  table.add('secrets.export', 'person-secure', async (params, ctx) => {
+  });
+  table.add('secrets.export', { agent: 'person-secure', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['ids']);
     const chosen = optIds(o, 'ids', MAX_IMPORT_ROWS);
     return exportSecrets(ctx.services, chosen ? { ids: chosen } : {});
-  }, PERMISSIONS);
+  });
 
   // ---------------------------------------------------------------- X05: grouped secrets (metadata only)
-  table.add('secrets.groups', 'open', (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.groups().map((group) => publicGroup(group, held)); }, PERMISSIONS);
-  table.add('secrets.saveGroup', 'accounts', async (params, ctx) => {
+  table.add('secrets.groups', { agent: 'open', secure: true }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.groups().map((group) => publicGroup(group, held)); });
+  table.add('secrets.saveGroup', { agent: 'accounts', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'label', 'kind', 'description', 'route', 'tags', 'fields', 'remove']);
     const fields = groupFields(o);
@@ -160,14 +157,14 @@ export function register(table: HandlerTable): void {
       remove: o.remove === undefined || o.remove === null ? undefined : ids(o, 'remove', 20),
     });
     return { group: publicGroup(saved.group), fields: saved.fields.map((info) => publicSecret(info)) };
-  }, PERMISSIONS);
-  table.add('secrets.deleteGroup', 'accounts', (params, ctx) => {
+  });
+  table.add('secrets.deleteGroup', { agent: 'accounts', secure: true }, (params, ctx) => {
     ctx.services.secrets.removeGroup(id(input(params)));
     return { ok: true };
-  }, PERMISSIONS);
+  });
 
   // ---------------------------------------------------------------- B-078 (D20): Fill login in the person's browser
-  table.add('secrets.fillChoices', 'open', (params, ctx) => {
+  table.add('secrets.fillChoices', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['url']);
     const site = registrableDomain(pageUrl(o));
@@ -177,7 +174,7 @@ export function register(table: HandlerTable): void {
     });
     return choices.sort((a, b) => Number(Boolean(b.suggested)) - Number(Boolean(a.suggested)) || a.label.localeCompare(b.label)).slice(0, 500);
   });
-  table.add('secrets.fillLogin', 'accounts', async (params, ctx) => {
+  table.add('secrets.fillLogin', { agent: 'accounts', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'url']);
     // The values go to main's own link only (it types them into the page) – never to the window, the CLI or a loopback client.

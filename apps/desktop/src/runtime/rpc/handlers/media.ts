@@ -10,7 +10,6 @@ import type { MediaFilter, MediaKind, MediaPatch } from '../../../shared/model/m
 import { bad, fileId, input, onlyKeys, optId, optIds, optNum, optOneOf, optStrings, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const CHAT = { capability: 'chat' } as const;
 const MEDIA_KINDS: readonly MediaKind[] = ['image', 'audio', 'video', 'document', 'other'];
 
 /** `fileIds`: up to 100 stored-file ids (fileId's shape, checked one by one). */
@@ -21,7 +20,7 @@ function fileIdList(o: Record<string, unknown>): string[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('media.list', 'open', (params, ctx) => {
+  table.add('media.list', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'fileIds', 'kind', 'text', 'limit']);
     const filter: MediaFilter = {};
@@ -36,9 +35,9 @@ export function register(table: HandlerTable): void {
     const limit = optNum(o, 'limit', { min: 1, max: 500 });
     if (limit !== undefined) filter.limit = limit;
     return ctx.extras.media.list(filter);
-  }, CHAT);
+  });
 
-  table.add('media.describe', 'open', (params, ctx) => {
+  table.add('media.describe', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['fileId', 'description', 'tags']);
     const patch: MediaPatch = {};
@@ -47,17 +46,17 @@ export function register(table: HandlerTable): void {
     const tags = optStrings(o, 'tags', { maxItems: 30, max: 60 });
     if (tags) patch.tags = tags;
     return ctx.extras.media.describe(fileId(o), patch, HUMAN_ID);
-  }, CHAT);
+  });
 
   // MM6: what still uses a file, and deleting it for good (with the confirmed messages that
   // show it). Owner only – like deleting a chat, removing stored files stays on the PC.
-  table.add('media.uses', 'open', (params, ctx) => {
+  table.add('media.uses', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['fileId']);
     return ctx.extras.media.uses(fileId(o));
   });
 
-  table.add('media.delete', 'open', async (params, ctx) => {
+  table.add('media.delete', { agent: 'open', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['fileId', 'messageIds']);
     const id = fileId(o);

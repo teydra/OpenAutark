@@ -15,8 +15,6 @@ import { input, onlyKeys, optBool, optText, text } from '../params.ts';
 import type { RemoteApi } from '../extras.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
-/** B-084 (D6): device administration for my phone on a secure transport, like the PC. */
-const DEVICE_ADMIN = { capability: 'settings', secure: true } as const;
 
 function remoteOf(ctx: HandlerContext): RemoteApi {
   if (!ctx.extras.remote) throw new WorkforceError('unavailable', 'Connecting PCs is not available on this PC.');
@@ -24,29 +22,29 @@ function remoteOf(ctx: HandlerContext): RemoteApi {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('remote.state', 'open', (_params, ctx) => remoteOf(ctx).state(), DEVICE_ADMIN);
-  table.add('remote.connect', 'person-secure', (params, ctx) => {
+  table.add('remote.state', { agent: 'open', secure: true }, (_params, ctx) => remoteOf(ctx).state());
+  table.add('remote.connect', { agent: 'person-secure', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['target', 'name']);
     const name = optText(o, 'name', { max: 200, allowEmpty: true })?.trim();
     return remoteOf(ctx).connect({ target: text(o, 'target', { max: 200 }), ...(name ? { name } : {}) });
-  }, DEVICE_ADMIN);
-  table.add('remote.name', 'person-secure', async (params, ctx) => {
+  });
+  table.add('remote.name', { agent: 'person-secure', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['name']);
     await remoteOf(ctx).rename(text(o, 'name', { max: 200, allowEmpty: true }));
     return { ok: true as const };
-  }, DEVICE_ADMIN);
-  table.add('remote.confirm', 'person-secure', (_params, ctx) => remoteOf(ctx).confirm(), DEVICE_ADMIN);
-  table.add('remote.cancel', 'setup', (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; }, DEVICE_ADMIN);
-  table.add('remote.decide', 'person-secure', async (params, ctx) => {
+  });
+  table.add('remote.confirm', { agent: 'person-secure', secure: true }, (_params, ctx) => remoteOf(ctx).confirm());
+  table.add('remote.cancel', { agent: 'setup', secure: true }, (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; });
+  table.add('remote.decide', { agent: 'person-secure', secure: true }, async (params, ctx) => {
     const { id, accept, personId, newPerson } = readDecide(params, (person) => Boolean(ctx.services.people?.get(person)));
     await remoteOf(ctx).decide(id, accept, personId, newPerson);
     return { ok: true as const };
-  }, DEVICE_ADMIN);
-  table.add('remote.nearby', 'open', (params, ctx) => {
+  });
+  table.add('remote.nearby', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['refresh']);
     return remoteOf(ctx).nearby(optBool(o, 'refresh') ?? false);
-  }, DEVICE_ADMIN);
+  });
 }

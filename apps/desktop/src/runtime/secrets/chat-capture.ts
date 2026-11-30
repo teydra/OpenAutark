@@ -31,7 +31,7 @@ async function capture(services: RuntimeServices, request: { conversationId: str
 }
 
 export function registerChatCapture(table: HandlerTable): void {
-  table.add('secrets.capture', 'accounts', async (params, ctx) => {
+  table.add('secrets.capture', { agent: 'accounts', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['conversationId', 'value', 'description', 'clientId']);
     const request = { conversationId: id(o, 'conversationId'), clientId: id(o, 'clientId'), value: text(o, 'value', { max: 16_384, multiline: true }),
@@ -46,7 +46,7 @@ export function registerChatCapture(table: HandlerTable): void {
       if (result.conversationId !== request.conversationId) throw new WorkforceError('forbidden', 'This capture belongs to another chat.');
       return result;
     } finally { calls.delete(key); }
-  }, { capability: 'chat', secure: true });
+  });
   registerTextCapture(table);
 }
 

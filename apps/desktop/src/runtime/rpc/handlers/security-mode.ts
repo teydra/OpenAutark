@@ -16,8 +16,6 @@ import { securityTopics } from '../../security/topics.ts';
 import { actorOf } from '../../settings/security-log.ts';
 import { isPersonScope, requireTrustAgreementActor } from '../../security/rpc-guard.ts';
 
-const SETTINGS = { capability: 'settings' } as const;
-const SECURE_SETTINGS = { capability: 'settings', secure: true } as const;
 
 /** The answer an agent's call of security.saveTopic gets, in its own voice. */
 export const SAVE_TOPIC_PERSON_ONLY = 'security.saveTopic is the person\'s own save from Settings › Security. '
@@ -25,13 +23,13 @@ export const SAVE_TOPIC_PERSON_ONLY = 'security.saveTopic is the person\'s own s
   + 'in Secure mode the texts are theirs and the app keeps them closed to me.';
 
 export function register(table: HandlerTable): void {
-  table.add('security.topics', 'open', (params, ctx) => {
+  table.add('security.topics', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['mode']);
     return securityTopics(ctx.services).list(oneOf(o, 'mode', SECURITY_MODES));
-  }, SETTINGS);
+  });
 
-  table.add('security.saveTopic', 'person', (params, ctx) => {
+  table.add('security.saveTopic', { agent: 'person', secure: true }, (params, ctx) => {
     if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', SAVE_TOPIC_PERSON_ONLY);
     const o = input(params);
     onlyKeys(o, ['mode', 'topic', 'text']);
@@ -41,9 +39,9 @@ export function register(table: HandlerTable): void {
     const { services } = ctx;
     const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
     return securityTopics(services).save(mode, topic, value, by);
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('security.saveTrustAgreement', 'setup', (params, ctx) => {
+  table.add('security.saveTrustAgreement', { agent: 'setup', secure: true }, (params, ctx) => {
     requireTrustAgreementActor(ctx);
     const o = input(params);
     onlyKeys(o, ['topic', 'text']);

@@ -60,7 +60,7 @@ test('chunked uploads above the in-memory size keep the client mime (streamed pu
   assert.equal(file?.size, adts.length);
 });
 
-test('tasks.complete on a widget to-do is an answer; todo-only devices cannot finish agent work', async (t) => {
+test('tasks.complete on a widget to-do is an answer; every phone finishes agent work too (Einfach-Runde 2)', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const [todo] = (await f.todo.call<AddLineResult>('tasks.addLine', { text: 'Call the bank about the card', clientId: 'l1' })).tasks;
@@ -74,9 +74,8 @@ test('tasks.complete on a widget to-do is an answer; todo-only devices cannot fi
   assert.ok(!f.db.get("SELECT 1 FROM messages WHERE kind = 'answer'"), 'B-054: no chat, so no receipt – the answer is stored on the to-do');
 
   const agentTask = f.tasks.create({ conversationId: f.chat.id, title: 'Agent work', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' });
-  assert.equal((await f.todo.request('tasks.finish', { id: agentTask.id })).error?.code, 'forbidden');
-  assert.equal((await f.todo.request('tasks.list')).error?.code, 'forbidden', "tasks.* needs the 'tasks' capability");
-  assert.equal((await f.phone.call<TaskView>('tasks.finish', { id: agentTask.id })).status, 'done');
+  assert.equal((await f.todo.request('tasks.list')).error, undefined, 'every phone reads the tasks');
+  assert.equal((await f.todo.call<TaskView>('tasks.finish', { id: agentTask.id })).status, 'done');
 });
 
 test('B-054: a typed line (tasks.addLine) makes a chat-free to-do; no hidden To-do chat is made', async (t) => {
@@ -100,13 +99,13 @@ test('todos.changeWidget switches the widget; tasks.delete removes a task', asyn
   assert.equal(f.tasks.get(b.id), undefined);
 });
 
-test('schedules: list for devices, update/delete owner-only', async (t) => {
+test('schedules: list, update and delete for every phone and the owner', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const schedule = f.scheduler.create({ ownerId: 'human', conversationId: f.chat.id, kind: 'message', title: 'Weekly recap', spec: { cron: '0 9 * * 1' }, payload: { body: 'Recap please' } });
   assert.equal((await f.phone.call<unknown[]>('schedules.list', { conversationId: f.chat.id })).length, 1);
-  assert.equal((await f.phone.request('schedules.update', { id: schedule.id, active: false })).error?.code, 'forbidden');
-  assert.equal((await f.owner.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: false })).active, false);
+  assert.equal((await f.phone.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: false })).active, false);
+  assert.equal((await f.owner.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: true })).active, true);
   await f.owner.call('schedules.delete', { id: schedule.id });
   assert.equal((await f.owner.request('schedules.delete', { id: schedule.id })).error?.code, 'not_found');
 });
@@ -168,8 +167,7 @@ test('knowledge: list pages with a numeric cursor', async (t) => {
   assert.equal(page2.items.length, 1);
   assert.equal(page2.next, undefined);
   assert.equal((await f.owner.request('knowledge.list', { cursor: 'abc' })).error?.code, 'bad_request');
-  assert.equal((await f.todo.request('knowledge.list', {})).error?.code, 'forbidden', 'knowledge needs the chat capability');
-  assert.equal((await f.phone.request('knowledge.list', {})).error, undefined, 'a chat device may read knowledge (DEV2 tiers)');
+  assert.equal((await f.phone.request('knowledge.list', {})).error, undefined, 'every phone reads knowledge');
 });
 
 test('files: base64 upload, get and read with a size cap', async (t) => {

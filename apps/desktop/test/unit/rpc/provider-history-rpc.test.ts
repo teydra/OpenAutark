@@ -8,10 +8,10 @@ import { register as history } from '../../../src/runtime/rpc/handlers/provider-
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from './s1-helpers.ts';
 
-test("provider histories are the owner's and the owner's secure settings phone's", () => {
+test("provider histories are the owner's and the owner's secure phone's", () => {
   const table = new HandlerTable();
   history(table);
-  assert.deepEqual(table.get('privacy.purgeProviderHistory')?.scope, { capability: 'settings', secure: true });
+  assert.deepEqual(table.get('privacy.purgeProviderHistory')?.rule, { secure: true });
 });
 
 test('a purge needs confirm and reaches the privacy service', async () => {

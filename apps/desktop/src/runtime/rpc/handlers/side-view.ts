@@ -30,10 +30,6 @@ import type { RpcNeed } from '../../security/rpc-needs.ts';
 /** What each of sideHandlers needs from an agent's wf: watching a tab is open, steering it is web. */
 const SIDE_NEEDS: Record<'side.pull' | 'side.pullPart' | 'side.input' | 'side.nav', RpcNeed> = { 'side.pull': 'open', 'side.pullPart': 'open', 'side.input': 'web', 'side.nav': 'web' };
 
-/** The owner, and a device holding 'todo' on a secure transport (a phone of the owner). */
-const DEVICE = { capability: 'todo', secure: true } as const;
-/** side.open: the owner, and the owner's phone holding 'manage' on a secure transport (the pane's tabs and files are its). */
-const PANE = { capability: 'manage', secure: true } as const;
 /** side.open's answer when this PC has no pane to open it in. */
 export const PANE_MISSING = "The PC's browser pane is not available – it lives in Autark's window on the PC.";
 
@@ -126,9 +122,9 @@ export const sideHandlers: Record<'side.pull' | 'side.pullPart' | 'side.input' |
 };
 
 export function register(table: HandlerTable): void {
-  for (const [method, handler] of Object.entries(sideHandlers)) table.add(method as keyof typeof sideHandlers, SIDE_NEEDS[method as keyof typeof sideHandlers], handler as never, DEVICE);
+  for (const [method, handler] of Object.entries(sideHandlers)) table.add(method as keyof typeof sideHandlers, { agent: SIDE_NEEDS[method as keyof typeof sideHandlers], secure: true }, handler as never);
 
-  table.add('side.open', 'web', async (params, ctx) => {
+  table.add('side.open', { agent: 'web', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['url', 'device']);
     const url = openUrlOf(o);
@@ -139,5 +135,5 @@ export function register(table: HandlerTable): void {
     }
     const tab = await openInPane(ctx.services, url);
     return { ok: true as const, ...(tab ? { tab } : {}) };
-  }, PANE);
+  });
 }

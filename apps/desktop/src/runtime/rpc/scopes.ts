@@ -1,22 +1,13 @@
 // Which pushed events a client may see. Method access is decided by the handler table
-// (table.ts `allowedScope`); this file decides the event side for subscriptions.
+// (table.ts: each method's statement); this file decides the event side for subscriptions.
 //   owner   – every topic.
-//   device  – a paired phone/browser of the owner (B5: every device token carries FULL_ACCESS, one tier):
-//             'org'; 'chats' and 'chat:<id>' with the 'chat' capability; 'tasks' with 'todo' or 'tasks' (there
-//             the calendar's calendar.upserted / calendar.removed only with 'todo', like calendar.list);
-//             'providers' with 'chat', but only usage.updated / models.updated – B-078: account.upserted /
-//             account.removed too for 'settings' on a secure transport (the phone app's tunnel, as accounts.* itself);
-//             'runs:<agentId>' with 'manage' (run.upserted, run.item, split.upserted); from 'system'
-//             update.state and theme.updated (theme.get is open to every device) and notify (without 'chat' only the
-//             For-you kinds 'todo' / 'blocker'); knowledge.upserted, knowledge.removed,
-//             modes.changed and agentCore.changed (an agent's SYSTEM.md or folder: its page reads it again) with 'chat'; settings.updated with 'settings' or 'permissions'. computer.activity and
-//             work.state (the stops of computer use and agent work) reach every device with 'todo';
-//             browser.sessions (agent ids only) devices with 'todo' on a secure transport. tabs.changed and
-//             tabs.position (B-076: the PC's side pane, which the phone shows too) devices with 'manage'. B-084 (D6):
-//             remote.updated, relay.updated and device.upserted (Settings › Devices) devices with
-//             'settings' on a secure transport (as remote.* / devices.* themselves); 16.11.2026 calendar.sources too
-//             (Settings › Calendar on the phone: calendar.addIcs … connectGoogle are 'settings' + secure). pwa.updated
-//             and 'browser:<agentId>' (the live view – devices pull frames with browser.pull) stay with the owner.
+//   device  – a paired phone/browser of the owner (one tier, Einfach-Runde 2: the rules apply to everyone): over a
+//             secure transport every topic and event the owner hears; over plain LAN http 'org', 'chats', 'chat:<id>',
+//             'tasks' and 'runs:<agentId>' whole, and from 'providers' and 'system' only PLAIN_EVENTS (usage, models,
+//             update state, theme, notify, knowledge, modes, an agent's SYSTEM.md, the stops of computer use and agent work,
+//             the PC's side pane and its positions, settings.updated) – like the `secure` methods, what else travels there
+//             (accounts, a browser's sessions, devices, connectors, calendar sources …) and a browser's live frames
+//             ('browser:<agentId>') must not be read on the way.
 //   external – C8: only 'chat:<its chat>', and there message.created/updated/removed and the
 //             external.mention of itself or of one of its sub-identities (members 'ext:api:<its key>:…',
 //             bridges/external-rpc.ts) – no run's row while it streams (B-075: its live values), no media, task or list events; messages as
@@ -37,29 +28,16 @@ import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { isIdLike } from './params.ts';
-import { scopeHas } from './table.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
-/** Events from the 'system' topic every phone/browser may receive ('notify' is filtered by kind). */
-const DEVICE_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['update.state', 'theme.updated']);
-/** Events from the 'system' topic for chat-capable devices (feedback/knowledge lists, modes.list and agents.core/agents.instructions are 'chat'). */
-const CHAT_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['knowledge.upserted', 'knowledge.removed', 'modes.changed', 'agentCore.changed']);
-/** Notification kinds a device without 'chat' may receive (the For-you list's own kinds). */
-const FOR_YOU_NOTIFY: ReadonlySet<string> = new Set(['todo', 'blocker']);
-/** Events from the 'providers' topic a chat-capable phone/browser may receive (never account.*). */
-const DEVICE_PROVIDER_EVENTS: ReadonlySet<string> = new Set(['usage.updated', 'models.updated']);
-/** The stops from the phone – every device holding 'todo' sees computer use and agent work (it may stop each). */
-const BRAKE_EVENTS: ReadonlySet<string> = new Set(['computer.activity', 'work.state']);
-/** B-041: the calendar's rows on the 'tasks' topic – for devices holding 'todo' (calendar.list). */
-const DAY_EVENTS: ReadonlySet<string> = new Set(['calendar.upserted', 'calendar.removed']);
-/** B-076: the PC's side pane and its tabs' view positions – for devices holding 'manage' (tabs.get, tabs.positions). */
-const PANE_EVENTS: ReadonlySet<string> = new Set(['tabs.changed', 'tabs.position']);
+/** The events of the 'providers' and 'system' topics a phone/browser hears over plain LAN http too (see the header). */
+const PLAIN_EVENTS: ReadonlySet<string> = new Set([
+  'usage.updated', 'models.updated', 'update.state', 'theme.updated', 'notify', 'settings.updated',
+  'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'agentCore.changed',
+  'computer.activity', 'work.state', 'tabs.changed', 'tabs.position',
+]);
 /** Events for runtime listeners only: never sent to any client (see the header). */
 const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.reply', 'phoneUse.attached', 'sync.round']);
-/** B-078: accounts on the phone (accounts.* is 'settings' on a secure transport, rpc/handlers/providers.ts). */
-const ACCOUNT_EVENTS: ReadonlySet<string> = new Set(['account.upserted', 'account.removed']);
-/** B-084 (D6): Settings › Devices on the phone (remote.* / devices.* are 'settings' on a secure transport); 16.11.2026 its Calendar page. */
-const DEVICE_ADMIN_EVENTS: ReadonlySet<string> = new Set(['remote.updated', 'relay.updated', 'device.upserted', 'apps.changed', 'calendar.sources']);
 
 /** True for a syntactically valid topic ('chats' … or 'chat:<id>' / 'runs:<agentId>' / 'browser:<agentId>'). */
 export function isTopic(value: unknown): value is Topic {
@@ -71,26 +49,14 @@ export function isTopic(value: unknown): value is Topic {
 
 type DeviceScope = Extract<ClientScope, { kind: 'device' }>;
 
+/** The topics a phone/browser of the owner holds (a browser's live frames over a secure transport only). */
 function deviceTopic(scope: DeviceScope, topic: Topic): boolean {
-  if (topic === 'org' || topic === 'system') return true;
-  if (topic === 'chats' || topic.startsWith('chat:') || topic === 'providers') return scope.capabilities.includes('chat');
-  if (topic === 'tasks') return scope.capabilities.includes('todo') || scope.capabilities.includes('tasks');
-  if (topic.startsWith('runs:')) return scope.capabilities.includes('manage');
-  return false;
+  return scope.secure === true || !topic.startsWith('browser:');
 }
 
-function deviceEvent(scope: DeviceScope, topic: Topic, event: EventName, data: unknown): boolean {
-  if (topic === 'providers') return DEVICE_PROVIDER_EVENTS.has(event) || (ACCOUNT_EVENTS.has(event) && scope.secure === true && scope.capabilities.includes('settings'));
-  if (topic === 'tasks' && DAY_EVENTS.has(event)) return scope.capabilities.includes('todo');
-  if (topic !== 'system') return true;
-  if (event === 'notify') return scope.capabilities.includes('chat') || FOR_YOU_NOTIFY.has(String((data as { kind?: unknown } | undefined)?.kind));
-  if (DEVICE_SYSTEM_EVENTS.has(event)) return true;
-  if (CHAT_SYSTEM_EVENTS.has(event)) return scope.capabilities.includes('chat');
-  if (BRAKE_EVENTS.has(event)) return scope.capabilities.includes('todo');
-  if (PANE_EVENTS.has(event)) return scope.capabilities.includes('manage');
-  if (event === 'browser.sessions') return scope.capabilities.includes('todo') && scope.secure === true; // X02: agent ids only
-  if (DEVICE_ADMIN_EVENTS.has(event)) return scope.capabilities.includes('settings') && scope.secure === true;
-  return event === 'settings.updated' && (scope.capabilities.includes('settings') || scopeHas(scope, 'permissions'));
+function deviceEvent(scope: DeviceScope, topic: Topic, event: EventName): boolean {
+  if (scope.secure === true || (topic !== 'providers' && topic !== 'system')) return true;
+  return PLAIN_EVENTS.has(event);
 }
 
 type ExternalScope = Extract<ClientScope, { kind: 'external' }>;
@@ -120,7 +86,7 @@ export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, d
   if (scope.kind === 'owner') return true;
   if (scope.kind === 'external') return externalEvent(scope, topic, event, data);
   if (scope.kind !== 'device') return false;
-  return deviceTopic(scope, topic) && deviceEvent(scope, topic, event, data);
+  return deviceTopic(scope, topic) && deviceEvent(scope, topic, event);
 }
 
 /** C8: a message as an external agent sees it – no run id, no meta besides a status line's type and text and the model tag (B-050 K6). */

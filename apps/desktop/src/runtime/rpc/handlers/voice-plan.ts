@@ -38,7 +38,7 @@ export function planProofText(deviceId: string, at: number): string {
 /** The person's own paired Android phone, proven by its device key: true when the login may go to this call. */
 export function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'services'>, at: number, proof: string): boolean {
   const scope = ctx.scope;
-  if (scope?.kind !== 'device' || ctx.secure !== true || !scope.capabilities.includes('chat')) return false;
+  if (scope?.kind !== 'device' || ctx.secure !== true) return false;
   const now = ctx.services.clock.now();
   if (Math.abs(now - at) > PROOF_WINDOW_MS || at <= (lastAt.get(scope.deviceId) ?? 0)) return false;
   let record;
@@ -52,7 +52,7 @@ export function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'ser
 }
 
 export function register(table: HandlerTable): void {
-  table.add('voice.planLogin', 'open', async (params, ctx) => {
+  table.add('voice.planLogin', { agent: 'open', secure: true }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['language', 'fresh', 'at', 'proof']);
     const language = optText(o, 'language', { max: 16 });
@@ -71,5 +71,5 @@ export function register(table: HandlerTable): void {
     const hint = serviceLanguage(language, locale);
     s.log.info('plan login to phone', { fresh: o.fresh === true }); // never the token or the account id
     return { ...login, ...(hint ? { language: hint } : {}) };
-  }, { capability: 'chat', secure: true });
+  });
 }

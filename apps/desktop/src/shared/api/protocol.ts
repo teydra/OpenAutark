@@ -58,20 +58,6 @@ export function isEvent(frame: unknown): frame is RpcEvent {
 export type Topic = 'chats' | 'tasks' | 'org' | 'providers' | 'system' | `chat:${string}` | `runs:${string}`
   | `browser:${string}`;
 
-/**
- * What a paired phone/browser may do. A paired device gets todo, chat, tasks, settings and manage
- * (runtime/pwa/tokens.ts FULL_ACCESS); 'permissions' (secrets metadata, spend) only on a secure transport.
- *   todo        For-you list: answer to-dos, task updates, uploads, agent names,
- *               settings read – no chat content (drafts, reply notifications)
- *   chat        chats, messages, models/usage reads, modes, knowledge, skills read, feedback
- *               (write/list; sending the issue stays on the PC), dictation
- *   tasks       the task board and schedules list
- *   settings    appearance and notification settings
- *   manage      agents, spaces, schedules, model policies, skills save, run insight
- *   permissions secrets list/create, spend (secure transport only)
- */
-export type DeviceCapability = 'todo' | 'chat' | 'tasks' | 'settings' | 'manage' | 'permissions';
-
 /** Who is calling. Decided by the transport during the handshake, never by the client. */
 export type ClientScope =
   /**
@@ -84,11 +70,11 @@ export type ClientScope =
    */
   | { kind: 'owner'; main?: true; person?: true; agentId?: string }
   /**
-   * PWA / phone. `secure` is set by the transport: true for loopback (incl. the local
-   * `tailscale serve` https proxy) and tailnet peers that reached this PC's tailnet address;
-   * absent or false on plain LAN http.
+   * PWA / phone of the owner: every paired device is the owner's, all the same (Einfach-Runde 2: no narrower tokens).
+   * `secure` is set by the transport: true for loopback (incl. the local `tailscale serve` https proxy) and tailnet peers
+   * that reached this PC's tailnet address; absent or false on plain LAN http.
    */
-  | { kind: 'device'; deviceId: string; capabilities: DeviceCapability[]; secure?: boolean }
+  | { kind: 'device'; deviceId: string; secure?: boolean }
   | { kind: 'peer'; deviceId: string } // linked PC runtime
   | { kind: 'agent'; agentId: string; runId: string } // MCP lease of a running agent
   /** C8: an external agent docked into one chat as member `memberId` (bridges/external-agents.ts). */

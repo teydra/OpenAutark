@@ -3,9 +3,8 @@
 // tasks.update (fields, its time, its quest, the plan, status 'open' to resume or reopen), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
 // *answer*: stored, the person's line posted, its author woken). A task without a chat is chat-free (the origin is
 // runtime-written).
-// Owns: param checks and scope rules. Never: business logic – it delegates to the task service and the scheduler. A
-// device without the 'tasks' capability may only finish the person's to-dos, not agents' work. Changing or deleting
-// schedules needs 'manage'.
+// Owns: param checks and scope rules. Never: business logic – it delegates to the task service and the scheduler. The owner's
+// phones reach these methods too (`who` 'device').
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -25,11 +24,8 @@ import {
   bad, capJson, id, ids, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optStrings, optText, text,
 } from '../params.ts';
 import type { Obj } from '../params.ts';
-import { scopeHas, secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
+import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 
-const TODO = { capability: 'todo' } as const;
-const TASKS = { capability: 'tasks' } as const;
-const MANAGE = { capability: 'manage' } as const;
 const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
 const PRIORITIES = [0, 1, 2] as const;
@@ -116,9 +112,6 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   const clientId = optText(o, 'clientId', { max: 100 });
   const { tasks } = ctx.services;
   const task = taskOrThrow(ctx.services, taskId);
-  if (ctx.scope.kind === 'device' && !ctx.scope.capabilities.includes('tasks') && task.assigneeKind !== 'human') {
-    throw new WorkforceError('forbidden', 'This device can only finish your own to-dos.');
-  }
   capJson('answer', o.answer, 256 * 1024);
   if (task.widget && status === 'done') {
     const typed = o.answer !== undefined ? o.answer : { done: true, ...(note ? { note } : {}) };
@@ -142,69 +135,69 @@ function movedTo(services: RuntimeServices, schedule: Schedule, conversationId: 
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- tasks
-  table.add('tasks.list', 'open', (params, ctx) => ctx.services.tasks.list(filterOf(params)), TASKS);
-  table.add('tasks.get', 'open', (params, ctx) => taskOrThrow(ctx.services, id(input(params))), TASKS);
-  table.add('tasks.create', 'open', (params, ctx) => {
+  table.add('tasks.list', { agent: 'open' }, (params, ctx) => ctx.services.tasks.list(filterOf(params)));
+  table.add('tasks.get', { agent: 'open' }, (params, ctx) => taskOrThrow(ctx.services, id(input(params))));
+  table.add('tasks.create', { agent: 'open' }, (params, ctx) => {
     const { input: fields, to } = createInput(params);
     return ctx.services.tasks.createTo({ ...fields, createdBy: HUMAN_ID }, to);
-  }, TASKS);
-  table.add('tasks.update', 'open', (params, ctx) => {
+  });
+  table.add('tasks.update', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'rev', 'patch']);
     return ctx.services.tasks.update(taskOrThrow(ctx.services, id(o)).id, patchOf(o.patch), HUMAN_ID, optNum(o, 'rev', { min: 0 }));
-  }, TASKS);
-  table.add('tasks.give', 'open', (params, ctx) => {
+  });
+  table.add('tasks.give', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'to', 'note']);
     const task = taskOrThrow(ctx.services, id(o));
     return ctx.services.tasks.give(task.id, text(o, 'to', { max: 120 }), HUMAN_ID, { note: optText(o, 'note', { max: 4000, multiline: true }) });
-  }, TASKS);
-  table.add('tasks.undo', 'open', (params, ctx) => {
+  });
+  table.add('tasks.undo', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'changeId']);
     return ctx.services.tasks.undo(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, optText(o, 'changeId', { max: 40 }));
-  }, TODO);
-  table.add('tasks.finish', 'open', (params, ctx) => finish(params, ctx), TODO);
+  });
+  table.add('tasks.finish', { agent: 'open' }, (params, ctx) => finish(params, ctx));
   // P7 (tasks/cards.ts): the person answers a "Waiting on you" card, or puts it off ("Later", default tomorrow 09:00 local)
-  table.add('tasks.answerCard', 'open', (params, ctx) => {
+  table.add('tasks.answerCard', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['ids', 'reply', 'choice', 'decline']);
     return ctx.services.tasks.answerCard({
       ids: ids(o, 'ids', MAX_CARD_TASKS), reply: optText(o, 'reply', { max: 4000, allowEmpty: true, multiline: true }),
       choice: optText(o, 'choice', { max: 300 }), decline: optBool(o, 'decline'),
     }, HUMAN_ID);
-  }, TASKS);
-  table.add('tasks.laterCard', 'open', (params, ctx) => {
+  });
+  table.add('tasks.laterCard', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['ids', 'until']);
     const until = optNum(o, 'until', { min: 0 }) ?? nextFollowUp(ctx.services.clock.now(), dayZone(ctx.services));
     return ctx.services.tasks.laterCard(ids(o, 'ids', MAX_CARD_TASKS), until, HUMAN_ID);
-  }, TASKS);
-  table.add('tasks.handOverItem', 'open', async (params, ctx) => {
+  });
+  table.add('tasks.handOverItem', { agent: 'open' }, async (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'itemId', 'to']);
     const task = taskOrThrow(ctx.services, id(o));
     await ctx.services.tasks.handOverItem(task.id, text(o, 'itemId', { max: 80 }), text(o, 'to', { max: 120 }), HUMAN_ID);
     return ctx.services.tasks.get(task.id)!;
-  }, TASKS);
-  table.add('tasks.runAgain', 'open', (params, ctx) => {
+  });
+  table.add('tasks.runAgain', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'title']);
     return ctx.services.tasks.runAgain(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, { title: optText(o, 'title', { max: 300 }) });
-  }, TASKS);
-  table.add('tasks.delete', 'open', (params, ctx) => {
+  });
+  table.add('tasks.delete', { agent: 'open' }, (params, ctx) => {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };
-  }, TASKS);
+  });
 
   // ---------------------------------------------------------------- human to-dos
-  table.add('todos.list', 'open', (params, ctx) => ctx.services.tasks.todos(optNum(input(params), 'limit', { min: 1, max: 200 }) ?? 50), TODO);
-  table.add('todos.changeWidget', 'open', (params, ctx) => {
+  table.add('todos.list', { agent: 'open' }, (params, ctx) => ctx.services.tasks.todos(optNum(input(params), 'limit', { min: 1, max: 200 }) ?? 50));
+  table.add('todos.changeWidget', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     return ctx.services.tasks.changeWidget(taskOrThrow(ctx.services, id(o)).id, text(o, 'type', { max: 40 }), optOneOf(o, 'repeat', TODO_REPEATS));
-  }, TODO);
+  });
   // Snooze (F03): by to-do id or by the chat block it came from; minutes from now or an exact time.
-  table.add('todos.snooze', 'open', (params, ctx) => {
+  table.add('todos.snooze', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'messageId', 'blockIndex', 'minutes', 'until']);
     const minutes = optNum(o, 'minutes', { min: 1, max: 30 * 24 * 60 });
@@ -214,33 +207,33 @@ export function register(table: HandlerTable): void {
     const ref = o.id !== undefined ? id(o) : { messageId: id(o, 'messageId'), blockIndex: num(o, 'blockIndex', { min: 0, max: 1000 }) };
     if (typeof ref === 'string') taskOrThrow(ctx.services, ref);
     return ctx.services.tasks.snooze(ref, when);
-  }, TODO);
-  table.add('todos.stopRepeating', 'open', (params, ctx) => {
+  });
+  table.add('todos.stopRepeating', { agent: 'open' }, (params, ctx) => {
     return ctx.services.tasks.stopRepeating(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
-  }, TODO);
+  });
   // "Can't do this…": the person declines a to-do (dropped, their line, its author woken with the reason). Remove: only
   // to-dos the person added.
-  table.add('todos.decline', 'open', (params, ctx) => {
+  table.add('todos.decline', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'reason', 'clientId']);
     const taskId = taskOrThrow(ctx.services, id(o)).id;
     const reason = optText(o, 'reason', { max: MAX_DECLINE_REASON, allowEmpty: true });
     const view = ctx.services.tasks.answer({ taskId, answer: declineAnswer(reason), by: HUMAN_ID, clientId: optText(o, 'clientId', { max: 100 }), decline: true });
     return view ?? taskOrThrow(ctx.services, taskId);
-  }, TODO);
-  table.add('todos.remove', 'open', (params, ctx) => {
+  });
+  table.add('todos.remove', { agent: 'open' }, (params, ctx) => {
     removeTodo(ctx.services.tasks, taskOrThrow(ctx.services, id(input(params))).id);
     return { ok: true };
-  }, TODO);
+  });
 
   // ---------------------------------------------------------------- schedules
-  table.add('schedules.list', 'open', (params, ctx) => {
+  table.add('schedules.list', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     const list = ctx.services.scheduler.list({ conversationId: optId(o, 'conversationId'), ownerId: optId(o, 'ownerId') });
     const agent = ctx.scope.kind === 'agent' || (ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined);
     return (optBool(o, 'all') ?? !agent) ? list : list.filter(stillRuns); // what no longer runs reaches an agent when it asks
-  }, TASKS);
-  table.add('schedules.update', 'open', (params, ctx) => {
+  });
+  table.add('schedules.update', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'conversationId', 'active', 'spec', 'title', 'body', 'priority', 'mentions']);
     const scheduleId = id(o);
@@ -258,19 +251,19 @@ export function register(table: HandlerTable): void {
     const title = optText(o, 'title', { max: 120 });
     if (title !== undefined) patch.title = title;
     return ctx.services.scheduler.update(scheduleId, patch, HUMAN_ID); // B-044: the person's pause only the person lifts
-  }, MANAGE);
+  });
   /** T11: read-only next-run preview for the schedule dialog (the chat tier schedules messages). */
-  table.add('schedules.preview', 'open', (params, ctx) => {
+  table.add('schedules.preview', { agent: 'open' }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['spec', 'count', 'runs']);
     const spec = optObj(o, 'spec') ?? bad('spec', 'a schedule spec ({at} | {cron} | {everyMs} | {times})');
     const options = { count: optNum(o, 'count', { min: 1, max: PREVIEW_MAX }), runs: optNum(o, 'runs', { min: 0 }) };
     return { times: previewTimes(spec as ScheduleSpec, ctx.services.clock.now(), options) };
-  }, { capability: 'chat' });
-  table.add('schedules.delete', 'open', (params, ctx) => {
+  });
+  table.add('schedules.delete', { agent: 'open' }, (params, ctx) => {
     const scheduleId = id(input(params));
     ctx.services.scheduler.get(scheduleId) ?? notFound('Schedule', { scheduleId });
     ctx.services.scheduler.remove(scheduleId);
     return { ok: true };
-  }, MANAGE);
+  });
 }

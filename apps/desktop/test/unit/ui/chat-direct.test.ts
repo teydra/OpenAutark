@@ -10,8 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
-import { FULL_ACCESS } from '../../../src/runtime/pwa/tokens.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ConversationSummary, MessageLevel } from '../../../src/shared/model/chat.ts';
 import { newChatPlan } from '../../../src/ui/chat/new-chat.ts';
 import { directReachable } from '../../../src/ui/chat/direct.ts';
@@ -23,7 +22,7 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 const table = createHandlerTable();
 agents.value = [{ id: 'ag_mara', name: 'Mara', role: 'Research' } as Agent]; // direct.ts tells agents from people by the store
 const as = (scope: ClientScope): void => { session.value = sessionInfo(table, scope); };
-const device = (capabilities: readonly DeviceCapability[]): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', capabilities: [...capabilities], secure: true });
+const device = (): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', secure: true });
 const isAgent = (id: string) => id.startsWith('ag_');
 
 test('newChatPlan: "Start chat" always creates a new chat – an empty or blank topic never opens an existing 1:1 instead', () => {
@@ -42,7 +41,7 @@ test('newChatPlan: "Start chat" always creates a new chat – an empty or blank 
 test('direct: the owner and a phone open the default 1:1 themselves', () => {
   as({ kind: 'owner' });
   assert.equal(directReachable(), true);
-  as(device(FULL_ACCESS));
+  as(device());
   assert.equal(directReachable(), true, 'chats.direct belongs to the chat capability');
 });
 

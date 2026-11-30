@@ -13,7 +13,6 @@ import { register as registerProviders } from '../../../src/runtime/rpc/handlers
 import { myPcs, register as registerPhoneUse } from '../../../src/runtime/rpc/handlers/phone-use.ts';
 import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { FULL_ACCESS } from '../../../src/runtime/pwa/tokens.ts';
 import { phonePairLink, remoteIdOfPairText } from '../../../src/shared/api/methods-phone.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -24,7 +23,7 @@ const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 /** This PC's key fingerprint; its own Remote ID differs from the person code remote.state shows. */
 const PC_FP = 'c'.repeat(64);
 const OWN_ID = remoteIdOf(PC_FP);
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', capabilities: [...FULL_ACCESS], secure: true };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
 const LAN: ClientScope = { ...PHONE, secure: false };
 
 function setup(accounts: Record<string, unknown> = {}) {
@@ -51,7 +50,7 @@ function setup(accounts: Record<string, unknown> = {}) {
   async function call(method: string, params: unknown, scope: ClientScope): Promise<any> {
     const entry = table.get(method);
     if (!entry) throw new WorkforceError('not_found', method);
-    if (!allowedScope(entry.scope, scope)) throw new WorkforceError('forbidden', 'Not allowed');
+    if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const abort = new AbortController();
     aborts.push(abort);
     const ctx: HandlerContext = { scope, services, extras, topics: new Set(), signal: abort.signal, secure: secureScope(scope) };
@@ -67,7 +66,6 @@ test('accounts.* reach the owner\'s phone on a secure transport, never a plain L
   assert.deepEqual(await call('accounts.list', undefined, PHONE), []);
   await rejects(call('accounts.list', undefined, LAN), 'forbidden');
   await rejects(call('accounts.login', { id: 'acc_1' }, LAN), 'forbidden');
-  assert.ok(FULL_ACCESS.includes('permissions'), 'a paired phone holds permissions (secure transport only)');
 });
 
 test('a sign-in started on the phone opens its page as a tab in the PC\'s own pane; the owner\'s window opens it itself', async () => {
@@ -156,7 +154,7 @@ test('phone.forget: the phone app removes its own row (Forget there), never anot
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
   const forget = (params: unknown, scope: ClientScope) => {
     const entry = table.get('phone.forget')!;
-    if (!allowedScope(entry.scope, scope)) throw new WorkforceError('forbidden', 'Not allowed');
+    if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx = { scope, services: { db }, extras: { pwa: { revoke: async (id: string) => { revoked.push(id); } } }, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) } as unknown as HandlerContext;
     return Promise.resolve().then(() => entry.handler(params as never, ctx));
   };

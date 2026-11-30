@@ -1,7 +1,7 @@
 // What an RPC method needs from an owner session that is not the person – an agent's own `wf` (owner scope with its id)
 // or anything that read <data>/runtime.json (owner scope without `person`). Every method declares it where it is
 // registered (rpc/table.ts add); security/rpc-guard.ts reads the declaration. The kinds:
-// - 'open': reads and the team's own work (chats, tasks, to-dos, knowledge …) – what a to-do-only phone also reaches;
+// - 'open': reads and the team's own work (chats, tasks, to-dos, knowledge …);
 // - a switch: a method that changes something passes the switch a tool call of its kind passes (settings, agents, skills,
 //   modes … → setup, secrets/accounts/apps → accounts, bridges/feedback → message, browser → web, …);
 // - 'person': the person's own step in every mode – the security setup, its answers and the links that mint a device or

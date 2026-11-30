@@ -86,7 +86,7 @@ test('a method registered after its person variant was read keeps its owner hand
   const table = new HandlerTable();
   table.addPerson('session.info', () => 'person' as never);
   assert.ok(table.get('session.info'), 'read once (cached)');
-  table.add('session.info', 'open', () => 'owner' as never);
+  table.add('session.info', { agent: 'open' }, () => 'owner' as never);
   const entry = table.get('session.info')!;
   assert.equal(await entry.handler(undefined, { scope: { kind: 'owner' } } as never), 'owner');
 });

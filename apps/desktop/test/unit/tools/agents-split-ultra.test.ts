@@ -20,7 +20,7 @@ import { fireSchedule } from '../../../src/runtime/schedules/fire.ts';
 import '../../../src/shared/model/splits.ts'; // MessageMeta.ultra
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_ultra', capabilities: ['todo', 'chat'], secure: true };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_ultra', secure: true };
 
 test('Ultra is suggested per message: messages.send ultra → meta.ultra on that message only; anything but a boolean is refused', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });

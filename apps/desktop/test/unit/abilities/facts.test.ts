@@ -100,14 +100,14 @@ test('voice.removeLocal: deletes the folder, unchooses the model, refuses while 
   await assert.rejects(removeLocalModel(s, 'ced-mini'), /Unknown local speech model/);
 });
 
-test('the handlers: abilities.status lists every ability, voice.removeLocal takes speech model ids only (tier settings)', async (t) => {
+test('the handlers: abilities.status lists every ability, voice.removeLocal takes speech model ids only (every phone)', async (t) => {
   const table = new HandlerTable();
   register(table);
   const { s } = services({ data: await dataDir(t) });
   const ctx = { services: s } as unknown as HandlerContext;
   const list = await table.get('abilities.status')!.handler(undefined as never, ctx) as unknown[];
   assert.equal(list.length, 11);
-  assert.deepEqual(table.get('voice.removeLocal')!.scope, { capability: 'settings' });
+  assert.deepEqual(table.get('voice.removeLocal')!.rule, {});
   assert.throws(() => table.get('voice.removeLocal')!.handler({ id: 'silero-vad' } as never, ctx), /local speech model id/);
   assert.throws(() => table.get('voice.removeLocal')!.handler({ id: 'x', extra: 1 } as never, ctx));
 });

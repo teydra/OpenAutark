@@ -39,7 +39,7 @@ test('device token → device scope; unknown token → 4401; missing Hello → c
     device.send(hello(DEVICE_TOKEN));
     device.send(JSON.stringify({ id: 2, method: 'todos.list' }));
     assert.deepEqual(await nextMessage(device), { id: 2, result: { method: 'todos.list', scope: 'device' } });
-    assert.deepEqual(f.rpc.attached[0].scope, { kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo'], secure: true }, 'loopback counts as a secure transport');
+    assert.deepEqual(f.rpc.attached[0].scope, { kind: 'device', deviceId: 'dev_phone0000001', secure: true }, 'loopback counts as a secure transport');
 
     const stranger = await openSocket(`ws://127.0.0.1:${port}/ws`);
     const strangerClosed = closeCode(stranger);
@@ -230,7 +230,7 @@ test('frames a locked-out device sends during the close handshake are not delive
   const delivered: unknown[] = [];
   const sockets = new ClientSockets({
     rpc: { attach: (connection) => { connection.onMessage((data) => delivered.push(data)); return () => {}; }, handleHttp: async () => ({ id: 0 }) },
-    authenticate: () => ({ kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo', 'chat'] }),
+    authenticate: () => ({ kind: 'device', deviceId: 'dev_phone0000001' }),
     keepalive,
     log: () => silentLog,
   });

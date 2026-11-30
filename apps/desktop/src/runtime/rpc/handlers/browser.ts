@@ -31,8 +31,6 @@ const BROWSER_NEEDS: Record<BrowserMethod, RpcNeed> = { 'browser.pull': 'open', 
 
 /** Browsers one connection may watch at once. */
 const MAX_WATCHES = 8;
-/** What devices may call: a 'todo' device on a secure transport. */
-const DEVICE = { capability: 'todo', secure: true } as const;
 const MAX_AT = Number.MAX_SAFE_INTEGER;
 
 /** Watches per connection (its abort signal is the same object for every call on it). */
@@ -106,9 +104,9 @@ export const browserHandlers: Record<BrowserMethod, BrowserHandler> = {
 };
 
 export function register(table: HandlerTable): void {
-  table.add('browser.list', 'open', (_params, ctx) => browserViewOf(ctx.services).list(), DEVICE);
+  table.add('browser.list', { agent: 'open', secure: true }, (_params, ctx) => browserViewOf(ctx.services).list());
 
-  table.add('browser.subscribe', 'open', async (params, ctx) => {
+  table.add('browser.subscribe', { agent: 'open', secure: true }, async (params, ctx) => {
     const { agentId } = browserTarget(params);
     const view = browserViewOf(ctx.services);
     const mine = watchesOf(ctx);
@@ -120,7 +118,7 @@ export function register(table: HandlerTable): void {
     return await view.current(agentId);
   });
 
-  table.add('browser.unsubscribe', 'open', (params, ctx) => {
+  table.add('browser.unsubscribe', { agent: 'open', secure: true }, (params, ctx) => {
     const { agentId } = browserTarget(params);
     const mine = watchesOf(ctx);
     mine.get(agentId)?.();
@@ -129,7 +127,7 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
 
-  for (const [method, handler] of Object.entries(browserHandlers)) table.add(method as BrowserMethod, BROWSER_NEEDS[method as BrowserMethod], handler as never, DEVICE);
+  for (const [method, handler] of Object.entries(browserHandlers)) table.add(method as BrowserMethod, { agent: BROWSER_NEEDS[method as BrowserMethod], secure: true }, handler as never);
 
   registerPointers(table); // the person's named pointer
 }

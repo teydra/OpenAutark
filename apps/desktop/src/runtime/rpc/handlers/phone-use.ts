@@ -27,8 +27,6 @@ import type { RuntimeServices } from '../../contracts.ts';
 
 /** A screenshot answer stays below this (JPEG of a phone screen: a few hundred KB). */
 const REPLY_MAX = 6_000_000;
-/** B-084 (D6): device administration for my phone on a secure transport, like the PC (phone.pairLink only). */
-const DEVICE_ADMIN = { capability: 'settings', secure: true } as const;
 
 /**
  * The phone app itself: a device scope on a secure transport (the app's loopback tunnel through the meeting server)
@@ -56,7 +54,7 @@ export function myPcs(s: Pick<RuntimeServices, 'db'>): PhonePc[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('phoneUse.attach', 'phone', (params, ctx) => {
+  table.add('phoneUse.attach', { agent: 'phone' }, (params, ctx) => {
     const deviceId = deviceOf(ctx);
     const o = input(params);
     onlyKeys(o, ['model', 'screen', 'ready']);
@@ -71,9 +69,9 @@ export function register(table: HandlerTable): void {
     bus.emit('phoneUse.attached', { deviceId, on: true, ...(model ? { model } : {}), ...(screen ? { screen: { width: size('width'), height: size('height') } } : {}), ...(ready === undefined ? {} : { ready }) });
     ctx.signal.addEventListener('abort', () => bus.emit('phoneUse.attached', { deviceId, on: false }), { once: true });
     return { pcs: myPcs(ctx.services) };
-  }, 'any');
+  });
 
-  table.add('phoneUse.reply', 'phone', (params, ctx) => {
+  table.add('phoneUse.reply', { agent: 'phone' }, (params, ctx) => {
     const deviceId = deviceOf(ctx);
     const o = input(params);
     onlyKeys(o, ['id', 'result', 'error']);
@@ -85,28 +83,28 @@ export function register(table: HandlerTable): void {
       ...(error ? { error: { code: text(error, 'code', { max: 40 }), message: optText(error, 'message', { max: 300 }) ?? '' } } : { result: o.result }),
     });
     return { ok: true as const };
-  }, 'any');
+  });
 
-  table.add('phone.pcs', 'open', (params, ctx) => {
+  table.add('phone.pcs', { agent: 'open' }, (params, ctx) => {
     deviceOf(ctx);
     if (params !== undefined && params !== null) onlyKeys(input(params), []);
     return { pcs: myPcs(ctx.services) };
-  }, 'any');
+  });
 
   // "Forget this phone" in the phone app: its own row ends like Remove on the PC (token, push subscriptions, the pin;
   // the roster carries the revoked row to my other PCs). The answer still reaches the phone: the pin drains for a moment.
-  table.add('phone.forget', 'setup', async (params, ctx) => {
+  table.add('phone.forget', { agent: 'setup' }, async (params, ctx) => {
     const deviceId = deviceOf(ctx);
     if (params !== undefined && params !== null) onlyKeys(input(params), []);
     await ctx.extras.pwa.revoke(deviceId);
     return { ok: true as const };
-  }, 'any');
+  });
 
-  table.add('phone.pairLink', 'person', async (_params, ctx) => {
+  table.add('phone.pairLink', { agent: 'person', secure: true }, async (_params, ctx) => {
     const fingerprint = ctx.extras.remote?.state().self.fingerprint;
     if (!fingerprint) throw new WorkforceError('unavailable', 'Connecting devices is not available on this PC.');
     const remoteId = remoteIdOf(fingerprint);
     const url = phonePairLink(remoteId);
     return { remoteId, url, qrDataUrl: await qrDataUrl(url) };
-  }, DEVICE_ADMIN);
+  });
 }

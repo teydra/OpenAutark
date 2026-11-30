@@ -320,7 +320,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   a part comes back – "Done · … · back to <agent>" – so the rows below have a column less; starts within 2 s share a row;
   waiting parts in one muted line; the block scrolls sideways on narrow windows), and
   a closing line (status, duration, tokens, cost); day lines, "Show earlier" pages back, live over `runs:<agentId>`. Read
-  by `agents.log` (RPC, 'manage', `rpc/handlers/org.ts` → `runs/log.ts`, whole turns up to ~400 items a page) and by the
+  by `agents.log` (RPC, `rpc/handlers/org.ts` → `runs/log.ts`, whole turns up to ~400 items a page) and by the
   agent tool `agents.log` (`tools/builtin/agents-log.ts`, any mode, found through `tools.find`, named in `agents.list`):
   any agent reads its own or a colleague's turns as lines, splits included. Nothing is written for it.
 * **Outages** (`agents/outages.ts`): a usage limit, a signed-out account or a lost connection is not a failure –
@@ -1886,7 +1886,9 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
     needs nothing of its own, anything else is a message out; its path arguments are files), and a tool without a
     declaration is judged by its category (`defaultNeeds`).
   * an RPC method of a non-person owner session (an agent's or a shell's `wf`): its registration, `table.add(method,
-    need, handler, scope)` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
+    {agent, secure?}, handler)` – the one statement per method (Einfach-Runde 2: `secure` = a phone or browser only over
+    a secure transport; every paired device calls every method the owner calls, people and connectors only their
+    variants) – with `agent` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
     only, or a need that depends on the call – a file method's path, `chats.export` into a folder, a change of one's own
     agent, a company's removal, the `security` part of `settings.update`); `security/rpc-guard.ts` reads it.
   * an engine's own tool (§6): one table `security/native-needs.ts` for Claude Code's tools, ACP's tool-call kinds and
@@ -2218,14 +2220,16 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
   `pwa.bind` (localhost, lan, tailscale) decide where. "Connect a phone" makes a one-time pairing link (`pwa.link`, QR
   `#pair=<secret>`) that the phone trades for a device token (`pwa.exchange`); only token hashes are stored. A paired
-  phone of the owner has full access; on a secure transport (the app's tunnel or direct path, HTTPS, the tailnet) it
-  reaches every Settings page (16.11.2026: each method by its page's capability plus secure – `settings` for calendar,
-  backup and restore, provider histories and the feedback inbox; `manage` for `system.root`, `chats.export`,
-  `skills.delete`, `modes.*`, local command servers and the mailbox; `permissions` for `secrets.export`). Owner-only stay
-  `feedback.setup`, `knowledge.forget` and what opens a window on the PC's own screen (`files.open`/`openPath`,
-  `system.install`, `computer.preview`). A
+  phone of the owner has full access (Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to everyone" – every
+  device token is the same, no capability lists): it calls every method the owner calls, a method registered `secure`
+  only on a secure transport (the app's tunnel or direct path, HTTPS, the tailnet) – secrets, plans and sign-ins,
+  devices, the PC's paths and screen, backups, and what was the owner's alone before (`files.open`, `system.install`,
+  `knowledge.forget`, `pwa.*`, `people.*` administration …); main-only, agent-only and loopback channels refuse a phone in
+  their handler (`system.prepareRestart`, `devices.bye`, `secrets.fillLogin`, `security.saveTrustAgreement`,
+  `companies.tool`). `session.info` names the methods that would need a secure transport (`insecure`), so the interface
+  says "Open the HTTPS address" from the server's own rule (`ui/lib/session.ts blockedNote`). A
   sign-in whose answer returns to the PC's own 127.0.0.1 address (Google Calendar, an app's MCP OAuth, a browser plan
-  sign-in) opens in the PC's side pane – `side.open {url}` → `{ok, tab}` (`manage` + secure, host op `sideBrowser`
+  sign-in) opens in the PC's side pane – `side.open {url}` → `{ok, tab}` (`secure`, host op `sideBrowser`
   'open', `PANE_MISSING` without a pane) – and the phone shows that tab in its pane sheet (`ui/workspace/phone-tabs.ts`
   `openInPcPane`, `showOpenedOnPc`); PC files open there too (`ui/settings/open-file.ts` `openPathHere`). `calendar.sources`
   events reach such a phone, and `calendar` is one of the `SECURE_DEVICE_SETTINGS`. The phone shows its own OS
@@ -3145,9 +3149,8 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   `agent.activity`, and in the UI `liveRuns`, `noteText`, `liveByAgent` and the summary fallbacks (§4.2).
 
 **Leftovers still in the tree** (harmless, to remove when their callers go): compatibility stubs and legacy fields
-named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); the
-device capability vocabulary (`DeviceCapability`, `ui/lib/session.ts` `can()`) although an owner's phone has full
-access; the person-variant RPC handlers instead of one membership check; the emptied `settings` table; an old
+named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); `session.info`'s fixed
+`capabilities` list for interfaces before 0.3.24; the person-variant RPC handlers instead of one membership check; the emptied `settings` table; an old
 `<data>/custom` folder on existing installs; the inactive Guard class in `windows-helper.ps1`/`linux_guard.py`;
 a deleted agent's `agent:<id>` space
 in `side-tabs.json`; some header comments that still name removed modules or only the global and chat spaces; from B-062: "Settings → Models &

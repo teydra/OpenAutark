@@ -35,7 +35,7 @@ const PUBLISHABLE = stripe('pk', 'live_51HxYzAbCdEfGh1234567890');
 const GH = 'ghp_a1B2c3D4e5F6g7H8i9J0k1L2m3';
 const AIZA = 'AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6';
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
-const PHONE = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks'], secure });
+const PHONE = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', secure });
 
 function rig() {
   const table = new HandlerTable();

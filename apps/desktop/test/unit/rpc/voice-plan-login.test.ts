@@ -24,7 +24,7 @@ const table = new HandlerTable();
 register(table);
 const entry = table.get('voice.planLogin')!;
 const NOW = 1_800_000_000_000;
-const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage'], secure: true };
+const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
 /** A test key (seed 32 × 7, no real device): its public key, and the signature PlanHearingTest.java computes too. */
 const SEED = Buffer.alloc(32, 7);
 const PUBLIC = '6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw';
@@ -102,12 +102,11 @@ test('the page\'s bearer token, a browser or iPhone device, another key, an old 
     await assert.rejects(t.call(t.proven(), { kind: 'owner', person: true }), refused, 'the window');
     await assert.rejects(t.call(t.proven(), { kind: 'owner', agentId: 'agent_1' }), refused, 'an agent\'s wf');
     await assert.rejects(t.call(t.proven(), { ...phone, secure: false }, false), refused, 'plain http');
-    await assert.rejects(t.call(t.proven(), { ...phone, capabilities: ['todo'] }), refused, 'a to-do-only token');
     await assert.rejects(t.call({}), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request', 'no proof at all');
   } finally { t.done(); }
-  assert.equal(scopeDenial(entry.scope, phone), undefined);
-  assert.notEqual(scopeDenial(entry.scope, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo', secure: true }), undefined, 'an employee never');
-  assert.notEqual(scopeDenial(entry.scope, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), undefined);
+  assert.equal(scopeDenial(entry.rule, phone), undefined);
+  assert.notEqual(scopeDenial(entry.rule, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo', secure: true }), undefined, 'an employee never');
+  assert.notEqual(scopeDenial(entry.rule, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), undefined);
 });
 
 test('dictation here goes to another choice, or no plan login: the phone keeps the PC\'s way (unavailable)', async () => {

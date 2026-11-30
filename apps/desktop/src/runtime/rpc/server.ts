@@ -207,7 +207,7 @@ export class RpcServer {
     if (typeof method !== 'string' || !method || method.length > 80) throw new WorkforceError('bad_request', 'Invalid method name.');
     const entry = this.table.get(method);
     if (!entry) throw new WorkforceError('not_found', 'Unknown method.', { details: { method } });
-    const denial = scopeDenial(entry.scope, ctx.scope);
+    const denial = scopeDenial(entry.rule, ctx.scope);
     if (denial === 'insecure') throw new WorkforceError('forbidden', 'Open the HTTPS address to do this.', { details: { method, needsSecure: true } });
     if (denial) throw new WorkforceError('forbidden', 'This device is not allowed to do that.', { details: { method } });
     return await withCaller({ scope: ctx.scope }, () => entry.handler(params as never, ctx));

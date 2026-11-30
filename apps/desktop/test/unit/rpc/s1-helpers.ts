@@ -29,8 +29,8 @@ import { register as knowledge } from '../../../src/runtime/rpc/handlers/knowled
 import { register as files } from '../../../src/runtime/rpc/handlers/files.ts';
 
 export const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person (window); runtime.json's token is plain { kind: 'owner' }
-export const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks'] };
-export const TODO_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_todo', capabilities: ['todo'] };
+export const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone' };
+export const TODO_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_todo' };
 
 /** The six S1 modules (S2's modules are tested by R3-S2). */
 export const S1_MODULES: HandlerModule[] = [system, org, chats, tasks, knowledge, files];

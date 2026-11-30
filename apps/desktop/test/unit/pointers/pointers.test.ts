@@ -81,13 +81,16 @@ test('rpc pointers.point: the owner points as themself (profile name) on any sur
   await assert.rejects(Promise.resolve().then(() => call('pointers.point', { surface: 'side:web-1', x: 1, y: 1, actor: { name: 'Fake' } })), /params\.actor/, 'the actor is never the client\'s');
 });
 
-test('rpc pointers.point: a person only in the browsers of their chats; phones never', async () => {
+test('rpc pointers.point: a person only in the browsers of their chats; a phone over a secure transport (Einfach-Runde 2)', async () => {
   const { pointers, call, table } = rpc({ scope: { kind: 'person', personId: 'per_lukas00001', deviceId: 'dev_lu', tokenId: 'tok', secure: true } });
   assert.deepEqual(await call('pointers.point', { surface: 'chat:ch_1/t2', x: 5, y: 6, action: 'click' }), { ok: true, kept: true });
   assert.deepEqual(pointers.on('chat:ch_1/t2')[0]!.actor, { kind: 'person', id: 'per_lukas00001', name: 'Lukas' });
   await assert.rejects(Promise.resolve().then(() => call('pointers.point', { surface: 'chat:ch_2/t1', x: 5, y: 6 })), /You can point only in the browsers of your chats/);
   await assert.rejects(Promise.resolve().then(() => call('pointers.list', { surface: 'agent:ag_ada/t1' })), /You can point only in the browsers of your chats/);
-  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
-  for (const method of ['pointers.point', 'pointers.list']) assert.equal(scopeDenial(table.get(method)!.scope, phone), 'scope', method);
+  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
+  for (const method of ['pointers.point', 'pointers.list']) {
+    assert.equal(scopeDenial(table.get(method)!.rule, phone), undefined, method);
+    assert.equal(scopeDenial(table.get(method)!.rule, { ...phone, secure: false }), 'insecure', method);
+  }
 });
 

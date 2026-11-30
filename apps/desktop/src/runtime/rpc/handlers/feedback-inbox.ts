@@ -12,7 +12,6 @@ import { bad, input, num, onlyKeys, optBool, text, type Obj } from '../params.ts
 import { FEEDBACK_IMAGES_MAX } from '../../../shared/model/feedback-delivery.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
-const SECURE_SETTINGS = { capability: 'settings', secure: true } as const;
 
 function inbox(ctx: HandlerContext): NonNullable<FeedbackApi['inbox']> {
   const api = ctx.extras.feedback.inbox;
@@ -27,32 +26,32 @@ function reportId(o: Obj): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('feedback.inboxList', 'open', (params, ctx) => {
+  table.add('feedback.inboxList', { agent: 'open', secure: true }, (params, ctx) => {
     onlyKeys(input(params), []);
     return inbox(ctx).list();
-  }, SECURE_SETTINGS);
-  table.add('feedback.inboxFetch', 'open', (params, ctx) => {
+  });
+  table.add('feedback.inboxFetch', { agent: 'open', secure: true }, (params, ctx) => {
     onlyKeys(input(params), []);
     return inbox(ctx).fetch();
-  }, SECURE_SETTINGS);
-  table.add('feedback.inboxRemove', 'message', (params, ctx) => {
+  });
+  table.add('feedback.inboxRemove', { agent: 'message', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id']);
     return inbox(ctx).remove(reportId(o));
-  }, SECURE_SETTINGS);
-  table.add('feedback.inboxMark', 'message', (params, ctx) => {
+  });
+  table.add('feedback.inboxMark', { agent: 'message', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'as']);
     const as = o.as;
     if (as !== null && as !== 'done' && as !== 'irrelevant') bad('as', '"done", "irrelevant" or null');
     return inbox(ctx).mark(reportId(o), as as 'done' | 'irrelevant' | null);
-  }, SECURE_SETTINGS);
-  table.add('feedback.inboxImage', 'open', (params, ctx) => {
+  });
+  table.add('feedback.inboxImage', { agent: 'open', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'index']);
     return inbox(ctx).image(reportId(o), num(o, 'index', { integer: true, min: 0, max: FEEDBACK_IMAGES_MAX - 1 }));
-  }, SECURE_SETTINGS);
-  table.add('feedback.setup', 'message', (params, ctx) => {
+  });
+  table.add('feedback.setup', { agent: 'message', secure: true }, (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['project', 'apiKey', 'serviceAccountPath', 'rotate']);
     const setup = ctx.extras.feedback.setup;

@@ -57,7 +57,8 @@ test('match narrows the list and spells out the types; who may call is the table
   assert.match(types?.SendMessageInput ?? '', /conversationId: string/);
   assert.match(types?.SendMessageInput ?? '', /silent\?: boolean/, 'with what later declarations add');
   assert.ok(types?.Attachment, 'and the types those use');
-  assert.equal(methodList(table, 'files.openPath').methods[0].who, 'owner');
-  assert.equal(methodList(table, 'files.readPath').methods[0].who, 'manage', "B-076: the phone's pane reads the PC's files");
-  assert.equal(methodList(table, 'rpc.methods').methods[0].who, 'any');
+  assert.equal(methodList(table, 'files.openPath').methods[0].secure, true, 'a phone over a secure transport only');
+  assert.equal(methodList(table, 'files.readPath').methods[0].agent, 'depends', 'an agent needs the read switch for that path');
+  assert.equal(methodList(table, 'rpc.methods').methods[0].secure, undefined, 'every caller');
+  assert.equal(methodList(table, 'secrets.save').methods[0].agent, 'accounts');
 });
