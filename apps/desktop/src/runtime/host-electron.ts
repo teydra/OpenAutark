@@ -1,6 +1,6 @@
 // Host for the runtime inside Electron's utility process: every Electron-only capability is a
 // request to main over process.parentPort (src/shared/api/host-bridge.ts).
-// Owns: the runtime side of the host bridge – request ids, timeouts, power listeners and the
+// Owns: the runtime side of the host bridge – each op's timeout (the waiting asks: shared/flow/pending.ts), power listeners and the
 // Host object built on top (restart and the longer boot wait are asks to main's RuntimeHost;
 // video keyframes, MM4, and – B-058 – decoded sound and prepared images are jobs of main's media
 // analyzer, waited for as long as its queue can take). B-080: an install of a build is an ask to main (app.install,
@@ -12,6 +12,7 @@ import { AUDIO_DECODE_LIMITS, IMAGE_LIMITS, KEYFRAME_LIMITS } from '../shared/ap
 import { PREVIEW_LIMITS } from '../shared/model/video-preview.ts';
 import type { AppInfo, HostOp, HostOps, HostResponse, PowerEvent } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
+import { pendingCalls } from '../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { SIDE_WAIT_MAX_MS } from '../shared/model/side-browser.ts'; // B-055
 
 /** The subset of Electron's ParentPort the bridge needs. */
@@ -36,41 +37,25 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
 
 export class HostBridgeClient {
   private readonly port: ParentPortLike;
-  private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: unknown): void; timer: ReturnType<typeof setTimeout> }>();
+  /** The asks waiting for main (shared/flow/pending.ts): each op's deadline from TIMEOUTS. */
+  private readonly calls = pendingCalls<HostOp>({
+    timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+    timeout: (op) => new WorkforceError('timeout', `The app did not answer (${op}).`),
+  });
   private readonly power = new Set<(event: PowerEvent) => void>();
-  private next = 1;
 
   constructor(port: ParentPortLike) {
     this.port = port;
   }
 
   call<O extends HostOp>(op: O, args: HostOps[O]['args']): Promise<HostOps[O]['result']> {
-    const id = this.next++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new WorkforceError('timeout', `The app did not answer (${op}).`));
-      }, TIMEOUTS[op] ?? 15_000);
-      timer.unref?.();
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
-      try {
-        this.port.postMessage({ id, type: 'host', op, args });
-      } catch (error) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(error);
-      }
-    });
+    return this.calls.call((id) => this.port.postMessage({ id, type: 'host', op, args }), { meta: op, deadline: TIMEOUTS[op] ?? 15_000 });
   }
 
   /** Feed a `host-result` message from main. */
   resolve(message: HostResponse): void {
-    const entry = this.pending.get(message.id);
-    if (!entry) return;
-    this.pending.delete(message.id);
-    clearTimeout(entry.timer);
-    if (message.ok) entry.resolve(message.result);
-    else entry.reject(new WorkforceError(message.error?.code ?? 'internal', message.error?.message ?? 'The app could not do this.'));
+    if (message.ok) this.calls.answer(message.id, message.result);
+    else this.calls.refuse(message.id, new WorkforceError(message.error?.code ?? 'internal', message.error?.message ?? 'The app could not do this.'));
   }
 
   /** Feed a `power` message from main. */
@@ -87,11 +72,7 @@ export class HostBridgeClient {
 
   /** Rejects everything in flight (main went away). */
   close(): void {
-    for (const [id, entry] of this.pending) {
-      clearTimeout(entry.timer);
-      entry.reject(new WorkforceError('unavailable', 'The app closed.'));
-      this.pending.delete(id);
-    }
+    this.calls.close(new WorkforceError('unavailable', 'The app closed.'));
   }
 }
 

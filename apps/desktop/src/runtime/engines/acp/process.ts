@@ -12,7 +12,8 @@ import type { Lease, Supervisor } from '../../system/supervisor.ts';
 import { childEnv } from '../codex/server.ts';
 import { AcpConnection, AcpRpcError, METHOD_NOT_FOUND, initialize, type AgentInfo } from './protocol.ts';
 import { parseConfig, type SessionConfig } from './config.ts';
-import { IdleTimer, isRecord, str } from '../shared.ts';
+import { idleShutdown, isRecord, str } from '../shared.ts';
+import type { IdleStop } from '../../../shared/flow/lazy.ts';
 
 /** How to start one account's agent (the provider table, PR8, supplies it). */
 export interface AcpLaunch {
@@ -48,7 +49,7 @@ export class AcpProcess {
   readonly sessions = new Map<string, LiveSession>();
   private readonly lease: Lease;
   private readonly options: AcpProcessOptions;
-  private readonly idle: IdleTimer;
+  private readonly idle: IdleStop;
   private disposed = false;
 
   private constructor(options: AcpProcessOptions, lease: Lease, conn: AcpConnection, info: AgentInfo) {
@@ -57,7 +58,7 @@ export class AcpProcess {
     this.lease = lease;
     this.conn = conn;
     this.info = info;
-    this.idle = new IdleTimer(options.idleMs, () => void this.dispose());
+    this.idle = idleShutdown(options.idleMs, () => void this.dispose());
   }
 
   /** Spawns the agent and runs initialize; rejects (and kills it) when that fails. */
@@ -78,7 +79,7 @@ export class AcpProcess {
     }
     const proc = new AcpProcess(options, lease, conn, info);
     proc.wire();
-    proc.idle.arm();
+    proc.idle.touch();
     return proc;
   }
 

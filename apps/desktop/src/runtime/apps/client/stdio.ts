@@ -3,11 +3,13 @@
 // that is not JSON-RPC is ignored and counted (hint()); stderr is only kept as its last 2 KB for one user-safe line
 // when the program stops ("The app's program stopped: …", tokens and the app's own env values hidden). An exit
 // rejects every waiting request (sent: true for tools/call). close(): end stdin, wait 2 s, then kill.
-// Owns: that wire. Never: logs a line, an env value or stderr, or writes anything but JSON-RPC messages to stdin.
+// Owns: that wire (the waiting requests: the one request/answer block, shared/flow/pending.ts – no deadline here, the
+// session's own signal ends a request). Never: logs a line, an env value or stderr, or writes anything but JSON-RPC messages to stdin.
 
 import * as path from 'node:path';
+import { pendingCalls } from '../../../shared/flow/pending.ts';
 import { McpTransportError, type StdioChild, type StdioSpawner, type StdioTarget } from '../types.ts';
-import { asReply, clip, isRecord, type IncomingHandler, type RpcId, type RpcNotification, type RpcReply, type RpcRequest, type Wire } from './rpc.ts';
+import { asReply, clip, isRecord, type IncomingHandler, type RpcNotification, type RpcReply, type RpcRequest, type Wire } from './rpc.ts';
 import { childEnv, defaultResolveDeps, defaultSpawner, resolveCommand, startErrorOf, type ResolveDeps } from './spawn.ts';
 
 export const STDERR_KEEP = 2048;
@@ -18,7 +20,8 @@ const KILL_WAIT_MS = 3_000;
 const EXIT_GRACE_MS = 50; // lets the last stderr bytes arrive before the message is built
 const ERRORISH = /error|cannot|can't|not found|denied|failed|missing|invalid|unauthori[sz]ed|refused|forbidden/i;
 
-interface Pending { resolve(reply: RpcReply): void; reject(error: Error): void; toolCall: boolean }
+/** What a waiting request keeps: whether it is a tools/call (its failure then says it was sent). */
+interface Sent { toolCall: boolean }
 
 /** One stderr line made safe to show: no control characters, no secret-looking runs, none of `secrets`. */
 export function redactLine(text: string, secrets: string[]): string {
@@ -36,7 +39,7 @@ export class StdioWire implements Wire {
   private readonly incoming: IncomingHandler;
   private readonly secrets: string[];
   private readonly program: string;
-  private readonly pending = new Map<RpcId, Pending>();
+  private readonly calls = pendingCalls<Sent>({});
   private readonly exited: Promise<void>;
   private stderr = '';
   private stderrCut = false;
@@ -74,18 +77,9 @@ export class StdioWire implements Wire {
   send(message: RpcRequest, signal: AbortSignal, toolCall: boolean): Promise<RpcReply> {
     if (this.failure) return Promise.reject(new McpTransportError(this.failure, false));
     if (this.closing) return Promise.reject(new McpTransportError('The connection to the app is closed.', false));
-    return new Promise<RpcReply>((resolve, reject) => {
-      if (signal.aborted) { reject(signal.reason); return; }
-      const onAbort = () => { this.pending.delete(message.id); reject(signal.reason); };
-      const done = () => signal.removeEventListener('abort', onAbort);
-      signal.addEventListener('abort', onAbort, { once: true });
-      this.pending.set(message.id, { resolve: (reply) => { done(); resolve(reply); }, reject: (error) => { done(); reject(error); }, toolCall });
-      if (!this.write(message)) {
-        this.pending.delete(message.id);
-        done();
-        reject(new McpTransportError(this.failure ?? 'The app\'s program stopped.', false));
-      }
-    });
+    return this.calls.call<RpcReply>(() => {
+      if (!this.write(message)) throw new McpTransportError(this.failure ?? 'The app\'s program stopped.', false);
+    }, { id: message.id, meta: { toolCall }, signal, stopped: () => signal.reason });
   }
 
   async deliver(message: RpcNotification | RpcReply): Promise<void> {
@@ -166,11 +160,7 @@ export class StdioWire implements Wire {
     for (const message of Array.isArray(parsed) ? parsed : [parsed]) {
       if (!isRecord(message)) { this.badLines++; continue; }
       const reply = asReply(message);
-      if (reply) {
-        const entry = this.pending.get(reply.id);
-        if (entry) { this.pending.delete(reply.id); entry.resolve(reply); }
-        continue;
-      }
+      if (reply) { this.calls.answer(reply.id, reply); continue; } // an error reply too: the session reads it
       try { this.incoming(message); } catch { /* isolate */ }
     }
   }
@@ -184,10 +174,8 @@ export class StdioWire implements Wire {
     }, EXIT_GRACE_MS);
   }
 
-  private rejectAll(error: (entry: Pending) => Error): void {
-    const entries = [...this.pending.values()];
-    this.pending.clear();
-    for (const entry of entries) entry.reject(error(entry));
+  private rejectAll(error: (sent: Sent) => Error): void {
+    this.calls.close(error);
   }
 
   private stopMessage(): string {

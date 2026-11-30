@@ -89,6 +89,31 @@ test('a restart after a hang names the op, its deadline and the requests still w
   await helper.dispose();
 });
 
+// Einfach-Runde 2, point 28: the helper is one "start on demand, stop when idle" (shared/flow/lazy.ts) – it stops after its
+// idle time without a call, but never while a request still waits for its answer.
+test('the helper stops after its idle time without a call, not while a request waits; the next call starts it again', async () => {
+  let answer: (() => void) | undefined;
+  const fake = scripted((message, call) => {
+    if (message.op === 'windows') call.child.send({ id: message.id, ok: true, result: [] });
+    if (message.op === 'tree') answer = () => call.child.send({ id: message.id, ok: true, result: { nodes: [] } }); // answers late
+  });
+  const helper = new WindowsHelper({ supervisor: testSupervisor(fake.spawn), scriptPath: 'h.ps1', log: new MemoryLogger(), idleMs: 30, deadlineOf: () => 5_000 });
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  await helper.call('windows');
+  await pause(80);
+  assert.equal(helper.running(), false, 'idle: stopped');
+  assert.equal(fake.calls[0].child.killed, true);
+  const tree = helper.call('tree');
+  await pause(80);
+  assert.equal(helper.running(), true, 'a request waits: kept past its idle time');
+  answer?.();
+  await tree;
+  await pause(80);
+  assert.equal(helper.running(), false);
+  assert.equal(fake.calls.length, 2, 'the second call started it again');
+  await helper.dispose();
+});
+
 test('every helper op has its deadline in the one table; a call adds only its planned input', () => {
   for (const [op, ms] of Object.entries(DEADLINE_MS)) assert.ok(ms >= 5_000 && ms <= 60_000, `${op}: ${ms}`);
   assert.equal(deadlineOf('type', 50 * TYPE_MS_PER_CHAR), 10_000 + 1_000, 'typed text: the op\'s own plus its typing time');

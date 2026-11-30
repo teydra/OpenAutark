@@ -1,10 +1,12 @@
 // Client for the persistent Windows helper process (one `powershell.exe -NoProfile
-// -NonInteractive` speaking JSON lines). Started lazily on the first call, leased from the
-// supervisor (hidden window) and idle-killed after 5 minutes. The same client
-// runs the Linux AT-SPI helper (computer/drivers.ts: another command, args and start-failure text).
-// Owns: start/ready handshake, request ids, each request's deadline (protocol.ts DEADLINE_MS – callers name only the input
-// they plan), restart after a hang or crash, a short cool-down after repeated start failures, and the helper's "the person
-// moved the mouse mid-path" as a 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE).
+// -NonInteractive` speaking JSON lines). Started on the first call and stopped after 5 minutes without one – the one
+// start-on-demand block (shared/flow/lazy.ts; a request still in flight keeps it) – leased from the supervisor (hidden
+// window) or the desktop broker. The same client runs the Linux AT-SPI helper (computer/drivers.ts: another command, args
+// and start-failure text).
+// Owns: start/ready handshake, the wire (the waiting requests, ids and deadlines are the one request/answer block,
+// shared/flow/pending.ts; each deadline from protocol.ts DEADLINE_MS – callers name only the input they plan), restart
+// after a hang or crash, a short cool-down after repeated start failures, and the helper's "the person moved the mouse
+// mid-path" as a 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE).
 // Einfach-Runde 2 (30.11.2026, point 9): a restart after a hang logs the op that hung, its deadline and every request still
 // waiting with its age – 41 restarts in company-2 said only {reason: 'timeout'}.
 // Sicher-Runde 19.11.2026: withGuardConfig keeps the helper's guard (Autark's windows, the allowed apps) current.
@@ -14,6 +16,8 @@ import type { Logger } from '../contracts.ts';
 import type { Lease, Supervisor } from '../system/supervisor.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
+import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
+import { lazy, type Lazy } from '../../shared/flow/lazy.ts';
 import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
 
 /** A request's options: its caller's stop, and the length of the input it plans (a path, typed text), which its deadline adds. */
@@ -44,94 +48,71 @@ export interface WindowsHelperDeps {
   deadlineOf?: (op: HelperOp, inputMs?: number) => number;
 }
 
-interface Pending {
-  op: HelperOp;
-  /** When it was sent (deps.now). */
-  at: number;
-  resolve(value: unknown): void;
-  reject(error: unknown): void;
-  timer: ReturnType<typeof setTimeout>;
-  settled: boolean;
-}
+/** What the helper keeps with a waiting request: its op, when it went out, and the process it went to. */
+interface Sent { op: HelperOp; at: number; lease: Lease }
 
 const FAILURE_WINDOW_MS = 60_000;
+const TIMERS = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
 export class WindowsHelper implements HelperClient {
   private readonly deps: WindowsHelperDeps;
-  private lease: Lease | undefined;
-  private starting: Promise<Lease> | undefined;
-  private pending = new Map<number, Pending>();
-  private sequence = 0;
+  /** The helper process: started by the first call, stopped after idleMs without one (none while a request waits). */
+  private readonly process: Lazy<Lease>;
+  /** The waiting requests (shared/flow/pending.ts); a late reply of a stopped or timed-out one finds nothing and is dropped. */
+  private readonly calls: PendingCalls<Sent>;
   private failures: number[] = [];
   private stderrTail = '';
   ready: HelperReady | undefined;
 
   constructor(deps: WindowsHelperDeps) {
     this.deps = deps;
+    this.calls = pendingCalls<Sent>({
+      timers: TIMERS,
+      timeout: ({ op }) => new WorkforceError('timeout', `The computer did not answer "${op}" in time. The helper was restarted; re-observe before trying again.`),
+      // A hung UIA call blocks every later request: restart instead of queueing behind it – and say which one hung.
+      expired: (_id, { op, lease }, deadlineMs) => void this.restart(lease, { reason: 'timeout', op, deadlineMs, waiting: this.waiting() }),
+    });
+    this.process = lazy<Lease>({
+      start: () => this.start(),
+      stop: (lease) => { this.deps.log.debug('computer helper stopping'); return lease.release(); },
+      idleMs: deps.idleMs ?? 5 * 60_000,
+      busy: () => this.calls.size > 0,
+      timers: TIMERS,
+    });
   }
 
   running(): boolean {
-    return Boolean(this.lease && this.ready);
+    return Boolean(this.process.current() && this.ready);
   }
 
   async call<T = unknown>(op: HelperOp, args: Record<string, unknown> = {}, options: CallOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
-    const lease = await this.ensure();
+    const lease = await this.process.get();
     // The process may have died between the start and this call: fail now instead of writing
     // into a closed pipe and waiting for the timeout.
-    if (this.lease !== lease || lease.child.exitCode !== null) {
+    if (this.process.current() !== lease || lease.child.exitCode !== null) {
       throw new WorkforceError('unavailable', 'The computer-use helper stopped. Re-observe before trying again.');
     }
     if (this.deps.allowRequest?.() === false) throw new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL);
-    const id = ++this.sequence;
-    const deadlineMs = (this.deps.deadlineOf ?? deadlineOf)(op, options.inputMs);
-    lease.touch();
-    return new Promise<T>((resolve, reject) => {
-      const entry: Pending = {
-        op, at: this.now(), settled: false,
-        resolve: (value) => { if (entry.settled) return; entry.settled = true; cleanup(); resolve(value as T); },
-        reject: (error) => { if (entry.settled) return; entry.settled = true; cleanup(); reject(error); },
-        timer: setTimeout(() => {
-          // A hung UIA call blocks every later request: restart instead of queueing behind it – and say which one hung.
-          const waiting = this.waiting(id);
-          entry.reject(new WorkforceError('timeout', `The computer did not answer "${op}" in time. The helper was restarted; re-observe before trying again.`));
-          void this.restart(lease, { reason: 'timeout', op, deadlineMs, waiting });
-        }, deadlineMs),
-      };
-      (entry.timer as { unref?: () => void }).unref?.();
-      const onAbort = () => entry.reject(new WorkforceError('cancelled', 'Stopped.'));
-      const cleanup = () => {
-        clearTimeout(entry.timer);
-        options.signal?.removeEventListener('abort', onAbort);
-        // A late reply of a cancelled or timed-out request finds no entry and is dropped.
-        this.pending.delete(id);
-      };
-      options.signal?.addEventListener('abort', onAbort, { once: true });
-      this.pending.set(id, entry);
-      try {
-        lease.child.stdin!.write(encodeRequest({ id, op, args }));
-      } catch (error) {
-        entry.reject(new WorkforceError('unavailable', 'The computer-use helper is not reachable.', { cause: error }));
+    return this.calls.call<T>((id) => {
+      try { lease.child.stdin!.write(encodeRequest({ id: id as number, op, args })); } catch (error) {
+        throw new WorkforceError('unavailable', 'The computer-use helper is not reachable.', { cause: error });
       }
+    }, {
+      meta: { op, at: this.now(), lease }, deadline: (this.deps.deadlineOf ?? deadlineOf)(op, options.inputMs),
+      signal: options.signal, stopped: () => new WorkforceError('cancelled', 'Stopped.'),
     });
   }
 
   async dispose(): Promise<void> {
-    const lease = this.lease;
-    this.lease = undefined;
     this.ready = undefined;
     this.rejectAll(new WorkforceError('cancelled', 'The computer-use helper was stopped.'));
-    if (lease) await lease.release();
+    await this.process.stop();
   }
 
   // ------------------------------------------------------------------ process
 
-  private ensure(): Promise<Lease> {
-    if (this.lease && this.ready && this.lease.child.exitCode === null) return Promise.resolve(this.lease);
-    this.starting ??= this.start().finally(() => { this.starting = undefined; });
-    return this.starting;
-  }
-
+  /** Spawns the helper and waits for its ready line (process.get() shares one start among concurrent calls). */
   private async start(): Promise<Lease> {
     const now = this.now();
     this.failures = this.failures.filter((at) => now - at < FAILURE_WINDOW_MS);
@@ -144,10 +125,7 @@ export class WindowsHelper implements HelperClient {
       owner: 'computer:windows-helper',
       kind: 'light',
       stdio: ['pipe', 'pipe', 'pipe'],
-      idleMs: this.deps.idleMs ?? 5 * 60_000,
-      onIdle: () => this.deps.log.debug('computer helper idle, stopping'),
     });
-    this.lease = lease;
     this.ready = undefined;
     this.stderrTail = '';
     const decoder = new LineDecoder();
@@ -164,8 +142,8 @@ export class WindowsHelper implements HelperClient {
     const exitPromise = new Promise<number | null>((resolve) => { exitedEarly = resolve; });
     void lease.exited.then((code) => {
       exitedEarly?.(code);
-      if (this.lease === lease) {
-        this.lease = undefined;
+      if (this.process.current() === lease) {
+        this.process.ended(lease);
         this.ready = undefined;
         this.rejectAll(new WorkforceError('unavailable', 'The computer-use helper stopped. Re-observe before trying again.'));
       }
@@ -181,7 +159,6 @@ export class WindowsHelper implements HelperClient {
     if (outcome === 'timeout' || outcome === 'exit') {
       this.failures.push(this.now());
       this.deps.log.warn('computer helper did not start', { outcome, stderr: this.stderrTail.slice(-500) });
-      if (this.lease === lease) this.lease = undefined;
       await lease.release();
       throw new WorkforceError('unavailable', outcome === 'exit'
         ? this.deps.startFailure?.exit ?? 'The Windows computer-use helper could not start (PowerShell is blocked or failed).'
@@ -197,35 +174,32 @@ export class WindowsHelper implements HelperClient {
     if (message.kind === 'ready') { onReady?.(message.ready); return; }
     if (message.kind === 'noise') { this.deps.log.debug('computer helper output', { line: message.line.slice(0, 200) }); return; }
     const response = message.response;
-    const entry = this.pending.get(response.id);
-    this.lease?.touch();
-    if (!entry) return; // late answer of a timed-out or cancelled request
-    if (response.ok) entry.resolve(response.result);
-    else if (response.error.code === 'protected_desktop') entry.reject(new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL));
-    else entry.reject(new WorkforceError(errorCodeOf(response.error.code), response.error.message, response.error.code === HUMAN_ACTIVE ? { details: { humanActive: true } } : {}));
+    this.process.touch();
+    if (response.ok) { this.calls.answer(response.id, response.result); return; }
+    const { code, message: text } = response.error;
+    this.calls.refuse(response.id, code === 'protected_desktop' ? new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL)
+      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true } } : {}));
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
 
-  /** The other requests still waiting, oldest first, with their age – what a restart drops along with the hung one. */
-  private waiting(except: number): Array<{ op: HelperOp; ageMs: number }> {
+  /** The requests still waiting, oldest first, with their age – what a restart drops along with the hung one. */
+  private waiting(): Array<{ op: HelperOp; ageMs: number }> {
     const now = this.now();
-    return [...this.pending].filter(([id]) => id !== except).map(([, entry]) => ({ op: entry.op, ageMs: now - entry.at }));
+    return this.calls.waiting().map(({ meta }) => ({ op: meta.op, ageMs: now - meta.at }));
   }
 
   private async restart(lease: Lease, why: { reason: 'timeout'; op: HelperOp; deadlineMs: number; waiting: Array<{ op: HelperOp; ageMs: number }> }): Promise<void> {
-    if (this.lease !== lease) return;
+    if (this.process.current() !== lease) return;
     this.deps.log.warn('restarting computer helper', why);
-    this.lease = undefined;
+    this.process.ended(lease);
     this.ready = undefined;
     this.rejectAll(new WorkforceError('unavailable', 'The computer-use helper was restarted. Re-observe before trying again.'));
     await lease.release();
   }
 
   private rejectAll(error: WorkforceError): void {
-    const entries = [...this.pending.values()];
-    this.pending.clear();
-    for (const entry of entries) entry.reject(error);
+    this.calls.close(error);
   }
 }
 

@@ -1506,7 +1506,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
 * **MCP hub** (`runtime/mcp/hub.ts`): ONE Streamable-HTTP MCP server inside the runtime for every CLI engine run; each
   run gets a lease token (`/mcp`, loopback only). Clients see our tools as `mcp__workforce__<name>`.
 * **Engine registry** (`engines/registry.ts`): lazy construction; a Codex server or ACP process that did work ends itself
-  when idle (one `IdleTimer`, `engines/shared.ts`); a Codex reading (limits, model list) uses the running server or one
+  when idle (`engines/shared.ts` `idleShutdown`, the one idle block `shared/flow/lazy.ts`); a Codex reading (limits, model list) uses the running server or one
   started for it alone that ends right after by closing its input (`codex/server.ts` `reading`, Einfach-Runde 2). Processes
   are leases of the supervisor; only a lease that carried a turn warns when killed after its grace and has its orphans
   swept. Codex and ACP speak through one newline JSON-RPC client (`engines/line-rpc.ts`).
@@ -3180,7 +3180,13 @@ named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
   the page `ui/lib/outbox.ts` `delivery()` (one loop for chat lines, reports and dictation pieces), in the runtime the
   `wakes` table; a resend is harmless by its id, and waiting is a clock, never a warning. The agent turn's own engine
   failover keeps its loop (unknown tool effects are never repeated, the context is rebuilt) but shares the
-  classification of `accounts/failure.ts`.
+  classification of `accounts/failure.ts`. Two small blocks inside a part (Einfach-Runde 2, 30.11.2026): **a request
+  waiting for its answer** over any wire is `pendingCalls` (`shared/flow/pending.ts`: ids, a deadline per request, a stop,
+  every waiting request ended at a close, a late answer dropped; the Codex/ACP line client, the screen helper, the MCP
+  stdio wire, the host bridge, the link between PCs, main's runtime client, phone use and the wf client keep only their
+  wire format); **start on demand, stop after a while without use** is `lazy` / `idleStop` (`shared/flow/lazy.ts`: held
+  while in use or busy, one shared start; the Codex and ACP servers, the screen helper, the sound tagger, local speech
+  models and Claude's kept call processes).
 * **One place says how the system is** (Einfach-Runde 29.11.2026): `runtime/root/status.ts` writes `<data>/STATUS.md`
   from the signals the parts already have – one line per part, `ok` / `fallback` / `waits` / `needs you`, and the last 20
   warnings and errors (`system/log.ts` problem ring) – at start and on their events (gathered 1.5 s, written only when

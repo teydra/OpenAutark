@@ -24,6 +24,7 @@ import type { HeardSegment, HeardWord } from '../../../shared/api/methods-app.ts
 import { SILERO_VAD, type LocalSpeechModel } from '../../../shared/model/local-speech-models.ts';
 import { resample, type MonoAudio } from '../../../shared/voice/wav.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { idleStop, type IdleStop } from '../../../shared/flow/lazy.ts';
 import { recognizerConfig, sherpa, threadsFor, ttsConfig, vadConfig, type SherpaAddon, type SherpaRecognizer, type SherpaResult, type SherpaTts, type SherpaVad } from './addon.ts';
 import { packSpeech, padFor, piecesOf, quietCuts, RATE, WHOLE_SECONDS, type Piece, type Span } from './segments.ts';
 import { isInstalled, modelDir } from './store.ts';
@@ -50,8 +51,11 @@ export interface EngineDeps {
   collect?: () => void;
 }
 
-/** `value` is cleared on unload: no closure (an idle timer, a settled queue) may keep the native model alive. */
-interface Resident { model: LocalSpeechModel; value: SherpaRecognizer | SherpaTts | null; queue: Promise<unknown>; busy: number; timer?: ReturnType<typeof setTimeout>; language?: string }
+/**
+ * `value` is cleared on unload: no closure (an idle timer, a settled queue) may keep the native model alive. `idle`: held
+ * while a caller uses the model, unloaded IDLE_MS after the last one – the one idle block (shared/flow/lazy.ts).
+ */
+interface Resident { model: LocalSpeechModel; value: SherpaRecognizer | SherpaTts | null; queue: Promise<unknown>; idle: IdleStop; language?: string }
 
 let gc: (() => void) | undefined;
 /** V8's collector: the native models' memory returns only when their handles are collected. */
@@ -210,7 +214,7 @@ export class LocalSpeechEngine {
   /** Drops every idle model now (the next use loads it again). */
   unloadIdle(): void {
     let dropped = false;
-    for (const resident of [...this.residents.values()]) if (!resident.busy) { this.drop(resident); dropped = true; }
+    for (const resident of [...this.residents.values()]) if (!resident.idle.busy) { this.drop(resident); dropped = true; }
     if (dropped) (this.deps.collect ?? collectGarbage)();
   }
 
@@ -224,8 +228,7 @@ export class LocalSpeechEngine {
   /** Keeps the model resident while `body` runs; each `turn` is one call in the model's queue (another caller's call may come between two turns). */
   private async hold<T>(model: LocalSpeechModel, body: (turn: <R>(job: (resident: Resident) => Promise<R>) => Promise<R>) => Promise<T>, language?: string): Promise<T> {
     const resident = await this.load(model, language);
-    resident.busy++;
-    if (resident.timer) { clearTimeout(resident.timer); resident.timer = undefined; }
+    const end = resident.idle.hold();
     const turn = <R>(job: (held: Resident) => Promise<R>): Promise<R> => {
       const run = resident.queue.then(() => {
         if (!resident.value) throw new WorkforceError('unavailable', `${model.label} was unloaded. Try again.`);
@@ -235,24 +238,27 @@ export class LocalSpeechEngine {
       return run;
     };
     try { return await body(turn); } finally {
-      resident.busy--;
-      if (!resident.busy) this.idle(resident);
+      end(); // the last caller's end starts the idle wait
     }
   }
 
-  private idle(resident: Resident): void {
-    resident.timer = setTimeout(() => {
-      if (resident.busy || this.residents.get(resident.model.id) !== resident) return;
-      this.drop(resident);
-      (this.deps.collect ?? collectGarbage)();
-      this.deps.log.info('local speech model unloaded (idle)', { model: resident.model.id });
-    }, this.deps.idleMs ?? IDLE_MS);
-    (resident.timer as { unref?: () => void }).unref?.();
+  /** IDLE_MS after its last caller the model leaves memory (not while one holds it, never one that was replaced). */
+  private unloadWhenIdle(resident: Omit<Resident, 'idle'>): IdleStop {
+    return idleStop({
+      ms: this.deps.idleMs ?? IDLE_MS,
+      timers: { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
+      stop: () => {
+        const current = this.residents.get(resident.model.id);
+        if (current !== resident || current.idle.busy) return;
+        this.drop(current);
+        (this.deps.collect ?? collectGarbage)();
+        this.deps.log.info('local speech model unloaded (idle)', { model: resident.model.id });
+      },
+    });
   }
 
   private drop(resident: Resident): void {
-    if (resident.timer) clearTimeout(resident.timer);
-    resident.timer = undefined;
+    resident.idle.clear();
     resident.value = null;
     resident.queue = Promise.resolve();
     this.residents.delete(resident.model.id);
@@ -285,7 +291,8 @@ export class LocalSpeechEngine {
       this.deps.log.warn('local speech model failed to load', { model: model.id, error: String(error) });
       throw new WorkforceError('unavailable', `${model.label} could not be loaded. Download it again (${VOICES}).`);
     }
-    const resident: Resident = { model, value, queue: Promise.resolve(), busy: 0, language };
+    const loaded = { model, value, queue: Promise.resolve() as Promise<unknown>, language };
+    const resident: Resident = Object.assign(loaded, { idle: this.unloadWhenIdle(loaded) });
     this.residents.set(model.id, resident);
     this.deps.log.info('local speech model loaded', { model: model.id, ms: Date.now() - started, threads });
     return resident;
@@ -296,7 +303,7 @@ export class LocalSpeechEngine {
     const free = () => this.deps.freeMemoryMb?.() ?? Math.round(os.freemem() / 1_048_576);
     if (free() < model.ramMb) {
       let dropped = false;
-      for (const other of [...this.residents.values()]) if (other.model.id !== model.id && !other.busy) { this.drop(other); dropped = true; }
+      for (const other of [...this.residents.values()]) if (other.model.id !== model.id && !other.idle.busy) { this.drop(other); dropped = true; }
       if (dropped) (this.deps.collect ?? collectGarbage)();
     }
     if (model.ramMb <= SMALL_MODEL_MB) return;

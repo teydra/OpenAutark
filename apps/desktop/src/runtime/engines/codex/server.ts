@@ -23,7 +23,8 @@ import { SERVER_CONFIG, WORKSPACE_FEATURES } from './isolation.ts';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { loginFiles } from '../../accounts/cli-homes.ts';
-import { IdleTimer, str } from '../shared.ts';
+import { idleShutdown, str } from '../shared.ts';
+import type { IdleStop } from '../../../shared/flow/lazy.ts';
 import { pwshDir, withTools } from '../wf-shim.ts';
 import { ENV_KEY_PROVIDERS } from '../../../shared/model/providers.ts';
 
@@ -91,7 +92,7 @@ export class CodexServer {
   private client: RpcClient | undefined;
   private starting: Promise<RpcClient> | undefined;
   private readonly threads = new Map<string, ThreadHandler>();
-  private readonly idle: IdleTimer;
+  private readonly idle: IdleStop;
   private loginStamp: string | undefined; // the home's login file when the process started
   /** Readings running on the current process. */
   private readers = 0;
@@ -103,7 +104,7 @@ export class CodexServer {
   constructor(options: CodexServerOptions) {
     this.options = options;
     this.key = options.key;
-    this.idle = new IdleTimer(options.idleMs, () => void this.dispose());
+    this.idle = idleShutdown(options.idleMs, () => void this.dispose());
   }
 
   get running(): boolean { return Boolean(this.client && !this.client.isClosed); }
@@ -120,7 +121,7 @@ export class CodexServer {
       await this.dispose();
     }
     const client = this.current ?? await (this.starting ??= this.start(use).finally(() => { this.starting = undefined; }));
-    if (use === 'work' && this.quiet.delete(client)) this.idle.arm(); // work takes a reading's process over
+    if (use === 'work' && this.quiet.delete(client)) this.idle.touch(); // work takes a reading's process over
     return client;
   }
 
@@ -245,7 +246,7 @@ export class CodexServer {
       throw error;
     }
     this.client = client;
-    if (use === 'work') this.idle.arm();
+    if (use === 'work') this.idle.touch();
     return client;
   }
 

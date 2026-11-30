@@ -2,7 +2,7 @@
 // Owns: bounded newline-delimited JSON reading, provider-safe tool names, ToolOutput → text,
 // effort normalization, the folder comparison of sessions, the fixed, user-safe error data
 // engines return, the sums of the cached tokens a usage reports (CacheTokens), the one
-// <live> block every engine puts in front of a turn's input (contextText) and a process's idle shutdown (IdleTimer).
+// <live> block every engine puts in front of a turn's input (contextText) and a process's idle shutdown (idleShutdown).
 // Never: talks to a provider or knows a provider's wire format beyond names.
 
 import path from 'node:path';
@@ -11,6 +11,7 @@ import type { CacheTokens } from './types.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
+import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 
 /**
  * Calls `onLine` for every complete line. A line over `maxLine` bytes or unparseable JSON
@@ -156,49 +157,12 @@ export function addCache(a: CacheTokens, b: CacheTokens, sign: 1 | -1 = 1): Cach
   return out;
 }
 
-/** A process's idle shutdown (Codex app-server, ACP agent): `stop` runs once nothing held it for `ms` (10 min by default). */
-export class IdleTimer {
-  private readonly ms: number;
-  private readonly stop: () => void;
-  private held = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-
-  constructor(ms: number | undefined, stop: () => void) {
-    this.ms = ms ?? 600_000;
-    this.stop = stop;
-  }
-
-  get busy(): boolean { return this.held > 0; }
-
-  /** Marks work in progress (no idle shutdown meanwhile); its end – once – starts the wait again. */
-  hold(): () => void {
-    this.held++;
-    this.clear();
-    let ended = false;
-    return () => {
-      if (ended) return;
-      ended = true;
-      this.held--;
-      this.arm();
-    };
-  }
-
-  /** Starts the wait anew, unless work is held. */
-  arm(): void {
-    if (this.held > 0) return;
-    this.clear();
-    this.timer = setTimeout(() => {
-      if (this.held !== 0) return;
-      this.clear();
-      this.stop();
-    }, this.ms);
-    this.timer.unref?.();
-  }
-
-  clear(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-  }
+/**
+ * A process's idle shutdown (Codex app-server, ACP agent): `stop` runs once nothing held or touched it for `ms` (10 min by
+ * default) – the one idle block (shared/flow/lazy.ts idleStop, Einfach-Runde 2) on real timers.
+ */
+export function idleShutdown(ms: number | undefined, stop: () => void): IdleStop {
+  return idleStop({ ms: ms ?? 600_000, stop, timers: { set: (run, wait) => setTimeout(run, wait), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) } });
 }
 
 /** The input the engine had cached (Codex's cached input, Claude's cache reads); a cache write is input sent in full. */
