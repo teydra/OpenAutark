@@ -38,7 +38,6 @@ export interface MainWindowDeps {
   state: WindowState;
   saveState(state: WindowState): void;
   onClosed(): void;
-  onVisibilityChange(visible: boolean): void;
   onFocus(): void;
   log(line: string): void;
 }
@@ -223,8 +222,6 @@ export class MainWindow {
     }
 
     window.once('ready-to-show', () => { if (visible && !window.isDestroyed()) window.show(); });
-    window.on('show', () => deps.onVisibilityChange(true));
-    window.on('hide', () => deps.onVisibilityChange(false));
     window.on('focus', () => deps.onFocus());
     window.on('resize', () => this.scheduleSave());
     window.on('move', () => this.scheduleSave());
@@ -242,7 +239,6 @@ export class MainWindow {
       if (this.saveTimer) clearTimeout(this.saveTimer);
       this.saveTimer = null;
       deps.renderer.detach();
-      deps.onVisibilityChange(false);
       this.goneNow();
       deps.onClosed();
     });

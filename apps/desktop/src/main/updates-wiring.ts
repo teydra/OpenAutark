@@ -306,8 +306,10 @@ export class DesktopUpdates {
   defer(): UpdateState { return this.service.defer(); }
   start(): void { this.service.start(); }
   dispose(): void { this.service.dispose(); }
-  setVisible(visible: boolean): void { this.service.setVisible(visible); }
-  checkIfDue(): void { void this.service.checkIfDue().catch(() => {}); }
+  /** The window gained focus: a check when the last one is old enough (update-service.ts FOCUS_GAP_MS). */
+  focused(): void { void this.service.focused().catch(() => {}); }
+  /** The system woke: a check shortly after (the network first). */
+  resumed(): void { this.service.resumed(); }
   /** F25: a linked own PC runs `version` (a newer one asks for one check now). */
   siblingVersion(version: string): void { this.service.siblingVersion(version); }
   /** F25: this start's notice says the install of `version` did not land here. */

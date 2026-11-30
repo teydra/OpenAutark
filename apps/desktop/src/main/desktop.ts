@@ -338,8 +338,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       media.disarm();
       // Close ≠ quit: the tray and the runtime (agents) keep running; the tray's Quit ends them (20.11.2026: no toggle for it).
     },
-    onVisibilityChange: visible => desktopUpdates.setVisible(visible),
-    onFocus: () => desktopUpdates.checkIfDue(),
+    onFocus: () => desktopUpdates.focused(), // at most one update check per 15 min (update-service.ts)
     log: line => log.line(line),
   });
   appWindow = mainWindow;
@@ -398,7 +397,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   }));
 
   // ---------------------------------------------------------------- power events
-  powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.checkIfDue(); });
+  powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); });
   powerMonitor.on('lock-screen', () => link.power('lock')); powerMonitor.on('unlock-screen', () => link.power('unlock'));
   // B-044: the system ends the session (also with the window closed to the tray) – not an unexpected close.
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log), line => log.line(line)); // B-080 wave 3: and one main.log line at once
@@ -435,7 +434,6 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   runtimeHost.start();
   tray.create();
   void sweepCompanies(); // a company removed before this start
-  desktopUpdates.setVisible(!options.background); // tray only: the rarer check interval
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();

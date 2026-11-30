@@ -236,7 +236,8 @@ try {
   await pause(10_000);
   const mainLog = await readFile(path.join(profile, 'logs/main.log'), 'utf8');
   const start = mainLog.lastIndexOf('starting 0.0.3');
-  assert.ok(start >= 0 && mainLog.slice(start).includes('update state: current'));
+  // 30.11.2026: a check without news writes nothing – the start check neither offered an update nor failed.
+  assert.ok(start >= 0 && !/update available|update check failed/.test(mainLog.slice(start)));
   assert.equal(createHash('sha256').update(await readFile(desktop)).digest('hex'), desktopHash, 'the existing desktop shortcut was retained');
   await writeFile(path.join(out, 'verification.json'), JSON.stringify({ baseline: fixedOnly ? 'not run in this probe' : 'updated without reopening through stale link', fixed: 'automatically reopened 0.0.3 with missing shortcut target', taskPreserved: true, updateState: 'current', updateStateEvidence: 'new process main log', desktopShortcutRetained: true, isolatedRuntimeWorkspace: true, product, appId: configId(id), realInstallationTouched: false }, null, 2));
   say('PASS: automatic new-version restart, retained data/shortcut, no repeated update offer');

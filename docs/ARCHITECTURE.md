@@ -120,7 +120,9 @@ removed <time>`, and a plain start then opens the next company); the only compan
 `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
 typed. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
 stages that backup's restore into the next free company folder (`portability/company.ts`). Every company runs the
-updater (16.11.2026, `main/desktop.ts`, `companyArgs`); one install runs at a time per PC (`updates/install-helper.ts`:
+updater (16.11.2026, `main/desktop.ts`, `companyArgs`); it checks at start, when its window gains focus (at most every
+15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per streak;
+`updates/update-service.ts`, 30.11.2026); one install runs at a time per PC (`updates/install-helper.ts`:
 the lock folder `%TEMP%\autark-install.lock`; a company that asks while it is held installs nothing, waits and restarts
 with `--updated --company=<id>`; on macOS the swap script restarts the company with `open -n … --args`); after an update
 it starts every other company whose run-state was running, the first included (`wakeCompanies`). A linked own PC's
