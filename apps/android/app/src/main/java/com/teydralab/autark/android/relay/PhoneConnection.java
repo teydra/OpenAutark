@@ -2,7 +2,7 @@
 // encrypted channel to EVERY PC of the company that is online (B-084 M1, at most PcLinks.CAP), each a tunnel through the
 // one meeting-server connection – the phone belongs to the company, not to one PC: it pins every PC it knows (the list
 // grows with phoneUse.attach, phoneuse/UseLink), learns each PC's version (PcVersion), reconnects with backoff
-// (0.5 s … 10 s, per PC) after the server or a PC went away, and hands the local entrance (StreamProxy) the channel the
+// (the LINK pace, 1 s … 30 s, per PC; phoneuse/Again) after the server or a PC went away, and hands the local entrance (StreamProxy) the channel the
 // page uses (PcLinks: the picked PC, else the newest version; a slow PC never holds a waiting request past its wait);
 // when that PC drops, the page moves to another channel at once and its old streams end. check() (resume, network change) resets the backoff and probes the link at once;
 // onLinked hears every move of the page to a new channel; prefer() is the picker's choice; refused() (the PC refused the
@@ -87,10 +87,8 @@ public final class PhoneConnection implements StreamProxy.Channels {
         public boolean cancelled() { return cancelled; }
     }
 
-    private static final long[] BACKOFF_MS = { 500, 1_000, 2_000, 5_000, 10_000 };
-
-    /** The pause after `attempt` failed tries in a row. */
-    static long backoff(int attempt) { return BACKOFF_MS[Math.max(0, Math.min(attempt, BACKOFF_MS.length - 1))]; }
+    /** The pause after `attempt` failed tries in a row (0 = none yet failed): the one waiting rule, the LINK pace (Einfach-Runde 29.11.2026). */
+    static long backoff(int attempt) { return com.teydralab.autark.android.phoneuse.Again.againIn(Math.max(0, attempt) + 1, com.teydralab.autark.android.phoneuse.Again.LINK); }
 
     /** Pairs a new phone key with the PC under `remoteId`: the code shows through `codes`, then the person accepts on the PC. */
     public static Paired pair(String relay, String remoteId, String name, Pairing pairing, Codes codes) throws IOException {

@@ -4,18 +4,24 @@
 // (messages.send with speech {source: 'endpoint'}); when the PC cannot transcribe, the recording itself goes as an attachment.
 // Recording starts in the app's foreground: iOS lets an App Intent record from the Lock Screen only as an AudioRecordingIntent with a
 // Live Activity that the app started in the foreground (Apple's AudioRecordingIntent documentation and forums, iOS 18), so the
-// dictation opens the app.
+// dictation opens the app. While it records or sends, the screen does not lock by itself (owner 29.11.2026: the phone went
+// dark mid-dictation; the app has no background audio, so a locked screen would end the recording): isIdleTimerDisabled,
+// back on as soon as neither runs or the sheet goes.
 // Never: keeps a recording after it was sent or dropped, or records without the person's tap.
 import AVFoundation
 import SwiftUI
+import UIKit
 import AutarkCore
 
 @MainActor
 final class Dictation: ObservableObject {
-    @Published var recording = false
+    @Published var recording = false { didSet { keepAwake() } }
     @Published var seconds = 0
     @Published var line = "Tap the microphone to speak."
-    @Published var busy = false
+    @Published var busy = false { didSet { keepAwake() } }
+
+    /// The screen stays on exactly while a recording runs or goes out; the sheet's going lets it lock again (DictationView).
+    private func keepAwake() { UIApplication.shared.isIdleTimerDisabled = recording || busy }
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
     private let file = FileManager.default.temporaryDirectory.appendingPathComponent("autark-dictation.m4a")
@@ -133,6 +139,7 @@ struct DictationView: View {
                     .disabled(chat == nil || dictation.busy)
                 }
             }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false } // a sheet swiped away never keeps the screen on
             .task {
                 chats = await QuickCenter.chats()
                 chat = QuickCenter.lastChat.flatMap { last in chats.first { $0.id == last.id } } ?? chats.first

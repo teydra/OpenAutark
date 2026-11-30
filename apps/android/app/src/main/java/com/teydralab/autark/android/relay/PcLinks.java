@@ -20,7 +20,7 @@ import java.util.function.Predicate;
 final class PcLinks<C> {
     /** Channels kept at once: idle tunnels over the one meeting-server socket, a handful of bytes each per ping. */
     static final int CAP = 8;
-    /** The backoff's steps (0.5 … 10 s); after them a PC that still fails while another channel is up waits SPARE_MS. */
+    /** The backoff's first steps (the LINK pace, 1 … 16 s; Again); after them a PC that still fails while another channel is up waits SPARE_MS. */
     private static final int BACKOFF_STEPS = 5;
     static final long SPARE_MS = 60_000;
 

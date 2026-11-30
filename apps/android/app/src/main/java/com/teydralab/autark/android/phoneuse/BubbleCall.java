@@ -190,7 +190,7 @@ final class BubbleCall implements UseLink.Events {
                 main.post(() -> opened(id, callNow, holderNow, letter, text));
                 return;
             } catch (UseLink.Refused refused) {
-                line = refused.late ? (german ? "Der PC hat nicht geantwortet." : "The PC did not answer.") : refused.getMessage();
+                line = refused.late ? (german ? "Autark hat nicht geantwortet." : "Autark did not answer.") : refused.getMessage();
             } catch (InterruptedException stop) {
                 return;
             } catch (Exception failed) {
@@ -250,7 +250,7 @@ final class BubbleCall implements UseLink.Events {
                     String runtimeCall = Json.str(map(meta.get("call")), "id");
                     post(() -> { inFlight--; sent(seq, runtimeCall); });
                 } catch (UseLink.Refused refused) {
-                    String line = refused.late ? (german ? "Der PC hat nicht geantwortet." : "The PC did not answer.") : refused.getMessage();
+                    String line = refused.late ? (german ? "Autark hat nicht geantwortet." : "Autark did not answer.") : refused.getMessage();
                     post(() -> finish(line));
                 } catch (InterruptedException stop) {
                     Thread.currentThread().interrupt();
@@ -273,7 +273,7 @@ final class BubbleCall implements UseLink.Events {
     }
 
     @Override public void closed() {
-        post(() -> finish(german ? "Die Verbindung zum PC ist weg – Anruf beendet." : "The connection to your PC dropped – call ended."));
+        post(() -> finish(german ? "Die Verbindung zu Autark ist weg – Anruf beendet." : "The connection to Autark dropped – call ended."));
     }
 
     /** One row of the chat: what of it the person hears (the page's rules, shared/voice/conversation.ts observe). */
@@ -447,9 +447,9 @@ final class BubbleCall implements UseLink.Events {
                         if (!text.isEmpty()) post(() -> { lastVoice = SystemClock.elapsedRealtime(); heard(text); });
                         return;
                     }
-                    line = german ? "Der PC hat die Aufnahme nicht angenommen." : "The PC did not take the recording.";
+                    line = german ? "Autark hat die Aufnahme nicht angenommen." : "Autark did not take the recording.";
                 } catch (UseLink.Refused refused) {
-                    line = refused.late ? (german ? "Der PC hat nicht rechtzeitig zugehört." : "The PC did not answer in time.") : refused.getMessage();
+                    line = refused.late ? (german ? "Autark hat nicht rechtzeitig zugehört." : "Autark did not answer in time.") : refused.getMessage();
                 } catch (InterruptedException stop) {
                     Thread.currentThread().interrupt();
                     return;

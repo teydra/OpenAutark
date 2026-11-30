@@ -75,6 +75,10 @@
             android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"
             android:windowSoftInputMode="stateAlwaysVisible|adjustNothing"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize" />
+        <!-- phoneuse/UnlockThen: opening an app from the bubble on the lock screen asks the person to unlock first, then opens it. -->
+        <activity android:name=".phoneuse.UnlockThen" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity=""
+            android:excludeFromRecents="true" />
         <receiver android:name=".phoneuse.AskNotice" android:exported="false" />
         <receiver android:name=".CallNotice" android:exported="false" />
         <service android:name=".phoneuse.UseService" android:exported="true"

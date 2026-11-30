@@ -28,7 +28,7 @@ public final class ReconnectTest {
     }
 
     private static void backoff() {
-        long[] expected = { 500, 1_000, 2_000, 5_000, 10_000, 10_000, 10_000 };
+        long[] expected = { 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000 };
         for (int i = 0; i < expected.length; i++) check(PhoneConnection.backoff(i) == expected[i], "backoff step " + i);
     }
 
@@ -109,7 +109,7 @@ public final class ReconnectTest {
         }
     }
 
-    /** After several failed tries the next one waits 5 s; check() makes it happen at once. */
+    /** After several failed tries the next one waits 8 s; check() makes it happen at once. */
     private static void checkCutsBackoff() throws Exception {
         try (FakeWs server = new FakeWs(FakeWs.Mode.REFUSE)) {
             byte[] pcSeed = Crypto.newSeed();
@@ -121,11 +121,11 @@ public final class ReconnectTest {
             connection.start(0, "gate");
             try {
                 for (int i = 0; i < 4; i++) check(server.acceptTimes.poll(6, TimeUnit.SECONDS) != null, "try " + (i + 1) + " reached the stand-in");
-                long fourth = System.currentTimeMillis(); // the next pause is 5 s
+                long fourth = System.currentTimeMillis(); // the next pause is 8 s
                 Thread.sleep(200);
                 connection.check();
                 Long next = server.acceptTimes.poll(3, TimeUnit.SECONDS);
-                check(next != null && next - fourth < 1_500, "check() tried again at once instead of after 5 s");
+                check(next != null && next - fourth < 1_500, "check() tried again at once instead of after 8 s");
                 check(connection.pcName() == null, "no channel, no PC name");
             } finally {
                 connection.stop();

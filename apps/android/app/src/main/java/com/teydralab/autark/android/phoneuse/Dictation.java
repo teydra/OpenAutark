@@ -76,10 +76,10 @@ final class Dictation {
             catch (PlanHearing.Missed missed) { /* the PC hears it */ }
             try {
                 String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, ++pieces[0]), UPLOAD_MS));
-                if (fileId == null) throw new HeldAudio.Unheard("the PC did not take the recording");
+                if (fileId == null) throw new HeldAudio.Unheard("Autark did not take the recording");
                 return SpokenAudio.text(link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, before, null), HEAR_MS));
             } catch (UseLink.Refused refused) {
-                throw new HeldAudio.Unheard(refused.late ? "the PC did not answer in time" : "the PC did not hear it");
+                throw new HeldAudio.Unheard(refused.late ? "Autark did not answer in time" : "Autark did not hear it");
             }
         };
     }
@@ -117,6 +117,9 @@ final class Dictation {
             work.shutdown();
         });
     }
+
+    /** Whether the take was finished already (by its owner, its limit or the microphone's end): its words are on their way. */
+    synchronized boolean finished() { return finished && !cancelled; }
 
     /** Drops the take (main thread): nothing more goes out, done never hears. */
     void cancel() {

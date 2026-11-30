@@ -1,12 +1,12 @@
-// Owns: where a line from the bubble goes (owner 26.11.2026, task_cxs4s3pt: "Warum geht das direkt zu meinem Task? Das ist
-// doch völliger Blödsinn … kein Bild"): a line in the chat the person used last – ui.state's lastConversationId, which
-// only the person moves (their window or their phone; never an agent's wf, desktop rpc/handlers/system.ts) – with the
-// shots as images in that line. Never a to-do and never a guess: without that chat, or when it has no agent, nothing
-// goes out and the bubble says why (no fallback to another chat – a line in the wrong chat is worse than none). The
-// frames: messages.send with the words, the shots and the post's client id (a retry into the same chat answers the
-// first line), and a silent line with the call's shots before a call. Each shot is named for the agent, which reads
-// "[Image: <name>]" with the picture: SHOT. Pure, so a host test pins it.
-// Never: Android classes, tasks.quickCreate, or the person's text anywhere but the messages.send frame.
+// Owns: the frames the bubble (TodoButton) speaks to Autark. Einfach-Runde 29.11.2026: the bubble sends tasks through
+// tasks.addLine, the Tasks line's own door (owner: what is typed or said in the bubble and sent is a TASK – exactly what
+// typing it into the Tasks page's input line and pressing Send does, its screenshots attached like that line's + files):
+// addLine builds the params {text, clientId, attachments?} and assistantId/allFailed read the result {tasks, assistantId?,
+// failed}. What stays of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the chat the
+// person used last (ui.state's lastConversationId, which only the person moves) and its agent, and one silent line with
+// the draft's shots before a call (shotsLine). Each shot is named for the agent, which reads "[Image: <name>]" with the
+// picture: SHOT. Pure, so a host test pins it.
+// Never: Android classes, or a chat line for a send – a send is a task.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
@@ -19,11 +19,59 @@ final class BubbleChat {
 
     /** The image name the agent reads (Konrad 26.11.: the hint is this sentence, not "a line on the Tasks page"). */
     static final String SHOT = "Screenshot of the page the person was on when asking";
+    /** tasks.addLine's limits: the text, the client id. */
+    static final int TEXT_MAX = 8000;
+    static final int CLIENT_ID_MAX = 100;
 
     /** The name of shot `index` (1 …): the sentence, a number from the second on. */
     static String shotName(int index) {
         return index <= 1 ? SHOT + ".jpg" : SHOT + " (" + index + ").jpg";
     }
+
+    // ------------------------------------------------------------------ a send: tasks.addLine
+
+    /** tasks.addLine's params: the person's words (at most TEXT_MAX), the post's client id, the uploaded files {fileId, name} on the first to-do. */
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        String words = text == null ? "" : text;
+        params.put("text", words.length() > TEXT_MAX ? words.substring(0, TEXT_MAX) : words);
+        params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (String[] file : attachments) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("fileId", file[0]);
+            if (file[1] != null) one.put("name", file[1]);
+            files.add(one);
+        }
+        if (!files.isEmpty()) params.put("attachments", files);
+        return params;
+    }
+
+    /** The assistant that took the line (`assistantId` in the result), or null. */
+    static String assistantId(Object result) {
+        if (!(result instanceof Map)) return null;
+        Object id = ((Map<?, ?>) result).get("assistantId");
+        return id instanceof String && !((String) id).isEmpty() ? (String) id : null;
+    }
+
+    /** True when the result shows no task came of the line: `failed` names titles and no `tasks` stand, or the answer is not a result at all. */
+    static boolean allFailed(Object result) {
+        if (!(result instanceof Map)) return true;
+        Map<?, ?> map = (Map<?, ?>) result;
+        Object tasks = map.get("tasks");
+        Object failed = map.get("failed");
+        boolean none = !(tasks instanceof List) || ((List<?>) tasks).isEmpty();
+        return none && failed instanceof List && !((List<?>) failed).isEmpty();
+    }
+
+    /** The agent's name in agents.get's answer, or null. */
+    static String agentName(Object agent) {
+        if (!(agent instanceof Map)) return null;
+        Object name = ((Map<?, ?>) agent).get("name");
+        return name instanceof String && !((String) name).trim().isEmpty() ? ((String) name).trim() : null;
+    }
+
+    // ------------------------------------------------------------------ the call (BubbleCall, TodoButton.route)
 
     /** ui.state's lastConversationId, or null. */
     static String lastChatId(Object uiState) {
@@ -55,18 +103,11 @@ final class BubbleChat {
         return first == null ? null : new String[] { chatId, first };
     }
 
-    /** The agent's name in agents.get's answer, or null. */
-    static String agentName(Object agent) {
-        if (!(agent instanceof Map)) return null;
-        Object name = ((Map<?, ?>) agent).get("name");
-        return name instanceof String && !((String) name).trim().isEmpty() ? ((String) name).trim() : null;
-    }
-
-    /** messages.send's params: the person's words, the uploaded shots {fileId, name}, the client id; silent for a call's shots. */
-    static Map<String, Object> send(String chatId, String text, List<String[]> attachments, String clientId, boolean silent) {
+    /** messages.send's params for the silent line with a call's shots {fileId, name} that goes before the call. */
+    static Map<String, Object> shotsLine(String chatId, List<String[]> attachments, String clientId) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("conversationId", chatId);
-        params.put("body", text == null ? "" : text);
+        params.put("body", "");
         List<Map<String, Object>> files = new ArrayList<>();
         for (String[] file : attachments) {
             Map<String, Object> one = new LinkedHashMap<>();
@@ -76,7 +117,7 @@ final class BubbleChat {
         }
         if (!files.isEmpty()) params.put("attachments", files);
         if (clientId != null) params.put("clientId", "bubble:" + clientId);
-        if (silent) params.put("silent", true);
+        params.put("silent", true);
         return params;
     }
 

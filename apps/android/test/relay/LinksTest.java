@@ -166,23 +166,23 @@ public final class LinksTest {
         List<String> order = Arrays.asList("a", "b");
         links.failed("a", 1_000);
         check(links.toOpen(order, fp -> true, 1_100).equals(Arrays.asList("b")), "a failed PC waits its backoff, the others do not");
-        check(links.nextRetry(1_100) == 400, "nextRetry is the time until the failed PC is due (" + links.nextRetry(1_100) + ")");
-        check(links.toOpen(order, fp -> true, 1_500).contains("a"), "after 0.5 s the failed PC is tried again");
+        check(links.nextRetry(1_100) == 900, "nextRetry is the time until the failed PC is due (" + links.nextRetry(1_100) + ")");
+        check(links.toOpen(order, fp -> true, 2_000).contains("a"), "after 1 s the failed PC is tried again");
         links.failed("a", 2_000);
-        check(links.nextRetry(2_000) == 1_000, "the second failure waits 1 s");
+        check(links.nextRetry(2_000) == 2_000, "the second failure waits 2 s");
         links.retryNow();
         check(links.toOpen(order, fp -> true, 2_000).contains("a") && links.nextRetry(2_000) == Long.MAX_VALUE, "check() makes every failed PC due at once");
         links.failed("a", 0);
         check(links.nextRetry(10_000) == Long.MAX_VALUE, "a due PC that is offline never makes the loop spin");
         links.retryNow();
         for (int i = 0; i < 6; i++) links.failed("a", 0);
-        check(links.nextRetry(0) == 10_000, "with no channel up a failing PC keeps the 10 s step (" + links.nextRetry(0) + ")");
+        check(links.nextRetry(0) == 30_000, "with no channel up a failing PC keeps the 30 s step (" + links.nextRetry(0) + ")");
         links.put("b", new Fake("b"), "0.3.5");
         links.failed("a", 0);
         check(links.nextRetry(0) == PcLinks.SPARE_MS, "while the page has a PC, one that keeps failing waits a minute (" + links.nextRetry(0) + ")");
         links.retryNow();
         links.failed("a", 0);
-        check(links.nextRetry(0) == 500, "after check() the backoff starts over at 0.5 s");
+        check(links.nextRetry(0) == 1_000, "after check() the backoff starts over at 1 s");
     }
 
     private static void versions() {

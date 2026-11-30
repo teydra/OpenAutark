@@ -1,8 +1,8 @@
 // Owns: one line the person is putting together in the bubble (TodoButton) – its screenshots (JPEG bytes, at most MAX,
 // each with the file id once files.upload took it, so a second Send uploads nothing twice), the client id of this post
-// (made once, the same on every retry until it went through: messages.send then answers the first line in that chat,
+// (made once, the same on every retry until it went through: tasks.addLine then answers the first task,
 // never a second one – BubbleChat) and the upload frame. Pure, so a host test pins it.
-// Never: Android classes, or the person's text (that goes only in BubbleChat's messages.send frame).
+// Never: Android classes, or the person's text (that goes only in BubbleChat's tasks.addLine frame).
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;

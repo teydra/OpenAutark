@@ -15,8 +15,8 @@
 // per paired company; the to-do button shows while one does). The bubble's call (BubbleCall) listens to the events of
 // the chat topic it subscribed (listen(): every event frame besides the two above, and the socket's end).
 // A notice of the app sends its answer over the same link without waiting for one (the static call: CallNotice's calls.decline).
-// Reconnects with backoff (2 s … 60 s) after the socket ended or never came up; the backoff starts again at 2 s only
-// after a connection brought an attach answer.
+// Reconnects with the LINK pace of the one waiting rule (Again: 1 s … 30 s) after the socket ended or never came up; the
+// wait starts again at 1 s only after a connection brought an attach answer.
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
 
@@ -58,11 +58,10 @@ public final class UseLink implements WebSocketClient.Listener {
     }
 
     /** What a call hears when this phone has no socket to the PC right now, or the socket ended before the answer. */
-    static final String UNLINKED = "Not connected to your PC right now.";
+    static final String UNLINKED = Resend.UNLINKED;
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
 
-    private static final long[] BACKOFF_MS = { 2_000, 5_000, 15_000, 30_000, 60_000 };
     private final Context context;
     private final String origin;
     private final String gate;
@@ -170,7 +169,7 @@ public final class UseLink implements WebSocketClient.Listener {
                 Map<String, Object> params = PlanHearing.loginParams(seed, deviceId, nextProofAt(), language, fresh);
                 Object answer;
                 try { answer = request("voice.planLogin", params, fresh ? PlanHearing.FRESH_MS : PlanHearing.LOGIN_MS); }
-                catch (Refused refused) { throw new PlanHearing.Missed(refused.late ? "the PC did not answer" : "the PC gives no plan login"); }
+                catch (Refused refused) { throw new PlanHearing.Missed(refused.late ? "Autark did not answer" : "Autark gives no plan login"); }
                 if (!(answer instanceof Map)) throw new PlanHearing.Missed("no login");
                 @SuppressWarnings("unchecked") Map<String, Object> map = (Map<String, Object>) answer;
                 return map;
@@ -229,7 +228,7 @@ public final class UseLink implements WebSocketClient.Listener {
             } catch (InterruptedException error) {
                 return;
             }
-            pause(BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)]);
+            pause(Again.againIn(++attempt, Again.LINK));
         }
     }
 
@@ -274,7 +273,7 @@ public final class UseLink implements WebSocketClient.Listener {
             Object error = frame.get("error");
             if (error == null) { waiting.result(frame.get("result")); return; }
             @SuppressWarnings("unchecked") String message = error instanceof Map ? Json.str((Map<String, Object>) error, "message") : null;
-            waiting.error(message == null || message.isEmpty() ? "The PC refused it." : message);
+            waiting.error(message == null || message.isEmpty() ? "Autark refused it." : message);
             return;
         }
         if (Json.num(frame, "id", -1) == attachId && frame.get("result") instanceof Map) {

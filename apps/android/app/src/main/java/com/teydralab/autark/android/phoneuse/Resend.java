@@ -7,8 +7,11 @@ final class Resend {
     /** A short ping before sending: no answer within this and the socket counts as half dead. */
     static final long PING_MS = 5_000;
 
-    /** Whether a call's failure shows the socket lives: the PC answered with a refusal. Late or "not connected" does not. */
+    /** What a call hears when this phone has no socket right now (UseLink.UNLINKED is this). */
+    static final String UNLINKED = "Autark is not reachable right now.";
+
+    /** Whether a call's failure shows the socket lives: Autark answered with a refusal. Late or "not connected" does not. */
     static boolean provesAlive(boolean late, String message) {
-        return !late && !"Not connected to your PC right now.".equals(message);
+        return !late && !UNLINKED.equals(message);
     }
 }
