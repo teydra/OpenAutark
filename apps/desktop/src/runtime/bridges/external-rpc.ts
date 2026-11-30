@@ -1,8 +1,9 @@
 // External agents' RPC (C8, split from bridges/external-agents.ts): the person's
 // chats.connectExternal (`secure`: a phone over a secure transport only – the token is shown once) and what an
 // external agent's call runs for exactly these methods (rpc/table.ts addExternal):
-//  * chats.get and messages.list of its chat (rpc/scopes.ts externalChat / externalMessage) – also
-//    the chat's earlier messages (the connect form says so), never a run's live row (state 'streaming');
+//  * chats.get and messages.list of its chat are the methods' one handlers (point 22, rpc/handlers/chats.ts, messages.ts:
+//    rpc/actor.ts lets a connector read its own chat only, projected by rpc/scopes.ts externalChat / externalMessage) –
+//    also the chat's earlier messages (the connect form says so), never a run's live row (state 'streaming'), ≤ 100 a page;
 //  * messages.send as the member: authorKind 'external' – never the person, never an answer,
 //    approval or consent –, ≤ 8000 characters, ≤ 10 per minute for the token with all its senders,
 //    ≤ 5 stored files (size, type and dimensions from the store), replies only to messages of its
@@ -31,9 +32,9 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
-import { bad, id, input, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optText, text } from '../rpc/params.ts';
-import { externalChat, externalMessage } from '../rpc/scopes.ts';
-import { attachmentsOf } from '../rpc/handlers/chats.ts';
+import { bad, id, input, onlyKeys, optBool, optId, optIds, optObj, optOneOf, optText, text } from '../rpc/params.ts';
+import { externalMessage } from '../rpc/scopes.ts';
+import { attachmentsOf } from '../rpc/handlers/messages.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { base64Length, decodeBase64 } from '../rpc/uploads.ts';
 import { connectExternalAgent, connectorPrefix, externalLabel, liveToken, tokenTrusted } from './external-agents.ts';
@@ -174,17 +175,6 @@ async function upload(params: unknown, ctx: HandlerContext) {
   return ref;
 }
 
-/** The newest `limit` lines before `beforeSeq` without a run's live row (its answer comes when it is done): the page
- *  reads on past such rows, so it is full while older lines exist. */
-function settledPage(s: RuntimeServices, conversationId: string, beforeSeq: number | undefined, limit: number): Message[] {
-  for (let take = limit; ;) {
-    const rows = s.chats.messages(conversationId, { beforeSeq, limit: take });
-    const settled = rows.filter((message) => message.state !== 'streaming');
-    if (settled.length >= limit || rows.length < take) return settled.slice(-limit);
-    take = limit + rows.length - settled.length;
-  }
-}
-
 /** chats.connectExternal and the external agents' variants (called from rpc/handlers/chats.ts). */
 export function registerExternalAgents(table: HandlerTable): void {
   table.add('chats.connectExternal', { agent: 'setup', secure: true, params: {
@@ -192,17 +182,6 @@ export function registerExternalAgents(table: HandlerTable): void {
     description: 'an external agent joins the chat as a member; its token is shown once. B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only).',
     properties: { conversationId: { type: ['string', 'null'] }, name: { type: ['string', 'null'] }, trusted: { type: ['boolean', 'null'] } },
   } }, (params, ctx) => connectExternalAgent(ctx.services, params));
-  table.addExternal('chats.get', (params, ctx) => {
-    const scope = live(ctx);
-    ownChat(scope, id(input(params)));
-    return externalChat(ctx.services.chats.summary(scope.conversationId));
-  });
-  table.addExternal('messages.list', (params, ctx) => {
-    const scope = live(ctx);
-    const o = input(params);
-    ownChat(scope, id(o, 'conversationId'));
-    return settledPage(ctx.services, scope.conversationId, optNum(o, 'beforeSeq', { min: 0 }), optNum(o, 'limit', { min: 1, max: 100 }) ?? 50).map(externalMessage);
-  });
   table.addExternal('messages.send', (params, ctx) => send(params, ctx));
   table.addExternal('files.upload', (params, ctx) => upload(params, ctx));
 }

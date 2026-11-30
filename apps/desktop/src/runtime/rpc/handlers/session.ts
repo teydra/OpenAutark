@@ -1,11 +1,15 @@
-// RPC handler: `session.info` – who this connection is (owner or device), whether its transport is secure, exactly which
-// methods it may call and which it could call over a secure transport only (`insecure`: the interface says "Open the HTTPS
-// address" there), computed from the handler table with the rule the server enforces (table.ts scopeDenial). The UI gates
-// its controls with it instead of guessing from the platform or keeping a list of its own (Einfach-Runde 2).
+// RPC handler: `session.info` – who this connection is (owner, device or a person of the organisation), whether its
+// transport is secure, exactly which methods it may call and which it could call over a secure transport only (`insecure`:
+// the interface says "Open the HTTPS address" there), computed from the handler table with the rule the server enforces
+// (table.ts scopeDenial). The UI gates its controls with it instead of guessing from the platform or keeping a list of its
+// own (Einfach-Runde 2). One handler for everyone (point 22): a person's session names them, and without the right to start
+// chats it holds no chats.create, so their app offers no "+ Chat" that would be refused.
 // Owns: that projection. Never: grants anything – the server still checks every call.
 
 import type { MethodName, SessionInfo } from '../../../shared/api/methods.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
+import type { Person } from '../../../shared/model/people.ts';
+import { personOf } from '../actor.ts';
 import { scopeDenial, secureScope } from '../table.ts';
 import type { HandlerTable } from '../table.ts';
 
@@ -30,12 +34,21 @@ export function methodsFor(table: HandlerTable, scope: ClientScope, also: (metho
   return { allowedMethods: allowedMethods as MethodName[], insecure: insecure as MethodName[] };
 }
 
-/** The session as `scope` sees it on this table. */
-export function sessionInfo(table: HandlerTable, scope: ClientScope): SessionInfo {
+/** The session as `scope` sees it on this table; `person`: the person of the organisation it belongs to (see the header). */
+export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Person): SessionInfo {
+  if (person) {
+    return {
+      kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,
+      ...methodsFor(table, scope, (method) => method !== 'chats.create' || person.scopes.startChats),
+      person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
+    };
+  }
   const kind = scope.kind === 'owner' ? 'owner' : 'device';
   return { kind, secure: secureScope(scope), ...methodsFor(table, scope), capabilities: OLD_CAPABILITIES[kind] };
 }
 
 export function register(table: HandlerTable): void {
-  table.add('session.info', { agent: 'open', params: { type: 'object', description: 'Who this connection is and which methods it may call (open to every authenticated client).', properties: {} } }, (_params, ctx) => sessionInfo(table, ctx.scope));
+  table.add('session.info', { agent: 'open', person: 'member', params: {
+    type: 'object', description: 'Who this connection is and which methods it may call (open to every authenticated client).', properties: {},
+  } }, (_params, ctx) => sessionInfo(table, ctx.scope, personOf(ctx)));
 }

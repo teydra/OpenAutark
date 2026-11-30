@@ -11,7 +11,7 @@
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, input, onlyKeys, optText, text, type Obj } from '../params.ts';
-import type { Handler, HandlerTable } from '../table.ts';
+import type { HandlerTable } from '../table.ts';
 import { register as registerVoiceRetry } from './voice-retry.ts';
 
 
@@ -46,9 +46,9 @@ export function register(table: HandlerTable): void {
     return ctx.extras.feedback.context?.(body) ?? { text: body };
   });
   // ---------------------------------------------------------------- the app's look
-  const theme: Handler<'theme.get'> = (_params, ctx) => ({ css: readTheme(ctx.services.paths.data, ctx.services.log) });
-  table.add('theme.get', { agent: 'open', params: { type: 'object', description: 'The CSS of <data>/theme.css (\'\' = none); open to every device – phones look the same.', properties: {} } }, theme);
-  table.addPerson('theme.get', theme); // an employee's device looks the same
+  table.add('theme.get', { agent: 'open', person: 'member', params: { // an employee's device looks the same
+    type: 'object', description: 'The CSS of <data>/theme.css (\'\' = none); open to every device – phones look the same.', properties: {},
+  } }, (_params, ctx) => ({ css: readTheme(ctx.services.paths.data, ctx.services.log) }));
 
   // ---------------------------------------------------------------- onboarding & import
   table.add('onboarding.reset', { agent: 'setup', secure: true, params: {

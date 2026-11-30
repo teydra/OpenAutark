@@ -137,7 +137,7 @@ function parseHello(text: string): Hello | 'protocol' | undefined {
 
 /**
  * B-085: the scope with the Hello's `agent` – only on an owner scope, and only for an agent `live` knows (exists, not
- * archived; without `live` the handlers check it: rpc/handlers/chats.ts), and only with this runtime's proof for it
+ * archived; without `live` the handlers check it: rpc/handlers/messages.ts), and only with this runtime's proof for it
  * ('unproven' – a shell that names another agent). A string is the close reason.
  */
 function withAgent(scope: ClientScope, agent: string | undefined, proof: unknown, live: ((agentId: string) => boolean) | undefined): ClientScope | 'not-owner' | 'gone' | 'unproven' {

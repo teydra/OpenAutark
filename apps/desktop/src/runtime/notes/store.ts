@@ -1,7 +1,7 @@
 // A chat's shared notes: one Markdown text per chat (chat_notes, migration 67; deleted with the chat) that every
-// member edits – the owner, people of the chat (person variants, rpc/handlers/notes.ts) and its agents
+// member edits – the owner, people of the chat (rpc/handlers/notes.ts, one handler for both) and its agents
 // (chat.notes.* tools). Last write wins; every write bumps the version and sends 'notes.updated' on the chat's
-// topic (ids and numbers only). A person sees ids from their side (people/perspective.ts).
+// topic (ids and numbers only). A person sees ids from their side (the handler projects them, rpc/actor.ts).
 // Owns: the row, the version and the event. Never: history, merges or refusals beyond "the chat exists" and,
 // for a person, "you are in it" (F13: or, as a CEO, it is a company chat – people/access.ts chatAccess).
 
@@ -10,7 +10,6 @@ import type { ChatNotes, NotesMeta } from '../../shared/model/notes.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { chatAccess } from '../people/access.ts';
-import { viewId } from '../people/perspective.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'clock' | 'bus' | 'chats'>;
 type NotesRow = { text: string; version: number; updated_at: number; updated_by: string };
@@ -63,9 +62,4 @@ export function personOpens(s: Pick<Services, 'db' | 'chats'>, personId: string,
   if (!chat || !chatAccess(s.db, personId, chat)) {
     throw new WorkforceError('forbidden', 'Only people in this chat open its notes.', { details: { conversationId } });
   }
-}
-
-/** The notes (or their meta) as person `self` sees them. */
-export function viewNotes<T extends Pick<ChatNotes, 'updatedBy'>>(self: string, notes: T): T {
-  return notes.updatedBy === undefined ? notes : { ...notes, updatedBy: viewId(self, notes.updatedBy) };
 }

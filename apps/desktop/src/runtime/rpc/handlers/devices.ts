@@ -14,7 +14,8 @@ import type { Settings } from '../../../shared/model/system.ts';
 import { bad, id, input, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
 import { computerActivityOf } from '../../computer/activity.ts';
 import { callerDeviceName } from '../device-name.ts';
-import type { HandlerContext, HandlerTable } from '../table.ts';
+import type { Handler, HandlerContext, HandlerTable } from '../table.ts';
+import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
@@ -32,6 +33,28 @@ function pushEndpoint(params: unknown): string | undefined {
   if (endpoint !== undefined && !/^https:\/\//.test(endpoint)) bad('endpoint', 'an https push endpoint');
   return endpoint;
 }
+
+/**
+ * Notifications on a device (point 22: one body each) – the owner's phones and browsers here, people's devices as their
+ * variants (people/rpc-base.ts registers these same bodies; the people module's table has no devices.ts): a subscription is
+ * bound to the caller's scope (pwa/service.ts; pwa/person-push.ts sends a person a new message of their chats).
+ */
+export const pushHandlers = {
+  'pwa.pushSubscribe': ((params, ctx) => {
+    stillHere(ctx);
+    const o = input(params);
+    onlyKeys(o, ['subscription']);
+    const subscription = o.subscription as { endpoint?: unknown } | null | undefined;
+    if (!subscription || typeof subscription !== 'object' || typeof subscription.endpoint !== 'string' || !/^https:\/\//.test(subscription.endpoint)) {
+      bad('subscription', 'a PushSubscription (JSON) with an https endpoint');
+    }
+    if (JSON.stringify(subscription).length > 4096) bad('subscription', 'at most 4 KB');
+    ctx.extras.pwa.pushSubscribe(subscription, ctx.scope);
+    return { ok: true };
+  }) as Handler<'pwa.pushSubscribe'>,
+  'pwa.pushConfig': ((params, ctx) => { stillHere(ctx); return ctx.extras.pwa.pushConfig(ctx.scope, pushEndpoint(params)); }) as Handler<'pwa.pushConfig'>,
+  'pwa.pushUnsubscribe': ((params, ctx) => { stillHere(ctx); return { ok: true, removed: ctx.extras.pwa.pushUnsubscribe(ctx.scope, pushEndpoint(params)) }; }) as Handler<'pwa.pushUnsubscribe'>,
+};
 
 /** The mesh behind extras.mesh (compose/network.ts passes core.mesh): its goodbye and wake. */
 const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake'>>;
@@ -117,26 +140,17 @@ export function register(table: HandlerTable): void {
     if (enabled === undefined) bad('enabled', 'true or false');
     return ctx.extras.pwa.enable({ enabled, bind: optOneOf(o, 'bind', BINDS) });
   });
-  table.add('pwa.pushSubscribe', { agent: 'setup', params: { type: 'object', properties: { subscription: {} }, additionalProperties: false } }, (params, ctx) => {
-    const o = input(params);
-    const subscription = o.subscription as { endpoint?: unknown } | null | undefined;
-    if (!subscription || typeof subscription !== 'object' || typeof subscription.endpoint !== 'string' || !/^https:\/\//.test(subscription.endpoint)) {
-      bad('subscription', 'a PushSubscription (JSON) with an https endpoint');
-    }
-    if (JSON.stringify(subscription).length > 4096) bad('subscription', 'at most 4 KB');
-    ctx.extras.pwa.pushSubscribe(subscription, ctx.scope);
-    return { ok: true };
-  });
+  table.add('pwa.pushSubscribe', { agent: 'setup', params: { type: 'object', properties: { subscription: {} }, additionalProperties: false } }, pushHandlers['pwa.pushSubscribe']);
   table.add('pwa.pushConfig', { agent: 'open', params: {
     type: 'object',
     description: 'Any paired device: can the PC push, its VAPID key, and is this browser\'s subscription (`endpoint`) stored?',
     properties: { endpoint: { type: ['string', 'null'] } },
-  } }, (params, ctx) => ctx.extras.pwa.pushConfig(ctx.scope, pushEndpoint(params)));
+  } }, pushHandlers['pwa.pushConfig']);
   table.add('pwa.pushUnsubscribe', { agent: 'setup', params: {
     type: 'object',
     description: 'Any paired device: removes only the caller\'s own subscription(s) (the owner\'s only by endpoint).',
     properties: { endpoint: { type: ['string', 'null'] } },
-  } }, (params, ctx) => ({ ok: true, removed: ctx.extras.pwa.pushUnsubscribe(ctx.scope, pushEndpoint(params)) }));
+  } }, pushHandlers['pwa.pushUnsubscribe']);
 
   // ---------------------------------------------------------------- computer use
   table.add('computer.preview', { agent: 'computer', secure: true, params: {

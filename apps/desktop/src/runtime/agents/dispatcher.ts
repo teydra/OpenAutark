@@ -10,7 +10,7 @@
 // admission; an agent runs at most SPLIT_LIMITS.runningPerAgent (4) of its parts at a time.
 // B-057 S12 (dispatch-lanes.ts): an agent's splits run on lanes of their own beside its main lane (startSplit – started at
 // once, or 'busy' at its own four, dispatch-lanes.ts); every lane's end fires the waiting splits (onLaneFree); haltAll and stop() cover the lanes; interrupt() never stops a
-// split (the person's Stop in a chat ends them through the split service – rpc/handlers/chats.ts messages.stop), but every
+// split (the person's Stop in a chat ends them through the split service – rpc/handlers/messages.ts messages.stop), but every
 // person's Stop of a turn stops the groups it split that have not started, at once (split-stop.ts);
 // urgent/steer/relay and the quiet pickup address the main lane only; B-083: tell() and continueNow() reach split lanes too (dispatch-lanes.ts).
 // Lines for an agent whose main turn runs – urgent(), steer(), hear(), relay(): dispatch-incoming.ts.
