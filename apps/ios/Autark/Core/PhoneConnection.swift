@@ -1,7 +1,7 @@
 // Owns: keeping an encrypted channel to EVERY PC of the company that is online (at most PcLinks.cap), each a tunnel through
 // the one meeting-server connection – the phone belongs to the company, not to one PC: it pins every PC it knows, reconnects at
-// once after the server or a PC went away and, when a try fails, with backoff per PC (0.5 s … 2 s while the app is in front,
-// front(); up to 10 s behind; a PC that comes online is tried at once), and hands the local entrance (StreamProxy) the channel the
+// once after the server or a PC went away and, when a try fails, with backoff per PC – the one waiting rule (Again, Einfach-Runde 2
+// point 27): 0.5 s … 2 s while the app is in front, front(); 1 s … 30 s behind; a PC that comes online is tried at once), and hands the local entrance (StreamProxy) the channel the
 // page uses (PcLinks: the first one up – owner 27.11.2026, no PC picker; the page takes it as soon as it is up, not after the
 // round's other PCs, and a slow PC never holds a waiting request past its wait); when that PC drops, the page moves to another
 // channel at once and its old streams end. check() (foreground, network change) resets the backoff and probes the link at once;
@@ -23,15 +23,14 @@ import Foundation
 public typealias StatusHandler = (_ text: String, _ connected: Bool) -> Void
 
 public final class PhoneConnection: Channels, RelayEvents {
-    private static let backoffMs: [Int64] = [500, 1_000, 2_000, 5_000, 10_000]
     private static let listMs = 4_000
-    /// The longest pause between tries while the app is in front.
-    public static let frontMs: Int64 = 2_000
+    /// The loop looks at its links at least this often (a link silent too long ends, RelayLink.checkAlive): a check, not a try again.
+    private static let checkMs: Int64 = 15_000
 
-    /// The pause after `attempt` failed tries in a row (at most `frontMs` while the app is in front).
+    /// The pause after `attempt` failed tries in a row – the one waiting rule (Again, as Android's PhoneConnection.backoff): the
+    /// FRONT pace (0.5 s doubling to 2 s) while the app is in front, the LINK pace (1 s doubling to 30 s) behind.
     public static func backoff(_ attempt: Int, front: Bool) -> Int64 {
-        let step = backoffMs[max(0, min(attempt, backoffMs.count - 1))]
-        return front ? min(step, frontMs) : step
+        Again.againIn(max(0, attempt) + 1, front ? Again.front : Again.link)
     }
 
     private let seed: Bytes
@@ -253,7 +252,7 @@ public final class PhoneConnection: Channels, RelayEvents {
                 }
                 if askList && !isStopped { refreshPcList() }
                 if tryNow && !isStopped && tryDirect() { settle(wanted, current, nil) }
-                pause(Int(min(15_000, links.nextRetry(now: Clock.nowMs()))))
+                pause(Int(min(PhoneConnection.checkMs, links.nextRetry(now: Clock.nowMs()))))
                 current.checkAlive()
                 for open in links.all() { open.checkAlive() }
             } catch {
@@ -370,7 +369,7 @@ public final class PhoneConnection: Channels, RelayEvents {
     }
 
     /// Asks the page's PC for its PC list (phone.pcs): new PCs get pinned, their addresses are kept for the direct route. One small
-    /// request on the connection's thread, like the version; an older PC without phone.pcs simply does not answer.
+    /// request on the connection's thread, like the version; a PC that does not answer in time leaves the list as it was.
     private func refreshPcList() {
         guard let fp = links.usedPc(), let channel = links.usedChannel(), !channel.isClosed else { return }
         state.lock(); let listener = listeners[ObjectIdentifier(channel)]; let token = pairedValue.token; state.unlock()

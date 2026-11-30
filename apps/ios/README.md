@@ -96,9 +96,9 @@ sofort neu (`check()`), das ist alles, was ohne APNs geht. Alles, was das Handy 
 
 ## Benachrichtigungen – was jetzt geht und was APNs braucht
 
-Gebaut (ohne Apple-Konto, mit Fakes getestet): `Notices` (Core) trifft dieselben Entscheidungen wie der Service Worker des PCs (`sw-notify.ts`, `due-notice.ts`, `badge.ts`): Nutzlast `{title, body, url, tag, kind, silent, id,
-clear, ring}`; eine Mitteilung je `tag` (die neuere ersetzt die ältere); dieselbe `id` noch einmal wird leise ersetzt, mit der neuesten Vorschau; Chat-Mitteilungen zählen gebündelte Nachrichten; fällige To-dos
-(`kind: 'todo'`, „Due: …“) fallen zu **einer** Mitteilung unter `due` zusammen („3 to-dos due“) und schließen sich nach 6 s – nur der Zeitgeber der eigenen Mitteilung; `clear` schließt einen `tag`; der Badge ist die
+Gebaut (ohne Apple-Konto, mit Fakes getestet): `Notices` (Core) trifft dieselben Entscheidungen wie der Service Worker des PCs (`sw-notify.ts`, `badge.ts`): Nutzlast `{title, body, url, tag, kind, silent, id,
+clear, ring, closeAfterMs}`; eine Mitteilung je `tag` (die neuere ersetzt die ältere); dieselbe `id` noch einmal wird leise ersetzt, mit der neuesten Vorschau; Chat-Mitteilungen zählen gebündelte Nachrichten; fällige To-dos
+baut der PC selbst zu **einer** Mitteilung unter `due` („3 to-dos due“, `runtime/notify/due.ts`), mit `closeAfterMs` 6 s – die App ersetzt nur nach `tag` und schließt nach `closeAfterMs`, nur der Zeitgeber der eigenen Mitteilung; `clear` schließt einen `tag`; der Badge ist die
 Summe. `Notifier` + `SystemNoticeCenter` (App) zeigen das als **lokale Benachrichtigungen** (`UNUserNotificationCenter`, Kennung = `tag`, `threadIdentifier = tag`, Delegate zeigt auch im Vordergrund), ein Tippen
 bringt die Seite per Hash an die Stelle. **„KI fragt, Person tippt einmal“:** eine Mitteilung mit `ask`/`buttons` (Vorschlag, nicht in der Nutzlast des PCs) bekommt eine Kategorie mit Aktionen ✓ ✕ oder den Beschriftungen
 der KI (höchstens 4; iOS zeigt nicht mehr); die Antwort (`yes`/`no`/Beschriftung wie `PhoneSayAnswer`) geht als `notice.answer` an die Seite – die App öffnet sich dabei (`.foreground`), weil sie sonst keine Verbindung hat.
@@ -145,11 +145,11 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
   - „Diktat an Autark“: öffnet die App.
   - „Autark öffnen“: mit einem Chat oder auf Heute.
   
-  Der Chat ist jeweils ein Parameter (`ChatEntity` aus `chats.list`). Die sendenden Intents laufen ohne App-Fenster: `QuickCenter` startet die Verbindung, wartet bis 20 s auf den PC und sendet mit `files.upload` (bis 2 MiB, darüber `files.uploadChunk` in 2-MiB-Stücken) und `messages.send {conversationId, body, attachments, clientId}`.
-- **Steuerzentrale** (iOS 18, `ControlWidget`): „Autark öffnen“, „Screenshot senden“ (öffnet die App und sendet den neuesten Screenshot in den letzten Chat) und „Diktat“.
+  Der Chat ist jeweils ein Parameter (`ChatEntity` aus `chats.list`). Die sendenden Intents laufen ohne App-Fenster: `QuickCenter` startet die Verbindung, wartet bis 20 s auf den PC und sendet mit `files.upload` (bis 2 MiB, darüber `files.uploadChunk` in 2-MiB-Stücken). Einfach-Runde 2 Punkt 23 (30.11.2026): ohne gewählten Chat ist es eine **Aufgabe** durch die eine Aufgaben-Tür `tasks.addLine {text, clientId, attachments}` – erst als Beitrag ohne Chat in der `ShareInbox` gesichert, dann gesendet, sobald der Socket steht; mit Chat und „Antwort an Autark“ bleibt es `messages.send {conversationId, body, attachments, clientId}`.
+- **Steuerzentrale** (iOS 18, `ControlWidget`): „Autark öffnen“, „Screenshot senden“ (öffnet die App und gibt den neuesten Screenshot als Aufgabe) und „Diktat“.
 - **Sperrbildschirm-Widgets**: rund öffnet es die App, breit hat es die Knöpfe „Shot“ und „Diktat“.
 - **Share-Extension** `AutarkShare` für Bilder, Text und Links: Chat wählen, eine Zeile dazu, „Send“. Sie legt den Beitrag in die App Group `group.com.teydralab.autark` (`ShareInbox`), und die App sendet ihn, sobald ihr Socket steht.
-- **Diktat**: Die App nimmt auf (AAC). Der PC schreibt es mit (`voice.transcribe`), der Text geht als diktierte Nachricht (`speech:{source:'endpoint'}`) in den Chat. Kann der PC nicht transkribieren, geht die Aufnahme selbst.
+- **Diktat**: Die App nimmt als 16-kHz-WAV auf (jeder PC hört das lokal, wie die Stücke der Android-Blase), unter einer `clientId`, die beim Aufnehmen entsteht. „Senden“ legt es als Aufgabe in die `ShareInbox`; beim Senden schreibt der PC es mit (`voice.transcribe`) und die Aufgabe trägt die Worte. Kann ihn niemand hören, trägt sie die Aufnahme. Ein Wiederholen nach verlorener Antwort ergibt keine zweite Aufgabe.
 - **Links**: `autark://open`, `autark://chat/<id>`, `autark://dictate`, `autark://shot` (fragt vor dem Senden nach: jede App und jede Webseite kann den Link öffnen).
 
 **Ziele.** `AutarkWidgets` (Widget-Erweiterung, **iOS 18**: eine WidgetBundle mit `#available` stürzt unter iOS 17 ab, Apple-Forum 759670/762688) und `AutarkShare` (Share-Extension, iOS 17) liegen in `Autark.app/PlugIns`. Unter iOS 17 läuft die App ohne Live Activity, Widgets und Steuerelemente.

@@ -1,6 +1,7 @@
 // Owns: the phone's channels to the PCs of its company (B-084 M1) – one per pinned PC that is online, at most CAP – with
-// the pause before a failed PC is tried again (PhoneConnection.backoff per PC, the one waiting rule phoneuse/Again:
-// short while the app is in front; a minute once the backoff ran out while another channel is up) and which one the
+// the pause before a failed PC is tried again (PhoneConnection.backoff per PC, the one waiting rule phoneuse/Again: the
+// FRONT pace only while the app is in front and no channel serves the page, else the LINK pace – Einfach-Runde 2 point 27,
+// was a minute after five steps) and which one the
 // page uses (owner 27.11.2026: no PC picker, every PC is the same): the first channel that is up, in the phone's order;
 // the page stays on it for as long as it is open, and when it drops the page goes to the next open one at once. A PC
 // that refused the page's token (refuse) is passed over for as long as another linked PC has not refused – each PC
@@ -21,9 +22,6 @@ import java.util.function.Predicate;
 final class PcLinks<C> {
     /** Channels kept at once: idle tunnels over the one meeting-server socket, a handful of bytes each per ping. */
     static final int CAP = 8;
-    /** The backoff's first steps (Again: the FRONT pace 0.5 … 2 s in front, the LINK pace 1 … 16 s behind); after them a PC that still fails while another channel is up waits SPARE_MS. */
-    private static final int BACKOFF_STEPS = 5;
-    static final long SPARE_MS = 60_000;
 
     private final Predicate<C> closed;
     private final Map<String, C> channels = new LinkedHashMap<>();
@@ -44,11 +42,11 @@ final class PcLinks<C> {
         retryAt.remove(fp);
     }
 
-    /** Opening a channel to `fp` failed: it waits its backoff (short while the app is in front) before the next try. */
+    /** Opening a channel to `fp` failed: it waits its backoff before the next try – short only while the app is in front and
+     *  no channel serves the page (the person waits for it); while one does, a PC that keeps failing waits the LINK pace. */
     synchronized void failed(String fp, long now, boolean front) {
         int count = fails.merge(fp, 1, Integer::sum);
-        boolean spare = count > BACKOFF_STEPS && live() > 0; // the page has a PC: a PC that keeps failing never keeps the radio awake
-        retryAt.put(fp, now + (spare ? SPARE_MS : PhoneConnection.backoff(count - 1, front)));
+        retryAt.put(fp, now + PhoneConnection.backoff(count - 1, front && live() == 0));
     }
 
     /** Forgets closed channels; returns the open ones of PCs that are no longer pinned (the caller closes them). */

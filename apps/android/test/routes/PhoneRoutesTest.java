@@ -10,8 +10,7 @@ public final class PhoneRoutesTest {
         for (String route : new String[] {null, "", "#/", "#/settings", "#/settings/", "#/settings/Devices", "#/settings/a/b", "#/settings/a'b",
                 "#/settings/" + "x".repeat(41), "#/chat/", "#/chat/a'b", "#/chat/a\"b", "#/chat/a b", "#/chat/a/b",
                 "javascript:alert(1)", "#/chats'", "#/chat/" + "x".repeat(201)}) check(PhoneRoutes.valid(route) == null);
-        check("#/tasks".equals(PhoneRoutes.migrate("#/day")) && PhoneRoutes.valid("#/day") == null);
-        check("#/chats".equals(PhoneRoutes.migrate("#/chats")) && PhoneRoutes.migrate(null) == null);
+        check(PhoneRoutes.valid("#/day") == null); // Einfach-Runde 2 point 30: no redirect for app builds before 0.3.21 – an old #/day opens nothing
         check("#/chat/abc".equals(PhoneRoutes.forNotice("reply", null, "abc", null)));
         check("#/chat/abc".equals(PhoneRoutes.forNotice("todo", Boolean.TRUE, "abc", null)));
         check("#/tasks".equals(PhoneRoutes.forNotice("todo", null, null, null)));
@@ -25,10 +24,10 @@ public final class PhoneRoutesTest {
         check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, "#/settings/a'b")));
         check(PhoneRoutes.forNotice("info", null, null, "#/settings/devices") == null);
         check(PhoneRoutes.forNotice("important", Boolean.FALSE, null, "#/settings/devices") == null);
-        check("task:t1".equals(PhoneRoutes.tag("abc", "t1")));
-        check("chat:abc".equals(PhoneRoutes.tag("abc", null)));
-        check("task:t1".equals(PhoneRoutes.tag(null, "t1")) && "task:t1".equals(PhoneRoutes.tag("", "t1")));
-        check("notice".equals(PhoneRoutes.tag(null, null)));
+        check("task:t1".equals(PhoneRoutes.tag(null, "abc", "t1")));
+        check("chat:abc".equals(PhoneRoutes.tag(null, "abc", null)));
+        check("task:t1".equals(PhoneRoutes.tag(null, null, "t1")) && "task:t1".equals(PhoneRoutes.tag(null, "", "t1")) && "task:t1".equals(PhoneRoutes.tag("", null, "t1")));
+        check("notice".equals(PhoneRoutes.tag(null, null, null)));
         check("route".equals(PhoneRoutes.EXTRA));
         check("#/settings/devices".equals(PhoneRoutes.place("http://127.0.0.1:47921/#/settings/devices")));
         check("#/chat/abc".equals(PhoneRoutes.place("#/chat/abc")));
@@ -55,19 +54,17 @@ public final class PhoneRoutesTest {
         check(PhoneRoutes.place("http://127.0.0.1:47920/#/chat/abc?call=1") == null); // a recreated activity never calls again
     }
 
-    /** 17.11.2026: Due notices share one tag and group: one title keeps its text, more say how many (each title once, the newest five). */
+    /**
+     * 17.11.2026, Einfach-Runde 2 point 17: the PC builds the one due notice ("Due: Call" / "3 to-dos due", runtime/notify/due.ts) under its own
+     * tag "due"; the phone only replaces by that tag (before its task's) and opens the Tasks page – it never reads the title.
+     */
     private static void dueNotices() {
-        check(PhoneRoutes.isDue("todo", "Due: Call the tax office") && !PhoneRoutes.isDue("todo", "Ida: Check") && !PhoneRoutes.isDue("reply", "Due: x") && !PhoneRoutes.isDue("todo", null));
-        check("due".equals(PhoneRoutes.DUE_TAG) && PhoneRoutes.DUE_SHOW_MS == 6_000);
-        String[] one = PhoneRoutes.dueGroup(null, "Due: Call the tax office", "notes");
-        check("Due: Call the tax office".equals(one[0]) && "notes".equals(one[1]) && "Call the tax office".equals(one[2]));
-        String[] two = PhoneRoutes.dueGroup(one[2], "Due: Recording", "");
-        check("2 to-dos due".equals(two[0]) && "Call the tax office · Recording".equals(two[1]));
-        check("2 to-dos due".equals(PhoneRoutes.dueGroup(two[2], "Due: Recording", "")[0]));
-        String keep = null;
-        for (String name : new String[] {"a", "b", "c", "d", "e", "f"}) keep = PhoneRoutes.dueGroup(keep, "Due: " + name, "")[2];
-        check("b\nc\nd\ne\nf".equals(keep));
+        check("due".equals(PhoneRoutes.tag("due", null, "t1")), "its own tag before its task's: a newer due notice replaces the older");
+        check("due".equals(PhoneRoutes.tag("due", null, null)), "several to-dos: no task, the same tag");
+        check("#/tasks".equals(PhoneRoutes.forNotice("todo", Boolean.TRUE, null, "#/tasks")), "a tap opens the Tasks page");
     }
+
+    private static void check(boolean value, String what) { assertions++; if (!value) throw new AssertionError(what); }
 
     /** Several chats plus task notices: the launcher's sum represents messages, not just the number of chat cards. */
     private static void noticeCounts() {

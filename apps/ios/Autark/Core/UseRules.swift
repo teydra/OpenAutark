@@ -17,8 +17,6 @@ public final class UseState {
         public let message: String
     }
 
-    /// Without a job id, a pause in steps this long starts a new job (ended no longer applies).
-    public static let sessionMs: Int64 = 5 * 60_000
     /// How many ended jobs are remembered.
     public static let endedKept = 64
 
@@ -32,29 +30,25 @@ public final class UseState {
     private var modeValue = Mode.active
     private var job: String?
     private var endedJobs = [String]()
-    private var endedWithoutJob = false
-    private var lastStep = Int64.min / 2
 
     public init() {}
 
     public var mode: Mode { lock.lock(); defer { lock.unlock() }; return modeValue }
 
-    /// The job the person's buttons act on now (nil: an older PC without job ids, or none yet).
+    /// The job the person's buttons act on now (nil: none yet).
     public var currentJob: String? { lock.lock(); defer { lock.unlock() }; return job }
 
-    private static func key(_ job: String?) -> String? { (job?.isEmpty ?? true) ? nil : job }
+    /// The job a step names ("" for none: every supported PC names one – from 0.3.6 on, phones assume 0.3.21 or newer, Einfach-Runde 2
+    /// point 30 – so a step without one is one job of its own; the per-session guess for PCs without job ids is gone).
+    private static func key(_ job: String?) -> String { job ?? "" }
 
     /// Before each step: nil lets it run; else why not.
-    public func step(_ job: String?, now: Int64) -> Refusal? {
+    public func step(_ job: String?) -> Refusal? {
         lock.lock(); defer { lock.unlock() }
         let key = UseState.key(job)
-        let sameSession = now - lastStep <= UseState.sessionMs
-        if key == nil && !sameSession { endedWithoutJob = false }
-        let isEnded = key.map { endedJobs.contains($0) } ?? endedWithoutJob
-        if isEnded { lastStep = now; return Refusal(code: "ended", message: UseState.ended) }
+        if endedJobs.contains(key) { return Refusal(code: "ended", message: UseState.ended) }
         if modeValue == .ended { modeValue = .active } // a new job: the Stop was for the one before
         self.job = key
-        lastStep = now
         if modeValue == .paused { return Refusal(code: "paused", message: UseState.pausedPerson) }
         return nil
     }
@@ -69,21 +63,12 @@ public final class UseState {
     }
 
     /// The person's ✓ to the AI's question for `job`: phone use is active for that job, after a Pause or Stop too.
-    public func agreed(_ job: String?, now: Int64) {
+    public func agreed(_ job: String?) {
         lock.lock(); defer { lock.unlock() }
         let key = UseState.key(job)
-        if let key = key { endedJobs.removeAll { $0 == key } } else { endedWithoutJob = false }
+        endedJobs.removeAll { $0 == key }
         self.job = key
         modeValue = .active
-        lastStep = now
-    }
-
-    /// The PC's run `job` is over: its session ends; the person's own Pause and Stop stay as they are.
-    public func finished(_ job: String?) {
-        lock.lock(); defer { lock.unlock() }
-        let key = UseState.key(job)
-        if let key = key, let current = self.job, key != current { return }
-        lastStep = Int64.min / 2
     }
 
     /// The person's Continue.
@@ -101,12 +86,8 @@ public final class UseState {
         lock.lock(); defer { lock.unlock() }
         if modeValue == .ended { return false }
         modeValue = .ended
-        if let job = job {
-            endedJobs.append(job)
-            if endedJobs.count > UseState.endedKept { endedJobs.removeFirst() }
-        } else {
-            endedWithoutJob = true
-        }
+        endedJobs.append(job ?? "")
+        if endedJobs.count > UseState.endedKept { endedJobs.removeFirst() }
         return true
     }
 }

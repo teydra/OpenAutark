@@ -13,7 +13,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Notifications, Pushed } from '../../notify/service.ts';
-import { ownerSubscriptions, pushTarget } from '../../pwa/push.ts';
+import { closeAfter, ownerSubscriptions, pushTarget } from '../../pwa/push.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { heldSubs, ownerHeld, pushTo } from './held-push.ts';
 import { isCeoPc, links } from './home.ts';
@@ -30,7 +30,7 @@ type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log' | 'host' | 'clock
 function payloadOf(pushed: Pushed): Record<string, unknown> {
   return {
     kind: pushed.kind, title: pushed.title.slice(0, 120), body: pushed.body.slice(0, 240), conversationId: pushed.conversationId, taskId: pushed.taskId,
-    id: pushed.id, ...pushTarget(pushed), ...(pushed.silent ? { silent: true } : {}),
+    id: pushed.id, ...pushTarget(pushed), ...closeAfter(pushed), ...(pushed.silent ? { silent: true } : {}),
   };
 }
 

@@ -43,6 +43,11 @@ final class BubbleChat {
         return "Audio recording" + (index <= 1 ? "" : " (" + index + ")") + ", " + spoken(ms) + ".m4a";
     }
 
+    /** The name of dictation `index` (1 …) of `ms` nobody could hear on the phone (Einfach-Runde 2 point 26): it goes as sound, Autark hears it. */
+    static String dictationName(long ms, int index) {
+        return "Dictation" + (index <= 1 ? "" : " (" + index + ")") + ", " + spoken(ms) + ".wav";
+    }
+
     /** A picked file keeps its own name (no folder, no control characters, at most 120 characters with its extension); without one "File (n)". */
     static String fileName(String original, int index) {
         String name = original == null ? "" : original;

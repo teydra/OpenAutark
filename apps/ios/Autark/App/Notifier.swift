@@ -1,6 +1,6 @@
 // Owns: the notifications of the app on iOS – the scaffold that works without a paid Apple account: local notifications through
-// UNUserNotificationCenter shaped like the PC's service worker shows them (Core/Notices.swift decides: one notice per tag, Due
-// to-dos grouped under "due" and closed after 6 s, chat counts, quiet duplicates, `clear`), the delegate that shows a notice while the
+// UNUserNotificationCenter shaped like the PC's service worker shows them (Core/Notices.swift decides: one notice per tag, a
+// notice with closeAfterMs – the PC's due notice – closed by itself, chat counts, quiet duplicates, `clear`), the delegate that shows a notice while the
 // app is in front and hears a tap or a button ("KI fragt, Person tippt einmal": ✓ ✕ or the AI's own labels), the badge, and the
 // system adapters of the push interface (PushPlatform: authorization and registerForRemoteNotifications; the token callbacks of
 // the app delegate). A remote push (APNs) enters through `Notifier.receive` too, once an Apple account, the push entitlement and a
@@ -49,8 +49,8 @@ final class Notifier {
             case .closeLater(let tag, let stamp, let afterMs):
                 queue.asyncAfter(deadline: .now() + .milliseconds(afterMs)) { [weak self] in
                     self?.center.openNotices { open in
-                        // a newer Due notice has its own timer: only the one this timer was made for closes
-                        if open.contains(where: { $0.tag == tag && $0.due?.stamp == stamp }) { self?.center.close(tag: tag) }
+                        // a newer notice under the tag has its own timer: only the one this timer was made for closes
+                        if open.contains(where: { $0.tag == tag && $0.stamp == stamp }) { self?.center.close(tag: tag) }
                     }
                 }
             }

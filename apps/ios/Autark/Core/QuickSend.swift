@@ -1,11 +1,16 @@
 // Owns: what the iPhone's quick ways in (App Intents "Screenshot an Autark senden" / "Antwort an Autark senden" / "Diktat an Autark",
 // the share extension, the Control Center button) send to the PC, as pure frames over the app's own socket (UseLink, a RpcCaller):
 // the chat list for the pick (`chats.list` → ChatRef: not archived, no threads, pinned first, then the newest), a file up (`files.upload`
-// for up to 2 MiB, else `files.uploadChunk` in 2 MiB pieces of one upload id "up_…" into that chat, as the web composer does), and the
-// message with its attachments (`messages.send {conversationId, body, attachments, clientId}` – the client id is made once per post,
-// so a retry after a lost answer makes no second message). The same calls and limits as the phone page (apps/desktop: methods.ts
-// chats.list / files.upload / files.uploadChunk / messages.send, rpc/uploads.ts CHUNK_MAX_BYTES 4 MB). Pure Foundation (Linux tests).
-// Never: sends without a chat, or puts the person's text anywhere but messages.send's body.
+// for up to 2 MiB, else `files.uploadChunk` in 2 MiB pieces of one upload id "up_…", as the web composer does), and then either a
+// task or a chat line. Einfach-Runde 2 point 23 (30.11.2026): a quick way in without a chosen chat – the dictation, a screenshot –
+// is a TASK through the one task door, `tasks.addLine {text, clientId, attachments}` (apps/desktop runtime/tasks/line.ts, the Tasks
+// page's line and the Android bubble's door: one to-do per line, the files on the first); a dictation without words (its only file
+// the 16 kHz WAV) is heard first (`voice.transcribe`) and goes as its words, heard by nobody it goes as the recording. A reply and a
+// share into a chosen chat stay chat lines (`messages.send {conversationId, body, attachments, clientId}`). The client id is made
+// once per post – for a dictation when it is recorded – and the PC answers a repeat with the first to-do or message, so a retry
+// after a lost answer makes nothing twice. The same calls and limits as the phone page (apps/desktop: methods.ts chats.list /
+// files.upload / files.uploadChunk / tasks.addLine / messages.send, rpc/uploads.ts CHUNK_MAX_BYTES 4 MB). Pure Foundation (Linux tests).
+// Never: sends a chat line without a chat, or puts the person's text anywhere but tasks.addLine's text or messages.send's body.
 import Foundation
 
 /// A chat the person can send to.
@@ -96,6 +101,20 @@ public enum QuickSend {
         return out
     }
 
+    /// tasks.addLine's params (the keys its handler takes: text, clientId, attachments).
+    public static func line(text: String, attachments: [JSONObject], clientId: String) -> JSONObject {
+        var out: JSONObject = ["text": text, "clientId": clientId]
+        if !attachments.isEmpty { out["attachments"] = attachments as [Any] }
+        return out
+    }
+
+    /// The dictation's name for the agent (as the Android bubble's BubbleChat.dictationName): "Dictation, 42 s.wav".
+    public static func dictationName(seconds: Int) -> String {
+        let s = max(1, seconds)
+        let length = s < 60 ? "\(s) s" : s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s"
+        return "Dictation, \(length).wav"
+    }
+
     /// A client id for one post (made once, the same on every retry of it).
     public static func clientId() -> String { "ios-" + Crypto.b64url(Crypto.random(12)) }
 
@@ -104,8 +123,8 @@ public enum QuickSend {
         chats(try caller.request("chats.list", [:], timeoutMs: callMs))
     }
 
-    /// Stores `file` on the PC (one call or pieces) and returns its attachment.
-    public static func store(_ caller: RpcCaller, _ file: OutFile, chat: String) throws -> JSONObject {
+    /// Stores `file` on the PC (one call or pieces; `chat`: the chat it is for, nil for a task) and returns its attachment.
+    public static func store(_ caller: RpcCaller, _ file: OutFile, chat: String?) throws -> JSONObject {
         var ref: Any?
         if file.data.count <= pieceBytes {
             ref = try caller.request("files.upload", upload(file), timeoutMs: callMs * 2)
@@ -129,10 +148,30 @@ public enum QuickSend {
         let sent = try caller.request("messages.send", message(chat: chat, text: body, attachments: attachments, clientId: clientId), timeoutMs: callMs)
         return (sent as? JSONObject).flatMap { Json.str($0, "id") } ?? ""
     }
+
+    /// How long the PC may take to hear a dictation (a minute of speech on a slow PC's local model).
+    public static let hearMs = 120_000
+
+    /// One task through the one task door: every file up, then tasks.addLine with `text` and the files; a line of only a WAV
+    /// recording is heard first and goes as its words (the recording stays out), else as the recording. Returns the PC's answer.
+    @discardableResult
+    public static func post(_ caller: RpcCaller, text: String, files: [OutFile], clientId: String) throws -> Any? {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.isEmpty && files.isEmpty { throw AutarkError("Nothing to send.") }
+        var attachments = [JSONObject]()
+        for file in files { attachments.append(try store(caller, file, chat: nil)) }
+        if body.isEmpty, files.count == 1, files[0].mime == "audio/wav", let fileId = Json.str(attachments[0], "fileId"),
+           let heard = (try? caller.request("voice.transcribe", ["fileId": fileId], timeoutMs: hearMs)) as? JSONObject,
+           let words = Json.str(heard, "text")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
+            return try caller.request("tasks.addLine", line(text: words, attachments: [], clientId: clientId), timeoutMs: callMs)
+        }
+        return try caller.request("tasks.addLine", line(text: body, attachments: attachments, clientId: clientId), timeoutMs: callMs)
+    }
 }
 
-/// What the share extension leaves for the app (App Group folder): one post – the chat picked, the text, the files – sent by the app
-/// over its own connection the next time it runs (the extension has no channel to the PC of its own).
+/// One post kept in the App Group folder until the PC took it: what the share extension leaves (the chat picked, the text, the files)
+/// and what the app's quick ways in made (the dictation's WAV, a screenshot – a task, `chat` nil), sent by the app over its own
+/// connection as soon as it is up (the extension has no channel to the PC of its own).
 public struct SharedPost: Codable, Equatable, Identifiable {
     public struct File: Codable, Equatable {
         public let name: String
@@ -143,13 +182,14 @@ public struct SharedPost: Codable, Equatable, Identifiable {
     }
 
     public let id: String
-    public let chat: ChatRef
+    /// The chat it goes into (a share into a chosen chat: messages.send); nil: a task (tasks.addLine).
+    public let chat: ChatRef?
     public let text: String
     public let files: [File]
     public let at: Int64
     public let clientId: String
 
-    public init(id: String, chat: ChatRef, text: String, files: [File], at: Int64, clientId: String) {
+    public init(id: String, chat: ChatRef?, text: String, files: [File], at: Int64, clientId: String) {
         self.id = id; self.chat = chat; self.text = text; self.files = files; self.at = at; self.clientId = clientId
     }
 }
@@ -158,6 +198,8 @@ public struct SharedPost: Codable, Equatable, Identifiable {
 public final class ShareInbox {
     public let folder: URL
     private let fm = FileManager.default
+    /// One sendAll at a time (the socket coming up and a quick way in may both start one).
+    private static let sending = NSLock()
 
     public init(folder: URL) { self.folder = folder }
 
@@ -174,9 +216,10 @@ public final class ShareInbox {
         return (try? JSONDecoder().decode([ChatRef].self, from: data)) ?? []
     }
 
-    /// Leaves a post: its files beside it, then the post (a post never names a file that is not there yet).
+    /// Leaves a post: its files beside it, then the post (a post never names a file that is not there yet). `chat` nil: a task;
+    /// `clientId`: made once for the post (the dictation makes it when it is recorded).
     @discardableResult
-    public func put(chat: ChatRef, text: String, files: [OutFile], now: Int64 = Clock.nowMs()) throws -> SharedPost {
+    public func put(chat: ChatRef?, text: String, files: [OutFile], now: Int64 = Clock.nowMs(), clientId: String = QuickSend.clientId()) throws -> SharedPost {
         let id = "s" + String(now) + "-" + Crypto.b64url(Crypto.random(6))
         let dir = inbox.appendingPathComponent(id, isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -186,7 +229,7 @@ public final class ShareInbox {
             try Data(file.data).write(to: dir.appendingPathComponent(name), options: .atomic)
             stored.append(SharedPost.File(name: file.name, mime: file.mime, stored: name))
         }
-        let post = SharedPost(id: id, chat: chat, text: text, files: stored, at: now, clientId: QuickSend.clientId())
+        let post = SharedPost(id: id, chat: chat, text: text, files: stored, at: now, clientId: clientId)
         try JSONEncoder().encode(post).write(to: dir.appendingPathComponent("post.json"), options: .atomic)
         return post
     }
@@ -211,20 +254,25 @@ public final class ShareInbox {
     /// The post went through (or the person dropped it): its folder goes.
     public func remove(_ post: SharedPost) { try? fm.removeItem(at: inbox.appendingPathComponent(post.id)) }
 
-    /// Sends every post left (oldest first) over `caller`; a post that fails stays for the next time. Returns how many went.
+    /// Sends every post left (oldest first, also one put while it runs) over `caller` – into its chat, or as a task – with its own
+    /// client id; a post that fails stays for the next time, the rest behind it. One run at a time: a second call waits for the
+    /// first and sends what is left. Returns how many went.
     @discardableResult
     public func sendAll(_ caller: RpcCaller) -> Int {
-        var sent = 0
-        for post in posts() {
+        ShareInbox.sending.lock()
+        defer { ShareInbox.sending.unlock() }
+        var went = Set<String>()
+        while let post = posts().first, !went.contains(post.id) { // a folder that would not go is not sent twice in one run
             do {
-                try QuickSend.send(caller, chat: post.chat.id, text: post.text, files: files(of: post), clientId: post.clientId)
+                if let chat = post.chat { try QuickSend.send(caller, chat: chat.id, text: post.text, files: files(of: post), clientId: post.clientId) }
+                else { try QuickSend.post(caller, text: post.text, files: files(of: post), clientId: post.clientId) }
+                went.insert(post.id)
                 remove(post)
-                sent += 1
             } catch {
                 break // the link is gone or the PC refused: the rest waits too, in order
             }
         }
-        return sent
+        return went.count
     }
 
     static func safe(_ name: String) -> String {

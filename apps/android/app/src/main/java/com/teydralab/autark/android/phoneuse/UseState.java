@@ -4,9 +4,9 @@
 // AI's question (phone.say ask, agreed) makes that job active, also after Pause or ✕. A touch or typing of the person on
 // the screen changes nothing here (owner 20.11.2026: "dass ich klicken kann und da kann sie einfach weitermachen"): the
 // AI's next look at the screen shows what their touch changed.
-// A job is the PC's run (the request's `job`); every job the person ended stays refused, also after a newer job ran
-// (the last ENDED_KEPT of them). A PC without job ids (older desktop) gets one job per session, which ends SESSION_MS
-// after the last step. The refusals are facts in the AI's own view with its next step. Pure Java, no Android:
+// A job is the PC's run (the request's `job`, sent by every PC since 0.3.6 – phones assume 0.3.21 or newer, Einfach-Runde 2
+// point 30: the per-session job for PCs without job ids is gone); every job the person ended stays refused, also after a
+// newer job ran (the last ENDED_KEPT of them). The refusals are facts in the AI's own view with its next step. Pure Java, no Android:
 // UseService asks it before every step and tells it about the person's buttons and answers; UseBubble shows it.
 // Never: lets a step run while paused or ended, or lifts the person's Pause or ✕ by itself.
 package com.teydralab.autark.android.phoneuse;
@@ -24,8 +24,6 @@ final class UseState {
         Refusal(String code, String message) { this.code = code; this.message = message; }
     }
 
-    /** Without a job id, a pause in steps this long starts a new job (ended no longer applies). */
-    static final long SESSION_MS = 5 * 60_000;
     /** How many ended jobs are remembered (a late step of an older one is still refused). */
     static final int ENDED_KEPT = 64;
 
@@ -38,21 +36,18 @@ final class UseState {
     private Mode mode = Mode.ACTIVE;
     private String job;
     private final Set<String> endedJobs = new LinkedHashSet<>();
-    private boolean endedWithoutJob;
-    private long lastStep = Long.MIN_VALUE / 2;
 
     synchronized Mode mode() { return mode; }
 
-    /** Before each step: null lets it run; else why not. `job` may be null (a PC without job ids). */
-    synchronized Refusal step(String job, long now) {
-        String key = job != null && !job.isEmpty() ? job : null;
-        boolean sameSession = now - lastStep <= SESSION_MS;
-        if (key == null && !sameSession) endedWithoutJob = false; // a quiet session: an older PC's next job
-        boolean ended = key != null ? endedJobs.contains(key) : endedWithoutJob;
-        if (ended) { lastStep = now; return new Refusal("ended", ENDED); }
+    /** The job a step names ("" for none: every supported PC names one, so that is one job of its own). */
+    private static String key(String job) { return job == null ? "" : job; }
+
+    /** Before each step of `job`: null lets it run; else why not. */
+    synchronized Refusal step(String job) {
+        String key = key(job);
+        if (endedJobs.contains(key)) return new Refusal("ended", ENDED);
         if (mode == Mode.ENDED) mode = Mode.ACTIVE; // a new job: the ✕ was for the one before
         this.job = key;
-        lastStep = now;
         if (mode == Mode.PAUSED) return new Refusal("paused", PAUSED_PERSON);
         return null;
     }
@@ -65,19 +60,11 @@ final class UseState {
     }
 
     /** The person's ✓ to the AI's question for `job`: phone use is active for that job, after a Pause or ✕ too. */
-    synchronized void agreed(String job, long now) {
-        String key = job != null && !job.isEmpty() ? job : null;
-        if (key != null) endedJobs.remove(key); else endedWithoutJob = false;
+    synchronized void agreed(String job) {
+        String key = key(job);
+        endedJobs.remove(key);
         this.job = key;
         mode = Mode.ACTIVE;
-        lastStep = now;
-    }
-
-    /** The PC's run `job` is over (owner 19.11.2026): its session ends; the person's own Pause and ✕ stay as they are. */
-    synchronized void finished(String job) {
-        String key = job != null && !job.isEmpty() ? job : null;
-        if (key != null && this.job != null && !key.equals(this.job)) return;
-        lastStep = Long.MIN_VALUE / 2;
     }
 
     /** The person's Continue: the AI may go on with the same job. */
@@ -91,11 +78,8 @@ final class UseState {
     synchronized boolean end() {
         if (mode == Mode.ENDED) return false;
         mode = Mode.ENDED;
-        if (job == null) endedWithoutJob = true;
-        else {
-            endedJobs.add(job);
-            if (endedJobs.size() > ENDED_KEPT) endedJobs.remove(endedJobs.iterator().next());
-        }
+        endedJobs.add(key(job));
+        if (endedJobs.size() > ENDED_KEPT) endedJobs.remove(endedJobs.iterator().next());
         return true;
     }
 

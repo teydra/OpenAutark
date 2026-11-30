@@ -1,7 +1,6 @@
 // Owns: one line the person is putting together in the bubble (TodoButton) – its screenshots (JPEG bytes, at most MAX,
-// each with the file id once files.upload took it, so a second Send uploads nothing twice), the client id of this post
-// (made once, the same on every retry until it went through: tasks.addLine then answers the first task,
-// never a second one – BubbleChat) and the upload frame. Since the plus menu (owner 24.11.2026, task_r0y9wcex: "Foto
+// each with the file id once a call's line took it), the client id of the call's line (a Send's entry in the Outbox has
+// its own, made once – Einfach-Runde 2 point 26) and the upload frames. Since the plus menu (owner 24.11.2026, task_r0y9wcex: "Foto
 // aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy anhängen") also its
 // files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
 // phone's picker – each a file in the app's cache (BubblePick, AudioNote) with its name for the agent; they go up in
@@ -60,7 +59,6 @@ final class TodoPost {
     private final List<Shot> shots = new ArrayList<>();
     private final List<Item> files = new ArrayList<>();
     private String clientId;
-    private String sentKey; // what the id was last used for: the text, the shots and the files
 
     /** Adds a shot; false when MAX are there already. */
     synchronized boolean add(byte[] jpeg) {
@@ -107,43 +105,18 @@ final class TodoPost {
         return result;
     }
 
-    /** This post's client id: made at the first Send, the same on every retry until clear(). */
+    /** The client id of the call's line with the draft's shots (TodoButton.route): made once, the same on every retry until clear().
+     *  A Send needs none: its outbox entry gets its own (Outbox.put). */
     synchronized String clientId() {
         if (clientId == null) clientId = UUID.randomUUID().toString();
         return clientId;
     }
 
-    /**
-     * The id for a Send of `text` with the shots now: the same as the last Send when nothing changed (a late first send and the
-     * retry make one task), a new one when the person changed the text or the shots (20.11., Lukas #30: a changed draft must
-     * not vanish into the first task; a double task is visible and deletable, a lost change is not).
-     */
-    synchronized String clientIdFor(String text) {
-        StringBuilder key = new StringBuilder(text == null ? "" : text.trim());
-        for (Shot shot : shots) key.append('\0').append(System.identityHashCode(shot));
-        for (Item file : files) key.append('\1').append(System.identityHashCode(file));
-        String now = key.toString();
-        if (clientId != null && sentKey != null && !sentKey.equals(now)) clientId = null;
-        sentKey = now;
-        return clientId();
-    }
-
-    /** Takes over a quick task's client id whose post failed when this post has none yet (it may have arrived after all: a retry then answers that task). */
-    synchronized void adopt(String id) { if (clientId == null) clientId = id; }
-
-    /** The post went through: no shots, no files, the next Send makes a new line. */
-    synchronized void clear() { shots.clear(); files.clear(); clientId = null; sentKey = null; }
+    /** The draft went out (into the outbox, or with a call): no shots, no files, a new client id. */
+    synchronized void clear() { shots.clear(); files.clear(); clientId = null; }
 
     /** The upload's file name: screen-1.jpg, screen-2.jpg … in the order they go up. */
     synchronized String name(Shot shot) { return "screen-" + (shots.indexOf(shot) + 1) + ".jpg"; }
-
-    static Map<String, Object> upload(String name, byte[] jpeg) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("name", name);
-        params.put("mime", "image/jpeg");
-        params.put("dataBase64", Base64.getEncoder().encodeToString(jpeg));
-        return params;
-    }
 
     /** A new upload id for files.uploadChunk (the PC's id form: "up_" and 8–40 of [0-9a-z]). */
     static String uploadId() { return "up_" + UUID.randomUUID().toString().replace("-", ""); }
@@ -151,21 +124,25 @@ final class TodoPost {
     /** How many files.uploadChunk calls a file of `bytes` takes (an empty file: one, the final). */
     static int chunks(long bytes) { return (int) Math.max(1, (bytes + CHUNK - 1) / CHUNK); }
 
-    /** One files.uploadChunk frame: `length` bytes of `data` as piece `index`; the last one stores the file (its answer: the FileRef). */
-    static Map<String, Object> chunk(String uploadId, int index, byte[] data, int length, boolean last, Item item) {
+    /** One files.uploadChunk frame: `length` bytes of `data` as piece `index`; the last one stores the file (its answer: {received, file: FileRef}). */
+    static Map<String, Object> chunk(String uploadId, int index, byte[] data, int length, boolean last, String name, String mime) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("uploadId", uploadId);
         params.put("index", index);
         params.put("dataBase64", Base64.getEncoder().encodeToString(length == data.length ? data : java.util.Arrays.copyOf(data, length)));
         if (last) params.put("final", true);
-        params.put("name", item.name);
-        params.put("mime", item.mime);
+        params.put("name", name);
+        params.put("mime", mime);
         return params;
     }
 
-    /** The file id in files.upload's answer – the stored file's `id` (FileRef), or `fileId`; null when neither is there. */
+    /** The file id in files.upload's answer – the stored file's `id` (FileRef), or `fileId` – or in the final files.uploadChunk
+     *  answer {received, file: FileRef} (30.11.2026: that one was read at its top, so every file of the plus menu came back
+     *  "not taken"); null when none is there. */
     static String fileId(Object result) {
         if (!(result instanceof Map)) return null;
+        Object file = ((Map<?, ?>) result).get("file");
+        if (file instanceof Map) return fileId(file);
         Object id = ((Map<?, ?>) result).get("id");
         if (!(id instanceof String)) id = ((Map<?, ?>) result).get("fileId");
         return id instanceof String && !((String) id).isEmpty() ? (String) id : null;

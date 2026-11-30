@@ -184,21 +184,35 @@ final class PcLinksTests: XCTestCase {
         XCTAssertEqual(l.toOpen(order: ["x"], online: { _ in true }, now: 9_000), [], "already linked")
     }
 
-    func testBackoffStepsShortInFrontAndTheSpareMinute() {
-        XCTAssertEqual((0..<7).map { PhoneConnection.backoff($0, front: false) }, [500, 1_000, 2_000, 5_000, 10_000, 10_000, 10_000])
-        XCTAssertEqual((0..<7).map { PhoneConnection.backoff($0, front: true) }, [500, 1_000, 2_000, 2_000, 2_000, 2_000, 2_000], "in front the steps stop at 2 s")
+    /// Einfach-Runde 2 point 27: the paces and the formula of apps/desktop/src/shared/flow/again.ts (and Android's Again.java).
+    func testAgainHasTheDesktopsPacesAndFormula() {
+        XCTAssertEqual((1...8).map { Again.againIn($0, Again.front) }, [500, 1_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000])
+        XCTAssertEqual((1...8).map { Again.againIn($0, Again.page) }, [500, 1_000, 2_000, 4_000, 8_000, 10_000, 10_000, 10_000])
+        XCTAssertEqual((1...8).map { Again.againIn($0, Again.link) }, [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000])
+        XCTAssertEqual((1...8).map { Again.againIn($0, Again.send) }, [5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 60_000])
+        XCTAssertEqual((1...8).map { Again.againIn($0, Again.work) }, [60_000, 120_000, 240_000, 480_000, 960_000, 1_800_000, 1_800_000, 1_800_000])
+        XCTAssertEqual(Again.againIn(0, Again.link), 1_000, "below 1 is the first try")
+        XCTAssertEqual(Again.againIn(Int.max, Again.work), 1_800_000, "a huge count stays at max")
+        XCTAssertEqual(Again.againIn(1, Again.link, hintMs: 5_000), 5_000, "a longer hint wins")
+        XCTAssertEqual(Again.againIn(3, Again.link, hintMs: 2_000), 4_000, "a shorter one does not")
+    }
+
+    func testBackoffIsTheOneWaitingRule() {
+        XCTAssertEqual((0..<7).map { PhoneConnection.backoff($0, front: false) }, [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000], "behind: the LINK pace")
+        XCTAssertEqual((0..<7).map { PhoneConnection.backoff($0, front: true) }, [500, 1_000, 2_000, 2_000, 2_000, 2_000, 2_000], "in front: the FRONT pace, never more than 2 s")
         let l = links()
         for _ in 0..<6 { l.failed("a", now: 0, front: true) }
-        XCTAssertEqual(l.nextRetry(now: 0), PhoneConnection.frontMs, "in front a failing PC with no channel up is tried every 2 s")
-        l.retryNow()
-        for _ in 0..<6 { l.failed("a", now: 0, front: false) }
-        XCTAssertEqual(l.nextRetry(now: 0), 10_000, "behind, a failing PC with no channel up keeps the 10 s step")
-        l.put("up", Chan("up"))
-        l.failed("a", now: 0, front: true) // the seventh: another channel is up, so a minute
-        XCTAssertEqual(l.nextRetry(now: 0), PcLinks<Chan>.spareMs, "while the page has a PC, one that keeps failing waits a minute")
+        XCTAssertEqual(l.nextRetry(now: 0), Again.front.max, "in front a failing PC with no channel up is tried every 2 s")
         l.retryNow()
         l.failed("a", now: 0, front: true)
         XCTAssertEqual(l.nextRetry(now: 0), 500, "after check() or a PC coming online the backoff starts over at 0.5 s")
+        l.retryNow()
+        for _ in 0..<6 { l.failed("a", now: 0, front: false) }
+        XCTAssertEqual(l.nextRetry(now: 0), 30_000, "behind, a failing PC keeps the 30 s step")
+        l.put("up", Chan("up"))
+        l.retryNow()
+        l.failed("a", now: 0, front: true)
+        XCTAssertEqual(l.nextRetry(now: 0), 1_000, "while a channel serves the page, a failing PC waits the LINK pace even in front")
     }
 
     func testPruneEndsChannelsOfUnpinnedPcs() {

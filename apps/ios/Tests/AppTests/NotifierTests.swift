@@ -1,6 +1,6 @@
 // Owns: the app's notification scaffold on a simulator with a fake notification center (the real UNUserNotificationCenter needs the
 // app's own process and the person's permission, which a unit-test process has neither): the notifier reads the open notices, runs
-// Core's plan and applies its steps – a notice per tag replaces the older one and bundles the chat count, a Due notice closes itself
+// Core's plan and applies its steps – a notice per tag replaces the older one and bundles the chat count, a due notice closes itself
 // when its own timer ends and never because of an older timer, `clear` closes a tag – and turns a tap or a button into the page's
 // route or the answer of a question. A real notice on a real phone, APNs and the lock screen are not involved.
 import XCTest
@@ -66,11 +66,11 @@ final class NotifierTests: XCTestCase {
     func testADueNoticeClosesWhenItsOwnTimerEndsAndNotWhenAnOlderOneDoes() {
         let center = FakeCenter()
         let notifier = Notifier(center: center)
-        let due = NoticeContent(title: "Due: Call", body: "", tag: "due", url: "/#/day", id: nil, count: nil, ids: [], silent: false, ring: false,
-                                due: DueData(items: ["Call"], stamp: 5), buttons: [], ask: false, badge: 1)
-        notifier.apply([.show(due), .closeLater(tag: "due", stamp: 4, afterMs: 50)]) // the timer of an older Due notice
+        let due = NoticeContent(title: "Due: Call", body: "", tag: "due", url: "/#/tasks", id: nil, count: nil, ids: [], silent: false, ring: false,
+                                stamp: 5, buttons: [], ask: false, badge: 1)
+        notifier.apply([.show(due), .closeLater(tag: "due", stamp: 4, afterMs: 50)]) // the timer of an older due notice
         Thread.sleep(forTimeInterval: 0.4)
-        XCTAssertTrue(center.closed.isEmpty, "a newer Due notice has its own timer")
+        XCTAssertTrue(center.closed.isEmpty, "a newer due notice has its own timer")
         notifier.apply([.closeLater(tag: "due", stamp: 5, afterMs: 50)])
         wait("closed by its own timer") { center.closed == ["due"] }
     }

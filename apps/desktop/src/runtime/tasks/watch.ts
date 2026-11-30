@@ -6,14 +6,14 @@
 //    outage (a usage limit, no model or account) plans nothing here – Einfach-Runde 2 point 3: the turn's own wake goes
 //    back and the dispatcher's gate holds it until an account can run it (agents/dispatch-runs.ts, agents/dispatch-gate.ts);
 //  - at start (recover): the tasks and chats whose turn was cut off woken, the install receipt;
-//  - the person's ring: a person's to-do whose `at` is reached pushes them once (kv mark: rings sent up to when, from the first start on; a day
+//  - the person's ring: a person's to-do whose `at` is reached pushes them once – all that fall due together in ONE due
+//    notice per person (notify/due.ts), a timer on its own – (kv mark: rings sent up to when, from the first start on; a day
 //    without a time at the start of that working day) – on the
 //    CEO PC with the smallest id that is not gone (no main PC: the next one rings while it is out; `ledger.ringedAt` on the
 //    synced row says what rang, so the PC that comes back does not ring it again), never on a PC that joined as an employee;
 //  - a wait with until: follow up once when the date arrives (tasks/follow-up.ts);
 //  - stuck work told up the chain: its manager after a day, the head above after three (tasks/stuck-escalation.ts);
 //  - the morning pass (tasks/morning.ts): once a day an agent hears of its quests and eligible standalone to-dos without a next note.
-// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a flat 30 min per outage.
 // Where: an agent's tasks on the PC it runs on (devices/sync/home.ts).
 // Owns: those passes and their timers. Never: calls a model (except the owner pick), writes "working", plans a look, or
 // wakes a paused task.
@@ -36,6 +36,7 @@ import { escalationPass } from './stuck-escalation.ts';
 import { MorningPass } from './morning.ts';
 import { nextWorkStart, ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
+import { DueNotices, type DueItem } from '../notify/due.ts';
 
 const HOUR_MS = 3600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -57,6 +58,7 @@ export class TaskWatcher implements OwnershipService {
   private readonly s: WatchDeps;
   private readonly rings: DueTimer;
   private readonly followUps: DueTimer;
+  private readonly due = new DueNotices();
   private checkingWaits = false;
   readonly morning: MorningPass;
   private offs: Array<() => void> = [];
@@ -202,15 +204,18 @@ export class TaskWatcher implements OwnershipService {
       if (typeof from === 'number' && this.peopleHere()) {
         const zone = dayZone(this.s);
         const { workStart } = daySettings(this.s);
+        const due: DueItem[] = [];
         for (const task of this.t.repo.ringsBetween(from - DAY_MS, now)) { // a day-only to-do's midnight lies up to a day before its ring
           const at = ringAt(task, zone, workStart);
           if (at === undefined || at <= from || at > now || isPaused(task)) continue;
           if ((task.ledger.ringedAt ?? 0) >= at) continue; // another PC rang it already (24.11.2026: the stamp travels with the row)
           const timer = task.widget?.type === 'timer'; // a timer rings with its own words
-          tell(this.s, task.assigneeId ?? HUMAN_ID, { kind: 'todo', title: timer ? excerpt(task.title, 80) : `Due: ${excerpt(task.title, 80)}`, body: excerpt(task.notes, 160), taskId: task.id, conversationId: task.conversationId });
+          if (timer) tell(this.s, task.assigneeId ?? HUMAN_ID, { kind: 'todo', title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id, conversationId: task.conversationId });
+          else due.push({ who: task.assigneeId ?? HUMAN_ID, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id });
           pushed++;
           try { this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, ringedAt: at }; })); } catch { /* the ring went; a changed row keeps no stamp */ }
         }
+        for (const { who, notice } of this.due.notices(due, now)) tell(this.s, who, notice); // one due notice per person (notify/due.ts)
       }
     } catch (error) {
       this.s.log?.warn('to-do rings failed', { error: String(error) });

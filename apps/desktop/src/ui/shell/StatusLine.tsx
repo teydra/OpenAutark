@@ -14,7 +14,7 @@ import { useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';
 import { activeConversationId, conversationMap, loadError, loaded } from '../lib/store.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
-import { go, navigate } from '../lib/router.ts';
+import { navigate, parseRoute } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { voicePhase, voiceSessions } from '../lib/shell-state.ts';
 import { dismissToast, toasts } from '../lib/toasts.ts';
@@ -74,8 +74,9 @@ function toastNotices(): Notice[] {
     const text = toast.body ? `${toast.title} · ${toast.body}` : toast.title;
     const chat = toast.conversationId;
     const task = toast.taskId;
+    const place = toast.route;
     const open = chat ? () => navigate({ view: 'chat', id: chat })
-      : task ? () => ((toast.due?.length ?? 1) > 1 ? go.tasks() : openTaskDetail(task)) : undefined;
+      : task ? () => openTaskDetail(task) : place ? () => navigate(parseRoute(place)) : undefined;
     const own = toast.action; // B-082: the toast's own button (a kept recording's "Transcribe again")
     const actions = [...(own ? [{ label: own.label, run: () => { own.run(); dismissToast(toast.id); } }] : []),
       ...(open ? [{ label: 'Open', run: () => { open(); dismissToast(toast.id); } }] : [])];

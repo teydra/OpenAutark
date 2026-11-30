@@ -223,19 +223,19 @@ public final class RtcSignalTest {
         check(!plan.due(a, 2_000), "and only one");
         check(plan.due(a2, 2_000), "a new channel (reconnect) gets its try");
         plan.started(a2);
+        // Einfach-Runde 2 point 27: the SEND pace of the one waiting rule (5 s doubling to 60 s), as the iPhone web app's RtcPlan
         plan.ended(a2, "lost", true, 10_000);
-        check(!plan.due(a2, 39_999) && plan.due(a2, 40_000) && plan.nextAgain(10_000) == 30_000, "a way that carried and ended: again after 30 s");
+        check(!plan.due(a2, 14_999) && plan.due(a2, 15_000) && plan.nextAgain(10_000) == com.teydralab.autark.android.phoneuse.Again.againIn(1, com.teydralab.autark.android.phoneuse.Again.SEND), "a way that carried and ended: again after 5 s");
         plan.started(a2);
         plan.ended(a2, "lost", true, 50_000);
-        check(!plan.due(a2, 169_999) && plan.due(a2, 170_000), "then after 2 min");
+        check(!plan.due(a2, 59_999) && plan.due(a2, 60_000), "then after 10 s");
         plan.started(a2);
         plan.ended(a2, "lost", true, 200_000);
-        check(plan.due(a2, 800_000) && !plan.due(a2, 799_999), "then after 10 min");
-        plan.started(a2);
-        plan.ended(a2, "lost", true, 900_000);
-        check(!plan.due(a2, 1_499_999) && plan.due(a2, 1_500_000), "and stays at 10 min");
+        check(plan.due(a2, 220_000) && !plan.due(a2, 219_999), "then after 20 s");
+        for (long at = 300_000; at < 600_000; at += 100_000) { plan.started(a2); plan.ended(a2, "lost", true, at); }
+        check(!plan.due(a2, 559_999) && plan.due(a2, 560_000), "and stays at 60 s");
         plan.check();
-        check(plan.due(a2, 900_001), "check() starts the pause over: due now");
+        check(plan.due(a2, 500_001), "check() starts the pause over: due now");
         for (String no : new String[] { "off", "version", "old", "nooffer" }) {
             RtcPlan p = new RtcPlan();
             Object ch = new Object();

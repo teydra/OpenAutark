@@ -53,17 +53,16 @@ public final class SayChoicesTest {
         check(SayChoices.answer("Später").equals("Später"), "any other label answers itself");
     }
 
-    private static void finished() {
+    /** A run's end ('done') changes nothing in who has the phone (Einfach-Runde 2 point 30: it only ended an older PC's session). */
+    private static void finished() throws Exception {
         UseState s = new UseState();
-        check(s.step("run_a", 1_000) == null, "a first step runs");
-        s.finished("run_b");
-        s.finished("run_a");
-        check(s.mode() == UseState.Mode.ACTIVE, "a run's end leaves phone use active");
+        check(s.step("run_a") == null, "a first step runs");
+        check(s.mode() == UseState.Mode.ACTIVE, "phone use stays active");
         UseState held = new UseState();
-        held.step("run_a", 1_000);
+        held.step("run_a");
         held.pause();
-        held.finished("run_a");
         check(held.mode() == UseState.Mode.PAUSED, "the person's Pause stays");
+        check(!source("UseService.java").contains("state.finished("), "done touches no state");
     }
 
     private static void wiring() throws Exception {

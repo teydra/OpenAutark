@@ -146,11 +146,15 @@ test('the receiver takes a notification only from a CEO link, and skips it witho
   assert.equal(b.phones.length, 0, 'info never pushes; an id is needed');
 
   assert.deepEqual(await receiveNotification(b.s, b.notifications, pushed, 'dev_ceo'), { ok: true });
-  assert.deepEqual(b.phones.map((input) => [input.id, input.title, input.silent, input.tag, input.conversationId]), [['n1', 'Hello', true, 'ch_1', 'ch_1']]);
+  assert.deepEqual(b.phones.map((input) => [input.id, input.title, input.silent, input.tag, input.conversationId]), [['n1', 'Hello', true, undefined, 'ch_1']],
+    'an older PC\'s tag is its chat\'s id: the push tag comes from the chat (pwa/push.ts pushTarget)');
   assert.deepEqual(b.desktop, []);
 
   await receiveNotification(b.s, b.notifications, { ...pushed, id: 'n2', route: '#/settings/devices' }, 'dev_ceo');
   assert.equal(b.phones[1]?.route, '#/settings/devices', 'B-084: a connect request\'s place reaches the phones of my other PCs');
+
+  await receiveNotification(b.s, b.notifications, { ...pushed, id: 'n3', kind: 'todo', tag: 'due', closeAfterMs: 6_000, conversationId: undefined }, 'dev_ceo');
+  assert.deepEqual([b.phones[2]?.tag, b.phones[2]?.closeAfterMs], ['due', 6_000], 'the due notice keeps its own tag and closes by itself');
 
   const bare = new Notifications({ bus: recordingBus().bus, settings: { get: () => { throw new Error('not read'); } }, clock: clock(), log: b.s.log, host: { notify: async () => { throw new Error('no desktop'); } } });
   bare.relayed(pushed); // no channels: nothing to do

@@ -163,14 +163,14 @@ public final class UseService extends AccessibilityService {
 
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
-    /** One step (off the main thread) of the PC's run `job` (null from an older PC) for the agent `by` (null: unnamed);
+    /** One step (off the main thread) of the PC's run `job` for the agent `by` (null: unnamed);
      *  the result as phoneUse.reply's `result`. */
     public Object run(String op, Map<String, Object> args, String job, String by) throws UseError {
         Awake hold = awake;
-        if ("done".equals(op)) { state.finished(job); bubble.finished(job); if (hold != null) hold.done(); return Json.map(); } // no step: nothing is touched
+        if ("done".equals(op)) { bubble.finished(job); if (hold != null) hold.done(); return Json.map(); } // no step: nothing is touched
         if (!UseConsent.agreed(this)) throw new UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
         if (hold != null) hold.step();
-        UseState.Refusal refused = state.step(job, System.currentTimeMillis());
+        UseState.Refusal refused = state.step(job);
         if ("say".equals(op)) {
             boolean ask = Boolean.TRUE.equals(args.get("ask"));
             return say(job, by, Json.str(args, "text"), SayChoices.of(args.get("buttons"), ask), SayChoices.asks(args.get("buttons"), ask), refused);
@@ -222,7 +222,7 @@ public final class UseService extends AccessibilityService {
         AskNotice.show(this, line, buttons);
         try { await(done, ASK_MS); }
         finally { asking = null; AskNotice.cancel(this); answer.compareAndSet(null, "none"); bubble.askDone("yes".equals(answer.get())); }
-        if ("yes".equals(answer.get())) { state.agreed(job, System.currentTimeMillis()); show(); }
+        if ("yes".equals(answer.get())) { state.agreed(job); show(); }
         return Json.map("answer", answer.get());
     }
 

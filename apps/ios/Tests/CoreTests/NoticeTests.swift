@@ -1,6 +1,6 @@
 // Owns: the notification decisions of Core/Notices.swift and the push interface of Core/PushRegistration.swift, as the PC's service worker
-// (ui/pwa/sw-notify.ts, due-notice.ts, badge.ts) shows them: the payload and its limits, one notice per tag, a duplicate shown quietly, a
-// chat notice's count, the Due notices of to-dos falling together under one tag that closes after 6 s, `clear`, the ring of a call, the
+// (ui/pwa/sw-notify.ts, badge.ts) shows them: the payload and its limits, one notice per tag, a duplicate shown quietly, a
+// chat notice's count, the PC's due notice replaced under its tag and closed after its closeAfterMs, `clear`, the ring of a call, the
 // badge as the sum of open notices, the user info that survives a delivered notification, the buttons of a question and their answers,
 // the route a tap takes; and the registration with fakes for Apple and for the server (permission, token, delivery, retry, forgetting).
 // Never: a test of UNUserNotificationCenter, APNs or a real device – those need a signed build on a phone (apps/ios/README.md).
@@ -11,7 +11,7 @@ final class NoticePlanTests: XCTestCase {
     private func shown(_ steps: [NoticeStep]) -> NoticeContent {
         for step in steps { if case .show(let content) = step { return content } }
         XCTFail("no notice shown in \(steps)")
-        return NoticeContent(title: "", body: "", tag: nil, url: "/", id: nil, count: nil, ids: [], silent: false, ring: false, due: nil, buttons: [], ask: false, badge: 0)
+        return NoticeContent(title: "", body: "", tag: nil, url: "/", id: nil, count: nil, ids: [], silent: false, ring: false, stamp: nil, buttons: [], ask: false, badge: 0)
     }
 
     private func open(_ content: NoticeContent) -> OpenNotice {
@@ -32,6 +32,9 @@ final class NoticePlanTests: XCTestCase {
         XCTAssertEqual(PushPayload(userInfo: ["aps": ["alert": "x"] as JSONObject, "autark": ["title": "Hi", "tag": "t"] as JSONObject])?.title, "Hi", "the PC's payload sits beside Apple's aps")
         XCTAssertEqual(PushPayload(userInfo: ["title": "Flat", "aps": ["alert": "x"] as JSONObject])?.title, "Flat")
         XCTAssertNil(PushPayload(userInfo: ["aps": ["alert": "x"] as JSONObject]))
+        XCTAssertEqual(PushPayload(json: ["tag": "due", "closeAfterMs": 6000])?.closeAfterMs, 6_000)
+        XCTAssertEqual(PushPayload(json: ["tag": "due", "closeAfterMs": 99_999_999])?.closeAfterMs, PushPayload.maxCloseAfterMs)
+        XCTAssertNil(PushPayload(json: ["tag": "due", "closeAfterMs": -1])?.closeAfterMs)
     }
 
     func testAPlainNoticeShowsItsTextAndBecomesTheBadge() {
@@ -75,29 +78,26 @@ final class NoticePlanTests: XCTestCase {
         XCTAssertEqual(NoticePlan.plan(PushPayload(clear: "chat:c1"), open: [], now: 1), [.close(tag: "chat:c1")])
     }
 
-    func testDueTodosFallTogetherUnderOneTagThatClosesAfterSixSeconds() {
-        let due1 = PushPayload(title: "Due: Call the tax office", body: "10:00", tag: "todo:t1", kind: "todo")
-        XCTAssertTrue(DueNotice.isDue(due1))
-        XCTAssertFalse(DueNotice.isDue(PushPayload(title: "Due: x", kind: "reply")))
-        XCTAssertFalse(DueNotice.isDue(PushPayload(title: "Due: x", kind: "todo", clear: "todo:t1")))
+    /// Einfach-Runde 2 point 17: the PC builds the due notice once ("Due: …" / "3 to-dos due", runtime/notify/due.ts); the app replaces it under its tag and closes it after closeAfterMs.
+    func testTheDueNoticeReplacesUnderItsTagAndClosesAfterItsTime() {
+        let due1 = PushPayload(title: "Due: Call the tax office", body: "10:00", url: "/#/tasks", tag: "due", kind: "todo", closeAfterMs: 6_000)
         let steps1 = NoticePlan.plan(due1, open: [], now: 100)
         let one = shown(steps1)
         XCTAssertEqual(one.tag, "due")
-        XCTAssertEqual(one.title, "Due: Call the tax office", "one to-do keeps its own text")
-        XCTAssertEqual(one.url, "/#/day")
-        XCTAssertEqual(one.due, DueData(items: ["Call the tax office"], stamp: 100))
+        XCTAssertEqual(one.title, "Due: Call the tax office")
+        XCTAssertEqual(one.url, "/#/tasks")
+        XCTAssertEqual(one.stamp, 100)
         XCTAssertEqual(steps1.last, .closeLater(tag: "due", stamp: 100, afterMs: 6_000))
-        let two = shown(NoticePlan.plan(PushPayload(title: "Due: Recording", tag: "todo:t2", kind: "todo"), open: [open(one)], now: 200))
-        XCTAssertEqual(two.title, "2 to-dos due")
+        let steps2 = NoticePlan.plan(PushPayload(title: "2 to-dos due", body: "Call the tax office · Recording", url: "/#/tasks", tag: "due", kind: "todo", closeAfterMs: 6_000), open: [open(one)], now: 200)
+        let two = shown(steps2)
+        XCTAssertEqual(two.title, "2 to-dos due", "the PC's text as it is")
         XCTAssertEqual(two.body, "Call the tax office · Recording")
-        XCTAssertEqual(two.due?.stamp, 200, "each push has its own stamp: the older timer must not close the newer notice")
-        let again = shown(NoticePlan.plan(PushPayload(title: "Due: Recording", tag: "todo:t2", kind: "todo"), open: [open(two)], now: 300))
-        XCTAssertEqual(again.due?.items, ["Call the tax office", "Recording"], "each title once")
-        var current = two
-        for n in 3...8 { current = shown(NoticePlan.plan(PushPayload(title: "Due: Task \(n)", kind: "todo"), open: [open(current)], now: Int64(n * 100))) }
-        XCTAssertEqual(current.due?.items.count, 5, "the newest five")
-        XCTAssertEqual(current.due?.items.last, "Task 8")
-        XCTAssertEqual(current.title, "5 to-dos due")
+        XCTAssertNil(two.count, "replaced, not counted")
+        XCTAssertEqual(two.badge, 1)
+        XCTAssertEqual(two.stamp, 200, "each push has its own stamp: the older timer must not close the newer notice")
+        let reworded = shown(NoticePlan.plan(PushPayload(title: "Fällig: Steuerbüro", tag: "due", kind: "todo", closeAfterMs: 6_000), open: [open(two)], now: 300))
+        XCTAssertEqual(reworded.title, "Fällig: Steuerbüro", "the app never reads the title")
+        XCTAssertEqual(NoticePlan.plan(PushPayload(title: "Done", tag: "workforce:done"), open: [], now: 1).count, 1, "without closeAfterMs: no timer")
     }
 
     func testACallRingsUntilTouchedAndIsNotBundled() {
@@ -109,12 +109,12 @@ final class NoticePlanTests: XCTestCase {
     }
 
     func testTheUserInfoSurvivesADeliveredNotification() {
-        let content = shown(NoticePlan.plan(PushPayload(title: "Due: Call", body: "b", kind: "todo", id: "d1", buttons: ["Now", "Later"], ask: true), open: [], now: 42))
+        let content = shown(NoticePlan.plan(PushPayload(title: "Due: Call", body: "b", url: "/#/tasks", tag: "due", kind: "todo", id: "d1", buttons: ["Now", "Later"], ask: true, closeAfterMs: 6_000), open: [], now: 42))
         let back = OpenNotice(tag: content.tag, title: content.title, body: content.body, userInfo: content.userInfo)
         XCTAssertEqual(back.tag, "due")
-        XCTAssertEqual(back.due, DueData(items: ["Call"], stamp: 42))
+        XCTAssertEqual(back.stamp, 42)
         XCTAssertEqual(back.id, "d1")
-        XCTAssertEqual(back.url, "/#/day")
+        XCTAssertEqual(back.url, "/#/tasks")
         XCTAssertEqual(content.userInfo["buttons"] as? [String], ["Now", "Later"])
         let chat = shown(NoticePlan.plan(PushPayload(title: "A", tag: "chat:c1", id: "m2"), open: [OpenNotice(tag: "chat:c1", title: "A", body: "", id: "m1", count: 3)], now: 1))
         let chatBack = OpenNotice(tag: "chat:c1", title: "A", body: "", userInfo: chat.userInfo)

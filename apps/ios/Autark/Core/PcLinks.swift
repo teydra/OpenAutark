@@ -1,6 +1,6 @@
 // Owns: the phone's channels to the PCs of its company – one per pinned PC that is online, at most `cap` – with the pause
-// before a failed PC is tried again (PhoneConnection.backoff per PC, short while the app is in front; a minute once the backoff
-// ran out while another channel is up) and which one the page uses (owner 27.11.2026: no PC picker, every PC is the same): the
+// before a failed PC is tried again (PhoneConnection.backoff per PC, the one waiting rule: the FRONT pace only while the app is
+// in front and no channel serves the page, else the LINK pace – Einfach-Runde 2 point 27, was a minute after five steps) and which one the page uses (owner 27.11.2026: no PC picker, every PC is the same): the
 // first channel that is up, in the phone's order; the page stays on it for as long as it is open, and when it drops the page goes
 // to the next open one at once – no version ranks a PC, no later or newer PC takes the page off an open channel. A PC that
 // refused the page's token (refuse) is passed over for as long as another linked PC has not refused – each PC refuses at most
@@ -12,9 +12,6 @@ import Foundation
 public final class PcLinks<C> {
     /// Channels kept at once: idle tunnels over the one meeting-server socket, a handful of bytes each per ping.
     public static var cap: Int { 8 }
-    /// The backoff's steps (0.5 … 10 s); after them a PC that still fails while another channel is up waits `spareMs`.
-    private static var backoffSteps: Int { 5 }
-    public static var spareMs: Int64 { 60_000 }
 
     private let closed: (C) -> Bool
     private let lock = NSRecursiveLock()
@@ -43,13 +40,13 @@ public final class PcLinks<C> {
         retryAt[fp] = nil
     }
 
-    /// Opening a channel to `fp` failed: it waits its backoff (short while the app is in front) before the next try.
+    /// Opening a channel to `fp` failed: it waits its backoff before the next try – short only while the app is in front and no
+    /// channel serves the page (the person waits for it); while one does, a PC that keeps failing waits the LINK pace.
     public func failed(_ fp: String, now: Int64, front: Bool) {
         lock.lock(); defer { lock.unlock() }
         let count = (fails[fp] ?? 0) + 1
         fails[fp] = count
-        let spare = count > PcLinks.backoffSteps && live() > 0 // the page has a PC: a PC that keeps failing never keeps the radio awake
-        retryAt[fp] = now + (spare ? PcLinks.spareMs : PhoneConnection.backoff(count - 1, front: front))
+        retryAt[fp] = now + PhoneConnection.backoff(count - 1, front: front && live() == 0)
     }
 
     /// Forgets closed channels; returns the open ones of PCs that are no longer pinned (the caller closes them).

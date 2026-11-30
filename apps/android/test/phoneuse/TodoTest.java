@@ -31,7 +31,6 @@ public final class TodoTest {
         chatLine();
         speech();
         uiLanguage();
-        resend();
         screenAwake();
         wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                 source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java"),
@@ -85,12 +84,10 @@ public final class TodoTest {
 
         TodoPost draft = new TodoPost();
         draft.add(new byte[] {1}); // explicitly tapped the camera before changing pages
-        String first = draft.clientIdFor("send");
         TodoPost.Shot firstTap = new TodoPost.Shot(new byte[] {2});
         TodoPost.Shot retryTap = new TodoPost.Shot(new byte[] {3});
         check(draft.shotsWith(firstTap).get(1) == firstTap);
-        check(draft.shotsWith(retryTap).get(1) == retryTap && draft.shots().size() == 1);
-        check(first.equals(draft.clientIdFor("send")));
+        check(draft.shotsWith(retryTap).get(1) == retryTap && draft.shots().size() == 1); // the page at Send is not draft state
     }
 
     private static void speech() {
@@ -147,11 +144,6 @@ public final class TodoTest {
                 && button.contains("putString(\"speech_lang\", found)") && button.contains("german = UiLang.german(found);"));
     }
 
-    private static void resend() {
-        // a refusal of the PC shows a living socket; no answer in time, or no socket, does not
-        check(Resend.provesAlive(false, "unknown method") && Resend.provesAlive(false, null) && !Resend.provesAlive(true, null) && !Resend.provesAlive(false, "Autark is not reachable right now."));
-    }
-
     /** Owner 29.11.2026: on the lock screen the display went off 3 s after a touch, in the middle of a hold. */
     private static void screenAwake() {
         long grace = ScreenAwake.GRACE_MS;
@@ -200,19 +192,12 @@ public final class TodoTest {
         check(!post.full() && post.shots().size() == TodoPost.MAX - 1);
         check("screen-1.jpg".equals(post.name(shots.get(1))) && "screen-5.jpg".equals(post.name(shots.get(5))));
         String id = post.clientId();
-        check(id.equals(post.clientId()) && id.length() == 36); // a retry keeps it
+        check(id.equals(post.clientId()) && id.length() == 36); // the call's line keeps it on a retry
         post.clear();
-        check(post.shots().isEmpty() && !id.equals(post.clientId())); // the next post is a new task
-        TodoPost fresh = new TodoPost();
-        fresh.adopt("quick-1");
-        check("quick-1".equals(fresh.clientId())); // a failed quick task hands its id to the panel
-        fresh.adopt("quick-2");
-        check("quick-1".equals(fresh.clientId())); // never over an id of its own
+        check(post.shots().isEmpty() && !id.equals(post.clientId())); // the next draft is a new line
 
-        Map<String, Object> upload = TodoPost.upload("screen-1.jpg", new byte[] {1, 2, 3});
-        check(upload.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("name", "mime", "dataBase64"))));
-        check("image/jpeg".equals(upload.get("mime")) && Arrays.equals(Base64.getDecoder().decode((String) upload.get("dataBase64")), new byte[] {1, 2, 3}));
         check("abc".equals(TodoPost.fileId(map("id", "abc", "name", "x"))) && "f1".equals(TodoPost.fileId(map("fileId", "f1"))));
+        check("f2".equals(TodoPost.fileId(map("received", 3, "file", map("id", "f2"))))); // the final files.uploadChunk answer
         check(TodoPost.fileId(null) == null && TodoPost.fileId(map("id", "")) == null && TodoPost.fileId("x") == null);
 
     }
@@ -281,8 +266,8 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("deliver(link, text, post, requiredPicture(picture), voice, choice, wasLocked)")
-                && button.contains("deliver(link, text, quick, requiredPicture(picture), audio, choice, wasLocked)")
+        check(button.contains("put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked)")
+                && button.contains("put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked)")
                 && button.contains("Nicht gesendet – kein Screenshot möglich."));
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
@@ -298,23 +283,24 @@ public final class TodoTest {
         check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
-        check(button.contains("String[] chat = deliver(link, text, post, requiredPicture(picture), voice, choice, wasLocked);") && button.contains("BubbleChat.addLine(body, from.clientId(), attachments)"));
+        // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver)
+        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
+                && source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java").contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it
-        String deliver = button.substring(button.indexOf("private String[] deliver("), button.indexOf("private String[] chatTarget("));
-        check(deliver.contains("answer(link, \"tasks.addLine\"") && deliver.contains("answer(link, \"files.upload\"") && deliver.contains("uploadFiles(link, from.files())")
-                && deliver.contains("BubbleChat.allFailed(result)") && deliver.contains("BubbleChat.assistantId(result)") && deliver.contains("agentName(link, assistant)"));
-        check(!deliver.contains("messages.send") && !deliver.contains("ui.state") && !deliver.contains("chats.get") && !deliver.contains("chatTarget(") && !deliver.contains("lastChatId"));
+        String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
+        check(sendPath.contains("outbox.put(company, body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link), link.origin())") && sendPath.contains("BubbleChat.assistantId(result)")
+                && sendPath.contains("agentName(link, assistant)"));
+        check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
         // chats.list only feeds the quick area (BubbleQuick), never a send or the call's chat
-        String sendPath = button.substring(button.indexOf("private String[] deliver("), button.indexOf("private List<String[]> upload("));
         check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 2 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\""));
         check(button.contains("✓ Als Aufgabe angelegt") && button.contains("✓ Added as a task") && button.contains("✓ An \" + name + \" gesendet") && button.contains("✓ Sent to \" + name"));
         // only the call looks a chat up (BubbleCall's route): ui.state and chats.get stay there
-        String target = button.substring(button.indexOf("private String[] chatTarget("), button.indexOf("private List<String[]> upload("));
+        String target = button.substring(button.indexOf("private String[] chatTarget("), button.indexOf("private List<String[]> uploadDraft("));
         check(target.contains("answer(link, \"ui.state\"") && target.contains("answer(link, \"chats.get\"") && target.contains("throw new Failed(") && target.contains("Nicht gesendet – kein offener Chat"));
         String route = button.substring(button.indexOf("private String[] route("), button.indexOf("private void keepSaid("));
         check(route.contains("chatTarget(link)") && route.contains("BubbleChat.shotsLine(target[0], shots, post.clientId())") && !route.contains("deliver("));
-        check(button.contains("sentTo(chat)") && button.contains("BubbleChat.shotName(attachments.size() + 1)"));
+        check(button.contains("sentTo(taken.get(i))") && button.contains("BubbleChat.shotName(attachments.size() + 1)") && button.contains("BubbleChat.shotName(parts.size() + 1)"));
         // no user-facing string of the bubble says "PC" (the company is a set of equal devices): every string literal of the files
         for (String file : new String[] {"TodoButton", "Dictation", "BubbleCall", "UseLink"}) {
             String code = file.equals("TodoButton") ? button : file.equals("UseLink") ? link : source("app/src/main/java/com/teydralab/autark/android/phoneuse/" + file + ".java");
@@ -324,7 +310,7 @@ public final class TodoTest {
                 check(!text.matches("(?s).*\\bPCs?\\b.*") && !text.contains("dein PC") && !text.contains("deinem PC") && !text.contains("Choose PC"));
             }
         }
-        check(link.contains("UNLINKED = Resend.UNLINKED") && !Resend.UNLINKED.contains("PC"));
+        check(link.contains("UNLINKED = \"Autark is not reachable right now.\"")); // the line names Autark, never "the PC"
         check(button.contains("HOLD_MS = 350") && button.contains("if (held) { holdRelease(); return true; }")); // the hold is the quick task
         // the only strings kept: the profile's language tag and the PC it came from (a value read from the PC belongs to that PC)
         check(!button.replace("putString(\"speech_lang\", found).putString(\"speech_lang_origin\", origin)", "").replace("putString(BubbleLock.KEY, value)", "").contains("putString(")
@@ -339,42 +325,25 @@ public final class TodoTest {
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text);"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(words, link, picture);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
         check(link.contains("calls.remove(((Number) frame.get(\"id\")).intValue())") && link.contains("failCalls();"));
         check(button.contains("UseLink.linked() != null && !place.getBoolean(HIDDEN, false)"));
-        // 20.11.: a dead socket carried six recordings for 14 hours - ping before sending, drop it and connect anew, keep the draft, send again with the same id
-        check(button.contains("if (!reachable(link)) throw new Unreachable(") && button.contains("link.alive(Resend.PING_MS)") && button.contains("link.reconnect();"));
-        check(button.contains("catch (Unreachable error) {") && button.contains("waitForPc(text, link)") && button.contains("Nicht gesendet – Autark ist gerade nicht erreichbar.") && button.contains("Not sent – Autark is not reachable right now."));
-        // no automatic retry: the link address does not name the PC (same origin, other PC behind the company proxy)
-        check(!button.contains("resendNow") && !button.contains("resend.") && !button.contains("postDelayed(resend"));
-        check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && button.contains("link.reconnect();") && button.contains("private boolean reachable(UseLink link) throws InterruptedException {"));
-        check(button.contains("post.clientIdFor(text);"));
-        // 20.11. (Lukas #27): tapping send again after "not sent" carries the SAME client id, so a late buffered first send and the retry make one task
-        TodoPost chg = new TodoPost();
-        String c1 = chg.clientIdFor("Rufe Anna an");
-        check(c1.equals(chg.clientIdFor(" Rufe Anna an ")) && c1.equals(chg.clientId())); // unchanged (spaces aside): the same id
-        String c2 = chg.clientIdFor("Rufe Anna und Ben an");
-        check(!c2.equals(c1) && c2.equals(chg.clientIdFor("Rufe Anna und Ben an")) && c2.equals(chg.clientId())); // changed text: a new id, then stable
-        chg.add(new byte[] {1});
-        String c3 = chg.clientIdFor("Rufe Anna und Ben an");
-        check(!c3.equals(c2) && c3.equals(chg.clientIdFor("Rufe Anna und Ben an"))); // a new shot counts as a change
-        chg.clear();
-        check(!c3.equals(chg.clientIdFor("Rufe Anna und Ben an")));
-        TodoPost adopted = new TodoPost();
-        adopted.adopt("quick-9");
-        check("quick-9".equals(adopted.clientIdFor("Hallo"))); // an adopted id survives its first Send
+        // 20.11.: a dead socket carried six recordings for 14 hours – Einfach-Runde 2 point 26: no ping before a send; a call that
+        // got no answer in time drops the socket (it connects anew) and the outbox entry waits for the next round (OutboxTest)
+        check(button.contains("if (refused.late) link.reconnect();") && button.contains("if (refused.late) { link.reconnect(); throw new Unreachable(")
+                && !button.contains("reachable(link)") && !button.contains("waitForPc(") && !button.contains("Tap send when it is back"));
+        check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && link.contains("void reconnect()") && link.contains("ws.close();") && !link.contains("boolean alive("));
+        // the draft empties only once its entry is on the phone (draftSent after put), never in the failure branches of submit()
+        String submitted = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Entry put("));
+        check(submitted.indexOf("draftSent();") > submitted.indexOf("Outbox.Entry entry = put(") && submitted.indexOf("draftSent();") < submitted.indexOf("catch (Failed error)")
+                && !submitted.substring(submitted.indexOf("catch (Failed error)")).contains("draftSent()") && button.indexOf("post.clear();") > 0);
         TodoPost twice = new TodoPost();
         String first = (String) BubbleChat.addLine("Rufe Anna an", twice.clientId(), new java.util.ArrayList<>()).get("clientId");
         String again = (String) BubbleChat.addLine("Rufe Anna an", twice.clientId(), new java.util.ArrayList<>()).get("clientId");
-        check(first.equals(again) && first.length() == 36); // the post's client id as it is, the same on a retry
-        // the id is dropped only when the task came back (draftSent), never in the failure branches of submit()
-        int fail = button.indexOf("catch (Unreachable error) {");
-        String failures = button.substring(fail, button.indexOf("private String[] deliver(") > fail ? button.indexOf("private String[] deliver(") : fail + 600);
-        check(!failures.contains("post.clear()") && !failures.contains("clientId = null") && button.indexOf("post.clear();") > 0);
-        check(link.contains("boolean alive(long ms)") && link.contains("void reconnect()") && link.contains("ws.close();"));
+        check(first.equals(again) && first.length() == 36); // a client id as it is, the same on a retry
         check(!button.contains("PhoneRoutes.call(") && !button.contains("PhoneRoutes.task(") && button.contains("calling = new BubbleCall(")); // the call stays in the bubble; only the quick area opens the app
         // Owner 29.11.2026: the screen stays on while the bubble is used – every touch on its window and every key typed
         // counts, the window carries the flag, and the finger holding the dot keeps it on (the panel's mic, a send and a
@@ -419,11 +388,10 @@ public final class TodoTest {
         TodoPost.Item photo = new TodoPost.Item(TodoPost.Item.PHOTO, "/c/photo-1.jpg", BubbleChat.photoName(1), "image/jpeg", 400_000, 0);
         TodoPost.Item audio = new TodoPost.Item(TodoPost.Item.AUDIO, "/c/audio-1.m4a", BubbleChat.audioName(12_000, 1), "audio/mp4", 140_000, 12_000);
         TodoPost.Item file = new TodoPost.Item(TodoPost.Item.FILE, "/c/file-1.bin", BubbleChat.fileName("Rechnung März.pdf", 1), null, 2_000_000, 0);
-        String before = post.clientIdFor("Schau mal");
         check(post.attach(photo) == null && post.attach(audio) == null && post.attach(file) == null);
         check(!post.bare() && post.files().equals(Arrays.asList(photo, audio, file)) && post.shots().isEmpty()); // files are not shots: the six-shot limit stays theirs
         check("application/octet-stream".equals(file.mime) && post.count(TodoPost.Item.AUDIO) == 1 && post.count(TodoPost.Item.FILE) == 1);
-        check(!before.equals(post.clientIdFor("Schau mal"))); // a new file is a changed draft: a new line, not the first one's answer
+        check("Dictation, 42 s.wav".equals(BubbleChat.dictationName(42_000, 1)) && "Dictation (2), 1 min 5 s.wav".equals(BubbleChat.dictationName(65_000, 2))); // nobody heard it: it goes as sound
         post.detach(audio);
         check(post.files().equals(Arrays.asList(photo, file)) && post.count(TodoPost.Item.AUDIO) == 0);
         // the limits: a file at most 50 MB, at most 100 MB together, at most FILES_MAX – a refused one changes nothing
@@ -452,12 +420,12 @@ public final class TodoTest {
         check(TodoPost.chunks(0) == 1 && TodoPost.chunks(1) == 1 && TodoPost.chunks(TodoPost.CHUNK) == 1 && TodoPost.chunks(TodoPost.CHUNK + 1L) == 2 && TodoPost.chunks(TodoPost.FILE_MAX_BYTES) == 50);
         String uploadId = TodoPost.uploadId();
         check(uploadId.matches("up_[0-9a-z]{8,40}") && !uploadId.equals(TodoPost.uploadId()));
-        Map<String, Object> first = TodoPost.chunk(uploadId, 0, new byte[] {1, 2, 3, 4}, 4, false, audio);
+        Map<String, Object> first = TodoPost.chunk(uploadId, 0, new byte[] {1, 2, 3, 4}, 4, false, audio.name, audio.mime);
         check(first.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("uploadId", "index", "dataBase64", "name", "mime"))));
         check(uploadId.equals(first.get("uploadId")) && Integer.valueOf(0).equals(first.get("index")) && "audio/mp4".equals(first.get("mime")) && audio.name.equals(first.get("name")));
-        Map<String, Object> last = TodoPost.chunk(uploadId, 1, new byte[] {9, 8, 7, 6}, 2, true, audio);
+        Map<String, Object> last = TodoPost.chunk(uploadId, 1, new byte[] {9, 8, 7, 6}, 2, true, audio.name, audio.mime);
         check(Boolean.TRUE.equals(last.get("final")) && Arrays.equals(Base64.getDecoder().decode((String) last.get("dataBase64")), new byte[] {9, 8}));
-        check("".equals(TodoPost.chunk(uploadId, 0, new byte[1], 0, true, file).get("dataBase64"))); // an empty file: one empty final piece
+        check("".equals(TodoPost.chunk(uploadId, 0, new byte[1], 0, true, file.name, file.mime).get("dataBase64"))); // an empty file: one empty final piece
         // the recording is sent as sound: its frame names no language, no transcription, no text
         check(!first.containsKey("language") && !first.containsKey("transcribe") && !first.containsKey("text"));
 
@@ -473,7 +441,7 @@ public final class TodoTest {
     }
 
     /** The plus menu's wiring, read from the sources: the input line, audio never heard by a recognizer, Send while dictating or recording. */
-    private static void plusWiring(String button, String note, String pick, String manifest) {
+    private static void plusWiring(String button, String note, String pick, String manifest) throws Exception {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private ImageView icon("));
         // the input line as in a chat: [+] [text] [mic] [send], send on the right; call and collapse above it
         int plusAt = panel.indexOf("R.drawable.ic_todo_plus"), fieldAt = panel.indexOf("input.addView(field"), micAt = panel.indexOf("R.drawable.ic_todo_mic"), sendAt = panel.indexOf("R.drawable.ic_todo_send");
@@ -487,16 +455,18 @@ public final class TodoTest {
         check(audio.contains("new AudioNote(service,") && audio.contains("post.attach(item)") && audio.contains("TodoPost.Item.AUDIO"));
         check(!audio.contains("new Dictation(") && !audio.contains("voice.transcribe") && !audio.contains("hearing()") && !audio.contains("SpokenAudio.transcribe"));
         check(!note.contains("voice.transcribe") && !note.contains("Dictation") && !note.contains("hearing") && note.contains("AudioSource.MIC") && note.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)"));
-        String upload = button.substring(button.indexOf("private List<String[]> uploadFiles("), button.indexOf("private static int readFully("));
-        check(upload.contains("\"files.uploadChunk\"") && upload.contains("TodoPost.chunk(uploadId, index, piece, length, index == count - 1, item)") && !upload.contains("voice.transcribe"));
-        // the files go with the words into the same task (and with a call's shots), and go from the phone once sent
-        check(button.contains("attachments.addAll(uploadFiles(link, from.files()));") && button.contains("shots.addAll(uploadFiles(link, post.files()));"));
+        String outbox = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
+        String upload = outbox.substring(outbox.indexOf("static String store(Wire wire, InputStream in,"), outbox.indexOf("static String store(Wire wire, byte[] bytes,"));
+        check(upload.contains("\"files.uploadChunk\"") && upload.contains("TodoPost.chunk(uploadId, index, piece, length, index == count - 1, name, mime)") && !upload.contains("voice.transcribe"));
+        // the files go with the words into the same task's entry (and with a call's shots, through the same uploader), and go from the phone once sent
+        check(button.contains("for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));")
+                && button.contains("List<String[]> shots = uploadDraft(link);") && button.contains("Outbox.store(wire, in, file.length(), item.name, item.mime)"));
         String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("// ------------------------------------------------------------------ the call in the bubble"));
         check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
         // Send while audio records attaches it first; Send while dictating still waits for the words
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.indexOf("stopAudio(true)") < sendTap.indexOf("captureAtSend()") && sendTap.contains("post.bare()") && sendTap.contains("sendAfter = picture;"));
-        check(button.contains("(words.isEmpty() && post.bare() && held.isEmpty())")); // nothing goes out only when no words, no file and no kept recording
+        check(button.contains("(words.isEmpty() && post.bare())")); // nothing goes out only when no words and no file (a kept recording is a file of the draft)
         // one microphone at a time: dictation and the call end a recording first; collapsing attaches it
         check(button.substring(button.indexOf("private void dictate()"), button.indexOf("private void finishDictation()")).contains("stopAudio(true)"));
         check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("stopAudio(true)"));
@@ -601,10 +571,10 @@ public final class TodoTest {
                 && button.contains("keyguard.isKeyguardLocked()") && button.contains("!power.isInteractive()") && button.contains("registerOnSharedPreferenceChangeListener(lockChoice)")
                 && button.contains("unregisterReceiver(lockChanged)") && button.contains("unregisterOnSharedPreferenceChangeListener(lockChoice)"));
         // the note: decided when the person sends (panel and hold), put into the body only through BubbleLock
-        String deliver = button.substring(button.indexOf("private String[] deliver("), button.indexOf("private String[] chatTarget("));
-        check(deliver.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && deliver.contains("BubbleLock.body(text, BubbleLock.noted(choice, wasLocked))")
-                && deliver.indexOf("BubbleLock.shows(") < deliver.indexOf("answer(link, \"tasks.addLine\"")
-                && deliver.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10: on the words' line
+        String put = button.substring(button.indexOf("private Outbox.Entry put("), button.indexOf("private void sendOutbox()"));
+        check(put.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && put.contains("BubbleLock.body(text, BubbleLock.noted(choice, wasLocked))")
+                && put.indexOf("BubbleLock.shows(") < put.indexOf("outbox.put(")
+                && put.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10: on the words' line
         check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 3 + 1); // submit, the hold and openRoute
         String call = button.substring(button.indexOf("private void call()"), button.indexOf("private String[] route("));
         check(call.indexOf("BubbleLock.calls(lockChoiceNow(), locked())") >= 0 && call.indexOf("BubbleLock.calls(") < call.indexOf("new BubbleCall("));

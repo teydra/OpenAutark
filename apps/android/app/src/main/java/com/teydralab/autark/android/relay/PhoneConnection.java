@@ -91,6 +91,9 @@ public final class PhoneConnection implements StreamProxy.Channels {
         public boolean cancelled() { return cancelled; }
     }
 
+    /** The loop looks at its links at least this often (a link silent too long ends, RelayLink.checkAlive): a check, not a try again. */
+    private static final long CHECK_MS = 15_000;
+
     /** The pause after `attempt` failed tries in a row (0 = none yet failed): the one waiting rule (Einfach-Runde 29.11.2026) –
      *  the FRONT pace while the app is in front (owner 27.11.2026: short steps, 0.5 s … 2 s), else the LINK pace (1 s … 30 s). */
     static long backoff(int attempt, boolean front) {
@@ -268,7 +271,7 @@ public final class PhoneConnection implements StreamProxy.Channels {
                 if (directNow) { directNow = false; if (tryDirect()) settle(order, current, null); }
                 long now = System.currentTimeMillis();
                 if (rtc != null && !stopped) { String fp = links.usedPc(); rtc.step(links.used(), fp == null ? null : keyOf(fp)); }
-                pause(Math.min(15_000, Math.min(links.nextRetry(now), rtc == null ? Long.MAX_VALUE : rtc.nextAgain(now))));
+                pause(Math.min(CHECK_MS, Math.min(links.nextRetry(now), rtc == null ? Long.MAX_VALUE : rtc.nextAgain(now))));
                 current.checkAlive();
                 for (PeerChannel open : links.all()) open.checkAlive();
             } catch (IOException | RuntimeException error) {
