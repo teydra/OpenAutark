@@ -45,6 +45,8 @@ export interface HireFacts {
   /** The active space of an area kind (created on demand), near the manager's space. */
   spaceForKind(kind: Space['kind'], near?: string): Space | undefined;
   now(): number;
+  /** identity-sync P4: the new agent's id (runtime/numbers syncedId – this device's next stamp); absent: an old-shape id. */
+  newId?(): string;
   /** The standard SYSTEM.md of `kind` rendered for the new agent (`values`: its role); absent or '' = none. */
   systemMd?(values: Readonly<Record<string, string>>, kind: StandardKind): string | undefined;
 }
@@ -113,7 +115,7 @@ export function hiredAgent(input: CreateInput, org: HireFacts): { agent: Agent; 
   const given: Pick<CreateInput, 'role' | 'instructions' | 'mode'> = toHuman && !human ? {} : input;
 
   const now = org.now();
-  const id = newId('ag', now);
+  const id = org.newId?.() ?? newId('ag', now);
   // B-047 (D9): no name given – a free human first name (the template's role stays the role); all taken – the old "Writer 2".
   let name = cleanName(input.name ?? freeFirstName(id, (candidate) => org.nameTaken(candidate)) ?? template?.name ?? 'Agent');
   if (org.nameTaken(name)) name = org.uniqueName(name);

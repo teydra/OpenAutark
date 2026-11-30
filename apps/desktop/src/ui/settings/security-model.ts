@@ -253,7 +253,7 @@ type ChangeOrigin =
 export function changeOrigin(by: SecurityActor): ChangeOrigin {
   if (by.kind !== 'other') {
     const origin: ChangeOrigin = { kind: 'actor', role: ACTOR_ROLES[by.kind], name: by.name };
-    if (by.kind === 'agent' && by.id?.startsWith('ag_')) origin.href = `#/team/${encodeURIComponent(by.id)}`;
+    if (by.kind === 'agent' && by.id) origin.href = `#/team/${encodeURIComponent(by.id)}`;
     return origin;
   }
   switch (by.name) {

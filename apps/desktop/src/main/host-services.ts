@@ -13,6 +13,7 @@ import type { NavigateRequest } from '../shared/api/desktop.ts';
 import type { HostOp, HostOps, HostRequest, Keyframes } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isId } from '../shared/ids.ts';
+import { isStamp } from '../shared/stamp.ts';
 import { ownBytes, type DisplayInfo, type Shot } from './capture.ts';
 import { keyframeRequest, type KeyframeRequest } from './media-keyframes.ts';
 import { audioRequest, type AudioRequest } from './media-audio.ts'; // B-058 T2
@@ -100,11 +101,11 @@ function text(value: unknown, name: string, max: number): string {
 /** Where a notification click leads: explicit ids, else the tag (task id or chat id). */
 export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown }): NavigateRequest | null {
   const request: NavigateRequest = {};
-  if (isId(args.conversationId, 'ch')) request.conversationId = args.conversationId;
+  if (isId(args.conversationId, 'ch') || isStamp(args.conversationId)) request.conversationId = args.conversationId; // identity-sync P4: a new chat's id is a stamp
   if (isId(args.taskId, 'task')) request.taskId = args.taskId;
   if (!request.conversationId && !request.taskId) {
     if (isId(args.tag, 'task')) request.taskId = args.tag;
-    else if (isId(args.tag, 'ch')) request.conversationId = args.tag;
+    else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // tasks keep task_ ids until the tasks lane
   }
   return request.conversationId || request.taskId ? request : null;
 }
