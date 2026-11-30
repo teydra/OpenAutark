@@ -14,13 +14,13 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activeConversationId, activity, agents, archivedAgents, conversations, dropMessage, forgetChat, loadAll, models,
+  accounts, activeConversationId, activity, agents, archivedAgents, conversationMap, conversations, dropMessage, forgetChat, loadAll, models,
   putMessage, removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
-import type { Route } from './router.ts';
+import { navigate, roomOpensTask, type Route } from './router.ts';
 import { dismissToastsWhere, toastNotification, toastStartNotice } from './toasts.ts';
 import { wirePeople } from './people.ts';
 import { wireDay } from './day-store.ts';
@@ -105,6 +105,8 @@ export function wireEvents(): void {
     } else upsertById(tasks, task);
     if (isOpenTodo(task)) upsertById(todos, task);
     else removeById(todos, task.id);
+    const room = conversationMap.peek().get(task.id); // its room arrived before it (a sync batch): it is a task's room now
+    if (room && !room.task) upsertById(conversations, { ...room, task: true });
   });
   rpc.on('task.removed', ({ id }) => { removeById(tasks, id); removeById(todos, id); dismissToastsWhere((toast) => toast.taskId === id); });
   wireDay(); // B-041: calendar.upserted/removed and the day clock
@@ -166,6 +168,9 @@ export function wireEvents(): void {
     if (gone.length) rpc.unsubscribe(gone);
     if (fresh.length) rpc.subscribe(fresh);
   });
+
+  // A chat route to a task's room opens its task – as soon as the store knows the chat is one (router.ts roomOpensTask).
+  effect(() => { const next = roomOpensTask(route.value, route.value.view === 'chat' ? conversationMap.value.get(route.value.id) : undefined); if (next) navigate(next, { replace: true }); });
 
   // A toast goes once the person is where its Open leads, also when the window comes back to that view.
   effect(() => { void route.value; void todos.value; dismissToastsWhere(atToastTarget); }); // a to-do reaching the list after its toast too

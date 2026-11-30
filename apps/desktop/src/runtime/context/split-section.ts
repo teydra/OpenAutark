@@ -18,7 +18,6 @@ import type { SplitProgress } from '../contracts/splits.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, RunItem } from '../../shared/model/runs.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isTaskThread } from '../../shared/model/chat.ts';
 import { TOLD_ORIGIN, isSplitThread, splitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
 import { displayTitle, excerpt } from '../../shared/text/chat-names.ts';
 import { answerOf } from '../splits/results.ts';
@@ -83,7 +82,7 @@ type ActiveServices = Pick<RuntimeServices, 'splits'> & Partial<Pick<RuntimeServ
 /** A chat's title as this agent sees it (shared/text/chat-names.ts displayTitle; a task's own thread by its task); 'another chat' when it cannot be read. */
 function chatTitle(services: ActiveServices, agentId: string, conversationId: string): string {
   try {
-    const task = isTaskThread(conversationId) ? services.tasks?.get(conversationId) : undefined;
+    const task = services.tasks?.get(conversationId); // a task's room: a task has its id
     if (task) return task.title;
     const chat = services.chats?.get(conversationId);
     if (!chat) return 'another chat';

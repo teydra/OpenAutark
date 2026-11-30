@@ -18,15 +18,15 @@
 // member, missing files, a failed post) is told to the running turn at once (attach: engine.steer), besides the repair note.
 // A call turn's blocks to the call's chat are not posted here: the outbox keeps them (held), mid-turn ones too, and the
 // turn's end joins them to its call line (agents/turn-finish.ts).
-// Quests 20.11.2026: `to="task_…"` is that task's own thread (tasks/thread.ts) – made, or joined, when I write there; an
-// unknown task gets the repair note instead.
+// Quests 20.11.2026: `to="<task id>"` is that task's own thread (tasks/thread.ts) – made, or joined, when I write there
+// (rebuild tasks P1: an id a task has, whatever its form); the not-member repair note otherwise.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { isTaskThread, type Message } from '../../shared/model/chat.ts';
+import type { Message } from '../../shared/model/chat.ts';
 import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { importFiles } from '../media/outputs.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
-import { threadOf } from '../tasks/thread.ts';
+import { isTaskRoom, threadOf } from '../tasks/thread.ts';
 
 export type ChatLevel = 'normal' | 'push' | 'quiet';
 
@@ -186,7 +186,7 @@ export class ChatOutbox {
   private async post(block: ChatBlock, live: boolean, key: string): Promise<void> {
     for (const conversationId of block.to) {
       if (conversationId === this.skip) continue;
-      const refused = isTaskThread(conversationId) && !this.member(conversationId) ? this.joinThread(conversationId) : undefined;
+      const refused = !this.member(conversationId) && isTaskRoom(this.services, conversationId) ? this.joinThread(conversationId) : undefined;
       if (refused) { this.note(refused, live); continue; }
       if (!this.member(conversationId)) { this.note(notMemberNote(conversationId), live); continue; }
       const files = block.files.length ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;

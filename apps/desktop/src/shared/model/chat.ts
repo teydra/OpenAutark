@@ -1,16 +1,13 @@
 // Chat model: conversations (WhatsApp-like channels), members and the canonical message log.
-// Owns: shapes for chats/messages/attachments, message levels (B-050), sub-chats and threads (B-078), what a task's own
-// thread is (Quests 20.11.2026: the conversation whose id is the task's – runtime/tasks/thread.ts). Who works for a chat
-// now is no part of it: the running runs say so (AgentActivity.chats). A chat is NOT an agent; agents are members.
+// Owns: shapes for chats/messages/attachments, message levels (B-050), sub-chats and threads (B-078), the mark of a task's
+// room (Quests 20.11.2026: the conversation whose id is the task's – runtime/tasks/thread.ts; rebuild tasks P1, 30.11.2026:
+// found by its task – ConversationSummary.task –, never by the id's form). Who works for a chat now is no part of it: the
+// running runs say so (AgentActivity.chats). A chat is NOT an agent; agents are members.
 // Never: duplicates message text anywhere else (tasks reference messages by id) – except a call row's transcript lines
 // (shared/model/call.ts), kept in step by runtime/calls/call-log.ts.
 
-import { isId } from '../ids.ts';
 import type { StepKind } from '../text/step-label.ts';
 import type { TextMarks } from '../voice/marks.ts';
-
-/** A task's own thread: the conversation whose id is a task id (runtime/tasks/thread.ts). */
-export const isTaskThread = (conversationId: string): boolean => isId(conversationId, 'task');
 
 export type MemberKind = 'human' | 'agent' | 'external';
 
@@ -73,6 +70,8 @@ export interface ConversationSummary extends Conversation {
   last?: Message;
   /** B-078, threads only (settings.anchorId): its real replies – finished, non-silent lines that are no status line – and who wrote the last one. */
   replies?: { count: number; authorId?: string };
+  /** A task's room: a task with this id exists (computed by the runtime, chat/summary.ts – never read from the id's form). */
+  task?: true;
   openTasks: number;
   draft?: string;
 }

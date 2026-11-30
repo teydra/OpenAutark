@@ -15,7 +15,6 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { UNFINISHED, type Task, type TaskView } from '../../../shared/model/tasks.ts';
-import { isTaskThread } from '../../../shared/model/chat.ts';
 import { findTimes, wallOf } from '../../../shared/text/when.ts';
 import { nameOf } from '../../tasks/give.ts';
 import { LINE_ELSEWHERE, readQuote, threadEvent, threadOf, type KeptQuote } from '../../tasks/thread.ts';
@@ -153,11 +152,8 @@ export function turnTask(ctx: ToolContext): TaskView | undefined {
 
 /** My turn began in the thread of quest `questId` or one of its to-dos, or from a note or wake on it (not a chat line). */
 function turnOn(ctx: ToolContext, questId: string): boolean {
-  const chat = ctx.conversationId;
-  if (chat && isTaskThread(chat)) {
-    const thread = ctx.services.tasks.get(chat);
-    return thread?.id === questId || thread?.parentId === questId;
-  }
+  const thread = ctx.conversationId ? ctx.services.tasks.get(ctx.conversationId) : undefined; // a task's room: a task has its id
+  if (thread) return thread.id === questId || thread.parentId === questId;
   let trigger: string | undefined;
   try { trigger = ctx.services.runs.get(ctx.runId)?.trigger; } catch { trigger = undefined; }
   return trigger !== 'message';

@@ -11,7 +11,7 @@
 // and finds message text via chats.search: each hit names its sender, chat and time on a quiet
 // first line and shows the text as written around its first match (search-snippet.ts) with the
 // searched words marked; a row found by its name or last message marks them there too. A hit in a task's own thread
-// names the task and opens it (router chatRoute); no thread is ever a row (threads.ts isThread).
+// names the task and opens it (router.ts roomOpensTask); no thread is ever a row (threads.ts isThread).
 // B-078: sub-chats sit under their parent (list-order.ts nestChats, one level; threads are never rows); F24 (owner
 // 16.11.2026): the person's 1:1s with sub-agents sit under their top manager's 1:1 the same way (the org's agents go
 // in). A parent starts closed (owner 16.11.: sub-agents he rarely talks to must not push the next manager down) and

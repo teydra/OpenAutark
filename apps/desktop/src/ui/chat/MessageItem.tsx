@@ -27,7 +27,7 @@
 
 import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
-import { isTaskThread, messageLevel, type Message } from '../../shared/model/chat.ts';
+import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
@@ -224,8 +224,8 @@ function StatusLineRow(props: { message: Message; text: string }) {
   const { message } = props;
   const taskId = statusTaskId(message);
   const kind = 'status-line nested'; // a row of its burst (StatusGroup)
-  // In a task's own thread an agent's change line names who made it (the line carries no "(by …)" of its own then).
-  const who = isTaskThread(message.conversationId) && message.authorKind === 'agent' ? agentName(message.authorId) : '';
+  // In a task's own thread – the line is about the task whose id its chat has – an agent's change line names who made it (the line carries no "(by …)" of its own then).
+  const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;
   if (!taskId) return <div class={kind} data-message-id={message.id}>{parts}</div>;
   return <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTaskDetail(taskId)}>{parts}</button>;

@@ -20,10 +20,11 @@
 // owner's to answer (an agent owner, else the thread's lead).
 
 import type { RuntimeServices } from '../contracts.ts';
-import { isTaskThread, messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
+import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { isExternalAgent } from '../bridges/external-agents.ts';
 import { externalAgentName } from '../../shared/model/external-agents.ts';
 import { waitIn } from '../tasks/transitions.ts';
+import { isTaskRoom } from '../tasks/thread.ts';
 import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which person's lines reached whom
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
@@ -110,7 +111,7 @@ export class DeliveryRouter {
     if (message.silent) return; // rule 5: a quiet line wakes only who it @mentions (pickup: chat/quiet-pickup.ts)
     if (isExternalAgent(message.authorId)) return; // an external agent talks mention-only: its words are never consent
     if (agentLike && message.meta.via === 'voice') return; // an agent's spoken line in a call was heard by the call (calls/talker.ts)
-    this.wakeUnaddressed(message, members, agents, !agentLike && isTaskThread(message.conversationId));
+    this.wakeUnaddressed(message, members, agents, !agentLike && isTaskRoom(this.s, message.conversationId));
   }
 
   /** Rules 3 and 4: a normal line that @mentions nobody. */
@@ -157,7 +158,7 @@ export class DeliveryRouter {
   }
 
   private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean } = {}): void {
-    const thread = isTaskThread(message.conversationId) ? message.conversationId : undefined; // its wakes carry the task
+    const thread = isTaskRoom(this.s, message.conversationId) ? message.conversationId : undefined; // its wakes carry the task
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
       this.s.wakes.wake({

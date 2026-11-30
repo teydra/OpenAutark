@@ -68,13 +68,14 @@ test('a task\'s own thread is named by its task (a quest\'s to-do too), never "U
   const step = { id: 'task_step0000001', title: 'Collect the receipts', steps: [] } as unknown as TaskView;
   tasks.value = [{ id: 'task_quest000001', title: 'Tax return 2026', steps: [step], rev: 1 } as unknown as TaskView];
   try {
-    const thread = (id: string) => chat([member('human'), member('ag_lena'), member('ag_ravi')], { id });
+    const thread = (id: string) => chat([member('human'), member('ag_lena'), member('ag_ravi')], { id, task: true }); // the runtime's mark (rebuild tasks P1)
     assert.equal(chatTitle(thread('task_quest000001')), 'Tax return 2026');
     assert.equal(chatTitle(thread('task_step0000001')), 'Collect the receipts', 'a to-do inside a quest');
     assert.equal(chatTitle(thread('task_gone0000001')), UNKNOWN_TASK, 'a task the store holds no copy of');
     assert.equal(composerPlaceholder(thread('task_step0000001')), 'Write about this…', 'no lead yet');
-    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead' }), member('ag_ravi')], { id: 'task_step0000001' })), 'Write to Lena about this…');
-    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead', leftAt: 5 })], { id: 'task_step0000001' })), 'Write about this…', 'a lead who left answers no more');
+    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead' }), member('ag_ravi')], { id: 'task_step0000001', task: true })), 'Write to Lena about this…');
+    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead', leftAt: 5 })], { id: 'task_step0000001', task: true })), 'Write about this…', 'a lead who left answers no more');
+    assert.equal(chatTitle(chat([member('human'), member('ag_lena')], { id: 'task_step0000001' })), 'Lena', 'an id that only looks like a task\'s is named as a chat');
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')])), 'Message Lena', 'a chat stays as it was');
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')]), true), 'Scheduled message for Lena');
   } finally { tasks.value = []; }

@@ -10,15 +10,15 @@
 // 'chats' is the phone list view; on desktop it shows the last chat or the empty main slot. F11 16.11.2026: an agent's
 // `work` page – what it does now, its active tasks and its log. An in-app `<a href="#/…">` navigates through routeLink.
 // '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest).
-// A chat route to a task's own thread ('#/chat/task_…' – a search hit, a notification tap) opens the task (chatRoute),
-// since the thread lives in the task's detail.
+// A chat route to a task's own thread ('#/chat/<task id>' – a search hit, a notification tap) opens the task, since the
+// thread lives in the task's detail: as soon as the store knows the chat is a task's room (ConversationSummary.task – the
+// runtime's mark, rebuild tasks P1; never the id's form) – roomOpensTask, applied by lib/store-events.ts.
 // Owns: the current route signal, parsing/formatting, navigation, in-app link clicks and back.
 // Never: loads data – views react to the route themselves.
 
 import { signal } from '@preact/signals';
 import { isId } from '../../shared/ids.ts';
 import { isLocalDate } from '../../shared/model/calendar.ts';
-import { isTaskThread } from '../../shared/model/chat.ts';
 
 export type Route =
   | { view: 'chats' }
@@ -64,7 +64,7 @@ export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
   switch (parts[0]) {
-    case 'chat': return parts[1] ? chatRoute(parts[1]) : { view: 'chats' };
+    case 'chat': return parts[1] ? { view: 'chat', id: parts[1] } : { view: 'chats' };
     case 'chats': return { view: 'chats' };
     case 'tasks': {
       const search = new URLSearchParams(query);
@@ -114,15 +114,13 @@ export const route = signal<Route>(typeof location === 'undefined' ? { view: 'ta
 /** Last non-settings route, so closing Settings returns where the user was. */
 let lastWorkRoute: Route = route.value.view === 'settings' ? { view: 'tasks' } : route.value;
 
-/** Where chat `id` opens: the chat – or, for a task's own thread (its id is the task's), the task. */
-export function chatRoute(id: string): Route {
-  return isTaskThread(id) ? { view: 'tasks', task: id } : { view: 'chat', id };
+/** A chat route to a task's room (`chat.task`: a task has its id) opens that task instead; undefined for any other route. */
+export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Route | undefined {
+  return at.view === 'chat' && chat?.task ? { view: 'tasks', task: at.id } : undefined;
 }
 
 export function navigate(requested: Route, options: { replace?: boolean } = {}): void {
-  // an older section name opens its page; a task's thread opens its task
-  const next = requested.view === 'settings' ? settingsRoute(requested.section)
-    : requested.view === 'chat' ? chatRoute(requested.id) : requested;
+  const next = requested.view === 'settings' ? settingsRoute(requested.section) : requested; // an older section name opens its page
   const hash = formatRoute(next);
   if (route.value.view !== 'settings') lastWorkRoute = route.value;
   if (location.hash === hash) { route.value = next; return; }

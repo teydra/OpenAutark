@@ -9,12 +9,14 @@
 // writes there. Every later call adds who is missing and makes the current owner lead (after a give) – quietly; nobody is
 // removed. Whoever joins later reads its whole history (settings.history 'full') – but a person's line quoted there from
 // a chat the joining person does not read keeps only its link (keepQuotesFor). It is no list row
-// (chat/conversation-repo.ts list skips `task_…` ids) and is named by its task (chat/titles.ts); a person's line there
-// wakes the task's owner with the task (chat/delivery-route.ts). Event lines (given, waiting, done, closed …) are quiet
-// status lines: no wake, no push, drawn small.
+// (chat/conversation-repo.ts list skips a conversation a task has the id of) and is named by its task (chat/titles.ts); a
+// person's line there wakes the task's owner with the task (chat/delivery-route.ts). Event lines (given, waiting, done,
+// closed …) are quiet status lines: no wake, no push, drawn small.
+// Rebuild tasks P1 (30.11.2026): "is this a task's room?" is "is there a task with this id?" (isTaskRoom) – nothing reads
+// the id's form, so the short ids (user.device.counter) come without touching tasks again.
 // Owns: finding and making a task's thread, its members and lead, its event lines, which of its quoted lines a person
-// reads, which threads hold news for a person, and removing a task's thread. Never: changes the task or takes anyone out
-// of its thread.
+// reads, which threads hold news for a person, whether a conversation is a task's room, and removing a task's thread.
+// Never: changes the task or takes anyone out of its thread.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -27,6 +29,11 @@ import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
+
+/** Whether conversation `id` is a task's room: a task with this id exists (a failing lookup is no room). */
+export function isTaskRoom(s: Partial<Pick<RuntimeServices, 'tasks'>>, id: string): boolean {
+  try { return Boolean(s.tasks?.get(id)); } catch { return false; }
+}
 
 /** The owner, or a colleague still in the organisation. */
 const isPerson = (s: ThreadDeps, id: string | undefined): id is string => id === HUMAN_ID || (id !== undefined && isPersonId(id) && Boolean(activePerson(s.db, id)));
@@ -155,7 +162,7 @@ export function threadEvent(s: ThreadDeps, taskId: string, line: string | Status
 export function threadNews(s: Pick<RuntimeServices, 'db'>, memberId: string): string[] {
   return s.db.all<{ id: string }>(
     `SELECT m.conversation_id AS id FROM members m
-     WHERE m.member_id = ? AND m.left_at IS NULL AND m.conversation_id LIKE 'task\\_%' ESCAPE '\\'
+     WHERE m.member_id = ? AND m.left_at IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = m.conversation_id)
        AND EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = m.conversation_id AND x.seq > m.read_seq
          AND x.silent = 0 AND x.state != 'streaming' AND x.author_id != m.member_id)`,
     [memberId],

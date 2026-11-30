@@ -2,14 +2,15 @@
 // arbeitet"): a thread is a sub-chat on one message (settings.anchorId, runtime/chat/children.ts). Under its message it
 // is one quiet line ("3 replies · Mara") that opens or closes it in the chat's side panel; it never shows in the list.
 // Quests 20.11.2026 (owner: "pro einzelnen Task einen Chat …, also einen Verlauf"): a task's own thread is the
-// conversation whose id is the task's (runtime/tasks/thread.ts); it lives in the task's detail (TaskThread.tsx), never in
+// conversation whose id is the task's (runtime/tasks/thread.ts; the runtime marks it: ConversationSummary.task – rebuild tasks P1,
+// never the id's form); it lives in the task's detail (TaskThread.tsx), never in
 // a chat list – isThread is the one check every list filter uses – and its unread lines are a dot on the task
 // (hasThreadNews), not a count in the chat list.
 // Owns: finding a message's thread in the store, the line's words, starting one, what counts as a thread, and which
 // tasks' threads hold news. Never: renders (MessageItem.tsx, ThreadPanel.tsx, TaskThread.tsx) or decides members (the runtime does).
 
 import { computed, signal } from '@preact/signals';
-import { isTaskThread, type ConversationSummary, type Message } from '../../shared/model/chat.ts';
+import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { agentName, conversationMap, conversations } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -24,7 +25,7 @@ export const threadsByAnchor = computed(() => {
 });
 
 /** A thread – a message's or a task's own – never a chat-list row. */
-export const isThread = (chat: Pick<ConversationSummary, 'id' | 'settings'>): boolean => Boolean(chat.settings.anchorId) || isTaskThread(chat.id);
+export const isThread = (chat: Pick<ConversationSummary, 'settings' | 'task'>): boolean => Boolean(chat.settings.anchorId) || chat.task === true;
 
 /**
  * The quiet line under the anchor: the thread's real replies (the runtime's count – status lines, edit notices, silent
