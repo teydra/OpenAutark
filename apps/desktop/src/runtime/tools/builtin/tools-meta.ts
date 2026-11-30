@@ -26,6 +26,7 @@ import { learnedTools } from '../learned.ts';
 import { COMPANY_ARG, isRecord } from '../placement.ts';
 import { companyTools } from './companies.ts';
 import { APP_TOOL_PREFIX } from '../../apps/tools-schema.ts';
+import { PHONE_LINKED } from '../../phone/linked.ts';
 import { clip, defineTool, internal } from './util.ts';
 
 const DEFAULT_LIMIT = 6;
@@ -113,14 +114,11 @@ export function calledTool(name: string, args: unknown): { name: string; args: u
   return 'error' in target ? { name, args } : target;
 }
 
-/** The one family that needs something linked before it can work here (tools/registry.ts allowed). */
-export const PHONE_FAMILY = 'phone.';
-
-/** Why a registered tool is not offered here, with the reason the registry judged by (`tool`: the registered definition). */
-export function cannotWork(name: string, tool?: Pick<ToolDef, 'modes'>): string {
-  if (name.startsWith(PHONE_FAMILY)) {
-    return `${name} needs a linked phone or adb on this PC, and neither is here: the person links theirs with the Autark app (skill phone-access); adb is set up by an agent in computer mode (skill phone-adb).`;
-  }
+/** Why a registered tool is not offered here, with the reason the registry judged by (`tool`: the registered definition –
+ *  what it needs here says why itself, its worksWhen). */
+export function cannotWork(name: string, tool?: Pick<ToolDef, 'modes' | 'worksWhen'>): string {
+  const why = tool?.worksWhen?.why;
+  if (why) return why(name);
   if (tool?.modes?.length) return `${name} works in mode ${tool.modes.join(' or ')}.`;
   return `${name} cannot work here right now.`;
 }
@@ -220,8 +218,8 @@ export const mailHint = (query: string, usable: readonly ToolSpec[]): string => 
 const PHONE_WORDS = /\b(phones?|android|smartphone|adb|sms|otp|2fa|authenticator)\b/i;
 
 /** The phone line – only for a phone query and only while no phone tool can work here: why, and the two ways to link one. */
-export const phoneHint = (query: string, usable: readonly ToolSpec[]): string => (PHONE_WORDS.test(query) && !usable.some((spec) => spec.name.startsWith(PHONE_FAMILY))
-  ? cannotWork(`${PHONE_FAMILY}*`)
+export const phoneHint = (query: string, usable: readonly ToolSpec[]): string => (PHONE_WORDS.test(query) && !usable.some((spec) => spec.name.startsWith('phone.'))
+  ? PHONE_LINKED.why('phone.*')
   : '');
 
 function families(specs: readonly ToolSpec[]): string {

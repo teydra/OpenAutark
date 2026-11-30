@@ -17,8 +17,8 @@ import { newEntryId, slugOf } from '../../../src/runtime/secrets/entry-id.ts';
 import { withoutSecretValues } from '../../../src/runtime/secrets/guard.ts';
 import { findSecretLines } from '../../../src/runtime/secrets/metadata.ts';
 import { NOTE, secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
-import { HIDDEN_ARGS, Registry } from '../../../src/runtime/tools/registry.ts';
-import { journalArgs } from '../../../src/runtime/tools/journal.ts';
+import { Registry } from '../../../src/runtime/tools/registry.ts';
+import { hiddenArgs, journalArgs } from '../../../src/runtime/tools/journal.ts';
 import { autoSecretRoute } from '../../../src/shared/model/security.ts';
 import { setup as permissionsSetup } from '../tools/helpers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -61,8 +61,8 @@ test('secrets.save: the route is chosen and the id generated (or named and sugge
   assert.equal(t.vault.list().length, 2, 'no duplicate');
   const handle = await tool('secrets.save').run({ name: 'x', description: 'x', value: `secret://${info.id}` }, t.ctx());
   assert.match(all(handle), /already stored/, 'the registry guard turns a known value into its handle first – the same answer');
-  assert.deepEqual(HIDDEN_ARGS.get('secrets.save'), ['value']);
-  assert.equal(JSON.stringify(journalArgs({ name: 'x', value: TOKEN }, HIDDEN_ARGS.get('secrets.save'))).includes(TOKEN), false, 'the journal shows [hidden]');
+  assert.deepEqual(hiddenArgs(tool('secrets.save')), ['value'], 'its vault argument is a hidden one');
+  assert.equal(JSON.stringify(journalArgs({ name: 'x', value: TOKEN }, hiddenArgs(tool('secrets.save')))).includes(TOKEN), false, 'the journal shows [hidden]');
 });
 
 test('automatic routes and ids', () => {

@@ -1,13 +1,13 @@
 // The tool call journal for tools/registry.ts: the run items of a call and of its result, written
 // best effort, and the idempotency lookups a resent call is answered from.
-// Owns: those writes and reads, the arguments as the journal shows them (hidden keys replaced) and
+// Owns: those writes and reads, the arguments as the journal shows them (the tool's hidden keys replaced, hiddenArgs) and
 // the compact result (text parts – the row keeps at most 4000 characters, a longer text is kept whole in a blob by
 // runs/journal.ts, B-048 E1 –, a redacted 600-character preview).
 // Never: fails a call because the journal could not be written, or stores a hidden argument's value.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { toErrorData } from '../../shared/errors.ts';
-import type { ToolOutput } from './types.ts';
+import type { ToolDef, ToolOutput } from './types.ts';
 import { outputText, preview } from './outputs.ts';
 
 type RunItem = Parameters<RuntimeServices['runs']['item']>[1];
@@ -25,7 +25,13 @@ export function safeUpdate(services: RuntimeServices, id: string, patch: RunItem
   try { services.runs.updateItem(id, patch); } catch { /* journal is best effort; the effect state is logged */ }
 }
 
-/** The call's arguments as the journal shows them: `hidden` keys (registry HIDDEN_ARGS) read '[hidden]'. */
+/** The arguments the journal never shows: the tool's own hideArgs and its vaultArgs (a value on its way into the vault is a secret); undefined: none. */
+export function hiddenArgs(tool: Pick<ToolDef, 'hideArgs' | 'vaultArgs'>): readonly string[] | undefined {
+  const hidden = [...new Set([...tool.hideArgs ?? [], ...tool.vaultArgs ?? []])];
+  return hidden.length ? hidden : undefined;
+}
+
+/** The call's arguments as the journal shows them: `hidden` keys (hiddenArgs) read '[hidden]'. */
 export function journalArgs(input: Record<string, unknown>, hidden: readonly string[] | undefined): Record<string, unknown> {
   return hidden ? Object.fromEntries(Object.entries(input).map(([key, value]) => [key, hidden.includes(key) ? '[hidden]' : value])) : input;
 }

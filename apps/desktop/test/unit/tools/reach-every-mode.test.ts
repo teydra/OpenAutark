@@ -47,6 +47,7 @@ function rig() {
   registry.register(tool('secrets.save', 'write_local', {
     description: 'Puts a password into the catalog.',
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' } }, required: ['name', 'value'], additionalProperties: false },
+    vaultArgs: ['value'], // like the real one: its value goes into the vault, so the journal hides it
     run: async () => ({ content: [{ type: 'text', text: 'saved' }] }),
   }));
   registry.register(devicesList());
@@ -101,7 +102,7 @@ test('a refused call journals only declared keys, minus hidden ones, and nothing
     assert.equal(out.isError, true, textOf(out));
     assert.deepEqual(journaled(callId), [{ name: 'secrets.save', args: {} }], callId);
   }
-  // Refused for another reason, a tool journals only the keys its schema declares, under its own HIDDEN_ARGS.
+  // Refused for another reason, a tool journals only the keys its schema declares, its own hidden ones masked.
   const cannot = await registry.call('phone.say', { text: 'Hallo', pin: 'PlainPw-4' }, base, 'j7');
   assert.equal(cannot.isError, true, textOf(cannot));
   assert.deepEqual(journaled('j7'), [{ name: 'phone.say', args: { text: 'Hallo' } }]);
@@ -134,11 +135,13 @@ test('E.3: phone.* is offered where adb is installed on this PC or an app phone 
   assert.equal(phoneOffered(), true, 'a linked app phone, wherever it is');
 });
 
-test('why a tool cannot work here names the reason the registry judged by', () => {
-  assert.match(cannotWork('phone.say'), /^phone\.say needs a linked phone/);
-  assert.match(cannotWork('phone.say'), /needs a linked phone or adb on this PC.*adb is set up by an agent in computer mode \(skill phone-adb\)/, 'the ADB way names where it is set up');
+test('why a tool cannot work here names the reason the registry judged by – what the tool itself needs here', () => {
+  const say = phoneTools(null as never).find((entry) => entry.name === 'phone.say')!;
+  assert.match(cannotWork('phone.say', say), /^phone\.say needs a linked phone/);
+  assert.match(cannotWork('phone.say', say), /needs a linked phone or adb on this PC.*adb is set up by an agent in computer mode \(skill phone-adb\)/, 'the ADB way names where it is set up');
   assert.equal(cannotWork('calls.join', { modes: ['computer', 'browser'] }), 'calls.join works in mode computer or browser.');
   assert.equal(cannotWork('files.read'), 'files.read cannot work here right now.');
+  assert.equal(cannotWork('phone.say'), 'phone.say cannot work here right now.', 'a name alone says nothing: the reason stands on the tool');
 });
 
 test('tools.find: a phone tool for sms, a meta tool by its own name, and why a phone question finds none', BOUNDED, async () => {

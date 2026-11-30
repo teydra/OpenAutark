@@ -7,14 +7,14 @@
 // within 24 h is counted, not sent again, and at most 5 new reports per agent per day go – then a short refusal (kept in
 // memory only: a restart starts the count again). When something in Autark does not work, or the person says Autark cannot do
 // something, I send feedback myself – anonymous, only what failed and how (the tool's description says so).
-// Trust AI mode only (owner: "Nicht im Secure-Modus"): feedbackOpen decides; the registry offers the tool nowhere else
-// (tools/registry.ts allowed), and a call that still arrives – another company of this PC forwarding it – is refused.
+// Trust AI mode only (owner: "Nicht im Secure-Modus"): feedbackOpen decides – the tool's worksWhen, so the registry offers
+// it nowhere else –, and a call that still arrives – another company of this PC forwarding it – is refused.
 // Review 21.11.2026: blocks are fractions 0..1 of their image (the size an agent sees an image at differs by engine); the
 // screen is taken fresh when the report goes, so its blocks are fractions of the screen as it is then. The category is
 // `communicate` – the person's "messages" switch gates it (its `needs` declare 'message', as feedback.context does).
 // Owns: the agent-facing tool and its texts (feedbackOpen: feedback/service.ts). Never: sends an image whose blocks were not painted, or
 // pushes a notification to the person.
-import type { ToolDef } from '../types.ts';
+import type { ToolDef, WorksWhen } from '../types.ts';
 import { failure, json } from '../types.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { FeedbackKind } from '../../../shared/model/system.ts';
@@ -29,6 +29,9 @@ import { askedImages, blockRefusal, prepareImages, SCREEN, type ImageAsk } from 
 
 export const FEEDBACK_TOOL = 'feedback.report';
 const KINDS: FeedbackKind[] = ['bug', 'idea', 'change', 'praise'];
+
+/** The tool is offered only while this company runs in Trust AI mode. */
+const TRUST_ONLY: WorksWhen = Object.freeze({ here: (services: RuntimeServices) => feedbackOpen(services) });
 
 type Args = ImageAsk & { kind: FeedbackKind; text: string };
 
@@ -91,6 +94,7 @@ export function feedbackReport(send: FeedbackSend = (services, row) => sendFeedb
     },
     category: 'communicate', // it leaves the company: the "messages" switch decides, as for the RPC path
     needs: { gate: 'message', files: ['paths'] },
+    worksWhen: TRUST_ONLY,
     describe: (args) => ({ summary: `Feedback to Autark's maker (${args.kind}): ${clip(args.text, 60)}`, resource: 'Autark\'s maker', reversible: false, external: true }),
     async run(args, ctx) {
       if (!feedbackOpen(ctx.services)) return failure('This company runs in Secure mode, so nothing goes to Autark\'s maker from here.');

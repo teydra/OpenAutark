@@ -158,11 +158,12 @@ const save = defineTool<SaveArgs>({
   },
   category: 'write_local',
   needs: { gate: 'accounts' },
+  vaultArgs: ['value'], // straight into the vault: the leak guard leaves it as given, the journal hides it
   describe: (args) => internal(`Save the secret "${clip(args.name.replace(/["\s]+/g, ' '), 60)}" in the catalog${args.route ? ` (route ${clip(args.route, 40)})` : ''}`),
   async run(args, ctx) {
     const secrets = ctx.services.secrets;
     const value = args.value;
-    // The value reaches this tool as given (registry VAULT_ARGS: the leak guard leaves it alone).
+    // The value reaches this tool as given (its vaultArgs: the leak guard leaves it alone).
     if (/^secret:\/\/[A-Za-z0-9_-]+$/.test(value.trim())) return failure('Give the value itself, not a handle (that one is already stored).');
     const known = secrets.holding ? (await secrets.holding(value, ctx.agent.id))[0] : undefined;
     const stored = known ? secrets.list().find((info) => info.id === known) : undefined;

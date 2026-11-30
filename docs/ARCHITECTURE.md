@@ -1704,8 +1704,10 @@ or judgment step.
 **Every tool is in reach from every mode** (KI-Runde 17.11.2026, B-092; measured: 16 of 17 agents could not reach
 `phone.*`, `tools.find` answered phone questions with mail tools, 587 chat lines went out through a shell): the mode chooses
 only the core set an engine holds directly (`core-sets.ts`) and its text; `tools.call` reaches every registered tool that can
-work here (`EVERY_MODE` and `ToolDef.anyMode` are gone). A tool that cannot work here is not listed: `phone.*` while no app
-phone is linked (`phone/linked.ts`) and adb is not installed on this PC (`phone/adb.ts installed()`; with adb and no phone on
+work here (`EVERY_MODE` and `ToolDef.anyMode` are gone). A tool that cannot work here is not listed – what it needs here is
+its own `ToolDef.worksWhen` (Einfach-Runde 2, point 12: a tool's facts – needs, `hideArgs`, `vaultArgs`, `worksWhen` – stand
+on the tool, never in a list of names): `phone.*` while no app
+phone is linked (`phone/linked.ts PHONE_LINKED`) and adb is not installed on this PC (`phone/adb.ts installed()`; with adb and no phone on
 the cable the driver says so; a mode that names `phone.*` keeps it, for setting adb up; no tracking process – a change in
 the attached ADB phones seen when adb runs anyway re-announces this PC's caps); the vector tools are offered with or
 without an embedding model (Quests-Runde 20.11.2026, §5.3). "My environment now" names the linked
@@ -1715,7 +1717,7 @@ family's keywords include sms, code, notification, authenticator, 2fa, otp) and 
 More-tools section opens with one line on how a dotted name is called on this engine (Claude Code: `mcp__workforce__` with
 the dots as two underscores, or `tools.call`; Codex, ACP and HTTP: the plain wire form). A call refused before it runs is
 journaled as a failed call with its reason – its arguments only for a tool the registry can name, only the keys its schema
-declares, minus `HIDDEN_ARGS`, and none of a tool with hidden arguments whose arguments were refused. Tool texts changed
+declares, its hidden ones masked (`journal.ts hiddenArgs`: its `hideArgs` and `vaultArgs`), and none of a tool with hidden arguments whose arguments were refused. Tool texts changed
 with it: `phone.say` opens with the ask, `phone.key` names the app phone's keys and that `notifications` shows what just
 arrived, `agents.split_tell` says a note wakes the origin for a whole turn, `computer.wait` and `computer.batch` exist and
 `ui_tree` passes its max through (up to 100) with how to get the rest; `media.speak` logs its error and hands it to the agent,

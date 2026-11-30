@@ -1,5 +1,8 @@
 // Tool interface: what agents can do, exposed identically to every engine (Codex dynamic tools, Claude/ACP agents
 // via the MCP hub, HTTP engines via function calling); an engine gets its core set directly (core-sets.ts), the rest via tools.call.
+// A tool's facts live on its definition (Einfach-Runde 2, point 12): its security needs, the arguments the journal hides
+// and the ones that go straight into the vault, and what must hold here for it to be offered – the registry, the gate and
+// tools.find read them from the tool, never from a list of names.
 // Owns: tool definition (with its security needs, security/needs.ts), call context, output shape and the argument schemas
 // several tools share.
 
@@ -119,10 +122,29 @@ export interface ActionDescription {
 /** 'device': only modes that work on a computer or browser (or name the tool). */
 export type ToolRequirement = 'device';
 
+/**
+ * What must hold on this device for a tool to be offered and run (phone.*: a linked phone or adb; feedback.report: Trust
+ * AI mode). One object shared by the tools it is about: the registry reads it once per offer for all of them.
+ */
+export interface WorksWhen {
+  /** True when the tool can work here now. */
+  here(services: RuntimeServices): boolean;
+  /** Why it cannot, for tools.find and a refused call (`name`: the tool, or a family as "phone.*"); absent: the plain reason. */
+  why?(name: string): string;
+  /** A mode that names the tool (not '*') keeps it offered while it cannot work – to set it up there. */
+  named?: true;
+}
+
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   category: ActionCategory;
   /** What a call needs from the security gate (security/needs.ts); every Autark tool declares it, a connector's gets appNeeds. */
   needs?: ToolNeeds;
+  /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). */
+  hideArgs?: readonly string[];
+  /** Arguments that go straight into the vault: the leak guard (secrets/guard.ts) leaves them as given. */
+  vaultArgs?: readonly string[];
+  /** What must hold here for the tool to be offered (absent: nothing – every tool works in every mode). */
+  worksWhen?: WorksWhen;
   /** Mode keys this tool is offered in (undefined = every mode). Masked, never removed mid-run. */
   modes?: string[];
   requires?: ToolRequirement;

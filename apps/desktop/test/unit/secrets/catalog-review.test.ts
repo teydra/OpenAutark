@@ -22,7 +22,6 @@ import { parseRouteFile } from '../../../src/runtime/secrets/file-format.ts';
 import { withoutSecretValues } from '../../../src/runtime/secrets/guard.ts';
 import { judgeTyped, typedText } from '../../../src/runtime/secrets/handles.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
-import { VAULT_ARGS } from '../../../src/runtime/tools/registry.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -87,7 +86,7 @@ test('secrets.save: its value passes the guard as given; another agent\'s secret
   const t = vaultSetup();
   const old = await t.vault.save({ label: 'Old', kind: 'password', value: OLD });
   const args = { name: `about ${OLD}`, description: 'x', value: `${OLD}x` };
-  const guarded = withoutSecretValues(t.vault, args, VAULT_ARGS.get('secrets.save'));
+  const guarded = withoutSecretValues(t.vault, args, tool('secrets.save').vaultArgs);
   assert.deepEqual(guarded, { name: `about secret://${old.id}`, description: 'x', value: `${OLD}x` }, 'the value stays as typed, the rest is redacted');
 
   const fresh = await tool('secrets.save').run({ name: 'New password', description: 'Mail', value: `${OLD}x`, kind: 'password' }, t.ctx());
