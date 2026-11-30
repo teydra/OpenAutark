@@ -54,7 +54,8 @@ export class Stamps {
 
   get(key: string): Stamp | undefined { return this.kv.get<Stamp>(NS, key); }
 
-  set(key: string, stamp: Stamp): void { this.kv.set(NS, key, stamp, this.clock.now()); }
+  /** `storedAt`: when it counts as stored (a catch-up sends what was stored after its cursor); now by default. */
+  set(key: string, stamp: Stamp, storedAt = this.clock.now()): void { this.kv.set(NS, key, stamp, storedAt); }
 
   drop(key: string): void { this.kv.delete(NS, key); }
 

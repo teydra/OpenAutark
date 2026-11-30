@@ -17,7 +17,7 @@
 // home, when this one does not; B-087: waiting ones at that PC's own link-up), so it wakes like for a local one. 22.11.2026: a PC that lacks rows from here (`owed`: this PC just started, or a batch for it did not go) gets them in a catch-up before any wake goes there – a wake that came before its line found nothing new there and was settled without a turn;
 // 07.11.2026: a message's wake is delivered there by the line's level (chat/delivery-route.ts deliverHandedOver: folded into the running turn, or that turn cut at its next step). A PC that joins the CEO's company retires its own
 // untouched first-run Manager once the company's agents are here. B-080: a SYSTEM.md or prompt review handed over from another PC is dropped – it belongs to the PC the agent runs on.
-// Owns: the outbox, batches, catch-up, the wake hand-over. Never: logs a row's content, runs an agent.
+// Owns: the outbox, catch-up (its calls, refusals and receipts: receipts.ts), the wake hand-over. Never: logs a row's content, runs an agent.
 
 import type { RuntimeServices, Wake, WakeRequest } from '../../contracts.ts';
 import type { EventName } from '../../../shared/api/events.ts';
@@ -29,6 +29,7 @@ import { homeElsewhere, isCeoPc, linkOf, links, onEmployeePc, ownWake, selfId } 
 import { compared, placeSchedules, readRow, TABLE, TABLES, upsert, type Apply, type Wire } from './tables.ts';
 import { hashOf, wins, type Stamp, type Stamps } from './stamps.ts';
 import { handOverTargets } from './takeover.ts'; // Umzug 21.11.2026
+import { Receipts } from './receipts.ts'; // Einfach-Runde 2, point 8: what the other PC confirmed, refused, or broke on
 
 /**
  * One row as it travels; `first`: part of a first link-up's history (it stays that when passed on); `origin`: the
@@ -53,26 +54,10 @@ const UNSENT: ReadonlyArray<readonly [string, string]> = [['files', '1'], ['acco
 /** A stored file's id (a sha256) in a row's text. */
 const FILE_ID = /\b[a-f0-9]{64}\b/g;
 const keyOf = (name: string) => TABLE.get(name)?.key ?? 'id';
-/** Characters of one call (the channel takes frames up to 8 MiB). */
-const MAX_CALL = 1_000_000;
 const PAGE = 200;
 const ORDER = new Map(TABLES.map((table, index) => [table.name, index]));
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
-
-function chunks(items: Item[]): Item[][] {
-  const out: Item[][] = [];
-  let current: Item[] = [];
-  let size = 0;
-  for (const item of items) {
-    const length = JSON.stringify(item).length;
-    if (current.length && size + length > MAX_CALL) { out.push(current); current = []; size = 0; }
-    current.push(item);
-    size += length;
-  }
-  if (current.length) out.push(current);
-  return out;
-}
 
 function valid(item: unknown): item is Item {
   const value = item as Item;
@@ -93,12 +78,14 @@ export class RowSync {
   private readonly moving = new Set<string>();
   private readonly holding = new Set<string>();
   private readonly owed = new Map<string, number>(); // linked PCs that lack rows from here, with how often a batch for them did not go
+  private readonly receipts: Receipts;
 
   /** `flushMs`: how long changes gather (FLUSH_MS; tests 0). */
   constructor(s: RuntimeServices, stamps: Stamps, flushMs = FLUSH_MS) {
     this.s = s;
     this.stamps = stamps;
     this.flushMs = flushMs;
+    this.receipts = new Receipts(s, stamps);
   }
 
   /** Stamps the rows that never travelled, then listens to the services' events, the settings (the stored files they name) and the due wakes; returns the off switch. */
@@ -228,14 +215,20 @@ export class RowSync {
 
   /** `peer` lacks `rows` rows from here (none: nothing changes); false, for the callers' result. */
   private owe(peer: string, rows: number): false { if (rows) this.owed.set(peer, (this.owed.get(peer) ?? 0) + 1); return false; }
-  /** Sends rows (in calls of at most MAX_CALL characters), then the wakes; false when a call failed (rows that did not go are owed). */
+  /** Sends rows in the calls receipts.ts cuts, then the wakes; false when a call failed (rows that did not go are owed) or, with wakes, a row was refused (it comes again at that PC's next catch-up; the wakes wait for it). */
   private async post(peer: string, items: Item[], wakes: WakeRequest[] = []): Promise<boolean> {
+    let batch: Item[] = [];
+    let refused = 0;
     try {
-      for (const chunk of chunks(items)) await this.s.devices.call(peer, 'sync.rows', { items: chunk });
+      for (batch of this.receipts.batches(peer, items)) refused += this.receipts.took(peer, batch, await this.s.devices.call(peer, 'sync.rows', { items: batch }));
+      batch = [];
       if (linkOf(new DevicesRepo(this.s.db).get(peer))?.kind === 'employee') noteSent(this.s.db, peer, items, this.s.clock.now()); // the statuses their PC has now
+      if (refused) this.owe(peer, refused); // they come again at its next catch-up, before any wake goes there
+      if (refused && wakes.length) return false;
       if (wakes.length) await this.s.devices.call(peer, 'sync.rows', { wakes }).catch((error: unknown) => { items = []; throw error; }); // the rows went
       return true;
     } catch (error) {
+      this.receipts.broke(peer, batch, !this.s.devices.online(peer));
       this.s.log.info('sync rows not sent', { peer, rows: items.length, error: errorText(error) });
       return this.owe(peer, items.length);
     }
@@ -247,6 +240,7 @@ export class RowSync {
     if (!link) return true;
     const self = selfId(this.s.db);
     const lacked = this.owed.get(peer);
+    this.receipts.from(peer, sinceAll); // what that PC confirmed from this cursor on is not sent again
     let ok = true;
     // B-087: a link that is gone gets no call (each would dial): the rest waits for the next link-up, the run incomplete.
     const up = () => this.s.devices.online(peer) || (ok = false);
@@ -293,8 +287,8 @@ export class RowSync {
 
   // ---------------------------------------------------------------- receiving
 
-  /** 'sync.rows' from a linked PC: its rows (applied when they win, then passed on) and wakes for agents that run here. */
-  async receive(params: unknown, from: string): Promise<{ ok: true; applied: number }> {
+  /** 'sync.rows' from a linked PC: its rows (applied when they win, then passed on) and wakes for agents that run here; `refused`: the rows that could not be applied (the sender sends them again, receipts.ts). */
+  async receive(params: unknown, from: string): Promise<{ ok: true; applied: number; refused?: string[] }> {
     const record = new DevicesRepo(this.s.db).get(from);
     const link = linkOf(record);
     if (!link) throw new WorkforceError('forbidden', 'This PC takes no rows from that PC.');
@@ -308,13 +302,14 @@ export class RowSync {
     items.sort(byOrder);
     const self = selfId(this.s.db);
     const applied: Array<{ item: Item; existed: boolean; ctx: Apply }> = [];
+    const refused: string[] = [];
     this.s.db.tx(() => {
       for (const item of items) {
         const ctx: Apply = { s: this.s, first: !person && item.first === true };
         if (scoped) markOrigin(this.s.db, item, from, this.s.clock.now());
         // From my other PC, with the employer it came from: marked even before this PC links that employer (the roster may come later).
         else if (link.kind === 'ceo' && typeof item.origin === 'string' && item.origin.length <= 200 && item.origin !== self) markOrigin(this.s.db, item, item.origin, this.s.clock.now());
-        const existed = this.apply(item, ctx, self, Boolean(record?.joinedAs));
+        const existed = this.apply(item, ctx, self, Boolean(record?.joinedAs), refused);
         if (existed !== undefined) applied.push({ item, existed, ctx });
       }
     });
@@ -332,7 +327,7 @@ export class RowSync {
     for (const { item } of applied) this.send(scoped ? { ...item, origin: from } : item, from);
     if ((record?.joinedAs === 'ceo' || scoped) && applied.some(({ item }) => item.t === 'agents' && item.first)) this.retireSeed(record?.pairedAt ?? this.s.clock.now());
     if (!person) for (const wake of Array.isArray(batch.wakes) ? batch.wakes : []) this.wakeHere(wake, from);
-    return { ok: true, applied: applied.length };
+    return { ok: true, applied: applied.length, ...(refused.length ? { refused } : {}) };
   }
 
   /**
@@ -359,8 +354,8 @@ export class RowSync {
     }
   }
 
-  /** Writes one row (or its removal) when it wins; returns whether it existed here, undefined when nothing changed. */
-  private apply(item: Item, ctx: Apply, self: string, joined: boolean): boolean | undefined {
+  /** Writes one row (or its removal) when it wins; returns whether it existed here, undefined when nothing changed (or it failed: into `refused`). */
+  private apply(item: Item, ctx: Apply, self: string, joined: boolean, refused: string[]): boolean | undefined {
     const table = TABLE.get(item.t)!;
     const key = `${item.t}/${item.id}`;
     const existed = Boolean(this.s.db.get(`SELECT 1 FROM ${table.name} WHERE ${keyOf(item.t)} = ?`, [item.id]));
@@ -387,7 +382,8 @@ export class RowSync {
         return existed;
       });
     } catch (error) {
-      this.s.log.warn('synced row not applied', { table: item.t, id: item.id, error: errorText(error) });
+      refused.push(`${item.t}/${item.id}`); // a message before its chat: it comes again (receipts.ts) – a wait, no warning
+      this.s.log.info('synced row refused, it comes again', { table: item.t, id: item.id, error: errorText(error) });
       return undefined;
     }
   }

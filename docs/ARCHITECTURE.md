@@ -2049,7 +2049,11 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   "online" that comes again while one runs (a link swap) ends it before its next step and runs it again at once from
   the same cursor – during its last step its wakes go once more on the new link right away and it runs again after
   it; a run whose link is gone stops between steps, and inside a step no further page is sent (rows, secrets, file
-  pages) – no dial per page; the cursor stays and the next link-up owes the rest. Clock (`stamps.ts`): one stamp per unit, last
+  pages) – no dial per page; the cursor stays and the next link-up owes the rest. Receipts (`receipts.ts`, Einfach-Runde
+  2): a `sync.rows` answer names the rows the receiver could not take (`refused`, e.g. a message before its chat); their
+  stamps are stored anew, so the next catch-up sends them again (at most 3 times); confirmed rows are not sent again for
+  the same cursor; after a broken call the next batch is half as big, and a single row that breaks the link twice is
+  named once and left out until a restart or its next change. Clock (`stamps.ts`): one stamp per unit, last
   writer wins; ties at 0 go to the joiner (a differing secret under a shared id is kept under a new id). Rows
   (`tables.ts`, `rows.ts`): stored files' metadata (`files` rows without refs and text preview), spaces, people, chats
   with members, agents (of the live state only "paused"), tasks, schedules, accounts (metadata; a CLI plan a PC found
