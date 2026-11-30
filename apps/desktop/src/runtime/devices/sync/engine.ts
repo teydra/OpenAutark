@@ -31,6 +31,8 @@ import { attachBackfill, backfill } from './backfill.ts';
 import { Gossip } from './gossip.ts';
 import { changed, stampExisting, stampLater, unitOf } from './local.ts';
 import { takeLists } from './lists.ts';
+import { LINKED_NS } from './health.ts';
+import { KvRepo } from '../../store/kv.ts';
 
 export { SEEN_METHOD, TELL_MS } from './gossip.ts';
 
@@ -304,6 +306,7 @@ export class SyncEngine {
       link.settle(true);
       this.tries.delete(link.peer.id);
       this.s.log.info('linked device caught up', { peer: link.peer.id, device: link.peer.device.n });
+      if (!link.peer.foreign) new KvRepo(this.s.db).set(LINKED_NS, String(link.peer.device.n), this.s.clock.now(), this.s.clock.now()); // STATUS.md: its last complete link-up (health.ts)
       this.onSteady?.(link.peer.id);
       this.flush(); // what gathered meanwhile goes now, with a claim
       backfill(this, link, undefined, fresh); // a member's chats it may lack from before it was in them (a fresh device just got them all)

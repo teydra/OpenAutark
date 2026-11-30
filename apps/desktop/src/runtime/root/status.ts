@@ -29,6 +29,7 @@ import { KvRepo } from '../store/kv.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { linkQuality } from '../devices/link-quality.ts';
+import { syncHealth } from '../devices/sync/health.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
@@ -65,6 +66,10 @@ export interface StatusFacts {
   boot?: { phase: string; attempts: number; lastError?: string; repair?: string };
   /** identity-sync P4: this device's number and its user's (runtime/numbers); {} while it has none. */
   numbers?: { device?: number; user?: number };
+  /** identity-sync P6: per device of the company how many changes its vector does not show yet, and its last complete link-up (devices/sync/health.ts). */
+  sync?: Array<{ name: string; behind: number; linkedAt?: number }>;
+  /** When these facts were gathered (the sync line's 'min ago'). */
+  now?: number;
   problems: Problem[];
 }
 
@@ -94,6 +99,14 @@ function engineLines(engines: NonNullable<StatusFacts['engines']>): StatusLine[]
     else okNames.push(account.name);
   }
   return fold(part, bad, okNames, (list) => `${list} signed in`);
+}
+
+/** One line for the version-vector sync: every device holds all, or which lag behind and since when they did not link up. */
+function syncLine(devices: NonNullable<StatusFacts['sync']>, now = Date.now()): StatusLine {
+  const behind = devices.filter((device) => device.behind > 0);
+  if (!behind.length) return line('ok', 'Sync', `every device holds every change (${names(devices.map((device) => device.name))})`);
+  const ago = (at?: number) => (at === undefined ? 'never linked up yet' : `last link-up ${Math.max(0, Math.round((now - at) / 60_000))} min ago`);
+  return line('waits', 'Sync', `${names(behind.map((device) => `${device.name}: up to ${device.behind} changes behind, ${ago(device.linkedAt)}`))} – it catches up by itself at its next link-up`);
 }
 
 function pcLines(pcs: NonNullable<StatusFacts['pcs']>): StatusLine[] {
@@ -172,6 +185,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.engines) out.push(...engineLines(facts.engines));
   if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'chat')} retry interrupted work by themselves`) : line('ok', 'Work waiting to retry', 'none'));
   if (facts.pcs?.length) out.push(...pcLines(facts.pcs));
+  if (facts.sync?.length) out.push(syncLine(facts.sync, facts.now));
   if (facts.meeting) out.push(meetingLine(facts.meeting));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
   if (facts.apps?.length) out.push(...appLines(facts.apps));
@@ -256,6 +270,8 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
     });
   });
   facts.retries = quiet(() => new KvRepo(s.db).list('redelivery').length);
+  facts.sync = quiet(() => syncHealth(s));
+  facts.now = now;
   facts.pcs = quiet(() => s.devices.list()
     .filter((device) => device.kind === 'pc' && !device.self && !device.revokedAt && device.status !== 'revoked' && device.status !== 'pairing')
     .map((device) => {
