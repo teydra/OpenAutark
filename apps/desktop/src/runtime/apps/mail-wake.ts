@@ -13,7 +13,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { appSource, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { personalAssistant } from '../day/assistant.ts';
-import type { Timers } from '../schedules/scheduler.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
 import type { NewMailInfo } from './connections.ts';
 import { appToolName, cleanServerText } from './tools-schema.ts';
 import type { Connector } from './types.ts';

@@ -16,6 +16,7 @@
 
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 import type { RuntimeServices, Scheduler } from '../contracts.ts';
 import type { Schedule, ScheduleSpec } from '../../shared/model/tasks.ts';
 import type { NextDueSink } from './next-due.ts';
@@ -27,15 +28,8 @@ export const MAX_TIMER_MS = 2 ** 31 - 1; // setTimeout overflows above this (~24
 /** How long the person's posts wait after a start, a resume or a clock jump: the sync brings the other PCs' news first. */
 export const SETTLE_MS = 60_000;
 
-export interface Timers {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
-
-const realTimers: Timers = {
-  set: (fn, ms) => { const handle = setTimeout(fn, ms); (handle as { unref?: () => void }).unref?.(); return handle; },
-  clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
+/** The one timer shape (shared/flow/timers.ts), still named here for the files that import it from this one. */
+export type { Timers };
 
 export type SchedulerDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'wakes' | 'chats' | 'tasks'>
   & Partial<Pick<RuntimeServices, 'host' | 'notifications' | 'log'>>;

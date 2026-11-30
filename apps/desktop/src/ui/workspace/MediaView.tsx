@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PathEntry } from '../../shared/api/methods-files.ts';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { openPath } from '../blocks/host.ts';
 import { Markdown } from '../blocks/markdown.tsx';
@@ -32,9 +33,6 @@ import { nameTab } from './pages.ts';
 import { PathMissing } from './PathMissing.tsx';
 import { useSpace } from './space.ts';
 import { useTimePosition } from './view-sync.ts';
-
-/** A file of a linked PC that could not be had is asked for again after this long. */
-const RETRY_MS = 5000;
 
 /** 17.11.2026: a stored text file's words – Markdown rendered, other text as it is (files.read, at most TEXT_VIEW_MAX). */
 function TextStage(props: { file: FileRef; kind: TextKind }) {
@@ -72,7 +70,8 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
     let alive = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const load = fileId ? rpc.call('files.get', { id: fileId }) : rpc.call('files.uploadPath', { path: path ?? '', ...onPc(device) });
-    const again = () => { if (alive && device) retry = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS); }; // that PC may be back by then
+    // A file of a linked PC that could not be had is asked for again on the one waiting rule (1 s doubling to 30 s): that PC may be back by then
+    const again = () => { if (alive && device) retry = setTimeout(() => setAttempt((n) => n + 1), againIn(attempt + 1, PACE.link)); };
     load.then((ref) => { if (!alive) return; setFailed(''); setFile(ref); nameTab(id, ref.name, space); }, (error: unknown) => {
       if (!alive) return;
       setFailed(errorText(error));

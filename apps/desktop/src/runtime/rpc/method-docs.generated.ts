@@ -403,7 +403,7 @@ export const TYPE_DOCS: Record<string, string> = {
   "SideViewSize": "interface SideViewSize { width: number; height: number }",
   "Space": "interface Space { id: string; name: string; kind: 'company' | 'brand' | 'private' | 'custom'; color?: string; sort: number; createdAt: number; archivedAt?: number; }",
   "SpanMark": "interface SpanMark { start: number; end: number; pct: number; alts: MarkAlt[] }",
-  "SpeechMeta": "interface SpeechMeta { live?: true; call?: string; } & interface SpeechMeta { source: 'windows' | 'endpoint'; }",
+  "SpeechMeta": "interface SpeechMeta { live?: true; call?: string; } & interface SpeechMeta { source: 'endpoint'; }",
   "SystemChat": "type SystemChat = 'todo' | 'customize' | 'inbox'",
   "TabPosition": "interface TabPosition { tab: string; fraction: number; line?: number; time?: number; from: string; }",
   "Task": "interface Task { id: string; kind: TaskKind; conversationId?: string; messageId?: string; parentId?: string; title: string; notes: string; status: TaskStatus; assigneeKind: AssigneeKind; assigneeId?: string; createdBy: string; priority: 0 | 1 | 2; at?: number; minutes?: number; doneWhen?: string; dependsOn?: string[]; widget?: UiBlock; waitingOn?: TaskWait; result?: TaskResult; ledger: TaskLedger; sort: number; rev: number; createdAt: number; updatedAt: number; completedAt?: number; assignedBy?: string; private?: boolean; spaceId?: string; origin?: Origin; files?: Attachment[]; }",

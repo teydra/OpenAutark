@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { CleanupTimers } from '../../../src/runtime/files/cleanup.ts';
+import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { BlobCleanup, graceFromEnv, reclaimerOf } from '../../../src/runtime/files/cleanup.ts';
 import { fileUses, firstUse, isBusy } from '../../../src/runtime/files/references.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
@@ -24,11 +24,11 @@ import { tempDir } from '../store/helpers.ts';
 
 const F = '```';
 
-class FakeTimers implements CleanupTimers {
+class FakeTimers implements Timers {
   armed: Array<{ fn: () => void; ms: number; id: number }> = [];
   private seq = 0;
-  setTimeout(fn: () => void, ms: number): unknown { const id = ++this.seq; this.armed.push({ fn, ms, id }); return id; }
-  clearTimeout(handle: unknown): void { this.armed = this.armed.filter((timer) => timer.id !== handle); }
+  set(fn: () => void, ms: number): unknown { const id = ++this.seq; this.armed.push({ fn, ms, id }); return id; }
+  clear(handle: unknown): void { this.armed = this.armed.filter((timer) => timer.id !== handle); }
   fire(): void {
     assert.equal(this.armed.length, 1, 'exactly one timer is armed');
     const [timer] = this.armed;

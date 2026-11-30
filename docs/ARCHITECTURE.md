@@ -120,7 +120,9 @@ removed <time>`, and a plain start then opens the next company); the only compan
 `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
 typed. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
 stages that backup's restore into the next free company folder (`portability/company.ts`). Every company runs the
-updater (16.11.2026, `main/desktop.ts`, `companyArgs`); one install runs at a time per PC (`updates/install-helper.ts`:
+updater (16.11.2026, `main/desktop.ts`, `companyArgs`); it checks at start, when its window gains focus (at most every
+15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per streak;
+`updates/update-service.ts`, 30.11.2026); one install runs at a time per PC (`updates/install-helper.ts`:
 the lock folder `%TEMP%\autark-install.lock`; a company that asks while it is held installs nothing, waits and restarts
 with `--updated --company=<id>`; on macOS the swap script restarts the company with `open -n … --args`); after an update
 it starts every other company whose run-state was running, the first included (`wakeCompanies`). A linked own PC's
@@ -394,8 +396,8 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   `messages.send` `clientId` names the message (`chat/message-repo.ts messageIdFor`: a message id is the id, any other
   key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
   id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored
-  by 0.3.20 or older (a random id, its key in `client_id`) is still recognised when its sender repeats it
-  (`MessageRepo.sent`). No answer is no
+  by 0.3.23 or older (a random id, its key in `client_id`) is still recognised when its sender repeats it
+  (`MessageRepo.sent`, bridge 0.3.24 `bridge/message-client-id.ts`). No answer is no
   failure (Einfach-Runde 29.11.2026: the phone said "not on a PC yet" for lines the PC had): the line keeps its clock and
   goes again after every reconnect and, while connected, after 5 s doubling to a minute – no warning, no "Send again".
 * **A chat's lines on a device** (Einfach-Runde 29.11.2026, `ui/lib/store.ts`): one list per chat is the only place a view
@@ -669,7 +671,7 @@ reminder is an agent's only "look again later"; a repeat lives in its spec, a pe
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
 exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`); an interval is stored anchored
 (`anchoredSpec`), so every PC computes the same runs – an older one without a start starts at its synced `createdAt`
-(bridge 0.3.21, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?, cancel?,
+(bridge 0.3.24, the release it ships in, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?, cancel?,
 notDone?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
 a note once is how an agent waits (it wakes with "I am awake again – at <set> I set this note for <time>: <note>",
 `fire.ts reminderNote`), `notDone` the heartbeat of §4.1; each result echoes the next runs. A schedule another PC fires
@@ -751,7 +753,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   done one at its end, a day-only one all-day; a move or removal changes the to-do's `at`), `calendar/add.ts` (a slot
   click: an appointment, or the person's line through `tasks.quickCreate`), `calendar/rules.ts` (conflicts, busy spans,
   free gaps), `day/assistant.ts` (the person's secretary or CEO assistant – sorts the line, §4.3), `day/keep-awake.ts`
-  (keep the PC awake for agent work after hours), `day/clock.ts` (the profile zone and the day settings). Settings:
+  (the one keep-awake rule and hold, 30.11.2026: `turns > 0 || (switch && (mains || (night && a wake before morning)))`;
+  main only reports mains/battery, `main/power-source.ts`), `day/clock.ts` (the profile zone and the day settings). Settings:
   `settings.json` `day` (work hours, `bufferMin`, `planAt` as the night's end, `aiHelps` for the line), `preferences.keepPcAwake` for the standby switch, and
   `calendar`. The day planner, the morning planner and briefing, the focus timer, learned estimates, "Handed off", the
   stale-asks tidy and the Next card are gone, with `day.plan/briefing/handedOff`, `day.add` and the keys
@@ -3215,7 +3218,9 @@ named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
 * **Three building blocks between parts** (Einfach-Runde 29.11.2026; owner: no fix built for one bug, one mechanism for
   the whole class). Whatever passes between parts is one of three things, and new code uses the shared block instead of
   its own: **waiting** before a next try is `againIn(tries, PACE.page | link | send | work)` (`shared/flow/again.ts` –
-  `first × 2^(tries−1)`, capped, a longer retry-after wins; replaced about twenty hand-made ladders and flat waits);
+  `first × 2^(tries−1)`, capped, a longer retry-after wins; replaced about twenty hand-made ladders and flat waits), and
+  the timer it waits on is `Timers` (`shared/flow/timers.ts`, tests pass fakes; shared starts no timer, so the real pair
+  is once per layer: `runtime/flow/timers.ts`, `main/timers.ts` with `timersOf` for main's optional `setTimer` hooks);
   **a chain** of ways – hearing, generating, searching, deciding – is `tryWays` (`runtime/flow/ways.ts`: skip with a
   reason, move on or stop per error, soft misses, per-way and total limits; after a stop the stopped way's own error is
   the answer; when no way works the caller turns the misses into a try later, never into a dead end; ways that may be
@@ -3242,6 +3247,9 @@ named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
   `services: () => RuntimeServices`. Test helpers live in `test/`, never in `src` (Quests-Runde 20.11.2026): ManualClock,
   MemoryLogger and nullLogger in `test/unit/fakes.ts`, memoryConnection in `test/unit/rpc/memory-connection.ts`,
   socketPair in `test/unit/devices/socket-pair.ts`.
+* **The update floor** (Einfach-Runde 2, 30.11.2026): an install updates from **0.3.21 or newer**; phones and linked
+  devices older than that are not served by compat code (the PC↔PC link has its own `LINK_FLOOR`). Code that only an
+  older version needs goes; a conversion that must stay a while lives in a bridge with its release.
 * **Bridges** (`runtime/bridge/*`): a one-time change for older data or PCs lives only in a bridge file whose leading
   comment names its release ("bridge 0.3.16"); `scripts/check-boundaries.mjs` warns two releases later, so it goes. One
   name per thing – no alias layers. Bridges are for structural changes (schema, IDs); **what an older version left
@@ -3277,7 +3285,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool` → `runtime/tools/guest.ts`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
-| Bridges (one-time, named by release) | `runtime/bridge/*` (`secure-web-1125.ts`) |
+| Bridges (one-time, named by release) | `runtime/bridge/*` (`interval-start-1129.ts`, `message-client-id.ts`) |
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*`, `ui/chat/TaskThread.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |

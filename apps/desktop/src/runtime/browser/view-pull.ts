@@ -11,6 +11,7 @@
 // Never: polls (change events and one-shot timers only), or keeps a listener, timer or watch after a pull ended.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 import {
   DEVICE_FRAME_GAP_MS, PULL_DEFAULT_BYTES, PULL_WAIT_MAX_MS,
   type BrowserFrame, type BrowserPartRequest, type BrowserPull, type BrowserPullRequest, type BrowserViewState,
@@ -30,17 +31,12 @@ const SENT_ENTRIES = 256;
 const MIN_WAIT_MS = 1000;
 const GONE = 'That picture is gone. Look again.';
 
-export interface PullTimers {
+/** The one timer pair (shared/flow/timers.ts) with the clock it is read against. */
+export interface PullTimers extends Timers {
   now(): number;
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
 }
 
-const REAL_TIMERS: PullTimers = {
-  now: () => Date.now(),
-  set: (fn, ms) => { const timer = setTimeout(fn, ms); (timer as { unref?: () => void }).unref?.(); return timer; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
+const REAL_TIMERS: PullTimers = { ...realTimers, now: () => Date.now() };
 
 export interface PullDeps {
   bus: Pick<RuntimeServices['bus'], 'on'>;

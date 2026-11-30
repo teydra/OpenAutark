@@ -12,7 +12,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { Timers } from '../../schedules/scheduler.ts';
+import type { Timers } from '../../../shared/flow/timers.ts';
 import { OAuthUnsupported, type AppKv, type AppOAuth, type OAuthStart } from '../types.ts';
 import { chooseScopes, discover, type AuthServer } from './discover.ts';
 import type { FetchLike } from './http.ts';

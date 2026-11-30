@@ -12,6 +12,7 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { WorkforceError } from '../shared/errors.ts';
 import { parseRange } from '../shared/files/serving.ts';
+import { timersOf, type TimerHooks } from './timers.ts';
 
 /** A hidden window (Electron in the app, a fake in tests). */
 export interface HiddenWindow {
@@ -23,12 +24,10 @@ export interface HiddenWindow {
 
 export type Serve = (request: Request) => Promise<Response>;
 
-export interface HiddenJobsDeps {
+export interface HiddenJobsDeps extends TimerHooks {
   /** A fresh hidden window whose session answers every request with `serve`. */
   open(serve: Serve): HiddenWindow;
   idleMs?: number;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 export const HIDDEN_IDLE_MS = 60_000;
@@ -100,17 +99,9 @@ export class HiddenJobs {
     this.close();
   }
 
-  setTimer(fn: () => void, ms: number): unknown {
-    if (this.deps.setTimer) return this.deps.setTimer(fn, ms);
-    const handle = setTimeout(fn, ms);
-    handle.unref?.();
-    return handle;
-  }
+  setTimer(fn: () => void, ms: number): unknown { return timersOf(this.deps).set(fn, ms); }
 
-  clearTimer(handle: unknown): void {
-    if (this.deps.clearTimer) this.deps.clearTimer(handle);
-    else clearTimeout(handle as ReturnType<typeof setTimeout>);
-  }
+  clearTimer(handle: unknown): void { timersOf(this.deps).clear(handle); }
 
   private scheduleIdle(): void {
     if (this.count > 0 || !this.current || this.closing) return;

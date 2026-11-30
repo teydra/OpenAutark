@@ -1,4 +1,5 @@
-// bridge 0.3.21 – one-time conversion of schedules that repeat on a plain interval with no start time (stored before the
+// bridge 0.3.24 (the release it first ships in; it was written 29.11.2026, after 0.3.23, and first said 0.3.21, which made the
+// boundaries check call it due before it ever ran) – one-time conversion of schedules that repeat on a plain interval with no start time (stored before the
 // scheduler anchored every interval, schedules/spec.ts anchoredSpec). Such a row computed its due times from whenever a
 // PC first placed it, so two PCs of the person's could fire it at different times – a different message id each, a post
 // sent twice. Its start is its synced createdAt: applied on every read of a schedule (schedules/repo.ts toSchedule) and

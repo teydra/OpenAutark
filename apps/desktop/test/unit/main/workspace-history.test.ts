@@ -8,7 +8,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BrowserHistory, MAX_HISTORY, historyAddress, readHistory, type HistoryTimers } from '../../../src/main/workspace-history.ts';
+import { BrowserHistory, MAX_HISTORY, historyAddress, readHistory } from '../../../src/main/workspace-history.ts';
+import type { Timers } from '../../../src/shared/flow/timers.ts';
 import type { TabFiles } from '../../../src/main/workspace-tabs.ts';
 
 function memory(initial?: string): TabFiles & { text?: string; writes: number } {
@@ -16,7 +17,7 @@ function memory(initial?: string): TabFiles & { text?: string; writes: number } 
   return files;
 }
 
-function manualTimers(): HistoryTimers & { run(): void; pending: number } {
+function manualTimers(): Timers & { run(): void; pending: number } {
   let queued: Array<() => void> = [];
   return {
     set: (run) => { queued.push(run); return queued.length; },

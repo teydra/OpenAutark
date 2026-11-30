@@ -22,7 +22,6 @@ import { FEEDBACK_IMAGE_TYPES } from '../../shared/model/feedback-delivery.ts';
 import type { FeedbackContext, FeedbackImageType } from '../../shared/model/feedback-delivery.ts';
 import { letterJson, REPORT_TOO_LARGE } from '../../shared/feedback/payload.ts';
 import { redactText } from '../../shared/secrets/redact-text.ts';
-import { entryImages } from './outbox.ts';
 import type { OutboxEntry, ReportLine } from './outbox.ts';
 
 declare const __FEEDBACK_RECEIVER__: { publicKey: string; project: string; apiKey: string } | null | undefined;
@@ -77,10 +76,10 @@ export async function sealWeb(publicKey: string, bytes: Uint8Array<ArrayBuffer>,
 /**
  * The letter's JSON bytes: the report as the team reads it (shared/feedback/payload.ts). context: what the window's runtime
  * added in time (its words with the vault blacked out, its log's diagnostics, its company); every text is redacted here again.
- * Only the images the page flattened are in it (entryImages: JPEG/PNG/WebP data URLs).
+ * Only the images the page flattened are in it (`images`: JPEG/PNG/WebP data URLs).
  */
 export function letterOf(entry: OutboxEntry, version: string, context?: Partial<FeedbackContext>): Uint8Array<ArrayBuffer> {
-  const images = entryImages(entry)
+  const images = (entry.images ?? [])
     .map((src) => /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(src))
     .filter((image): image is RegExpExecArray => image !== null && (FEEDBACK_IMAGE_TYPES as readonly string[]).includes(image[1]))
     .map((image) => ({ mime: image[1] as FeedbackImageType, base64: image[2] }));

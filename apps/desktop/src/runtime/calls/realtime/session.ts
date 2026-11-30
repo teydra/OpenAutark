@@ -19,6 +19,7 @@
 
 import { HUMAN_ID, newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import type { Timers } from '../../../shared/flow/timers.ts';
 import { REALTIME_MAX_CHUNK, TAKEN_OVER, callHolder, callRecord } from '../../../shared/model/call.ts';
 import type { CallDevice, RealtimeOut, RealtimePull } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
@@ -39,14 +40,12 @@ const PULL_MS = 25_000;
 const IDLE_MS = 60_000; // no device pull waiting for this long: the device is gone
 const MAX_MS = 60 * 60_000;
 
-export interface CallTimers { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void }
-
 export interface RealtimeDeps {
   services: () => RuntimeServices;
   /** The call rows: a session is part of its device's call. */
   log: CallLog;
   connect: SocketFactory;
-  timers: CallTimers;
+  timers: Timers;
   /** Tests: another engine than the account's adapter. */
   engine?(key: string, baseUrl: string | undefined): VoiceEngine;
   /** A session nobody pulls from ends after this (default 60 s). */

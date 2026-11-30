@@ -21,6 +21,7 @@ import type { Topic } from '../shared/api/protocol.ts';
 import { cursorColor, tilted } from '../shared/model/agent-cursor.ts';
 import type { MotionStep } from '../shared/model/pointer-motion.ts';
 import type { PointerPoint, PointerState } from '../shared/model/pointers.ts';
+import { timersOf, type TimerHooks } from './timers.ts';
 import { cursorScript } from './side-driver/cursor-script.ts';
 
 export const SCREEN_LOCAL = 'screen:local';
@@ -35,15 +36,13 @@ export interface CursorDisplay { id: number; bounds: { x: number; y: number; wid
 /** One display's overlay page: `run` evaluates one line there (after it loaded) and shows it again, `hide` hides it, `close` destroys it. */
 export interface CursorOverlay { run(line: string): void; hide(): void; close(): void }
 
-export interface ScreenCursorDeps {
+export interface ScreenCursorDeps extends TimerHooks {
   rpc: { on(event: 'pointers.changed', listener: (data: EventMap['pointers.changed']) => void): () => void; subscribe(topic: Topic): Promise<() => void> };
   platform: NodeJS.Platform;
   displays(): CursorDisplay[];
   /** Physical screen px to DIP (electron screen.screenToDipPoint). */
   toDip(point: { x: number; y: number }): { x: number; y: number };
   open(display: CursorDisplay): CursorOverlay;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 /** The overlay page's own lines on top of the drawer: drawAt (late draws skip what was travelled) and gone. */
@@ -145,10 +144,10 @@ export class ScreenCursor {
     this.overlays.clear();
   }
 
-  private setTimer(fn: () => void, ms: number): unknown { return this.deps.setTimer ? this.deps.setTimer(fn, ms) : setTimeout(fn, ms).unref(); }
+  private setTimer(fn: () => void, ms: number): unknown { return timersOf(this.deps).set(fn, ms); }
 
   private clearTimer(handle: unknown): void {
-    if (handle !== undefined) (this.deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>)))(handle);
+    if (handle !== undefined) timersOf(this.deps).clear(handle);
   }
 }
 

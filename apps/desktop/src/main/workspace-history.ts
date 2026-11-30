@@ -10,6 +10,7 @@
 // anything of an address it skipped.
 
 import { keptAddress, type HistoryEntry } from '../shared/api/workspace-browser.ts';
+import { realTimers, type Timers } from './timers.ts';
 import { NODE_FILES, type TabFiles } from './workspace-tabs.ts';
 
 export const MAX_HISTORY = 5000;
@@ -42,25 +43,19 @@ export function readHistory(text: string | undefined): HistoryEntry[] {
   return [...out.values()].sort((a, b) => a.at - b.at).slice(-MAX_HISTORY);
 }
 
-export interface HistoryTimers { set(run: () => void, ms: number): unknown; clear(handle: unknown): void }
-const NODE_TIMERS: HistoryTimers = {
-  set: (run, ms) => { const timer = setTimeout(run, ms); timer.unref?.(); return timer; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-
 export class BrowserHistory {
   /** Oldest first (Map order): a visit moves its address to the end. */
   private readonly entries = new Map<string, HistoryEntry>();
   private readonly file: string | undefined;
   private readonly files: TabFiles;
-  private readonly timers: HistoryTimers;
+  private readonly timers: Timers;
   private readonly now: () => number;
   private pending: unknown = null;
 
-  constructor(options: { file?: string; files?: TabFiles; timers?: HistoryTimers; now?: () => number } = {}) {
+  constructor(options: { file?: string; files?: TabFiles; timers?: Timers; now?: () => number } = {}) {
     this.file = options.file;
     this.files = options.files ?? NODE_FILES;
-    this.timers = options.timers ?? NODE_TIMERS;
+    this.timers = options.timers ?? realTimers;
     this.now = options.now ?? Date.now;
     for (const entry of this.file ? readHistory(this.files.read(this.file)) : []) this.entries.set(entry.url, entry);
   }

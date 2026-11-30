@@ -8,7 +8,7 @@ import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import type { SecretService } from '../contracts/safety.ts';
 import type { RootWatcher } from '../root/watcher.ts';
-import type { Timers } from '../schedules/scheduler.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
 import type { ToolDef } from '../tools/types.ts';
 import type { NewMailInfo } from './connections.ts';
 import type { AppKv, AppOAuth, McpConnectOptions, McpConnection, McpTarget } from './types.ts';

@@ -8,10 +8,11 @@
 // empty failed or platform-stopped rows of this PC's runs that their author answered later in the same chat (chat/lifecycle.ts).
 // Schlank 26.11.2026 (one id): a sender's clientId names the message itself (messageIdFor) – the same line given twice, to
 // this PC or to another one that syncs later, is one row with one id. The old client_id column is no longer written; it
-// is read only to recognise the repeat of a line an older version stored (sent).
+// is read only to recognise the repeat of a line 0.3.23 or older stored (sent, bridge/message-client-id.ts).
 // Never: emits events or assigns seq on its own (the service reserves seq in its transaction).
 
 import { createHash } from 'node:crypto';
+import { sentBefore } from '../bridge/message-client-id.ts';
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import { nul, opt, optNumber } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
@@ -75,14 +76,14 @@ export class MessageRepo {
   }
 
   /**
-   * The message a send with `clientId` made before: the row with its id (messageIdFor) – or, for a line stored by 0.3.20
-   * or older (a random id, the key in client_id), that row: a sender that repeats such a line across the update (a
-   * connector's resend, a phone's retry) still gets it back instead of a second line. Leaves with the client_id column.
+   * The message a send with `clientId` made before: the row with its id (messageIdFor) – or, for a line stored by 0.3.23
+   * or older (a random id, the key in client_id), that row (bridge/message-client-id.ts): a sender that repeats such a
+   * line across the update still gets it back instead of a second line.
    */
   sent(conversationId: string, clientId: string): Message | undefined {
     const known = this.get(messageIdFor(conversationId, clientId, 0));
     if (known) return known;
-    const row = this.db.get<Row>('SELECT * FROM messages WHERE conversation_id = ? AND client_id = ?', [conversationId, clientId]);
+    const row = sentBefore(this.db, conversationId, clientId);
     return row ? toMessage(row) : undefined;
   }
 

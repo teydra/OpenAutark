@@ -6,11 +6,12 @@
 // 16.11.2026 F16, apps/android phoneuse/*): the person's Pause holds until Continue, their ✕ ends it for the job; their
 // own taps and typing change nothing (owner 20.11.2026) – my next look shows the screen as it is. `say` puts the AI's
 // line or question (✓ / ✕) in the bubble. `open` with `app` opens an app by the name under its icon (Konrad 19.11.2026
-// guessed SimplySign's package twice); an app before that answers bad_request, which becomes OLD_APP_OPEN.
+// guessed SimplySign's package twice). An app below the update floor (0.3.21: before 0.3.15 no `say`, before 0.3.18 no
+// open by name) gets no words of its own – its refusal reaches the AI as it is (Einfach-Runde 2, 30.11.2026).
 // `say` with buttons (owner 19.11.2026) puts the AI's own labels there. When a run that used a phone is over
 // (run.upserted with its end), that phone hears 'done' and its bubble goes at once instead of lingering (owner 19.11.:
 // "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
-// The phone's refusals reach the AI in its own words; an app older than 0.3.15 that does not know `say` gets OLD_APP_SAY.
+// The phone's refusals reach the AI in its own words.
 // A type step brings back what the field reads afterwards (`text`, chat sweep 16.11.: extra words in a field show at once).
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
 // Owns: the attached phones, the request/answer pairing (its waiting steps: the one request/answer block,
@@ -31,12 +32,6 @@ export const APP_PHONE_TIMEOUT_MS = 20_000;
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
-
-/** What I read when the phone's app does not know `say` yet. */
-export const OLD_APP_SAY = 'The Autark app on this phone is older than 0.3.15; it updates itself in the app. Until then my phone steps work without a line or question in the bubble.';
-
-/** What I read when the phone's app does not open apps by name yet. */
-export const OLD_APP_OPEN = 'The Autark app on this phone opens apps by package only until its next update (it updates itself in the app). Until then I open the app with its package, or tap its icon in the app list.';
 
 /** What the phone says when phone use is not on yet (it shows the enable notification itself). */
 export const PHONE_USE_OFF = 'Phone use is off on this phone. The app showed the person a notification "Let the AI use this phone"; one tap opens Android\'s Accessibility settings (an app from outside the Play Store first needs Settings › Apps › Autark › ⋮ › Allow restricted settings). I try again once it is on.';
@@ -149,7 +144,7 @@ export class AppPhones implements PhoneDriver {
     await this.ask(this.pick(serial), 'swipe', { x1: Math.round(from.x), y1: Math.round(from.y), x2: Math.round(to.x), y2: Math.round(to.y), durationMs, ...between }, step);
   }
 
-  /** What the field reads after typing (`text`, cut on the phone) when the app tells it; an app before 0.3.15 does not. */
+  /** What the field reads after typing (`text`, cut on the phone) when the app tells it. */
   async type(serial: string | undefined, value: string, step?: PhoneStepOptions): Promise<string | undefined> {
     const result = await this.ask(this.pick(serial), 'type', { text: value }, step) as { text?: unknown } | undefined;
     return typeof result?.text === 'string' ? result.text.slice(0, FIELD_MAX) : undefined;
@@ -162,9 +157,7 @@ export class AppPhones implements PhoneDriver {
 
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<string> {
     const args = { ...(target.url ? { url: target.url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    const byName = Boolean(target.app && !target.url && !target.package);
-    const result = await this.ask(this.pick(serial), 'open', args, step)
-      .catch((error: unknown) => { throw byName && oldOpen(error) ? new WorkforceError('unavailable', OLD_APP_OPEN) : error; }) as { opened?: unknown } | undefined;
+    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown } | undefined;
     return typeof result?.opened === 'string' ? result.opened : (target.url ?? target.package ?? target.app ?? '');
   }
 
@@ -177,8 +170,7 @@ export class AppPhones implements PhoneDriver {
     const labels = buttons === undefined ? undefined : sayButtons(buttons);
     const asks = labels !== undefined;
     const own = labels?.length && !(labels.length === 1 && labels[0] === '✓') ? { buttons: labels } : {};
-    const result = await this.ask(device, 'say', { text: line, ...(asks ? { ask: true, ...own } : {}) }, step, asks ? APP_PHONE_ASK_TIMEOUT_MS : undefined)
-      .catch((error: unknown) => { throw oldApp(error) ? new WorkforceError('unavailable', OLD_APP_SAY) : error; }) as { answer?: unknown } | undefined;
+    const result = await this.ask(device, 'say', { text: line, ...(asks ? { ask: true, ...own } : {}) }, step, asks ? APP_PHONE_ASK_TIMEOUT_MS : undefined) as { answer?: unknown } | undefined;
     if (!asks) return { serial: device };
     const answer = typeof result?.answer === 'string' && result.answer ? result.answer.slice(0, PHONE_BUTTON_MAX) : 'none';
     return { serial: device, answer };
@@ -289,16 +281,6 @@ export function sayButtons(values: readonly string[]): string[] {
     if (label && !out.includes(label) && out.length < PHONE_SAY_BUTTONS_MAX) out.push(label);
   }
   return out;
-}
-
-/** An app before `open` by name answers it with bad_request "Give an http(s) link or a package name.". */
-function oldOpen(error: unknown): boolean {
-  return error instanceof WorkforceError && error.code === 'bad_request' && /link or a package name/i.test(error.message);
-}
-
-/** An app before 0.3.15 answers a say with bad_request "Unknown step say.". */
-function oldApp(error: unknown): boolean {
-  return error instanceof WorkforceError && error.code === 'bad_request' && /unknown step say/i.test(error.message);
 }
 
 const str = (value: unknown, max = 300) => (typeof value === 'string' && value ? value.slice(0, max) : undefined);

@@ -10,7 +10,7 @@
 // Owns: this seam and its shapes. Never: behaviour.
 
 import type { CalendarEvent, FreeBusy, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
-import type { Timers } from '../../schedules/scheduler.ts';
+import type { Timers } from '../../../shared/flow/timers.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
 import type { SourceOccurrence, SourceRows } from './apply.ts';
 import type { FetchFn } from './http.ts';

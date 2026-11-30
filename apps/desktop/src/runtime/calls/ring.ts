@@ -34,7 +34,7 @@ import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
 import { otherPerson } from './call-peer.ts';
 import { thisPc, writeCallRow } from './call-row.ts';
-import type { CallTimers } from './realtime/session.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
 
 export { RING_MS };
 
@@ -53,7 +53,7 @@ export interface Rung { callId: string; rowId: string; until: number; online: { 
 export interface RingsDeps {
   services: () => RuntimeServices;
   log: CallLog;
-  timers: CallTimers;
+  timers: Timers;
   /** Tests: the push service's fetch. */
   fetch?: PushFetch;
 }

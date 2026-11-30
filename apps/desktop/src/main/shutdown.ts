@@ -4,6 +4,7 @@
 // stopped the wake helper starts when the person quit and the runtime wrote its file (main/sleeper.ts).
 // Owns: the desktop quit request, step order and deadlines. Never imports Electron (the actions are injected).
 
+import { timersOf, type TimerHooks } from './timers.ts';
 import type { QuitBy } from '../shared/model/launch.ts';
 import { sleeperAtQuit } from './sleeper.ts';
 
@@ -29,19 +30,16 @@ export interface ShutdownStep {
   timeoutMs?: number; // default 5 s
 }
 
-export interface ShutdownOptions {
+export interface ShutdownOptions extends TimerHooks {
   log?(line: string): void;
   totalMs?: number; // overall cap, default 20 s
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 function bounded(promise: Promise<unknown>, ms: number, options: ShutdownOptions): Promise<'done' | 'timeout'> {
   return new Promise((resolve, reject) => {
-    const set = options.setTimer ?? ((fn: () => void, delay: number) => setTimeout(fn, delay));
-    const clear = options.clearTimer ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
-    const timer = set(() => resolve('timeout'), ms);
-    promise.then(() => { clear(timer); resolve('done'); }, error => { clear(timer); reject(error); });
+    const timers = timersOf(options);
+    const timer = timers.set(() => resolve('timeout'), ms);
+    promise.then(() => { timers.clear(timer); resolve('done'); }, error => { timers.clear(timer); reject(error); });
   });
 }
 

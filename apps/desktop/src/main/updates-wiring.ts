@@ -22,6 +22,7 @@ import path from 'node:path';
 import type { Device, UpdateAnswer } from '../shared/model/devices.ts';
 import type { SystemInfo, UpdateState } from '../shared/model/system.ts';
 import { WorkforceError } from '../shared/errors.ts';
+import { timersOf, type TimerHooks } from './timers.ts';
 import { runCommand, type LauncherDeps } from './launcher-tasks.ts';
 import { appBundleOf, macSelfUpdater, settleMacUpdate, type FeedFile } from './updates/mac-self-update.ts';
 import { UpdateService } from './updates/update-service.ts';
@@ -29,7 +30,7 @@ import type { Updater } from './updates/update-service.ts';
 import { allowInstallerRetry } from './updates/install-retry.ts';
 import { HELPER_LOG, installWithHelper, linuxHelper, spawnHelper, windowsHelper, type HelperLaunch } from './updates/install-helper.ts';
 
-export interface DesktopUpdatesDeps {
+export interface DesktopUpdatesDeps extends TimerHooks {
   updater: Updater;
   packaged: boolean;
   enabled: boolean; // false in test mode: never contacts GitHub
@@ -55,8 +56,6 @@ export interface DesktopUpdatesDeps {
   openExternal?(url: string): Promise<void>;
   log?(line: string): void;
   now?(): number;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 export const DRAFT_FLUSH_TIMEOUT_MS = 8000;
@@ -299,15 +298,14 @@ export class DesktopUpdates {
     return { state, stop: () => { if (watch) this.watchers.delete(watch); } };
   }
 
-  private timer(fn: () => void, ms: number): void {
-    if (this.deps.setTimer) this.deps.setTimer(fn, ms);
-    else setTimeout(fn, ms).unref?.();
-  }
+  private timer(fn: () => void, ms: number): void { timersOf(this.deps).set(fn, ms); }
   defer(): UpdateState { return this.service.defer(); }
   start(): void { this.service.start(); }
   dispose(): void { this.service.dispose(); }
-  setVisible(visible: boolean): void { this.service.setVisible(visible); }
-  checkIfDue(): void { void this.service.checkIfDue().catch(() => {}); }
+  /** The window gained focus: a check when the last one is old enough (update-service.ts FOCUS_GAP_MS). */
+  focused(): void { void this.service.focused().catch(() => {}); }
+  /** The system woke: a check shortly after (the network first). */
+  resumed(): void { this.service.resumed(); }
   /** F25: a linked own PC runs `version` (a newer one asks for one check now). */
   siblingVersion(version: string): void { this.service.siblingVersion(version); }
   /** F25: this start's notice says the install of `version` did not land here. */
@@ -369,8 +367,7 @@ export class DesktopUpdates {
       this.deps.log?.(`INSTALL FAILED: the app did not end within ${INSTALL_FILE_WATCHDOG_MS / 1000} s; the runtime resumes`);
       this.cancelInstall();
     };
-    if (this.deps.setTimer) this.deps.setTimer(fire, INSTALL_FILE_WATCHDOG_MS);
-    else setTimeout(fire, INSTALL_FILE_WATCHDOG_MS).unref?.();
+    this.timer(fire, INSTALL_FILE_WATCHDOG_MS);
   }
 
   private async prepareInstall(to?: string): Promise<void> {

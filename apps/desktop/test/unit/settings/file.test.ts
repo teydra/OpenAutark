@@ -153,28 +153,17 @@ test('an edit with comments, a trailing comma, a missing key and null applies; t
   assert.equal(h.json().day.bufferMin, 10);
 });
 
-test('legacy wake switches fold into the local PC preference and are removed on write', (t) => {
-  for (const [dayWake, pcWake, expected] of [
-    [true, true, true], [true, false, true], [false, true, true], [false, false, false],
-    [true, undefined, true], [false, undefined, false], [undefined, false, false], [undefined, undefined, true],
-  ]) {
-    const legacy = { day: { keepAwake: dayWake, aiHelps: false }, preferences: { keepPcAwake: pcWake, theme: 'dark' } };
-    const { settings, problems } = settingsFrom(legacy, defaults, defaults);
-    assert.deepEqual(problems, []);
-    assert.equal(settings.preferences.keepPcAwake, expected, JSON.stringify(legacy));
-    assert.equal(settings.preferences.theme, 'dark');
-    assert.equal(settings.day?.aiHelps, false);
-    assert.equal(Object.hasOwn(settings.day!, 'keepAwake'), false);
-  }
+test('the old day.keepAwake (before 0.3.21, below the update floor) is an unknown key: dropped, never folded in', (t) => {
+  const legacy = { day: { keepAwake: true, aiHelps: false }, preferences: { keepPcAwake: false, theme: 'dark' } };
+  const { settings, problems, dropped } = settingsFrom(legacy, defaults, defaults);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(dropped, ['day.keepAwake']);
+  assert.equal(settings.preferences.keepPcAwake, false, 'the one switch decides');
+  assert.equal(settings.day?.aiHelps, false, 'the rest of the section applies');
   const h = setup((_db, file) => writeFileSync(file, JSON.stringify({ day: { keepAwake: true }, preferences: { keepPcAwake: false } }), 'utf8'));
   t.after(h.done);
-  assert.equal(h.settings.get().preferences.keepPcAwake, true);
-  assert.equal(Object.hasOwn(h.json().day, 'keepAwake'), false, 'legacy key removed on first read');
-  h.settings.update({ preferences: { keepPcAwake: false } });
-  h.settings.close();
-  const again = h.make();
-  assert.equal(again.get().preferences.keepPcAwake, false, 'turning it off after migration survives a restart');
-  again.close();
+  assert.equal(h.settings.get().preferences.keepPcAwake, false);
+  assert.equal(Object.hasOwn(h.json().day, 'keepAwake'), false, 'the file is written again without it');
 });
 
 test('the comments are regenerated: a file without or with stale comments gets the current ones; the values stay', (t) => {

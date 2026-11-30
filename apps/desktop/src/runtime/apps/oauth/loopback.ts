@@ -11,7 +11,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { Timers } from '../../schedules/scheduler.ts';
+import { realTimers, type Timers } from '../../flow/timers.ts';
 import { safeCode } from './http.ts';
 
 /** The request and response parts the handler uses (node:http in the app, plain objects in tests). */
@@ -53,11 +53,6 @@ export const CALLBACK_PATH = '/callback';
 const HOST = '127.0.0.1';
 const SIGNED_IN = "You're signed in – you can close this tab.";
 const FAILED = 'Sign-in failed – go back to Autark.';
-
-const realTimers: Timers = {
-  set: (fn, ms) => { const handle = setTimeout(fn, ms); (handle as { unref?: () => void }).unref?.(); return handle; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
 
 const base64url = (bytes: Buffer) => bytes.toString('base64url');
 

@@ -3,15 +3,15 @@
 // makes a second row), holds it while there is no way to the mailbox and flushes it on the next try, oldest first; the draft
 // itself survives a reload. Einfach-Runde 29.11.2026: feedback goes one way – the outbox sends each entry with the one
 // command straight to the mailbox (a fake `send` and a fake store stand in for direct.ts and IndexedDB); no PC, no create/send
-// calls, no "saved" outcome. Owner 21.11.2026: an older build's entry with one `image` still goes with it; a kept draft's
-// photos come back, an older draft's boxes as covering pen lines.
+// calls, no "saved" outcome. Owner 21.11.2026: a kept draft's photos come back. Einfach-Runde 2 (the update floor 0.3.21):
+// what only builds up to 0.3.17 wrote (one `image`, a recording-only report, box marks, recordings) is no longer read.
 // Owns: these assertions. Never: a real IndexedDB, socket or runtime.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 import { EMPTY_DRAFT } from '../../../src/ui/feedback/draft.ts';
-import { FeedbackOutbox, OUTBOX_MAX_AGE_MS, WORDLESS_TEXT, draftOf, entryImages, newClientId, penMarks } from '../../../src/ui/feedback/outbox.ts';
+import { FeedbackOutbox, OUTBOX_MAX_AGE_MS, draftOf, newClientId, penMarks } from '../../../src/ui/feedback/outbox.ts';
 import type { OutboxEntry, Outcome } from '../../../src/ui/feedback/outbox.ts';
 
 function memoryKv(): KeyValue & { map: Map<string, unknown> } {
@@ -188,18 +188,13 @@ test('storage that throws never fails a report', async () => {
   assert.equal(mailbox.rows.size, 1);
   assert.equal(await outbox.loadDraft(), undefined);
 });
-test('the draft survives a reload, an empty one clears the key; an older draft\'s recordings stay behind', async () => {
+test('the draft survives a reload, an empty one clears the key', async () => {
   const kv = memoryKv();
   const { outbox } = fakeMailbox(kv);
   await outbox.saveDraft({ ...EMPTY_DRAFT, text: 'Half written', shot: 'data:image/jpeg;base64,QUJD', dictated: true, where: { view: '#/home' } });
   const kept = await outbox.loadDraft();
   assert.equal(kept?.text, 'Half written');
   assert.equal(kept?.dictated, true);
-  const take = { blob: new Blob([new Uint8Array([1, 2])], { type: 'audio/mp4' }), mime: 'audio/mp4', ms: 900 };
-  kv.map.set('feedback-draft', { at: 1_000_000, draft: { ...EMPTY_DRAFT, text: 'Older', audio: [take], withAudio: true } });
-  const older = await outbox.loadDraft();
-  assert.equal(older?.text, 'Older');
-  assert.equal(older && ('audio' in older || 'withAudio' in older), false);
   await outbox.saveDraft({ ...EMPTY_DRAFT, text: 'Half written', shot: 'data:image/jpeg;base64,QUJD', where: { view: '#/home' } });
   const again = await outbox.loadDraft();
   assert.deepEqual(again?.where, { view: '#/home' });
@@ -210,7 +205,7 @@ test('the draft survives a reload, an empty one clears the key; an older draft\'
   assert.equal(await (fakeMailbox(kv, 1 + OUTBOX_MAX_AGE_MS + 1).outbox).loadDraft(), undefined, 'a month-old draft is not brought back');
 });
 
-test('owner 21.11.2026: a kept draft\'s photos come back; photos alone are a draft; an older draft\'s box covers as a pen line', async () => {
+test('owner 21.11.2026: a kept draft\'s photos come back; photos alone are a draft; only pen marks are kept', async () => {
   const kv = memoryKv();
   const { outbox } = fakeMailbox(kv);
   const pen = { tool: 'pen' as const, width: 4, points: [[1, 1], [9, 9]] as [number, number][] };
@@ -219,34 +214,12 @@ test('owner 21.11.2026: a kept draft\'s photos come back; photos alone are a dra
   const kept = await outbox.loadDraft();
   assert.deepEqual(kept?.photos, [{ id: 'p1', src: 'data:image/jpeg;base64,QUJD', marks: [pen] }]);
   assert.equal(kept?.onStage, 'p1');
-  kv.map.set('feedback-draft', { at: 1_000_000, draft: { text: 'Before the update', shot: 'data:x', painted: 'data:flat', withShot: true, where: {}, marks: [{ tool: 'box', from: [30, 50], to: [10, 10] }, pen, { tool: 'blob' }] } });
-  const older = await outbox.loadDraft();
-  assert.deepEqual(older?.marks, [{ tool: 'pen', width: 40, points: [[10, 30], [30, 30]] }, pen], 'as tall as the box along its middle: its round ends cover it whole');
-  assert.deepEqual(older?.photos, []);
-  assert.equal(older?.onStage, null);
-  assert.equal(older && 'painted' in older, false);
+  kv.map.set('feedback-draft', { at: 1_000_000, draft: { text: 'Kept', shot: 'data:x', withShot: true, where: {}, marks: [pen, { tool: 'box', from: [30, 50], to: [10, 10] }, { tool: 'blob' }] } });
+  const other = await outbox.loadDraft();
+  assert.deepEqual(other?.marks, [pen], 'anything but a pen line is left out');
+  assert.deepEqual(other?.photos, []);
+  assert.equal(other?.onStage, null);
   assert.deepEqual(penMarks('nope'), []);
-  assert.deepEqual(entryImages({ image: 'data:a' }), ['data:a'], 'an older build\'s entry: its one image');
-  assert.deepEqual(entryImages({ images: ['data:a', 'data:b'] }), ['data:a', 'data:b']);
-  assert.deepEqual(entryImages({}), []);
-});
-
-test('review 20.11.2026: an older recording-only report is held for words – never sent with its placeholder, back in an empty form', async () => {
-  const kv = memoryKv();
-  const { mailbox, outbox } = fakeMailbox(kv);
-  const old = entry({ text: WORDLESS_TEXT, image: 'data:image/jpeg;base64,QUJD', at: 1_000_000 });
-  const later = entry({ text: 'Written after it', at: 1_000_001 });
-  await outbox.put(old);
-  await outbox.put(later);
-  assert.equal((await outbox.deliver(old)).kind, 'held');
-  const seen: string[] = [];
-  await outbox.flush((_outcome, done) => seen.push(done.text));
-  assert.deepEqual(seen, ['Written after it'], 'held for words, it blocks nothing behind it');
-  assert.equal(mailbox.calls.includes(old.clientId), false, 'the placeholder never goes out');
-  const back = await outbox.takeWordless();
-  assert.equal(back?.clientId, old.clientId);
-  const draft = draftOf(back!);
-  assert.equal(draft.text, '', 'the placeholder is no one\'s words');
-  assert.deepEqual(draft.photos.map((photo) => photo.src), ['data:image/jpeg;base64,QUJD'], 'an older entry\'s one image');
-  assert.equal(await outbox.takeWordless(), undefined, 'taken out of the outbox');
+  assert.deepEqual(draftOf(entry({ images: ['data:a', 'data:b'] })).photos.map((photo) => photo.src), ['data:a', 'data:b']);
+  assert.deepEqual(draftOf(entry({ images: undefined })).photos, []);
 });

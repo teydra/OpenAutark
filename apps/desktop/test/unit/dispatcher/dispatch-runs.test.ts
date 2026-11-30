@@ -1,6 +1,6 @@
 // Tests for the parts split out of the dispatcher (23.10. code size hygiene): the running turns
 // (agents/dispatch-runs.ts – the executor runs a microtask after start, the wakes are settled done
-// or released, the freed slot is handed on before the keep-awake lease follows, a crashed turn
+// or released, the freed slot is handed on (keeping awake follows the activity event: day/keep-awake.ts), a crashed turn
 // closes its run, live notes and activity rows, hooks of another run change nothing), the abort
 // kinds (the first kind decides, a Stop after an urgent cut makes it a stop, a shutdown keeps the
 // wakes, an urgent abort leaves a deferred boundary action). The slot FIFO (dispatch-slots.ts) is gone since 07.11.2026.
@@ -34,7 +34,6 @@ function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
   } as unknown as RuntimeServices;
   let turns!: RunningTurns;
   const live = {
-    awake: (on: boolean) => events.push(`awake:${on}`),
     emit: () => events.push(`emit:${turns.activity().map((row) => `${row.agentId}${row.note ? `:${row.note}` : ''}`).join(',')}`), // the running runs as announced
   } as unknown as LiveStatus;
   const ended: string[] = [];
@@ -47,7 +46,7 @@ function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
 
 const tom = { id: 'ag_tom' } as Agent;
 
-test('a turn runs a microtask after start, settles its wakes and hands the slot on before the lease', async () => {
+test('a turn runs a microtask after start, settles its wakes and hands the slot on', async () => {
   let release!: (outcome: TurnOutcome) => void;
   const requests: TurnRequest[] = [];
   const r = rig((request) => { requests.push(request); return new Promise((resolve) => { release = resolve; }); });
@@ -71,8 +70,8 @@ test('a turn runs a microtask after start, settles its wakes and hands the slot 
   release({ runId: entry.runId, status: 'done' });
   await entry.finished;
   assert.deepEqual(r.events, [
-    'awake:true', 'emit:ag_tom', 'emit:ag_tom:running tests',
-    'done:wk_1,wk_2', 'emit:', 'ended:ag_tom:running=false', 'awake:false',
+    'emit:ag_tom', 'emit:ag_tom:running tests',
+    'done:wk_1,wk_2', 'emit:', 'ended:ag_tom:running=false',
   ]);
   assert.equal(r.turns.size, 0);
 });

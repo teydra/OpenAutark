@@ -1,7 +1,7 @@
 // Texts of a failed update step (SM12): a failure names the updater call that failed (check or
 // download) or the restart; a failed manual-download open has its own text (manual-download.ts).
-// electron-updater reports one failure twice (an 'error' event and the rejected call): both get
-// the text of the call in flight, so a later failure never keeps an earlier failure's text.
+// electron-updater reports one failure twice (an 'error' event and the rejected call); the service takes the rejection
+// alone (update-service.ts failed()), with the text of that call, so a later failure never keeps an earlier one's text.
 // Owns: these texts and which one a failure gets. Never: changes the update state.
 
 import type { UpdateState } from '../../shared/model/system.ts';

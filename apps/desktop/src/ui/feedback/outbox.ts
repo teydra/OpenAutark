@@ -2,8 +2,8 @@
 // a company switch or a dead connection). Two things live in the page's one outbox (lib/outbox.ts):
 // - the draft (draft.ts) under 'feedback-draft', kept DRAFT_SAVE_MS after each change and restored on the next start;
 // - each report the person sent, under 'feedback:<clientId>', written BEFORE anything goes out. deliver() sends it with the one
-//   command (direct.ts sendReport: its text and its flattened images – an older build's entry has one `image`, entryImages –
-//   as one sealed row in the team's mailbox, document id = the clientId, so a lost answer never makes a second row) and deletes
+//   command (direct.ts sendReport: its text and its flattened images as one sealed row in the team's mailbox, document id =
+//   the clientId, so a lost answer never makes a second row) and deletes
 //   the entry once the row is there. A report that cannot go yet (no connection, the mailbox did not answer) stays ('held');
 //   it is flushed at start, on every (re)connect, when the device is online again and – by lib/outbox.ts's one loop, 5 s
 //   doubling to 60 s (Einfach-Runde 29.11.2026) – while it stays held. A report the mailbox or this page refuses for good is deleted
@@ -14,6 +14,8 @@
 // Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row. There is no route through a PC any more
 // (feedback.create / feedback.send are gone, nothing is "saved on the PC"): this outbox is the only place a report waits, and
 // the only list of reports a page has. One send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
+// Einfach-Runde 2 (30.11.2026, the update floor 0.3.21): what only builds up to 0.3.17 wrote is no longer read – an entry's
+// single `image`, a recording-only report held for words, a draft's box marks, its recordings and its flattened copy.
 // Owns: the outbox entries, the kept draft and their delivery. Never: sends a report without the person's Send, or keeps an
 // entry after the mailbox holds its row.
 
@@ -49,8 +51,6 @@ export interface OutboxEntry {
   client: string;
   /** The report's images in order (flattened JPEG data URLs: the person's black marks are painted in). */
   images?: string[];
-  /** An older build's entry: its one image (read by entryImages, never written). */
-  image?: string;
   /** The text is a dictation's transcript (owner 20.11.2026: a report carries words, never a recording). */
   dictated?: true;
   clientDiagnostics?: string;
@@ -75,48 +75,27 @@ export interface OutboxDeps {
   now(): number;
 }
 
-/**
- * Bridge 20.11.2026: an older build's report that had only its recording carries this text. A report is its words now,
- * so such an entry does not go out: it waits here (flush passes it by) until the form is empty at a start, then it comes
- * back there to be said in words (takeWordless) – or it goes after OUTBOX_MAX_AGE_MS.
- */
-export const WORDLESS_TEXT = '(dictation not transcribed)';
-export const wordless = (entry: Pick<OutboxEntry, 'text'>): boolean => entry.text === WORDLESS_TEXT;
-
 function validEntry(value: unknown): value is OutboxEntry {
   const entry = value as Partial<OutboxEntry> | null;
   return !!entry && typeof entry.clientId === 'string' && typeof entry.at === 'number' && typeof entry.text === 'string';
 }
 
-/** An entry's images in order: `images`, or an older build's one `image`. */
-export function entryImages(entry: Pick<OutboxEntry, 'images' | 'image'>): string[] {
-  return entry.images ?? (entry.image ? [entry.image] : []);
-}
-
 /** A refused report's content as a draft again (its words, its images as photos – their marks are in them – and crash report). */
 export function draftOf(entry: OutboxEntry): FeedbackDraft {
-  const words = entry.text === CRASH_ONLY_TEXT || entry.text === WORDLESS_TEXT ? '' : entry.text;
-  const photos: DraftPhoto[] = entryImages(entry).map((src, index) => ({ id: `${entry.clientId}-${index}`, src, marks: [] }));
+  const words = entry.text === CRASH_ONLY_TEXT ? '' : entry.text;
+  const photos: DraftPhoto[] = (entry.images ?? []).map((src, index) => ({ id: `${entry.clientId}-${index}`, src, marks: [] }));
   return {
     ...EMPTY_DRAFT, text: words, photos, where: entry.where, dictated: entry.dictated === true,
     ...(entry.clientDiagnostics ? { diagnostics: entry.clientDiagnostics } : {}),
   };
 }
 
-/**
- * A kept draft's marks as pen lines. An older build's box ({ from, to }, the person's tool until 21.11.2026) becomes one
- * pen line as thick as the box is tall along its middle – its round ends cover the box whole, so nothing it hid shows.
- */
+/** A kept draft's pen marks (anything else in the list is left out). */
 export function penMarks(marks: unknown): PaintMark[] {
   if (!Array.isArray(marks)) return [];
-  return marks.flatMap((mark): PaintMark[] => {
-    const m = mark as { tool?: unknown; width?: unknown; points?: unknown; from?: [number, number]; to?: [number, number] };
-    if (m?.tool === 'pen' && Array.isArray(m.points) && typeof m.width === 'number') return [m as PaintMark];
-    if (m?.tool !== 'box' || !Array.isArray(m.from) || !Array.isArray(m.to)) return [];
-    const [left, right] = [Math.min(m.from[0], m.to[0]), Math.max(m.from[0], m.to[0])];
-    const [top, bottom] = [Math.min(m.from[1], m.to[1]), Math.max(m.from[1], m.to[1])];
-    const middle = (top + bottom) / 2;
-    return [{ tool: 'pen', width: Math.max(1, bottom - top), points: [[left, middle], [right, middle]] }];
+  return marks.filter((mark): mark is PaintMark => {
+    const m = mark as { tool?: unknown; width?: unknown; points?: unknown } | null;
+    return m?.tool === 'pen' && Array.isArray(m.points) && typeof m.width === 'number';
   });
 }
 
@@ -146,8 +125,8 @@ export class FeedbackOutbox {
       this.onOutcome(outcome, entry);
       return outcome.kind === 'refused' ? 'refused' : 'sent';
     }, {
-      // an entry on its way already (the form's own Send), or held for words, is passed by; the old ones are deleted
-      list: async () => (await this.pending()).filter((entry) => !this.busy.has(entry.clientId) && !wordless(entry)),
+      // an entry on its way already (the form's own Send) is passed by; the old ones are deleted
+      list: async () => (await this.pending()).filter((entry) => !this.busy.has(entry.clientId)),
       connected: deps.retries ?? (() => true),
     });
   }
@@ -170,7 +149,7 @@ export class FeedbackOutbox {
 
   /** Sends one entry (see the header); never two deliveries of the same entry at once. */
   async deliver(entry: OutboxEntry): Promise<Outcome> {
-    if (this.busy.has(entry.clientId) || wordless(entry)) return { kind: 'held' };
+    if (this.busy.has(entry.clientId)) return { kind: 'held' };
     this.busy.add(entry.clientId);
     try {
       try {
@@ -198,13 +177,6 @@ export class FeedbackOutbox {
     this.delivery.start();
   }
 
-  /** A held wordless entry (an older build's recording-only report), taken out of the outbox to go back into the form. */
-  async takeWordless(): Promise<OutboxEntry | undefined> {
-    const entry = (await this.pending()).find(wordless);
-    if (entry) await this.remove(entry.clientId);
-    return entry;
-  }
-
   remove(clientId: string): Promise<void> {
     return this.box.remove(clientId);
   }
@@ -219,9 +191,8 @@ export class FeedbackOutbox {
     const value = await this.box.run((kv) => kv.get(DRAFT_KEY)) as { at?: unknown; draft?: Partial<FeedbackDraft> } | undefined;
     const draft = value?.draft;
     if (!draft || typeof value.at !== 'number' || this.deps.now() - value.at > OUTBOX_MAX_AGE_MS || typeof draft.text !== 'string') return undefined;
-    const { audio: _recordings, withAudio: _box, painted: _flat, ...words } = draft as Partial<FeedbackDraft> & { audio?: unknown; withAudio?: unknown; painted?: unknown }; // an older draft's recordings stay behind
     const kept: FeedbackDraft = {
-      ...EMPTY_DRAFT, ...words, marks: penMarks(draft.marks),
+      ...EMPTY_DRAFT, ...draft, marks: penMarks(draft.marks),
       photos: Array.isArray(draft.photos) ? draft.photos.map((photo) => ({ ...photo, marks: penMarks(photo.marks) })) : [],
     };
     return isEmptyDraft(kept) ? undefined : kept;
@@ -279,10 +250,6 @@ export function startFeedbackOutbox(): Promise<void> {
   restored = (async () => {
     const kept = await feedbackOutbox.loadDraft();
     if (kept && isEmptyDraft(feedbackDraft.peek())) feedbackDraft.value = kept;
-    if (isEmptyDraft(feedbackDraft.peek())) { // an older recording-only report comes back to be said in words
-      const held = await feedbackOutbox.takeWordless();
-      if (held) feedbackDraft.value = draftOf(held);
-    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     effect(() => {
       const draft = feedbackDraft.value;

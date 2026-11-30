@@ -25,7 +25,8 @@ test('speechMeta: a known source and `live`; nothing else is kept', () => {
   assert.equal(speechMeta(null), undefined);
   assert.deepEqual(speechMeta({ source: 'endpoint', unsure: [{ text: 'x' }], confidence: 0.5, heard: 'y' }), { source: 'endpoint' });
   assert.deepEqual(speechMeta({ source: 'endpoint', live: true }), { source: 'endpoint', live: true });
-  assert.deepEqual(speechMeta({ source: 'windows', live: 'yes' }), { source: 'windows' }, 'an older client');
+  assert.deepEqual(speechMeta({ source: 'endpoint', live: 'yes' }), { source: 'endpoint' }, 'live only when true');
+  badRequest(() => speechMeta({ source: 'windows' })); // no 0.3.x client sent it (Einfach-Runde 2: the update floor is 0.3.21)
   badRequest(() => speechMeta('spoken'));
   badRequest(() => speechMeta({ source: 'browser' }));
   badRequest(() => speechMeta([]));

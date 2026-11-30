@@ -22,7 +22,7 @@ import type {
 import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CalendarSources } from '../../contracts/calendar.ts';
-import type { Timers } from '../../schedules/scheduler.ts';
+import { realTimers, type Timers } from '../../flow/timers.ts';
 import { SourceRows } from './apply.ts';
 import { CaldavCalendar } from './caldav/index.ts';
 import { GoogleMirror } from './google-mirror.ts';
@@ -54,11 +54,6 @@ const BEFORE_DAYS = 7;
 const AFTER_DAYS = 60;
 const START_DELAY_MS = 4_000;
 const FRESH_MS = 30_000;
-
-const realTimers: Timers = {
-  set: (fn, ms) => { const handle = setTimeout(fn, ms); (handle as { unref?: () => void }).unref?.(); return handle; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
 
 /** A room's calendar owner (members.ts roomId). */
 const isRoom = (ownerId: string): boolean => /^room:[a-z0-9-]{1,60}$/.test(ownerId);

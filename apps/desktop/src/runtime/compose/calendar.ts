@@ -1,5 +1,6 @@
 // Composition of the Tasks page's calendar (B-041, Quests round 20.11.2026): the calendar (events, to-dos with a time),
-// the connected sources on RuntimeServices, plus the keep-awake hold (the person's line is tasks/quick.ts, no service). Every part
+// the connected sources on RuntimeServices, plus the one keep-awake hold (day/keep-awake.ts: turns, the switch on mains, queued
+// night work) (the person's line is tasks/quick.ts, no service). Every part
 // gets the late-bound services record `s` and picks what it needs; start() subscribes listeners and arms timers,
 // stopCalendar(s) undoes it in reverse order at shutdown. B-078 (D20): the peer method 'calendar.ask'
 // (calendar/linked.ts) opens on the mesh's extension point to every link kind – linked PCs ask this PC for its person's

@@ -9,10 +9,19 @@
 // B-080: the drain names the version it installs (prepareInstall(to)), so the next start says whether it landed.
 // F25 (16.11.2026): a linked own PC on a newer version asks for one throttled check (siblingVersion); a version whose
 // install did not land here (installFailed) is neither downloaded nor restarted for by itself again – a click still does.
-// Owns: UpdateState, check/download/install/apply/defer, the automatic-restart countdown.
+// Einfach-Runde 2 (30.11.2026, owner: "checking when the window comes to the foreground is enough"): before, every company
+// checked every minute while its window was open – 98 % of main.log. Now a check runs at start, when the window gains
+// focus (at most once per FOCUS_GAP_MS), WAKE_DELAY_MS after a wake, when a linked device runs a newer version, and once
+// every CHECK_INTERVAL_MS in the background – a PC whose window nobody opens must still update (below the identity
+// rebuild's version floor it stops syncing). Failed checks widen the gap on the work pace (againIn, 15 → 30 min) for the
+// focus and the background retry. A failure has one path (the rejected call; the updater's 'error' event only while no
+// call runs), and the log keeps only news: an update found, the first failed check of a streak and its recovery, a
+// download/restart failure, the install steps, and checks a person asked for.
+// Owns: UpdateState, check/download/install/apply/defer, when to check, the automatic-restart countdown.
 // Never: imports electron or electron-updater (updater and browser opener are injected), never
 // relaunches without prepareInstall() having drained the app.
 
+import { PACE, againIn } from '../../shared/flow/again.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
 import { failureText, MESSAGES, type UpdaterCall } from './failures.ts';
@@ -62,10 +71,20 @@ export interface UpdateServiceOptions extends TimerHooks {
   log?(line: string): void;
 }
 
+/** A linked device's newer version checks unless a check ran this recently. */
 export const CHECK_THROTTLE_MS = 30_000;
-export const CHECK_INTERVAL_VISIBLE_MS = 60_000; // B-023: every minute while the window is open
-export const CHECK_INTERVAL_HIDDEN_MS = 15 * 60_000; // tray only: rarer (CPU/network on the 8 GB PC)
+/** A window that gains focus checks when the last check is this old (longer after failures: gap()). */
+export const FOCUS_GAP_MS = 15 * 60_000;
+/** The slow background check after a good one, window open or not. */
+export const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
+/** After a wake the check waits this long: the network comes back a few seconds after the system. */
+export const WAKE_DELAY_MS = 30_000;
 export const INSTALL_WATCHDOG_MS = 20_000;
+
+/** Who started a check: a person (apply, another device's Update button – logged) or a trigger (quiet unless news). */
+type CheckBy = 'person' | 'background';
+/** States worth a log line when reached (checking, current and error say nothing new by themselves). */
+const LOGGED_STATES: ReadonlySet<string> = new Set(['downloading', 'downloaded', 'installing']);
 
 export class UpdateService {
   private readonly updater: Updater;
@@ -78,7 +97,8 @@ export class UpdateService {
   private pendingDownload = false;
   private deferred = false;
   private lastCheck = -Infinity;
-  private visible = true;
+  /** Checks that failed in a row (0 after a good one): widens the gap, keeps a streak to one log line. */
+  private failures = 0;
   private evaluating = false;
   private disposed = false;
   /** F25: the version whose install did not land here (this start's notice) – a click installs it, nothing else does. */
@@ -110,21 +130,18 @@ export class UpdateService {
   get state(): UpdateState { return { ...this.value }; }
   private get active(): boolean { return !this.disposed && this.options.packaged && this.options.enabled; }
 
-  /** Arms the first check (shortly after start) and the recurring check timer. */
+  /** Arms the first check (shortly after start); every check arms the next background one. */
   start(firstDelayMs = 3000): void { if (this.active) this.armCheck(firstDelayMs); }
 
   dispose(): void { this.disposed = true; this.timers.clear('check'); this.timers.clear('restart'); this.timers.clear('install'); }
 
-  /** Window shown/hidden: changes the check interval (focus/resume also call checkIfDue). */
-  setVisible(visible: boolean): void {
-    if (this.visible === visible) return;
-    this.visible = visible;
-    if (this.active && this.timers.has('check')) this.armCheck(this.interval());
+  /** A window gained focus: checks when the last check is at least gap() old, else nothing. */
+  focused(): Promise<UpdateState> {
+    return this.active && this.timers.now() - this.lastCheck >= this.gap() ? this.run('background') : Promise.resolve(this.state);
   }
 
-  checkIfDue(): Promise<UpdateState> {
-    return this.timers.now() - this.lastCheck < CHECK_THROTTLE_MS ? Promise.resolve(this.state) : this.check();
-  }
+  /** The system woke from sleep: the background check moves to WAKE_DELAY_MS from now (a check before it replaces it). */
+  resumed(): void { if (this.active) this.armCheck(WAKE_DELAY_MS); }
 
   /**
    * F25 (16.11.2026): another of the person's PCs runs `version`. Newer than this app, it asks for one check now (within
@@ -135,7 +152,7 @@ export class UpdateService {
     if (!this.active || this.hinted.has(version) || compareAppVersions(version, this.options.version) <= 0) return;
     this.hinted.add(version);
     this.options.log?.('a linked PC runs a newer version; checking for the update');
-    void this.checkIfDue().catch(() => {});
+    if (this.timers.now() - this.lastCheck >= CHECK_THROTTLE_MS) void this.run('background').catch(() => {});
   }
 
   /**
@@ -151,13 +168,20 @@ export class UpdateService {
     return version === undefined || version !== this.failedVersion;
   }
 
-  async check(): Promise<UpdateState> {
+  /** A check a person asked for (the update control's retry, another device's Update button): runs now, says its result in the log. */
+  check(): Promise<UpdateState> { return this.run('person'); }
+
+  private async run(by: CheckBy): Promise<UpdateState> {
     if (!this.active || this.busy || ['downloading', 'downloaded', 'installing'].includes(this.value.status)) return this.state;
     this.busy = true;
     this.running = 'check';
     this.lastCheck = this.timers.now();
-    try { await this.updater.checkForUpdates(); } catch { this.onEvent('error', undefined); } finally { this.busy = false; this.running = undefined; }
-    this.armCheck(this.interval());
+    let ok = true;
+    try { await this.updater.checkForUpdates(); } catch (error) { ok = false; this.failed('check', error, by); } finally { this.busy = false; this.running = undefined; }
+    if (ok && this.failures > 0) this.options.log?.(`update check works again after ${this.failures} failed`);
+    if (ok) this.failures = 0;
+    if (ok && by === 'person') this.options.log?.(`update check asked: ${this.value.status}${this.value.availableVersion ? ` ${this.value.availableVersion}` : ''}`);
+    this.armCheck(this.next());
     if (this.pendingDownload) {
       this.pendingDownload = false;
       await this.download();
@@ -170,7 +194,7 @@ export class UpdateService {
     this.busy = true;
     this.running = 'download';
     this.emit({ status: 'downloading', percent: 0, message: undefined, failure: undefined });
-    try { await this.updater.downloadUpdate(); } catch { this.onEvent('error', undefined); } finally { this.busy = false; this.running = undefined; }
+    try { await this.updater.downloadUpdate(); } catch (error) { this.failed('download', error); } finally { this.busy = false; this.running = undefined; }
     if (this.state.status === 'downloaded') void this.evaluateRestart(); // 'update-downloaded' came while busy
     return this.state;
   }
@@ -222,7 +246,7 @@ export class UpdateService {
       }
       this.startInstaller();
     } catch (error) {
-      this.onEvent('error', error);
+      this.failed(undefined, error);
       throw new Error('Could not restart to update. Please try again.');
     } finally {
       this.busy = false;
@@ -274,6 +298,7 @@ export class UpdateService {
     if (event === 'manual-only') this.emit({ automaticInstall: false });
     if (event === 'checking-for-update' && !this.value.availableVersion) this.emit({ status: 'checking', message: undefined, failure: undefined });
     if (event === 'update-available') {
+      if (info.version !== this.value.availableVersion) this.options.log?.(`update available: ${info.version ?? 'unknown version'}`);
       this.emit({ status: 'available', message: undefined, failure: undefined, availableVersion: info.version });
       if (this.options.autoDownload() && this.value.automaticInstall && this.automaticFor(info.version)) this.pendingDownload = true;
     }
@@ -283,26 +308,37 @@ export class UpdateService {
       this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined });
       queueMicrotask(() => { void this.evaluateRestart(); });
     }
-    if (event === 'error') {
-      this.pendingDownload = false;
-      const installing = this.value.status === 'installing';
-      if (installing) this.deferred = true; // never loop into a second automatic attempt
-      if (installing) this.updater.resetInstallAttempt?.();
-      if (installing) this.options.cancelInstall?.(); // asynchronous installer errors must undo the drain too
-      this.timers.clear('install');
-      if (this.running === 'check' && this.value.status === 'available') return; // the found update stays offered
-      const failure = installing ? 'restart' : this.running ?? (this.value.status === 'downloading' ? 'download' : this.value.failure ?? 'check');
-      const code = (value as { code?: unknown } | null)?.code;
-      this.options.log?.(`update ${failure} failed${typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? ` (${code})` : ''}`);
-      this.emit({ status: installing ? 'downloaded' : 'error', failure, restartAt: undefined, message: installing ? MESSAGES.restart : failureText(this.running, this.value) });
-    }
+    // The updater reports a failed call twice (this event and the rejected call): the call's rejection is the one path.
+    // Only a report while no call runs (an installer that fails after quitAndInstall) comes this way.
+    if (event === 'error' && !this.running) this.failed(undefined, value);
+  }
+
+  /**
+   * The one error path: a rejected check or download (`call`), or a failure while none runs (the restart, an installer).
+   * A failed background check is logged once per streak (the recovery in run()); everything else is logged each time.
+   */
+  private failed(call: UpdaterCall | undefined, error: unknown, by: CheckBy = 'background'): void {
+    if (this.disposed) return;
+    this.pendingDownload = false;
+    const installing = this.value.status === 'installing';
+    if (installing) this.deferred = true; // never loop into a second automatic attempt
+    if (installing) this.updater.resetInstallAttempt?.();
+    if (installing) this.options.cancelInstall?.(); // asynchronous installer errors must undo the drain too
+    this.timers.clear('install');
+    if (call === 'check') this.failures += 1;
+    const failure = installing ? 'restart' : call ?? (this.value.status === 'downloading' ? 'download' : this.value.failure ?? 'check');
+    const code = (error as { code?: unknown } | null | undefined)?.code;
+    const quiet = call === 'check' && by === 'background' && this.failures > 1;
+    if (!quiet) this.options.log?.(`update ${failure} failed${typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? ` (${code})` : ''}`);
+    if (call === 'check' && this.value.status === 'available') return; // the found update stays offered
+    this.emit({ status: installing ? 'downloaded' : 'error', failure, restartAt: undefined, message: installing ? MESSAGES.restart : failureText(call, this.value) });
   }
 
   private startInstaller(): void {
     // If the process survives quitAndInstall, the download stays and the action re-enables.
     this.timers.set('install', () => {
       if (this.value.status !== 'installing') return;
-      this.onEvent('error', undefined);
+      this.failed(undefined, undefined);
     }, INSTALL_WATCHDOG_MS);
     this.options.log?.('update installer requested: silent, run after install');
     this.updater.quitAndInstall(true, true); // silent, relaunch afterwards (Windows/Linux: install-helper.ts, Mac: mac-self-update.ts)
@@ -324,17 +360,23 @@ export class UpdateService {
 
   private async gateOpen(): Promise<boolean> { return evaluateGate(await this.gateInput()).action === 'restart'; }
 
-  private interval(): number { return this.visible ? CHECK_INTERVAL_VISIBLE_MS : CHECK_INTERVAL_HIDDEN_MS; }
+  /** The least time between a check and a focus's check: FOCUS_GAP_MS, after failures `max(gap, againIn(failures, PACE.work))`. */
+  private gap(): number { return this.failures > 0 ? Math.max(FOCUS_GAP_MS, againIn(this.failures, PACE.work)) : FOCUS_GAP_MS; }
 
+  /** The next background check: CHECK_INTERVAL_MS after a good check, the widening gap after a failed one. */
+  private next(): number { return this.failures > 0 ? this.gap() : CHECK_INTERVAL_MS; }
+
+  /** The one check timer: start, wake, background and retry all re-arm it; a check that does not run (busy, downloading) re-arms it too. */
   private armCheck(ms: number): void {
-    this.timers.set('check', () => { void this.checkIfDue().finally(() => { if (!this.timers.has('check')) this.armCheck(this.interval()); }); }, ms);
+    if (this.disposed) return; // a check that ends after dispose arms nothing
+    this.timers.set('check', () => { void this.run('background').finally(() => { if (!this.timers.has('check')) this.armCheck(this.next()); }); }, ms);
   }
 
   private armRestart(ms: number): void { this.timers.set('restart', () => { void this.evaluateRestart(); }, ms); }
 
   private emit(change: Partial<UpdateState>): void {
     const next = { ...this.value, ...change };
-    if (next.status !== this.value.status) this.options.log?.(`update state: ${next.status}`);
+    if (next.status !== this.value.status && LOGGED_STATES.has(next.status)) this.options.log?.(`update state: ${next.status}`);
     for (const key of Object.keys(next) as Array<keyof UpdateState>) if (next[key] === undefined) delete next[key];
     this.value = next;
     this.options.changed(this.state);

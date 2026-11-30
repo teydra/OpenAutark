@@ -21,6 +21,7 @@
 import { opendir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { PACE, againIn, type Pace } from '../../shared/flow/again.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { json } from '../db/database.ts';
@@ -54,16 +55,6 @@ export function reclaimerOf(files: unknown): Reclaimer | undefined {
     ? value as Reclaimer : undefined;
 }
 
-export interface CleanupTimers {
-  setTimeout(fn: () => void, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
-}
-
-const realTimers: CleanupTimers = {
-  setTimeout: (fn, ms) => { const handle = setTimeout(fn, ms); handle.unref?.(); return handle; },
-  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-
 export interface CleanupDeps {
   db: Db;
   clock: Clock;
@@ -76,7 +67,7 @@ export interface CleanupDeps {
   /** Where interrupted writes leave `*.part` files (<blobs>/tmp). */
   tempDir?: string;
   graceMs?: number;
-  timers?: CleanupTimers;
+  timers?: Timers;
 }
 
 /** Test seam (end-to-end test): WORKFORCE_TEST_FILE_GRACE_MS shortens the grace, never extends it. */
@@ -93,7 +84,7 @@ export class BlobCleanup {
   private readonly grace: number;
   /** The work pace; only the end-to-end seam (a shortened grace) starts shorter – never longer. */
   private readonly pace: Pace;
-  private readonly timers: CleanupTimers;
+  private readonly timers: Timers;
   private running: Promise<void> | undefined;
   private sweeping: Promise<void> | undefined;
   private again = false;
@@ -268,7 +259,7 @@ export class BlobCleanup {
     // Due already but not handled (another drain follows, or an entry could not be moved on): retry later, not in a loop.
     const delay = Math.min(PACE.work.max, wait > 0 ? wait : Math.max(this.grace, 1000));
     this.timerDue = due;
-    this.timer = this.timers.setTimeout(() => {
+    this.timer = this.timers.set(() => {
       this.timer = undefined;
       this.timerDue = undefined;
       this.schedule();
@@ -276,7 +267,7 @@ export class BlobCleanup {
   }
 
   private disarm(): void {
-    if (this.timer !== undefined) this.timers.clearTimeout(this.timer);
+    if (this.timer !== undefined) this.timers.clear(this.timer);
     this.timer = undefined;
     this.timerDue = undefined;
   }

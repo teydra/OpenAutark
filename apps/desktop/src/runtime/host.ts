@@ -65,7 +65,7 @@ export interface Host {
     input(args: HostOps['sideInput']['args']): Promise<HostOps['sideInput']['result']>;
     nav(args: HostOps['sideNav']['args']): Promise<HostOps['sideNav']['result']>;
   };
-  /** Called by the host on resume/suspend/lock/unlock so timers can re-arm, and (B-044) 'online' when the app window's network came back. */
+  /** Called by the host on resume/suspend/lock/unlock so timers can re-arm, (B-044) 'online' when the app window's network came back, and 'ac'/'battery' for the power source. */
   onPower(listener: (event: PowerEvent) => void): () => void;
   /** Seconds since last user input on this machine (human-presence for computer use). */
   idleSeconds(): Promise<number>;

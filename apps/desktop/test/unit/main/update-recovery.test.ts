@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK_INTERVAL_VISIBLE_MS, CHECK_INTERVAL_HIDDEN_MS, CHECK_THROTTLE_MS } from '../../../src/main/updates/update-service.ts';
+import { FOCUS_GAP_MS, WAKE_DELAY_MS } from '../../../src/main/updates/update-service.ts';
 import { updateControl } from '../../../src/ui/shell/update-control.ts';
 import { harness } from './update-fakes.ts';
 
@@ -16,7 +16,7 @@ test('startup: an offline check stays quiet and automatically clears when curren
   assert.equal(h.service.state.failure, 'check');
   assert.equal(updateControl(h.service.state), null);
   assert.ok(h.states.every(state => updateControl(state) === null), 'no transient retry arrow');
-  await h.clock.advance(CHECK_INTERVAL_VISIBLE_MS);
+  await h.clock.advance(FOCUS_GAP_MS);
   assert.equal(h.calls.check, 2);
   assert.equal(h.service.state.status, 'current');
   assert.equal(h.service.state.failure, undefined);
@@ -24,42 +24,43 @@ test('startup: an offline check stays quiet and automatically clears when curren
   h.service.dispose();
 });
 
-test('resume/focus: checks recover without restart and retain the request throttle', async () => {
+test('resume/focus: a failed check recovers on the wake check; focus does not flood the feed', async () => {
   const h = harness({ script: { checkFails: 1 } });
   await h.service.check();
-  await h.service.checkIfDue();
-  assert.equal(h.calls.check, 1, 'focus events do not flood the feed');
-  await h.clock.advance(CHECK_THROTTLE_MS);
-  await h.service.checkIfDue();
-  assert.equal(h.calls.check, 2);
+  await h.service.focused();
+  assert.equal(h.calls.check, 1, 'focus right after a check does not check again');
+  h.service.resumed();
+  await h.clock.advance(WAKE_DELAY_MS);
+  assert.equal(h.calls.check, 2, 'the wake checks shortly after');
   assert.equal(h.service.state.failure, undefined);
   assert.equal(updateControl(h.service.state)?.glyph, 'download');
   h.service.dispose();
 });
 
-test('a running app discovers a newly published update on the next minute check', async () => {
+test('a running app discovers a newly published update when its window gains focus', async () => {
   const script: { version: string | null } = { version: null };
   const h = harness({ script });
   await h.service.check();
   assert.equal(updateControl(h.service.state), null);
   script.version = '0.3.0';
-  await h.clock.advance(CHECK_INTERVAL_VISIBLE_MS);
+  await h.clock.advance(FOCUS_GAP_MS);
+  await h.service.focused();
   assert.equal(h.service.state.availableVersion, '0.3.0');
   assert.equal(updateControl(h.service.state)?.glyph, 'download');
   assert.equal(h.calls.install, 0);
   h.service.dispose();
 });
 
-test('tray recovery stays quiet and returning to the window uses the faster cadence', async () => {
-  const h = harness({ script: { checkFails: 2, version: null } });
-  h.service.setVisible(false);
-  await h.service.check();
-  assert.deepEqual(h.clock.pending(), [CHECK_INTERVAL_HIDDEN_MS]);
-  await h.clock.advance(CHECK_INTERVAL_HIDDEN_MS);
+test('a failed background check stays quiet; focus within the gap waits for the retry timer', async () => {
+  const h = harness({ script: { checkFails: 1, version: null } });
+  h.service.start(0);
+  await h.clock.advance(0);
   assert.equal(updateControl(h.service.state), null);
-  h.service.setVisible(true);
-  assert.deepEqual(h.clock.pending(), [CHECK_INTERVAL_VISIBLE_MS]);
-  await h.clock.advance(CHECK_INTERVAL_VISIBLE_MS);
+  await h.clock.advance(FOCUS_GAP_MS - 1);
+  await h.service.focused();
+  assert.equal(h.calls.check, 1, 'within the gap');
+  await h.clock.advance(1);
+  assert.equal(h.calls.check, 2, 'the retry timer');
   assert.equal(h.service.state.status, 'current');
   h.service.dispose();
 });
@@ -77,7 +78,7 @@ test('retry requires an actual failed action and a verified update, not an old o
   assert.equal(h.service.state.failure, 'check');
   assert.equal(updateControl(h.service.state), null, 'stale offer is no reason to show retry');
   script.version = null;
-  await h.clock.advance(CHECK_INTERVAL_VISIBLE_MS);
+  await h.clock.advance(FOCUS_GAP_MS);
   assert.equal(h.service.state.status, 'current');
   assert.equal(h.service.state.availableVersion, undefined);
   assert.equal(h.service.state.failure, undefined);

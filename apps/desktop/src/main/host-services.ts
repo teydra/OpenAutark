@@ -12,6 +12,7 @@
 import type { NavigateRequest } from '../shared/api/desktop.ts';
 import type { HostOp, HostOps, HostRequest, Keyframes } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
+import { timersOf, type TimerHooks } from './timers.ts';
 import { isId } from '../shared/ids.ts';
 import { ownBytes, type DisplayInfo, type Shot } from './capture.ts';
 import { keyframeRequest, type KeyframeRequest } from './media-keyframes.ts';
@@ -35,7 +36,7 @@ export interface NotificationLike {
   close(): void;
 }
 
-export interface HostServicesDeps {
+export interface HostServicesDeps extends TimerHooks {
   safeStorage: SafeStorageLike;
   shell: { openExternal(url: string): Promise<void>; openPath(path: string): Promise<string>; showItemInFolder(path: string): void; beep(): void };
   idleSeconds(): number; // powerMonitor.getSystemIdleTime
@@ -74,8 +75,6 @@ export interface HostServicesDeps {
   install?(installer: string): Promise<void>;
   /** 19.11.2026: this PC's Update button pressed from another of the owner's PCs (updates-wiring.ts updateNow): its updater's verdict (E4). */
   update?(): Promise<HostOps['app.update']['result']>;
-  setTimer?(fn: () => void, ms: number): unknown;
-  clearTimer?(handle: unknown): void;
 }
 
 /** The runtime waits up to 10 min for `notify`; answer "not clicked" before that. */
@@ -350,17 +349,9 @@ export class HostServices {
     return { ok: true };
   }
 
-  private setTimer(fn: () => void, ms: number): unknown {
-    if (this.deps.setTimer) return this.deps.setTimer(fn, ms);
-    const handle = setTimeout(fn, ms);
-    handle.unref?.();
-    return handle;
-  }
+  private setTimer(fn: () => void, ms: number): unknown { return timersOf(this.deps).set(fn, ms); }
 
-  private clearTimer(handle: unknown): void {
-    if (this.deps.clearTimer) this.deps.clearTimer(handle);
-    else clearTimeout(handle as ReturnType<typeof setTimeout>);
-  }
+  private clearTimer(handle: unknown): void { timersOf(this.deps).clear(handle); }
 }
 
 /** Absolute on this OS or the other one (the runtime may pass either style on Windows). */

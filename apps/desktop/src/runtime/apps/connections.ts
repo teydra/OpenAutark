@@ -11,7 +11,7 @@
 
 import type { Logger } from '../contracts.ts';
 import type { MailServer } from '../../shared/model/apps.ts';
-import type { Timers } from '../schedules/scheduler.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
 import {
   McpTransportError, ReconnectNeeded,
   type AppOAuth, type Connector, type MailMark, type MailTarget, type McpConnectOptions, type McpConnection, type McpTarget, type StdioTarget,

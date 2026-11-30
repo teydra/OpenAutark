@@ -5,6 +5,8 @@
 // polling, none while no tab is hidden.
 // Owns: when a hidden tab is due. Never: imports electron or touches a page itself.
 
+import type { Timers } from '../shared/flow/timers.ts';
+
 export const DISCARD_AFTER_MS = 20 * 60_000;
 
 /** The time a hidden tab keeps its page: `ms` when given, else 20 min – a test profile (WORKFORCE_TEST_DATA) may shorten it with WORKFORCE_TAB_DISCARD_MS (≥ 100), a real profile never. */
@@ -13,11 +15,10 @@ export function discardAfter(ms?: number, env: Record<string, string | undefined
   return ms ?? (env.WORKFORCE_TEST_DATA && test >= 100 ? test : DISCARD_AFTER_MS);
 }
 
-export interface DiscardDeps {
+/** The one timer pair (shared/flow/timers.ts), the clock and what to keep or give up. */
+export interface DiscardDeps extends Timers {
   after: number;
   now(): number;
-  set(run: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
   /** The tab must stay loaded now. */
   keep(id: string): boolean;
   discard(id: string): void;

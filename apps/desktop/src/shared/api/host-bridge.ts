@@ -22,8 +22,12 @@ import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
 
 export const HOST_BRIDGE_PROTOCOL = 1;
 
-/** powerMonitor's states, and B-044 'online': the app window's network came back (its navigator 'online' event, via main). */
-export type PowerEvent = 'resume' | 'suspend' | 'lock' | 'unlock' | 'online';
+/**
+ * powerMonitor's states, B-044 'online': the app window's network came back (its navigator 'online' event, via main), and
+ * (30.11.2026) the power source, 'ac' or 'battery': sent at every change and replayed to every runtime start
+ * (main/runtime-host.ts), so the runtime's one keep-awake rule knows it (runtime/day/keep-awake.ts).
+ */
+export type PowerEvent = 'resume' | 'suspend' | 'lock' | 'unlock' | 'online' | 'ac' | 'battery';
 
 /** Ops the runtime may ask the host for, with argument and result types. */
 export interface HostOps {
@@ -247,7 +251,7 @@ export function parseRuntimeMessage(value: unknown): RuntimeToMain | null {
   return null;
 }
 
-const POWER_EVENTS: readonly string[] = ['resume', 'suspend', 'lock', 'unlock', 'online'];
+const POWER_EVENTS: readonly string[] = ['resume', 'suspend', 'lock', 'unlock', 'online', 'ac', 'battery'];
 
 /** Parses a message received by the runtime from main; null when malformed or unknown. */
 export function parseMainMessage(value: unknown): MainToRuntime | null {

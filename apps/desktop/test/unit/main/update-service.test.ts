@@ -14,7 +14,7 @@ import { OPEN_FAILED, manualDownloadURL } from '../../../src/main/updates/manual
 import { RELEASE_URL, downloadURL } from '../../../src/main/updates/release.ts';
 import { BUSY_RECHECK_MS, COUNTDOWN_MS, IDLE_REQUIRED_S, evaluateGate } from '../../../src/main/updates/restart-gate.ts';
 import type { GateInput } from '../../../src/main/updates/restart-gate.ts';
-import { CHECK_INTERVAL_VISIBLE_MS } from '../../../src/main/updates/update-service.ts';
+import { CHECK_INTERVAL_MS, FOCUS_GAP_MS } from '../../../src/main/updates/update-service.ts';
 import { DesktopUpdates, openHttps } from '../../../src/main/updates-wiring.ts';
 import { fakeClock, fakeUpdater, harness, settle } from './update-fakes.ts';
 
@@ -95,14 +95,14 @@ test('check error: retries by itself on the timer, apply() checks at once', asyn
   await h.clock.advance(0);
   assert.equal(h.service.state.status, 'error');
   assert.equal(h.service.state.message, 'Could not check for updates. Retrying automatically.');
-  assert.deepEqual(h.clock.pending(), [CHECK_INTERVAL_VISIBLE_MS], 'one re-armed check timer, no interval');
-  await h.clock.advance(CHECK_INTERVAL_VISIBLE_MS);
+  assert.deepEqual(h.clock.pending(), [FOCUS_GAP_MS], 'one re-armed check timer, no interval');
+  await h.clock.advance(FOCUS_GAP_MS);
   assert.equal(h.calls.check, 2);
   assert.equal(h.service.state.status, 'error');
   await h.service.apply();
   assert.equal(h.calls.check, 3);
   assert.equal(h.service.state.status, 'current');
-  assert.deepEqual(h.clock.pending(), [CHECK_INTERVAL_VISIBLE_MS]);
+  assert.deepEqual(h.clock.pending(), [CHECK_INTERVAL_MS], 'after a good check: the slow background check');
   h.service.dispose();
   assert.deepEqual(h.clock.pending(), []);
 });

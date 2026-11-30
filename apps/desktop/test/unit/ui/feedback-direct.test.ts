@@ -43,8 +43,8 @@ test('a page\'s sealed letter opens with the team key and reads like any sender\
   assert.equal(opened.item.os, 'Android app 0.3.15 · Android 16');
   assert.equal(opened.item.view, 'tasks');
   assert.deepEqual(opened.item.images?.map((image) => image.mime), ['image/jpeg', 'image/png'], 'every image, in order (owner 21.11.2026)');
-  const older = itemOf('x', JSON.parse(new TextDecoder().decode(letterOf(entry({ images: undefined, image: JPEG }), '0.3.15'))), 1);
-  assert.deepEqual(older?.item.images?.map((image) => image.mime), ['image/jpeg'], 'an entry an older build kept: its one image');
+  const bare = itemOf('x', JSON.parse(new TextDecoder().decode(letterOf(entry({ images: undefined }), '0.3.15'))), 1);
+  assert.equal(bare?.item.images?.length ?? 0, 0, 'no images: none in the letter');
   assert.equal(opened.item.dictated, true, 'a dictated report goes as its words');
   assert.equal(JSON.parse(openReport(keys.privateKey, sealed).toString('utf8')).audio, undefined, 'never a recording (owner 20.11.2026)');
 });

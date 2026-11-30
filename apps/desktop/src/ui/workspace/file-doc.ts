@@ -1,5 +1,6 @@
 // One file open in the pane's file tab, in step with the disk the simple way: load (files.readPath), type, save on
-// Ctrl+S (files.writePath on the stamp it was made on), and look every few seconds whether the file changed. A change is
+// Ctrl+S (files.writePath on the stamp it was made on), and look again whether the file changed (look-again.ts: soon after
+// a change, at most every 10 s while it stays the same). A change is
 // followed at once while nothing typed waits; with typed text it is a notice with Reload, and a save over it is the
 // person's answer. The text field folds CR LF to LF, so the file's line ends are kept here and given back on save.
 // A doc with typed text outlives its tab (a tab closed or not shown keeps the draft until the app ends). B-076: a file
@@ -12,8 +13,6 @@
 
 import { signal } from '@preact/signals';
 import type { PathEntry, PathRead, PathWritten } from '../../shared/api/methods-files.ts';
-
-export const POLL_MS = 2000;
 
 /** 'missing': nothing at the path – the not-found page (create() turns it into an empty 'text'). */
 export type FilePhase = 'loading' | 'text' | 'missing' | 'binary' | 'large' | 'folder' | 'failed';
@@ -107,7 +106,7 @@ export class FileDoc {
 
   /** The tab shows this doc: a draft stays, anything else is read. */
   open(): Promise<void> {
-    return this.state.peek().dirty ? this.poll() : this.load();
+    return this.state.peek().dirty ? this.poll().then(() => undefined) : this.load();
   }
 
   edit(text: string): void {
@@ -135,17 +134,18 @@ export class FileDoc {
     }
   }
 
-  /** Looks whether the file changed on disk (one stat while it did not). */
-  async poll(): Promise<void> {
-    if (this.looking || this.state.peek().saving || this.state.peek().phase === 'loading') return;
+  /** Looks whether the file changed on disk (one stat while it did not); true when it did (look-again.ts looks sooner then). */
+  async poll(): Promise<boolean> {
+    if (this.looking || this.state.peek().saving || this.state.peek().phase === 'loading') return false;
     this.looking = true;
     try {
       const read = await this.calls.read(this.path, this.seen);
       const now = this.state.peek();
-      if (read.state === 'same' || read.stamp === this.seen || now.saving) return; // the stamp: this look crossed our own save
+      if (read.state === 'same' || read.stamp === this.seen || now.saving) return false; // the stamp: this look crossed our own save
       if (now.dirty) { this.seen = read.stamp; this.set({ changed: true }); }
       else this.take(read, true);
-    } catch { /* the next look tries again */ } finally { this.looking = false; }
+      return true;
+    } catch { return false; /* the next look tries again */ } finally { this.looking = false; }
   }
 }
 
