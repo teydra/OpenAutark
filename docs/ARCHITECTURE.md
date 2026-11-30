@@ -3209,7 +3209,10 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
 named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); `session.info`'s fixed
 `capabilities` list for interfaces before 0.3.24; the person- and connector-variant RPC handlers not yet folded into their
 method's one handler (Einfach-Runde 2 point 22: a registration says `person`/`external` and the body works through
-`rpc/actor.ts` – events.subscribe/unsubscribe so far; `test/unit/rpc/caller-kinds.test.ts` pins who reaches what); the emptied `settings` table; an old
+`rpc/actor.ts` – done for the base, chats and messages, notes, files, calendars, the CEO's methods, pointers and the
+connector's chats.get/messages.list; left: the tasks (tasks rebuild), the shared pane, push, `chats.direct` (their owner
+handlers are in modules the people tests' table does not load), speech, a person's and a connector's `messages.send` and
+`files.upload` (their own rules); `test/unit/rpc/caller-kinds.test.ts` pins who reaches what); the emptied `settings` table; an old
 `<data>/custom` folder on existing installs; the inactive Guard class in `windows-helper.ps1`/`linux_guard.py`;
 a deleted agent's `agent:<id>` space
 in `side-tabs.json`; some header comments that still name removed modules or only the global and chat spaces; from B-062: "Settings → Models &

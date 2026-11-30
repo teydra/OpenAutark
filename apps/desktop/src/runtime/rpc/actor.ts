@@ -1,10 +1,11 @@
 // Who is calling, as one handler body sees it (Einfach-Runde 2, point 22: one handler per method – a person of the
 // organisation and an external agent are data of the call, not a second handler). The checks that differ by kind of caller
 // live here once: whether the caller still holds (a person's token and access, a connector's token and membership), which
-// topics it may hear, how many topics one call may name, a page of a chat's lines, and – through `actorOf` – who the call acts as, which chat it may
-// read (the owner every chat, a person theirs from their visible time on, a connector its own), and how it sees what comes
-// back (ids projected for a person, run ids and meta dropped for a connector). What a person or a connector may call at all
-// stays the registration's statement (rpc/table.ts: `person`, `external`).
+// topics it may hear, how many topics one call may name, how long a page of a chat's lines is, and – through `actorOf` –
+// who the call acts as, which chat it may read (the owner every chat, a person theirs from their visible time on, a
+// connector its own), and how it sees what comes back (ids projected for a person, run ids and meta dropped for a
+// connector). What a person or a connector may call at all stays the registration's statement (rpc/table.ts: `person`,
+// `external`).
 // Owns: those per-kind checks and projections. Never: decides which methods a kind reaches, or holds a person's data rules
 // itself (people/access.ts, people/events.ts, people/perspective.ts decide; this file asks them).
 

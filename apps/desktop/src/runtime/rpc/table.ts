@@ -15,11 +15,13 @@
 // method under that one rule. The server (server.ts), session.info (with the methods that would need a secure transport)
 // and rpc.methods read this statement; nothing else lists who may do what.
 // C8: an external agent (scope kind 'external', bridges/external-agents.ts) reaches only methods registered `external`
-// (one handler for every caller, point 22) or with an external variant (`addExternal`), which the table then serves it.
-// F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods with a person variant
-// (`addPerson`, which reads what is theirs); everything else is closed to people. F13: a variant marked `ceo` is open only
-// to a person whose scope carries the role 'ceo' (people/service.ts authenticate), over a secure transport where the
-// variant says `secure` (people.invite and people.closeInvite: the link and code travel in the answer).
+// (one handler for every caller, point 22 – it works through who calls, rpc/actor.ts) or with an external variant
+// (`addExternal`: messages.send, files.upload), which the table then serves it.
+// F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods registered `person` (the
+// same one handler) or with a person variant (`addPerson`: the tasks, the shared pane, speech, push, chats.direct,
+// messages.send); everything else is closed to people. F13: `ceo` is open only to a person whose scope carries the role
+// 'ceo' (people/service.ts authenticate), over a secure transport where it says `personSecure` (people.invite and
+// people.closeInvite: the link and code travel in the answer).
 // Owns: handler/registration types, the call rule and its check (scopeDenial). Never: business logic (handlers delegate to
 // RuntimeServices / RpcExtras), or runs a person's handler for an external agent.
 
