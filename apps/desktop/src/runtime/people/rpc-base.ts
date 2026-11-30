@@ -1,6 +1,6 @@
 // What a person's device may call (F-52), part 1: the shell's base – who am I (session.info with
 // exactly the person methods; without the right to start chats no chats.create, so their app offers
-// no "+ Chat" that would be refused), subscriptions (only topics people/events.ts serves them), the app
+// no "+ Chat" that would be refused; their subscriptions go through the one events.subscribe, rpc/handlers/system.ts), the app
 // settings a person's app reads (defaults with their name – never the owner's setup), drafts (none:
 // a person's drafts stay in their browser), system facts without this PC's folder, the agents they
 // see as colleagues (people/access.ts visibleAgents – never another space's agents beyond their
@@ -14,19 +14,15 @@
 // Owns: these person variants (table.addPerson). Never: runs the owner's handler for a person.
 
 import type { SessionInfo } from '../../shared/api/methods.ts';
-import type { Topic } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
 import { bad, id, input, onlyKeys, optBool, optText } from '../rpc/params.ts';
-import { isTopic } from '../rpc/scopes.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { methodsFor, OLD_CAPABILITIES } from '../rpc/handlers/session.ts';
 import { maySeeSpace, mayUseAgent, visibleAgents } from './access.ts';
-import { personActivity, personMaySubscribe } from './events.ts';
+import { personActivity } from './events.ts';
 import { allActivity } from '../chat/live.ts';
 import { personSettings, personSystemInfo, viewAgent, viewPerson } from './perspective.ts';
-
-export const MAX_PERSON_TOPICS = 40;
 
 /** The calling person while their token and access still hold. */
 export function caller(ctx: HandlerContext): Person {
@@ -44,12 +40,6 @@ function pushEndpoint(params: unknown): string | undefined {
   return endpoint;
 }
 
-function topicsOf(params: unknown): Topic[] {
-  const value = input(params).topics;
-  if (!Array.isArray(value) || value.length > MAX_PERSON_TOPICS || !value.every(isTopic)) bad('topics', `a list of at most ${MAX_PERSON_TOPICS} topics`);
-  return value as Topic[];
-}
-
 export function registerPersonBase(table: HandlerTable): void {
   table.addPerson('session.info', (_params, ctx) => {
     const person = caller(ctx);
@@ -59,16 +49,6 @@ export function registerPersonBase(table: HandlerTable): void {
       person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
     };
     return info;
-  });
-  table.addPerson('events.subscribe', (params, ctx) => {
-    caller(ctx);
-    if (ctx.scope.kind !== 'person') return { ok: true };
-    for (const topic of topicsOf(params)) if (personMaySubscribe(ctx.services, ctx.scope, topic)) ctx.topics.add(topic);
-    return { ok: true };
-  });
-  table.addPerson('events.unsubscribe', (params, ctx) => {
-    for (const topic of topicsOf(params)) ctx.topics.delete(topic);
-    return { ok: true };
   });
   table.addPerson('settings.get', (_params, ctx) => personSettings(ctx.services.settings.get(), caller(ctx)));
   table.addPerson('pwa.pushConfig', (params, ctx) => { caller(ctx); return ctx.extras.pwa.pushConfig(ctx.scope, pushEndpoint(params)); });

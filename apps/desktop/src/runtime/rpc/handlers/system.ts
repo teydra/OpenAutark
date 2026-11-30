@@ -12,7 +12,6 @@
 // to extras.system, the settings service and the chat service.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { Topic } from '../../../shared/api/protocol.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import path from 'node:path';
 import type { RootInfo, SettingsPatch } from '../../../shared/model/system.ts';
@@ -25,11 +24,12 @@ import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { restartRuntime, restoreStatus } from '../../portability/service.ts';
 import { installBuild } from '../../tasks/recover-notes.ts'; // B-080
 import { updateOn } from '../../devices/sync/update.ts'; // 19.11.2026
-import { bad, id, input, isIdLike, optBool, optText, text } from '../params.ts';
+import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
 import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
-import { isTopic, maySubscribe } from '../scopes.ts';
+import { topicsOf } from '../scopes.ts';
+import { mayHear, stillHere, topicLimit } from '../actor.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsNeed } from '../../security/rpc-needs.ts';
 
@@ -60,16 +60,13 @@ export function rememberConversation(ctx: Pick<HandlerContext, 'services' | 'sco
   }
 }
 
-function topicsOf(params: unknown): Topic[] {
-  const o = input(params);
-  const value = o.topics;
-  if (!Array.isArray(value) || value.length > 64) bad('topics', 'a list of at most 64 topics');
-  for (const topic of value) if (!isTopic(topic)) bad('topics', "topics like 'chats', 'tasks', 'org', 'providers', 'system', 'chat:<id>' or 'runs:<agentId>'");
-  return value as Topic[];
-}
-
+/**
+ * events.subscribe for every caller (point 22: one handler – the owner, a phone, a person of the organisation, a connector):
+ * a person's or connector's token must still hold, and only topics this caller can ever hear are kept (rpc/actor.ts).
+ */
 function subscribe(params: unknown, ctx: HandlerContext): { ok: true } {
-  const wanted = topicsOf(params).filter((topic) => maySubscribe(ctx.scope, topic)); // others can never deliver
+  stillHere(ctx);
+  const wanted = topicsOf(params, topicLimit(ctx)).filter((topic) => mayHear(ctx, topic)); // others can never deliver
   const fresh = wanted.filter((topic) => !ctx.topics.has(topic));
   if (ctx.topics.size + fresh.length > MAX_TOPICS) throw new WorkforceError('conflict', 'Too many subscriptions on this connection.');
   for (const topic of fresh) ctx.topics.add(topic);
@@ -181,9 +178,10 @@ export function register(table: HandlerTable): void {
     return updateOn(ctx.services, device);
   });
 
-  table.add('events.subscribe', { agent: 'open', params: { type: 'object', properties: { topics: { type: ['array', 'null'] } } } }, (params, ctx) => subscribe(params, ctx));
-  table.add('events.unsubscribe', { agent: 'open', params: { type: 'object', properties: { topics: { type: ['array', 'null'] } } } }, (params, ctx) => {
-    for (const topic of topicsOf(params)) ctx.topics.delete(topic);
+  const TOPICS = { type: 'object', description: 'The topics to hear (subscribe) or stop hearing (unsubscribe); a caller keeps only those it may hear.', properties: { topics: { type: ['array', 'null'] } } };
+  table.add('events.subscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => subscribe(params, ctx));
+  table.add('events.unsubscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => {
+    for (const topic of topicsOf(params, topicLimit(ctx))) ctx.topics.delete(topic);
     return { ok: true };
   });
 

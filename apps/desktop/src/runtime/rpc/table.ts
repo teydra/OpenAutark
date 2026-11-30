@@ -14,8 +14,8 @@
 // The owner's window and every paired phone or browser of theirs (a device token is the owner's, one tier) call every
 // method under that one rule. The server (server.ts), session.info (with the methods that would need a secure transport)
 // and rpc.methods read this statement; nothing else lists who may do what.
-// C8: an external agent (scope kind 'external', bridges/external-agents.ts) reaches only methods that also have an
-// external variant (`addExternal`): the table then serves that variant for it.
+// C8: an external agent (scope kind 'external', bridges/external-agents.ts) reaches only methods registered `external`
+// (one handler for every caller, point 22) or with an external variant (`addExternal`), which the table then serves it.
 // F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods with a person variant
 // (`addPerson`, which reads what is theirs); everything else is closed to people. F13: a variant marked `ceo` is open only
 // to a person whose scope carries the role 'ceo' (people/service.ts authenticate), over a secure transport where the
@@ -38,6 +38,12 @@ export interface MethodSpec {
   agent: RpcNeed;
   secure?: true;
   params: JsonSchema;
+  /**
+   * Point 22 (one handler per method): people of the organisation ('ceo': only a CEO) and external agents call this same
+   * handler – it works through who calls (rpc/actor.ts) instead of a second variant (`addPerson`, `addExternal`).
+   */
+  person?: 'member' | 'ceo';
+  external?: true;
 }
 
 /** What the server checks for a call: the method's transport rule, and which other kinds of caller reach their variants. */
@@ -88,16 +94,21 @@ export class HandlerTable {
   /** Registers one method with its statement (see the header). A method may be registered only once (duplicates are a bug). */
   add<M extends MethodName>(method: M, spec: MethodSpec, handler: Handler<M>): void {
     if (this.entries.has(method)) throw new Error(`RPC method registered twice: ${method}`);
+    if ((spec.person && this.persons.has(method)) || (spec.external && this.externals.has(method))) throw new Error(`RPC method with a second handler for the same callers: ${method}`);
     this.needs.set(method, spec.agent);
     const run = guarded(method, spec.agent, handler as unknown as Handler<MethodName>);
     const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
-    this.entries.set(method, { handler: checked, rule: spec.secure ? { secure: true } : {}, params: spec.params });
+    const rule: CallRule = {
+      ...(spec.secure ? { secure: true as const } : {}), ...(spec.external ? { external: true as const } : {}),
+      ...(spec.person ? { person: spec.person, ...(spec.person === 'ceo' && spec.secure ? { personSecure: true as const } : {}) } : {}),
+    };
+    this.entries.set(method, { handler: checked, rule, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it
   }
 
   /** C8: the external-agent variant of `method` (registered before or after the method itself). */
   addExternal<M extends MethodName>(method: M, handler: Handler<M>): void {
-    if (this.externals.has(method)) throw new Error(`External RPC variant registered twice: ${method}`);
+    if (this.externals.has(method) || this.entries.get(method)?.rule.external) throw new Error(`External RPC variant registered twice: ${method}`);
     this.externals.set(method, handler as unknown as Handler<MethodName>);
     this.merged.delete(method);
   }
@@ -108,7 +119,7 @@ export class HandlerTable {
    * transport only.
    */
   addPerson<M extends MethodName>(method: M, handler: Handler<M>, options: { ceo?: true; secure?: true } = {}): void {
-    if (this.persons.has(method)) throw new Error(`Person RPC variant registered twice: ${method}`);
+    if (this.persons.has(method) || this.entries.get(method)?.rule.person) throw new Error(`Person RPC variant registered twice: ${method}`);
     this.persons.set(method, { handler: handler as unknown as Handler<MethodName>, ...(options.ceo ? { ceo: true as const } : {}), ...(options.secure ? { secure: true as const } : {}) });
     this.merged.delete(method);
   }

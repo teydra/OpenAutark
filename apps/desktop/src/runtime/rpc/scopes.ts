@@ -27,7 +27,7 @@
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
-import { isIdLike } from './params.ts';
+import { bad, input, isIdLike } from './params.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
 /** The events of the 'providers' and 'system' topics a phone/browser hears over plain LAN http too (see the header). */
@@ -45,6 +45,14 @@ export function isTopic(value: unknown): value is Topic {
   if (FIXED.has(value)) return true;
   const match = /^(chat|runs|browser):(.+)$/.exec(value);
   return Boolean(match && isIdLike(match[2]));
+}
+
+/** The `topics` of events.subscribe / unsubscribe: at most `max` valid topics (rpc/actor.ts topicLimit). */
+export function topicsOf(params: unknown, max: number): Topic[] {
+  const value = input(params).topics;
+  if (!Array.isArray(value) || value.length > max) bad('topics', `a list of at most ${max} topics`);
+  for (const topic of value) if (!isTopic(topic)) bad('topics', "topics like 'chats', 'tasks', 'org', 'providers', 'system', 'chat:<id>' or 'runs:<agentId>'");
+  return value as Topic[];
 }
 
 type DeviceScope = Extract<ClientScope, { kind: 'device' }>;

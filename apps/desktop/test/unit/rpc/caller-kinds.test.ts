@@ -55,3 +55,13 @@ test('a CEO reaches the member methods and the CEO ones; the invite methods only
 test('an external agent reaches exactly its connector methods', () => {
   assert.deepEqual(reach({ kind: 'external', memberId: 'ext:api:k:x', conversationId: 'ch_x', tokenId: 't' }), EXTERNAL);
 });
+
+test('one handler serves every kind of caller where the registration says so; a second handler for the same callers is refused', async () => {
+  const table = createHandlerTable();
+  assert.deepEqual(table.get('events.subscribe')!.rule, { external: true, person: 'member' }, 'one events.subscribe for the owner, phones, people and connectors');
+  const { HandlerTable } = await import('../../../src/runtime/rpc/table.ts');
+  const own = new HandlerTable();
+  own.add('events.unsubscribe', { agent: 'open', person: 'member', external: true, params: { type: 'object' } }, () => ({ ok: true }));
+  assert.throws(() => own.addPerson('events.unsubscribe', () => ({ ok: true })), /registered twice/);
+  assert.throws(() => own.addExternal('events.unsubscribe', () => ({ ok: true })), /registered twice/);
+});

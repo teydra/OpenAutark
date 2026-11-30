@@ -84,18 +84,22 @@ function chatOrThrow(services: RuntimeServices, conversationId: string) {
   return services.chats.get(conversationId) ?? notFound('Chat', { conversationId });
 }
 
-/** Attachments must be stored files; size/mime come from the store, never from the client. */
-export function attachmentsOf(services: RuntimeServices, value: unknown): Attachment[] { // also the task center's quick intake
+/**
+ * Attachments must be stored files; size/mime come from the store, never from the client (also the task door and an
+ * external agent's messages.send – point 22: one copy; `fromStore` there: the name and length too, `max` its own limit).
+ */
+export function attachmentsOf(services: RuntimeServices, value: unknown, options: { max?: number; fromStore?: true } = {}): Attachment[] {
+  const max = options.max ?? MAX_ATTACHMENTS;
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.length > MAX_ATTACHMENTS) bad('attachments', `a list of at most ${MAX_ATTACHMENTS} attachments`);
+  if (!Array.isArray(value) || value.length > max) bad('attachments', `a list of at most ${max} attachments`);
   return value.map((entry) => {
     const a = input(entry);
     const fileId = text(a, 'fileId', { max: 64 });
     const ref = services.files.get(fileId) ?? bad('attachments', 'files uploaded with files.upload');
-    const attachment: Attachment = { fileId: ref.id, name: optText(a, 'name', { max: 200 }) ?? ref.name, mime: ref.mime, size: ref.size };
+    const attachment: Attachment = { fileId: ref.id, name: (options.fromStore ? undefined : optText(a, 'name', { max: 200 })) ?? ref.name, mime: ref.mime, size: ref.size };
     if (ref.width !== undefined) attachment.width = ref.width;
     if (ref.height !== undefined) attachment.height = ref.height;
-    const duration = ref.durationMs ?? optNum(a, 'durationMs', { min: 0, max: 7 * 24 * 3_600_000 });
+    const duration = ref.durationMs ?? (options.fromStore ? undefined : optNum(a, 'durationMs', { min: 0, max: 7 * 24 * 3_600_000 }));
     if (duration !== undefined) attachment.durationMs = duration;
     return attachment;
   });
