@@ -187,7 +187,7 @@ test('agents.update device: refused while that PC is out of reach – nothing ch
   const { net, a } = pair();
   net.pcs.delete('dev_b');
   const update = agentTools.find((tool) => tool.name === 'agents.update')!;
-  const out = await update.run({ device: 'dev_b' }, toolCtx(a));
+  const out = await update.run({ device: 2 }, toolCtx(a));
   assert.equal(out.isError, true);
   assert.match(String((out.content[0] as { text: string }).text), /^dev_b cannot be reached right now, so the record cannot go there – nothing changed\.$/);
   assert.equal(a.h.org.require(MARA).deviceId, 'dev_a');
@@ -218,7 +218,7 @@ test('a move by the tool: the turn ends, the record goes first, then the wakes w
   b.h.db.run(`INSERT INTO engine_sessions (agent_id, conversation_id, engine, session_ref, updated_at) VALUES (?, 'main', 'codex', 'thread_old', 1)`, [MARA]);
 
   const update = agentTools.find((tool) => tool.name === 'agents.update')!;
-  const out = await update.run({ device: 'dev_b' }, toolCtx(a));
+  const out = await update.run({ device: 2 }, toolCtx(a));
   assert.equal((out.structured as { moved?: string }).moved, 'I move to dev_b; this turn ends here, my next turn runs there with my record.');
   assert.equal(homeElsewhere(a.h.services, MARA), 'dev_b');
   assert.deepEqual(notes, [CUT_NOTE, 'run_move'], 'the own turn is told to end, right after its own call');
@@ -256,7 +256,7 @@ test('a move by the tool: the turn ends, the record goes first, then the wakes w
 test('agents.update device from a part of my own work is refused – the part goes on', async () => {
   const { a } = pair();
   const update = agentTools.find((tool) => tool.name === 'agents.update')!;
-  const out = await update.run({ device: 'dev_b' }, { ...toolCtx(a), split: { splitId: 'sp_1' } } as unknown as ToolContext);
+  const out = await update.run({ device: 2 }, { ...toolCtx(a), split: { splitId: 'sp_1' } } as unknown as ToolContext);
   assert.equal(out.isError, true);
   assert.equal((out.content[0] as { text: string }).text, OWN_MOVE_IN_PART);
   assert.equal(a.h.org.require(MARA).deviceId, 'dev_a');

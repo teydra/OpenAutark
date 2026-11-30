@@ -1,7 +1,7 @@
 // devices.send_file: a file or a whole folder goes to another linked PC over the mesh's RPC – the root send:<id> of the
 // one file engine (devices/files/roots.ts: one target device, never overwrite), pushed in the engine's pieces of 1 MiB
-// (files/engine.ts pushPieces). The tool is a remote one, so `device` picks the PC the file lies on: with `device:
-// "Tower", to: "<this PC's name>"` a file comes from Tower to here ("this" there would mean Tower itself). Umzug
+// (files/engine.ts pushPieces). The tool is a remote one, so `device` picks the PC the file lies on: with `device: 3,
+// to: <this PC's number>` a file comes from PC 3 to here (identity-sync P4: PCs by number, legend and devices.list). Umzug
 // 21.11.2026 (PCSEC): `path` may be a folder – walked with everything in it (at most the engine's MAX_FILES files), its
 // layout kept, empty folders too; a link to a folder is not followed (the answer counts them) – and `at` names a folder
 // on the receiving PC. Where it lands without `at` (the same folder as here when that PC has it, else its
@@ -63,20 +63,26 @@ async function sendPieces(put: Put, file: string, ctx: ToolContext, extra: Recor
   }
 }
 
-export const sendFile = defineTool<{ to: string; path: string; at?: string }>({
+/** A PC's name for the journal ("Send report.pdf to Tower"); an unknown number as it was given. */
+function pcName(ctx: ToolContext, n: number): string {
+  const pc = resolveDevice(ctx.services, n);
+  return 'error' in pc ? `PC ${n}` : pc.name;
+}
+
+export const sendFile = defineTool<{ to: number; path: string; at?: string }>({
   name: 'devices.send_file',
   description: "Sends my file or folder (with everything in it) to a linked PC: into at there, else into the same folder when that PC has it, else its inbox; a taken name gets \" (2)\". Run on that PC (device) with to: this PC, it fetches one instead.",
   inputSchema: {
     type: 'object', additionalProperties: false, required: ['to', 'path'],
     properties: {
-      to: { type: 'string', minLength: 1, maxLength: 120, description: 'A PC from devices.list.' },
+      to: { type: 'integer', minimum: 1, description: "A PC's number (legend, devices.list)." },
       path: { type: 'string', minLength: 1, maxLength: 1024 },
       at: { type: 'string', minLength: 1, maxLength: 1024, description: 'An absolute folder on that PC.' },
     },
   },
   category: 'write_local', remote: true,
   needs: { files: ['path'] },
-  describe: (args) => ({ summary: `Send ${clip(args.path, 80)} to ${clip(args.to, 40)}${args.at ? ` (${clip(args.at, 60)})` : ''}`, resource: args.path, reversible: true, external: false }),
+  describe: (args, ctx) => ({ summary: `Send ${clip(args.path, 80)} to ${pcName(ctx, args.to)}${args.at ? ` (${clip(args.at, 60)})` : ''}`, resource: args.path, reversible: true, external: false }),
   async run(args, ctx) {
     const target = resolveDevice(ctx.services, args.to);
     if ('error' in target) return failure(target.error);

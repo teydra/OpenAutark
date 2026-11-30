@@ -69,7 +69,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
 });
 
 type UpdateArgs = {
-  agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: string; homes?: string[];
+  agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: number; homes?: number[];
   managerId?: string; spaceId?: string; avatar?: AvatarArgs; voice?: string; home?: string; reason?: string;
 };
 
@@ -98,8 +98,8 @@ const updateAgent = defineTool<UpdateArgs>({
       team: { type: 'string' },
       effort: { type: 'string', enum: ['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'], description: "For all its turns; auto: each turn's work sets it. One hard step or task I raise with model.set." },
       model: { type: 'string', description: "The model it settles on – the smallest that does the hardest step of its work as well as the strongest would; it runs there from its next context (another model rereads the whole context) and stays on it until it, its lead or the person names another. '' = automatic: its kind settles it, leading on the frontier tier, executing on the strong one." },
-      device: { type: 'string', minLength: 1, maxLength: 120, description: "The PC it works on: on one of the person's own PCs its turns run there too, with its record; elsewhere its computer, browser and phone tools use it. An idle PC takes load off a busy one." },
-      homes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 120 }, maxItems: 20, description: "The person's own PCs it is at home on, by name: while the one it runs on is off, another of them goes on with it from its complete record. A new colleague (agents.create) starts at home on all of them; [] it waits for its PC." },
+      device: { type: 'integer', minimum: 1, description: "The number of the PC it works on: on one of the person's own PCs its turns run there too, with its record; elsewhere its computer, browser and phone tools use it. An idle PC takes load off a busy one." },
+      homes: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 20, description: "The person's own PCs it is at home on, by number: while the one it runs on is off, another of them goes on with it from its complete record. A new colleague (agents.create) starts at home on all of them; [] it waits for its PC." },
       managerId: { type: 'string', description: "'' = the person; this way I hand my team over." }, spaceId: { type: 'string' },
       avatar: {
         type: 'object', properties: { color: { type: 'integer', minimum: 0, maximum: 5 }, emoji: { type: 'string', maxLength: 16 }, fileId: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, additionalProperties: false,
@@ -205,7 +205,7 @@ const updateAgent = defineTool<UpdateArgs>({
  * The ids of the PCs named in `homes` – the person's own PCs only – with the PC the agent runs on (`runsOn`, undefined =
  * this PC) first; none for []. A text says which name is no such PC (`who`: "I am" or "<Name> is").
  */
-function homesPatch(ctx: ToolContext, homes: string[], runsOn: string | undefined, who: string): string[] | string {
+function homesPatch(ctx: ToolContext, homes: number[], runsOn: string | undefined, who: string): string[] | string {
   if (!homes.length) return [];
   const self = selfId(ctx.services.db);
   const ids = [runsOn ?? self];
@@ -241,9 +241,9 @@ function turnsRunOn(ctx: ToolContext, agentId: string): string | undefined {
 }
 
 /** The summary text for a `device` value: the resolved PC's name, else the value as given. */
-function worksOnLabel(ctx: ToolContext, value: string): string {
+function worksOnLabel(ctx: ToolContext, value: number): string {
   const pc = resolveDevice(ctx.services, value);
-  return 'error' in pc ? value.slice(0, 60) : pc.name;
+  return 'error' in pc ? `PC ${value}` : pc.name;
 }
 
 export const agentTools: ToolDef[] = [listAgents, updateAgent];

@@ -11,6 +11,7 @@
 
 import type { FileStore, SecretService } from '../contracts.ts';
 import type { ToolOutput } from './types.ts';
+import type { Numbers } from '../numbers/types.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 
 /** Text parts larger than this go to the blob store; the model gets head + reference. */
@@ -55,17 +56,19 @@ function headOf(value: string): { head: string; nextLine: number } {
 }
 
 /** The note under a cut output: how much was shown and, with a stored copy, the call that reads on. */
-function cutNote(value: string, head: string, nextLine: number, stored?: string): string {
+function cutNote(value: string, head: string, nextLine: number, stored?: string, here = ''): string {
   const shown = `output truncated: ${value.length} chars, the first ${head.length} shown`;
   if (!stored) return `\n… [${shown}; no stored copy of the rest]`;
   const lines = value.split('\n').length;
-  return `\n… [${shown}; all ${lines} lines are stored – files.read path: ${JSON.stringify(stored)}, device: "this", fromLine: ${nextLine}]`;
+  return `\n… [${shown}; all ${lines} lines are stored – files.read path: ${JSON.stringify(stored)}${here}, fromLine: ${nextLine}]`;
 }
 /** Journal entries keep only short previews (big data lives in blobs). */
 export const JOURNAL_CHARS = 2_000;
 
-export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore }, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
+export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> }, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
   const blobIds: string[] = [];
+  const device = (() => { try { return deps.numbers?.self()?.device; } catch { return undefined; } })();
+  const here = device === undefined ? '' : `, device: ${device}`; // the copy lies on this PC (identity-sync P4: PCs by number)
   const content: ToolOutput['content'] = [];
   for (const part of output.content ?? []) {
     if (part.type !== 'text') { content.push(part); continue; }
@@ -78,10 +81,10 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
         blobIds.push(ref.id);
         try { stored = deps.files.path(ref.id); } catch { stored = undefined; }
       } catch { /* not stored: the note says so */ }
-      if (whole) value = headAndTail(value, (left) => `… [${left} chars left out here; ${stored ? `all of it is stored – files.read path: ${JSON.stringify(stored)}, device: "this"` : 'no stored copy'}] …`);
+      if (whole) value = headAndTail(value, (left) => `… [${left} chars left out here; ${stored ? `all of it is stored – files.read path: ${JSON.stringify(stored)}${here}` : 'no stored copy'}] …`);
       else {
         const { head, nextLine } = headOf(value);
-        value = `${head}${cutNote(value, head, nextLine, stored)}`;
+        value = `${head}${cutNote(value, head, nextLine, stored, here)}`;
       }
     }
     content.push({ type: 'text', text: value });

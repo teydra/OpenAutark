@@ -97,7 +97,7 @@ export async function runCompanyTool(services: RuntimeServices, call: CompanyToo
   if (META_TOOLS.includes(tool.name)) throw refuse(`Name the tool to run in this company, not ${tool.name}.`);
   const { [DEVICE_ARG]: device, ...args } = call.args ?? {};
   if (device !== undefined) {
-    const pc = tool.remote && typeof device === 'string' ? resolveDevice(services, device) : undefined;
+    const pc = tool.remote ? resolveDevice(services, device) : undefined;
     if (!pc || 'error' in pc || !pc.self) throw refuse('A call in another company runs on this PC, so it takes no other device.');
   }
   const errors = validate(args, tool.inputSchema);

@@ -21,7 +21,7 @@ import { agent } from '../chat/harness.ts';
 const pc = (id: string, name: string, extra: Partial<Device> = {}): Device => ({
   id, name, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'offline', self: false, ...extra,
 });
-const DEVICES = [pc('dev_self', 'office-pc', { self: true, status: 'online' }), pc('dev_nb', 'notebook')];
+const DEVICES = [pc('dev_self', 'office-pc', { self: true, status: 'online', n: 1 }), pc('dev_nb', 'notebook', { n: 2 })];
 const MODE = { key: 'computer', name: 'Computer', workspace: 'computer', tools: ['screen.*', 'pc.*'] } as unknown as ModeInfo;
 const textOf = (out: { content: Array<{ type: string; text?: string }> }) => out.content.map((part) => part.text ?? '').join('\n');
 
@@ -65,10 +65,10 @@ const unreachable = () => new WorkforceError('unavailable', 'notebook is not rea
 test('an unreachable PC: the failure says I hear it when it is back, and its coming online wakes me once in that chat', async () => {
   const t = rig(unreachable);
   try {
-    const out = await t.registry.call('screen.shell', { device: 'notebook' }, t.base({ conversationId: 'conv_1' }), 'call_1');
+    const out = await t.registry.call('screen.shell', { device: 2 }, t.base({ conversationId: 'conv_1' }), 'call_1');
     assert.equal(out.isError, true);
     assert.equal(textOf(out), 'notebook is not reachable (last seen 3 min ago). I hear it here when it is back.');
-    await t.registry.call('screen.shell', { device: 'notebook' }, t.base({ conversationId: 'conv_1' }), 'call_2'); // asked again: still one entry
+    await t.registry.call('screen.shell', { device: 2 }, t.base({ conversationId: 'conv_1' }), 'call_2'); // asked again: still one entry
     t.online('connecting');
     t.online('offline');
     assert.deepEqual(t.wakes, [], 'not online yet');
@@ -101,7 +101,7 @@ test('nothing is noted without a chat or task, for a refusal, or when the link d
     const t = rig(failure);
     try {
       const ctx = failure === unreachable ? t.base() : t.base({ conversationId: 'conv_1' });
-      const out = await t.registry.call('screen.shell', { device: 'notebook' }, ctx, 'call_1');
+      const out = await t.registry.call('screen.shell', { device: 2 }, ctx, 'call_1');
       assert.equal(out.isError, true);
       assert.doesNotMatch(textOf(out), /I hear it here/);
       t.online();
@@ -114,7 +114,7 @@ test('a forwarded call that failed on that PC\'s own dial of a third PC is a pla
   // devices.send_file {device: notebook, to: laptop}: the notebook could not reach the laptop – this PC may reach it, so no wake would come.
   const third = rig(() => new WorkforceError('unavailable', 'laptop is not reachable (last seen 1 min ago).', { details: { deviceId: 'dev_lap', reachable: false } }));
   try {
-    const out = await third.registry.call('screen.shell', { device: 'notebook' }, third.base({ conversationId: 'conv_1' }), 'call_1');
+    const out = await third.registry.call('screen.shell', { device: 2 }, third.base({ conversationId: 'conv_1' }), 'call_1');
     assert.equal(out.isError, true);
     assert.equal(textOf(out), 'laptop is not reachable (last seen 1 min ago).');
     third.online();
@@ -123,7 +123,7 @@ test('a forwarded call that failed on that PC\'s own dial of a third PC is a pla
 
   const unnamed = rig(() => new WorkforceError('unavailable', 'The linked device is offline.', { details: { reachable: false } }));
   try {
-    const out = await unnamed.registry.call('screen.shell', { device: 'notebook' }, unnamed.base({ conversationId: 'conv_1' }), 'call_1');
+    const out = await unnamed.registry.call('screen.shell', { device: 2 }, unnamed.base({ conversationId: 'conv_1' }), 'call_1');
     assert.equal(textOf(out), 'The linked device is offline. I hear it here when it is back.');
     unnamed.online();
     assert.deepEqual(unnamed.wakes.map((wake) => wake.coalesceKey), ['device-back:dev_nb:conv_1']);
