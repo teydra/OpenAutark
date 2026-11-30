@@ -1,8 +1,8 @@
-// Owns: the app's own interface at its entrance on a host JVM (owner 27.11.2026) – a real StreamProxy on loopback with
-// a map for the APK's assets/ui and a channel source that has no PC: the interface's files, a navigation path, HEAD,
-// the old service worker's end (/sw.js) and missing or unsafe paths are answered at once and never ask for a channel;
-// the PC's data paths, sockets and POSTs do (and get the 503 of no PC); a forwarded request goes with Connection: close;
-// the gate still keeps other apps out; a taken company port is retried briefly and then reported, never swapped; the
+// Owns: the app's own interface at its entrance on a host JVM (owner 27.11.2026) – a real Entrance on loopback with a map
+// for the APK's assets/ui: the interface's files, a navigation path, HEAD, the old service worker's end (/sw.js) and missing
+// or unsafe paths are answered at once; identity-sync P8: nothing is proxied to a device any more – the PC's old data paths,
+// sockets and POSTs are a 404, an ```app frame the page handed over is served with its sandbox policy; the gate still
+// keeps other apps out; a taken company port is retried briefly and then reported, never swapped; the
 // page's policy is the one runtime/http/static.ts sends while that file is there.
 // Never: a WebView or a PC (a phone does that).
 package com.teydralab.autark.android.relay;
@@ -21,13 +21,11 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class OwnUiTest {
     private static int assertions;
-    private static final AtomicInteger waits = new AtomicInteger();
 
     public static void main(String[] args) throws Exception {
         Map<String, byte[]> assets = new HashMap<>();
@@ -35,20 +33,15 @@ public final class OwnUiTest {
         assets.put("main.js", bytes("console.log('main')"));
         assets.put("chunks/chat-ABCD1234.js", bytes("export {}"));
         assets.put("icons/icon-192.png", new byte[] { (byte) 0x89, 'P', 'N', 'G' });
-        StreamProxy.Channels none = new StreamProxy.Channels() {
-            @Override public PeerChannel await(long timeoutMs) { waits.incrementAndGet(); return null; }
-            @Override public PeerChannel used() { return null; }
-            @Override public void probe() {}
-        };
-        StreamProxy proxy = new StreamProxy(0, "g4te", none, new UiFiles(assets::get));
+        Entrance entrance = new Entrance(0, "g4te", new UiFiles(assets::get));
         try {
-            interfaceFiles(proxy.port());
-            dataPaths(proxy.port());
+            interfaceFiles(entrance.port());
+            dataPaths(entrance);
         } finally {
-            proxy.close();
+            entrance.close();
         }
         rules();
-        takenPort(none);
+        takenPort();
         sameCsp();
         System.out.println(assertions + " own interface assertions passed.");
     }
@@ -75,39 +68,39 @@ public final class OwnUiTest {
         check(get(port, "GET /missing.js HTTP/1.1", true).status == 404, "a missing file is 404, not the shell");
         check(get(port, "GET /../secret HTTP/1.1", true).status == 404 && get(port, "GET /%2e%2e/secret HTTP/1.1", true).status == 404 && get(port, "GET /.env HTTP/1.1", true).status == 404, "no '..' and no dotfile, encoded or not");
         check(get(port, "GET / HTTP/1.1", false).status == 403, "without the gate cookie: 403, as before");
-        check(waits.get() == 0, "no interface request asked for a channel (" + waits.get() + ")");
     }
 
-    private static void dataPaths(int port) throws Exception {
+    private static void dataPaths(Entrance entrance) throws Exception {
+        int port = entrance.port();
         for (String line : new String[] { "GET /events HTTP/1.1", "GET /files/" + "ab".repeat(32) + " HTTP/1.1", "GET /sandbox/app?m=1 HTTP/1.1", "GET /turn/silero.onnx HTTP/1.1", "POST /rpc HTTP/1.1" }) {
-            int before = waits.get();
-            Reply reply = get(port, line, true);
-            check(reply.status == 503 && waits.get() == before + 1, line + " goes to a PC (none here: 503)");
+            check(get(port, line, true).status == 404, line + ": nothing is proxied to a device (P8: the page's data goes over its link)");
         }
-        int before = waits.get();
-        Reply socket = get(port, "GET /ws HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: websocket", true);
-        check(socket.status == 503 && waits.get() == before + 1, "the page's socket goes to a PC");
+        check(get(port, "GET /ws HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: websocket", true).status == 404, "no socket through the entrance");
+        String path = entrance.frame("msg_1-0", "<html>app</html>", "default-src 'none'; script-src 'unsafe-inline'");
+        check("/sandbox/frame/msg_1-0".equals(path), "an app frame the page handed over: " + path);
+        Reply frame = get(port, "GET /sandbox/frame/msg_1-0 HTTP/1.1", true);
+        check(frame.status == 200 && frame.body.equals("<html>app</html>") && "default-src 'none'; script-src 'unsafe-inline'".equals(frame.headers.get("content-security-policy")) && "no-store".equals(frame.headers.get("cache-control")), "served with its sandbox policy, never kept by the WebView");
+        check(get(port, "GET /sandbox/frame/msg_1-0 HTTP/1.1", false).status == 403, "the gate keeps other apps out of frames too");
+        check(entrance.frame("../x", "a", "b") == null && get(port, "GET /sandbox/frame/other HTTP/1.1", true).status == 404, "a bad key is refused, an unknown frame is a 404");
     }
-
     private static void rules() {
         check(!UiFiles.ours("GET /ws HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /rpc HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /mcp HTTP/1.1\r\n\r\n")
                 && !UiFiles.ours("GET /.well-known/workforce HTTP/1.1\r\n\r\n") && !UiFiles.ours("GET /peer/pair HTTP/1.1\r\n\r\n") && !UiFiles.ours("PUT /index.html HTTP/1.1\r\n\r\n"), "the PC's paths and other methods are not the interface's");
         check(UiFiles.ours("GET /wsx.js HTTP/1.1\r\n\r\n") && UiFiles.ours("GET /tasks HTTP/1.1\r\n\r\n") && UiFiles.ours("HEAD /manifest.webmanifest HTTP/1.1\r\n\r\n"), "a name that only starts like a data path is the interface's");
-        String closed = StreamProxy.closing("POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nContent-Length: 2\r\n\r\n");
-        check(closed.equals("POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n"), "a forwarded request asks the PC to close after its answer: " + closed);
+        check("/sandbox/frame/x".equals(Entrance.pathOf("GET /sandbox/frame/x?y=1 HTTP/1.1\r\n\r\n")) && Entrance.pathOf("BAD\r\n\r\n") == null, "the request's path without its query");
         check(UiFiles.type("x.webmanifest").equals("application/manifest+json") && UiFiles.type("a.wasm").equals("application/wasm") && UiFiles.type("odd.bin").equals("application/octet-stream"), "types as shared/files/mime.ts");
     }
 
-    private static void takenPort(StreamProxy.Channels none) throws Exception {
+    private static void takenPort() throws Exception {
         try (ServerSocket holder = new ServerSocket()) {
             holder.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0));
             long started = System.currentTimeMillis();
             try {
-                new StreamProxy(holder.getLocalPort(), "g", none, new UiFiles(path -> null)).close();
+                new Entrance(holder.getLocalPort(), "g", new UiFiles(path -> null)).close();
                 check(false, "a taken port must not be swapped for another");
             } catch (IOException taken) {
                 long took = System.currentTimeMillis() - started;
-                check(taken.getMessage().contains(String.valueOf(holder.getLocalPort())) && took >= (StreamProxy.BIND_TRIES - 1) * 90L && took < 2_000, "a taken company port is tried briefly, then reported (" + took + " ms)");
+                check(taken.getMessage().contains(String.valueOf(holder.getLocalPort())) && took >= (Entrance.BIND_TRIES - 1) * 90L && took < 2_000, "a taken company port is tried briefly, then reported (" + took + " ms)");
             }
         }
     }
@@ -136,7 +129,7 @@ public final class OwnUiTest {
         try (Socket socket = new Socket(InetAddress.getByName("127.0.0.1"), port)) {
             socket.setSoTimeout(30_000);
             OutputStream out = socket.getOutputStream();
-            String request = head + "\r\nHost: 127.0.0.1:" + port + (gate ? "\r\nCookie: x=1; " + StreamProxy.GATE_COOKIE + "=g4te" : "") + (head.startsWith("POST") ? "\r\nContent-Length: 0" : "") + "\r\n\r\n";
+            String request = head + "\r\nHost: 127.0.0.1:" + port + (gate ? "\r\nCookie: x=1; " + Entrance.GATE_COOKIE + "=g4te" : "") + (head.startsWith("POST") ? "\r\nContent-Length: 0" : "") + "\r\n\r\n";
             out.write(request.getBytes(StandardCharsets.US_ASCII));
             out.flush();
             InputStream in = socket.getInputStream();

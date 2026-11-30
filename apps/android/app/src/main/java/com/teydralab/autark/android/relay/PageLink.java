@@ -1,0 +1,272 @@
+// Owns: the one frame set on this phone's link (identity-sync P8, 30.11.2026; the desktop's shared/link/frames.ts) between the
+// page, the app and the company's device the page is on. The page talks to the app over its port (NativePort: {t:'link', f}),
+// the app to the device over the encrypted channel – no HTTP, no stream, no second socket. The page's calls keep their ids
+// (positive), the app's own calls (phone use's attach, the to-do button, a notice's decline) take negative ones; an answer
+// goes back by its id. Live frames go to the page and to the app's listeners (notices, the bubble's call), beats to the
+// page. A call from the device is served by the app when it registered the method (phoneUse.request), else by the page
+// (the sync's window, ui/pwa/units.ts) – its answer goes back on the channel the call came on; with no page it is answered
+// 'unavailable'. The device keeps one subscription set per phone, so the topics are the union of the page's and the
+// app's: an unsubscribe of one never drops a topic the other holds. linked() says which channel the page's frames take
+// now; a move to another device of the company tells the page its link went down and up again (it reconnects and reloads),
+// a better way to the same device only moves the frames. Every write leaves on one thread of its own (`out`), never on
+// Android's main thread.
+// Never: reads, keeps or logs a frame's content, or answers a call for the device.
+package com.teydralab.autark.android.relay;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+
+public final class PageLink {
+    /** The page's end (NativePort): frames to it, and whether its link is up (which device). */
+    public interface Page {
+        void frame(Map<String, Object> frame);
+        void state(boolean up, String pc);
+    }
+
+    /** The channel the page's frames take now (PhoneConnection: its PC's channel, B while WebRTC carries), or null. */
+    public interface Channels { PeerChannel used(); }
+
+    /** The answer to one of the app's calls: exactly one of the two. */
+    public interface Answer {
+        void result(Object result);
+        void error(String message, String code);
+    }
+
+    /** How the app answers a call of the device (once, any thread). */
+    public interface Reply {
+        void result(Object result);
+        void error(String code, String message);
+    }
+
+    /** A call of the device the app serves (it answers through `reply`, also later on a thread of its own). */
+    public interface Server { void serve(Map<String, Object> params, Reply reply); }
+
+    /** A live frame of a topic the app holds. */
+    public interface Live { void live(String event, Map<String, Object> data); }
+
+    /** What a call hears when no device of the company is reachable right now. */
+    public static final String UNLINKED = "Autark is not reachable right now.";
+
+    private final Channels channels;
+    private final Executor out;
+    private volatile Page page;
+    private final Map<Long, Answer> appCalls = new ConcurrentHashMap<>();
+    private final Map<Long, PeerChannel> callChannel = new ConcurrentHashMap<>();
+    private final Map<Long, PeerChannel> pcCalls = new ConcurrentHashMap<>();
+    private final Map<String, Server> served = new ConcurrentHashMap<>();
+    private final List<Live> lives = new CopyOnWriteArrayList<>();
+    private final List<Runnable> linkedListeners = new CopyOnWriteArrayList<>();
+    private final List<Runnable> unlinkedListeners = new CopyOnWriteArrayList<>();
+    private final Set<String> pageTopics = new HashSet<>();
+    private final Set<String> appTopics = new HashSet<>();
+    private final AtomicLong nextApp = new AtomicLong();
+    private volatile PeerChannel shown;
+    private volatile String shownPc;
+
+    public PageLink(Channels channels, Executor out) { this.channels = channels; this.out = out; }
+
+    /** One daemon thread for every write of a link (the app's network never runs on the main thread). */
+    public static Executor background() {
+        return Executors.newSingleThreadExecutor(task -> { Thread thread = new Thread(task, "autark-page-link"); thread.setDaemon(true); return thread; });
+    }
+
+    // ------------------------------------------------------------------ the page
+
+    /** A page got its port: it hears the link's state at once. */
+    public void attach(Page next) {
+        page = next;
+        PeerChannel now = shown;
+        next.state(now != null && !now.isClosed(), shownPc);
+    }
+
+    /** The page went (a reload, another document): the topics only it held go at the device too. */
+    public void detach(Page gone) {
+        if (page != gone) return;
+        page = null;
+        List<String> only;
+        synchronized (this) {
+            only = new ArrayList<>(pageTopics);
+            only.removeAll(appTopics);
+            pageTopics.clear();
+        }
+        if (!only.isEmpty()) appCall("events.unsubscribe", Json.map("topics", only), null);
+    }
+
+    /** One frame of the page: a call goes to the device (topics as the union), an answer to the device's call back. */
+    public void fromPage(Map<String, Object> frame) {
+        Object id = frame.get("id");
+        if (!(id instanceof Number)) return;
+        long n = ((Number) id).longValue();
+        String method = Json.str(frame, "method");
+        if (method == null) { // the page's answer to a call of the device
+            PeerChannel back = pcCalls.remove(n);
+            send(back != null ? back : channels.used(), frame);
+            return;
+        }
+        Map<String, Object> outgoing = topics(frame, method, pageTopics, appTopics);
+        if (outgoing == null) { deliver(Json.map("id", n, "result", Json.map("ok", true))); return; } // every topic stays for the app
+        PeerChannel channel = channels.used();
+        if (channel == null || channel.isClosed()) { deliver(Json.map("id", n, "error", Json.map("code", "unavailable", "message", UNLINKED))); return; }
+        send(channel, outgoing);
+    }
+
+    // ------------------------------------------------------------------ the app
+
+    /** One call of the app over the page's channel; `answer` (null: none awaited) hears its result or error once. */
+    public void appCall(String method, Map<String, Object> params, Answer answer) {
+        long id = nextApp.decrementAndGet();
+        Map<String, Object> call = topics(Json.map("id", id, "method", method, "params", params == null ? Json.map() : params), method, appTopics, pageTopics);
+        if (call == null) { if (answer != null) answer.result(Json.map("ok", true)); return; }
+        PeerChannel channel = channels.used();
+        if (channel == null || channel.isClosed()) { if (answer != null) answer.error(UNLINKED, "unavailable"); return; }
+        if (answer != null) { appCalls.put(id, answer); callChannel.put(id, channel); }
+        send(channel, call);
+    }
+
+    /** The app serves calls of `method` from the device (phoneUse.request). */
+    public void serve(String method, Server server) { served.put(method, server); }
+
+    /** `live` hears every live frame from now on. */
+    public void onLive(Live live) { lives.add(live); }
+
+    /** `listener` runs whenever the page's frames move to another device or come back after none (the app attaches again). */
+    public void onLinked(Runnable listener) { linkedListeners.add(listener); }
+
+    /** `listener` runs when the page's frames have no channel any more (the bubble's call ends its listening). */
+    public void onUnlinked(Runnable listener) { unlinkedListeners.add(listener); }
+
+    /** True while the page's frames have a channel. */
+    public boolean linked() { PeerChannel now = channels.used(); return now != null && !now.isClosed(); }
+
+    // ------------------------------------------------------------------ the device
+
+    /** One frame from the device on `from`. */
+    public void fromPc(PeerChannel from, Map<String, Object> message) {
+        Object id = message.get("id");
+        Object method = message.get("method");
+        if (id instanceof Number && method == null) { // an answer or an error
+            long n = ((Number) id).longValue();
+            if (n < 0) { callChannel.remove(n); Answer answer = appCalls.remove(n); if (answer != null) answered(answer, message); return; }
+            deliver(message);
+            return;
+        }
+        if (id == null && message.get("event") instanceof String) {
+            Object data = message.get("data");
+            @SuppressWarnings("unchecked") Map<String, Object> map = data instanceof Map ? (Map<String, Object>) data : Json.map();
+            for (Live live : lives) { try { live.live((String) message.get("event"), map); } catch (RuntimeException ignored) { /* the others still hear it */ } }
+            deliver(message);
+            return;
+        }
+        if ("beat".equals(message.get("t"))) { deliver(message); return; }
+        if (id instanceof Number && method instanceof String) serveCall(from, ((Number) id).longValue(), (String) method, message.get("params"));
+    }
+
+    /** A channel ended: the app's calls that went on it end (their answers cannot come). */
+    public void channelClosed(PeerChannel channel) {
+        for (Map.Entry<Long, PeerChannel> entry : new ArrayList<>(callChannel.entrySet())) {
+            if (entry.getValue() != channel) continue;
+            callChannel.remove(entry.getKey());
+            Answer answer = appCalls.remove(entry.getKey());
+            if (answer != null) answer.error(UNLINKED, "unavailable");
+        }
+        pcCalls.values().removeIf(each -> each == channel);
+    }
+
+    /** The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device (the page reloads). */
+    public void linked(PeerChannel channel, String pc, boolean otherPc) {
+        PeerChannel before = shown;
+        boolean back = before == null || before.isClosed();
+        shown = channel;
+        shownPc = pc;
+        Page now = page;
+        if (otherPc && !back && now != null) now.state(false, null); // another device: a new session there
+        if ((otherPc || back) && now != null) now.state(true, pc);
+        if (!otherPc && !back) return;
+        List<String> mine;
+        synchronized (this) { mine = new ArrayList<>(appTopics); }
+        if (!mine.isEmpty()) send(channel, Json.map("id", nextApp.decrementAndGet(), "method", "events.subscribe", "params", Json.map("topics", mine)));
+        for (Runnable listener : linkedListeners) { try { listener.run(); } catch (RuntimeException ignored) { /* the others still run */ } }
+    }
+
+    /** No channel for the page now. */
+    public void unlinked() {
+        if (shown == null) return;
+        shown = null;
+        Page now = page;
+        if (now != null) now.state(false, null);
+        for (Runnable listener : unlinkedListeners) { try { listener.run(); } catch (RuntimeException ignored) { /* the others still run */ } }
+    }
+
+    // ------------------------------------------------------------------ internals
+
+    private void serveCall(PeerChannel from, long id, String method, Object params) {
+        Server server = served.get(method);
+        @SuppressWarnings("unchecked") Map<String, Object> args = params instanceof Map ? (Map<String, Object>) params : Json.map();
+        if (server != null) {
+            boolean[] once = new boolean[1];
+            server.serve(args, new Reply() {
+                @Override public void result(Object result) { if (take(once)) send(from, Json.map("id", id, "result", result)); }
+                @Override public void error(String code, String message) { if (take(once)) send(from, Json.map("id", id, "error", Json.map("code", code, "message", message == null ? "" : message))); }
+            });
+            return;
+        }
+        Page now = page;
+        if (now == null) { send(from, Json.map("id", id, "error", Json.map("code", "unavailable", "message", "The page on this phone is not open."))); return; }
+        pcCalls.put(id, from);
+        now.frame(Json.map("id", id, "method", method, "params", args));
+    }
+
+    private static synchronized boolean take(boolean[] once) {
+        if (once[0]) return false;
+        once[0] = true;
+        return true;
+    }
+
+    /** `call` with its topics as the union needs (null: nothing for the device – every topic stays for the other side). */
+    private Map<String, Object> topics(Map<String, Object> call, String method, Set<String> mine, Set<String> others) {
+        boolean subscribe = "events.subscribe".equals(method);
+        if (!subscribe && !"events.unsubscribe".equals(method)) return call;
+        Object params = call.get("params");
+        Object list = params instanceof Map ? ((Map<?, ?>) params).get("topics") : null;
+        if (!(list instanceof List)) return call;
+        List<Object> keep = new ArrayList<>();
+        synchronized (this) {
+            for (Object topic : (List<?>) list) {
+                if (!(topic instanceof String)) continue;
+                if (subscribe) { mine.add((String) topic); keep.add(topic); }
+                else { mine.remove(topic); if (!others.contains(topic)) keep.add(topic); }
+            }
+        }
+        if (!subscribe && keep.isEmpty() && !((List<?>) list).isEmpty()) return null;
+        Map<String, Object> copy = new java.util.LinkedHashMap<>(call);
+        copy.put("params", Json.map("topics", keep));
+        return copy;
+    }
+
+    private void answered(Answer answer, Map<String, Object> message) {
+        Object error = message.get("error");
+        if (error == null) { answer.result(message.get("result")); return; }
+        @SuppressWarnings("unchecked") Map<String, Object> failure = error instanceof Map ? (Map<String, Object>) error : Collections.<String, Object>emptyMap();
+        String text = Json.str(failure, "message");
+        answer.error(text == null || text.isEmpty() ? "Autark refused it." : text, Json.str(failure, "code"));
+    }
+
+    private void deliver(Map<String, Object> frame) {
+        Page now = page;
+        if (now != null) now.frame(frame);
+    }
+
+    private void send(PeerChannel channel, Map<String, Object> frame) {
+        if (channel == null) return;
+        out.execute(() -> { if (!channel.isClosed()) channel.send(frame); });
+    }
+}

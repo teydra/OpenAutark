@@ -23,6 +23,8 @@ public final class PeerChannel implements Pipe.Listener {
     }
 
     private static final int MAX_FRAME = 8 * 1024 * 1024;
+    /** The link protocol this phone names in its hello (shared/api/protocol.ts LINK_PROTOCOL); from 3 the link carries frames only. */
+    public static final int PROTOCOL = 3;
 
     private final Pipe tunnel;
     private final BlockingQueue<Object> handshake = new ArrayBlockingQueue<>(4);
@@ -33,6 +35,8 @@ public final class PeerChannel implements Pipe.Listener {
     private volatile boolean ready;
     private volatile boolean closed;
     private volatile Listener listener;
+    /** The protocol the PC named in its welcome (1 when it named none). */
+    private int peerProtocol = 1;
 
     private PeerChannel(Pipe tunnel) { this.tunnel = tunnel; }
 
@@ -58,8 +62,9 @@ public final class PeerChannel implements Pipe.Listener {
         tunnel.listen(channel);
         if (tunnel.isClosed()) throw new IOException("The tunnel closed.");
         byte[] pub = Crypto.ed25519Public(seed);
-        // "p": the link protocol (shared/api/protocol.ts LINK_PROTOCOL; identity-sync P2, 30.11.2026) – a PC from before ignores it
-        Map<String, Object> hello = Json.map("t", "hello", "v", 1, "p", 2, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce));
+        // "p": the link protocol (shared/api/protocol.ts LINK_PROTOCOL; identity-sync P2, 30.11.2026) – 3 since P8: this phone
+        // speaks the one frame set (PageLink) – a PC from before ignores it
+        Map<String, Object> hello = Json.map("t", "hello", "v", 1, "p", PROTOCOL, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce));
         if (row != null) hello.put("rows", Collections.singletonList(row));
         tunnel.sendText(Json.write(hello));
         Object reply;
@@ -80,6 +85,8 @@ public final class PeerChannel implements Pipe.Listener {
             tunnel.close();
             throw new IOException("The device's signature is not valid.");
         }
+        long p = Json.num(welcome, "p", 1);
+        channel.peerProtocol = p > 0 && p < 1_000 ? (int) p : 1;
         byte[] okm = Crypto.hkdf(Crypto.x25519(eph[0], ephS), hash, "wf-peer-v1 keys", 64);
         channel.sendKey = Arrays.copyOfRange(okm, 0, 32);
         channel.receiveKey = Arrays.copyOfRange(okm, 32, 64);
@@ -97,6 +104,9 @@ public final class PeerChannel implements Pipe.Listener {
     }
 
     public boolean isClosed() { return closed; }
+
+    /** identity-sync P8: the PC's link protocol from its welcome – below PROTOCOL it speaks no frames (an older Autark). */
+    public int peerProtocol() { return peerProtocol; }
 
     /** True while this channel runs straight to the PC (not through the meeting server). */
     public boolean direct() { return tunnel.direct(); }

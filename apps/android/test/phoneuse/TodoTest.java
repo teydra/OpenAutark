@@ -358,7 +358,7 @@ public final class TodoTest {
                 check(!text.matches("(?s).*\\bPCs?\\b.*") && !text.contains("dein PC") && !text.contains("deinem PC") && !text.contains("Choose PC"));
             }
         }
-        check(link.contains("UNLINKED = \"Autark is not reachable right now.\"")); // the line names Autark, never "the PC"
+        check(link.contains("UNLINKED = PageLink.UNLINKED;") && com.teydralab.autark.android.relay.PageLink.UNLINKED.equals("Autark is not reachable right now.")); // the line names Autark, never "the PC"
         check(button.contains("HOLD_MS = 350") && button.contains("if (held) { holdRelease(); return true; }")); // the hold is the quick task
         // the only strings kept: the profile's language tag and the PC it came from (a value read from the PC belongs to that PC)
         check(!button.replace("putString(\"speech_lang\", found).putString(\"speech_lang_origin\", origin)", "").replace("putString(BubbleLock.KEY, value)", "").contains("putString(")
@@ -377,13 +377,13 @@ public final class TodoTest {
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
-        check(link.contains("calls.remove(((Number) frame.get(\"id\")).intValue())") && link.contains("failCalls();"));
+        check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // identity-sync P8: the answers come back by id through PageLink
         check(button.contains("UseLink.linked() != null && !place.getBoolean(HIDDEN, false)"));
         // 20.11.: a dead socket carried six recordings for 14 hours – Einfach-Runde 2 point 26: no ping before a send; a call that
         // got no answer in time drops the socket (it connects anew) and the outbox entry waits for the next round (OutboxTest)
         check(button.contains("if (refused.late) link.reconnect();") && button.contains("if (refused.late) { link.reconnect(); throw new Unreachable(")
                 && !button.contains("reachable(link)") && !button.contains("waitForPc(") && !button.contains("Tap send when it is back"));
-        check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && link.contains("void reconnect()") && link.contains("ws.close();") && !link.contains("boolean alive("));
+        check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && link.contains("void reconnect() { probe.run(); }") && !link.contains("boolean alive("));
         // the draft empties only once its entry is on the phone (draftSent after put), never in the failure branches of submit()
         String submitted = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Entry put("));
         check(submitted.indexOf("draftSent();") > submitted.indexOf("Outbox.Entry entry = put(") && submitted.indexOf("draftSent();") < submitted.indexOf("catch (Failed error)")

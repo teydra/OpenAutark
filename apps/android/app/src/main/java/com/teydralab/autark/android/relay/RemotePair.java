@@ -56,7 +56,7 @@ public final class RemotePair {
         }
     }
 
-    /** The accepted answer: the device token and id for the phone's pages, what it keeps of its company and the company's PCs. */
+    /** The accepted answer: the phone's id at the device, what it keeps of its company and the company's PCs (	oken: empty since P8, kept for the stored shape). */
     public static final class Accepted {
         public final String token;
         public final String deviceId;
@@ -139,11 +139,10 @@ public final class RemotePair {
             if (grant == null) throw new IOException("The answer did not open with this request's key – update Autark on both devices.");
             Membership company = Membership.of(grant, Crypto.b64url(Crypto.ed25519Public(seed)));
             Object phone = grant.get("phone");
-            String token = phone instanceof Map ? Json.str(cast(phone), "token") : null;
             String deviceId = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
             if (company == null) throw new IOException("The company's answer is not for this phone – update Autark on both devices.");
-            if (token == null || deviceId == null) throw new IOException("Update Autark on the other device.");
-            return new Accepted(token, deviceId, company, Membership.pcs(grant));
+            if (deviceId == null) throw new IOException("Update Autark on the other device.");
+            return new Accepted("", deviceId, company, Membership.pcs(grant)); // identity-sync P8: no token – the link names the phone
         }
         cancel(asked);
         throw new IOException("Cancelled.");

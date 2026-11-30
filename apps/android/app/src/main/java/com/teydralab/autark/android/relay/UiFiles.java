@@ -73,7 +73,7 @@ public final class UiFiles {
     /** True when `head` (a request head) is the interface's: GET or HEAD, no socket, outside the data paths. */
     static boolean ours(String head) {
         String[] line = head.substring(0, Math.max(0, head.indexOf("\r\n"))).split(" ");
-        if (line.length != 3 || !(line[0].equals("GET") || line[0].equals("HEAD")) || StreamProxy.upgrade(head)) return false;
+        if (line.length != 3 || !(line[0].equals("GET") || line[0].equals("HEAD")) || Entrance.upgrade(head)) return false;
         return !DATA.matcher(path(line[1])).find();
     }
 

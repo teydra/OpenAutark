@@ -36,8 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 public final class UiUpdate implements UiFiles.Source {
-    /** This app's bridge number: a list whose shell is above it needs a newer app (the page's SHELL, native-port.ts). */
-    public static final int SHELL = 1;
+    /** This app's bridge number: a list whose shell is above it needs a newer app (the page's SHELL, native-port.ts). 2: identity-sync
+     *  P8 – the page's RPC goes over this app's link (PageLink), no /ws through the entrance. */
+    public static final int SHELL = 2;
     /** The interface keys' public halves, base64url of their raw 32 bytes: the active one first, then the reserve (Konrad
      *  27.11.2026; private halves in the secrets catalog, sec_autark-ui-key-active / -reserve). A list counts when one fits. */
     public static final String[] PUBLIC_KEYS = { "LdtLJGLSC54dj8bVrHxKxe4KCkYKofJMu5FvHjPfbnw", "Haes-56_0BQE7NuBsZqlQVqkRObOjRWv34weAzbuGuc" };

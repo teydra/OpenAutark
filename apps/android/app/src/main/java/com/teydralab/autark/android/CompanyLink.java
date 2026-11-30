@@ -1,6 +1,7 @@
 // Owns: the one live link of the current company for the whole app process (B-084, decisions 7 and 8): its connection
 // (relay/PhoneConnection) behind the company's own local port (its own origin, where the app's own interface answers –
-// the APK's assets/ui or a newer list fetched file by file, PhoneUi – owner 27.11.2026), the phone-use socket (phoneuse/UseLink),
+// the APK's assets/ui or a newer list fetched file by file, PhoneUi – owner 27.11.2026), the app's own calls on the page's link
+// (phoneuse/UseLink over relay/PageLink – identity-sync P8: no second socket),
 // the network callback pointed at it (relay/NetworkWake), and which PC the page is on and how many are linked – the page
 // takes whichever PC of the company answers (owner 27.11.2026: no PC picker). A PC that refused the page's token (the
 // page's 'refused', 16.11.2026) gives the page to the next PC of the company that has not refused in this link.
@@ -71,10 +72,10 @@ final class CompanyLink {
         connection.onLinked(events::linked);
         connection.onEnrolled(next -> events.enrolled(company, next));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
-        UseLink use = new UseLink(app, origin, gate, paired.token, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
+        UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);
             events.pcs(company, connection.paired().pcs);
-        });
+        }, connection.pageLink(), connection::probe); // P8: the app's calls share the page's link
         use.start();
         NetworkWake.register(app, connection);
         return new CompanyLink(company, origin, connection, use);

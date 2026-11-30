@@ -4,7 +4,7 @@
 // and accept.ts, every message through JSON as on the wire: remote1 v 2 with the code and device {id, name, kind:'phone',
 // pub, addresses:[]} (no role, no target), the answer's certificate checked against the code and the device found (a
 // certificate of another company, a code it does not prove, another key: refused), the transcript's role ('company',
-// 'personal:<user>'), the accepted grant opened with the session key into token, device id, certificate, row, company,
+// 'personal:<user>'), the accepted grant opened with the session key into device id (P8: no token), certificate, row, company,
 // numbers, the company's private key and the PCs not removed (a grant sealed with another key or for another phone: refused).
 // Never: a network test (the interop harness and a real device do that).
 package com.teydralab.autark.android.relay;
@@ -67,7 +67,7 @@ public final class RemotePairTest {
         equal("Joining Teydra Lab", asked.joining());
         equal("Büro-PC", asked.pcName);
         RemotePair.Accepted accepted = pair.await(asked, () -> false);
-        equal("tok_phone", accepted.token);
+        equal("", accepted.token); // identity-sync P8: no token – the link names the phone
         equal("dev_phone0000000000001", accepted.deviceId);
         Membership company = accepted.company;
         equal(COMPANY, company.companyPub);
@@ -190,7 +190,7 @@ public final class RemotePairTest {
                     "cert", cert(COMPANY_SEED, COMPANY, 3, 2, grantFor), "row", row, "me", Json.map("user", 2, "device", 3),
                     "users", Collections.emptyList(), "devices", devices,
                     "removed", Collections.singletonList(Json.map("key", pub(fill(32, 0x55)), "at", 1, "by", PC, "sig", repeat('r', 86))),
-                    "phone", Json.map("token", "tok_phone", "deviceId", "dev_phone0000000000001"));
+                    "phone", Json.map("deviceId", "dev_phone0000000000001"));
         }
     }
 
