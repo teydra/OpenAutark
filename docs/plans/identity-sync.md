@@ -351,6 +351,11 @@ the person. Size S/M. Risk low. Collides: `context/environment.ts`, `root/status
 
 ## 6. Open questions for the owner (with my recommendation)
 
+**Owner's answers, 30.11.2026:** 1 yes, 2 yes, 3 yes, 4 yes – **5 no**: no own host; the meeting server stays mounted in
+the TeleCoding relay on Render. Instead the free part of P1 keeps it awake and quick: the server's 30 s text beat that
+every client echoes (inbound traffic for a host that sleeps) and the PC watchdog at 60 s. A change of the server code
+goes into both copies (`services/remote-relay` here and the TeleCoding repo) and is deployed there by the owner.
+
 1. **Does every connected device hold the company key – employees' PCs and phones too?** Recommended: yes ("trust your
    employees or don't connect them"; any device can accept). A removed device is refused everywhere because trust is
    the devices list, not the key. Offer a manual "new Company ID" for someone who left on bad terms.

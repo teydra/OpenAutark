@@ -324,6 +324,13 @@ P8 can run at any time in parallel. Each package keeps `npm run typecheck`, `npm
 
 ## 6. Open questions for the owner
 
+**Owner's answers, 29./30.11.2026:** 1 yes (the assistant gets a typed job by default; "Only me" makes it the person's own
+to-do). 2 decided 29.11.: the bubble sends exactly what the Tasks page's input line sends – one door, `tasks.addLine`
+(Einfach-Runde; it already does). 3 yes (message threads go). 4 yes ("task" and "parts" on screen). 5 yes (quiet).
+Note since this plan: the one intake is `tasks.addLine` (one task per line, times found, files on the first) – P7's
+`tasks.quickCreate {origin}` means that door, not a second one; migrations take the next free number (117 at the
+30.11. base, `db/migrate.ts`).
+
 1. **Who gets a typed job by default** (Tasks field, bubble, float bar)? *Recommended: your assistant.* It does it or
    splits and hands it on; "Only me" makes it your own to-do. Today the line first becomes your own to-do.
 2. **The phone bubble: a task, or a line in the chat used last?** *Recommended: a task to your assistant, with the
