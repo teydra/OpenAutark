@@ -110,11 +110,11 @@ test('agent OS end-to-end over WebSocket RPC with the fake engine', { timeout: 3
     await client.waitFor(MESSAGE_EVENTS, finalFrom(chat.id, manager.id, /Done in mini-app\ntake: 1/), 90_000);
   });
 
-  await t.test('a typed line is a plain Done – no guessing of widgets or times (tasks/quick.ts)', async () => {
-    const { task: reminder } = await client.call('tasks.quickCreate', { text: 'Remind me at 17:00 to call the bank' });
+  await t.test('a typed line is a plain Done – no guessing of widgets (tasks/quick.ts through the one task door)', async () => {
+    const [reminder] = (await client.call('tasks.addLine', { text: 'Remind me at 17:00 to call the bank', clientId: 'e2e-reminder' })).tasks;
     assert.equal(reminder.widget?.type, 'confirm');
     assert.equal(reminder.assigneeKind, 'human');
-    const { task: recording } = await client.call('tasks.quickCreate', { text: 'Record the intro video for the course' });
+    const [recording] = (await client.call('tasks.addLine', { text: 'Record the intro video for the course', clientId: 'e2e-recording' })).tasks;
     assert.equal(recording.widget?.type, 'confirm', 'another widget is picked with "Show as…" or by an agent');
   });
 

@@ -40,7 +40,7 @@ import { listTime } from '../lib/format.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { isMobile, platform } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can, holds } from '../lib/session.ts';
+import { can } from '../lib/session.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { updateState } from '../lib/store.ts';
 import { deviceList } from '../lib/devices.ts';
@@ -158,7 +158,7 @@ function BrowserRows() {
   });
   const current = status.data;
   const iosTab = (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
-  const hint = pushHint(current, { person: isPersonSession(), chat: holds('chat'), iosTab, androidApp });
+  const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp });
   return (
     <Group title={isMobile.value || isPhoneApp() ? 'This phone' : 'This browser'} id="settings-this-phone">
       {!isStandalone() && !isPhoneApp() && (

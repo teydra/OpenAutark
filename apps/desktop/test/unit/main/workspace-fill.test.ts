@@ -138,8 +138,8 @@ test('runtime: fillChoices lists the page\'s site first (registrable domain), fi
   // The window, the CLI and loopback HTTP clients are owner scope too – they get no values.
   await assert.rejects(Promise.resolve().then(() => table.get('secrets.fillLogin')!.handler({ id: 'g_site', url: 'https://site.test' } as never, ctx(owner))), /own browser/);
   assert.equal(used.length, 2, 'nothing read for them');
-  await assert.rejects(Promise.resolve().then(() => table.get('secrets.fillLogin')!.handler({ id: 'g_site', url: 'https://site.test' } as never, ctx({ kind: 'device', deviceId: 'd', capabilities: ['permissions'], secure: true }))), /own browser/);
-  assert.equal(table.get('secrets.fillLogin')!.scope, 'owner');
+  await assert.rejects(Promise.resolve().then(() => table.get('secrets.fillLogin')!.handler({ id: 'g_site', url: 'https://site.test' } as never, ctx({ kind: 'device', deviceId: 'd', secure: true }))), /own browser/);
+  assert.deepEqual(table.get('secrets.fillLogin')!.rule, { secure: true }, 'main\'s own link only – the handler refuses every other caller');
   await assert.rejects(Promise.resolve().then(() => table.get('secrets.fillChoices')!.handler({ url: 'file:///etc' } as never, ctx(owner))), /http/);
 });
 

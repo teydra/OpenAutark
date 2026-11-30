@@ -327,7 +327,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   a part comes back – "Done · … · back to <agent>" – so the rows below have a column less; starts within 2 s share a row;
   waiting parts in one muted line; the block scrolls sideways on narrow windows), and
   a closing line (status, duration, tokens, cost); day lines, "Show earlier" pages back, live over `runs:<agentId>`. Read
-  by `agents.log` (RPC, 'manage', `rpc/handlers/org.ts` → `runs/log.ts`, whole turns up to ~400 items a page) and by the
+  by `agents.log` (RPC, `rpc/handlers/org.ts` → `runs/log.ts`, whole turns up to ~400 items a page) and by the
   agent tool `agents.log` (`tools/builtin/agents-log.ts`, any mode, found through `tools.find`, named in `agents.list`):
   any agent reads its own or a colleague's turns as lines, splits included. Nothing is written for it.
 * **Outages** (`agents/outages.ts`): a usage limit, a signed-out account or a lost connection is not a failure –
@@ -528,10 +528,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   then each to-do through the intake below with the clientId `<clientId>:<n>` (a retried send makes nothing twice);
   files go on the first. The Tasks page, the PC's floating to-do button and the Android bubble over other apps all send
   through it, so any later change of the task system reaches every input by itself.
-* **The one intake of a person's line** (`tasks/quick.ts`, RPC `tasks.quickCreate` – owner `rpc/handlers/task-center.ts`,
-  a colleague `people/rpc-tasks.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}` from the
-  Tasks page's line, a calendar slot (`calendar/add.ts`), the chat's `/todo` (`ui/chat/composer/slash.ts`), the phone's
-  to-do button and the float bar. The line stands at once as the person's own chat-free to-do (title = first line, notes
+* **The one intake of a person's line** (`tasks/quick.ts quickCreate`, the function – Einfach-Runde 2 removed its own RPC;
+  every input reaches it through `tasks.addLine`, the chat's `/todo` (`ui/chat/composer/slash.ts`) too, and a calendar
+  slot through `calendar/add.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}`. The line stands at once as the person's own chat-free to-do (title = first line, notes
   = the rest, a plain Done), in the picked quest, at the time they confirmed; then their assistant (`day/assistant.ts
   wakeAssistant`) is woken once with the line, the time phrases in it they did not confirm (`shared/text/when.ts
   findTimes`) and the open work it is about (`tasks/related.ts relatedWork`), and sorts it – person, agent or both as two
@@ -735,7 +734,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   used at once (× drops it), a day alone or two or more phrases are offered outlined until one is clicked, otherwise the
   assistant decides; each non-empty line is its own to-do (dictation stays one line); text plus a click on a calendar
   slot = a to-do at that time. Its `+` is the Plus menu: Files…, Only me, Send to… (a colleague, agent or team –
-  `target`). Enter → `tasks.quickCreate` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
+  `target`). Enter → `tasks.addLine` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
 * **The detail** (`TodoDetail.tsx`, `QuestDetail.tsx`, `TaskEdit.tsx`, `TodoWidget.tsx`): the title edits in place, the
   time chip opens a small field with the same phrase rule, notes as Markdown, the tool (the ask widget, a mini-app, the
   recorder – its big teleprompter only while recording), and the thread (`ui/chat/TaskThread.tsx` with a slim "Write to
@@ -751,7 +750,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **Runtime**: `calendar/service.ts` (appointments as stored rows; the to-dos with a time read from their tasks as rows of
   kind 'todo' – `calendar/repo.ts todoRow`, id = the task's, never stored: a person's open to-do at `at` for `minutes`, a
   done one at its end, a day-only one all-day; a move or removal changes the to-do's `at`), `calendar/add.ts` (a slot
-  click: an appointment, or the person's line through `tasks.quickCreate`), `calendar/rules.ts` (conflicts, busy spans,
+  click: an appointment, or the person's line through `tasks/quick.ts quickCreate`), `calendar/rules.ts` (conflicts, busy spans,
   free gaps), `day/assistant.ts` (the person's secretary or CEO assistant – sorts the line, §4.3), `day/keep-awake.ts`
   (the one keep-awake rule and hold, 30.11.2026: `turns > 0 || (switch && (mains || (night && a wake before morning)))`;
   main only reports mains/battery, `main/power-source.ts`), `day/clock.ts` (the profile zone and the day settings). Settings:
@@ -1918,7 +1917,11 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
     needs nothing of its own, anything else is a message out; its path arguments are files), and a tool without a
     declaration is judged by its category (`defaultNeeds`).
   * an RPC method of a non-person owner session (an agent's or a shell's `wf`): its registration, `table.add(method,
-    need, handler, scope)` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
+    {agent, secure?, params}, handler)` – the one statement per method (Einfach-Runde 2: `secure` = a phone or browser
+    only over a secure transport; every paired device calls every method the owner calls, people and connectors only
+    their variants; `params` = the method's params as a JSON Schema, checked before the guard and the handler with the
+    tools' validator `tools/validate.ts` and handed out by `rpc.methods` – no key list in the handler, no build step that
+    reads the contract as text) – with `agent` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
     only, or a need that depends on the call – a file method's path, `chats.export` into a folder, a change of one's own
     agent, a company's removal, the `security` part of `settings.update`); `security/rpc-guard.ts` reads it.
   * an engine's own tool (§6): one table `security/native-needs.ts` for Claude Code's tools, ACP's tool-call kinds and
@@ -2261,14 +2264,16 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
   `pwa.bind` (localhost, lan, tailscale) decide where. "Connect a phone" makes a one-time pairing link (`pwa.link`, QR
   `#pair=<secret>`) that the phone trades for a device token (`pwa.exchange`); only token hashes are stored. A paired
-  phone of the owner has full access; on a secure transport (the app's tunnel or direct path, HTTPS, the tailnet) it
-  reaches every Settings page (16.11.2026: each method by its page's capability plus secure – `settings` for calendar,
-  backup and restore, provider histories and the feedback inbox; `manage` for `system.root`, `chats.export`,
-  `skills.delete`, `modes.*`, local command servers and the mailbox; `permissions` for `secrets.export`). Owner-only stay
-  `feedback.setup`, `knowledge.forget` and what opens a window on the PC's own screen (`files.open`/`openPath`,
-  `system.install`, `computer.preview`). A
+  phone of the owner has full access (Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to everyone" – every
+  device token is the same, no capability lists): it calls every method the owner calls, a method registered `secure`
+  only on a secure transport (the app's tunnel or direct path, HTTPS, the tailnet) – secrets, plans and sign-ins,
+  devices, the PC's paths and screen, backups, and what was the owner's alone before (`files.open`, `system.install`,
+  `knowledge.forget`, `pwa.*`, `people.*` administration …); main-only, agent-only and loopback channels refuse a phone in
+  their handler (`system.prepareRestart`, `devices.bye`, `secrets.fillLogin`, `security.saveTrustAgreement`,
+  `companies.tool`). `session.info` names the methods that would need a secure transport (`insecure`), so the interface
+  says "Open the HTTPS address" from the server's own rule (`ui/lib/session.ts blockedNote`). A
   sign-in whose answer returns to the PC's own 127.0.0.1 address (Google Calendar, an app's MCP OAuth, a browser plan
-  sign-in) opens in the PC's side pane – `side.open {url}` → `{ok, tab}` (`manage` + secure, host op `sideBrowser`
+  sign-in) opens in the PC's side pane – `side.open {url}` → `{ok, tab}` (`secure`, host op `sideBrowser`
   'open', `PANE_MISSING` without a pane) – and the phone shows that tab in its pane sheet (`ui/workspace/phone-tabs.ts`
   `openInPcPane`, `showOpenedOnPc`); PC files open there too (`ui/settings/open-file.ts` `openPathHere`). `calendar.sources`
   events reach such a phone, and `calendar` is one of the `SECURE_DEVICE_SETTINGS`. The phone shows its own OS
@@ -2678,8 +2683,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       `tasks.addLine` – again after `Again.againIn(tries, Again.SEND)` and whenever the link stands again; a resend
       makes nothing twice (the runtime answers a known client id with the first to-dos). No ping before a send: a call
       without an answer in time drops the socket so it connects anew.
-    * The call runs in the bubble with no app (`phoneuse/BubbleCall.java`): SpeechRecognizer → first line via
-      `tasks.quickCreate` (routing) → `calls.start` in the agent's direct chat → lines as `messages.send` with speech
+    * The call runs in the bubble with no app (`phoneuse/BubbleCall.java`): SpeechRecognizer →
+      `calls.start` in the agent's direct chat → lines as `messages.send` with speech
       meta → agent rows of `chat:<id>` over `UseLink` read by `PhoneSpeech`.
   * Several devices in one call (`CallRecord.joined`, `calls.start {join:true}`, `runtime/calls/call-row.ts`):
     * Every joined microphone feeds the call, and only the device that heard the newest line reads the reply.
@@ -3197,9 +3202,10 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   `agent.activity`, and in the UI `liveRuns`, `noteText`, `liveByAgent` and the summary fallbacks (§4.2).
 
 **Leftovers still in the tree** (harmless, to remove when their callers go): compatibility stubs and legacy fields
-named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); the
-device capability vocabulary (`DeviceCapability`, `ui/lib/session.ts` `can()`) although an owner's phone has full
-access; the person-variant RPC handlers instead of one membership check; the emptied `settings` table; an old
+named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); `session.info`'s fixed
+`capabilities` list for interfaces before 0.3.24; the person- and connector-variant RPC handlers not yet folded into their
+method's one handler (Einfach-Runde 2 point 22: a registration says `person`/`external` and the body works through
+`rpc/actor.ts` – events.subscribe/unsubscribe so far; `test/unit/rpc/caller-kinds.test.ts` pins who reaches what); the emptied `settings` table; an old
 `<data>/custom` folder on existing installs; the inactive Guard class in `windows-helper.ps1`/`linux_guard.py`;
 a deleted agent's `agent:<id>` space
 in `side-tabs.json`; some header comments that still name removed modules or only the global and chat spaces; from B-062: "Settings → Models &

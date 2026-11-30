@@ -202,7 +202,7 @@ test('Tasks page: head, quests, input line with time marks, For you, calendar sl
 
   // 6. Week, then Day again; the head never moves; long titles break between words only (R2.14).
   for (const [text, inMinutes] of [['Steuerberater anrufen wegen der Umsatzsteuervoranmeldung', 60], ['Rechnungsprüfungsunterlagen zusammenstellen', 75]]) {
-    await rpc.call('tasks.quickCreate', { text, at: Date.now() + inMinutes * 60_000, minutes: 30, private: true });
+    await rpc.call('tasks.addLine', { text, clientId: `ui-week-${inMinutes}`, slotAt: Date.now() + inMinutes * 60_000, private: true });
   }
   await expectStable(page, ['.main-slot .day-line > .day-line-arrow', '.main-slot .tasks-seg'], () => header.getByRole('tab', { name: 'Week' }).click());
   await until(async () => (await view.locator('.cal-week .cal-wd').count()) === 7, 'seven days');

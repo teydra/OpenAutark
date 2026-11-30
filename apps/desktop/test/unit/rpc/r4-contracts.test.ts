@@ -54,26 +54,19 @@ async function rejectsParam(promise: Promise<unknown>, param: string, secret?: s
   });
 }
 
-test('media is a chat capability, agent transfer needs manage, backups and bridges stay owner only', () => {
+test('media and agent transfer for every phone; backups and bridges over a secure transport only (Einfach-Runde 2)', () => {
   const { table } = fixture();
-  type Capability = 'todo' | 'chat' | 'tasks' | 'settings' | 'manage';
-  const device = (capabilities: Capability[]): ClientScope => ({ kind: 'device', deviceId: 'dev_x', capabilities } as ClientScope);
+  const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
   for (const method of R4_METHODS) {
     assert.ok(table.get(method), `${method} registered`);
-    assert.ok(allowedScope(table.get(method)!.scope, { kind: 'owner' }), `${method} open to the owner`);
+    assert.ok(allowedScope(table.get(method)!.rule, { kind: 'owner' }), `${method} open to the owner`);
   }
-  for (const method of ['media.list', 'media.describe']) {
-    assert.ok(allowedScope(table.get(method)!.scope, device(['chat'])), `${method} for chat devices`);
-    assert.ok(!allowedScope(table.get(method)!.scope, device(['todo', 'tasks', 'settings'])), `${method} needs chat`);
-  }
+  for (const method of ['media.list', 'media.describe']) assert.ok(allowedScope(table.get(method)!.rule, device(false)), `${method} for every phone`);
   assert.equal(table.get('agents.derive'), undefined, 'Duplicate is the skill agent-duplicate, not a method');
-  for (const method of ['agents.export']) {
-    assert.ok(allowedScope(table.get(method)!.scope, device(['manage'])), `${method} for manage devices`);
-    assert.ok(!allowedScope(table.get(method)!.scope, device(['todo', 'chat', 'tasks', 'settings'])), `${method} needs manage`);
-  }
-  const everything = device(['todo', 'chat', 'tasks', 'settings', 'manage']);
+  assert.ok(allowedScope(table.get('agents.export')!.rule, device(false)), 'agents.export for every phone');
   for (const method of ['bridges.connectTelegram', 'bridges.disconnect', 'bridges.list', 'system.backup', 'system.restore']) {
-    assert.ok(!allowedScope(table.get(method)!.scope, everything), `${method} owner only (PC-local)`);
+    assert.ok(allowedScope(table.get(method)!.rule, device(true)), `${method}: a secure phone`);
+    assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: never over plain LAN http`);
   }
 });
 
@@ -147,9 +140,8 @@ test('media.upserted travels on its chat (or chats), bridge.upserted on chats', 
   assert.equal(topicOf('media.upserted', MEDIA), 'chat:ch_1');
   assert.equal(topicOf('media.upserted', { ...MEDIA, conversationId: undefined }), 'chats');
   assert.equal(topicOf('bridge.upserted', BRIDGE), 'chats');
-  const phone: ClientScope = { kind: 'device', deviceId: 'dev_p', capabilities: ['todo', 'chat'] };
-  const todoOnly: ClientScope = { kind: 'device', deviceId: 'dev_t', capabilities: ['todo'] };
+  const phone: ClientScope = { kind: 'device', deviceId: 'dev_p' };
   assert.ok(mayReceive(phone, 'chat:ch_1', 'media.upserted'));
-  assert.ok(!mayReceive(todoOnly, 'chat:ch_1', 'media.upserted'));
-  assert.ok(!mayReceive(todoOnly, 'chats', 'bridge.upserted'));
+  assert.ok(mayReceive(phone, 'chats', 'bridge.upserted'));
+  assert.ok(!mayReceive({ kind: 'peer', deviceId: 'pc' }, 'chats', 'bridge.upserted'));
 });

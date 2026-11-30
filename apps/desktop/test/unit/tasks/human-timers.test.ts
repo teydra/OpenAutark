@@ -138,7 +138,7 @@ test('an ask block an agent posts in a <chat> block is a to-do, so "Later" works
 });
 
 test('a To-do-only phone link may move a to-do later and stop repeating', () => {
-  const info = sessionInfo(createHandlerTable(), { kind: 'device', deviceId: 'dv_phone', capabilities: ['todo'], secure: false });
+  const info = sessionInfo(createHandlerTable(), { kind: 'device', deviceId: 'dv_phone', secure: false });
   assert.ok(info.allowedMethods.includes('todos.snooze'));
   assert.ok(info.allowedMethods.includes('todos.stopRepeating'));
 });

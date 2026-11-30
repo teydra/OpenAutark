@@ -101,7 +101,7 @@ test('device scopes carry secure: true on loopback/tailnet and false on plain LA
       ws.send(hello(DEVICE_TOKEN));
       ws.send(JSON.stringify({ id: 1, method: 'session.info' }));
       assert.deepEqual(await nextMessage(ws), { id: 1, result: { method: 'session.info', scope: 'device' } });
-      assert.deepEqual(f.rpc.attached[0].scope, { kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo'], secure }, remote);
+      assert.deepEqual(f.rpc.attached[0].scope, { kind: 'device', deviceId: 'dev_phone0000001', secure }, remote);
       ws.close();
     } finally {
       await f.close();

@@ -37,7 +37,7 @@ async function previewSetup(runs: Run[]) {
   registerProviders(table);
   const preview = async (params: Record<string, unknown>): Promise<RouteDecision> => {
     const entry = table.get('routing.preview')!;
-    assert.ok(allowedScope(entry.scope, { kind: 'owner' }));
+    assert.ok(allowedScope(entry.rule, { kind: 'owner' }));
     const ctx = { scope: { kind: 'owner' }, services: h.services, extras: {} as RpcExtras, topics: new Set<string>(), signal: new AbortController().signal, secure: secureScope({ kind: 'owner' }) } as unknown as HandlerContext;
     return entry.handler({ agentId: VERA, ...params } as never, ctx) as Promise<RouteDecision>;
   };

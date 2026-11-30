@@ -32,7 +32,6 @@ import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import { scopeHas } from '../table.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { returnChoice } from '../../agents/next-route.ts';
@@ -45,10 +44,6 @@ import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
 
-const CHAT = { capability: 'chat' } as const;
-/** accounts.*: the owner, and the owner's phone on a secure transport. */
-const ACCOUNTS = { capability: 'settings', secure: true } as const;
-const MANAGE = { capability: 'manage' } as const;
 
 const PROVIDERS: readonly ProviderId[] = [
   'codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek',
@@ -156,7 +151,7 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
 /**
  * The person's own click: the desktop window or their phone - not an agent's `wf` (owner scope with agentId), not the launch token alone.
  * Any `device` scope passes here; what keeps a device that is no person's out is the registration: every handler that asks personOnly is added with
- * ACCOUNTS (`capability: 'settings', secure: true`, the rpc table's own check) - a handler added without it is open to every device.
+ * `who: 'device-secure'` (the rpc table's own check) - a handler added with `who: 'device'` is open to every device on plain LAN http too.
  */
 function byThePerson(scope: ClientScope): boolean {
   return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && !scope.agentId);
@@ -166,18 +161,32 @@ function personOnly(ctx: HandlerContext, what: string): void {
   if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click in Settings › Accounts – an agent or a script cannot do it for them.`);
 }
 
-/** A refresh asks providers / the catalog again: the owner and 'manage' devices only. */
-function mayRefresh(ctx: HandlerContext, params: unknown): boolean {
-  return (optBool(input(params), 'refresh') ?? false) && scopeHas(ctx.scope, 'manage');
+/** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
+function mayRefresh(params: unknown): boolean {
+  return optBool(input(params), 'refresh') ?? false;
 }
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
-  table.add('accounts.list', 'open', (_params, ctx) => ctx.services.accounts.list(), ACCOUNTS);
-  table.add('accounts.detect', 'open', (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false), ACCOUNTS);
-  table.add('accounts.add', 'accounts', (params, ctx) => {
+  table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
+  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false));
+  table.add('accounts.add', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI\'s sign-in printed (when it did within a few seco…',
+    properties: {
+      provider: {
+        type: 'string',
+        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+      },
+      label: { type: ['string', 'null'], maxLength: 80 },
+      apiKey: { type: ['string', 'null'], maxLength: 4096 },
+      baseUrl: { type: ['string', 'null'] },
+      envVar: { type: ['string', 'null'] },
+      detected: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['provider', 'label', 'apiKey', 'baseUrl', 'envVar', 'detected']);
     // PR5: `envVar` names a key variable of the one table (its value never travels), `detected` = "Add again".
     const envVar = optOneOf(o, 'envVar', ENV_KEY_NAMES);
     const detected = optBool(o, 'detected');
@@ -190,10 +199,22 @@ export function register(table: HandlerTable): void {
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
     }, { away: ctx.scope.kind === 'device' }).then((added) => openOnPc(ctx, added));
-  }, ACCOUNTS);
-  table.add('accounts.update', 'accounts', (params, ctx) => {
+  });
+  table.add('accounts.update', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'the key holds a plan\'s monthly API credits (used like a plan)',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      label: { type: ['string', 'null'], maxLength: 80 },
+      priority: { type: ['integer', 'null'], minimum: -10000, maximum: 10000 },
+      enabled: { type: ['boolean', 'null'] },
+      credits: { type: ['boolean', 'null'] },
+      extraUsage: { type: ['boolean', 'null'] },
+      thisPcOnly: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'label', 'priority', 'enabled', 'credits', 'extraUsage', 'thisPcOnly']);
     const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
@@ -209,95 +230,147 @@ export function register(table: HandlerTable): void {
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; }
     return ctx.services.accounts.update(id(o), patch);
-  }, ACCOUNTS);
+  });
   // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits
-  table.add('accounts.setupCredits', 'accounts', (params, ctx) => {
+  table.add('accounts.setupCredits', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: '"Let the AI set it up" – the personal manager\'s to-do for a Claude plan\'s monthly API credits (one open per plan). Only the person.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     personOnly(ctx, 'Handing the API credits of a plan to the manager');
     const { task, assignee } = setupCredits(ctx.services, id(o));
     return { taskId: task.id, assignee };
-  }, ACCOUNTS);
+  });
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out
-  table.add('accounts.useFound', 'accounts', (params, ctx) => {
+  table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: '"Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent.',
+    properties: { key: { type: ['string', 'null'], maxLength: 300 }, thisPcOnly: { type: ['boolean', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
     const o = input(params);
-    onlyKeys(o, ['key', 'thisPcOnly']);
     return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 }), { thisPcOnly: optBool(o, 'thisPcOnly') ?? false }) ?? notFound('Found sign-ins');
-  }, ACCOUNTS);
-  table.add('accounts.declineFound', 'accounts', async (params, ctx) => {
+  });
+  table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: '"Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). Only the person.',
+    properties: { key: { type: ['string', 'null'], maxLength: 300 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     personOnly(ctx, 'Declining a found sign-in');
     const o = input(params);
-    onlyKeys(o, ['key']);
     await (ctx.services.accounts.declineFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins'));
     return { ok: true as const };
-  }, ACCOUNTS);
+  });
   // B-051 L4: the person's own UI gets the sign-in page the CLI printed (`url`; agent tools never do).
   // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode.
-  table.add('accounts.login', 'accounts', (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: true, away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)), ACCOUNTS);
-  table.add('accounts.loginCode', 'accounts', (params, ctx) => {
+  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: true, away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)));
+  table.add('accounts.loginCode', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, code: { type: ['string', 'null'], maxLength: 4096 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'code']);
     const code = text(o, 'code', { max: 4096 }); // never logged or echoed
     if (/[\u0000-\u001f\u007f]/.test(code)) bad('code', 'a code without control characters');
     return ctx.services.accounts.loginCode?.(id(o), code) ?? notFound('Sign-in codes');
-  }, ACCOUNTS);
-  table.add('accounts.logout', 'accounts', async (params, ctx) => {
+  });
+  table.add('accounts.logout', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));
     return { ok: true };
-  }, ACCOUNTS);
-  table.add('accounts.remove', 'accounts', async (params, ctx) => {
+  });
+  table.add('accounts.remove', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.remove(id(input(params)));
     return { ok: true };
-  }, ACCOUNTS);
-  table.add('accounts.install', 'accounts', async (params, ctx) => {
+  });
+  table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: ['claude', 'codex', null] } } } }, async (params, ctx) => {
     const provider = oneOf(input(params), 'provider', INSTALLABLE);
     await ctx.services.accounts.install(provider);
     return { ok: true };
-  }, ACCOUNTS);
+  });
   // B-051: one tiny real turn on exactly this account (accounts/try-turn.ts) – never a routing change.
-  table.add('accounts.try', 'accounts', (params, ctx) => {
+  table.add('accounts.try', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'one tiny real tool-less turn on this account (first run\'s "Works – answered in 2 s").',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     const s = ctx.services;
     const decision = s.accounts.get(id(o));
     if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision); // no engine: one question of its own protocol
     return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o));
-  }, ACCOUNTS);
+  });
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
-  table.add('accounts.useReset', 'accounts', async (params, ctx) => {
+  table.add('accounts.useReset', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'B-044 (MODELS-ACCOUNTS), owner, after the person confirmed: redeems one banked Codex rate-limit reset (`creditId`, else the next available one). `outcome` is the Codex app server\'s answer (account/rateLimitResetCredit/consume); \'alreadyRed…',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, creditId: { type: ['string', 'null'], maxLength: 200 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'creditId']);
     const creditId = optText(o, 'creditId', { max: 200 });
     const outcome = await (ctx.services.accounts.useReset?.(id(o), creditId) ?? notFound('Account resets'));
     return { outcome };
-  }, ACCOUNTS);
+  });
   // B-044: the API key form's Test – the key reaches the engine for this one call, never storage or logs.
-  table.add('accounts.test', 'open', (params, ctx) => {
+  table.add('accounts.test', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'lists an API endpoint\'s model ids before it is saved; the key (typed, or a handle secret://<id>) is used for this call only.',
+    properties: {
+      provider: {
+        type: 'string',
+        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+      },
+      baseUrl: { type: ['string', 'null'] },
+      apiKey: { type: ['string', 'null'], maxLength: 4096 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['provider', 'baseUrl', 'apiKey']);
     return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }) }) ?? notFound('Endpoint test');
-  }, ACCOUNTS);
+  });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
-  table.add('usage.list', 'open', (params, ctx) => ctx.services.accounts.usage(mayRefresh(ctx, params)), CHAT);
+  table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));
 
   // ---------------------------------------------------------------- models & routing
-  table.add('models.list', 'open', async (params, ctx) => {
-    if (mayRefresh(ctx, params)) await ctx.extras.catalogRefresh();
+  table.add('models.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, async (params, ctx) => {
+    if (mayRefresh(params)) await ctx.extras.catalogRefresh();
     return ctx.services.catalog.list();
-  }, CHAT);
-  table.add('models.uses', 'open', (params, ctx) => {
-    onlyKeys(input(params), []);
+  });
+  table.add('models.uses', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Owner: what each model use resolves to right now (MODEL_USES order); Settings › Models shows it.',
+    properties: {},
+    additionalProperties: false,
+  } }, (params, ctx) => {
     return modelUses(ctx.services);
-  }, ACCOUNTS); // B-084: the phone's Settings › Models reads it like accounts.* (it was owner-only → empty pickers)
-  table.add('models.setUse', 'setup', (params, ctx) => {
+  }); // B-084: the phone's Settings › Models reads it like accounts.* (it was owner-only → empty pickers)
+  table.add('models.setUse', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'One use set to one of its choices (or another model id), as Settings\' selects set it; answers models.uses again.',
+    properties: { use: { type: ['string', 'null'], maxLength: 20 }, value: { type: ['string', 'null'], maxLength: 300 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['use', 'value']);
     return setUse(ctx.services, text(o, 'use', { max: 20 }), text(o, 'value', { max: 300 }), { pull: (id) => ctx.extras.voice.pullLocal(id) });
-  }, ACCOUNTS); // the same keys settings.update's Models section writes
-  table.add('models.setPolicy', 'setup', (params, ctx) => {
+  }); // the same keys settings.update's Models section writes
+  table.add('models.setPolicy', { agent: 'setup', params: {
+    type: 'object',
+    description: '`now` (agent scope): the new start model also runs the agent\'s next turn at once – it reads its whole conversation again on it; else it applies from its next context.',
+    properties: {
+      agentId: { type: ['string', 'null'] },
+      conversationId: { type: ['string', 'null'] },
+      policy: { type: ['object', 'null'] },
+      now: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['agentId', 'conversationId', 'policy', 'now']);
     const scope = policyScope(o);
     const policy = policyOf(obj(o, 'policy'));
     const now = optBool(o, 'now') === true;
@@ -306,7 +379,7 @@ export function register(table: HandlerTable): void {
     // settings.update's routing section (B-084: the owner's phone with 'settings' on a secure transport may, every other
     // device not). Agent/chat choices stay 'manage'.
     const global = !scope.agentId && !scope.conversationId;
-    const securePhone = ctx.scope.kind === 'device' && ctx.scope.secure === true && ctx.scope.capabilities.includes('settings');
+    const securePhone = ctx.scope.kind === 'device' && ctx.scope.secure === true;
     if (global && (policy.costMode || policy.pin) && ctx.scope.kind !== 'owner' && !securePhone) {
       throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC (Settings › Models).', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
     }
@@ -314,10 +387,20 @@ export function register(table: HandlerTable): void {
     if (now) ctx.extras.policies.set(scope, stored, { now: true });
     else ctx.extras.policies.set(scope, stored);
     return { ok: true };
-  }, MANAGE);
-  table.add('routing.preview', 'open', (params, ctx) => {
+  });
+  table.add('routing.preview', { agent: 'open', params: {
+    type: 'object',
+    description: 'like a turn, the chat\'s last done run is the previous choice (a chat\'s model choice is information for the AI, never a route); `ignorePin` = as on the agent page\'s "nothing chosen" option: without a chat the agent\'s own pin does not answer…',
+    properties: {
+      agentId: { type: ['string', 'null'], maxLength: 128 },
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      text: { type: ['string', 'null'], maxLength: 20000 },
+      mode: { type: ['string', 'null'], maxLength: 80 },
+      ignorePin: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['agentId', 'conversationId', 'text', 'mode', 'ignorePin']);
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');
     const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
     const conversationId = optId(o, 'conversationId');
@@ -339,5 +422,5 @@ export function register(table: HandlerTable): void {
       text: optText(o, 'text', { max: 20_000, multiline: true, allowEmpty: true }),
       ...(previous ? { previous } : {}), ...(boundary ? { boundary: boundary.at } : {}),
     });
-  }, MANAGE);
+  });
 }

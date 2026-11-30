@@ -25,7 +25,7 @@ import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { useDevices } from '../lib/devices.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
-import { canEditOwnerSettings, HTTPS_NOTE, PC_NOTE, session } from '../lib/session.ts';
+import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { Group } from './controls.tsx';
 import { ChangesGroup, LibraryGroup, UsageGroup } from './security-changes.tsx';
@@ -38,8 +38,7 @@ import { usageOn } from './usage-count.ts';
 /** The note of a session that may not change the company's settings (as on General). */
 function lockNote(): string {
   if (isPersonSession()) return 'Set by the owner of the organisation';
-  const info = session.value;
-  return info?.kind === 'device' && info.capabilities.includes('settings') && !info.secure ? HTTPS_NOTE : PC_NOTE;
+  return settingsLockNote();
 }
 
 type Topics = Partial<Record<SecurityTopic, TopicText>>;

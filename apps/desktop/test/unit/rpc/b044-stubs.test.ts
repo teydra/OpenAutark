@@ -12,17 +12,14 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
 test('the B-044 methods: accounts.useReset (B-078) and remote.nearby (B-084) for a secure settings phone, system.root for the pane\'s paths', () => {
   const table = createHandlerTable();
-  assert.deepEqual(table.get('system.root')?.scope, { capability: 'manage', secure: true });
-  for (const method of ['accounts.useReset', 'remote.nearby']) assert.deepEqual(table.get(method)?.scope, { capability: 'settings', secure: true }, method);
+  for (const method of ['system.root', 'accounts.useReset', 'remote.nearby']) assert.deepEqual(table.get(method)?.rule, { secure: true }, method);
 });
 
 test('provider events: a phone hears usage and models; accounts only with settings on a secure transport (B-078)', () => {
-  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
+  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
   const lan: ClientScope = { ...phone, secure: false };
-  const chatOnly: ClientScope = { kind: 'device', deviceId: 'dev_chat', capabilities: ['chat'], secure: true };
   assert.equal(mayReceive(phone, 'providers', 'models.updated', []), true);
   assert.equal(mayReceive(phone, 'providers', 'account.removed', { id: 'acc_1' }), true);
   assert.equal(mayReceive(lan, 'providers', 'account.removed', { id: 'acc_1' }), false);
-  assert.equal(mayReceive(chatOnly, 'providers', 'account.removed', { id: 'acc_1' }), false);
   assert.equal(mayReceive({ kind: 'owner' }, 'providers', 'account.removed', { id: 'acc_1' }), true);
 });

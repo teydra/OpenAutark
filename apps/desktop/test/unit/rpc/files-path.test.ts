@@ -103,14 +103,14 @@ test('the three methods are for the person on the PC and a phone holding manage 
   t.after(f.cleanup);
   for (const method of ['files.readPath', 'files.listPath']) assert.equal((await f.phone.request(method, { path: f.dir })).error?.code, 'forbidden');
   assert.equal((await f.phone.request('files.writePath', { path: path.join(f.dir, 'x'), text: 'x' })).error?.code, 'forbidden');
-  const lan = new TestClient(f.server, { kind: 'device', deviceId: 'dev_lan', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage'], secure: false });
+  const lan = new TestClient(f.server, { kind: 'device', deviceId: 'dev_lan', secure: false });
   for (const [method, params] of [['files.readPath', { path: f.dir }], ['files.listPath', { path: f.dir }], ['files.writePath', { path: path.join(f.dir, 'lan.md'), text: 'x' }]] as const) {
     const refused = await lan.request(method, params);
     assert.equal(refused.error?.code, 'forbidden', `${method} over plain LAN http`);
     assert.equal(refused.error?.details?.needsSecure, true);
   }
   assert.throws(() => statSync(path.join(f.dir, 'lan.md')), 'nothing was written');
-  const full = new TestClient(f.server, { kind: 'device', deviceId: 'dev_full', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage'], secure: true });
+  const full = new TestClient(f.server, { kind: 'device', deviceId: 'dev_full', secure: true });
   await full.call<PathWritten>('files.writePath', { path: path.join(f.dir, 'from-phone.md'), text: 'typed on the phone' });
   assert.equal((await full.call<PathRead>('files.readPath', { path: path.join(f.dir, 'from-phone.md') })).text, 'typed on the phone');
   assert.ok((await full.call<PathList>('files.listPath', { path: f.dir })).entries.some((entry) => entry.name === 'from-phone.md'));

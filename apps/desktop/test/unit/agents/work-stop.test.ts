@@ -13,7 +13,7 @@ import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { WorkStop, bindWorkStop, workStopOf } from '../../../src/runtime/agents/work-stop.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { SecretService } from '../../../src/runtime/contracts.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -88,11 +88,9 @@ test('a stored stop survives a restart: the new runtime starts held until the pe
   await dispatcher.stop();
 });
 
-test('RPC: work.state and work.stop for every paired device, work.resume needs full access; no stop without a halting dispatcher', () => {
+test('RPC: work.state, work.stop and work.resume for every paired device; no stop without a halting dispatcher', () => {
   const table = createHandlerTable();
-  assert.deepEqual(table.get('work.state')!.scope, { capability: 'todo' });
-  assert.deepEqual(table.get('work.stop')!.scope, { capability: 'todo' });
-  assert.deepEqual(table.get('work.resume')!.scope, { capability: 'manage' });
+  for (const method of ['work.state', 'work.stop', 'work.resume']) assert.deepEqual(table.get(method)!.rule, {}, method);
   const { h } = stage();
   assert.equal(workStopOf(h.services).stopped, false);
   assert.throws(() => workStopOf({}), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable');
@@ -122,10 +120,10 @@ test('live test C4: the stop asks every engine to end its background commands at
   stop.resume();
 });
 
-test("scopes: 'work.state' reaches every paired device holding 'todo' (the brake's state on the phone), not one without", () => {
-  const device = (capabilities: DeviceCapability[], secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_pixel', capabilities, secure });
+test("scopes: 'work.state' reaches every paired device (the brake's state on the phone), over plain LAN http too", () => {
+  const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_pixel', secure });
   const state = { stopped: true, at: 1, stoppedRuns: 1 };
-  for (const scope of [device(['todo'], false), device(['todo', 'chat', 'manage'], true)]) assert.equal(mayReceive(scope, 'system', 'work.state', state), true);
-  assert.equal(mayReceive(device(['chat'], true), 'system', 'work.state', state), false, 'only with todo');
+  for (const scope of [device(false), device(true)]) assert.equal(mayReceive(scope, 'system', 'work.state', state), true);
+  assert.equal(mayReceive({ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't' }, 'system', 'work.state', state), false, 'a person hears through people/events.ts');
   assert.equal(mayReceive({ kind: 'owner' }, 'system', 'work.state', state), true);
 });

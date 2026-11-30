@@ -10,12 +10,15 @@ import { dictationOf } from '../../media/dictation.ts';
 import { id, input, notFound, onlyKeys } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-const CHAT = { capability: 'chat' } as const;
 
 export function register(table: HandlerTable): void {
-  table.add('voice.retranscribe', 'open', async (params, ctx) => {
+  table.add('voice.retranscribe', { agent: 'open', params: {
+    type: 'object',
+    description: 'hears the recording of my own sent audio-only message again whose hearing failed (meta.dictation.failed); the text lands in its body.',
+    properties: { messageId: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['messageId']);
     const messageId = id(o, 'messageId');
     const message = ctx.services.chats.message(messageId) ?? notFound('Message', { messageId });
     if (message.authorKind !== 'human' || message.authorId !== HUMAN_ID) throw new WorkforceError('forbidden', 'Only your own recordings can be heard again.', { details: { messageId } });
@@ -24,5 +27,5 @@ export function register(table: HandlerTable): void {
     if (!dictation) throw new WorkforceError('unavailable', 'Hearing recordings is not available in this runtime.');
     if (!(await dictation.retry(message))) throw new WorkforceError('unavailable', 'This recording could not be heard this time; it stays here to try again.', { details: { messageId } });
     return { ok: true as const };
-  }, CHAT);
+  });
 }

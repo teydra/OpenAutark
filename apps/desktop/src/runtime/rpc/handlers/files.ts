@@ -17,12 +17,11 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
 import { ChunkUploads, base64Length, decodeBase64, safeFileName } from '../uploads.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { onDevice, PATH_RULE } from './files-path.ts';
+import { onDevice } from './files-path.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { needBlob } from '../../devices/sync/blobs.ts';
 import { filePath } from '../../security/rpc-needs.ts';
 
-const TODO = { capability: 'todo' } as const;
 const INLINE_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 const READ_DEFAULT_BYTES = 5 * 1024 * 1024;
 const READ_MAX_BYTES = 25 * 1024 * 1024;
@@ -160,35 +159,58 @@ async function sweepOpenCopies(services: RuntimeServices, root: string, keep: st
 }
 
 export function register(table: HandlerTable): void {
-  table.add('files.upload', 'open', async (params, ctx) => {
+  table.add('files.upload', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      name: { type: ['string', 'null'], maxLength: 200 },
+      mime: { type: ['string', 'null'], maxLength: 120 },
+      dataBase64: { type: ['string', 'null'] },
+    },
+  } }, async (params, ctx) => {
     const o = input(params);
     const name = text(o, 'name', { max: 200 });
     const dataBase64 = text(o, 'dataBase64', { max: base64Length(INLINE_UPLOAD_MAX_BYTES) + 4, allowEmpty: true });
     const bytes = decodeBase64(dataBase64, 'dataBase64');
     if (bytes.length > INLINE_UPLOAD_MAX_BYTES) throw new WorkforceError('bad_request', 'Files sent this way can be at most 25 MB. Use a chunked upload.');
     return ctx.services.files.put(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), name, optText(o, 'mime', { max: 120 }));
-  }, TODO);
+  });
 
-  table.add('files.uploadChunk', 'open', (params, ctx) => {
+  table.add('files.uploadChunk', { agent: 'open', params: {
+    type: 'object',
+    description: 'chunked upload for recordings/large files (chunks ≤ 4 MB, base64). Chunks of one `uploadId` (prefix \'up\') arrive in `index` order; the call with `final: true` stores the joined bytes and returns the FileRef. Intermediate calls return `{ re…',
+    properties: {
+      uploadId: { type: ['string', 'null'], maxLength: 64 },
+      index: { type: ['integer', 'null'], minimum: 0, maximum: 100000 },
+      dataBase64: { type: ['string', 'null'] },
+      final: { type: ['boolean', 'null'] },
+      name: { type: ['string', 'null'], maxLength: 200 },
+      mime: { type: ['string', 'null'], maxLength: 120 },
+      conversationId: { type: ['string', 'null'] },
+    },
+  } }, (params, ctx) => {
     const o = input(params);
     return uploads(ctx.services).chunk({
       uploadId: text(o, 'uploadId', { max: 64 }), index: num(o, 'index', { min: 0, max: 100_000 }),
       dataBase64: text(o, 'dataBase64', { max: base64Length(4 * 1024 * 1024) + 4, allowEmpty: true }),
       final: optBool(o, 'final') ?? false, name: text(o, 'name', { max: 200 }), mime: optText(o, 'mime', { max: 120 }), owner: ownerKey(ctx),
     });
-  }, TODO);
+  });
 
   // A media tab by path – on the phone too (its pane is the PC's, on a secure transport like the file tab); B-076:
   // `device` names the linked PC the file is on.
-  table.add('files.uploadPath', filePath('read'), (params, ctx) => onDevice(ctx, params, 'store', async (o) => {
+  table.add('files.uploadPath', { agent: filePath('read'), secure: true, params: {
+    type: 'object',
+    description: 'the owner and the phone (\'manage\'); B-076 `device`: a linked PC\'s file',
+    properties: { path: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } },
+  } }, (params, ctx) => onDevice(ctx, params, 'store', async (o) => {
     const requested = text(o, 'path', { max: 4096 });
     if (!path.isAbsolute(requested)) throw new WorkforceError('bad_request', 'Invalid parameter "path": expected an absolute path.', { details: { param: 'path' } });
     return ctx.services.files.putPath(requested);
-  }) as Promise<FileRef>, PATH_RULE);
+  }) as Promise<FileRef>);
 
-  table.add('files.get', 'open', (params, ctx) => fileOrThrow(ctx.services, text(input(params), 'id', { max: 64 })), TODO);
+  table.add('files.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 } } } }, (params, ctx) => fileOrThrow(ctx.services, text(input(params), 'id', { max: 64 })));
 
-  table.add('files.read', 'open', async (params, ctx) => {
+  table.add('files.read', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 64 }, maxBytes: { type: ['integer', 'null'], minimum: 1 } } } }, async (params, ctx) => {
     const o = input(params);
     const file = fileOrThrow(ctx.services, text(o, 'id', { max: 64 }));
     const maxBytes = optNum(o, 'maxBytes', { min: 1, max: READ_MAX_BYTES }) ?? READ_DEFAULT_BYTES;
@@ -197,9 +219,13 @@ export function register(table: HandlerTable): void {
     }
     const bytes = await ctx.services.files.read(file.id);
     return { dataBase64: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64'), mime: file.mime };
-  }, TODO);
+  });
 
-  table.add('files.open', 'open', async (params, ctx) => {
+  table.add('files.open', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'owner scope',
+    properties: { id: { type: ['string', 'null'], maxLength: 64 }, reveal: { type: ['boolean', 'null'] } },
+  } }, async (params, ctx) => {
     const o = input(params);
     const file = fileOrThrow(ctx.services, text(o, 'id', { max: 64 }));
     const name = copyName(file);
@@ -213,7 +239,11 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
 
-  table.add('files.openPath', filePath('read'), async (params, ctx) => {
+  table.add('files.openPath', { agent: filePath('read'), secure: true, params: {
+    type: 'object',
+    description: 'open a deliverable by its workspace path (`file` block: Open / Show in folder). Owner scope.',
+    properties: { path: { type: ['string', 'null'], maxLength: 4096 }, reveal: { type: ['boolean', 'null'] }, anywhere: { type: ['boolean', 'null'] } },
+  } }, async (params, ctx) => {
     const o = input(params);
     const reveal = optBool(o, 'reveal') ?? false;
     const requested = text(o, 'path', { max: 4096 });

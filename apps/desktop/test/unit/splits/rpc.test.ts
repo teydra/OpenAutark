@@ -60,24 +60,23 @@ test('without a split service: an empty list, no split, nothing stopped', async 
   assert.deepEqual(await owner.call('splits.stop', { id: 'sg_chat_p1' }), { stopped: 0 });
 });
 
-test('reads follow runs.items through the parent run: the owner sees all, a chat phone what it can open', async (t) => {
+test('reads: the owner and every phone see every group, a gone chat\'s too (Einfach-Runde 2, like runs.items)', async (t) => {
   const { f, owner, phone } = setup();
   t.after(f.cleanup);
   const ids = (list: SplitGroupView[]) => list.map((g) => g.id);
   assert.deepEqual(ids(await owner.call<SplitGroupView[]>('splits.list', {})), ['sg_chat', 'sg_free', 'sg_gone']);
-  assert.deepEqual(ids(await phone.call<SplitGroupView[]>('splits.list', { agentId: 'ag_ava' })), ['sg_chat', 'sg_free'], 'a gone chat is left out');
+  assert.deepEqual(ids(await phone.call<SplitGroupView[]>('splits.list', { agentId: 'ag_ava' })), ['sg_chat', 'sg_free', 'sg_gone']);
   assert.equal((await phone.call<{ group: SplitGroupView }>('splits.get', { id: 'sg_chat_p1' })).group.id, 'sg_chat');
-  assert.equal(await code(phone.call('splits.get', { id: 'sg_gone_p1' })), 'forbidden');
+  assert.equal((await phone.call<{ group: SplitGroupView }>('splits.get', { id: 'sg_gone_p1' })).group.id, 'sg_gone');
   assert.equal(await code(owner.call('splits.get', { id: 'sp_none' })), 'not_found');
   assert.equal(await code(owner.call('splits.list', { colour: 'red' })), 'bad_request');
   assert.equal(await code(owner.call('splits.list', { limit: 0 })), 'bad_request');
 });
 
-test('splits.stop needs manage and stops as the person, by split or by group', async (t) => {
+test('splits.stop stops as the person, by split or by group – from every phone too', async (t) => {
   const { f, owner, phone, stops } = setup();
   t.after(f.cleanup);
-  assert.equal(await code(phone.call('splits.stop', { id: 'sg_chat_p1' })), 'forbidden');
-  assert.deepEqual(await owner.call('splits.stop', { id: 'sg_chat_p1' }), { stopped: 1 });
+  assert.deepEqual(await phone.call('splits.stop', { id: 'sg_chat_p1' }), { stopped: 1 });
   assert.deepEqual(await owner.call('splits.stop', { groupId: 'sg_free' }), { stopped: 1 });
   assert.deepEqual(stops, [{ q: { splitId: 'sg_chat_p1' }, by: HUMAN_ID }, { q: { groupId: 'sg_free' }, by: HUMAN_ID }]);
   assert.equal(await code(owner.call('splits.stop', {})), 'bad_request');

@@ -39,7 +39,7 @@ const secretOf = (url: string) => /#pair=([^&]+)/.exec(url)?.[1] ?? '';
 test('B-078: no switch gates a paired device – its token works while its row and token exist, Remove ends it', async () => {
   const { pwa, settings } = setup();
   const { token, deviceId } = pwa.exchange(secretOf((await pwa.link({ name: 'Phone' })).url), { kind: 'phone' });
-  assert.deepEqual(pwa.authenticate(token), { kind: 'device', deviceId, capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'] }, 'one tier: a paired phone is the owner (permissions count on a secure transport)');
+  assert.deepEqual(pwa.authenticate(token), { kind: 'device', deviceId }, 'one tier: a paired phone is the owner (what needs a secure transport is the method\'s rule)');
   settings.pwa.enabled = false;
   assert.equal(pwa.authenticate(token)?.kind, 'device', 'the old switch value changes nothing');
   assert.equal((await pwa.state()).enabled, true, 'and the state never says "off"');
@@ -48,11 +48,11 @@ test('B-078: no switch gates a paired device – its token works while its row a
   assert.equal(pwa.revoked(token), true);
 });
 
-test('a token issued before B-078 keeps no permissions it never had', async () => {
+test('a token issued before B-078 reads like every other (Einfach-Runde 2: the rules apply to everyone)', async () => {
   const { pwa, db } = setup();
   const before = pwa.exchange(secretOf((await pwa.link({ name: 'Old browser' })).url), { kind: 'browser' });
   db.run(`UPDATE tokens SET scope = '["todo","chat","tasks","settings","manage"]' WHERE device_id = ?`, [before.deviceId]); // as 0.3.x issued it
-  assert.deepEqual(pwa.authenticate(before.token), { kind: 'device', deviceId: before.deviceId, capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage'] });
+  assert.deepEqual(pwa.authenticate(before.token), { kind: 'device', deviceId: before.deviceId });
 });
 
 test('a pairing link is one-time, with or without the old switch', async () => {

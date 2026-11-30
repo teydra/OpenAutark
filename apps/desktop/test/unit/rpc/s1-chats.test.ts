@@ -31,8 +31,7 @@ test('chats.create with a first message sends it as the human and remembers the 
   assert.equal(state.lastConversationId, chat.id);
   assert.ok(f.wakeRows().some((wake) => wake.agent_id === 'ag_ava' && wake.reason === 'message'));
   assert.equal((await f.phone.request('chats.create', { agentIds: ['ag_nobody'] })).error?.code, 'not_found');
-  assert.equal((await new TestClient(f.server, TODO_ONLY).request('chats.archive', { id: chat.id })).error?.code, 'forbidden', 'archiving needs the chat capability');
-  assert.deepEqual((await f.phone.request('chats.archive', { id: chat.id })).result, { ok: true }, 'a chat device may archive (DEV2 tiers)');
+  assert.deepEqual((await f.phone.request('chats.archive', { id: chat.id })).result, { ok: true }, 'every phone may archive');
 });
 
 // B-050 K6 (deliberate change): `model` is a hint for the addressed agent and the message's tag; pin: true pins it.
@@ -165,8 +164,6 @@ test('blocks.sandboxUrl returns a 10-minute capability path for an app fence, ve
   assert.equal((await f.phone.request('blocks.sandboxUrl', { messageId: message.id, blockIndex: 1 })).error?.code, 'not_found');
   assert.equal((await f.phone.request('blocks.sandboxUrl', { messageId: 'msg_missing', blockIndex: 0 })).error?.code, 'not_found');
   assert.equal((await f.phone.request('blocks.sandboxUrl', { messageId: message.id, blockIndex: -1 })).error?.code, 'bad_request');
-  const todoOnly = new TestClient(f.server, TODO_ONLY);
-  assert.equal((await todoOnly.request('blocks.sandboxUrl', { messageId: message.id, blockIndex: 0 })).error?.code, 'forbidden');
 });
 
 test('blocks.event wakes the authoring agent (not consent) and is limited to 30/min per block', async (t) => {
@@ -188,14 +185,13 @@ test('blocks.event wakes the authoring agent (not consent) and is limited to 30/
   assert.ok((await f.phone.request('blocks.event', { messageId: message.id, blockIndex: 0, name: 'tick' })).result);
 });
 
-test('settings.update: devices with the settings capability may only change preferences/notifications', async (t) => {
+test('settings.update: a phone on plain LAN http changes only preferences and notifications', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const tablet = new TestClient(f.server, { kind: 'device', deviceId: 'dev_tab', capabilities: ['todo', 'settings'] });
+  const tablet = new TestClient(f.server, { kind: 'device', deviceId: 'dev_tab' });
   const updated = await tablet.call<{ preferences: { theme: string } }>('settings.update', { preferences: { theme: 'dark' } });
   assert.equal(updated.preferences.theme, 'dark');
   assert.equal((await tablet.request('settings.update', { routing: { costMode: 'best' } })).error?.code, 'forbidden');
-  assert.equal((await f.phone.request('settings.update', { preferences: { theme: 'light' } })).error?.code, 'forbidden', 'no settings capability');
   assert.equal(((await f.owner.call('settings.update', { routing: { costMode: 'best' } })) as { routing: { costMode: string } }).routing.costMode, 'best');
 });
 

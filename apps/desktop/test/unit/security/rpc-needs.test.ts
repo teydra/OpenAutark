@@ -22,7 +22,7 @@ test('reads and the team\'s own work are open; a change passes the switch it dec
   assert.deepEqual(methodNeed('agents.create', {}), { kind: 'switch', capability: 'team' });
   assert.deepEqual(methodNeed('skills.save', {}), { kind: 'switch', capability: 'setup' });
   assert.deepEqual(methodNeed('feedback.context', { text: 'x' }), { kind: 'switch', capability: 'message' });
-  assert.deepEqual(methodNeed('tasks.addLine', { text: 'x', clientId: 'c' }), { kind: 'open' }, 'the one task door: the team\'s own work, like tasks.quickCreate');
+  assert.deepEqual(methodNeed('tasks.addLine', { text: 'x', clientId: 'c' }), { kind: 'open' }, 'the one task door: the team\'s own work');
   assert.deepEqual(methodNeed('browser.navigate', {}), { kind: 'switch', capability: 'web' });
   assert.deepEqual(methodNeed('browser.pull', {}), { kind: 'open' }, 'watching an agent\'s browser');
   assert.deepEqual(methodNeed('side.nav', {}), { kind: 'switch', capability: 'web' });

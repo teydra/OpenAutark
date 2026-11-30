@@ -37,8 +37,6 @@ export const TEXT_MAX_BYTES = 2 * 1024 * 1024;
 const WRITE_MAX_CHARS = 16 * 1024 * 1024;
 /** A folder's list stops here; `total` says how many there are. */
 export const LIST_MAX_ENTRIES = 5000;
-/** The owner and the phone (its pane is the PC's) on a secure transport. */
-export const PATH_RULE = { capability: 'manage', secure: true } as const;
 
 type Obj = Record<string, unknown>;
 
@@ -161,14 +159,31 @@ export function callerOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): PathC
 }
 
 export function register(table: HandlerTable): void {
-  table.add('files.readPath', filePath('read'), (params, ctx) => onDevice(ctx, params, 'read', PATH_OPS.read), PATH_RULE);
-  table.add('files.writePath', filePath('write'), (params, ctx) => onDevice(ctx, params, 'write', PATH_OPS.write), PATH_RULE);
-  table.add('files.listPath', filePath('read'), (params, ctx) => onDevice(ctx, params, 'list', PATH_OPS.list), PATH_RULE);
+  table.add('files.readPath', { agent: filePath('read'), secure: true, params: {
+    type: 'object',
+    description: 'What the file at `path` holds; with `since` only a change costs a read.',
+    properties: { path: { type: ['string', 'null'] }, since: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } },
+  } }, (params, ctx) => onDevice(ctx, params, 'read', PATH_OPS.read));
+  table.add('files.writePath', { agent: filePath('write'), secure: true, params: {
+    type: 'object',
+    description: 'Writes the text (folders are created). `base`: the stamp it was made on; a file changed since is a conflict.',
+    properties: {
+      path: { type: ['string', 'null'] },
+      text: { type: ['string', 'null'] },
+      base: { type: ['string', 'null'] },
+      device: { type: ['string', 'null'] },
+    },
+  } }, (params, ctx) => onDevice(ctx, params, 'write', PATH_OPS.write));
+  table.add('files.listPath', { agent: filePath('read'), secure: true, params: { type: 'object', properties: { path: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } } } }, (params, ctx) => onDevice(ctx, params, 'list', PATH_OPS.list));
   // The person's answer to a network host's question: this PC may go there from now on. An agent's call is refused.
-  table.add('files.allowHost', 'setup', (params, ctx) => {
+  table.add('files.allowHost', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'The person confirms a network host (`\\\\host\\…`): this PC may open paths there from now on.',
+    properties: { host: { type: ['string', 'null'], maxLength: 255 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     if (!('person' in callerOf(ctx))) throw new WorkforceError('forbidden', 'Only the person confirms a network host.');
     const o = input(params);
-    onlyKeys(o, ['host']);
     return { host: confirmHost(ctx.services.db, text(o, 'host', { max: 255 }), Date.now()) };
-  }, PATH_RULE);
+  });
 }

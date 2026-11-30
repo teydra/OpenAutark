@@ -207,8 +207,8 @@ test('companies.list names each company, this one, the role, whether it runs and
   b.db.run('DELETE FROM devices WHERE id = ?', ['dev_firm']);
 });
 
-test('companies.tool: owner scope; it runs no meta tool and takes no other PC', BOUNDED, async () => {
-  assert.equal(createHandlerTable().get('companies.tool')?.scope, 'owner');
+test('companies.tool: loopback only (secure, and the handler refuses every non-owner scope); it runs no meta tool and takes no other PC', BOUNDED, async () => {
+  assert.deepEqual(createHandlerTable().get('companies.tool')?.rule, { secure: true });
   registryB.register(metaTools.find((entry) => entry.name === 'tools.find')!);
   await assert.rejects(runCompanyTool(servicesB, { name: 'tools.find', args: { query: 'x' }, agentId: 'ag_x', runId: 'run_x' }, new AbortController().signal), /Name the tool to run in this company/);
   await assert.rejects(runCompanyTool(servicesB, { name: 'notes.jot', args: { text: 'x', device: 'office-pc' }, agentId: 'ag_x', runId: 'run_x' }, new AbortController().signal), /runs on this PC/);

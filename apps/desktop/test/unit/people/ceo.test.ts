@@ -79,14 +79,14 @@ test('session.info: a CEO gets exactly the CEO methods more than a member – ne
     'spend.list', 'settings.get', 'settings.update', 'remote.state', 'remote.decide', 'devices.list', 'pwa.state', 'phone.pairLink', 'models.setPolicy', 'feedback.inboxList']) {
     const entry = table.get(method);
     if (!entry) continue; // a method this build does not have
-    if (method === 'settings.get') { assert.ok(allowedScope(entry.scope, ceoScope), 'settings.get answers defaults with their name (personSettings)'); continue; }
-    assert.equal(allowedScope(entry.scope, ceoScope), false, method);
+    if (method === 'settings.get') { assert.ok(allowedScope(entry.rule, ceoScope), 'settings.get answers defaults with their name (personSettings)'); continue; }
+    assert.equal(allowedScope(entry.rule, ceoScope), false, method);
   }
   for (const method of CEO_ONLY) {
-    assert.ok(allowedScope(table.get(method)!.scope, ceoScope), method);
-    assert.equal(allowedScope(table.get(method)!.scope, { ...ceoScope, role: 'member' }), false, `${method}: member`);
-    assert.equal(allowedScope(table.get(method)!.scope, { kind: 'device', deviceId: 'phone', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage'], secure: true }),
-      method.startsWith('agents.') || method === 'people.invite' || method === 'people.closeInvite', `${method}: the owner's phone keeps its own tier`);
+    assert.ok(allowedScope(table.get(method)!.rule, ceoScope), method);
+    assert.equal(allowedScope(table.get(method)!.rule, { ...ceoScope, role: 'member' }), false, `${method}: member`);
+    assert.equal(allowedScope(table.get(method)!.rule, { kind: 'device', deviceId: 'phone', secure: true }),
+      table.needOf(method) !== undefined, `${method}: the owner's phone calls what the owner calls (Einfach-Runde 2)`);
   }
   const settings = await ceo.call<{ profile: { name: string } }>('settings.get');
   assert.equal(settings.profile.name, 'Anna Berg', "never the owner's setup");

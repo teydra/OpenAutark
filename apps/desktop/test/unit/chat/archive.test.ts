@@ -119,8 +119,7 @@ test('chats.unarchive is on the chat tier', async (t) => {
   const owner = new TestClient(f.server, OWNER);
   const listed = await owner.call<Array<{ id: string; archivedAt?: number }>>('chats.list', { includeHidden: true });
   assert.ok(listed.find((item) => item.id === chat.id)?.archivedAt, 'the window snapshot holds archived chats');
-  assert.equal((await new TestClient(f.server, TODO_ONLY).request('chats.unarchive', { id: chat.id })).error?.code, 'forbidden');
-  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat'], secure: true });
+  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', secure: true });
   assert.deepEqual(await phone.call('chats.unarchive', { id: chat.id }), { ok: true });
   assert.equal(f.chats.get(chat.id)?.archivedAt, undefined);
   assert.equal((await owner.request('chats.unarchive', { id: 'ch_missing' })).error?.code, 'not_found');

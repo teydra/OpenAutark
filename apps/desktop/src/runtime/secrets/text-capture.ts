@@ -24,7 +24,8 @@ import type { SecretInfo } from '../../shared/model/security.ts';
 import { appRanges, findKeys, inHandle } from '../../shared/secrets/token-patterns.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { id, input, onlyKeys, optText } from '../rpc/params.ts';
-import type { Handler, HandlerTable, ScopeRule } from '../rpc/table.ts';
+import type { Handler, HandlerTable } from '../rpc/table.ts';
+import type { JsonSchema } from '../tools/types.ts';
 import { secretKind } from './capture.ts';
 import { newEntryId } from './entry-id.ts';
 
@@ -162,8 +163,8 @@ export function showHandleIn(s: Services, message: Message, value: string, secre
  * message goes straight to the handler, which refuses it. Dictation marks name places in the old text, so a changed text
  * goes without them.
  */
-export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, handler: Handler<M>, scope: ScopeRule): void {
-  table.add(method, 'open', (params, ctx) => { // a chat line: the team's own work
+export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table: HandlerTable, method: M, params: JsonSchema, handler: Handler<M>): void {
+  table.add(method, { agent: 'open', params }, (params, ctx) => { // a chat line: the team's own work
     const o = (params ?? {}) as unknown as { body?: unknown; conversationId?: unknown; id?: unknown; marks?: unknown };
     const agents = ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined;
     if (agents || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
@@ -175,14 +176,18 @@ export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table:
       const { marks: _marks, ...rest } = o;
       return handler({ ...rest, body: text } as unknown as Parameters<typeof handler>[0], ctx);
     });
-  }, scope);
+  });
 }
 
 /** secrets.fromMessage (the owner, and a phone with 'chat' over a secure link – like secrets.capture). */
 export function registerTextCapture(table: HandlerTable): void {
-  table.add('secrets.fromMessage', 'accounts', async (params, ctx) => {
+  table.add('secrets.fromMessage', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'the marked piece `value` of a message, else every key it holds, stored and replaced there by its handle (runtime/secrets/text-capture.ts).',
+    properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, value: { type: ['string', 'null'], maxLength: 16384 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['messageId', 'value']);
     return { ids: await saveFromMessage(ctx.services, id(o, 'messageId'), optText(o, 'value', { max: 16_384, multiline: true })) };
-  }, { capability: 'chat', secure: true });
+  });
 }

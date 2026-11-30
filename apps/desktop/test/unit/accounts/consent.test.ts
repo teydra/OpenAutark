@@ -128,8 +128,8 @@ const WINDOW: ClientScope = { kind: 'owner', person: true };
 const OWNER: ClientScope = { kind: 'owner' };
 const AGENT_WF: ClientScope = { kind: 'owner', person: true, agentId: 'agt_felix000001' };
 const MAIN: ClientScope = { kind: 'owner', main: true };
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
-const PHONE_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001', capabilities: ['settings'] };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true };
+const PHONE_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001' };
 const MCP: ClientScope = { kind: 'agent', agentId: 'agt_felix000001', runId: 'run_1' };
 
 function handlers() {
@@ -146,7 +146,7 @@ function handlers() {
   } as unknown as RuntimeServices;
   async function call(method: string, params: unknown, scope: ClientScope): Promise<unknown> {
     const entry = table.get(method)!;
-    if (!allowedScope(entry.scope, scope)) throw new WorkforceError('forbidden', 'Not allowed');
+    if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx: HandlerContext = { scope, services, extras: { openPage: () => {} } as unknown as RpcExtras, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) };
     return entry.handler(params as never, ctx);
   }

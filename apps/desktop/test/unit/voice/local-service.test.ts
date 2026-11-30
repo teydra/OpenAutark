@@ -242,17 +242,17 @@ test('handlers: ids and speaker numbers are checked; only the owner downloads; c
   registerApp(table);
   const call = async (method: string, params: unknown, scope: ClientScope = { kind: 'owner' }) => {
     const entry = table.get(method)!;
-    if (!allowedScope(entry.scope, scope)) throw new WorkforceError('forbidden', 'Not allowed');
+    if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx: HandlerContext = { scope, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) };
     return entry.handler(params as never, ctx);
   };
-  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo', 'chat'], secure: true };
+  const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
   await call('voice.localModels', undefined, phone);
   await call('voice.speak', { text: 'Hallo', voice: '2', language: 'de-DE' }, phone);
   await call('voice.pullLocal', { id: CANARY.id });
   assert.deepEqual(calls, [['localModels', undefined], ['speak', { text: 'Hallo', voice: '2', language: 'de-DE' }], ['pullLocal', CANARY.id]]);
-  await assert.rejects(call('voice.pullLocal', { id: CANARY.id }, phone), /Not allowed/);
+  await assert.rejects(call('voice.pullLocal', { id: CANARY.id }, { ...phone, secure: false }), /Not allowed/, 'the download over a secure transport only');
   await assert.rejects(call('voice.pullLocal', { id: 'silero-vad' }), /local speech model id/);
   await assert.rejects(call('voice.speak', { text: 'Hallo', voice: 'Hedda' }, phone), /speaker number/);
-  await assert.rejects(call('voice.speak', { text: 'x'.repeat(2_001) }, phone), /at most 2000/);
+  await assert.rejects(call('voice.speak', { text: 'x'.repeat(2_001) }, phone), /2000/);
 });

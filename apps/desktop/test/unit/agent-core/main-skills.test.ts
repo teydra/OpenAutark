@@ -98,11 +98,11 @@ test('RPC: agents.core (chat; folder only for the owner); people do not reach it
     const table = new HandlerTable();
     register(table);
     const OWNER: ClientScope = { kind: 'owner' };
-    const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_p', capabilities: ['todo', 'chat'] };
+    const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_p' };
     const PERSON: ClientScope = { kind: 'person', personId: 'per_1', deviceId: 'dev_x', tokenId: 'tok_1' };
     const info = table.get('agents.core')!;
-    assert.ok(allowedScope(info.scope, PHONE));
-    assert.ok(!allowedScope(info.scope, PERSON), 'default deny for people');
+    assert.ok(allowedScope(info.rule, PHONE));
+    assert.ok(!allowedScope(info.rule, PERSON), 'default deny for people');
     const ctx = (scope: ClientScope) => ({ scope, services, extras: {}, topics: new Set(), signal: new AbortController().signal }) as unknown as HandlerContext;
     const saved: SkillInfo = f.skills.save({ name: 'house-style', description: 'Our house style.', body: 'Short.', ownerAgentId: writer.id, main: true });
     assert.equal(saved.main, true);

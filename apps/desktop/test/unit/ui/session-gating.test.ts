@@ -1,5 +1,5 @@
-// DEV3 UI gating by session.info (src/ui/lib/session.ts): for the owner, a phone (one tier: tokens.FULL_ACCESS)
-// and a phone on plain LAN http, the session answers come from the real handler table (rpc/handlers/session.ts –
+// DEV3 UI gating by session.info (src/ui/lib/session.ts): for the owner, a phone (one tier, Einfach-Runde 2) and a phone
+// on plain LAN http, the session answers come from the real handler table (rpc/handlers/session.ts –
 // what the server enforces), and the UI's gates follow them: can()/secure/notes, the profile menu items, the shell
 // gates (palette actions, new-chat hotkey, chat route) and which snapshots the boot asks for (none the runtime
 // would refuse).
@@ -8,25 +8,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
-import { FULL_ACCESS as RUNTIME_FULL } from '../../../src/runtime/pwa/tokens.ts';
 import type { MethodName, SessionInfo } from '../../../src/shared/api/methods.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { loadSnapshots } from '../../../src/ui/lib/load.ts';
 import type { LoadCall } from '../../../src/ui/lib/load.ts';
 import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
 import { platform } from '../../../src/ui/lib/platform.ts';
-import { HTTPS_NOTE, PC_NOTE, blockedNote, can, holds, isOwner, loadSession, secure, session } from '../../../src/ui/lib/session.ts';
+import { HTTPS_NOTE, blockedNote, can, isOwner, loadSession, secure, session } from '../../../src/ui/lib/session.ts';
 import { accounts, loadAll, loaded, loadError, usage } from '../../../src/ui/lib/store.ts';
 import { canStartChat, chatRouteAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
 
 const table = createHandlerTable();
 
 const OWNER: ClientScope = { kind: 'owner' };
-const device = (capabilities: readonly DeviceCapability[], secureTransport = true): ClientScope =>
-  ({ kind: 'device', deviceId: 'dv_phone', capabilities: [...capabilities], secure: secureTransport });
-const FULL = device(RUNTIME_FULL);
-const FULL_PERMISSIONS = device([...RUNTIME_FULL, 'permissions']);
-const INSECURE = device([...RUNTIME_FULL, 'permissions'], false);
+const device = (secureTransport = true): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', secure: secureTransport });
+const FULL = device();
+const INSECURE = device(false);
 
 /** What session.info answers this scope (the same table the server dispatches with). */
 const infoFor = (scope: ClientScope): SessionInfo => sessionInfo(table, scope);
@@ -80,13 +77,12 @@ test('owner: every control, every settings section, secure, no notes', () => {
   as(OWNER);
   assert.equal(isOwner(), true);
   assert.equal(secure.value, true);
-  assert.equal(holds('permissions'), true);
   for (const method of ['accounts.list', 'secrets.list', 'secrets.delete', 'pwa.state'] as MethodName[]) assert.equal(can(method), true, method);
   assert.equal(blockedNote('secrets.list'), undefined);
   assert.deepEqual(profileItems(), ['Usage', 'Settings', 'Feedback']);
 });
 
-test('a phone: the org, chats and tasks on the phone; PC-local controls are not offered', () => {
+test('a phone on a secure transport: every control the owner has (Einfach-Runde 2: the rules apply to everyone)', () => {
   as(FULL);
   assert.equal(isOwner(), false);
   assert.equal(secure.value, true);
@@ -97,13 +93,8 @@ test('a phone: the org, chats and tasks on the phone; PC-local controls are not 
   assert.equal(can('accounts.loginCode'), true, 'B-091: the Claude page\'s code from the phone');
   assert.equal(blockedNote('agents.create'), undefined);
   // 12.11.2026 (mobile settings, owner "Einstellungen am Handy vollständig"): a secure owner phone edits and deletes catalog
-  // entries; 16.11.2026 it exports them too (the file is written on the PC). Phone access itself stays on the PC.
-  assert.equal(can('pwa.state'), false, 'pwa.state');
-  for (const method of ['secrets.delete', 'secrets.export'] as MethodName[]) assert.equal(can(method), true, method);
-});
-
-test('full-access phone with the permissions tier on a secure transport: permissions, secrets (create) and spend', () => {
-  as(FULL_PERMISSIONS);
+  // entries; 16.11.2026 it exports them too (the file is written on the PC). Einfach-Runde 2: phone access itself too.
+  for (const method of ['secrets.delete', 'secrets.export', 'pwa.state', 'chats.delete'] as MethodName[]) assert.equal(can(method), true, method);
   for (const method of ['secrets.list', 'secrets.save', 'spend.list'] as MethodName[]) {
     assert.equal(can(method), true, method);
     assert.equal(blockedNote(method), undefined, method);
@@ -115,18 +106,14 @@ test('full-access phone with the permissions tier on a secure transport: permiss
 test('phone on plain LAN http: sensitive controls say to open the HTTPS address; the rest works', () => {
   as(INSECURE);
   assert.equal(secure.value, false);
-  assert.equal(holds('permissions'), true);
   for (const method of ['secrets.list', 'secrets.save', 'spend.list'] as MethodName[]) {
     assert.equal(can(method), false, method);
     assert.equal(blockedNote(method), HTTPS_NOTE, method);
   }
   assert.equal(can('secrets.delete'), false, 'no deleting secrets over plain LAN http');
   assert.equal(can('agents.create'), true, 'only the sensitive set needs a secure transport');
-  assert.equal(blockedNote('pwa.state'), PC_NOTE, 'PC-local controls keep the PC note');
-  // Without the tier, plain http changes nothing about the note: the tier is missing first.
-  as(device(RUNTIME_FULL.filter((tier) => tier !== 'permissions'), false));
-  assert.equal(blockedNote('secrets.list'), PC_NOTE);
-  as(INSECURE);
+  assert.equal(blockedNote('pwa.state'), HTTPS_NOTE, 'what acts on the PC itself: HTTPS too, from session.info\'s insecure list');
+  assert.deepEqual(session.value?.insecure?.includes('secrets.list'), true);
   assert.equal(can('accounts.list'), false, 'B-078: accounts need the secure tunnel too');
 });
 

@@ -18,8 +18,8 @@ import type { Schedule } from '../../../src/shared/model/tasks.ts';
 
 const MIN = 60_000;
 const H = 60 * MIN;
-const CHAT_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_chat', capabilities: ['todo', 'chat'] };
-const TODO_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_todo', capabilities: ['todo'] };
+const CHAT_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_chat' };
+const TODO_ONLY: ClientScope = { kind: 'device', deviceId: 'dev_todo' };
 
 function setup() {
   const f = rpcFixture();
@@ -72,8 +72,8 @@ test('schedules.preview: the next runs as the scheduler takes them', async (t) =
   assert.equal((await f.phone.request('schedules.preview', { spec: { everyMs: 5 } })).error?.code, 'bad_request');
   assert.equal((await f.phone.request('schedules.preview', {})).error?.code, 'bad_request');
   assert.equal((await f.phone.request('schedules.preview', { spec: { at }, count: 11 })).error?.code, 'bad_request');
-  assert.equal((await new TestClient(f.server, CHAT_ONLY).request('schedules.preview', { spec: { at } })).error, undefined, 'the chat tier may preview');
-  assert.equal((await new TestClient(f.server, TODO_ONLY).request('schedules.preview', { spec: { at } })).error?.code, 'forbidden');
+  assert.equal((await new TestClient(f.server, CHAT_ONLY).request('schedules.preview', { spec: { at } })).error, undefined, 'every phone may preview');
+  assert.equal((await new TestClient(f.server, TODO_ONLY).request('schedules.preview', { spec: { at } })).error, undefined);
 });
 
 test('schedules.update rewords every scheduled message and a reminder note, and moves a message to another chat', async (t) => {
@@ -111,7 +111,7 @@ test('schedules.update rewords every scheduled message and a reminder note, and 
   assert.equal((await f.owner.request('schedules.update', { id: agents.id, conversationId: other.id })).error?.code, 'bad_request', 'Ava is not in that chat');
   assert.equal((await f.owner.request('schedules.update', { id: reminder.id, conversationId: other.id })).error?.code, 'bad_request', 'a reminder does not move');
   assert.equal((await f.owner.request('schedules.update', { id: message.id, conversationId: 'cv_missing' })).error?.code, 'not_found');
-  assert.equal((await f.phone.request('schedules.update', { id: message.id, body: 'x' })).error?.code, 'forbidden', "rewording needs 'manage'");
+  assert.equal((await f.phone.request('schedules.update', { id: message.id, body: 'x' })).error, undefined, 'every phone rewords (Einfach-Runde 2)');
   assert.equal((await f.owner.request('schedules.update', { id: message.id, colour: 'red' })).error?.code, 'bad_request');
 });
 

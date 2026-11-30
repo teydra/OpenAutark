@@ -16,9 +16,9 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
 const OWNER: ClientScope = { kind: 'owner' };
-const FULL_SECURE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
-const FULL_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'] };
-const CHAT: ClientScope ={ kind: 'device', deviceId: 'dev_browser00001', capabilities: ['chat'] };
+const FULL_SECURE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true };
+const FULL_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001' };
+const CHAT: ClientScope = { kind: 'device', deviceId: 'dev_browser00001' };
 
 test('accounts.try: owner and a secure settings phone, only an id; one turn on exactly that account through the engines, the answer as AccountTry', async () => {
   const table = new HandlerTable();
@@ -36,7 +36,7 @@ test('accounts.try: owner and a secure settings phone, only an id; one turn on e
   } as unknown as RuntimeServices;
   async function call(params: unknown, scope: ClientScope = OWNER): Promise<any> {
     const entry = table.get('accounts.try')!;
-    if (!allowedScope(entry.scope, scope)) throw new WorkforceError('forbidden', 'Not allowed');
+    if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx: HandlerContext = { scope, services, extras: {} as RpcExtras, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) };
     return entry.handler(params as never, ctx);
   }
@@ -48,8 +48,8 @@ test('accounts.try: owner and a secure settings phone, only an id; one turn on e
     for (const params of [{}, { id: account.id, model: 'codex:gpt-6' }, { id: '../x' }, undefined]) await rejects(call(params), 'bad_request');
     // B-078 ("alles vom Handy"): the owner's phone with 'settings' on a secure transport reaches accounts.*; a plain LAN browser does not.
     for (const scope of [FULL_PLAIN, CHAT]) await rejects(call({ id: account.id }, scope), 'forbidden');
-    assert.deepEqual(table.get('accounts.try')!.scope, { capability: 'settings', secure: true });
-    assert.equal(allowedScope(table.get('accounts.try')!.scope, FULL_SECURE), true);
+    assert.deepEqual(table.get('accounts.try')!.rule, { secure: true });
+    assert.equal(allowedScope(table.get('accounts.try')!.rule, FULL_SECURE), true);
     assert.equal(runs.length, 1);
   } finally {
     await rm(temp, { recursive: true, force: true });

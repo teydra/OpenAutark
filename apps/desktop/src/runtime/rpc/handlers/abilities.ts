@@ -16,15 +16,23 @@ import { bad, input, onlyKeys, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {
-  table.add('abilities.status', 'open', (params, ctx): Ability[] => {
-    onlyKeys(input(params), []);
+  table.add('abilities.status', { agent: 'open', params: {
+    type: 'object',
+    description: 'every ability with its state, source and the action that turns it on (ABILITY_IDS order).',
+    properties: {},
+    additionalProperties: false,
+  } }, (params, ctx): Ability[] => {
     return abilityList(abilityFacts(ctx.services));
-  }, { capability: 'settings' });
-  table.add('voice.removeLocal', 'setup', (params, ctx) => {
+  });
+  table.add('voice.removeLocal', { agent: 'setup', params: {
+    type: 'object',
+    description: 'removes a downloaded local speech model from this PC (unchosen first; runtime/abilities/remove-model.ts).',
+    properties: { id: { type: ['string', 'null'], maxLength: 80 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     const id = text(o, 'id', { max: 80 });
     if (!localSpeechIds('stt').includes(id) && !localSpeechIds('tts').includes(id)) bad('id', 'a local speech model id from voice.localModels');
     return removeLocalModel(ctx.services, id);
-  }, { capability: 'settings' });
+  });
 }

@@ -12,14 +12,14 @@ import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { ChunkUploads } from '../../../src/runtime/rpc/uploads.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import type { QuickTaskResult } from '../../../src/shared/model/task-center.ts';
+import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import type { KnowledgeItem } from '../../../src/shared/model/knowledge.ts';
 import { OWNER, PHONE, TODO_ONLY, TestClient, rpcFixture } from './s1-helpers.ts';
 
 function setup() {
-  const f = rpcFixture({ table: createHandlerTable() }); // the whole table: the person's line is tasks.quickCreate (task-center.ts)
+  const f = rpcFixture({ table: createHandlerTable() }); // the whole table: the person's line is tasks.addLine (task-center.ts)
   f.org.add(agent('ag_ava', 'Ava'));
   const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
   return { ...f, chat, owner: new TestClient(f.server, OWNER), phone: new TestClient(f.server, PHONE), todo: new TestClient(f.server, TODO_ONLY) };
@@ -60,10 +60,10 @@ test('chunked uploads above the in-memory size keep the client mime (streamed pu
   assert.equal(file?.size, adts.length);
 });
 
-test('tasks.complete on a widget to-do is an answer; todo-only devices cannot finish agent work', async (t) => {
+test('tasks.complete on a widget to-do is an answer; every phone finishes agent work too (Einfach-Runde 2)', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const { task: todo } = await f.todo.call<QuickTaskResult>('tasks.quickCreate', { text: 'Call the bank about the card' });
+  const [todo] = (await f.todo.call<AddLineResult>('tasks.addLine', { text: 'Call the bank about the card', clientId: 'l1' })).tasks;
   assert.equal(todo.assigneeKind, 'human');
   assert.equal(todo.conversationId, undefined, 'B-054: a to-do from the To-do area is chat-free');
   assert.ok(todo.widget);
@@ -74,16 +74,15 @@ test('tasks.complete on a widget to-do is an answer; todo-only devices cannot fi
   assert.ok(!f.db.get("SELECT 1 FROM messages WHERE kind = 'answer'"), 'B-054: no chat, so no receipt – the answer is stored on the to-do');
 
   const agentTask = f.tasks.create({ conversationId: f.chat.id, title: 'Agent work', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' });
-  assert.equal((await f.todo.request('tasks.finish', { id: agentTask.id })).error?.code, 'forbidden');
-  assert.equal((await f.todo.request('tasks.list')).error?.code, 'forbidden', "tasks.* needs the 'tasks' capability");
-  assert.equal((await f.phone.call<TaskView>('tasks.finish', { id: agentTask.id })).status, 'done');
+  assert.equal((await f.todo.request('tasks.list')).error, undefined, 'every phone reads the tasks');
+  assert.equal((await f.todo.call<TaskView>('tasks.finish', { id: agentTask.id })).status, 'done');
 });
 
-test('B-054: a typed line (tasks.quickCreate) makes a chat-free to-do; no hidden To-do chat is made', async (t) => {
+test('B-054: a typed line (tasks.addLine) makes a chat-free to-do; no hidden To-do chat is made', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const before = f.chats.list({ includeHidden: true }).length;
-  const { task: todo } = await f.owner.call<QuickTaskResult>('tasks.quickCreate', { text: 'Sign the contract' });
+  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Sign the contract', clientId: 'l2' })).tasks;
   assert.equal(todo.conversationId, undefined);
   assert.equal(f.chats.list({ includeHidden: true }).length, before, 'no stand-in chat');
   assert.ok((await f.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === todo.id), 'on For you');
@@ -92,7 +91,7 @@ test('B-054: a typed line (tasks.quickCreate) makes a chat-free to-do; no hidden
 test('todos.changeWidget switches the widget; tasks.delete removes a task', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const { task: todo } = await f.owner.call<QuickTaskResult>('tasks.quickCreate', { text: 'Record the intro' });
+  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Record the intro', clientId: 'l3' })).tasks;
   const switched = await f.owner.call<TaskView>('todos.changeWidget', { id: todo.id, type: 'confirm' });
   assert.equal(switched.widget?.type, 'confirm');
   const b = f.tasks.create({ conversationId: f.chat.id, title: 'B', createdBy: 'human' });
@@ -100,13 +99,13 @@ test('todos.changeWidget switches the widget; tasks.delete removes a task', asyn
   assert.equal(f.tasks.get(b.id), undefined);
 });
 
-test('schedules: list for devices, update/delete owner-only', async (t) => {
+test('schedules: list, update and delete for every phone and the owner', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const schedule = f.scheduler.create({ ownerId: 'human', conversationId: f.chat.id, kind: 'message', title: 'Weekly recap', spec: { cron: '0 9 * * 1' }, payload: { body: 'Recap please' } });
   assert.equal((await f.phone.call<unknown[]>('schedules.list', { conversationId: f.chat.id })).length, 1);
-  assert.equal((await f.phone.request('schedules.update', { id: schedule.id, active: false })).error?.code, 'forbidden');
-  assert.equal((await f.owner.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: false })).active, false);
+  assert.equal((await f.phone.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: false })).active, false);
+  assert.equal((await f.owner.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: true })).active, true);
   await f.owner.call('schedules.delete', { id: schedule.id });
   assert.equal((await f.owner.request('schedules.delete', { id: schedule.id })).error?.code, 'not_found');
 });
@@ -168,8 +167,7 @@ test('knowledge: list pages with a numeric cursor', async (t) => {
   assert.equal(page2.items.length, 1);
   assert.equal(page2.next, undefined);
   assert.equal((await f.owner.request('knowledge.list', { cursor: 'abc' })).error?.code, 'bad_request');
-  assert.equal((await f.todo.request('knowledge.list', {})).error?.code, 'forbidden', 'knowledge needs the chat capability');
-  assert.equal((await f.phone.request('knowledge.list', {})).error, undefined, 'a chat device may read knowledge (DEV2 tiers)');
+  assert.equal((await f.phone.request('knowledge.list', {})).error, undefined, 'every phone reads knowledge');
 });
 
 test('files: base64 upload, get and read with a size cap', async (t) => {

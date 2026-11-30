@@ -7,14 +7,14 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { allowedScope, HandlerTable } from '../../../src/runtime/rpc/table.ts';
+import { HandlerTable, scopeDenial } from '../../../src/runtime/rpc/table.ts';
 import { register as portability } from '../../../src/runtime/rpc/handlers/portability.ts';
 import { register as taskCenter } from '../../../src/runtime/rpc/handlers/task-center.ts';
 import { register as agentCore } from '../../../src/runtime/rpc/handlers/agent-core.ts';
 import { register as providers } from '../../../src/runtime/rpc/handlers/providers.ts';
 import { register as chatFiles } from '../../../src/runtime/rpc/handlers/chat-files.ts';
 import { register as filesPath } from '../../../src/runtime/rpc/handlers/files-path.ts';
-import type { ClientScope, DeviceCapability } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { s1Table } from './s1-helpers.ts';
 
 const METHODS_FILE = path.resolve(import.meta.dirname, '../../../src/shared/api/methods.ts');
@@ -40,7 +40,7 @@ function contractMethods(): string[] {
 function portabilityMethods(): Set<string> {
   const table = new HandlerTable();
   portability(table);
-  taskCenter(table); // tasks.quickCreate / tasks.route
+  taskCenter(table); // tasks.addLine
   agentCore(table); // agents.core/saveMainSkill/setHome/openHome live with the agent core folders
   providers(table);
   chatFiles(table); // chats.direct/export live with the default 1:1 and the chat folders
@@ -59,44 +59,15 @@ test('createHandlerTable registers the whole contract exactly once', () => {
   assert.deepEqual(table.methods(), contractMethods());
 });
 
-test('device scope rules follow the capability matrix', () => {
+test('every paired device calls every method; the secure ones only over a secure transport (Einfach-Runde 2)', () => {
   const table = createHandlerTable();
-  const device = (capabilities: DeviceCapability[]): ClientScope => ({ kind: 'device', deviceId: 'dev_x', capabilities, secure: true });
-  const may = (method: string, scope: ClientScope) => allowedScope(table.get(method)!.scope, scope);
-  const todo = device(['todo']);
-  for (const method of ['todos.list', 'tasks.quickCreate', 'todos.changeWidget', 'tasks.finish', 'blocks.answer', 'blocks.state', 'blocks.event',
-    'files.upload', 'files.uploadChunk', 'files.get', 'files.read', 'events.subscribe', 'events.unsubscribe', 'system.info', 'settings.get', 'agents.list', 'ui.state']) {
-    assert.ok(may(method, todo), `${method} for 'todo'`);
+  const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
+  const denial = (method: string, scope: ClientScope) => scopeDenial(table.get(method)!.rule, scope);
+  for (const method of ['todos.list', 'tasks.addLine', 'chats.list', 'messages.send', 'tasks.list', 'agents.update', 'settings.update', 'schedules.update', 'runs.cancel']) {
+    assert.equal(denial(method, device(false)), undefined, method + ' over plain LAN http');
   }
-  for (const method of ['chats.list', 'messages.send', 'tasks.list', 'agents.get', 'files.uploadPath', 'files.open', 'files.openPath', 'settings.update', 'knowledge.list', 'blocks.sandboxUrl', 'spaces.list', 'modes.list']) {
-    assert.ok(!may(method, todo), `${method} not for 'todo'`);
-  }
-  const chat = device(['todo', 'chat']);
-  for (const method of ['chats.list', 'chats.get', 'chats.create', 'chats.markRead', 'chats.search', 'messages.list', 'messages.send', 'messages.stop',
-    'messages.retry', 'messages.schedule', 'blocks.appHtml', 'blocks.sandboxUrl', 'agents.get', 'agents.activity',
-    // DEV2: the chat tier also renames/pins/archives, changes members, edits own messages and reads org/knowledge/skills/modes.
-    'chats.update', 'chats.archive', 'chats.members', 'messages.edit', 'messages.delete', 'spaces.list', 'agents.org', 'agents.templates',
-    'knowledge.list', 'skills.list', 'modes.list',
-    'runs.items' /* C5 */]) {
-    assert.ok(may(method, chat), `${method} for 'chat'`);
-  }
-  for (const method of ['chats.delete', 'skills.delete', 'skills.save', 'agents.create', 'spaces.save']) {
-    assert.ok(!may(method, chat), `${method} not for 'chat'`);
-  }
-  const tasks = device(['todo', 'tasks']);
-  for (const method of ['tasks.list', 'tasks.get', 'tasks.create', 'tasks.update', 'tasks.give', 'tasks.delete', 'schedules.list']) {
-    assert.ok(may(method, tasks), `${method} for 'tasks'`);
-  }
-  for (const method of ['schedules.update', 'schedules.delete', 'runs.items', 'runs.cancel', 'agents.update', 'spaces.save', 'system.resources']) {
-    assert.ok(!may(method, tasks), `${method} not for 'tasks'`);
-  }
-  assert.ok(may('settings.update', device(['settings'])));
-  const manage = device(['manage']);
-  for (const method of ['schedules.update', 'schedules.delete', 'runs.cancel', 'agents.runs', 'agents.create', 'agents.update',
-    'agents.archive', 'spaces.save', 'spaces.archive', 'skills.save', 'skills.delete' /* W2-PH: the owner's secure phone */]) {
-    assert.ok(may(method, manage), `${method} for 'manage'`);
-  }
-  for (const method of ['system.resources', 'chats.delete', 'files.open']) {
-    assert.ok(!may(method, device(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'])), `${method} owner-only`);
+  for (const method of ['secrets.list', 'accounts.list', 'files.readPath', 'chats.delete', 'files.open', 'system.resources', 'skills.delete']) {
+    assert.equal(denial(method, device(false)), 'insecure', method + ' over plain LAN http');
+    assert.equal(denial(method, device(true)), undefined, method + ' over a secure transport');
   }
 });

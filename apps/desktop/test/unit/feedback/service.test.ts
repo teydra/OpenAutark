@@ -21,7 +21,7 @@ import { API_KEY, PROJECT, fakeMailbox, feedbackEnv, type Env } from './fakes.ts
 
 const envs: Env[] = [];
 after(() => { for (const env of envs) env.cleanup(); });
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat'], secure: true };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
 
 function setup() {
   const env = feedbackEnv();
@@ -97,8 +97,7 @@ test('feedback.status: sending with a receiver; receiving only with the team key
   assert.deepEqual(service().status(), { sending: true, receiving: true });
   const table = new HandlerTable(); registerApp(table);
   const entry = table.get('feedback.status')!;
-  assert.equal(allowedScope(entry.scope, PHONE), true);
-  assert.equal(allowedScope(entry.scope, { ...PHONE, capabilities: ['todo'] }), false);
+  assert.equal(allowedScope(entry.rule, PHONE), true);
   const ctx = (feedback: unknown, scope: ClientScope) => ({ scope, services: env.s, extras: { feedback }, topics: new Set(), signal: new AbortController().signal }) as unknown as HandlerContext;
   assert.deepEqual(await entry.handler(undefined as never, ctx(service(), { kind: 'owner' })), { sending: true, receiving: true });
   assert.deepEqual(await entry.handler(undefined as never, ctx(service(), PHONE)), { sending: true, receiving: false }, 'a phone never learns of the inbox');
@@ -116,8 +115,7 @@ test('feedback.context: the vault\'s and pattern redaction, the runtime log\'s d
   assert.match(context.diagnostics ?? '', /engine failed/);
   const table = new HandlerTable(); registerApp(table);
   const entry = table.get('feedback.context')!;
-  assert.equal(allowedScope(entry.scope, PHONE), true);
-  assert.equal(allowedScope(entry.scope, { ...PHONE, capabilities: ['todo'] }), false);
+  assert.equal(allowedScope(entry.rule, PHONE), true);
   const ctx = (extra: unknown) => ({ scope: PHONE, services: env.s, extras: { feedback: extra }, topics: new Set(), signal: new AbortController().signal }) as unknown as HandlerContext;
   const answer = await entry.handler({ text: 'token: abc' } as never, ctx(feedback)) as { text: string };
   assert.ok(answer.text.length > 0);

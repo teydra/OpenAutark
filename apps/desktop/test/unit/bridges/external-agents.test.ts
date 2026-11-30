@@ -64,9 +64,9 @@ test('connect: an ext:api member, a one-time token stored as its hash, only for 
   assert.deepEqual(scope, { kind: 'external', memberId, conversationId: s.chat.id, tokenId: rows[0].id });
   assert.equal(authenticateExternal(s.f.services, 'wfx_not-a-token-at-all-0000000'), undefined);
 
-  const phone = (capabilities: Array<'chat' | 'manage'>, secure: boolean) => new TestClient(s.f.server, { kind: 'device', deviceId: 'dev_p', capabilities, secure });
-  assert.equal((await phone(['chat'], true).request('chats.connectExternal', { conversationId: s.chat.id, name: 'X' })).error?.code, 'forbidden');
-  assert.equal((await phone(['manage'], false).request('chats.connectExternal', { conversationId: s.chat.id, name: 'X' })).error?.details?.needsSecure, true);
+  const phone = (secure: boolean) => new TestClient(s.f.server, { kind: 'device', deviceId: 'dev_p', secure });
+  assert.equal((await phone(false).request('chats.connectExternal', { conversationId: s.chat.id, name: 'X' })).error?.details?.needsSecure, true, 'a phone over https or the tailnet only');
+  assert.equal((await new TestClient(s.f.server, { kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', secure: true }).request('chats.connectExternal', { conversationId: s.chat.id, name: 'X' })).error?.code, 'forbidden', 'never a person of the organisation');
   const todo = s.f.chats.create({ title: 'To-do', agentIds: [], createdBy: HUMAN_ID });
   s.f.chats.update(todo.id, { settings: { system: 'todo' } }, 'system');
   assert.equal((await s.owner.request('chats.connectExternal', { conversationId: todo.id, name: 'X' })).error?.code, 'forbidden');
@@ -77,10 +77,9 @@ test('the external scope reaches exactly six methods, and those only for its own
   t.after(s.f.cleanup);
   const { client, memberId, scope } = await s.connect();
   const table = createHandlerTable();
-  const reachable = table.methods().filter((method) => allowedScope(table.get(method)!.scope, scope));
+  const reachable = table.methods().filter((method) => allowedScope(table.get(method)!.rule, scope));
   assert.deepEqual(reachable, ['chats.get', 'events.subscribe', 'events.unsubscribe', 'files.upload', 'messages.list', 'messages.send']);
-  assert.equal(scopeDenial('any', scope), 'scope', 'not even session.info');
-  assert.throws(() => new HandlerTable().add('chats.list', 'open', () => [], { capability: 'chat', external: true }), /Only addExternal/);
+  assert.equal(scopeDenial({}, scope), 'scope', 'not even session.info');
   for (const method of ['chats.list', 'chats.members', 'messages.edit', 'blocks.answer', 'files.read', 'ui.state', 'tasks.list']) {
     assert.equal((await client.request(method, {})).error?.code, 'forbidden', method);
   }

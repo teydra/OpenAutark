@@ -3,7 +3,7 @@
 // into text (shared/voice/conversation.ts, lib/dictation.ts). The person variants are narrow:
 //  * files.upload takes an utterance or a screenshot. A screenshot (a JPEG/PNG/WebP image of the same size limit, for
 //    the to-do button's quick task) is recorded as the person's own upload (person_uploads, no chat), so they may
-//    attach it to their quick task (tasks.quickCreate, rpc-tasks.ts) and read it, nobody else; an utterance is audio, at most UTTERANCE_MAX_BYTES (one inline upload), at most
+//    attach it to their quick task (tasks.addLine, rpc-tasks.ts) and read it, nobody else; an utterance is audio, at most UTTERANCE_MAX_BYTES (one inline upload), at most
 //    UTTERANCE_LIMITS per person and ten minutes (well above continuous speech; 'rate_limited' beyond). The
 //    blob is attached to nothing, so no one may read it (people/access.ts mayReadFile wants an attachment of
 //    a readable message) and the person cannot attach it either (their files go through people/uploads.ts);

@@ -38,7 +38,7 @@ export function planProofText(deviceId: string, at: number): string {
 /** The person's own paired Android phone, proven by its device key: true when the login may go to this call. */
 export function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'services'>, at: number, proof: string): boolean {
   const scope = ctx.scope;
-  if (scope?.kind !== 'device' || ctx.secure !== true || !scope.capabilities.includes('chat')) return false;
+  if (scope?.kind !== 'device' || ctx.secure !== true) return false;
   const now = ctx.services.clock.now();
   if (Math.abs(now - at) > PROOF_WINDOW_MS || at <= (lastAt.get(scope.deviceId) ?? 0)) return false;
   let record;
@@ -52,9 +52,18 @@ export function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'ser
 }
 
 export function register(table: HandlerTable): void {
-  table.add('voice.planLogin', 'open', async (params, ctx) => {
+  table.add('voice.planLogin', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'My paired Android phone\'s copy of the ChatGPT plan login for its own dictation (it posts a take to the plan\'s endpoint itself): the access token, the account id, when the token expires (ms), and the language hint this PC would send for `la…',
+    properties: {
+      language: { type: ['string', 'null'], maxLength: 16 },
+      fresh: { type: ['boolean', 'null'] },
+      at: { type: ['integer', 'null'], minimum: 0 },
+      proof: { type: ['string', 'null'], maxLength: 200 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['language', 'fresh', 'at', 'proof']);
     const language = optText(o, 'language', { max: 16 });
     if (language !== undefined && !/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(language)) bad('language', 'a language code like "de" or "en-US"');
     if (o.fresh !== undefined && o.fresh !== true) bad('fresh', 'true or left out');
@@ -71,5 +80,5 @@ export function register(table: HandlerTable): void {
     const hint = serviceLanguage(language, locale);
     s.log.info('plan login to phone', { fresh: o.fresh === true }); // never the token or the account id
     return { ...login, ...(hint ? { language: hint } : {}) };
-  }, { capability: 'chat', secure: true });
+  });
 }

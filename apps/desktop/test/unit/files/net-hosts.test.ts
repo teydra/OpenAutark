@@ -73,7 +73,7 @@ test('every path method refuses an unconfirmed host before the file system; only
   assert.deepEqual(confirmedHosts(f.db), []);
 
   assert.deepEqual(await f.owner.call('files.allowHost', { host: 'NAS' }), { host: 'nas' });
-  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage'], secure: true });
+  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', secure: true });
   assert.deepEqual(await phone.call('files.allowHost', { host: 'box.local' }), { host: 'box.local' }, 'the person on the phone');
   assert.deepEqual(confirmedHosts(f.db), ['nas', 'box.local']);
   assert.equal((await f.owner.request('files.allowHost', { host: 'nas', extra: 1 })).error?.code, 'bad_request');

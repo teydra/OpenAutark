@@ -39,14 +39,14 @@ function setup(options: { runs?: Map<string, Run> } = {}) {
   system(table);
   const gates: Array<() => void> = [];
   const seen: HandlerContext[] = [];
-  table.add('spaces.list', 'open', async (_params, ctx) => {
+  table.add('spaces.list', { agent: 'open', params: { type: 'object' } }, async (_params, ctx) => {
     seen.push(ctx);
     await new Promise<void>((resolve) => gates.push(resolve)); // held until released
     return [];
   });
-  table.add('agents.org', 'open', () => { throw new Error('boom with secret sk-123'); });
-  table.add('agents.templates', 'open', () => { throw new WorkforceError('conflict', 'Busy.'); });
-  table.add('todos.list', 'open', () => [], { capability: 'todo' });
+  table.add('agents.org', { agent: 'open', params: { type: 'object' } }, () => { throw new Error('boom with secret sk-123'); });
+  table.add('agents.templates', { agent: 'open', params: { type: 'object' } }, () => { throw new WorkforceError('conflict', 'Busy.'); });
+  table.add('todos.list', { agent: 'open', params: { type: 'object' } }, () => []);
   const server = new RpcServer({ services: () => services, extras: () => fakeExtras(), table, log: nullLogger });
   return { bus, server, gates, seen, runs, lookups: () => runLookups };
 }
@@ -90,8 +90,8 @@ test('device scopes are limited by the method scope rules', async () => {
   assert.ok((await phone.request('todos.list')).result);
   const peer = new TestClient(server, { kind: 'peer', deviceId: 'dev_pc' });
   assert.equal((await peer.request('system.info')).error?.code, 'forbidden');
-  const noTodo = new TestClient(server, { kind: 'device', deviceId: 'dev_x', capabilities: ['chat'] });
-  assert.equal((await noTodo.request('todos.list')).error?.code, 'forbidden');
+  const person = new TestClient(server, { kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't' });
+  assert.equal((await person.request('todos.list')).error?.code, 'forbidden', 'a person reaches only person variants');
 });
 
 test('requests run in parallel: a slow call does not block later ones', async () => {
@@ -124,8 +124,8 @@ test('events reach only subscribed connections whose scope may see them', async 
   await settle();
 
   assert.deepEqual(owner.events().map((e) => e.event), ['message.created', 'usage.updated', 'settings.updated', 'notify']);
-  assert.deepEqual(phone.events().map((e) => e.event), ['message.created', 'usage.updated', 'notify', 'task.removed'], 'chat phones get usage, never settings');
-  assert.deepEqual(todo.events().map((e) => e.event), ['notify', 'task.removed'], "no chat content without the 'chat' capability");
+  assert.deepEqual(phone.events().map((e) => e.event), ['message.created', 'usage.updated', 'settings.updated', 'notify', 'task.removed'], 'every phone hears the plain events (Einfach-Runde 2)');
+  assert.deepEqual(todo.events().map((e) => e.event), ['message.created', 'settings.updated', 'notify', 'task.removed'], 'the same for every device: what it subscribed to');
   assert.equal(idle.events().length, 0);
 
   await owner.call('events.unsubscribe', { topics: ['chat:ch_a'] });
@@ -165,7 +165,7 @@ test('run.item goes to runs:<agentId> only (agent resolved via run.upserted cach
   assert.deepEqual(watcherA.events().map((e) => e.event), ['run.upserted', 'run.item']);
   assert.deepEqual(watcherB.events().map((e) => e.event), ['run.item']);
   assert.equal(orgOnly.events().length, 0, 'run items do not flood the org topic');
-  assert.equal(phone.events().length, 0, 'runs topics are owner-only');
+  assert.deepEqual(phone.events().map((e) => e.event), ['run.upserted', 'run.item'], 'every phone holds the run stream (Einfach-Runde 2)');
   assert.equal(lookups(), 2, 'cached run_new; looked up run_old and run_missing');
 });
 

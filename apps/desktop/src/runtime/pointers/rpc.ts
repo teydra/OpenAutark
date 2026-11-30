@@ -108,8 +108,18 @@ function list(params: unknown, ctx: HandlerContext) {
 }
 
 export function registerPointers(table: HandlerTable): void {
-  table.add('pointers.point', 'open', point);
-  table.add('pointers.list', 'open', list);
+  table.add('pointers.point', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'The calling person\'s pointer on a surface (side:<tab>, agent:<agentId>/<tab>, screen:local): CSS px of the tab\'s viewport (screen: physical px). At most ~10 per second per person are kept (`kept: false` = dropped by the throttle). Everyone…',
+    properties: {
+      surface: { type: ['string', 'null'] },
+      x: { type: ['number', 'null'] },
+      y: { type: ['number', 'null'] },
+      target: { type: ['object', 'null'] },
+      action: { type: ['string', 'null'] },
+    },
+  } }, point);
+  table.add('pointers.list', { agent: 'open', secure: true, params: { type: 'object', description: 'Every live pointer of one surface.', properties: { surface: { type: ['string', 'null'] } } } }, list);
   table.addPerson('pointers.point', point);
   table.addPerson('pointers.list', list);
 }

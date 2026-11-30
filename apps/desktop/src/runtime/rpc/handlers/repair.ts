@@ -25,8 +25,16 @@ export function repairOf(ctx: Pick<HandlerContext, 'services'>): RepairService {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('repair.state', 'open', (_params, ctx) => repairOf(ctx).state());
-  table.add('repair.retry', 'setup', (_params, ctx) => repairOf(ctx).retry());
-  table.add('repair.restore', 'setup', (params, ctx) => repairOf(ctx).restore(params?.id));
-  table.add('repair.diagnostics', 'open', (_params, ctx) => repairOf(ctx).diagnostics());
+  table.add('repair.state', { agent: 'open', secure: true, params: { type: 'object', description: 'Owner: whether this start runs in repair mode, why, and the copies from before updates.', properties: {} } }, (_params, ctx) => repairOf(ctx).state());
+  table.add('repair.retry', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner, repair mode only: start normally again (the runtime restarts).', properties: {} } }, (_params, ctx) => repairOf(ctx).retry());
+  table.add('repair.restore', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner, repair mode only: put the copy `id` back as the live data (the replaced data is kept in `kept`), then restart.',
+    properties: { id: { type: ['string', 'null'] } },
+  } }, (params, ctx) => repairOf(ctx).restore(params?.id));
+  table.add('repair.diagnostics', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Owner: a redacted diagnostics text file (versions, schema, start problem, copies, overlay, recent log), shown in the file manager.',
+    properties: {},
+  } }, (_params, ctx) => repairOf(ctx).diagnostics());
 }

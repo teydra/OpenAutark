@@ -7,13 +7,12 @@ import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, session } from '../../../src/ui/lib/session.ts';
 
-test('profile/day UI follows owner, secure paired device, capability and colleague boundaries', () => {
+test('profile/day UI follows owner, secure paired device and colleague boundaries', () => {
   const table = createHandlerTable();
-  const device: ClientScope = { kind: 'device', deviceId: 'dev_mobile', capabilities: ['settings'], secure: true };
+  const device: ClientScope = { kind: 'device', deviceId: 'dev_mobile', secure: true };
   const cases: Array<[ClientScope, boolean]> = [
     [{ kind: 'owner' }, true], [device, true],
     [{ ...device, secure: false }, false],
-    [{ ...device, capabilities: ['todo'] }, false],
     [{ kind: 'person', personId: 'per_mobile', deviceId: 'dev_person', tokenId: 'token_mobile', secure: true }, false],
   ];
   try {
@@ -30,7 +29,7 @@ test('both settings views use the gate; host-window controls keep their desktop 
   for (const name of ['GeneralPage.tsx', 'calendar-day.tsx']) {
     const source = readFileSync(new URL(`../../../src/ui/settings/${name}`, import.meta.url), 'utf8');
     assert.ok(source.includes('const locked = !canEditOwnerSettings()'), name);
-    assert.ok(source.includes('HTTPS_NOTE'), name);
+    assert.ok(source.includes('settingsLockNote()'), name);
     assert.ok(source.includes('disabled={locked}'), name);
   }
   const general = readFileSync(new URL('../../../src/ui/settings/GeneralPage.tsx', import.meta.url), 'utf8');
@@ -42,21 +41,18 @@ test('both settings views use the gate; host-window controls keep their desktop 
 
 test('photo change needs profile authority plus small and chunked upload methods; removal does not', () => {
   const table = createHandlerTable();
-  const device: ClientScope = { kind: 'device', deviceId: 'dev_photo', capabilities: ['settings'], secure: true };
+  const device: ClientScope = { kind: 'device', deviceId: 'dev_photo', secure: true };
   try {
     session.value = sessionInfo(table, device);
     assert.equal(canEditOwnerSettings(), true);
-    assert.equal(canUploadOwnerPhoto(), false, 'settings alone cannot upload');
-    session.value = sessionInfo(table, { ...device, capabilities: ['settings', 'todo'] });
-    assert.equal(canUploadOwnerPhoto(), true);
+    assert.equal(canUploadOwnerPhoto(), true, 'every paired device holds the upload methods (Einfach-Runde 2)');
     const full = session.value;
     for (const missing of ['files.upload', 'files.uploadChunk']) {
       session.value = { ...full, allowedMethods: full.allowedMethods.filter(method => method !== missing) };
       assert.equal(canUploadOwnerPhoto(), false, missing);
     }
     for (const scope of [
-      { ...device, capabilities: ['todo'] } as ClientScope,
-      { ...device, capabilities: ['settings', 'todo'], secure: false } as ClientScope,
+      { ...device, secure: false } as ClientScope,
       { kind: 'person', personId: 'per_photo', deviceId: 'dev_other', tokenId: 'tok_photo', secure: true } as ClientScope,
     ]) { session.value = sessionInfo(table, scope); assert.equal(canUploadOwnerPhoto(), false); }
     session.value = sessionInfo(table, { kind: 'owner' });

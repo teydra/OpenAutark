@@ -11,7 +11,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { swPrecacheDefines } from './sw-precache.mjs';
-import { writeDocs } from './rpc-docs.mjs';
 import { writeHosted } from './hosted-bundle.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -101,8 +100,6 @@ if (!only) await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 const names = only ? only.split(',') : Object.keys(targets);
 const started = Date.now();
-// rpc.methods tells each method's params from this generated file: the runtime bundle has no types left. A failure keeps the last one.
-if (names.includes('runtime') || names.includes('cli')) await writeDocs(root).catch((error) => console.warn(`method docs not written: ${error}`));
 for (const name of names) {
   if (!targets[name]) throw new Error(`Unknown build target: ${name}`);
   await targets[name]();

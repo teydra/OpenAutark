@@ -11,7 +11,7 @@ Every transport takes the same tokens and gives them the same rights.
 | Token | Where it comes from | Scope |
 |---|---|---|
 | Owner launch token | `<data>/runtime.json` (`{port, token, pid}`, private to the user; the `wf` client reads it) | Everything, as the owner. Accepted from this PC only. |
-| Device token | Pairing a phone or browser (Settings › Phone access) | The device's capabilities. Chats need `chat`. Other machines are accepted only while phone access is on. |
+| Device token | Pairing a phone or browser (Settings › Phone access) | Everything the owner may, as the owner; a method marked `secure` in `rpc.methods` only over https or the tailnet. Other machines are accepted only while phone access is on. |
 | Person token | A person of the organisation joining (F-52) | Only that person's chats and methods. |
 | Connector token `wfx_…` | Chat details › Members › Connect external agent (`chats.connectExternal {conversationId, name, trusted?}`), shown once | One chat, as member `ext:api:<key>:<label>`. From this PC always. From another machine only while phone access is on and over https or the tailnet. |
 
@@ -40,7 +40,7 @@ Topics:
 |---|---|
 | `chats` | Chat list changes |
 | `chat:<id>` | One chat's messages |
-| `tasks`, `org`, `providers`, `system` | Owner and devices only, filtered by capability |
+| `tasks`, `org`, `providers`, `system` | Owner and devices only; over plain LAN http a device hears only the plain events of `providers` and `system` |
 
 A topic the token may not hear stays silent. A connector token hears only `chat:<its chat>`.
 
@@ -48,14 +48,16 @@ A topic the token may not hear stays silent. A connector token hears only `chat:
 
 | Method | Params | Who |
 |---|---|---|
-| `chats.list` | `{includeHidden?, search?}` | Owner, `chat` devices |
-| `chats.get` | `{id}` | Owner, `chat` devices, connector (its chat) |
-| `chats.direct` | `{memberId}`: the default 1:1 with an agent or person, created on first use | Owner, `chat` devices |
-| `messages.list` | `{conversationId, beforeSeq?, limit?}`: oldest first; a connector gets ≤ 100 | Owner, `chat` devices, connector |
-| `messages.send` | `{conversationId, body, attachments?, mentions?, replyTo?, priority?, silent?, model?, pin?, clientId?}` | Owner, `chat` devices (as the owner), connector (see below) |
-| `files.upload` | `{name, dataBase64, mime?}`: returns `{id, …}` to use as `attachments: [{fileId}]` | Connector: ≤ 2 MB per file, 10 per minute, 20 MB per hour |
+| `chats.list` | `{includeHidden?, search?}` | Owner, devices |
+| `chats.get` | `{id}` | Owner, devices, connector (its chat) |
+| `chats.direct` | `{memberId}`: the default 1:1 with an agent or person, created on first use | Owner, devices |
+| `messages.list` | `{conversationId, beforeSeq?, limit?}`: oldest first; a connector gets ≤ 100 | Owner, devices, connector |
+| `messages.send` | `{conversationId, body, attachments?, mentions?, replyTo?, priority?, silent?, model?, pin?, clientId?}` | Owner, devices (as the owner), connector (see below) |
+| `files.upload` | `{name, dataBase64, mime?}`: returns `{id, …}` to use as `attachments: [{fileId}]` | Owner, devices, connector (≤ 2 MB per file, 10 per minute, 20 MB per hour) |
 | `events.subscribe` / `events.unsubscribe` | `{topics}` | Everyone, filtered as above |
-| `chats.export` | See [Chat folders](#chat-folders) | Owner only |
+| `chats.export` | See [Chat folders](#chat-folders) | Owner, devices over https or the tailnet |
+
+This table is checked against `rpc.methods` (`test/unit/rpc/external-protocol-doc.test.ts`): "devices" means every paired phone or browser, "over https" a method marked `secure`, "connector" one with a connector variant.
 
 `clientId` makes a send idempotent: the same id returns the same message. `model` is a recommendation stored as the message's model tag (`meta.modelHint`). `pin: true` pins it for the addressed agent.
 

@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { composerControls } from '../../../src/ui/chat/composer/controls.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
-import { FULL_ACCESS } from '../../../src/runtime/pwa/tokens.ts';
 import type { MethodName } from '../../../src/shared/api/methods.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
@@ -27,7 +26,7 @@ const mayFor = (scope: ClientScope) => {
   return (method: MethodName) => allowed.has(method);
 };
 const OWNER = mayFor({ kind: 'owner' });
-const FULL_PHONE = mayFor({ kind: 'device', deviceId: 'dev_ipad', capabilities: [...FULL_ACCESS], secure: false });
+const FULL_PHONE = mayFor({ kind: 'device', deviceId: 'dev_ipad', secure: false });
 
 test('emergency stop: Stop and Resume for the owner and every paired device', () => {
   assert.ok(FULL_PHONE('work.stop'), 'every paired device may brake');

@@ -12,6 +12,7 @@ import { FakeTimers } from '../chat/harness.ts';
 import { link, makePc, Net, settle as settleSync, type Pc } from '../devices/sync-net.ts'; // the sync's batches go on a timer
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { RuntimeServices, SettingsService } from '../../../src/runtime/contracts.ts';
 import '../../../src/runtime/contracts/people.ts';
 
@@ -57,7 +58,8 @@ test('F14: only the owner removes, only someone who never joined, never the owne
   await assert.rejects(r.owner.call('people.remove', { id: 'human' }), /owner cannot be removed/);
   const eve = await r.owner.call<Person>('people.save', { name: 'Eve' });
   const phone = new TestClient(r.server, DEVICE_SCOPE_PHONE);
-  await assert.rejects(phone.call('people.remove', { id: eve.id }), /not allowed/, 'my phone does not remove people');
+  await assert.rejects(new TestClient(r.server, { ...DEVICE_SCOPE_PHONE, secure: false } as ClientScope).call('people.remove', { id: eve.id }), /HTTPS/, 'my phone removes people only over a secure transport (Einfach-Runde 2)');
+  void phone;
   const other = await r.join('Ben Vogt');
   await assert.rejects(other.client.call('people.remove', { id: eve.id }), /not allowed/, 'nor does a person');
   await r.owner.call('people.revoke', { id: eve.id });

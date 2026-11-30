@@ -81,12 +81,12 @@ test("another company's workspace is its own folder; the first keeps the default
   assert.equal(companyWorkspace({ dataDir: first }), undefined);
 });
 
-test('companies.list / companies.open: owner scope; open checks the id and hands over to the host', async () => {
+test('companies.list / companies.open: secure (the owner and their phone over a secure transport); open checks the id and hands over to the host', async () => {
   const table = createHandlerTable();
   const list = table.get('companies.list')!;
   const open = table.get('companies.open')!;
-  assert.equal(list.scope, 'owner');
-  assert.equal(open.scope, 'owner');
+  assert.deepEqual(list.rule, { secure: true });
+  assert.deepEqual(open.rule, { secure: true });
   const asked: unknown[] = [];
   const host = {
     app: { dataDir: first, companies: { first, dir } },
@@ -107,9 +107,9 @@ test('companies.list / companies.open: owner scope; open checks the id and hands
   assert.equal(asked.length, 3, 'nothing refused reached the host');
 });
 
-test('16.11.2026 companies.remove / export / import: owner scope; remove names the company to main, the params are checked first', async () => {
+test('16.11.2026 companies.remove / export / import: secure; remove names the company to main, the params are checked first', async () => {
   const table = createHandlerTable();
-  for (const name of ['companies.remove', 'companies.export', 'companies.import']) assert.equal(table.get(name)!.scope, 'owner', name);
+  for (const name of ['companies.remove', 'companies.export', 'companies.import']) assert.deepEqual(table.get(name)!.rule, { secure: true }, name);
   const removed: unknown[] = [];
   const host = { app: { dataDir: first, companies: { first, dir } }, removeCompany: async (input: unknown) => { removed.push(input); return { ok: true }; } };
   const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: {}, topics: new Set(), signal: new AbortController().signal }) as never;

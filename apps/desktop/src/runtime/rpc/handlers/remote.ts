@@ -15,8 +15,6 @@ import { input, onlyKeys, optBool, optText, text } from '../params.ts';
 import type { RemoteApi } from '../extras.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
-/** B-084 (D6): device administration for my phone on a secure transport, like the PC. */
-const DEVICE_ADMIN = { capability: 'settings', secure: true } as const;
 
 function remoteOf(ctx: HandlerContext): RemoteApi {
   if (!ctx.extras.remote) throw new WorkforceError('unavailable', 'Connecting PCs is not available on this PC.');
@@ -24,29 +22,58 @@ function remoteOf(ctx: HandlerContext): RemoteApi {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('remote.state', 'open', (_params, ctx) => remoteOf(ctx).state(), DEVICE_ADMIN);
-  table.add('remote.connect', 'person-secure', (params, ctx) => {
+  table.add('remote.state', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Owner: this PC (name, Remote ID, fingerprint, findable), PCs asking here, and this PC\'s own request.',
+    properties: {},
+  } }, (_params, ctx) => remoteOf(ctx).state());
+  table.add('remote.connect', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Owner: connect by an ID or address ("203.0.113.5", "pc.example.org:47812"). Eine-ID: the PC asked decides from the ID – its company\'s ID (or its own device ID): a new member; its person\'s ID: one of my devices. `name`: the name I propose a…',
+    properties: { target: { type: ['string', 'null'], maxLength: 200 }, name: { type: ['string', 'null'], maxLength: 200 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['target', 'name']);
     const name = optText(o, 'name', { max: 200, allowEmpty: true })?.trim();
     return remoteOf(ctx).connect({ target: text(o, 'target', { max: 200 }), ...(name ? { name } : {}) });
-  }, DEVICE_ADMIN);
-  table.add('remote.name', 'person-secure', async (params, ctx) => {
+  });
+  table.add('remote.name', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Eine-ID: changes the name I propose while my request waits (the other side shows it at once).',
+    properties: { name: { type: ['string', 'null'], maxLength: 200 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['name']);
     await remoteOf(ctx).rename(text(o, 'name', { max: 200, allowEmpty: true }));
     return { ok: true as const };
-  }, DEVICE_ADMIN);
-  table.add('remote.confirm', 'person-secure', (_params, ctx) => remoteOf(ctx).confirm(), DEVICE_ADMIN);
-  table.add('remote.cancel', 'setup', (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; }, DEVICE_ADMIN);
-  table.add('remote.decide', 'person-secure', async (params, ctx) => {
+  });
+  table.add('remote.confirm', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Review 22.11.2026 (H1): yes to becoming one of the other person\'s devices (outgoing status \'confirm\'); the request goes on.',
+    properties: {},
+  } }, (_params, ctx) => remoteOf(ctx).confirm());
+  table.add('remote.cancel', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner: cancels this PC\'s open request, or closes its last outcome.', properties: {} } }, (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; });
+  table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Owner: accept or decline a request waiting on this PC or (F17) on another of my PCs (`via`); an employee\'s PC needs the person it belongs to – `personId`, or `newPerson` to make them (F13); a phone takes either too (none = mine).',
+    properties: {
+      id: { type: ['string', 'null'] },
+      accept: { type: ['boolean', 'null'] },
+      personId: { type: ['string', 'null'] },
+      newPerson: { type: ['object', 'null'] },
+    },
+  } }, async (params, ctx) => {
     const { id, accept, personId, newPerson } = readDecide(params, (person) => Boolean(ctx.services.people?.get(person)));
     await remoteOf(ctx).decide(id, accept, personId, newPerson);
     return { ok: true as const };
-  }, DEVICE_ADMIN);
-  table.add('remote.nearby', 'open', (params, ctx) => {
+  });
+  table.add('remote.nearby', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Owner: PCs on this network that accept requests (self excluded); `refresh` asks the network again.',
+    properties: { refresh: { type: ['boolean', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['refresh']);
     return remoteOf(ctx).nearby(optBool(o, 'refresh') ?? false);
-  }, DEVICE_ADMIN);
+  });
 }

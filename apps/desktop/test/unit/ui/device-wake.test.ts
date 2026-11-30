@@ -8,7 +8,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
-import { FULL_ACCESS } from '../../../src/runtime/pwa/tokens.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
@@ -17,7 +16,7 @@ import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { rowAction } from '../../../src/ui/settings/device-version.ts';
 import { askAndroid, ownWay, readDevicesCopy, unreachableView, wakePc, wakesFromHere, type WakeDeps } from '../../../src/ui/settings/device-wake.ts';
 
-const phone = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', capabilities: [...FULL_ACCESS], secure });
+const phone = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', secure });
 
 const pc = (id: string, extra: Partial<Device> = {}): Device => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: id.padEnd(64, '0'), addresses: [], caps: { version: '0.3.12', wakeKey: 'k'.repeat(43) },

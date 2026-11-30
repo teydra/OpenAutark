@@ -5,12 +5,11 @@
 // theirs (they own it, made it or gave it) and finish what they own – recorded as theirs ('reported_by_human', by their
 // id), never as the owner's answer or approval; a form asking for a password or key is never theirs to answer (secrets
 // go into the owner's vault). Ids are seen from the person's perspective.
-// tasks.quickCreate (the Tasks page's line, the to-do button): one quick task with the person's own uploads as files –
-// their own to-do at once, sorted by their assistant (in a quest they read, at a time and length; "Only me": they do it,
-// it is never handed to an agent) or, with Send to…, for an agent, a branch or a
-// team they may give to (people/task-rules.ts decides). tasks.addLine (Einfach-Runde 29.11.2026: one task door) is the same
-// per line of a raw text (runtime/tasks/line.ts). A quest is made with tasks.create (kind), a to-do moved into one
-// or timed with tasks.update (parentId, at, minutes).
+// tasks.addLine (Einfach-Runde 29.11.2026: the one task door – the Tasks page's line, the to-do button; runtime/tasks/line.ts):
+// per line of a raw text one quick task with the person's own uploads as files – their own to-do at once, sorted by their
+// assistant (in a quest they read, at a slot's time; "Only me": they do it, it is never handed to an agent) or, with Send
+// to…, for an agent, a branch or a team they may give to (people/task-rules.ts decides). A quest is made with tasks.create
+// (kind), a to-do moved into one or timed with tasks.update (parentId, at, minutes).
 // F13: a CEO reads the company's work (people/access.ts readsTask) and changes, gives on and drops it like the owner;
 // they finish as done what is not another human's to-do (people answer their own).
 // Owns: these person variants. Never: the owner's handlers, or a change to work that is not theirs.
@@ -23,7 +22,6 @@ import { formsOf } from '../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
 import { bad, capJson, id, input, notFound, onlyKeys, optBool, optId, oneOf, optNum, optObj, optOneOf, optStrings, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
-import { quickCreate } from '../tasks/quick.ts';
 import { addLine } from '../tasks/line.ts';
 import { attachmentsOf } from '../rpc/handlers/chats.ts';
 import { LINE_KEYS, lineOf } from '../rpc/handlers/task-center.ts';
@@ -103,29 +101,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     }, toOf(person, o));
     return viewTaskFor(ctx.services, person.id, view);
   });
-  table.addPerson('tasks.quickCreate', async (params, ctx) => {
-    const person = caller(ctx);
-    const o = input(params);
-    onlyKeys(o, ['text', 'attachments', 'target', 'priority', 'at', 'minutes', 'quest', 'private', 'clientId']);
-    const raw = optObj(o, 'target');
-    if (raw) onlyKeys(raw, ['kind', 'id'], 'target');
-    const kind = raw ? oneOf(raw, 'kind', ['me', 'agent', 'branch', 'team'] as const) : undefined; // a colleague: through tasks.create
-    const target = kind ? { kind, id: kind === 'me' ? person.id : text(raw!, 'id', { max: 120 }) } : undefined;
-    const attachments = attachmentsOf(ctx.services, o.attachments);
-    if (attachments.some((file) => !uploadedBy(ctx.services.db, person.id, file.fileId))) bad('attachments', 'files you uploaded');
-    const priority = optNum(o, 'priority', { min: 0, max: 2 });
-    const minutes = optNum(o, 'minutes', { min: 1, max: MAX_MINUTES });
-    const onlyMe = optBool(o, 'private');
-    const quest = optId(o, 'quest');
-    if (quest) readable(ctx, person, quest);
-    const { task } = await quickCreate(ctx.services, {
-      text: optText(o, 'text', { max: 8000, multiline: true, allowEmpty: true }) ?? '', attachments, ...(target ? { target } : {}),
-      priority: priority === undefined ? undefined : ([0, 1, 2] as const)[priority], at: optNum(o, 'at', { min: 0 }), clientId: optText(o, 'clientId', { max: 100 }),
-      ...(minutes !== undefined ? { minutes } : {}), ...(quest ? { quest } : {}), ...(onlyMe !== undefined ? { private: onlyMe } : {}),
-    }, person.id);
-    return { task: viewTaskFor(ctx.services, person.id, task) };
-  });
-  table.addPerson('tasks.addLine', async (params, ctx) => { // Einfach-Runde 29.11.2026: one task door – as tasks.quickCreate above, per line
+  table.addPerson('tasks.addLine', async (params, ctx) => { // Einfach-Runde 29.11.2026: one task door (tasks/quick.ts quickCreate per line)
     const person = caller(ctx);
     const o = input(params);
     onlyKeys(o, LINE_KEYS);

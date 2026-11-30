@@ -100,7 +100,7 @@ async function recorderCheck(run) {
   const recording = await rpc.call('tasks.create', { title: 'Record the intro video for the course', widget: { type: 'record', mode: 'video', instructions: 'Record the intro video for the course' } });
   assert.equal(recording.widget?.type, 'record');
   assert.equal(recording.widget?.mode, 'video');
-  const { task: other } = await rpc.call('tasks.quickCreate', { text: 'Water the plants' });
+  const [other] = (await rpc.call('tasks.addLine', { text: 'Water the plants', clientId: 'ui-plants' })).tasks;
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const row = (task) => tasksPage.locator(`ul[aria-label="For you"] .todo-row[data-task-id="${task.id}"]`);

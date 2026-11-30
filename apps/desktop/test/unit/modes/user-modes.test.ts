@@ -346,9 +346,9 @@ test("RPC modes.save and modes.delete are the owner's and the owner's secure man
   try {
     const table = new HandlerTable();
     register(table);
-    assert.deepEqual(table.get('modes.save')?.scope, { capability: 'manage', secure: true }); // 16.11.2026
-    assert.deepEqual(table.get('modes.delete')?.scope, { capability: 'manage', secure: true });
-    assert.deepEqual(table.get('modes.list')?.scope, { capability: 'chat' });
+    assert.deepEqual(table.get('modes.save')?.rule, { secure: true }); // 16.11.2026
+    assert.deepEqual(table.get('modes.delete')?.rule, { secure: true });
+    assert.deepEqual(table.get('modes.list')?.rule, {});
     const ctx = { services: { modes: f.modes } } as unknown as HandlerContext;
     const call = (method: string, params: Record<string, unknown>) => Promise.resolve().then(() => table.get(method)!.handler(params as never, ctx));
 

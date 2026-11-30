@@ -2,7 +2,7 @@
 // frame from a page that has no device token yet. Only these methods answer here – pairing a phone
 // by its one-time QR link (`pwa.exchange`) and an employee's device joining the organisation
 // (`people.join`, then `people.awaitJoin`, a long request that ends when the page goes away).
-// They run as an anonymous device scope without capabilities, with the caller's address
+// They run as an anonymous device scope (no id, never secure), with the caller's address
 // (rpc/caller.ts) for per-address limits.
 // Owns: the allow-list, framing and the exchange fallback. Never: authentication, other
 // methods, or logging params (the secret and ticket are in them).
@@ -16,8 +16,8 @@ import { parseFrame } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import type { HandlerContext, HandlerTable } from './table.ts';
 
-/** Scope of the tokenless route (no capabilities at all). */
-export const ANONYMOUS: ClientScope = { kind: 'device', deviceId: '', capabilities: [] };
+/** Scope of the tokenless route: its handlers run directly (no method's `who` is checked here), as no device and never secure. */
+export const ANONYMOUS: ClientScope = { kind: 'device', deviceId: '', secure: false };
 /** Methods the tokenless route serves; everything else answers "Sign in first." */
 export const TOKENLESS: ReadonlySet<string> = new Set(['pwa.exchange', 'people.join', 'people.awaitJoin']);
 const NEVER = new AbortController().signal;

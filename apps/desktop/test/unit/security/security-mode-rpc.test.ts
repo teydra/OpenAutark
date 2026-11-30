@@ -16,7 +16,7 @@ import { harness } from '../chat/harness.ts';
 import { tempDir } from '../store/helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-const PHONE: ClientScope = { kind: 'device', deviceId: 'd1', capabilities: ['settings'], secure: true };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'd1', secure: true };
 
 function rig() {
   const temp = tempDir('wf-sec-rpc-');
@@ -26,7 +26,7 @@ function rig() {
   register(table);
   const call = async (method: string, params: unknown, scope: ClientScope): Promise<unknown> => {
     const entry = table.get(method as never)!;
-    const denied = scopeDenial(entry.scope, scope);
+    const denied = scopeDenial(entry.rule, scope);
     if (denied) throw new Error(`scope: ${denied}`);
     return await entry.handler(params as never, { services: h.services as RuntimeServices, scope, topics: new Set() } as unknown as HandlerContext);
   };
@@ -49,12 +49,12 @@ test('security.topics reads for the window and the phone; saveTopic writes for t
     const listed = await r.call('security.topics', { mode: 'trust' }, PHONE) as Array<{ topic: string; text: string; isDefault: boolean }>;
     assert.equal(listed.find((entry) => entry.topic === 'money')?.isDefault, true);
     await assert.rejects(() => r.call('security.topics', { mode: 'other' }, { kind: 'owner', person: true }), /mode/);
-    await assert.rejects(() => r.call('security.topics', { mode: 'trust' }, { kind: 'device', deviceId: 'd2', capabilities: ['todo'], secure: true }), /scope/);
+    await assert.rejects(() => r.call('security.topics', { mode: 'trust' }, { kind: 'person', personId: 'per_2', deviceId: 'd2', tokenId: 't2', secure: true }), /scope/);
     const saved = await r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'Up to 50 EUR.' }, { kind: 'owner', person: true });
     assert.deepEqual(saved, { topic: 'money', text: 'Up to 50 EUR.', isDefault: false });
     assert.deepEqual(readSecurityChanges(new KvRepo(r.h.db))[0]?.by, { kind: 'person', name: 'Ada' });
     await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'All of it.' }, { kind: 'owner', agentId: 'ag_1' }), (error: Error) => (error.message === SAVE_TOPIC_PERSON_ONLY || /security texts/.test(error.message)) && /Trust AI mode/.test(error.message), 'in its own words (rpc-guard.ts or this handler)');
-    await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'x' }, { kind: 'device', deviceId: 'd1', capabilities: ['settings'], secure: false }), /scope: insecure/);
+    await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'x' }, { kind: 'device', deviceId: 'd1', secure: false }), /scope: insecure/);
     const back = await r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: null }, PHONE) as { isDefault: boolean };
     assert.equal(back.isDefault, true);
     await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'nonsense', text: 'x' }, PHONE), /topic/);

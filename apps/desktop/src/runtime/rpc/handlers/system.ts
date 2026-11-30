@@ -1,10 +1,9 @@
 // RPC handlers: system info/resources/restart, event subscriptions, settings, UI state
-// (drafts of all chats with their files – B-082 – + the last open chat; both are chat content, so a device without 'chat'
-// – a To-do link – gets an empty state). A device with
-// 'settings' changes preferences and notifications. On a secure transport (the owner's paired phone, not a colleague's
-// session) it also changes routing, voice, devices, profile, day and calendar, and the PC's own preferences – window close,
-// login item, automatic update download (owner 12.11.2026; main applies them on change). Plain LAN keeps the PC ones.
-// system.root (B-044; 16.11.2026 for the owner and the phone's pane, PATH_RULE; B-081 `device`: that linked CEO PC's, without notices): where <data> and its generated
+// (drafts of all chats with their files – B-082 – + the last open chat). settings.update from a phone/browser of the owner
+// (Einfach-Runde 2, owner 30.11.2026: the rules apply to everyone): over a secure transport every section, like the owner's
+// window – the PC's own preferences too (login item, automatic update download, keeping the PC awake; main applies them on
+// change); over plain LAN http only the look and notifications (PLAIN_SECTIONS), never what changes the PC itself.
+// system.root (B-044; 16.11.2026 for the owner and the phone's pane on a secure transport; B-081 `device`: that linked CEO PC's, without notices): where <data> and its generated
 // map README.md are (the map written when missing),
 // plus the settings file's quiet notice. B-080: system.install (owner) installs a build the way an update does;
 // system.prepareRestart carries the update's version (`to`), so the next start can say whether it landed; since 16.11.2026
@@ -13,7 +12,6 @@
 // to extras.system, the settings service and the chat service.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { Topic } from '../../../shared/api/protocol.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import path from 'node:path';
 import type { RootInfo, SettingsPatch } from '../../../shared/model/system.ts';
@@ -26,28 +24,18 @@ import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { restartRuntime, restoreStatus } from '../../portability/service.ts';
 import { installBuild } from '../../tasks/recover-notes.ts'; // B-080
 import { updateOn } from '../../devices/sync/update.ts'; // 19.11.2026
-import { bad, id, input, isIdLike, optBool, optText, text } from '../params.ts';
-import { onDevice, PATH_RULE } from './files-path.ts'; // B-081: system.root of a linked CEO PC
+import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
+import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
-import { isTopic, maySubscribe } from '../scopes.ts';
-import { scopeHas } from '../table.ts';
+import { topicsOf } from '../scopes.ts';
+import { mayHear, stillHere, topicLimit } from '../actor.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsNeed } from '../../security/rpc-needs.ts';
 
-const TODO = { capability: 'todo' } as const;
-const CHAT = { capability: 'chat' } as const;
-const SETTINGS = { capability: 'settings' } as const;
-/** 16.11.2026: Settings › About's backup rows from the owner's own phone (secure transport only). */
-const SECURE_SETTINGS = { capability: 'settings', secure: true } as const;
-/** Settings sections a phone/browser with the 'settings' capability may change. */
-const DEVICE_SETTINGS: ReadonlySet<string> = new Set(['preferences', 'notifications']);
-/** B-084: the sections a 'settings' device on a secure transport (my phone app's tunnel) changes as well; 16.11.2026
- * 'calendar' (Settings › Calendar › Use your own Google app on the phone). */
-const SECURE_DEVICE_SETTINGS: ReadonlySet<string> = new Set(['routing', 'voice', 'devices', 'profile', 'day', 'calendar']);
-/** Preferences that change the PC itself (login item, updates). Owner 12.11.2026: my own securely paired
- * phone reaches all my settings, so a secure 'settings' device changes them too (main applies them on change); a plain-LAN
- * device or a colleague does not. */
+/** The settings sections a phone/browser changes over plain LAN http (over a secure transport: every section). */
+const PLAIN_SECTIONS: ReadonlySet<string> = new Set(['preferences', 'notifications']);
+/** Preferences that change the PC itself (login item, updates, keeping it awake): over a secure transport only. */
 const PC_PREFERENCES: ReadonlySet<string> = new Set(['openAtLogin', 'autoDownloadUpdates', 'keepPcAwake']);
 const MAX_TOPICS = 256;
 const MAX_DRAFT = 100_000;
@@ -72,16 +60,13 @@ export function rememberConversation(ctx: Pick<HandlerContext, 'services' | 'sco
   }
 }
 
-function topicsOf(params: unknown): Topic[] {
-  const o = input(params);
-  const value = o.topics;
-  if (!Array.isArray(value) || value.length > 64) bad('topics', 'a list of at most 64 topics');
-  for (const topic of value) if (!isTopic(topic)) bad('topics', "topics like 'chats', 'tasks', 'org', 'providers', 'system', 'chat:<id>' or 'runs:<agentId>'");
-  return value as Topic[];
-}
-
+/**
+ * events.subscribe for every caller (point 22: one handler – the owner, a phone, a person of the organisation, a connector):
+ * a person's or connector's token must still hold, and only topics this caller can ever hear are kept (rpc/actor.ts).
+ */
 function subscribe(params: unknown, ctx: HandlerContext): { ok: true } {
-  const wanted = topicsOf(params).filter((topic) => maySubscribe(ctx.scope, topic)); // others can never deliver
+  stillHere(ctx);
+  const wanted = topicsOf(params, topicLimit(ctx)).filter((topic) => mayHear(ctx, topic)); // others can never deliver
   const fresh = wanted.filter((topic) => !ctx.topics.has(topic));
   if (ctx.topics.size + fresh.length > MAX_TOPICS) throw new WorkforceError('conflict', 'Too many subscriptions on this connection.');
   for (const topic of fresh) ctx.topics.add(topic);
@@ -90,14 +75,13 @@ function subscribe(params: unknown, ctx: HandlerContext): { ok: true } {
 
 function updateSettings(params: unknown, ctx: HandlerContext) {
   const patch = input(params) as SettingsPatch;
-  if (ctx.scope.kind === 'device') {
-    const secure = ctx.scope.secure === true && ctx.scope.capabilities.includes('settings');
+  if (ctx.scope.kind === 'device' && ctx.scope.secure !== true) {
     for (const section of Object.keys(patch)) {
-      if (!DEVICE_SETTINGS.has(section) && !(secure && SECURE_DEVICE_SETTINGS.has(section))) throw new WorkforceError('forbidden', 'This device may only change appearance and notification settings.', { details: { section } });
+      if (!PLAIN_SECTIONS.has(section)) throw new WorkforceError('forbidden', 'Open the HTTPS address to change this; over plain LAN http only the look and notifications change.', { details: { section, needsSecure: true } });
     }
     const prefs = patch.preferences;
     for (const key of prefs && typeof prefs === 'object' ? Object.keys(prefs) : []) {
-      if (!secure && PC_PREFERENCES.has(key)) throw new WorkforceError('forbidden', 'This setting changes the PC; change it on the PC or from the paired phone app over a secure connection.', { details: { section: 'preferences', key } });
+      if (PC_PREFERENCES.has(key)) throw new WorkforceError('forbidden', 'This setting changes the PC; open the HTTPS address or use the paired phone app to change it.', { details: { section: 'preferences', key, needsSecure: true } });
     }
   }
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
@@ -116,7 +100,6 @@ function rootInfo(services: RuntimeServices): RootInfo {
 type UiState = { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string };
 
 function uiState(ctx: HandlerContext): UiState {
-  if (!scopeHas(ctx.scope, 'chat')) return { drafts: {} };
   const { db } = ctx.services;
   const drafts: Record<string, string> = {};
   const rows = db.all<{ conversation_id: string; text: string; secret_ids: string; attachments: string }>(
@@ -160,10 +143,14 @@ function draftAttachments(value: unknown): Attachment[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('system.info', 'open', (_params, ctx) => ctx.extras.system.info(), TODO);
-  table.add('system.resources', 'open', (_params, ctx) => ctx.extras.system.resources());
-  table.add('system.restartReadiness', 'open', (_params, ctx) => ctx.extras.system.restartReadiness());
-  table.add('system.prepareRestart', 'setup', async (params, ctx) => {
+  table.add('system.info', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.extras.system.info());
+  table.add('system.resources', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.extras.system.resources());
+  table.add('system.restartReadiness', { agent: 'open', secure: true, params: { type: 'object', description: 'may the app restart now without losing work?', properties: {} } }, (_params, ctx) => ctx.extras.system.restartReadiness());
+  table.add('system.prepareRestart', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'pause new wakes, checkpoint runs, flush WAL before quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the update brings; the next start says whether it landed (tasks/recover-notes.ts…',
+    properties: { cancel: { type: ['boolean', 'null'] }, to: { type: ['string', 'null'], maxLength: 64 } },
+  } }, async (params, ctx) => {
     // 16.11.2026: an agent's update script paused its own company here and the pause cut off the agent's turn with it.
     if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', PREPARE_RESTART_MAIN_ONLY);
     const o = input(params);
@@ -171,25 +158,34 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
   // B-080: a build installed the way an update installs (tasks/recover-notes.ts installBuild; owner only: this PC's program).
-  table.add('system.install', 'setup', async (params, ctx) => {
+  table.add('system.install', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'installs the Autark build `installer` (the Setup .exe of `npm run package`, an AppImage on Linux) on this PC the way an update installs: every running turn ends cleanly, the installer runs, the new version starts and says at its start whet…',
+    properties: { installer: { type: ['string', 'null'], maxLength: 1024 } },
+  } }, async (params, ctx) => {
     const record = await installBuild(ctx.services, text(input(params), 'installer', { max: 1024 }));
     return { ok: true, from: record.from, ...(record.to ? { to: record.to } : {}) };
   });
 
   // Feedback 1b136d01 (19.11.2026): this PC's Update button, or with `device` a linked own PC's – the official update only.
-  table.add('system.update', 'setup', (params, ctx) => {
+  table.add('system.update', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'this PC\'s Update button, or (device) a linked own PC\'s – what its updater said (E4). Owner scope.',
+    properties: { device: { type: ['string', 'null'], maxLength: 128 } },
+  } }, (params, ctx) => {
     const o = input(params);
     const device = o.device === undefined ? undefined : id(o, 'device');
     return updateOn(ctx.services, device);
-  }, SECURE_SETTINGS);
+  });
 
-  table.add('events.subscribe', 'open', (params, ctx) => subscribe(params, ctx), TODO);
-  table.add('events.unsubscribe', 'open', (params, ctx) => {
-    for (const topic of topicsOf(params)) ctx.topics.delete(topic);
+  const TOPICS = { type: 'object', description: 'The topics to hear (subscribe) or stop hearing (unsubscribe); a caller keeps only those it may hear.', properties: { topics: { type: ['array', 'null'] } } };
+  table.add('events.subscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => subscribe(params, ctx));
+  table.add('events.unsubscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => {
+    for (const topic of topicsOf(params, topicLimit(ctx))) ctx.topics.delete(topic);
     return { ok: true };
-  }, TODO);
+  });
 
-  table.add('todos.speechLanguage', 'open', (_params, ctx) => {
+  table.add('todos.speechLanguage', { agent: 'open', params: { type: 'object', description: 'The Android To-do Bubble only needs the owner\'s preferred speech language.', properties: {} } }, (_params, ctx) => {
     const value = ctx.services.settings.get().profile.language;
     const raw = typeof value === 'string' && value.length <= 64 ? value.trim().replaceAll('_', '-') : '';
     if (!raw || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(raw)) return { language: null };
@@ -200,27 +196,64 @@ export function register(table: HandlerTable): void {
     } catch {
       return { language: null };
     }
-  }, TODO);
-  table.add('settings.get', 'open', (_params, ctx) => ctx.services.settings.get(), TODO);
-  table.add('settings.update', settingsNeed, (params, ctx) => updateSettings(params, ctx), SETTINGS);
-  table.add('settings.securityLog', 'open', (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)), SETTINGS);
+  });
+  table.add('settings.get', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.settings.get());
+  table.add('settings.update', { agent: settingsNeed, params: {
+    type: 'object',
+    properties: {
+      profile: { type: ['object', 'null'] },
+      preferences: { type: ['object', 'null'] },
+      notifications: { type: ['object', 'null'] },
+      voice: { type: ['object', 'null'] },
+      routing: { type: ['object', 'null'] },
+      onboarding: { type: ['object', 'null'] },
+      feedback: { type: ['object', 'null'] },
+      pwa: { type: ['object', 'null'] },
+      devices: { type: ['object', 'null'] },
+      library: { type: ['object', 'null'] },
+      usage: { type: ['object', 'null'] },
+      providers: { type: ['object', 'null'] },
+      security: { type: ['object', 'null'] },
+      apps: { type: ['object', 'null'] },
+      day: { type: ['object', 'null'] },
+      calendar: { type: ['object', 'null'] },
+      lifecycle: { type: ['object', 'null'] },
+    },
+  } }, (params, ctx) => updateSettings(params, ctx));
+  table.add('settings.securityLog', { agent: 'open', params: {
+    type: 'object',
+    description: 'Settings › Security\'s change log – who changed the security mode, a switch or a topic text, when, old → new (newest first).',
+    properties: {},
+  } }, (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)));
 
-  table.add('ui.state', 'open', (_params, ctx) => uiState(ctx), TODO);
-  table.add('ui.saveDraft', 'open', (params, ctx) => {
+  table.add('ui.state', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => uiState(ctx));
+  table.add('ui.saveDraft', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      text: { type: ['string', 'null'] },
+      attachments: { type: ['array', 'null'] },
+      secrets: { type: ['array', 'null'] },
+    },
+  } }, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
     ctx.services.chats.saveDraft(conversationId, draft, draftAttachments(o.attachments), attachedSecrets(ctx.services, conversationId, o.secrets));
     rememberConversation(ctx, conversationId);
     return { ok: true };
-  }, CHAT);
+  });
 
   // MM7: Settings › About › Backup – the restore's state and the in-app restart (paths and the runtime of this PC; 16.11.2026
   // the owner's own phone on a secure transport too, like system.backup).
-  table.add('system.restoreStatus', 'open', (_params, ctx) => restoreStatus(ctx.services), SECURE_SETTINGS);
-  table.add('system.restartRuntime', 'setup', (_params, ctx) => restartRuntime(ctx.services), SECURE_SETTINGS);
+  table.add('system.restoreStatus', { agent: 'open', secure: true, params: { type: 'object', description: 'staged/last restore, canRestart. Owner scope.', properties: {} } }, (_params, ctx) => restoreStatus(ctx.services));
+  table.add('system.restartRuntime', { agent: 'setup', secure: true, params: { type: 'object', description: 'the host restarts the runtime (applies a staged restore); \'unavailable\' headless. Owner scope.', properties: {} } }, (_params, ctx) => restartRuntime(ctx.services));
   // B-044: where <data> and its generated README.md map are (paths of this PC – 16.11.2026 for whoever reads its paths:
-  // the owner and the phone's pane, PATH_RULE). B-081: with `device` that
+  // the owner and the phone's pane on a secure transport). B-081: with `device` that
   // linked CEO PC's (files.path 'root', devices/sync/paths.ts) – the new-tab page's Files cell of that PC.
-  table.add('system.root', 'open', (params, ctx) => onDevice(ctx, params, 'root', async () => rootInfo(ctx.services)), PATH_RULE);
+  table.add('system.root', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'where `<data>` and its map are (Settings › About "Autark folder"); B-081 `device`: that linked CEO PC\'s.',
+    properties: { device: { type: ['string', 'null'] } },
+  } }, (params, ctx) => onDevice(ctx, params, 'root', async () => rootInfo(ctx.services)));
 }

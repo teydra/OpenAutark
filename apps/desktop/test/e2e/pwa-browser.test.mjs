@@ -134,7 +134,7 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
     title: 'Pick a thumbnail', to: 'me', at: Date.now() - 60 * 60_000, // overdue: it needs the person now (the badge)
     widget: { type: 'choice', question: 'Which thumbnail?', options: ['Bright', 'Dark'] },
   });
-  const { task: note } = await owner.call('tasks.quickCreate', { text: 'Sign the delivery note' });
+  const [note] = (await owner.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'e2e-note' })).tasks;
   const link = await owner.call('pwa.link', { name: 'Test phone' });
   const port = Number(new URL(link.url).port);
 

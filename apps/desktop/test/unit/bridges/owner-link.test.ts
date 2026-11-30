@@ -239,10 +239,11 @@ test('RPC: bridges.linkOwner / unlinkOwner are owner only and take exactly { id 
   const table = createHandlerTable();
   const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal };
   const call = async (method: string, params?: unknown) => table.get(method)!.handler(params as never, ctx);
-  const device = { kind: 'device', deviceId: 'dev_x', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true } as ClientScope;
+  const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
   for (const method of ['bridges.linkOwner', 'bridges.unlinkOwner']) {
-    assert.ok(allowedScope(table.get(method)!.scope, { kind: 'owner' }), method);
-    assert.ok(!allowedScope(table.get(method)!.scope, device), `${method} stays on the PC`);
+    assert.ok(allowedScope(table.get(method)!.rule, { kind: 'owner' }), method);
+    assert.ok(allowedScope(table.get(method)!.rule, device(true)), `${method}: the owner's phone over a secure transport (Einfach-Runde 2)`);
+    assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: bot tokens never over plain LAN http`);
   }
   assert.deepEqual(await call('bridges.linkOwner', { id: 'br_1' }), code);
   assert.deepEqual(await call('bridges.unlinkOwner', { id: 'br_1' }), bridge);

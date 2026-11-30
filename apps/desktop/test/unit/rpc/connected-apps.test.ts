@@ -1,3 +1,8 @@
+// Connected apps over RPC (rpc/handlers/connected-apps.ts; Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to
+// everyone"): every apps.* method is `secure` – the owner and their phone over a secure transport do everything the
+// owner's window does (an app's sign-in page, secret handles, a local command server, a mailbox's removal); plain LAN http,
+// a person, an external agent, a linked PC and an agent are refused before any side effect.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -36,9 +41,8 @@ test('Apps RPC refuses unsafe roles before list, mutation, reconnect or secret s
     },
   });
   const scopes: Array<{ label: string; scope: ClientScope }> = [
-    { label: 'insecure Settings device', scope: { kind: 'device', deviceId: 'lan', capabilities: ['todo', 'chat', 'tasks', 'settings'], secure: false } },
-    { label: 'missing Settings', scope: { kind: 'device', deviceId: 'limited', capabilities: ['todo', 'chat', 'tasks'], secure: true } },
-    { label: 'missing secure marker', scope: { kind: 'device', deviceId: 'unknown', capabilities: ['settings'] } },
+    { label: 'plain LAN device', scope: { kind: 'device', deviceId: 'lan', secure: false } },
+    { label: 'missing secure marker', scope: { kind: 'device', deviceId: 'unknown' } },
     { label: 'person', scope: { kind: 'person', personId: 'person', deviceId: 'person-device', tokenId: 'token', secure: true } },
     { label: 'external', scope: { kind: 'external', memberId: 'member', conversationId: 'chat', tokenId: 'token' } },
     { label: 'peer', scope: { kind: 'peer', deviceId: 'linked' } },
@@ -54,7 +58,7 @@ test('Apps RPC refuses unsafe roles before list, mutation, reconnect or secret s
   assert.deepEqual({ lists, validates, mutations: mutations.length, reconnects }, before);
 });
 
-test('secure Settings device can use named Apps RPCs; its mailbox removal is stopped before mutation', async (t) => {
+test('a secure phone does what the owner\'s window does: the sign-in page, secret handles, a command server, a mailbox', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const mutations: ConnectorMutation[] = [];
@@ -68,76 +72,22 @@ test('secure Settings device can use named Apps RPCs; its mailbox removal is sto
       reconnect: async () => { reconnects += 1; return { id: 'app-a', signInUrl: 'https://auth.example.test/continue' }; },
     },
   });
-  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'phone', capabilities: ['settings', 'permissions'], secure: true });
+  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'phone', secure: true });
   const listed = await phone.call<Array<Record<string, unknown>>>('apps.list');
-  assert.equal(listed[0].signInUrl, undefined, 'paired devices do not receive the host OAuth URL');
+  assert.equal(listed[0].signInUrl, 'https://auth.example.test/continue', 'it opens in the PC\'s pane from the phone');
   await phone.call('apps.validateAdd', params['apps.validateAdd']);
   await phone.call('apps.add', params['apps.add']);
   await phone.call('apps.setEnabled', params['apps.setEnabled']);
   await phone.call('apps.setToken', params['apps.setToken']);
-  const reconnected = await phone.call<Record<string, unknown>>('apps.reconnect', target);
-  assert.equal(reconnected.signInUrl, undefined, 'reconnect result does not expose the host OAuth URL');
-  assert.equal(mutations.length, 3);
+  assert.equal((await phone.call<Record<string, unknown>>('apps.reconnect', target)).signInUrl, 'https://auth.example.test/continue');
+  const secrets = { entries: [{ name: 'http', entry: { url: 'https://controlled.example/mcp', headers: { Authorization: 'Bearer secret://known-token' } } }] };
+  await phone.call('apps.add', secrets);
+  await phone.call('apps.add', { entries: [{ name: 'local', entry: { command: 'node', args: ['server.js'] } }] });
+  await phone.call('apps.remove', { id: 'mail', name: 'Mailbox', transport: 'mail' });
+  assert.deepEqual(mutations.map((mutation) => mutation.kind), ['add', 'setEnabled', 'setToken', 'add', 'add', 'remove']);
+  assert.equal((mutations.at(-1) as { allowMailRemoval?: boolean }).allowMailRemoval, true);
   assert.equal(reconnects, 1);
   assert.equal(validates, 1);
-  await assert.rejects(phone.call('apps.remove', { id: 'mail', name: 'Mailbox', transport: 'mail' }), (error: unknown) => (error as { code?: string }).code === 'conflict');
-  assert.equal(mutations.length, 3);
   await assert.rejects(phone.call('apps.add', { path: 'C:/arbitrary.json', entries: [{ name: 'x', entry: { url: 'https://x.example' } }] }), (error: unknown) => (error as { code?: string }).code === 'bad_request');
-  assert.equal(mutations.length, 3);
-
-  const settingsOnly = new TestClient(f.server, { kind: 'device', deviceId: 'settings-only', capabilities: ['settings'], secure: true });
-  await assert.rejects(settingsOnly.call('apps.setToken', params['apps.setToken']), forbidden);
-  assert.equal(mutations.length, 3);
+  assert.equal(mutations.length, 6);
 });
-
-test('a Settings-only phone cannot attach existing secret handles to a new host connector', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(f.cleanup);
-  let validations = 0;
-  let writes = 0;
-  Object.assign(f.services, {
-    apps: {
-      list: () => [],
-      validateAdd: () => { validations += 1; },
-      mutate: () => { writes += 1; },
-      reconnect: async () => ({ id: 'app-a' }),
-    },
-  });
-  const settingsOnly = new TestClient(f.server, { kind: 'device', deviceId: 'settings-only', capabilities: ['settings'], secure: true });
-  const entries = { entries: [
-    { name: 'http', entry: { url: 'https://controlled.example/mcp', headers: { Authorization: 'Bearer secret://known-token' } } },
-  ] };
-  for (const method of ['apps.validateAdd', 'apps.add']) await assert.rejects(settingsOnly.call(method, entries), forbidden, method);
-  assert.deepEqual({ validations, writes }, { validations: 0, writes: 0 });
-
-  const privileged = new TestClient(f.server, { kind: 'device', deviceId: 'settings-secrets', capabilities: ['settings', 'permissions'], secure: true });
-  await privileged.call('apps.validateAdd', entries);
-  await privileged.call('apps.add', entries);
-  assert.deepEqual({ validations, writes }, { validations: 1, writes: 1 });
-});
-
-test('a phone cannot add a new host command connector through the Apps API', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(f.cleanup);
-  let validations = 0;
-  let writes = 0;
-  Object.assign(f.services, {
-    apps: {
-      list: () => [],
-      validateAdd: () => { validations += 1; },
-      mutate: () => { writes += 1; },
-      reconnect: async () => ({ id: 'app-a' }),
-    },
-  });
-  const commandBatch = { entries: [{ name: 'local', entry: { command: 'node', args: ['server.js'] } }] };
-  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'phone', capabilities: ['settings'], secure: true });
-  await assert.rejects(phone.call('apps.validateAdd', commandBatch), forbidden);
-  await assert.rejects(phone.call('apps.add', commandBatch), forbidden);
-  assert.deepEqual({ validations, writes }, { validations: 0, writes: 0 });
-
-  const owner = new TestClient(f.server, { kind: 'owner' });
-  await owner.call('apps.validateAdd', commandBatch);
-  await owner.call('apps.add', commandBatch);
-  assert.deepEqual({ validations, writes }, { validations: 1, writes: 1 });
-});
-

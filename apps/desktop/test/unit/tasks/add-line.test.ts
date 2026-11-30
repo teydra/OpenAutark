@@ -84,12 +84,12 @@ test('the titles that did not stand are reported; when none stood the call fails
   await assert.rejects(f.owner.call('tasks.addLine', { text: 'Two', clientId: 'part2' }), /disk full/);
 });
 
-test('a device with only the todo access may add lines to the person\'s own list, not give work to others; unknown keys are refused', async (t) => {
+test('every phone adds lines and gives work to others (Einfach-Runde 2); unknown keys are refused', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const mine = await f.todo.call<AddLineResult>('tasks.addLine', { text: 'Water the plants', clientId: 'dev1' });
   assert.equal(mine.tasks[0].assigneeKind, 'human');
-  assert.equal((await f.todo.request('tasks.addLine', { text: 'Fix it', clientId: 'dev2', target: { kind: 'agent', id: 'ag_x' } })).error?.code, 'forbidden');
+  assert.notEqual((await f.todo.request('tasks.addLine', { text: 'Fix it', clientId: 'dev2', target: { kind: 'agent', id: 'ag_x' } })).error?.code, 'forbidden', 'no device tier refuses Send to…');
   assert.equal((await f.owner.request('tasks.addLine', { text: 'x', clientId: 'dev3', at: 5 })).error?.code, 'bad_request');
   assert.equal((await f.owner.request('tasks.addLine', { text: 'x' })).error?.code, 'bad_request', 'the clientId is required');
 });

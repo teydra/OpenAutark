@@ -30,13 +30,14 @@ async function rejectsParam(promise: Promise<unknown>, param: string): Promise<v
   await assert.rejects(promise, (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && error.details?.param === param);
 }
 
-test('media.uses and media.delete are owner only', () => {
+test('media.uses and media.delete: the owner and their phone over a secure transport (Einfach-Runde 2)', () => {
   const { table } = fixture();
-  const everything: ClientScope = { kind: 'device', deviceId: 'dev_x', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure: true };
+  const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
   for (const method of ['media.uses', 'media.delete']) {
     assert.ok(table.get(method), `${method} registered`);
-    assert.ok(allowedScope(table.get(method)!.scope, { kind: 'owner' }), `${method} for the owner`);
-    assert.ok(!allowedScope(table.get(method)!.scope, everything), `${method} not for devices`);
+    assert.ok(allowedScope(table.get(method)!.rule, { kind: 'owner' }), `${method} for the owner`);
+    assert.ok(allowedScope(table.get(method)!.rule, device(true)), `${method}: a secure phone`);
+    assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: never over plain LAN http`);
   }
 });
 

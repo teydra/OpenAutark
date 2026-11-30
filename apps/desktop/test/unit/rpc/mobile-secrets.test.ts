@@ -11,14 +11,14 @@ test('secure permissions device edits and removes stored secrets without receivi
   const f = rpcFixture({ table: createHandlerTable() }); t.after(f.cleanup);
   f.services.secrets = new SecretVault({ db: f.services.db, clock: f.services.clock, host: { encrypt: async (s: string) => Buffer.from(s), decrypt: async (b: Uint8Array) => Buffer.from(b).toString() } });
   const owner = new TestClient(f.server, OWNER);
-  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_secretphone', capabilities: ['permissions'], secure: true });
+  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_secretphone', secure: true });
   const single = await owner.call<{ id: string }>('secrets.save', { label: 'Synthetic', kind: 'password', value: 'synthetic-test-only' });
   const updated = await phone.call('secrets.save', { id: single.id, label: 'Renamed', kind: 'password', value: 'synthetic-replaced' });
   assert.ok(!JSON.stringify(updated).includes('synthetic-replaced'));
   const group = await owner.call<{ group: { id: string }; fields: Array<{ id: string }> }>('secrets.saveGroup', { label: 'Synthetic group', kind: 'other', fields: [{ field: 'key', kind: 'token', value: 'synthetic-group' }, { field: 'second', kind: 'text', value: 'synthetic-second' }] });
   await phone.call('secrets.saveGroup', { id: group.group.id, label: 'Edited group', remove: [group.fields[0].id] });
   // 16.11.2026: the owner's secure phone exports too (rpc/phone-settings-reach.test.ts); plain LAN http never does
-  const lan = new TestClient(f.server, { kind: 'device', deviceId: 'dev_secretlan', capabilities: ['permissions'], secure: false });
+  const lan = new TestClient(f.server, { kind: 'device', deviceId: 'dev_secretlan', secure: false });
   assert.equal((await lan.request('secrets.export', {})).error?.code, 'forbidden');
   await phone.call('secrets.deleteGroup', { id: group.group.id });
   await phone.call('secrets.delete', { id: single.id });
@@ -31,8 +31,8 @@ test('LAN, capabilityless and colleague callers cannot edit or delete owner secr
   const owner = new TestClient(f.server, OWNER);
   const single = await owner.call<{ id: string }>('secrets.save', { label: 'Keep', kind: 'password', value: 'synthetic-keep' });
   const scopes: ClientScope[] = [
-    { kind: 'device', deviceId: 'dev_lan', capabilities: ['permissions'], secure: false },
-    { kind: 'device', deviceId: 'dev_plain', capabilities: ['settings'], secure: true },
+    { kind: 'device', deviceId: 'dev_lan', secure: false },
+    { kind: 'device', deviceId: 'dev_plain' },
     { kind: 'person', personId: 'per_other', deviceId: 'dev_other', tokenId: 'tok_other', secure: true },
   ];
   for (const scope of scopes) {

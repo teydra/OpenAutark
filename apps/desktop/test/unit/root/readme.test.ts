@@ -102,7 +102,7 @@ test('system.root: <data>, its map (written when missing) and the settings file 
   const maps = new RootMaps({ paths: { data: temp.dir, workspace: path.join(temp.dir, 'workspace') }, bus: recordingBus().bus, log, agents: () => [], personName: () => '' });
   const services = { paths: { data: temp.dir, workspace: path.join(temp.dir, 'workspace') }, rootMaps: maps, settings: { notice: () => 'In settings.json the voice section was not used.' } };
   const handler = createHandlerTable().get('system.root')!;
-  assert.deepEqual(handler.scope, { capability: 'manage', secure: true }); // 16.11.2026: the owner and the phone's pane
+  assert.deepEqual(handler.rule, { secure: true }); // 16.11.2026: the owner and the phone's pane, over a secure transport
   const readme = path.join(temp.dir, 'README.md');
   rmSync(readme, { force: true });
   const result = await handler.handler(undefined as never, { scope: { kind: 'owner' }, services, extras: {}, topics: new Set(), signal: new AbortController().signal } as never);

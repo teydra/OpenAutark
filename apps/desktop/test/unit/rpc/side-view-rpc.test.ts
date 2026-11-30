@@ -29,7 +29,7 @@ function linked(company = false) {
 
 const TAB = 'web-2222';
 const OWNER: ClientScope = { kind: 'owner' } as ClientScope;
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat'], secure: true } as ClientScope;
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
 const code = (error: unknown) => (error as { code?: string }).code;
 
 function rig(reply: unknown = { state: { tab: TAB, pc: 'other-pc', at: 5 } }, company = false) {
@@ -96,12 +96,12 @@ test('bad input never leaves this PC; a reply without a state is refused', async
   await assert.rejects(r.run('side.pull', { device: 'dev_b', tab: TAB }), (error: unknown) => code(error) === 'unavailable');
 });
 
-test('the owner and a phone holding todo on a secure transport reach side.*; a plain LAN phone, a person or a peer do not', () => {
+test('the owner and a phone on a secure transport reach side.*; a plain LAN phone, a person or a peer do not', () => {
   const r = rig();
   for (const method of ['side.pull', 'side.pullPart', 'side.input', 'side.nav']) {
-    const rule = r.table.get(method)!.scope;
+    const rule = r.table.get(method)!.rule;
     const shape: unknown = rule; // compared without narrowing the rule's type
-    assert.deepEqual(shape, { capability: 'todo', secure: true }, method);
+    assert.deepEqual(shape, { secure: true }, method);
     assert.equal(scopeDenial(rule, OWNER), undefined);
     assert.equal(scopeDenial(rule, PHONE), undefined);
     assert.equal(scopeDenial(rule, { ...PHONE, secure: false } as ClientScope), 'insecure');

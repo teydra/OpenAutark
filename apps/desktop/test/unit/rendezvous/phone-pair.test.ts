@@ -94,7 +94,6 @@ test('a phone pairs by Remote ID: same code on both screens, Accept on the PC, i
   assert.equal(record.publicKey, phone.info.pub, 'pinned by its own key');
   assert.equal(record.fingerprint, fingerprintOf(fromB64url(phone.info.pub)));
   assert.equal(pc.pwa.authenticate(answer.token as string)?.kind, 'device', 'the token works without any phone switch');
-  assert.deepEqual(pc.pwa.authenticate(answer.token as string) && (pc.pwa.authenticate(answer.token as string) as { capabilities: string[] }).capabilities.includes('permissions'), true);
   assert.equal(pc.notes.length, 1);
   assert.match(pc.notes[0].title, /Pixel 8 is now linked/);
   const again = await phone.wait();

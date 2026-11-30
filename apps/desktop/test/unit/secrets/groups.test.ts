@@ -285,14 +285,12 @@ test('capture: one-time codes in fields named TOTP or authenticator are stored a
   await assert.rejects(captureSecrets(f.services, { messageId: f.ask().id, blockIndex: 0 }, { values: { totp: 'not a key at all' } }, { secure: true }), /2FA setup key/, 'a setup-key field still refuses what is neither a key nor a code');
 });
 
-const device = (secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', capabilities: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'], secure });
+const device = (secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', secure });
 
 test('rpc: secure permissions devices manage groups without returned values; LAN remains refused', async (t) => {
   const f = rig();
   t.after(f.cleanup);
-  assert.deepEqual(f.table.get('secrets.groups')?.scope, { capability: 'permissions', secure: true });
-  assert.deepEqual(f.table.get('secrets.saveGroup')?.scope, { capability: 'permissions', secure: true });
-  assert.deepEqual(f.table.get('secrets.deleteGroup')?.scope, { capability: 'permissions', secure: true });
+  for (const method of ['secrets.groups', 'secrets.saveGroup', 'secrets.deleteGroup']) assert.deepEqual(f.table.get(method)?.rule, { secure: true }, method);
   const create = { label: 'Shop', kind: 'login', fields: [{ field: 'username', kind: 'text', value: USERNAME }, { field: 'password', kind: 'password', value: PASSWORD }, { field: 'totp', kind: 'totp', value: URI }] };
   await assert.rejects(f.server.call('secrets.saveGroup', create, device(false)), /./, 'plain LAN http');
   const saved = await f.server.call('secrets.saveGroup', create, device()) as { group: { id: string }; fields: Array<{ id: string; field: string }> };

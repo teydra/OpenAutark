@@ -339,7 +339,7 @@ test('rpc secrets.export: the permissions tier on a secure transport (16.11.2026
   const vault = new SecretVault({ db: f.db, host, clock: f.clock });
   Object.assign(f.services, { secrets: vault, host: { ...f.services.host, ...host } });
   const ids = await filled(vault);
-  assert.deepEqual(table.get('secrets.export')?.scope, { capability: 'permissions', secure: true });
+  assert.deepEqual(table.get('secrets.export')?.rule, { secure: true });
   await withHome(async (home) => {
     const one = await f.server.call('secrets.export', { ids: [ids.key] }, OWNER) as { file: string; count: number; skipped: number };
     assert.deepEqual([path.dirname(one.file), one.count, one.skipped], [path.join(home, 'Downloads'), 1, 0]);

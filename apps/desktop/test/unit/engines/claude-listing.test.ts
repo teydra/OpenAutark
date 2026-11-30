@@ -37,7 +37,7 @@ function rpc(catalogIds: string[]) {
   const call = async (method: string, params: unknown): Promise<any> => {
     const entry = table.get(method)!;
     const scope = { kind: 'owner' } as const;
-    assert.ok(allowedScope(entry.scope, scope));
+    assert.ok(allowedScope(entry.rule, scope));
     const ctx: HandlerContext = { scope, services, extras, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) };
     return entry.handler(params as never, ctx);
   };

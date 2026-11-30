@@ -1,5 +1,5 @@
 // External agents' RPC (C8, split from bridges/external-agents.ts): the person's
-// chats.connectExternal ('manage' on a secure transport – the token is shown once) and what an
+// chats.connectExternal (`secure`: a phone over a secure transport only – the token is shown once) and what an
 // external agent's call runs for exactly these methods (rpc/table.ts addExternal):
 //  * chats.get and messages.list of its chat (rpc/scopes.ts externalChat / externalMessage) – also
 //    the chat's earlier messages (the connect form says so), never a run's live row (state 'streaming');
@@ -14,7 +14,8 @@
 //    key hashed, the name as an ASCII label, so the id passes every RPC id check – chats.members remove,
 //    mentions) that joins on its first message (one 'member_added' line, the inbound.ts memberFor
 //    pattern), keeps the first name it was seen with and stays out once the person removed it;
-//  * events.subscribe / unsubscribe: only its chat's topic (rpc/scopes.ts filters the events);
+//  * events.subscribe / unsubscribe: the one handler of every caller (rpc/handlers/system.ts, point 22) – only its chat's
+//    topic, at most 8 a call (rpc/actor.ts), rpc/scopes.ts filters the events;
 //  * files.upload: ≤ 2 MB a file, ≤ 10 a minute and ≤ 20 MB an hour per token (rate_limited with
 //    retryAfterMs); a new file is queued for the blob clean-up after a 30-minute hold, so one that
 //    no message uses goes again (files/cleanup.ts keeps every file something uses).
@@ -23,15 +24,16 @@
 // reads files, drafts or chat settings for it, or trusts sizes and types it sends.
 
 import { createHash } from 'node:crypto';
-import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
+import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Attachment, Message } from '../../shared/model/chat.ts';
+import type { Message } from '../../shared/model/chat.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { bad, id, input, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optText, text } from '../rpc/params.ts';
-import { externalChat, externalMessage, isTopic, maySubscribe } from '../rpc/scopes.ts';
+import { externalChat, externalMessage } from '../rpc/scopes.ts';
+import { attachmentsOf } from '../rpc/handlers/chats.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { base64Length, decodeBase64 } from '../rpc/uploads.ts';
 import { connectExternalAgent, connectorPrefix, externalLabel, liveToken, tokenTrusted } from './external-agents.ts';
@@ -57,26 +59,6 @@ function live(ctx: HandlerContext): ExternalScope {
 
 function ownChat(scope: ExternalScope, conversationId: string): void {
   if (conversationId !== scope.conversationId) throw new WorkforceError('forbidden', 'External agents can only use their own chat.', { details: { conversationId } });
-}
-
-function topicsOf(params: unknown): Topic[] {
-  const value = input(params).topics;
-  if (!Array.isArray(value) || value.length > EXTERNAL_LIMITS.topics || !value.every(isTopic)) bad('topics', `a list of at most ${EXTERNAL_LIMITS.topics} topics like 'chat:<id>'`);
-  return value as Topic[];
-}
-
-/** Stored files only (size, type and dimensions from the store, never from the agent). */
-function attachmentsOf(s: RuntimeServices, value: unknown): Attachment[] {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.length > EXTERNAL_LIMITS.attachments) bad('attachments', `a list of at most ${EXTERNAL_LIMITS.attachments} uploaded files`);
-  return value.map((entry) => {
-    const ref = s.files.get(text(input(entry), 'fileId', { max: 64 })) ?? bad('attachments', 'files uploaded with files.upload');
-    const attachment: Attachment = { fileId: ref.id, name: ref.name, mime: ref.mime, size: ref.size };
-    if (ref.width !== undefined) attachment.width = ref.width;
-    if (ref.height !== undefined) attachment.height = ref.height;
-    if (ref.durationMs !== undefined) attachment.durationMs = ref.durationMs;
-    return attachment;
-  });
 }
 
 const rateLimited = (message: string, waitMs: number) => new WorkforceError('rate_limited', message, { retryAfterMs: Math.max(1000, Math.ceil(waitMs)) });
@@ -150,7 +132,7 @@ function send(params: unknown, ctx: HandlerContext): Message {
     throw new WorkforceError('conflict', 'This chat is archived.', { details: { conversationId: scope.conversationId } });
   }
   const body = text(o, 'body', { max: EXTERNAL_LIMITS.body, allowEmpty: true, multiline: true });
-  const attachments = attachmentsOf(s, o.attachments);
+  const attachments = attachmentsOf(s, o.attachments, { max: EXTERNAL_LIMITS.attachments, fromStore: true }); // name and length from the store, never from the agent
   if (!body.trim() && !attachments.length) bad('body', 'text or an attachment');
   const replyTo = optId(o, 'replyTo');
   if (replyTo && s.chats.message(replyTo)?.conversationId !== scope.conversationId) bad('replyTo', 'a message of this chat');
@@ -205,7 +187,11 @@ function settledPage(s: RuntimeServices, conversationId: string, beforeSeq: numb
 
 /** chats.connectExternal and the external agents' variants (called from rpc/handlers/chats.ts). */
 export function registerExternalAgents(table: HandlerTable): void {
-  table.add('chats.connectExternal', 'setup', (params, ctx) => connectExternalAgent(ctx.services, params), { capability: 'manage', secure: true });
+  table.add('chats.connectExternal', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'an external agent joins the chat as a member; its token is shown once. B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only).',
+    properties: { conversationId: { type: ['string', 'null'] }, name: { type: ['string', 'null'] }, trusted: { type: ['boolean', 'null'] } },
+  } }, (params, ctx) => connectExternalAgent(ctx.services, params));
   table.addExternal('chats.get', (params, ctx) => {
     const scope = live(ctx);
     ownChat(scope, id(input(params)));
@@ -218,14 +204,5 @@ export function registerExternalAgents(table: HandlerTable): void {
     return settledPage(ctx.services, scope.conversationId, optNum(o, 'beforeSeq', { min: 0 }), optNum(o, 'limit', { min: 1, max: 100 }) ?? 50).map(externalMessage);
   });
   table.addExternal('messages.send', (params, ctx) => send(params, ctx));
-  table.addExternal('events.subscribe', (params, ctx) => {
-    const scope = live(ctx);
-    for (const topic of topicsOf(params)) if (maySubscribe(scope, topic)) ctx.topics.add(topic); // others can never deliver
-    return { ok: true };
-  });
-  table.addExternal('events.unsubscribe', (params, ctx) => {
-    for (const topic of topicsOf(params)) ctx.topics.delete(topic);
-    return { ok: true };
-  });
   table.addExternal('files.upload', (params, ctx) => upload(params, ctx));
 }

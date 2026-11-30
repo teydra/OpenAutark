@@ -23,6 +23,8 @@ import { realId, viewAgent, viewId, viewPerson } from './perspective.ts';
 import { caller } from './rpc-base.ts';
 
 const CEO = { ceo: true } as const;
+/** An invite's link and code travel in the answer: a CEO's invite methods over a secure transport only. */
+const CEO_SECURE = { ceo: true, secure: true } as const;
 
 /** people.save's params (the owner's and a CEO's). */
 export function saveInput(params: unknown): SaveInput {
@@ -105,12 +107,12 @@ export function registerPersonCeo(table: HandlerTable, chatsOf: (services: Runti
     const person = caller(ctx);
     const invite = await peopleOf(ctx).invite(memberOf(ctx, person, id(input(params))).id, person.id);
     return { ...invite, personId: viewId(person.id, invite.personId) };
-  }, CEO);
+  }, CEO_SECURE);
   table.addPerson('people.closeInvite', (params, ctx) => {
     const person = caller(ctx);
     peopleOf(ctx).closeInvite(memberOf(ctx, person, id(input(params))).id, person.id);
     return { ok: true };
-  }, CEO);
+  }, CEO_SECURE);
   table.addPerson('people.revoke', (params, ctx) => {
     const person = caller(ctx);
     return viewPerson(person.id, peopleOf(ctx).revoke(memberOf(ctx, person, id(input(params))).id, person.id), true);

@@ -1,5 +1,5 @@
 // W2-PH (owner: every setting from the phone, nothing has to be done on the PC): on the owner's paired phone (a secure
-// session with the device token's FULL_ACCESS, answered by the real handler table) the Settings list holds every page
+// session of a paired device (one tier), answered by the real handler table) the Settings list holds every page
 // and each opens as itself; plain LAN http drops the ones that need the secure tunnel. On the phone a file or folder of the
 // PC opens in the pane's sheet (never the PC's own app, files.openPath), a sign-in page that runs on the PC opens in the
 // PC's pane (side.open), a terminal sign-in says it opened on the PC, and the pages no longer hide their rows behind the
@@ -13,7 +13,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
-import { FULL_ACCESS } from '../../../src/runtime/pwa/tokens.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { platform } from '../../../src/ui/lib/platform.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -25,7 +24,7 @@ import { openInPcPane, opensInPcPane, showOpenedOnPc } from '../../../src/ui/wor
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const table = createHandlerTable();
-const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', capabilities: [...FULL_ACCESS], secure: true };
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
 const as = (scope: ClientScope) => { session.value = sessionInfo(table, scope); };
 const ids = (list: ReadonlyArray<{ id: string }>) => list.map((section) => section.id);
 
@@ -49,7 +48,7 @@ test('the owner\'s phone lists every Settings page and opens each as itself; pla
       'modes.delete', 'secrets.export', 'privacy.purgeProviderHistory', 'feedback.inboxList', 'files.writePath', 'side.open'] as const) {
       assert.equal(can(method), true, method);
     }
-    assert.equal(can('files.openPath'), false, "the PC's own file manager stays on the PC");
+    assert.equal(can('files.openPath'), true, "Einfach-Runde 2: the PC's own file manager too (the rules apply to everyone)");
     as({ ...PHONE, secure: false });
     const lan = ids(visibleSections(can));
     assert.ok(!lan.includes('secrets') && !lan.includes('apps'), `secrets and apps need the tunnel (${lan.join(', ')})`);
@@ -76,8 +75,8 @@ test('a sign-in page that runs on the PC opens in the PC\'s pane and the phone\'
     await openInPcPane('https://accounts.google.com/o/oauth2/v2/auth?state=s1');
     assert.deepEqual(calls, [['side.open', { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s1' }]]);
     assert.equal(phonePaneOpen.value, true);
-    as({ ...PHONE, capabilities: FULL_ACCESS.filter((held) => held !== 'manage') });
-    assert.equal(opensInPcPane(), false, 'without the pane the page keeps its own line');
+    as({ ...PHONE, secure: false });
+    assert.equal(opensInPcPane(), false, 'without the pane (plain LAN http) the page keeps its own line');
   } finally { session.value = null; phonePaneOpen.value = false; }
 });
 
@@ -92,7 +91,8 @@ test('a plan sign-in started from the phone keeps the one tab the runtime opened
     assert.equal(phonePaneOpen.value, true, "the sheet shows the PC's tab");
     assert.deepEqual(calls, [], 'nothing opens a second tab');
     phonePaneOpen.value = false;
-    as({ ...PHONE, capabilities: FULL_ACCESS.filter((held) => held !== 'manage') });
+    const full = sessionInfo(table, PHONE);
+    session.value = { ...full, allowedMethods: full.allowedMethods.filter((method) => method !== 'tabs.get') };
     assert.equal(showOpenedOnPc(), false, 'without the PC\'s pane here the page opens as before');
     as({ kind: 'owner' });
     assert.equal(showOpenedOnPc(), false, "the owner's window: the runtime opened nothing, the page opens itself");

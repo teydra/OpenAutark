@@ -1,11 +1,10 @@
 // Access tokens for phone/browser clients: one-time pairing links (the QR code) and long-lived
 // device tokens. Only the sha256 hash of a token is stored (`tokens` table); the plain value is
-// shown once. A paired phone is the owner's: every device token carries FULL_ACCESS (one tier –
-// older rows with a narrower `scope` are read as full too, except 'permissions': a token issued before B-078 keeps
-// what it had, capabilitiesOf). B-078: FULL_ACCESS holds 'permissions' too – it counts only
-// on a secure transport (rpc/table.ts), so the phone app's loopback tunnel reaches secrets and plans while a plain LAN
-// browser stays without them. A phone paired by Remote ID gets its token directly (issueDevice). People's devices use
-// people/tokens.ts.
+// shown once. A paired phone is the owner's: every device token is the same (Einfach-Runde 2, owner 30.11.2026: "the rules
+// simply apply to everyone" – nobody issues a narrower token, the capability lists are gone, and an older row with a
+// narrower list reads like every other; what needs a secure transport is each method's own rule, rpc/table.ts). The stored
+// `scope` column keeps the list every row has carried since B-078 (FULL_SCOPE), which older PCs reading a synced roster
+// expect. A phone paired by Remote ID gets its token directly (issueDevice). People's devices use people/tokens.ts.
 // Owns: issuing, exchanging, authenticating (→ ClientScope), listing and revoking tokens.
 // Never: logs or persists plain tokens, or grants owner scope.
 
@@ -14,24 +13,12 @@ import type { Clock } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { toJson } from '../db/database.ts';
 import { newId } from '../../shared/ids.ts';
-import type { ClientScope, DeviceCapability } from '../../shared/api/protocol.ts';
+import type { ClientScope } from '../../shared/api/protocol.ts';
 
-export type { DeviceCapability };
-/** What a paired phone/browser may do: everything a device scope knows. */
-export const FULL_ACCESS: DeviceCapability[] = ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'];
+/** The `scope` column of every token row (older PCs that read the column expect this list). */
+const FULL_SCOPE = ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'];
 
 export const LINK_TTL_MS = 10 * 60_000;
-
-/**
- * A token's capabilities as issued: a narrower older row reads as full (one tier), but 'permissions' (secrets, plans)
- * counts only when the row was issued with it (B-078 on) – a token from before keeps what it had then.
- */
-export function capabilitiesOf(scope: string): DeviceCapability[] {
-  let stored: unknown;
-  try { stored = JSON.parse(scope); } catch { stored = []; }
-  const withPermissions = Array.isArray(stored) && stored.includes('permissions');
-  return FULL_ACCESS.filter((capability) => capability !== 'permissions' || withPermissions);
-}
 
 interface TokenRow {
   id: string;
@@ -70,7 +57,7 @@ export class TokenService {
     const expiresAt = now + LINK_TTL_MS;
     this.db.run(
       'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at, expires_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)',
-      [newId('tok', now), 'pwa-link', hashToken(secret), toJson(FULL_ACCESS), input.name ?? null, now, expiresAt],
+      [newId('tok', now), 'pwa-link', hashToken(secret), toJson(FULL_SCOPE), input.name ?? null, now, expiresAt],
     );
     return { secret, expiresAt };
   }
@@ -93,7 +80,7 @@ export class TokenService {
       const chosen = row.name ?? name;
       this.db.run(
         'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [newId('tok', now), deviceId, 'device', hashToken(token), toJson(FULL_ACCESS), chosen ?? null, now],
+        [newId('tok', now), deviceId, 'device', hashToken(token), toJson(FULL_SCOPE), chosen ?? null, now],
       );
       return { token, name: chosen ?? undefined };
     });
@@ -105,7 +92,7 @@ export class TokenService {
     const token = newToken();
     this.db.run(
       'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [newId('tok', now), deviceId, 'device', hashToken(token), toJson(FULL_ACCESS), name ?? null, now],
+      [newId('tok', now), deviceId, 'device', hashToken(token), toJson(FULL_SCOPE), name ?? null, now],
     );
     return token;
   }
@@ -124,7 +111,7 @@ export class TokenService {
     const now = this.clock.now();
     if (!row || !row.device_id || row.revoked_at !== null || (row.expires_at !== null && Number(row.expires_at) <= now)) return undefined;
     this.db.run('UPDATE tokens SET last_used_at = ? WHERE id = ?', [now, row.id]);
-    return { kind: 'device', deviceId: row.device_id, capabilities: capabilitiesOf(row.scope) };
+    return { kind: 'device', deviceId: row.device_id };
   }
 
   revokeDevice(deviceId: string): number {

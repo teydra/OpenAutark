@@ -99,7 +99,7 @@ const record = <T>(value: unknown): Record<string, T> => (isObject(value) ? valu
 function readSession(value: unknown): SessionInfo | null {
   if (!isObject(value)) return null;
   const kind = value.kind;
-  return (kind === 'owner' || kind === 'device' || kind === 'person') && Array.isArray(value.allowedMethods) && Array.isArray(value.capabilities)
+  return (kind === 'owner' || kind === 'device' || kind === 'person') && Array.isArray(value.allowedMethods)
     ? value as unknown as SessionInfo : null;
 }
 

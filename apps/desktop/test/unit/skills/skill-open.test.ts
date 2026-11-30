@@ -65,15 +65,14 @@ test('skills.open over RPC: a secure Settings device reads; every other scope an
   Object.assign(f.services, { skills });
   const info = skills.save({ name: 'phone-skill', description: 'synthetic fixture', body: '# Original' });
   const id = skills.every().find((copy) => copy.path === info.path)!.id!;
-  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'phone', capabilities: ['settings'], secure: true });
+  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'phone', secure: true });
   const opened = await phone.call<{ info: { id: string }; body: string }>('skills.open', { id });
   assert.equal(opened.info.id, id);
   assert.match(opened.body, /# Original/);
   for (const params of [{ id: '../outside' }, { id, path: '../outside' }]) await assert.rejects(phone.call('skills.open', params), code('bad_request'));
   const scopes: ClientScope[] = [
-    { kind: 'device', deviceId: 'lan', capabilities: ['settings'], secure: false },
-    { kind: 'device', deviceId: 'unknown', capabilities: ['settings'] },
-    { kind: 'device', deviceId: 'limited', capabilities: ['chat', 'manage'], secure: true },
+    { kind: 'device', deviceId: 'lan', secure: false },
+    { kind: 'device', deviceId: 'unknown' },
     { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true },
     { kind: 'peer', deviceId: 'd' },
     { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' },

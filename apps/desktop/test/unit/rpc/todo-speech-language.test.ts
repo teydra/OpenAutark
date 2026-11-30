@@ -8,7 +8,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 const table = new HandlerTable();
 register(table);
 const entry = table.get('todos.speechLanguage')!;
-const device: ClientScope = { kind: 'device', deviceId: 'dev_test', capabilities: ['todo'], secure: true };
+const device: ClientScope = { kind: 'device', deviceId: 'dev_test', secure: true };
 const project = (language: unknown) => entry.handler(undefined, {
   scope: device,
   services: { settings: { get: () => ({ profile: { language, name: 'Example' }, unrelated: 'not for the Bubble' }) } } as unknown as RuntimeServices,
@@ -28,9 +28,8 @@ test('a missing or invalid locale requests the phone default', async () => {
   }
 });
 test('the narrow endpoint keeps the To-do capability and is closed to other callers', () => {
-  assert.equal(scopeDenial(entry.scope, device), undefined);
-  assert.equal(scopeDenial(entry.scope, { kind: 'owner', person: true }), undefined);
-  assert.equal(scopeDenial(entry.scope, { ...device, capabilities: ['chat'] }), 'scope');
-  assert.equal(scopeDenial(entry.scope, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo' }), 'scope');
-  assert.equal(scopeDenial(entry.scope, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), 'scope');
+  assert.equal(scopeDenial(entry.rule, device), undefined);
+  assert.equal(scopeDenial(entry.rule, { kind: 'owner', person: true }), undefined);
+  assert.equal(scopeDenial(entry.rule, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo' }), 'scope');
+  assert.equal(scopeDenial(entry.rule, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), 'scope');
 });

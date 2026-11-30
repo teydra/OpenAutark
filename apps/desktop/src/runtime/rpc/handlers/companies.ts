@@ -1,8 +1,9 @@
 // B-072: companies.list and companies.open, the companies on this PC (shared/model/companies.ts) for the profile menu and
 // for agents (wf call companies.list). The list comes from the data folders (runtime/root/companies.ts); opening one is
 // main's (host op company.open, main/companies.ts). B-075: the list names the current company's role and linked PCs, and
-// companies.tool runs one agent tool here for an agent of another company on this PC (tools/builtin/companies.ts). Owner
-// scope: all are about this PC (another company's runtime calls with this one's owner token, over loopback).
+// companies.tool runs one agent tool here for an agent of another company on this PC (tools/builtin/companies.ts) – only
+// for that runtime over loopback with this company's owner token, never a phone or browser. The others are about this PC
+// and the owner's phones reach them over a secure transport (Einfach-Runde 2: the rules apply to everyone).
 // 16.11.2026: companies.list with facts (each other company's own, for Settings › General › Companies), companies.remove
 // (main takes it off this PC: main/company-remove.ts), companies.export (this one here, another one by itself over
 // loopback) and companies.import (portability/company.ts). 20.11.2026 (owner: "austreten"): the company taken off is this
@@ -41,16 +42,24 @@ function absolute(o: Record<string, unknown>, key: string): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('companies.list', 'open', async (params, ctx) => {
+  table.add('companies.list', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'the companies on this PC, the first one first; empty where there are none (a test profile, headless). B-075: the current one with its role and linked PCs. 16.11.2026: `facts` – each other company says whether it runs, and a running one its…',
+    properties: { facts: { type: ['boolean', 'null'] } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['facts']);
     const { app } = ctx.services.host;
     const companies = withOwnFacts(ctx.services, listCompanies(app));
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
-  table.add('companies.remove', crossCompany, async (params, ctx) => {
+  table.add('companies.remove', { agent: crossCompany, secure: true, params: {
+    type: 'object',
+    description: 'takes a company off this PC – id from companies.list, null = the first one. It stops, its start at sign-in goes, and its folder moves to the recycle bin (the first one\'s: its data, not the app\'s own profile; its workspace folder stays); li…',
+    properties: { id: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     if (!('id' in o)) bad('id', 'a company id from companies.list, or null for the first company');
     const id = companyId(o.id);
     const { host } = ctx.services;
@@ -61,9 +70,13 @@ export function register(table: HandlerTable): void {
     const name = all.find((item) => item.id === id)?.label;
     return host.removeCompany({ id, ...(name ? { name } : {}) });
   });
-  table.add('companies.export', 'person-secure', async (params, ctx) => {
+  table.add('companies.export', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'exports a company (none = this one; another one exports itself while it runs) into a new folder inside `dir`: a backup (system.backup) plus secrets.csv with the secrets\' values readable (secrets.export), so another Autark opens it with com…',
+    properties: { id: { type: ['string', 'null'] }, dir: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'dir']);
     const dir = absolute(o, 'dir');
     const entries = listCompanies(ctx.services.host.app);
     const id = o.id === undefined ? undefined : companyId(o.id);
@@ -76,14 +89,22 @@ export function register(table: HandlerTable): void {
     const name = entry?.label ?? ctx.services.settings.get().profile?.company ?? '';
     return exportCompany(ctx.services, (folder) => ctx.extras.portability.backup(folder), dir, name);
   });
-  table.add('companies.import', 'setup', (params, ctx) => {
+  table.add('companies.import', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'makes an export (or any backup folder) a new company on this PC; its window opens and its first start puts the data in.',
+    properties: { path: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['path']);
     return importCompany(ctx.services, absolute(o, 'path'));
   });
-  table.add('companies.open', 'setup', (params, ctx) => {
+  table.add('companies.open', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'switches to a company – id from companies.list, null or none = the first one – or starts a new one (create: true; with an id: that folder name). Its window opens, this one goes to the tray and keeps working. B-078: `start` with create – \'j…',
+    properties: { id: { type: ['string', 'null'] }, create: { type: ['boolean', 'null'] }, start: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'create', 'start']);
     const id = o.id === undefined ? null : companyId(o.id);
     const create = optBool(o, 'create') === true;
     const start = o.start === undefined ? undefined : isCompanyStart(o.start) ? o.start : bad('start', "'new' or 'join'");
@@ -91,9 +112,23 @@ export function register(table: HandlerTable): void {
     if (!host.openCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
     return host.openCompany(create ? { id, create, ...(start ? { start } : {}) } : { id });
   });
-  table.add('companies.tool', 'setup', async (params, ctx) => {
+  table.add('companies.tool', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'runs one agent tool here for an agent of another company on this PC (tools.call with company) and returns its output, values of this company\'s secrets masked; refused where the person is an employee of another firm.',
+    properties: {
+      name: { type: ['string', 'null'], maxLength: 120 },
+      args: { type: ['object', 'null'] },
+      agentId: { type: ['string', 'null'], maxLength: 200 },
+      agentName: { type: ['string', 'null'], maxLength: 200 },
+      runId: { type: ['string', 'null'], maxLength: 200 },
+      callId: { type: ['string', 'null'], maxLength: 200 },
+      mode: { type: ['string', 'null'], maxLength: 200 },
+      from: { type: ['string', 'null'], maxLength: 200 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', "companies.tool carries another company's tool calls on this PC over loopback; a phone or browser asks an agent instead.");
     const o = input(params);
-    onlyKeys(o, ['name', 'args', 'agentId', 'agentName', 'runId', 'callId', 'mode', 'from']);
     const call = {
       name: text(o, 'name', { max: 120 }), args: optObj(o, 'args') ?? {}, agentId: text(o, 'agentId', { max: 200 }), agentName: optText(o, 'agentName', { max: 200 }),
       runId: text(o, 'runId', { max: 200 }), callId: optText(o, 'callId', { max: 200 }), mode: optText(o, 'mode', { max: 200 }), from: optText(o, 'from', { max: 200 }),
