@@ -6,9 +6,9 @@
 // cap counts only its runs, so other agents' busy reminders never push its later runs out.
 // Owns: that projection. Never: changes a schedule, or shows one of a chat hidden from the owner.
 
-import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { AgentRun } from '../../shared/model/calendar.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { firesBetween } from '../schedules/spec.ts';
 
@@ -23,7 +23,7 @@ export function agentRuns(s: Partial<Pick<RuntimeServices, 'scheduler' | 'chats'
   const out: AgentRun[] = [];
   for (const schedule of s.scheduler.list()) {
     const agentId = schedule.ownerId;
-    if (!schedule.active || !AGENT_KINDS.has(schedule.kind) || agentId === HUMAN_ID || agentId === SYSTEM_ID || isPersonId(agentId)) continue;
+    if (!schedule.active || !AGENT_KINDS.has(schedule.kind) || isHumanActor(agentId) || agentId === SYSTEM_ID) continue;
     if (onlyAgent !== undefined && agentId !== onlyAgent) continue;
     const agent = s.org?.get(agentId);
     if (s.org && (!agent || agent.archivedAt !== undefined)) continue;

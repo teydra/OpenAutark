@@ -21,6 +21,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { ROOT_STATUS } from './layout.ts';
 import { writeMap, GATHER_MS as README_GATHER_MS } from './readme.ts';
 import type { OwnWrites } from './text-doc.ts';
+import { openFileProblems, type OpenProblem } from './open-file.ts';
 import { problemRing, type Problem, type ProblemRing } from '../system/log.ts';
 import { BootJournal } from '../repair/journal.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts';
@@ -59,6 +60,8 @@ export interface StatusFacts {
   bridges?: Partial<Record<BridgeStatus, number>>;
   voice?: 'ready' | 'off' | 'missing';
   settings?: { notice?: string; held: string[] };
+  /** Einfach-Runde 2 point 10: open files whose last good state is in use (root/open-file.ts). */
+  files?: Array<Pick<OpenProblem, 'label' | 'problem'>>;
   /** Only when the disk is low. */
   disk?: { freeGb: number };
   boot?: { phase: string; attempts: number; lastError?: string; repair?: string };
@@ -178,6 +181,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
     else if (facts.settings.notice) out.push(line('needs you', 'Settings', excerpt(facts.settings.notice, 140)));
     else out.push(line('ok', 'Settings', 'settings.json applied'));
   }
+  for (const file of facts.files ?? []) out.push(line('needs you', 'Open files', `${file.label}: ${excerpt(file.problem, 100)} – its last good state stays in use until the file is fixed`));
   if (facts.disk) out.push(line('needs you', 'Disk', `only ${facts.disk.freeGb.toFixed(1)} GB free on this PC – make room (temp files, caches, build output)`));
   return out;
 }
@@ -268,6 +272,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
     const held = s.settings.held?.() ?? [];
     return { ...(notice ? { notice } : {}), held };
   });
+  facts.files = quiet(() => { const list = openFileProblems.list().map(({ label, problem }) => ({ label, problem })); return list.length ? list : undefined; });
   facts.disk = quiet(() => {
     const free = (sources.disk ?? freeBytes)(s.paths.data);
     return free !== undefined && free < DISK_TELL_BYTES ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;
@@ -316,6 +321,7 @@ export class StatusMap {
         this.later();
       }),
       (this.deps.ring ?? problemRing).listen((problem) => { if (problem.message !== FAIL_WARN) this.later(); }),
+      openFileProblems.listen(() => this.later()), // a broken open file's line comes and goes with it
     ];
     this.later(); // the first write waits for the services that are built after this map
   }

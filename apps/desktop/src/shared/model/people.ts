@@ -127,9 +127,14 @@ export function hasJoined(person: Pick<Person, 'owner' | 'joinedAt' | 'status'>)
   return person.owner || person.joinedAt !== undefined || person.status === 'active';
 }
 
-/** The owner or another person – a human actor (for attribution, never for consent). */
+/**
+ * Einfach-Runde 2 point 1: the one split between a person and an agent – every form a person's id takes: 'human', OWNER_ALIAS
+ * and 'per_…'. 'owner' is a stored id on an employee's PC, where rows arrive in the person's terms (devices/sync/employee.ts:
+ * there 'human' is that person and 'owner' the CEO), and a view id in a person's session. Agents are 'ag_…', never one of
+ * these. For attribution, managers and members – never for consent.
+ */
 export function isHumanActor(value: unknown): boolean {
-  return value === 'human' || isPersonId(value);
+  return value === 'human' || value === OWNER_ALIAS || isPersonId(value);
 }
 
 declare module './chat.ts' {

@@ -17,7 +17,7 @@ import type { OrgService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
 import { pickLead } from './lead.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { activePerson } from '../people/repo.ts';
 
 export interface MemberChange { add?: string[]; remove?: string[]; lead?: string }
@@ -27,7 +27,7 @@ export const DIRECT_STAYS_TWO = 'This 1:1 stays between the two of us. For more 
 /** The same for a person (the owner's or a colleague's client): the words of the window, no tool names. */
 export const DIRECT_STAYS_TWO_PERSON = 'A 1:1 stays two. For more people, start a group with them.';
 
-const staysTwoFor = (by: string): string => (by === HUMAN_ID || isPersonId(by) ? DIRECT_STAYS_TWO_PERSON : DIRECT_STAYS_TWO);
+const staysTwoFor = (by: string): string => (isHumanActor(by) ? DIRECT_STAYS_TWO_PERSON : DIRECT_STAYS_TWO);
 
 /**
  * B-050 K1, after a member change of a default 1:1 (settings.direct): the mark stays while both of its
@@ -73,7 +73,7 @@ export function changeMembers(deps: MemberDeps, conversation: Conversation, chan
       const existing = convs.member(id, memberId);
       if (existing && existing.leftAt === undefined) continue;
       // F-52: a person of the organisation joins as a human member (history from now, people/access.ts).
-      const kind: Member['kind'] = memberId === HUMAN_ID || isPersonId(memberId) ? 'human' : memberId.startsWith('ext:') ? 'external' : 'agent';
+      const kind: Member['kind'] = isHumanActor(memberId) ? 'human' : memberId.startsWith('ext:') ? 'external' : 'agent';
       if (conversation.settings.direct && kind !== 'external') throw new WorkforceError('conflict', staysTwoFor(by), { details: { conversationId: id, reason: 'direct' } });
       if (kind === 'agent' && org && !org.get(memberId)) throw new WorkforceError('not_found', 'Agent not found.', { details: { agentId: memberId } });
       if (isPersonId(memberId) && !activePerson(deps.db, memberId)) throw new WorkforceError('not_found', 'This person is no longer in the organisation.', { details: { personId: memberId } });

@@ -2,24 +2,34 @@
 // the RootWatcher hands the change here and every window gets the new text at once ('theme.updated'; the desktop
 // window and phones put it in a <style> after the app's own styles, ui/main.tsx). Going back = editing or deleting
 // the file. On the first start after the versioned overlay went, <data>/custom/theme.css moves here once.
-// Owns: reading the file (bounded), the event and that one move. Never: checks, rewrites or versions the CSS.
+// Owns: reading the file (bounded, with its last good state – root/open-file.ts), the event and that one move. Never:
+// checks, rewrites or versions the CSS.
 
 import { existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import { ROOT_THEME } from './layout.ts';
-import { readText } from './text-doc.ts';
+import { OpenFile } from './open-file.ts';
 import type { RootWatcher } from './watcher.ts';
 
 /** A larger theme.css is not applied (logged). */
 export const THEME_MAX_BYTES = 512 * 1024;
 
-/** The CSS of <data>/theme.css ('' when there is none or it cannot be used). */
+/** The one open file of each data folder's theme.css (root/open-file.ts). */
+const files = new Map<string, OpenFile<string>>();
+
+/**
+ * The CSS of <data>/theme.css ('' when there is none). Einfach-Runde 2 point 10: a file that cannot be used (too large, not
+ * text) keeps the last good CSS in use and is named in STATUS.md until it is fixed.
+ */
 export function readTheme(dataDir: string, log?: Logger): string {
-  const read = readText(path.join(dataDir, ROOT_THEME), { maxBytes: THEME_MAX_BYTES });
-  if (read.kind === 'problem') log?.warn('theme.css not applied', { problem: read.problem });
-  return read.kind === 'ok' ? read.text : '';
+  let file = files.get(dataDir);
+  if (!file) {
+    file = new OpenFile({ file: path.join(dataDir, ROOT_THEME), label: ROOT_THEME, limits: { maxBytes: THEME_MAX_BYTES }, empty: '', parse: (text) => ({ value: text }), ...(log ? { log } : {}) });
+    files.set(dataDir, file);
+  }
+  return file.read().value;
 }
 
 export interface ThemeDeps {

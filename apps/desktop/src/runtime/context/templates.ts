@@ -4,7 +4,8 @@
 // `{{#key}}...{{/key}}` (only when the value is non-empty) and `{{^key}}...{{/key}}` (only when it is empty). Lines that
 // become empty because a value or section was empty are dropped, so optional lines leave no gaps. An own version is read
 // once and kept until the data folder watcher reports a change in prompts/ (watch()), so the stable prompt stays
-// byte-identical until the file changes; an unusable file (too large, not text) is logged and the shipped prompt used.
+// byte-identical until the file changes; an unusable file (too large, not text) keeps its last good version in use (none
+// read yet: the shipped prompt) and is named in STATUS.md (root/open-file.ts).
 // A missing shipped file renders empty (a broken install; tests point at resources/).
 // Never: evaluates code, re-expands placeholders inside inserted values, or reads files per turn.
 
@@ -12,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import { ROOT_PROMPTS } from '../root/layout.ts';
-import { readText } from '../root/text-doc.ts';
+import { OpenFile } from '../root/open-file.ts';
 import type { RootWatcher } from '../root/watcher.ts';
 
 /** The prompts the context renders as templates. */
@@ -87,8 +88,10 @@ export class PromptTemplates {
   private loaded?: Record<TemplateName, string>;
   /** Shipped prompts that are no template (raw text; null: none shipped). */
   private readonly shipped = new Map<PromptName, string | null>();
-  /** Own versions as read (null: none or unusable) until the watcher reports a change. */
+  /** Own versions as read (null: none) until the watcher reports a change. */
   private readonly own = new Map<PromptName, string | null>();
+  /** The own version files with their last good state (root/open-file.ts). */
+  private readonly files = new Map<PromptName, OpenFile<string>>();
 
   constructor(dir: () => string | undefined, log: () => Logger | undefined = () => undefined, options: PromptTemplatesOptions = {}) {
     this.dir = dir;
@@ -136,16 +139,18 @@ export class PromptTemplates {
     return this.own.get(name) ?? undefined;
   }
 
+  /** Einfach-Runde 2 point 10: an own version that cannot be used keeps the last good one in use (none yet: the shipped prompt). */
   private readOwn(name: PromptName): void {
     const data = this.options.data?.();
-    let raw: string | null = null;
-    if (data) {
-      const read = readText(path.join(data, ROOT_PROMPTS, `${name}.md`), { maxBytes: OVERRIDE_MAX_BYTES });
-      if (read.kind === 'ok') raw = read.text;
-      else if (read.kind === 'problem') this.log()?.warn('own prompt not used, the shipped one applies', { name, problem: read.problem });
+    if (!data) { this.own.set(name, null); return; }
+    const file = path.join(data, ROOT_PROMPTS, `${name}.md`);
+    let open = this.files.get(name);
+    if (open?.file !== file) {
+      const log = this.log();
+      open = new OpenFile({ file, label: `${ROOT_PROMPTS}/${name}.md`, limits: { maxBytes: OVERRIDE_MAX_BYTES }, empty: '', parse: (text) => ({ value: cleanTemplate(text) }), ...(log ? { log } : {}) });
+      this.files.set(name, open);
     }
-    const cleaned = raw === null ? '' : cleanTemplate(raw);
-    this.own.set(name, cleaned || null);
+    this.own.set(name, open.read().value || null);
   }
 
   private shippedText(name: PromptName): string | undefined {

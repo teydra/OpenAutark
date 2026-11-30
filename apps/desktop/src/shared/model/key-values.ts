@@ -6,7 +6,9 @@
 // keeps only the pairs that hold a secret (isSecretPair): a plain setting stored as a secret would be masked in
 // everything agents read ("production" turning into a handle).
 // Owns: that reading, the two format names, the kind a name suggests and which pair is a secret. Never: logs or keeps
-// what it reads.
+// what it reads. Which name is a secret is the one rule of shared/secrets/secret-names.ts (place 'web').
+
+import { isSecretName } from '../secrets/secret-names.ts';
 
 export interface KeyValue { name: string; value: string }
 
@@ -67,7 +69,6 @@ export function kindForName(name: string): 'token' | 'password' | 'api_key' {
   return 'api_key';
 }
 
-const SECRET_NAME = /key|token|secret|pass|pwd|auth(?!or(?:_|$))|credential|private|session|cookie|signature|salt|dsn|webhook|jwt|bearer|cert|otp|(?:^|_)pat(?:_|$)/i;
 const PLAIN_END = /(?:^|_)(?:url|uri|host|port|path|dir|file|endpoint|domain|timeout|ttl|enabled)$/i;
 const ID_NAME = /(?:^|_)id$/i;
 /** A long token-shaped value: letters and digits with "." "_" "~" "-" only, no space, no "/" or ":" (so no path or address); see credentialShaped. */
@@ -82,7 +83,7 @@ const PASSWORD_URL = /:\/\/[^\s/@:]*:[^\s/@]+@/;
 export function isSecretPair(pair: KeyValue): boolean {
   if (PASSWORD_URL.test(pair.value)) return true;
   const name = pair.name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/[.-]/g, '_'); // apiKeyFile → api_Key_File
-  return SECRET_NAME.test(name) && (!PLAIN_END.test(name) || /webhook|dsn/i.test(name));
+  return isSecretName(pair.name, 'web') && (!PLAIN_END.test(name) || /webhook|dsn/i.test(name)); // the one rule: shared/secrets/secret-names.ts
 }
 
 /** Credential-like, not a slug: the CREDENTIAL_SHAPE and either a fifth of it digits (hex ids) or both letter cases (base64 ids) – a hyphenated word list with a number in it is a setting. */

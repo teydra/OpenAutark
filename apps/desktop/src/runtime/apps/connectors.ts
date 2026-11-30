@@ -6,12 +6,17 @@
 //              "user"?, "imap"?: {"host", "port", "tls": "implicit"|"starttls"}, "smtp"?: {…}, "disabled"?: true}}}
 // Any value may hold secret://<id> handles of the secrets catalog (resolved only when it connects; a plain value works
 // too). status.json is written by the runtime: each connector's state, tool count, error and open sign-in page.
+// Einfach-Runde 2 point 10: mcp.json and mail.json are open files (root/open-file.ts) – a file an edit broke (an extra
+// comma) keeps its last good state in use and names the problem in STATUS.md, so it never disconnects every connector or
+// drops the mail identities; every write here is the app's own (the data folder watcher is told).
 // Owns: reading, checking and writing these files, the id a key gets. Never: resolves a handle, logs a value.
 
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { APP_ID_MAX, APP_ID_PATTERN, type ConnectedApp, type MailServer } from '../../shared/model/apps.ts';
+import type { Logger } from '../contracts.ts';
+import { jsonProblem, OpenFile, type Parsed } from '../root/open-file.ts';
+import { writeAtomic, type OwnWrites } from '../root/text-doc.ts';
 import { parseResultProjections } from './result-projection.ts';
 import type { Connector } from './types.ts';
 
@@ -19,6 +24,8 @@ export const CONNECTORS_DIR = 'connectors';
 export const MCP_FILE = 'mcp.json';
 export const MAIL_FILE = 'mail.json';
 export const STATUS_FILE = 'status.json';
+/** A connector file is never larger. */
+const FILE_MAX_BYTES = 2 * 1024 * 1024;
 /** Ids a connector never gets: they would read as the runtime's own tools. */
 const RESERVED: ReadonlySet<string> = new Set(['workforce', 'apps', 'app']);
 
@@ -81,95 +88,72 @@ function server(value: unknown): MailServer | undefined {
   return { host: text(value.host)!, port: Number.isInteger(port) && port > 0 ? port : tls === 'starttls' ? 587 : 993, tls };
 }
 
-/** Reads one JSON file of the folder: its object, undefined when it does not exist, or the problem. */
-function readJson(file: string): { value?: Record<string, unknown>; source?: string; problem?: string } {
-  if (!existsSync(file)) return {};
-  try {
-    const source = readFileSync(file, 'utf8');
-    const value: unknown = JSON.parse(source.replace(/^﻿/, '') || '{}');
-    return isRecord(value) ? { value, source } : { source, problem: `${path.basename(file)}: the top level must be an object.` };
-  } catch (error) {
-    return { problem: `${path.basename(file)}: ${error instanceof Error ? error.message.slice(0, 200) : 'not valid JSON'}` };
-  }
+type Root = Record<string, unknown>;
+
+/** The two connector files as open files: each keeps its last good state while an edit breaks it. */
+export interface ConnectorFiles { mcp: OpenFile<Root>; mail: OpenFile<Root>; writes?: OwnWrites }
+
+/** A connector file's top level, checked: an object whose `section` (absent = empty) is an object. */
+function rootOf(text: string, section: string): Parsed<Root> {
+  let value: unknown;
+  try { value = JSON.parse(text || '{}'); } catch (error) { return { problem: jsonProblem(error) }; }
+  if (!isRecord(value)) return { problem: 'the top level must be an object' };
+  if (value[section] !== undefined && !isRecord(value[section])) return { problem: `"${section}" must be an object` };
+  return { value };
 }
 
+/** The open files of <data>/connectors (the service keeps one pair; `oneOff`: a check that keeps no last good state). */
+export function connectorFiles(dataDir: string, options: { writes?: OwnWrites; log?: Logger; oneOff?: true } = {}): ConnectorFiles {
+  const open = (name: string, section: string) => new OpenFile<Root>({
+    file: path.join(connectorsDir(dataDir), name), label: `${CONNECTORS_DIR}/${name}`, limits: { maxBytes: FILE_MAX_BYTES }, empty: {},
+    parse: (text) => rootOf(text, section), ...options,
+  });
+  return { mcp: open(MCP_FILE, 'mcpServers'), mail: open(MAIL_FILE, 'mailboxes'), ...(options.writes ? { writes: options.writes } : {}) };
+}
+
+const filesOf = (from: string | ConnectorFiles): ConnectorFiles => (typeof from === 'string' ? connectorFiles(from, { oneOff: true }) : from);
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
-/** Every connector the two files name (keys in file order, mcp.json first), and the problems found. */
-export function readConnectors(dataDir: string): { connectors: Connector[]; problems: string[] } {
-  const dir = connectorsDir(dataDir);
+/**
+ * Every connector the two files name (keys in file order, mcp.json first), and the problems found. A file with a problem
+ * gives its last good entries (the service's files; a one-off read from a folder has none).
+ */
+export function readConnectors(from: string | ConnectorFiles): { connectors: Connector[]; problems: string[] } {
+  const files = filesOf(from);
   const problems: string[] = [];
   const connectors: Connector[] = [];
   const taken = new Set<string>();
-  const mcp = readJson(path.join(dir, MCP_FILE));
-  if (mcp.problem) problems.push(mcp.problem);
-  const servers = mcp.value?.mcpServers ?? {};
-  if (!isRecord(servers)) problems.push(`${MCP_FILE}: "mcpServers" must be an object.`);
-  else {
-    for (const [name, raw] of Object.entries(servers)) {
-      if (!isRecord(raw)) { problems.push(`${MCP_FILE}: "${name}" must be an object.`); continue; }
-      const resultProjection = Object.hasOwn(raw, 'resultProjection') ? parseResultProjections(raw.resultProjection) : undefined;
-      if (resultProjection === null) problems.push(`${MCP_FILE}: a connector has invalid resultProjection rules.`);
-      const base = { name, enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
-        ...(resultProjection !== undefined ? { resultProjection } : {}) };
-      const url = text(raw.url) ?? text(raw.serverUrl);
-      const command = text(raw.command);
-      if (url) connectors.push({ ...base, id: freeId(name, taken), transport: 'http', url, ...(strings(raw.headers) ? { headers: strings(raw.headers) } : {}) });
-      else if (command) {
-        const args = Array.isArray(raw.args) ? raw.args.filter((arg): arg is string => typeof arg === 'string') : [];
-        connectors.push({ ...base, id: freeId(name, taken), transport: 'stdio', command, args, ...(text(raw.cwd) ? { cwd: text(raw.cwd) } : {}), ...(strings(raw.env) ? { env: strings(raw.env) } : {}) });
-      } else problems.push(`${MCP_FILE}: "${name}" needs "url" or "command".`);
-    }
+  const mcp = files.mcp.read();
+  if (mcp.problem) problems.push(`${MCP_FILE}: ${mcp.problem}.`);
+  for (const [name, raw] of Object.entries((mcp.value.mcpServers ?? {}) as Root)) {
+    if (!isRecord(raw)) { problems.push(`${MCP_FILE}: "${name}" must be an object.`); continue; }
+    const resultProjection = Object.hasOwn(raw, 'resultProjection') ? parseResultProjections(raw.resultProjection) : undefined;
+    if (resultProjection === null) problems.push(`${MCP_FILE}: a connector has invalid resultProjection rules.`);
+    const base = { name, enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
+      ...(resultProjection !== undefined ? { resultProjection } : {}) };
+    const url = text(raw.url) ?? text(raw.serverUrl);
+    const command = text(raw.command);
+    if (url) connectors.push({ ...base, id: freeId(name, taken), transport: 'http', url, ...(strings(raw.headers) ? { headers: strings(raw.headers) } : {}) });
+    else if (command) {
+      const args = Array.isArray(raw.args) ? raw.args.filter((arg): arg is string => typeof arg === 'string') : [];
+      connectors.push({ ...base, id: freeId(name, taken), transport: 'stdio', command, args, ...(text(raw.cwd) ? { cwd: text(raw.cwd) } : {}), ...(strings(raw.env) ? { env: strings(raw.env) } : {}) });
+    } else problems.push(`${MCP_FILE}: "${name}" needs "url" or "command".`);
   }
-  const mail = readJson(path.join(dir, MAIL_FILE));
-  if (mail.problem) problems.push(mail.problem);
-  const boxes = mail.value?.mailboxes ?? {};
-  if (!isRecord(boxes)) problems.push(`${MAIL_FILE}: "mailboxes" must be an object.`);
-  else {
-    for (const [name, raw] of Object.entries(boxes)) {
-      if (!isRecord(raw)) { problems.push(`${MAIL_FILE}: "${name}" must be an object.`); continue; }
-      const address = text(raw.address);
-      const password = text(raw.password);
-      if (!address || !address.includes('@') || !password) { problems.push(`${MAIL_FILE}: "${name}" needs "address" and "password".`); continue; }
-      const imap = server(raw.imap);
-      const smtp = server(raw.smtp);
-      connectors.push({
-        id: freeId(name, taken), name, transport: 'mail', enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
-        mail: { address, password, ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
-      });
-    }
+  const mail = files.mail.read();
+  if (mail.problem) problems.push(`${MAIL_FILE}: ${mail.problem}.`);
+  for (const [name, raw] of Object.entries((mail.value.mailboxes ?? {}) as Root)) {
+    if (!isRecord(raw)) { problems.push(`${MAIL_FILE}: "${name}" must be an object.`); continue; }
+    const address = text(raw.address);
+    const password = text(raw.password);
+    if (!address || !address.includes('@') || !password) { problems.push(`${MAIL_FILE}: "${name}" needs "address" and "password".`); continue; }
+    const imap = server(raw.imap);
+    const smtp = server(raw.smtp);
+    connectors.push({
+      id: freeId(name, taken), name, transport: 'mail', enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
+      mail: { address, password, ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
+    });
   }
   return { connectors, problems };
-}
-
-/** Writes `content` through a temporary file (an editor never sees half a file). */
-function writeFile(file: string, content: string): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, content, 'utf8');
-  renameSync(tmp, file);
-}
-
-/**
- * Compare all connector bytes immediately before atomic replacement, catching edits already visible at that point.
- * This is not an OS compare-and-swap: an unrelated external writer in the final compare/rename window is uncoordinated.
- */
-function writeMutation(file: string, before: string | undefined, content: string, guards: Array<{ file: string; source: string | undefined }> = []): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(tmp, content, { encoding: 'utf8', flag: 'wx' });
-    const current = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
-    if (current !== before) throw new Error('Connector file changed; refresh the list and try again.');
-    for (const guard of guards) {
-      const latest = existsSync(guard.file) ? readFileSync(guard.file, 'utf8') : undefined;
-      if (latest !== guard.source) throw new Error('Connector files changed; refresh the list and try again.');
-    }
-    renameSync(tmp, file);
-  } catch (error) {
-    try { unlinkSync(tmp); } catch { /* already renamed or removed */ }
-    throw error;
-  }
 }
 
 export type ConnectorMutation =
@@ -178,21 +162,25 @@ export type ConnectorMutation =
   | { kind: 'remove'; id: string; name: string; transport: 'http' | 'stdio' | 'mail'; allowMailRemoval?: true }
   | { kind: 'setToken'; id: string; name: string; transport: 'http'; secretId: string };
 
-/** Mutates only named connector entries and preserves every other raw JSON field. No parser projection is serialized. */
-export function mutateConnectors(dataDir: string, mutation: ConnectorMutation, options: { validateOnly?: boolean } = {}): void {
-  const file = mutation.kind === 'add' ? MCP_FILE : mutation.kind === 'setToken' || mutation.transport !== 'mail' ? MCP_FILE : MAIL_FILE;
-  const section = file === MCP_FILE ? 'mcpServers' : 'mailboxes';
-  const pathAt = path.join(connectorsDir(dataDir), file);
-  const parsed = readJson(pathAt);
+/**
+ * Mutates only named connector entries and preserves every other raw JSON field. No parser projection is serialized. A
+ * file with a problem is never written over (its last good state is in use, the person's broken edit stays to be fixed);
+ * right before the rename both files must still say what was read, else nothing is written.
+ */
+export function mutateConnectors(from: string | ConnectorFiles, mutation: ConnectorMutation, options: { validateOnly?: boolean } = {}): void {
+  const files = filesOf(from);
+  const mailFile = mutation.kind !== 'add' && mutation.kind !== 'setToken' && mutation.transport === 'mail';
+  const [target, other] = mailFile ? [files.mail, files.mcp] : [files.mcp, files.mail];
+  const [file, otherFile] = mailFile ? [MAIL_FILE, MCP_FILE] : [MCP_FILE, MAIL_FILE];
+  const section = mailFile ? 'mailboxes' : 'mcpServers';
+  const parsed = target.read();
   if (parsed.problem) throw new Error(`${file} is invalid.`);
-  const before = parsed.source;
-  const otherFile = file === MCP_FILE ? MAIL_FILE : MCP_FILE;
-  const otherPath = path.join(connectorsDir(dataDir), otherFile);
-  const other = readJson(otherPath);
-  if (other.problem) throw new Error(`${otherFile} is invalid.`);
-  const current = readConnectors(dataDir);
+  const before = parsed.text;
+  const otherRead = other.read();
+  if (otherRead.problem) throw new Error(`${otherFile} is invalid.`);
+  const current = readConnectors(files);
   if (current.problems.length) throw new Error('Connector files have problems; fix them before changing apps.');
-  const root = parsed.value ?? {};
+  const root = (before === undefined ? {} : JSON.parse(before)) as Root; // a fresh copy: the value in use stays as read
   const rawSection = root[section] ?? {};
   if (!isRecord(rawSection)) throw new Error(`${file} has an invalid ${section} section.`);
   const entries: Record<string, unknown> = Object.assign(Object.create(null) as Record<string, unknown>, rawSection);
@@ -263,24 +251,29 @@ export function mutateConnectors(dataDir: string, mutation: ConnectorMutation, o
     }
   }
   root[section] = entries;
-  if (!options.validateOnly) writeMutation(pathAt, before, `${JSON.stringify(root, null, 2)}\n`, [{ file: otherPath, source: other.source }]);
+  if (options.validateOnly) return;
+  target.write(`${JSON.stringify(root, null, 2)}\n`, () => {
+    // Not an OS compare-and-swap: an outside writer in the last moment between this compare and the rename is not caught.
+    if (target.changedSince(before) || other.changedSince(otherRead.text)) throw new Error('Connector files changed; refresh the list and try again.');
+  });
 }
 
-/** Creates the folder and the two files when they are missing (so the AI finds them). */
-export function ensureFiles(dataDir: string): void {
-  const dir = connectorsDir(dataDir);
-  mkdirSync(dir, { recursive: true });
-  if (!existsSync(path.join(dir, MCP_FILE))) writeFile(path.join(dir, MCP_FILE), `${JSON.stringify({ mcpServers: {} }, null, 2)}\n`);
-  if (!existsSync(path.join(dir, MAIL_FILE))) writeFile(path.join(dir, MAIL_FILE), `${JSON.stringify({ mailboxes: {} }, null, 2)}\n`);
+/** Creates the two files when they are missing (so the AI finds them). */
+export function ensureFiles(files: ConnectorFiles): void {
+  for (const [open, section] of [[files.mcp, 'mcpServers'], [files.mail, 'mailboxes']] as const) {
+    const read = open.read();
+    if (read.text !== undefined || read.problem) continue; // there – a broken one too: the person's edit stays to be fixed
+    open.write(`${JSON.stringify({ [section]: {} }, null, 2)}\n`, () => { if (open.changedSince(undefined)) throw new Error(`${open.label} appeared meanwhile.`); });
+  }
 }
 
-/** status.json: what the AI reads after a change (written by the runtime only). */
-export function writeStatus(dataDir: string, apps: readonly ConnectedApp[], problems: readonly string[], now: number): void {
+/** status.json: what the AI reads after a change (written by the runtime only, as its own write). */
+export function writeStatus(dataDir: string, apps: readonly ConnectedApp[], problems: readonly string[], now: number, writes?: OwnWrites): void {
   const connectors = Object.fromEntries(apps.map((app) => [app.name, {
     id: app.id, type: app.transport === 'mail' ? 'mail' : 'mcp', status: app.status, tools: app.tools,
     ...(app.error ? { error: app.error } : {}), ...(app.signInUrl ? { signInUrl: app.signInUrl } : {}),
     ...(app.toolNames.length ? { toolNames: app.toolNames } : {}),
   }]));
   const body = { note: 'Written by the app – edit mcp.json / mail.json instead.', updatedAt: new Date(now).toISOString(), ...(problems.length ? { problems } : {}), connectors };
-  try { writeFile(path.join(connectorsDir(dataDir), STATUS_FILE), `${JSON.stringify(body, null, 2)}\n`); } catch { /* the next change writes it again */ }
+  try { writeAtomic(path.join(connectorsDir(dataDir), STATUS_FILE), `${JSON.stringify(body, null, 2)}\n`, writes); } catch { /* the next change writes it again */ }
 }

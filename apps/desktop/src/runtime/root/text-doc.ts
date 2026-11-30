@@ -4,7 +4,8 @@
 //   - a bounded, validated read: lstat (a link is never followed: 'unreadable'), the size checked before
 //     anything is read, no NUL, strict UTF-8, a character cap (readText); TextDoc.check costs one stat and
 //     reads the file again only when its signature (mtime + size) changed;
-//   - an atomic write: a temporary file in the same folder, then rename over the target. A rename Windows
+//   - an atomic write: a temporary file in the same folder, then (after an optional guard, the writer's last compare)
+//     rename over the target. A rename Windows
 //     refuses for a moment (a virus scanner or the indexer holding the new file) is tried again a few times;
 //     where an editor holds the target open without delete sharing, the file is written in place (never
 //     through a link). The data folder watcher is told (OwnWrites), so the write's own events are no outside edit;
@@ -142,11 +143,17 @@ function readBounded(file: string, max: number): Buffer {
   }
 }
 
-/** Writes `text` atomically (see the header); the folder is created; `writes` hears about it. */
-export function writeAtomic(file: string, text: string, writes?: OwnWrites): void {
+/**
+ * Writes `text` atomically (see the header); the folder is created; `writes` hears about it. `guard` runs right before
+ * the rename (the temporary file is written) – it throws to leave the file as it is (a compare with what the writer read).
+ */
+export function writeAtomic(file: string, text: string, writes?: OwnWrites, guard?: () => void): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   writeFileSync(temp, text, { encoding: 'utf8', mode: 0o600 });
+  if (guard) {
+    try { guard(); } catch (error) { rmSync(temp, { force: true }); throw error; }
+  }
   try {
     renameRetrying(temp, file);
   } catch (error) {
@@ -253,9 +260,9 @@ export class TextDoc<P extends string = TextProblem> {
     return this.own;
   }
 
-  /** Writes `text` atomically and remembers it as the app's own (a failure throws; nothing is remembered). */
-  write(text: string): void {
-    writeAtomic(this.file, text, this.options.writes);
+  /** Writes `text` atomically and remembers it as the app's own (a failure or a throwing `guard` throws; nothing is remembered). */
+  write(text: string, guard?: () => void): void {
+    writeAtomic(this.file, text, this.options.writes, guard);
     this.last = undefined;
     try { this.own = signature(statSync(this.file)); } catch { this.own = undefined; }
   }

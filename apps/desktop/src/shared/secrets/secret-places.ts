@@ -5,16 +5,19 @@
 // an expiry) is replaced only in a secret place – a card, code or password field or right after such a label or flag;
 // in running text "123" stays a number. A field with such a label shows no value at all, known to the vault or not.
 // Used by the vault's redactor (runtime/secrets/redact.ts), the Windows UI tree (runtime/computer/tree.ts), the browser
-// snapshot (runtime/browser/page.ts) and the helper's screenshot mask (the label rule travels as its source).
+// snapshot (runtime/browser/page.ts), the person's side tabs (main/side-driver/snapshot.ts, Einfach-Runde 2 point 11 – its
+// own list had drifted) and the helper's screenshot mask (the label rule travels as its source). Secret names of
+// addresses, headers, fields and the log: secret-names.ts.
 // Owns: the secret-label rule, the field mask, grouping-blind matching and short values in secret places.
 // Never: knows values by itself, logs them, or decides what the vault learns.
 
 /**
- * Labels of fields and flags that hold a secret: card number, CVC/CVV, expiry, PIN, password, one-time and
- * verification codes (English and German, field names like "input-creditCardNumber" or "cc-csc" too).
+ * Labels of fields and flags that hold a secret: card number, CVC/CVV, expiry, PIN, password, passphrase, one-time and
+ * verification codes (English and German, field names like "input-creditCardNumber" or "cc-csc" too). Not "secret"
+ * alone: every secret://<id> handle in a text would open a secret place (maskInPlaces).
  * Plain enough for .NET as well (the Windows helper gets `.source`, case-insensitive).
  */
-export const SECRET_LABEL = /(?<![\p{L}\p{N}])(?:(?:credit[ _.-]?)?card[ _.-]?(?:number|num|no)|kartennummer|cc[ _.-]?(?:number|num|csc|exp)|cvc2?|cvv2?|csc|security[ _.-]?code|sicherheitscode|sicherheitsschlüssel|kartenprüf\p{L}*|prüf(?:nummer|ziffer|code)|exp(?:iry|iration)(?:[ _.-]?date)?|exp[ _.-]?date|ablauf\p{L}*|gültig[ _.-]?bis|valid[ _.-]?(?:thru|until|to)|mm ?\/ ?(?:yy|jj)|pin(?:[ _.-]?code)?|passwor[dt]|passwd|kennwort|passcode|one[ _.-]?time[ _.-]?(?:code|password)|einmal(?:code|passwort)|otp|tan|2fa[ _.-]?code|verification[ _.-]?code|bestätigungscode)(?!\p{L})/iu;
+export const SECRET_LABEL = /(?<![\p{L}\p{N}])(?:(?:credit[ _.-]?)?card[ _.-]?(?:number|num|no)|kartennummer|cc[ _.-]?(?:number|num|csc|exp)|cvc2?|cvv2?|csc|security[ _.-]?code|sicherheitscode|sicherheitsschlüssel|kartenprüf\p{L}*|prüf(?:nummer|ziffer|code)|exp(?:iry|iration)(?:[ _.-]?date)?|exp[ _.-]?date|ablauf\p{L}*|gültig[ _.-]?bis|valid[ _.-]?(?:thru|until|to)|mm ?\/ ?(?:yy|jj)|pin(?:[ _.-]?code)?|passwor[dt]|passwd|kennwort|passcode|passphrase|one[ _.-]?time[ _.-]?(?:code|password)|einmal(?:code|passwort)|otp|tan|2fa[ _.-]?code|verification[ _.-]?code|bestätigungscode)(?!\p{L})/iu;
 
 /** True when a field's label, name or id names a secret (see SECRET_LABEL). */
 export function isSecretLabel(text: string | undefined): boolean {

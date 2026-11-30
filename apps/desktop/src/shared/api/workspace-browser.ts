@@ -16,6 +16,7 @@
 // Owns: its IPC contract, URL validation and the kept-address rule. Never: agent browser sessions or credentials.
 
 import type { PagePick } from '../model/page-pick.ts';
+import { hasSecretParam } from '../secrets/secret-names.ts';
 
 export const WORKSPACE_BROWSER = {
   command: 'workspace-browser:command', changed: 'workspace-browser:changed', capture: 'workspace-browser:capture', key: 'workspace-browser:key',
@@ -158,9 +159,6 @@ export function browserUrl(input: string): string {
 interface AddressParts { protocol: string; username: string; password: string; pathname: string; search: string; hash: string; readonly origin: string; readonly href: string }
 declare const URL: new (input: string) => AddressParts;
 
-/** Query or fragment parameters that make an address a secret (OAuth callbacks, signed links, session ids). */
-const SECRET_PARAM = /(?:^|[?&#;])(?:[\w.-]*(?:token|secret|password|passwd|pwd|session|sessionid|sid|auth|apikey|api_key|key|code|sig|signature|credential|otp|state|nonce))=/i;
-
 /**
  * A path that carries a one-time credential or an account step (password reset, magic sign-in,
  * e-mail verification, invitations, OAuth callbacks, '/token/…'): such an address is kept as its site only.
@@ -179,7 +177,7 @@ export function keptAddress(raw: string): string | undefined {
   let path: string;
   try { path = decodeURIComponent(url.pathname); } catch { path = url.pathname; }
   if (AUTH_PATH.test(path) || TOKEN_SEGMENT.test(path)) return `${url.origin}/`; // review fix 23.10.2026: tokens in the path
-  if (SECRET_PARAM.test(url.search) || SECRET_PARAM.test(url.hash.replace(/^#/, '#&'))) { url.search = ''; url.hash = ''; }
+  if (hasSecretParam(url.search, url.hash)) { url.search = ''; url.hash = ''; } // OAuth callbacks, signed links, session ids (shared/secrets/secret-names.ts)
   const out = url.href;
   return out.length <= 8192 ? out : undefined;
 }

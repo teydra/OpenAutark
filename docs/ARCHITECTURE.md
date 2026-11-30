@@ -159,7 +159,10 @@ company's is `<data>/workspace`.
 **One watcher** (`root/watcher.ts`) watches `<data>` by OS events (no polling). Each entry has one owner that
 registers with it; the app's own writes are recognised (`root/marks.ts`) and not reported back. Text files the app
 writes and others may edit at the same time go through `root/text-doc.ts` (atomic writes; an unusable edit is kept
-as `<name>.rejected.md` with a quiet notice, `root/notice.ts`).
+as `<name>.rejected.md` with a quiet notice, `root/notice.ts`). A file the app reads as a value – `connectors/mcp.json`
+and `mail.json`, `theme.css`, `pages/*`, own `prompts/*.md` – is an `OpenFile` (`root/open-file.ts`, Einfach-Runde 2):
+an edit that breaks it keeps its last good value in use, and STATUS.md names the file and the problem until it passes
+again (settings.json, SYSTEM.md and the security texts keep their own last good state, see below).
 
 **settings.json rules** (`settings/schema.ts`, `read.ts`, `service.ts`): one table (`schema.ts`) lists every section and
 key – purpose, options or range, pattern, default – and everything else is built from it: the file text
@@ -786,9 +789,10 @@ rewords every scheduled message – an agent's too, still posted under its name 
   agent's plus a section. **The standard's "# How I work" is read at prompt time** (`context/prompt-stable.ts systemMdText`
   → `org/standard.ts standardHow`: the shipped file or the person's own in `<data>/prompts`, rendered, of the agent's kind)
   and stands on top of the agent's own text in "# My SYSTEM.md", unless the file begins with an own "# How I work" – then
-  that stands instead and no release changes it. A new release therefore reaches every agent with its next turn (the
-  changed lines reach a resumed session as the stable prompt's was / now delta), a changed kind (a first report, the last
-  one gone) the same way, and nothing wakes or rewrites anyone. In its first turn the hire makes the file its own (skill
+  that stands instead and no release changes it (Einfach-Runde 2: such an agent hears once that its kind's standard
+  changed, with both texts in `prompts/updates/` – `context/prompt-updates.ts tellOwnWays`). A new release therefore
+  reaches every agent with its next turn (the changed lines reach a resumed session as the stable prompt's was / now
+  delta), a changed kind (a first report, the last one gone) the same way, and nothing rewrites anyone. In its first turn the hire makes the file its own (skill
   `system-prompt`); the creator's first line is the brief for that. Files from before (each ended in one comment
   `<!-- Autark standard: <kind> · <rev8>` holding the standard) need no migration: every HTML comment is dropped from what a
   model reads (`agent-core/prompt.ts coreInstructions`), their old "# How I work" copy stays the agent's own text, and the
@@ -825,7 +829,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   (Schlank 26.11.2026: no table, list, event or synced row carries a copy; the old `agents.instructions` column stays
   unread and unwritten), `skills/` its Main Skills, `agent.json` its label and home project. Every reader – the prompt,
   the agent page (`agents.instructions`), an export, the tools – goes through `org.instructions` → `AgentCore.read` (one
-  stat, the file read again only when it changed); an edit in the app writes the file before the row is saved, an edit
+  stat, the file read again only when it changed); an edit in the app writes the file right after its row, in one
+  transaction (a refused row never changes the file, a refused write takes the row back), an edit
   on disk or a linked PC's file is simply the new text (`agentCore.changed`). Between PCs only the file travels (§8).
   A SYSTEM.md removed while the app runs is written again from the text read last (deleting it never drops the
   instructions; a removal the file sync brought travels back the same way); without a file on disk nothing writes one –
@@ -934,7 +939,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   through 0.3.14 first, then 0.3.20 (§3 Database). Global overrides in `prompts/` (`context/prompt-updates.ts`, kv `prompt-defaults`): untouched copies
   follow a shipped revision, custom versions get one durable review request for the team's reviewer (its manager, else
   the top agent, on the PC it runs on). Full reference texts live in `prompts/updates/<name>-<sha256>.md`; no custom
-  prompt is automatically overwritten. A review can adopt, adapt or keep the current text.
+  prompt is automatically overwritten. A review can adopt, adapt or keep the current text. The same store tells an agent
+  whose SYSTEM.md has its own "# How I work" once when its kind's shipped standard changed (before / after references).
 * **Fortbildungen / trainings** (B-086) are gone since 14.11.2026: a lesson for agents that already work is a change of
   the standard (`prompts/standard-*.md`), and the prompt builder (`org/standard.ts`, above) brings it to every agent
   once with its next turn – becoming a lead too (since B-092 without a wake of its own). Mode files (`resources/modes/*.md`) stay the live channel for every

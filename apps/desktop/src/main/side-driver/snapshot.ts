@@ -7,6 +7,8 @@
 // Owns: the text format, the masking and the diff. Never: talks to a page (pure; driver.ts feeds it).
 
 import { SIDE_TEXT_MAX } from '../../shared/model/side-browser.ts';
+import { maskUrl as maskSecrets } from '../../shared/secrets/secret-names.ts';
+import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 
 export interface AXValue { type?: string; value?: unknown }
 export interface AXProperty { name: string; value: AXValue }
@@ -38,10 +40,6 @@ const VALUE_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', '
 const ROLE_ALIAS: Record<string, string> = { menulistoption: 'option', menulistpopup: 'none', image: 'img', textfield: 'textbox' };
 /** Fields whose inner text is their value: never shown as text lines (the value line says it, masked when secret). */
 const NO_CHILDREN = new Set(['textbox', 'searchbox', 'spinbutton', 'slider']);
-/** A field whose value is a secret by its name (passwords, PINs, one-time codes, card codes). */
-const SECRET_NAME = /pass(?:word|wort|code|phrase)?\b|\bpin\b|secret|one[- ]?time|\botp\b|\bcvc\b|\bcvv\b|security code|verification code|\btan\b/i;
-/** Query/fragment keys whose values are secrets (as in shared/api/workspace-browser.ts keptAddress). */
-const SECRET_PARAM = /token|secret|password|passwd|pwd|session|sid|auth|api_?key|^key$|code|sig|signature|credential|otp|state|nonce/i;
 const TEXT_LINE_MAX = 400;
 const NAME_MAX = 200;
 
@@ -62,10 +60,7 @@ export function maskUrl(raw: string, origin?: string, max = 200): string {
   if (/^data:/i.test(raw)) return `data:… (${raw.length} characters)`;
   if (/^javascript:/i.test(raw)) return 'javascript:…';
   let url: URL;
-  try { url = new URL(raw); } catch { return one(raw, max); }
-  url.username = ''; url.password = '';
-  for (const key of [...url.searchParams.keys()]) if (SECRET_PARAM.test(key)) url.searchParams.set(key, 'hidden');
-  if (url.hash && /[=&]/.test(url.hash) && SECRET_PARAM.test(url.hash)) url.hash = 'hidden';
+  try { url = new URL(maskSecrets(raw)); } catch { return one(raw, max); } // secret values hidden (shared/secrets/secret-names.ts)
   const text = origin && url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : url.href;
   return one(text, max);
 }
@@ -129,7 +124,7 @@ export function snapshotLines(nodes: readonly AXNode[], options: { origin?: stri
     if (role === 'link' && typeof url === 'string' && url) parts.push(`[url=${maskUrl(url, options.origin)}]`);
     let value = VALUE_ROLES.has(role) ? one(str(node.value), NAME_MAX) : '';
     if (!value && (role === 'slider' || role === 'progressbar') && typeof p.get('valuetext') === 'string') value = one(String(p.get('valuetext')), 80);
-    if (value && ((node.backendDOMNodeId !== undefined && options.secret?.has(node.backendDOMNodeId)) || SECRET_NAME.test(name) || /^[•●*]+$/.test(value))) value = '[hidden]';
+    if (value && ((node.backendDOMNodeId !== undefined && options.secret?.has(node.backendDOMNodeId)) || isSecretLabel(name) || /^[•●*]+$/.test(value))) value = '[hidden]';
     if (ref) refs.set(ref, { role, name });
     const item: Item = { role, name, extra: parts.filter(Boolean).join(' '), ...(ref ? { ref } : {}), children: NO_CHILDREN.has(role) ? [] : kids() };
     if (value) item.text = value;

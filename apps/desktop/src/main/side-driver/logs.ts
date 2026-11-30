@@ -2,10 +2,11 @@
 // the browser's own log entries) and its network requests, kept in small ring buffers from the moment
 // the driver attaches to the tab. Fed with DevTools protocol events (driver.ts); read as text lines.
 // Cookie, authorization and other secret header values and secret query values are never handed out,
-// and secret-looking fields in a response body are hidden.
-// Owns: the buffers, the redaction and the text. Never: talks to a page (pure).
+// and secret-looking fields in a response body are hidden – which names are secret is shared/secrets/secret-names.ts.
+// Owns: the buffers, applying the redaction and the text. Never: talks to a page (pure), or keeps a secret-name list.
 
 import { SIDE_TEXT_MAX } from '../../shared/model/side-browser.ts';
+import { maskFields, maskJsonText } from '../../shared/secrets/secret-names.ts';
 import { maskUrl } from './snapshot.ts';
 
 const CONSOLE_MAX = 300;
@@ -89,18 +90,17 @@ export class ConsoleLog {
   }
 }
 
-/** Header names whose values are never handed out. */
-const SECRET_HEADER = /^(?:cookie|set-cookie|authorization|proxy-authorization)$|token|secret|api-?key|session|auth|csrf|xsrf|password|signature/i;
-/** JSON fields in a body whose values are hidden. */
-const SECRET_FIELD = /("(?:[\w-]*(?:token|secret|password|passwd|api_?key|apikey|session_?id|sessionid|client_secret|refresh|cookie|otp|pin))"\s*:\s*)"[^"]*"/gi;
+const HIDDEN = '[hidden]';
 
+/** Header lines: a secret header's value is never handed out (shared/secrets/secret-names.ts, the agents' own browser too). */
 export function redactHeaders(headers: Record<string, unknown> | undefined): string[] {
-  if (!headers) return [];
-  return Object.entries(headers).map(([name, value]) => `${name}: ${SECRET_HEADER.test(name) ? '[hidden]' : clip(String(value), 300)}`);
+  const masked = maskFields(headers ?? {}, 'web', HIDDEN);
+  return Object.entries(masked).map(([name, value]) => `${name}: ${value === HIDDEN ? HIDDEN : clip(String(value), 300)}`);
 }
 
+/** A body with the values of its secret JSON fields hidden (shared/secrets/secret-names.ts). */
 export function redactBody(body: string): string {
-  return body.replace(SECRET_FIELD, '$1"[hidden]"');
+  return maskJsonText(body);
 }
 
 interface Request {

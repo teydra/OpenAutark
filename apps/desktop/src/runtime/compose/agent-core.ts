@@ -1,6 +1,6 @@
 // Composition of the agent core folders (wave 3, agent-core/*): the skill library's Main Skills roots
 // (<data>/agents/<id>/skills of agents that exist), the AgentCore service on RuntimeServices, the org
-// hook (SYSTEM.md is the agents' instructions: read, written before an edit is saved, a folder for each hire) and the
+// hook (SYSTEM.md is the agents' instructions: read, written right after an edit's row, a folder for each hire) and the
 // start-up look at every folder, with the
 // agent core as the owner of <data>/agents on the data folder watcher (s.rootWatcher, B-044), and the image
 // avatar copies in those folders (agent-core/avatar.ts, B-044). The stop step is compose/lifecycle.ts 'agent core'.

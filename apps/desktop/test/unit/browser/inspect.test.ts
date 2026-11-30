@@ -34,7 +34,7 @@ test('console: messages and uncaught errors since the tab opened, filtered, newe
   page.emit('pageerror', new TypeError('x is undefined'));
   page.emit('download', { suggestedFilename: () => 'a.txt' }); // other events never break the log
   const all = textOf(await tool(tools, 'browser.console').run({}, ctx));
-  assert.match(all, /\[log\] booted \(https:\/\/app\.test\/main\.js\?token=%E2%80%A6:3\)\n\[error\] Failed to load chart\n\[error\] Uncaught TypeError: x is undefined/);
+  assert.match(all, /\[log\] booted \(https:\/\/app\.test\/main\.js\?token=hidden:3\)\n\[error\] Failed to load chart\n\[error\] Uncaught TypeError: x is undefined/);
   const errors = textOf(await tool(tools, 'browser.console').run({ errorsOnly: true, pattern: 'chart' }, ctx));
   assert.ok(errors.includes('Failed to load chart') && !errors.includes('booted') && !errors.includes('x is undefined'));
   const log = new PageLog();
@@ -59,7 +59,7 @@ test('network: requests with status and time; credentials cut; details show safe
   page.emit('request', broken);
   page.emit('requestfailed', broken);
   const list = textOf(await tool(tools, 'browser.network').run({}, ctx));
-  assert.match(list, /r1 GET 200 https:\/\/api\.test\/v1\/items\?page=2&access_token=%E2%80%A6&sig=%E2%80%A6 \(fetch, \d+ ms\)/);
+  assert.match(list, /r1 GET 200 https:\/\/api\.test\/v1\/items\?page=2&access_token=hidden&sig=hidden \(fetch, \d+ ms\)/);
   assert.match(list, /r2 GET failed: net::ERR_CONNECTION_REFUSED https:\/\/cdn\.test\/app\.js \(script/);
   assert.ok(!list.includes('SECRET1'));
   assert.ok(!textOf(await tool(tools, 'browser.network').run({ failedOnly: true }, ctx)).includes('r1 '), 'failedOnly');
@@ -68,7 +68,7 @@ test('network: requests with status and time; credentials cut; details show safe
   for (const secret of ['SECRET1', 'SECRET2', 'SECRET3', 'SECRET4', 'set-cookie', 'authorization', 'x-api-key']) assert.ok(!details.includes(secret), secret);
   assert.match(details, /… \(body cut\)/);
   await assert.rejects(tool(tools, 'browser.network').run({ requestId: 'r99' }, ctx), /No request r99/);
-  assert.deepEqual(safeHeaders({ Cookie: 'a', 'Content-Length': '12', Location: 'https://x.test/?code=123' }), { 'content-length': '12', location: 'https://x.test/?code=%E2%80%A6' });
+  assert.deepEqual(safeHeaders({ Cookie: 'a', 'Content-Length': '12', Location: 'https://x.test/?code=123' }), { 'content-length': '12', location: 'https://x.test/?code=hidden' });
   assert.equal(safeUrl('https://user:pw@x.test/a#frag'), 'https://x.test/a');
   await browser.close();
 });

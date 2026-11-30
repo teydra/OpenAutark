@@ -13,7 +13,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import { UNFINISHED, type Task } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { findTimes, wallOf } from '../../shared/text/when.ts';
@@ -60,7 +60,7 @@ function memberOf(org: Pick<RuntimeServices['org'], 'get'>, agent: Agent): strin
   for (let hops = 0; current && hops < 20; hops++) {
     const boss = current.managerId;
     if (!boss) return HUMAN_ID;
-    if (boss === HUMAN_ID || isPersonId(boss)) return boss;
+    if (isHumanActor(boss)) return boss;
     current = org.get(boss);
   }
   return HUMAN_ID;

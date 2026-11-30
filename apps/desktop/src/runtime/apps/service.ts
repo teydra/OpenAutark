@@ -9,6 +9,8 @@
 // 'signin' and how to start it). A server that allows no sign-in, a refused key or a refused mail login say so ('signin').
 // A call that meets an expired sign-in tries once more on a refreshed access token. Every change writes status.json
 // and emits 'apps.changed' {id}. Mailboxes are held open and wake their agent on new mail (mail-upkeep.ts, mail-wake.ts).
+// Einfach-Runde 2 point 10: a file an edit broke keeps its last good entries in use (connectors.ts, root/open-file.ts) –
+// nothing disconnects and no mail identity is dropped until a file that passes says so; STATUS.md names the problem.
 // Owns: the live state per connector, the tool host, sign-ins and the structured mutation apply step. Never: logs or returns a
 // token, header or env value, serializes the lossy read projection back to the connector files, or polls.
 
@@ -18,7 +20,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { AppStatus, ConnectedApp } from '../../shared/model/apps.ts';
 import type { Timers } from '../schedules/scheduler.ts';
 import type { ToolDef } from '../tools/types.ts';
-import { CONNECTORS_DIR, ensureFiles, mutateConnectors, readConnectors, STATUS_FILE, writeStatus, type ConnectorMutation } from './connectors.ts';
+import { connectorFiles, CONNECTORS_DIR, ensureFiles, mutateConnectors, readConnectors, writeStatus, type ConnectorFiles, type ConnectorMutation } from './connectors.ts';
 import { AppConnections } from './connections.ts';
 import type { AppsDeps } from './deps.ts';
 import { MailUpkeep } from './mail-upkeep.ts';
@@ -44,6 +46,8 @@ export class Apps implements AppsService {
   private readonly relistTimers = new Map<string, unknown>();
   private readonly mail: MailUpkeep;
   private readonly background = new Set<Promise<unknown>>();
+  /** mcp.json and mail.json with their last good state (connectors.ts); every write through them is the app's own. */
+  private readonly files: ConnectorFiles;
   private problems: string[] = [];
   private statusTimer: unknown;
   private unwatch?: () => void;
@@ -52,6 +56,7 @@ export class Apps implements AppsService {
   constructor(deps: AppsDeps) {
     this.d = deps;
     this.timers = deps.timers ?? realTimers;
+    this.files = connectorFiles(deps.dataDir, { writes: { wrote: (file, content) => deps.services.rootWatcher?.wrote?.(file, content) }, ...(deps.services.log ? { log: deps.services.log } : {}) });
     this.connections = new AppConnections({
       connect: deps.connect, clientInfo: deps.clientInfo, oauth: deps.oauth,
       resolve: (text, host) => this.resolve(text, host),
@@ -84,21 +89,21 @@ export class Apps implements AppsService {
     this.stopped = false;
     this.connections.reopen();
     try {
-      ensureFiles(this.d.dataDir);
+      ensureFiles(this.files);
     } catch (error) {
       this.d.services.log?.warn('connector files could not be prepared', { error: error instanceof Error ? error.message : 'error' });
     }
     this.apply(true);
-    this.unwatch = this.d.services.rootWatcher?.register(CONNECTORS_DIR, (event) => {
-      if (event.parts?.[0]?.toLowerCase() === STATUS_FILE) return; // our own report
-      if (!this.stopped) this.apply(false);
-    });
+    // status.json and every other write here are the app's own (connectors.ts): the watcher hands over only outside edits.
+    this.unwatch = this.d.services.rootWatcher?.register(CONNECTORS_DIR, () => { if (!this.stopped) this.apply(false); });
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     this.unwatch?.();
     this.unwatch = undefined;
+    this.files.mcp.close();
+    this.files.mail.close();
     for (const handle of this.relistTimers.values()) this.timers.clear(handle);
     this.relistTimers.clear();
     this.mail.stop();
@@ -131,7 +136,7 @@ export class Apps implements AppsService {
   async reconnect(id: string, expected?: { id: string; name: string; transport: 'http'|'stdio'|'mail' }): Promise<ConnectedApp> {
     const item = this.items.get(id);
     if (!item) throw new WorkforceError('not_found', `No connector "${id}" – see <data>/connectors/status.json for the ids.`, { details: { id } });
-    const current = readConnectors(this.d.dataDir);
+    const current = readConnectors(this.files);
     const live = current.connectors.find((connector) => connector.id === id);
     if (!live || current.problems.length || live.fingerprint !== item.connector.fingerprint || live.name !== item.connector.name || live.transport !== item.connector.transport ||
         (expected && (expected.id !== live.id || expected.name !== live.name || expected.transport !== live.transport))) {
@@ -141,7 +146,7 @@ export class Apps implements AppsService {
     this.endSignIn(id);
     await this.connections.retire(id); // a running agent call ends on the old connection
     if (this.items.get(id) !== item) throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
-    const afterRetire = readConnectors(this.d.dataDir).connectors.find((connector) => connector.id === id);
+    const afterRetire = readConnectors(this.files).connectors.find((connector) => connector.id === id);
     if (!afterRetire?.enabled || afterRetire.fingerprint !== item.connector.fingerprint) throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
     await this.attempt(id, { signIn: true });
     const app = this.list().find((entry) => entry.id === id);
@@ -150,7 +155,7 @@ export class Apps implements AppsService {
   }
 
   mutate(mutation: ConnectorMutation): void {
-    try { mutateConnectors(this.d.dataDir, mutation); }
+    try { mutateConnectors(this.files, mutation); }
     catch (error) {
       const message = error instanceof Error ? error.message : 'Connector change was rejected.';
       const code = /change|no longer exists|refresh/i.test(message) ? 'conflict' : 'bad_request';
@@ -160,7 +165,7 @@ export class Apps implements AppsService {
   }
 
   validateAdd(entries: Array<{ name: string; entry: Record<string, unknown> }>): void {
-    try { mutateConnectors(this.d.dataDir, { kind: 'add', entries }, { validateOnly: true }); }
+    try { mutateConnectors(this.files, { kind: 'add', entries }, { validateOnly: true }); }
     catch (error) {
       const message = error instanceof Error ? error.message : 'Connector change was rejected.';
       const code = /change|no longer exists|refresh/i.test(message) ? 'conflict' : 'bad_request';
@@ -180,7 +185,7 @@ export class Apps implements AppsService {
 
   private apply(atStart: boolean): void {
     let read: ReturnType<typeof readConnectors>;
-    try { read = readConnectors(this.d.dataDir); } catch (error) {
+    try { read = readConnectors(this.files); } catch (error) {
       this.d.services.log?.warn('connector files could not be read', { error: error instanceof Error ? error.name : 'error' });
       return;
     }
@@ -430,7 +435,7 @@ export class Apps implements AppsService {
   }
 
   private writeStatus(): void {
-    writeStatus(this.d.dataDir, this.list(), this.problems, this.d.now ? this.d.now() : Date.now());
+    writeStatus(this.d.dataDir, this.list(), this.problems, this.d.now ? this.d.now() : Date.now(), this.files.writes);
   }
 
   private track(work: Promise<unknown>): void {

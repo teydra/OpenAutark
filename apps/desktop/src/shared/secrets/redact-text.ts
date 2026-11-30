@@ -6,13 +6,15 @@
 // is the safety net for secrets the vault never saw.
 
 import { KEY_PATTERNS } from './token-patterns.ts';
+import { isSecretName, SECRET_TEXT_KEY } from './secret-names.ts';
 
-type Replacement = string | ((match: string) => string);
+type Replacement = string | ((match: string, ...groups: string[]) => string);
 
 const RULES: Array<[RegExp, Replacement]> = [
   ...KEY_PATTERNS.map(({ pattern, mark }): [RegExp, Replacement] => [pattern, mark]),
-  [/\b(password|passwd|pwd|passwort|kennwort|secret|token|api[_-]?key|apikey|authorization|client[_-]?secret)(\s*[:=](?!\/\/)\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1$2[redacted]'],
-  [/([?&#](?:token|key|secret|sig|signature|code|access_token|refresh_token|id_token|auth|password)=)[^&\s#]+/gi, '$1[redacted]'],
+  // which names are secret: shared/secrets/secret-names.ts ('app' words in prose, 'address' words in a URL)
+  [new RegExp(`\\b(${SECRET_TEXT_KEY})(\\s*[:=](?!\\/\\/)\\s*)("[^"]*"|'[^']*'|\\S+)`, 'gi'), '$1$2[redacted]'],
+  [/([?&#;])([\w.-]{1,80})=([^&\s#]+)/g, (all: string, mark: string, name: string) => (isSecretName(name, 'address') ? `${mark}${name}=[redacted]` : all)],
   [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[email]'],
   [/\b([A-Za-z]:\\(?:Users|Dokumente und Einstellungen|Documents and Settings)\\)[^\\\s"'<>|]+/gi, '$1[user]'],
   [/(\/(?:Users|home)\/)[^/\s"'<>]+/g, '$1[user]'],
