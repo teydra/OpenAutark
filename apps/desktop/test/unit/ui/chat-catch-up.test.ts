@@ -45,7 +45,7 @@ test('a chat whose preview shows a line this page does not hold: its newest line
   conversations.value = [chat];
   catchUp(chat);
   catchUp(chat); // a second summary while the first ask runs: one ask
-  assert.deepEqual(asked, [{ conversationId: 'cv_a', limit: 10 }]);
+  assert.deepEqual(asked, [{ conversationId: 'cv_a', limit: 20 }]);
   await flush();
   const held = messagesFor('cv_a').value;
   assert.equal(held[held.length - 1].body, 'Here is the plan', 'the chat holds the line its preview shows');
@@ -105,7 +105,7 @@ test('the open chat whose line event was lost: the summary that came anyway brin
   conversations.value = [chat];
   catchUp(chat);
   await flush();
-  assert.deepEqual(asked, [{ conversationId: 'cv_open', limit: 10 }]);
+  assert.deepEqual(asked, [{ conversationId: 'cv_open', limit: 20 }]);
   assert.deepEqual(messagesFor('cv_open').value.map((message) => message.body), ['#1', '#2', 'sent from the phone']);
 
   answer = ({ conversationId }) => [line(conversationId, 1)]; // line 2 and 3 deleted meanwhile, lastSeq stays 4 …

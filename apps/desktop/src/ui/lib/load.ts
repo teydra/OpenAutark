@@ -79,6 +79,8 @@ export interface LoadOptions {
    * while the session is unknown) → asked, and a refusal is an empty list.
    */
   scoped?(method: ScopedSnapshot): boolean;
+  /** Hears the chat list as soon as it answers, while other snapshots may still run; what it throws never fails the load. */
+  chatsListed?(chats: ConversationSummary[]): void;
 }
 
 /** An RPC refusal (RpcError code 'forbidden'), checked by shape so this module stays pure. */
@@ -114,9 +116,11 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
   // Started together with the other calls; allSettled never rejects, so a refusal (or a failed
   // call that ends the load early) leaves no unhandled rejection behind.
   const optional = Promise.allSettled([ask(options, 'accounts.list'), ask(options, 'usage.list')]);
+  const chatList = scoped(options, 'chats.list', CHAT_LIST); // first: a start without a saved copy waits for it (chatsListed)
+  void chatList.then((list) => options.chatsListed?.(list)).catch(() => undefined); // a failed list fails the load below
   const [settings, chats, listed, activity, todos, tasks, uiState] = await Promise.all([
     call('settings.get'),
-    scoped(options, 'chats.list', CHAT_LIST),
+    chatList,
     call('agents.list', { includeArchived: true }),
     scoped(options, 'agents.activity', undefined),
     call('todos.list', { limit: TODO_LIMIT }),

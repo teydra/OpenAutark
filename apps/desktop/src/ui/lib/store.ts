@@ -17,8 +17,9 @@ import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { route } from './router.ts';
-import { isMobile } from './platform.ts';
+import { isMobile, platform } from './platform.ts';
 import { loadSnapshots } from './load.ts';
+import { startChats, storedLastChat } from './start-chats.ts';
 import { can, loadSession, session } from './session.ts';
 import { countNow } from '../../shared/model/todo-later.ts';
 import { loadPeople, personName } from './people.ts';
@@ -211,8 +212,8 @@ export async function loadMessages(conversationId: string): Promise<void> {
   takeNewest(conversationId, await rpc.call('messages.list', { conversationId, limit: PAGE }), PAGE);
 }
 
-/** How many of a chat's newest lines a catch-up asks for. */
-const NEWEST = 10;
+/** How many of a chat's newest lines a catch-up asks for – at a phone's start too (loadAll). */
+const NEWEST = 20;
 const catching = new Set<string>();
 /** The lastSeq a finished ask covered: a newest line that was deleted is not asked for again on every summary. */
 const caught = new Map<string, number>();
@@ -266,7 +267,10 @@ export async function loadModels(refresh = false): Promise<ModelInfo[]> {
 /**
  * Loads every snapshot the shell needs (lib/load.ts) and applies them in one batch. Called on
  * first connect and after reconnects. First asks session.info what this connection may call
- * (lib/session.ts); snapshots it may not read are not asked for (optional ones: only when
+ * (lib/session.ts). Then a phone or browser that may read messages asks the newest lines of the chats the person is
+ * likeliest to open (lib/start-chats.ts; FCMX0UP4 change 1, 30.11.2026) – ahead of the snapshots, from the chats it
+ * already knows (the saved copy's), and from the PC's list as soon as that answers, each chat once; held in memory only,
+ * never awaited (catchUp). Snapshots it may not read are not asked for (optional ones: only when
  * can(); scoped ones: skipped when the session says no, tried while it is unknown). A refused
  * snapshot never sets loadError or blocks `loaded` – it is empty. A failed load (session.info too) keeps every signal
  * as it was (D2, 19.11.2026: the shown data and the session stay) and records loadError. After the batch, without
@@ -278,8 +282,18 @@ export async function loadAll(): Promise<void> {
   retryLoad = undefined;
   try {
     await loadSession(rpc.call);
+    const asked = new Set<string>();
+    const askStartChats = (list: readonly ConversationSummary[]): void => {
+      if (platform === 'desktop' || !can('messages.list')) return;
+      for (const chat of startChats(list, { last: storedLastChat(), open: activeConversationId.peek() })) {
+        if (asked.has(chat.id)) continue;
+        asked.add(chat.id);
+        catchUp(chat);
+      }
+    };
+    askStartChats(conversations.peek());
     void loadPeople(); // F-52: people of the organisation (only when this connection may read them)
-    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method) });
+    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method), chatsListed: askStartChats });
     // Drafts: what this page holds wins (unsaved edits) – but not the device's old copy (pwa/offline-cache.ts): the PC's are newer.
     const fromCopy = cachedAt.peek() !== null;
     const merge = <T>(pc: Record<string, T> | undefined, here: Record<string, T>): Record<string, T> => (fromCopy ? { ...here, ...pc } : { ...pc, ...here });

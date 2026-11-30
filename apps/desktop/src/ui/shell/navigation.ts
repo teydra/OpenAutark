@@ -5,21 +5,18 @@
 import { effect } from '@preact/signals';
 import { navigate } from '../lib/router.ts';
 import { activeConversationId, conversationMap, isMobile } from '../lib/store.ts';
-
-const LAST_KEY = 'wf.lastChat';
+import { LAST_CHAT_KEY, storedLastChat } from '../lib/start-chats.ts';
 
 export function rememberLastChat(): void {
   effect(() => {
     const id = activeConversationId.value;
-    if (id) { try { localStorage.setItem(LAST_KEY, id); } catch { /* ignore */ } }
+    if (id) { try { localStorage.setItem(LAST_CHAT_KEY, id); } catch { /* ignore */ } }
   });
 }
 
 export function lastChatId(): string | null {
-  try {
-    const id = localStorage.getItem(LAST_KEY);
-    return id && conversationMap.value.has(id) ? id : null;
-  } catch { return null; }
+  const id = storedLastChat();
+  return id && conversationMap.value.has(id) ? id : null;
 }
 
 /** Desktop: reopen the last chat. Phone: show the chat list. */
