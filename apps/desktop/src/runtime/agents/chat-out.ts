@@ -21,6 +21,10 @@
 // turn's end joins them to its call line (agents/turn-finish.ts).
 // Quests 20.11.2026: `to="task_…"` is that task's own thread (tasks/thread.ts) – made, or joined, when I write there; an
 // unknown task gets the repair note instead.
+// 30.11.2026 (lost blocks in mid-turn text): words before a tool call that the model API returns only as a summary
+// ('narration', engines/claude/stream.ts) are never scanned or posted – the summary is no block of mine. The running
+// turn is told to write a missing block again; only when it cannot be told, the next turn is (untold). Neither counts
+// as having addressed a chat, so the closing text still answers the person.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { isTaskThread, type Message } from '../../shared/model/chat.ts';
@@ -87,6 +91,9 @@ export const notMemberNote = (id: string) => `My <chat to="${id}"> block was not
 /** The repair note of a block whose to= holds no chat id the outbox can read. */
 const UNREADABLE_NOTE = 'My <chat> block was not posted: its to= names no chat id in straight quotes (to="ch_…").';
 
+/** The line about mid-turn words that arrived only as a summary (the running turn, else the next one, reads it). */
+export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only as the model API\'s summary: nobody saw it, and no <chat> block in it was posted. If it held one that is not in its chat, I write that block again in my closing text, after my last tool call.';
+
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
 
@@ -96,6 +103,8 @@ export class ChatOutbox {
   readonly posted: string[] = [];
   /** One-line notes about blocks that were not posted. */
   readonly notes: string[] = [];
+  /** Lines for the next turn that the running one could not be told; no part of `addressed`. */
+  readonly untold: string[] = [];
   /** The blocks to the call's chat (`skip`) it left out, in order – also those of a mid-turn text; the turn's end joins them to its call line. */
   readonly held: ChatBlock[] = [];
   private readonly seen = new Set<string>();
@@ -112,8 +121,8 @@ export class ChatOutbox {
   private readonly runId: string;
   /** A call's chat: its blocks are spoken with the call's answer at the end, never posted on their own. */
   private readonly skip?: string;
-  /** Tells the running turn about a mid-turn block that was not posted (engine.steer); absent: the repair note only. */
-  private tell?: (line: string) => void;
+  /** Tells the running turn about a mid-turn block that was not posted (engine.steer; false: it takes no line); absent: the repair note only. */
+  private tell?: (line: string) => unknown;
 
   constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string }) {
     this.services = services;
@@ -128,7 +137,7 @@ export class ChatOutbox {
   }
 
   /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
-  attach(tell?: (line: string) => void): void {
+  attach(tell?: (line: string) => unknown): void {
     this.tell = tell;
     this.buffer = '';
   }
@@ -166,6 +175,16 @@ export class ChatOutbox {
     if (!chatBlocks(left).open) return;
     const to = chatBlocks(left, { final: true }).blocks.at(-1)?.to ?? [];
     this.note(`My <chat to="${to.join(' ')}"> block was cut off when the turn ended and was not posted.`);
+  }
+
+  /** Mid-turn words arrived only as a summary: said in the run log and to the running turn, never posted from it. */
+  unseen(): void {
+    const tell = this.tell;
+    const later = () => { if (!this.untold.includes(UNSEEN_NOTE)) this.untold.push(UNSEEN_NOTE); };
+    this.record(UNSEEN_NOTE, 'mid-turn text arrived only as a summary');
+    this.queue = this.queue.then(async () => {
+      if (!tell || (await tell(`[chat delivery] ${UNSEEN_NOTE}`)) === false) later();
+    }).catch(later);
   }
 
   /** Waits for every post started so far. */
@@ -242,8 +261,13 @@ export class ChatOutbox {
   private note(line: string, live = false): void {
     this.notes.push(line);
     if (live && this.tell) { try { this.tell(`[chat delivery] ${line}`); } catch { /* the repair note stays */ } }
+    this.record(line, 'chat block not posted');
+  }
+
+  /** The line in the run log and the app's log. */
+  private record(line: string, event: string): void {
     try { this.services.runs.item(this.runId, { kind: 'note', data: { chatOut: line }, effectStatus: 'none' }); } catch { /* the log line below stays */ }
-    this.services.log.info('chat block not posted', { runId: this.runId, note: line });
+    this.services.log.info(event, { runId: this.runId, note: line });
   }
 }
 

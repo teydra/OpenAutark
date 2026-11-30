@@ -118,6 +118,9 @@ export type EngineEvent =
   // The block ended; `text` (when given) is the engine's authoritative full text of that block.
   // `signature`: Claude's signature of that thinking block.
   | { type: 'reasoning_end'; id?: string; text?: string; signature?: string }
+  // 30.11.2026: words the model wrote before a tool call came back only as the model API's summary (Claude Code
+  // `narration_block_indexes`, a thinking block): no 'text' event carries them, so no <chat> block in them posts.
+  | { type: 'narration' }
   | { type: 'plan'; steps: Array<{ text: string; status: 'pending' | 'active' | 'done' }> }
   // own = engine-native tool; `title` = the engine's own human line for the call (ACP), when it has one;
   // `nested` (B-049 F9): a call a code-mode script runs inside one engine call (Codex `exec`) – the model sees only the

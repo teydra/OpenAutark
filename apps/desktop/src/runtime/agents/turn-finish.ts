@@ -205,11 +205,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     });
     // 30.11.2026 (feedback 80A52336): a turn without any text while a person's line awaited it sends nothing – the next one is told.
     const silent = awaited && !answer.trim() && !files.length && !saidThisRun(services, { runId: request.runId, agentId, chatId: awaited }) ? awaited : undefined;
-    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(mimicked ? [MIMICKED_NOTE] : []), ...(silent ? [silentNote(silent)] : [])]);
+    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : []), ...(silent ? [silentNote(silent)] : [])]);
   } else {
     // 30.11.2026: what did not arrive in this turn is told on the next one here too, a block cut off mid-way included.
     out?.cut();
-    saveRepairNotes(services, agentId, thread, out?.notes ?? []);
+    saveRepairNotes(services, agentId, thread, [...(out?.notes ?? []), ...(out?.untold ?? [])]);
     const partial = chatBlocks(attempt.streamed, { final: true }).rest;
     answer = attempt.streamed;
     const files = result.files ?? [];

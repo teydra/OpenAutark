@@ -136,7 +136,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // 17.11.2026 (BEFUND-RUNTIME-JAN §1): a fresh stream buffer per attempt; a mid-turn block that did not arrive is told to
   // this running turn at once (its next model request reads the line), not only to the next turn.
   const steer = turn.engine.steer?.bind(turn.engine);
-  out?.attach(steer ? (line) => { steer(request.runId, line).catch(() => false); } : undefined);
+  out?.attach(steer ? (line) => steer(request.runId, line).catch(() => false) : undefined);
   // B-044: the engine and our calls run on the watch's signal (the turn's own abort, or the stall cut).
   const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal });
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
@@ -208,6 +208,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
         case 'reasoning_end':
           thoughts.end(event.id, event.text);
           break;
+        case 'narration': out?.unseen(); break; // words before a tool call that arrived only as a summary
         case 'commentary':
           thoughts.close();
           if (event.text.trim()) {

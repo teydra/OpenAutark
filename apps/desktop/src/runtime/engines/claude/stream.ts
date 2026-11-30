@@ -17,6 +17,9 @@
 // task id – not an ambient one, a watcher the CLI counts as no activity, nor an awaited one, whose report goes into the
 // call that waits for it; system/task_updated with patch.is_backgrounded moves a task in or out; system/task_notification
 // deletes it), each change also a 'background' event; engine.ts lets the turn last while one runs.
+// 30.11.2026 (lost <chat> blocks): Sonnet 5.5 and Opus 5.5 can return the words before a tool call as a thinking block
+// holding only the API's summary; the CLI lists it in the assistant frame's `narration_block_indexes` – a 'narration'
+// event each, once per block (the words themselves never arrive).
 // Final text excludes main-thread updates before tools (emitted as commentary);
 // subagent lines (`parent_tool_use_id` set) never reach the answer, the live text or the usage.
 // Never: spawns processes or writes to stdin.
@@ -102,6 +105,7 @@ export class ClaudeStreamParser {
   private readonly fullThinking = new Set<string>(); // thinking blocks taken from full messages (the CLI may repeat a message)
   private readonly tools = new Map<string, string>(); // tool_use id → name
   private readonly answered = new Set<string>(); // message id + text: a block repeated by the CLI counts once
+  private readonly narrated = new Set<string>(); // message id + signature: a repeated narration block counts once
   private hadCommentary = false;
   private readonly quietTasks = new Set<string>(); // B-080: ambient or awaited task ids – never background work of the turn
 
@@ -185,9 +189,14 @@ export class ClaudeStreamParser {
         const msg = isRecord(message.message) ? message.message : {};
         const content = Array.isArray(msg.content) ? msg.content : [];
         if (!sub && typeof message.error === 'string' && message.error) s.assistantError = message.error.slice(0, 80);
+        const narration: unknown[] = Array.isArray(message.narration_block_indexes) ? message.narration_block_indexes : [];
         for (const [index, block] of content.entries()) {
           if (!isRecord(block)) continue;
           if (block.type === 'thinking') {
+            if (!sub && narration.includes(index)) {
+              const seen = `${str(msg.id) ?? ''}\u0000${str(block.signature) ?? index}`;
+              if (!this.narrated.has(seen)) { this.narrated.add(seen); this.emit({ type: 'narration' }); }
+            }
             // D5 fallback: a thinking block that arrived only in the full message (no partial deltas).
             // Current models may omit the text (empty thinking): nothing is shown then, never a fake.
             const text = typeof block.thinking === 'string' ? block.thinking : '';
