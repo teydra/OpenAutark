@@ -411,6 +411,13 @@ certificate. Size XL (~+1,500/−5,000 across three languages). Risk high (every
 prompt legend + one STATUS.md line per link state (`root/status.ts`), `devices.list` (numbers, `commOnly`, homes, lease),
 tool gate for `commOnly`, skill text "devices": when an agent's only home is a PC that may go off, add a second home or ask
 the person. Size S/M. Risk low. Collides: `context/environment.ts`, `root/status.ts` (other session).
+*Built 30.11.2026:* one check `devices/comm-only.ts` that every door asks – a tool call (`tools/placement.ts` place, this
+device or the target PC), a turn (`agents/dispatcher.ts` pump: the wakes wait, `numbers.changed` resumes them), an agent's
+place (`org/service.ts`: a move, a new home, a hire) and the flag (`company` setCommOnly: refused with the agents' names,
+one without a device counted on the device that made it); `devices/agent-homes.ts` – where each agent runs (the row's
+device = P6c's lease) and is at home – feeds `devices.list` (`agents`, `homeFor`, `commOnly`, `oneHome`) and STATUS.md's
+Devices part (`root/status-devices.ts`: one line per device by number, linked / waiting / outdated / removed since a UTC
+time, and a communication-only device an agent still runs on). Skill text: app-guide › Devices, system-doctor.
 
 ## 6. Open questions for the owner (with my recommendation)
 

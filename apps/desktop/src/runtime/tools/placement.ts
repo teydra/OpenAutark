@@ -9,7 +9,8 @@
 // B-075 (owner 04.11.2026: an agent could not reach "Company 2"): any call may carry `company` – another company on this
 // PC by its name or folder from companies.list (tools.call declares it beside the target's arguments; no tool schema
 // grows) – and then runs in that company's runtime (registry.ts forwards it, its effect journaled as external; it refuses
-// there where the person is an employee: builtin/companies.ts).
+// there where the person is an employee: builtin/companies.ts). identity-sync P9 (30.11.2026): no call runs on a device
+// that is communication only – another PC or this one (devices/comm-only.ts).
 // Owns: these rules and texts. Never: runs a tool, forwards a call to a revoked, unknown or non-PC device, or names a
 // company that is not in this PC's company folders.
 
@@ -19,6 +20,7 @@ import type { ActionDescription, ToolContext, ToolDef } from './types.ts';
 import { DEVICE_ARG, DEVICE_PROPERTY } from './types.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import { toolRefusal } from '../devices/comm-only.ts';
 
 /** A PC a call runs on. `id` is undefined only for this PC while its own id is unknown. */
 export interface DeviceTarget { id?: string; name: string; self: boolean }
@@ -53,10 +55,18 @@ export function resolveDevice(services: RuntimeServices, value: unknown): Device
 }
 
 /**
- * Where a remote tool runs: the `device` argument (stripped from the input the tool sees) or the
- * context's default (the agent's home device). Sets ctx.deviceId; `target` is set only for another PC.
+ * Where a tool runs: a remote tool's `device` argument (stripped from the input the tool sees) or the context's default
+ * (the agent's home device); every other tool here. Sets ctx.deviceId; `target` is set only for another PC. identity-sync
+ * P9: refused when that device – another PC or this one – is communication only (devices/comm-only.ts names it).
  */
 export function place(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): { input: Record<string, unknown>; target?: DeviceTarget } | { error: string } {
+  const placed = placeOn(services, tool, args, ctx);
+  if ('error' in placed) return placed;
+  const refused = toolRefusal(services.db, placed.target?.id); // no target: this device
+  return refused ? { error: refused } : placed;
+}
+
+function placeOn(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): { input: Record<string, unknown>; target?: DeviceTarget } | { error: string } {
   if (!tool.remote) return { input: args };
   const { [DEVICE_ARG]: wanted, ...input } = args;
   if (wanted !== undefined) {

@@ -5,6 +5,8 @@
 // tells how to read and repair from it. Built like the README writer (root/readme.ts): a pure text builder, written
 // only when the text changed, as the app's own write, gathered for GATHER_MS after a bus event or a new log problem.
 // Einfach-Runde 29.11.2026: one facts function (statusFacts) feeds both the page and the prompt line – never a second check.
+// identity-sync P9 (30.11.2026): the Devices part – one line per device of the company with its link state and since when,
+// and a communication-only device an agent still runs on (root/status-devices.ts) – stands where "Linked PCs" stood.
 // Owns: the facts' gathering from existing signals, the lines' words, the page's text, when it is written.
 // Never: a token, secret or account e-mail (labels go through cleanLabel), a check of its own that costs more than a read,
 // a throw out of the writer (a failure logs one warn), or a watcher owner.
@@ -28,7 +30,7 @@ import { cleanLabel, holdState } from '../accounts/plan-hold.ts';
 import { profileZone } from '../context/time.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { linkedPhones } from '../phone/linked.ts';
-import { linkQuality } from '../devices/link-quality.ts';
+import { commOnlyHomes, deviceFacts, deviceLines, type CommOnlyHome, type DeviceFact } from './status-devices.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
@@ -52,8 +54,10 @@ export interface StatusLine { word: StatusWord; part: string; reason: string }
 export interface StatusFacts {
   engines?: Array<{ name: string; state: AccountState; hold?: string }>;
   retries?: number;
-  /** `outdated`: below the version floor (identity-sync P2, devices/floor.ts) – with its version when known ('' unknown). */
-  pcs?: Array<{ name: string; online: boolean; rttMs?: number; slow?: boolean; outdated?: string }>;
+  /** identity-sync P9: the other devices of the company, each with its link state and since when (root/status-devices.ts). */
+  devices?: DeviceFact[];
+  /** P9: communication-only devices an agent still runs on (no turn starts for it there). */
+  commOnlyHomes?: CommOnlyHome[];
   meeting?: { status: RelayState['status']; error?: string; held?: 'quota' | 'off' };
   phones?: Array<{ name: string; via: 'app' | 'adb'; use?: 'on' | 'off' | 'away'; pc?: string }>;
   apps?: Array<{ name: string; status: AppStatus; error?: string }>;
@@ -98,19 +102,6 @@ function engineLines(engines: NonNullable<StatusFacts['engines']>): StatusLine[]
   return fold(part, bad, okNames, (list) => `${list} signed in`);
 }
 
-function pcLines(pcs: NonNullable<StatusFacts['pcs']>): StatusLine[] {
-  const part = 'Linked PCs';
-  const okNames: string[] = [];
-  const bad: StatusLine[] = [];
-  for (const pc of pcs) {
-    if (pc.outdated !== undefined) bad.push(line('needs you', part, `${pc.name}: runs ${pc.outdated ? `Autark ${pc.outdated}` : 'an older Autark'}, below the version floor – it links only for its update; update it (Settings › Devices › Update, or on that PC)`));
-    else if (!pc.online) bad.push(line('waits', part, `${pc.name}: offline – work for it waits until it is back`));
-    else if (pc.slow) bad.push(line('fallback', part, `${pc.name}: online, slow link (${pc.rttMs} ms) – calls take longer`));
-    else okNames.push(`${pc.name}${pc.rttMs !== undefined ? ` (${pc.rttMs} ms)` : ''}`);
-  }
-  return fold(part, bad, okNames, (list) => `online: ${list}`);
-}
-
 function meetingLine(meeting: NonNullable<StatusFacts['meeting']>): StatusLine {
   const part = 'Meeting server';
   if (meeting.status === 'connected') return meeting.held ? line('fallback', part, `connected, its fallback tunnel is ${meeting.held === 'quota' ? 'used up for today' : 'switched off'} – direct links go on`) : line('ok', part, 'connected');
@@ -127,8 +118,7 @@ function phoneLines(phones: NonNullable<StatusFacts['phones']>): StatusLine[] {
     if (phone.via === 'adb') okNames.push(`${phone.name} (ADB${phone.pc ? `, on ${phone.pc}` : ''})`);
     else if (phone.pc) okNames.push(`${phone.name} (on ${phone.pc})`);
     else if (phone.use === 'off') bad.push(line('needs you', part, `${phone.name}: phone use is off – the person turns it on in the app`));
-    else if (phone.use === 'away') bad.push(line('waits', part, `${phone.name}: not connected right now`));
-    else okNames.push(`${phone.name} (phone use on)`);
+    else if (phone.use !== 'away') okNames.push(`${phone.name} (phone use on)`); // P9: one not connected is the Devices part's "waiting"
   }
   return fold(part, bad, okNames, (list) => `linked: ${list}`);
 }
@@ -173,7 +163,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.boot) out.push(bootLine(facts.boot));
   if (facts.engines) out.push(...engineLines(facts.engines));
   if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'wake')} – each runs again by itself`) : line('ok', 'Work waiting to retry', 'none'));
-  if (facts.pcs?.length) out.push(...pcLines(facts.pcs));
+  if (facts.devices?.length || facts.commOnlyHomes?.length) out.push(...deviceLines(facts.devices ?? [], facts.commOnlyHomes));
   if (facts.meeting) out.push(meetingLine(facts.meeting));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
   if (facts.apps?.length) out.push(...appLines(facts.apps));
@@ -261,13 +251,8 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   // Einfach-Runde 2 point 3: work waiting by itself – a turn's wake that went back (agents/dispatch-runs.ts) and a due wake the
   // account gate holds while no account can run a turn (agents/dispatch-gate.ts); the engine lines above say until when.
   facts.retries = quiet(() => Number(s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wakes WHERE claimed_at IS NULL AND (attempts > 0 OR due_at <= ?)', [s.clock.now()])?.n ?? 0));
-  facts.pcs = quiet(() => s.devices.list()
-    .filter((device) => device.kind === 'pc' && !device.self && !device.revokedAt && device.status !== 'revoked' && device.status !== 'pairing')
-    .map((device) => {
-      const online = s.devices.online(device.id);
-      const link = online ? linkQuality(device.id, now) : undefined;
-      return { name: cleanLabel(device.name), online, ...(link ? { rttMs: link.rttMs, ...(link.slow ? { slow: true } : {}) } : {}), ...(device.outdated ? { outdated: (device.outdated.version ?? '').replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 40) } : {}) };
-    }));
+  facts.devices = quiet(() => deviceFacts(s, now)); // identity-sync P9: one line per device, its link state and since when
+  facts.commOnlyHomes = quiet(() => { const homes = commOnlyHomes(s); return homes.length ? homes : undefined; });
   const relay = quiet(() => sources.relay?.());
   if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}) };
   facts.phones = quiet(() => linkedPhones(s).map((phone) => ({ name: cleanLabel(phone.name), via: phone.via, ...(phone.use ? { use: phone.use } : {}), ...(phone.pc ? { pc: cleanLabel(phone.pc) } : {}) })));
@@ -294,7 +279,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
 }
 
 /** Bus events that can change a line (run.upserted only when the run failed or was interrupted). */
-const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'relay.updated', 'pwa.updated', 'bridge.upserted', 'apps.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted']);
+const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'numbers.changed', 'agent.upserted', 'relay.updated', 'pwa.updated', 'bridge.upserted', 'apps.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted']);
 const FAIL_WARN = 'STATUS.md not written';
 
 export interface StatusMapDeps {

@@ -8,7 +8,7 @@ metadata:
 
 # How this app works
 
-Facts about the Autark app: its files, settings and tools. What is connected right now: `app.status`.
+Facts about the Autark app: its files, settings and tools; what is connected now: `app.status`.
 
 ## The idea
 One person runs an AI company; the person is the CEO. The first agent is their personal manager – their right hand and
@@ -94,10 +94,10 @@ References are the person's own words, reasons and corrections ("Remember why…
 would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
-- Other PCs and phones connect in Settings › Devices (I link a PC with `devices.connect` and its Remote ID;
-  skill `phone-access`); agents then use their models, browser, screen and files.
-  `devices.send_file` moves a file between PCs.
-  `shell.exec` with `device` runs a command in a linked PC's terminal (an engine with its own shell: via `tools.call`).
+- A device joins with the Company ID or a person's My ID (Settings › Devices; `devices.connect`; skill `phone-access`).
+  My environment's legend numbers users and devices; `device: <n>` runs a tool on that PC, `devices.send_file` moves a
+  file there. A communication-only device runs no tools or agents. An agent at home on one PC only waits while it is
+  off: I add a second home (`agents.update` homes) or ask the person.
 - I operate desktop apps through UI Automation first, keyboard second, pointer last, and verify every step; when
   the person uses mouse or keyboard, I wait. I have my own browser profile whose logins persist and my own
   area on my agent page (space `agent:<id>` in side-tabs.json; `browser.show` with `where: 'agent'` puts a page there),
