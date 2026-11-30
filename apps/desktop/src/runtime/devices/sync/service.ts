@@ -5,11 +5,12 @@
 // tombstones.ts; receipts.ts) – on the mesh methods sync.have, sync.units, sync.seen and sync.wakes, open to every link
 // (access decides by user, never by link). It runs while the numbers island knows this device and at least one other;
 // before (no numbers yet) it waits and says so once.
-// Not yet units (6b): sync.secret (secrets.ts), sync.file (files.ts with the settings and stored files' bytes), sync.login
-// (logins.ts) and sync.reading (readings.ts) – both open to every PC that shares a plan (plan-peers.ts) –, sync.tabs
-// (tabs.ts), files.path (paths.ts) and tabs.position (positions.ts), sync.roster and device.sibling (roster.ts), sync.live
-// and sync.live.cancel (live.ts), sync.ledger (ledger.ts) and sync.share (share.ts). Their catch-up still runs at link-up
-// and every REFRESH_MS (`linkUps`, `rhythm`, 'sync.round'); the waiting wakes go after their secrets and logins.
+// Secrets are units too (kinds/secrets.ts, P6b). Not yet units (rest of 6b): sync.file (files.ts with the settings and
+// stored files' bytes), sync.login (logins.ts) and sync.reading (readings.ts) – both open to every PC that shares a plan
+// (plan-peers.ts) –, sync.tabs (tabs.ts), files.path (paths.ts) and tabs.position (positions.ts), sync.roster and
+// device.sibling (roster.ts), sync.live and sync.live.cancel (live.ts), sync.ledger (ledger.ts) and sync.share (share.ts).
+// Their catch-up still runs at link-up and every REFRESH_MS (`linkUps`, `rhythm`, 'sync.round'); the waiting wakes go
+// after their logins and after the units' link-up (wakes.ts).
 // Owns: this wiring and the remaining catch-up order. Never: decides what a link carries (access.ts) or logs content.
 
 import type { RuntimeServices } from '../../contracts.ts';
@@ -23,7 +24,6 @@ import { LoginSync } from './logins.ts';
 import { READING_METHOD, ReadingSync } from './readings.ts';
 import { RemotePaths } from './paths.ts';
 import { tabPositions } from './positions.ts';
-import { SecretSync } from './secrets.ts';
 import { Stamps } from './stamps.ts';
 import { RosterSync, type RosterMesh } from './roster.ts';
 import { placeSchedules } from './tables.ts';
@@ -43,6 +43,7 @@ import { HAVE_METHOD, SEEN_METHOD, SyncEngine, UNITS_METHOD } from './engine.ts'
 import { receiveHave, receiveSeen, receiveUnits } from './apply.ts';
 import { numberKinds } from './kinds/numbers.ts';
 import { rowKinds } from './kinds/rows.ts';
+import { secretKind } from './kinds/secrets.ts';
 import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
 import { sweepTombstones } from './tombstones.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -77,7 +78,8 @@ export interface LinkUpParts {
   wakes?: { resume(peer: string): void };
   /** The agents' records (their own cursor and tick: at link-up only). */
   ledger?: Pick<LedgerSync, 'catchUp'>;
-  secrets: Pick<SecretSync, 'catchUp'>;
+  /** A part whose completion moves the 'rows' cursor (none in the app since secrets are units, kinds/secrets.ts; linkUps goes with the rest of 6b). */
+  secrets?: { catchUp(peer: string, since: number | undefined): Promise<boolean> };
   logins: Pick<LoginSync, 'catchUp'>;
   /** A plan's limit readings (22.11.2026: every PC shows the newest one). */
   readings?: Pick<ReadingSync, 'catchUp'>;
@@ -114,7 +116,7 @@ export function linkUps(s: Pick<RuntimeServices, 'clock' | 'log'>, stamps: Pick<
       async () => parts.roster?.linkUp(peer, again).catch((error: unknown) => s.log.warn('roster not exchanged', { peer, error: errorText(error) })), // small, first: my devices know each other at once
       () => parts.tabs.catchUp(peer), // every space, every time: small, and a PC that joined has the pane at once
       async () => { if (!again) await parts.ledger?.catchUp(peer); }, // before the wakes
-      async () => { rows = (await parts.secrets.catchUp(peer, since)) && rows; }, // small, before the wakes: an API key travels as a secret
+      async () => { if (parts.secrets) rows = (await parts.secrets.catchUp(peer, since)) && rows; },
       () => parts.logins.catchUp(peer, again), // before the wakes, which may need it
       async () => parts.readings?.catchUp(peer, again), // small: the plans' newest numbers
       async () => parts.share?.catchUp(peer, again).catch((error: unknown) => s.log.warn('homes not shared', { peer, error: errorText(error) })), // before the wakes: a woken turn may open a page
@@ -178,7 +180,7 @@ export function round(s: Pick<RuntimeServices, 'bus' | 'log'>, run: (peer: strin
 export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['register']): { engine: SyncEngine; wakes: WakeHandOver; refresh(): void; stop(): void } | undefined {
   const numbers = s.numbers;
   if (!numbers) { s.log.warn('sync waits: the numbers island is not wired'); return undefined; }
-  const engine = new SyncEngine(s, numbers, [...numberKinds(s, numbers), ...rowKinds(s)]);
+  const engine = new SyncEngine(s, numbers, [...numberKinds(s, numbers), ...rowKinds(s), ...(s.secrets ? [secretKind(s)] : [])]);
   const wakes = new WakeHandOver(s, engine);
   engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
   register(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from), EVERY_LINK);
@@ -216,7 +218,6 @@ export function startSync(input: SyncInput): Sync {
   const units = startEngine(s, mesh.register.bind(mesh));
   const ledger = new LedgerSync(s, noteMove);
   const share = new ShareSync(s);
-  const secrets = new SecretSync(s, stamps);
   const files = new FileSync(s, stamps);
   const logins = new LoginSync(s);
   const readings = new ReadingSync(s);
@@ -226,7 +227,6 @@ export function startSync(input: SyncInput): Sync {
   const roster = add && revoke && selfInfo ? new RosterSync(s, { register: mesh.register.bind(mesh), add: add.bind(mesh), revoke: revoke.bind(mesh), selfInfo: selfInfo.bind(mesh) }) : undefined;
   mesh.register(LEDGER_METHOD, (params, from) => ledger.receive(params, from), ['ceo', 'employer']); // Konrad 26.11.2026: from my employer only its moved agents' records (ledger.ts)
   mesh.register(SHARE_METHOD, (params, from) => share.receive(params, from), ['ceo']);
-  mesh.register('sync.secret', (params, from) => secrets.receive(params, from));
   mesh.register('sync.file', (params, from) => files.receive(params, from));
   mesh.register('sync.login', (params, from) => logins.receive(params, from), EVERY_LINK); // only plans that PC shares (plan-peers.ts)
   mesh.register(READING_METHOD, (params, from) => readings.receive(params, from), EVERY_LINK);
@@ -248,14 +248,14 @@ export function startSync(input: SyncInput): Sync {
   const refresh = () => {
     const linked = links(s.db).length > 0;
     if (linked && !detach) {
-      const offs = [ledger.attach(), share.attach(), secrets.attach(), files.attach(input.tap), logins.attach(), readings.attach(), tabs.attach(), ...(roster ? [roster.attach()] : []), ...(live ? [live.attach()] : [])];
+      const offs = [ledger.attach(), share.attach(), files.attach(input.tap), logins.attach(), readings.attach(), tabs.attach(), ...(roster ? [roster.attach()] : []), ...(live ? [live.attach()] : [])];
       detach = () => { for (const off of offs) off(); };
     } else if (!linked && detach) {
       detach();
       detach = undefined;
     }
   };
-  const run = linkUps(s, stamps, { roster, tabs, wakes: units?.wakes, ledger, secrets, logins, readings, share, files }, (peer) => online.has(peer));
+  const run = linkUps(s, stamps, { roster, tabs, wakes: units?.wakes, ledger, logins, readings, share, files }, (peer) => online.has(peer));
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping (link-quality.ts)
   const each = round(s, run);
   const beat = rhythm(() => [...online], (peer) => { measure(peer); each(peer); });

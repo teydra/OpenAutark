@@ -10,7 +10,7 @@ declare module '../api/methods.ts' {
      * members whose device holds it (an agent where it runs, a person on any of their devices). A line this device does
      * not know as synced is left out.
      */
-    'messages.receipts': { params: { conversationId: string; ids: string[] }; result: Record<string, { on: string[]; members: string[] }> };
+    'sync.receipts': { params: { conversationId: string; ids: string[] }; result: Record<string, { on: string[]; members: string[] }> };
   }
 }
 

@@ -1,7 +1,8 @@
 // What a kind of unit tells the version-vector sync (identity-sync §3.5, P6): how its state is read as it leaves this
 // device, written when an arriving change wins, removed, announced, and which local events name a changed unit. Every
 // synced thing is a kind – users and devices (numbers.ts), the rows of the shared tables (rows.ts), the owner's read marks
-// (rows.ts 'reads') – so the engine has one way to stamp, select, send and apply them all.
+// (rows.ts 'reads'), the secrets (secrets.ts, read and written through the keychain) – so the engine has one way to stamp,
+// select, send and apply them all.
 // Owns: the kind contract and the wire form of a unit. Never: versions, vectors or access (units.ts, vector.ts, access.ts).
 
 import type { RuntimeServices } from '../../../contracts.ts';
@@ -28,13 +29,21 @@ export interface Wire {
 /** A linked device as the sync sees it: its mesh id, its number and its user. */
 export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 
-/** How a winning change is written: `first` – part of a first link-up's history; `from` – the device it came from. */
-export interface Ctx { s: RuntimeServices; first: boolean; from: Peer }
+/**
+ * How a winning change is written: `first` – part of a first link-up's history; `from` – the device it came from; `at`
+ * – the arriving change's time; `local` – the version here it replaces (none: the unit is new here).
+ */
+export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; local?: { v: Stamp; at: number } }
 
 export interface Kind {
   name: string;
+  /**
+   * The kind reads and writes asynchronously (a secret's value through the keychain): `read` and `write` return promises,
+   * its writes run outside a transaction and one change of a unit is looked at a time.
+   */
+  async?: true;
   /** The unit's state as it leaves this device; undefined: not here, or it stays here. */
-  read(key: string): State | undefined;
+  read(key: string): State | undefined | Promise<State | undefined>;
   /** What of a state counts as a change (default: all of it). */
   compared?(state: State): unknown;
   /** Whether the unit is here at all (a row that stays here still is). */
@@ -42,7 +51,7 @@ export interface Kind {
   /** Every key here – the first stamping of what was here before the sync. */
   keys(): string[];
   /** Writes a change that won here; true when a reference it names is not here yet (it was left out). Throws: not applied. */
-  write(key: string, state: State, ctx: Ctx, existed: boolean): boolean | void;
+  write(key: string, state: State, ctx: Ctx, existed: boolean): boolean | void | Promise<boolean | void>;
   /** Removes the unit (a removal that won here). */
   drop(key: string, ctx: Ctx): void;
   /** The service event after a write. */

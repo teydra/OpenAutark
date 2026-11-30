@@ -1,7 +1,8 @@
 // Who may have and who may change which unit (identity-sync §3.2/§3.5, P6) – decided by users, never by the device or the
 // link: `mayHave(kind, unit, to)` – a CEO user everything; a member their chats (from their join, or the whole history when
 // the chat shares it), their messages and tasks, every agent, the plans shared with the whole company (plan-peers.ts),
-// and the names of users and devices (the numbers lists); a person's own devices the same as each other. `inWindow`: a
+// and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
+// secrets only CEO users' PCs (never a phone, never a member's device). `inWindow`: a
 // phone or browser keeps a window (recent lines, open tasks, people, devices) – older lines come by RPC (P8).
 // `claimable`: a device that holds only part of what the receiver may have claims only its own sources ("with these you
 // have everything I have" would hand the receiver an incomplete vector otherwise): a phone its own device's, a member's
@@ -63,6 +64,7 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, 
   if (windowed(to.device) && !inWindow(wire.k, wire.s, s.clock.now())) return false;
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === 'reads') return same(self, to); // the owner's read marks: their own devices only (B-078)
+  if (wire.k === 'secrets') return ceo(self.user) && ceo(to.user) && !windowed(to.device); // the company's secrets: between CEO users' PCs only
   const table = TABLE.get(wire.k);
   if (!table) return false;
   if (same(self, to)) return true; // a person's own devices hold the same
@@ -109,6 +111,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): T
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
   const table = TABLE.get(wire.k);
   if (wire.k === 'reads') return same(self, from) ? { wire, moves, scoped: false } : undefined;
+  if (wire.k === 'secrets') return ceo(self.user) && ceo(from.user) && !windowed(from.device) ? { wire, moves, scoped: false } : undefined;
   if (!table) return undefined;
   if (same(self, from)) {
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from

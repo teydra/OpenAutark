@@ -2017,8 +2017,10 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   `apply.ts`, `units.ts`, `vector.ts`, `access.ts`, `backfill.ts`, `wakes.ts`, `tombstones.ts`, `receipts.ts`, `kinds/*`;
   migration 122): one mechanism for every unit. A **unit** is `(kind, key) → state` – the users and devices of the
   numbers island (`kinds/numbers.ts`, through the `Numbers` door: `put`, `numbers.changed`), the rows of the shared tables
-  (`kinds/rows.ts` over `tables.ts`) and the owner's read marks per chat (`reads`, merged by the furthest, never an edit of
-  the chat). `sync_units` holds the newest change per unit – its stamp `u.d.c` (`shared/stamp.ts`), its `at`, removal
+  (`kinds/rows.ts` over `tables.ts`), the owner's read marks per chat (`reads`, merged by the furthest, never an edit of
+  the chat) and the secrets (P6b, `kinds/secrets.ts`: a single secret or a whole group, its values decrypted when read and
+  travelling only inside the mesh channel between CEO users' PCs; a change is the metadata or a hash of the stored ciphers,
+  never a value; a kind read and written through the keychain, `Kind.async`). `sync_units` holds the newest change per unit – its stamp `u.d.c` (`shared/stamp.ts`), its `at`, removal
   (`gone`, a tombstone) and the hash of its state; the state stays in its own table. A local change (the services' events)
   whose state changed takes `numbers.next()` and an `at` past the old one and goes at once (gathered `FLUSH_MS`) to every
   linked device whose user may have it, through one ordered queue per device. `sync_seen` holds the **version vectors**
@@ -2029,11 +2031,12 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   nothing and the next link-up resends from the vector (equal versions are skipped). After the claim the link is steady:
   every push carries the claim of the moment it was gathered. A device that holds only part of what the receiver may have
   claims only its own sources (a phone its device's, a member's device its user's – `access.ts claimable`). **Conflict**:
-  `compareVersions` – the newer `at`, then the larger stamp. A unit that cannot be applied is answered as failed and no
+  `compareVersions` – the newer `at`, then the larger stamp; two versions from before the sync (both at 0) go to the device
+  that came first (`apply.ts arrivingOrder` – the company's state over a joiner's; a secret that differs stays beside it under a new id). A unit that cannot be applied is answered as failed and no
   claim raises its source past it until it is here (`engine.holes`), so the next link-up brings it again – nothing is
   dropped silently. **The vector is the receipt**: every answer carries the receiver's vector, vectors are passed on
   (`sync.seen`), and a chat line is on device n when n's vector holds its stamp – the chat's second tick
-  (`messages.receipts`, `ui/chat/line-receipts.ts`, the devices' names in its title). **Tombstones** go once every device
+  (`sync.receipts`, `ui/chat/line-receipts.ts`, the devices' names in its title). **Tombstones** go once every device
   that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
   by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,
   the company-wide plans, and the users and devices lists – in their own terms until P4 numbers the rows (the perspective
@@ -2045,7 +2048,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   (`wakes.ts`, `sync.wakes`) – never ahead of the line they are for. A row written without its event (an import, a
   repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
-  start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.secret`, `sync.file`, `sync.login`, `sync.reading`, `sync.live`; listeners
+  start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.file`, `sync.login`, `sync.reading`, `sync.live`; listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – whatever travels comes
   again on its own, so a lost message heals without retry code of its own: every link runs its catch-up again every 2 min
   while it stays up (`service.ts` `rhythm`, each round announced as `sync.round` so other modules follow it – company-facts
@@ -2069,7 +2072,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   own lines and changes to their own tasks (`employee.ts`; her own open to-dos reach the company as hers, an "Only me"
   one too – it hides nothing; anything else is dropped quietly, wakes from it are ignored).
   A link coming up sends what is owed since that PC's cursor (everything the first time), in this order (B-087,
-  `sync/service.ts` `linkUps`; the units go by the version-vector sync above): roster, side pane, secrets, every plan's login, then the wakes that waited (they
+  `sync/service.ts` `linkUps`; the units – secrets too – go by the version-vector sync above): roster, side pane, every plan's login, then the wakes that waited (they
   may need that login or secret), then settings and the file manifest with its rescan (the rescan and the ledger only at
   link-up, not in the 2-minute rounds; a file that failed to pull is offered again by the next round). Only that PC's own link-up
   releases the wakes that wait for it (`wakes.ts` `resume(peer)`, held agents included; they also wait for that device's units link-up). One link-up per PC at a time; an
@@ -2089,7 +2092,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   row that ends, gets a fresh seq again, so no colleague's cursor has passed it. Changes gather for `FLUSH_MS` (300 ms)
   and each row goes once, in its latest state; rows that never travelled (stored files, knowledge rows, CLI plan accounts a
   PC found, a row written without its event) get a stamp at the next link-up. Secrets
-  (`secrets.ts`): the sender decrypts at send time, the values travel only inside the mesh channel to CEO PCs and are
+  (units since P6b, `kinds/secrets.ts`): the sender decrypts at send time, the values travel only inside the mesh channel to CEO PCs and are
   stored under the same id; only ids, counts and error codes are logged. **Plan logins** (`logins.ts`, B-075, owner
   04.11.: sign in once, the plan works on all his PCs): the files that hold a CLI plan's login (`accounts/cli-homes.ts`
   `loginFiles`: Codex `auth.json`, Claude Code `.credentials.json`, Gemini CLI `oauth_creds.json` and

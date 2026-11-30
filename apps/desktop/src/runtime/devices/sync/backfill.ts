@@ -14,12 +14,13 @@ import type { Wire } from './kinds/kind.ts';
 const NS = 'sync.backfill';
 
 /** The units of one chat, as they travel (the chat first, then what names it). */
-function chatUnits(engine: SyncEngine, chatId: string): Wire[] {
+async function chatUnits(engine: SyncEngine, chatId: string): Promise<Wire[]> {
   const db = engine.s.db;
   const keys: Array<[string, string]> = [['conversations', chatId], ['chat_notes', chatId]];
   for (const row of db.all<{ id: string }>('SELECT id FROM tasks WHERE conversation_id = ?', [chatId])) keys.push(['tasks', String(row.id)]);
   for (const row of db.all<{ id: string }>('SELECT id FROM messages WHERE conversation_id = ? ORDER BY seq', [chatId])) keys.push(['messages', String(row.id)]);
-  return keys.flatMap(([kind, key]) => { const wire = engine.unitOf(kind, key); return wire ? [wire] : []; });
+  const wires = await Promise.all(keys.map(([kind, key]) => engine.unitOf(kind, key)));
+  return wires.filter((wire): wire is Wire => Boolean(wire));
 }
 
 /**
@@ -39,7 +40,7 @@ export function backfill(engine: SyncEngine, link: Link, chatIds?: readonly stri
     const mark = `${link.peer.device.n}/${chat}/${joined}`;
     if (kv.get<boolean>(NS, mark)) continue;
     if (markOnly) { kv.set(NS, mark, true, engine.s.clock.now()); continue; }
-    void engine.send(link, chatUnits(engine, chat)).then((ok) => { if (ok) kv.set(NS, mark, true, engine.s.clock.now()); });
+    void chatUnits(engine, chat).then((wires) => engine.send(link, wires)).then((ok) => { if (ok) kv.set(NS, mark, true, engine.s.clock.now()); });
   }
 }
 

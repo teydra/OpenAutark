@@ -13,6 +13,7 @@ import { SyncEngine, HAVE_METHOD, SEEN_METHOD, UNITS_METHOD } from '../../../src
 import { receiveHave, receiveSeen, receiveUnits } from '../../../src/runtime/devices/sync/apply.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
+import { secretKind } from '../../../src/runtime/devices/sync/kinds/secrets.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { sweepTombstones } from '../../../src/runtime/devices/sync/tombstones.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
@@ -129,7 +130,8 @@ export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: Devi
 
 /** The sync of one device on its harness: the engine, the wakes' hand-over and the peer methods. */
 function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, flushMs: number) {
-  const engine = new SyncEngine(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { flushMs, tellMs: 0 });
+  const kinds = [...numberKinds(h.services, numbers), ...rowKinds(h.services), ...(h.services.secrets ? [secretKind(h.services)] : [])];
+  const engine = new SyncEngine(h.services, numbers, kinds, { flushMs, tellMs: 0 });
   const wakes = new WakeHandOver(h.services, engine);
   engine.onSeen = () => { sweepTombstones(engine.units, engine.vectors, numbers); };
   handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));

@@ -21,7 +21,7 @@ import { moveStatus, takeSetup } from './employee.ts';
 import type { SyncEngine } from './engine.ts';
 import { hashOf } from './units.ts';
 import { only, vectorOf } from './vector.ts';
-import type { Ctx, Peer, Wire } from './kinds/kind.ts';
+import type { Ctx, Peer, State, Wire } from './kinds/kind.ts';
 
 /** Units of one call at most (the sender's calls stay under ~1 MB). */
 const MAX_UNITS = 20_000;
@@ -47,22 +47,22 @@ export function receiveHave(engine: SyncEngine, params: unknown, id: string): { 
   const peer = from(engine, id);
   const value = (params ?? {}) as { seen?: unknown; all?: unknown };
   const self = engine.self();
-  if (engine.vectors.raise(peer.device.n, vectorOf(value.seen))) engine.seen();
-  engine.merge(value.all, self);
+  if (engine.vectors.raise(peer.device.n, vectorOf(value.seen))) engine.gossip.grew();
+  engine.gossip.merge(value.all, self);
   return { seen: engine.own(self), all: engine.vectors.all() };
 }
 
 /** 'sync.seen': vectors another device passed on. */
 export function receiveSeen(engine: SyncEngine, params: unknown, id: string): { ok: true } {
   from(engine, id);
-  engine.merge((params as { all?: unknown } | undefined)?.all);
+  engine.gossip.merge((params as { all?: unknown } | undefined)?.all);
   return { ok: true };
 }
 
 type Outcome = 'applied' | 'partial' | 'skipped';
 
 /** 'sync.units': units (applied when they win, then passed on) and, with a complete batch, the sender's claim. */
-export function receiveUnits(engine: SyncEngine, params: unknown, id: string): { seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }> } {
+export async function receiveUnits(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }> }> {
   const peer = from(engine, id);
   const self = engine.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
@@ -86,9 +86,10 @@ export function receiveUnits(engine: SyncEngine, params: unknown, id: string): {
     let took: Taken | undefined;
     try { took = taken(s, wire, self, peer); } catch (error) { fail(wire, errorText(error)); continue; }
     if (!took) continue; // not this device's to take from there (access.ts) – its version stays the sender's business
-    const ctx: Ctx = { s, first: took.wire.f === 1 && !took.person, from: peer };
+    const local = engine.units.get(wire.k, wire.id);
+    const ctx: Ctx = { s, first: took.wire.f === 1 && !took.person, from: peer, at: wire.at, ...(local ? { local: { v: local.v, at: local.at } } : {}) };
     const existed = engine.kinds.get(wire.k)!.has(wire.id);
-    const outcome = applyOne(engine, took.wire, ctx, existed);
+    const outcome = await applyOne(engine, took.wire, ctx, existed);
     if (typeof outcome === 'object') { fail(wire, outcome.failed); continue; }
     engine.holes.delete(`${wire.k}/${wire.id}`); // here now, or a version at least as new is
     if (outcome === 'skipped') continue;
@@ -98,7 +99,7 @@ export function receiveUnits(engine: SyncEngine, params: unknown, id: string): {
   // A unit written without a reference that came later in the same batch is written again, once.
   for (const { took, ctx } of partial) {
     const kind = engine.kinds.get(took.wire.k)!;
-    try { s.db.tx(() => { kind.write(took.wire.id, took.wire.s!, ctx, true); }); } catch (error) { s.log.warn('synced unit not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
+    try { if (kind.async) await kind.write(took.wire.id, took.wire.s!, ctx, true); else s.db.tx(() => { void kind.write(took.wire.id, took.wire.s!, ctx, true); }); } catch (error) { s.log.warn('synced unit not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
   }
   for (const { took, existed, ctx } of applied) announce(engine, took, existed, ctx, self.id);
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
@@ -111,29 +112,48 @@ export function receiveUnits(engine: SyncEngine, params: unknown, id: string): {
       const source = `${parts.user}.${parts.device}`;
       if (source in claim) claim[source] = Math.min(claim[source], parts.counter - 1);
     }
-    if (engine.vectors.raise(self.device.n, claim)) engine.seen();
+    if (engine.vectors.raise(self.device.n, claim)) engine.gossip.grew();
   }
   return { seen: engine.own(self), ...(failed.length ? { failed } : {}) };
 }
 
-/** Writes one unit when it is newer than the version here; its index row in the same transaction. */
-function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean): Outcome | { failed: string } {
+/**
+ * The version order of an arriving change against the one here (> 0: it wins). Both from before the sync (at 0): the
+ * version of the device that came first wins – the company's state over a joiner's, as "a fresh PC adopts the existing
+ * setup" before; every device orders them the same, so they agree. Otherwise stamp.ts compareVersions.
+ */
+export function arrivingOrder(engine: Pick<SyncEngine, 'numbers'>, incoming: { at: number; v: string }, local: { at: number; v: string }): number {
+  if (incoming.at !== 0 || local.at !== 0 || incoming.v === local.v) return compareVersions(incoming, local);
+  const a = parseStamp(incoming.v);
+  const b = parseStamp(local.v);
+  if (!a || !b) return compareVersions(incoming, local);
+  const age = (device: number) => engine.numbers.device(device)?.addedAt ?? Number.MAX_SAFE_INTEGER;
+  return (age(b.device) - age(a.device)) || (b.device - a.device) || (b.user - a.user) || (b.counter - a.counter);
+}
+
+/** Writes one unit when it is newer than the version here; its index row in the same transaction (after the write for a kind read through the keychain). */
+async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean): Promise<Outcome | { failed: string }> {
   const local = engine.units.get(wire.k, wire.id);
-  if (local && compareVersions({ at: wire.at, v: wire.v }, local) <= 0) return 'skipped'; // here already, or older than the one here
+  if (local && arrivingOrder(engine, wire, local) <= 0) return 'skipped'; // here already, or older than the one here
   const kind = engine.kinds.get(wire.k)!;
   const key = `${wire.k}/${wire.id}`;
+  const keep = (state: State | undefined, gone: boolean) => engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone, h: state ? hashOf(kind.compared ? kind.compared(state) : state) : '' });
   engine.quiet.add(key);
   try {
+    if (kind.async) {
+      if (wire.s === null) { if (existed) kind.drop(wire.id, ctx); keep(undefined, true); return 'applied'; }
+      const missing = await kind.write(wire.id, wire.s, ctx, existed);
+      keep((await kind.read(wire.id)) ?? wire.s, false);
+      return missing ? 'partial' : 'applied';
+    }
     return engine.s.db.tx(() => {
       if (wire.s === null) {
         if (existed) kind.drop(wire.id, ctx);
-        engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: true, h: '' });
+        keep(undefined, true);
         return 'applied' as const;
       }
       const missing = kind.write(wire.id, wire.s, ctx, existed);
-      const after = kind.read(wire.id);
-      const state = after ?? wire.s;
-      engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: false, h: hashOf(kind.compared ? kind.compared(state) : state) });
+      keep((kind.read(wire.id) as State | undefined) ?? wire.s, false);
       return missing ? 'partial' as const : 'applied' as const;
     });
   } catch (error) {
@@ -142,7 +162,6 @@ function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean): O
     engine.quiet.delete(key);
   }
 }
-
 /** The service event of an applied unit, and what follows from it here (see the header). */
 function announce(engine: SyncEngine, took: Taken, existed: boolean, ctx: Ctx, self: string): void {
   const { s } = engine;

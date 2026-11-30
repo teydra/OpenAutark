@@ -46,7 +46,7 @@ import { register as phoneUse } from './phone-use.ts'; // B-078: phoneUse.attach
 import { register as securityMode } from './security-mode.ts'; // 19.11.2026: the security mode's topic texts
 import { register as securityApprovals } from './security-approvals.ts'; // 19.11.2026: security requests, answers, window apps
 import { register as voicePlan } from './voice-plan.ts'; // STIMME 21.11.2026: voice.planLogin – my phone hears dictation at the plan itself
-import { register as receipts } from './receipts.ts'; // identity-sync P6: messages.receipts – the version vectors as the chat's ticks
+import { register as receipts } from './receipts.ts'; // identity-sync P6: sync.receipts – the version vectors as the chat's ticks
 import { register as session } from './session.ts';
 
 /**

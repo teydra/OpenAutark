@@ -84,7 +84,7 @@ export class RemotePaths {
     const { ref, item } = (plain(answer) ? answer : {}) as { ref?: FileRef; item?: unknown };
     if (!ref) throw new WorkforceError('unavailable', `${name} did not send the file.`);
     if (item && this.rows) {
-      try { this.rows.take(item, device); } catch (error) { this.s.log.info('stored file row not taken', { id: ref.id, error: String((error as Error)?.message ?? error) }); }
+      try { await this.rows.take(item, device); } catch (error) { this.s.log.info('stored file row not taken', { id: ref.id, error: String((error as Error)?.message ?? error) }); }
     }
     return ref;
   }
@@ -109,7 +109,7 @@ export class RemotePaths {
     if (op !== 'store') throw new WorkforceError('bad_request', 'Unknown file request.');
     if (Object.keys(rest).some((key) => key !== 'path') || typeof rest.path !== 'string' || !path.isAbsolute(rest.path)) throw new WorkforceError('bad_request', 'A stored file needs its absolute path.');
     const ref = await this.s.files.putPath(rest.path);
-    return { ref, item: this.rows?.item(ref.id) };
+    return { ref, item: await this.rows?.item(ref.id) };
   }
 
   /** This PC's gate for a linked PC's file request (see the header); throws 'forbidden' with the refusal's text. */

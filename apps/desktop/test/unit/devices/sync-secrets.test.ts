@@ -1,113 +1,77 @@
-// Secrets between the CEO's PCs (devices/sync/secrets.ts): two vaults with the fake keychain on a fake mesh that
-// passes JSON. A value arrives under the same id and works there; it is never in a log, in the kv store or in a
-// call's answer; an employee's PC gets none and may send none; at the first link the PC that joined takes the other's
-// entry for a shared id and keeps its own, when it differs, under a new id. B-087: a catch-up whose link goes sends no
-// further page.
+// Secrets between the CEO's devices as units of the version-vector sync (devices/sync/kinds/secrets.ts; identity-sync
+// P6b): two vaults with the fake keychain on the rig's fake mesh that passes JSON. A value arrives under the same id and
+// works there; it is never in a log, in the kv store, the unit index or a call's answer; a member's device gets none and
+// none is taken from it; when both devices held an id before they ever synced, the older device's entry wins and the
+// other keeps its own, when it differs, under a new id. A link-up cut after its first page resends from the vector.
+// Owns: these assertions. Never: a real channel or keychain.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { SecretSync } from '../../../src/runtime/devices/sync/secrets.ts';
-import { Stamps } from '../../../src/runtime/devices/sync/stamps.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { fakeHost, ManualClock, memoryDb } from './fakes.ts';
+import { fakeHost } from './fakes.ts';
+import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const KEY = 'sk-live-9f8e7d6c5b4a';
 const PASSWORD = 'Tr0ub4dor&3-horse';
+const LENA = 'per_lena000001';
 
-const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
-  id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
-});
-
-class Net {
-  readonly pcs = new Map<string, Pc>();
-  readonly calls: Array<{ from: string; to: string; answer: string }> = [];
-}
-
-type Pc = ReturnType<typeof makePc>;
-
-function makePc(net: Net, id: string) {
-  const db = memoryDb();
-  const clock = new ManualClock();
+/** A device with a real vault on the fake keychain, its log kept; its sync takes the vault in at its next start (`pc.restart()`). */
+function withVault(net: Net, id: string): Pc & { vault: SecretVault; logs: unknown[] } {
+  const pc = makePc(net, id);
   const logs: unknown[] = [];
   const log = { debug: (...args: unknown[]) => logs.push(args), info: (...args: unknown[]) => logs.push(args), warn: (...args: unknown[]) => logs.push(args), error: (...args: unknown[]) => logs.push(args) };
-  const host = fakeHost();
-  const vault = new SecretVault({ db, host, clock, log });
-  const repo = new DevicesRepo(db);
-  repo.upsert(record(id, { self: true }));
-  const handlers = new Map<string, (params: unknown, from: string) => Promise<unknown>>();
-  const s = {
-    db, clock, host, log, secrets: vault,
-    devices: {
-      online: (peer: string) => net.pcs.has(peer),
-      call: async (peer: string, method: string, params: unknown) => {
-        const target = net.pcs.get(peer);
-        if (!target) throw new WorkforceError('unavailable', 'offline');
-        const answer = await target.handlers.get(method)!(JSON.parse(JSON.stringify(params)), id);
-        net.calls.push({ from: id, to: peer, answer: JSON.stringify(answer) });
-        return answer;
-      },
-    },
-  } as unknown as RuntimeServices;
-  const sync = new SecretSync(s, new Stamps(db, clock));
-  handlers.set('sync.secret', (params, from) => sync.receive(params, from));
-  const pc = { id, db, vault, logs, repo, sync, handlers };
-  net.pcs.set(id, pc);
-  return pc;
+  const vault = new SecretVault({ db: pc.h.db, host: fakeHost(), clock: pc.h.clock, log });
+  Object.assign(pc.h.services, { secrets: vault, host: fakeHost(), log });
+  return Object.assign(pc, { vault, logs });
 }
 
-function link(a: Pc, b: Pc, person?: string): void {
-  a.repo.upsert(record(b.id, person ? { personId: person } : {}));
-  b.repo.upsert(record(a.id, { joinedAs: person ? 'employee' : 'ceo' }));
-}
+const all = (pc: Pc & { logs: unknown[] }, net: Net) => JSON.stringify(pc.logs) + JSON.stringify(pc.h.db.all('SELECT * FROM kv')) + JSON.stringify(pc.h.db.all('SELECT * FROM sync_units')) + JSON.stringify(net.calls.map((call) => call.method));
 
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 2)); };
-
-test('a secret reaches the CEO\'s other PC under the same id and works there – its value is never logged or stored in the clear', async () => {
+test('a secret reaches the CEO\'s other device under the same id and works there – its value is never logged or stored in the clear', async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
-  const e = makePc(net, 'dev_e');
+  const a = withVault(net, 'dev_a');
+  const b = withVault(net, 'dev_b');
+  const e = withVault(net, 'dev_e');
+  for (const pc of [a, b, e]) pc.restart();
   link(a, b);
-  link(a, e, 'per_lena000001');
-  for (const pc of [a, b, e]) pc.sync.attach();
+  link(a, e, LENA);
+  await settle();
 
   const key = await a.vault.save({ label: 'OpenAI key', kind: 'api_key', value: KEY });
   const login = await a.vault.saveGroup({ label: 'Shop', kind: 'login', fields: [{ field: 'username', kind: 'text', value: 'lena@example.com' }, { field: 'password', kind: 'password', value: PASSWORD }] });
-  await settle();
+  for (let i = 0; i < 3; i++) await settle();
   assert.equal(await b.vault.use(key.id, 'ag_test'), KEY);
   const password = login.fields.find((field) => field.field === 'password')!;
   assert.equal(await b.vault.use(password.id, 'ag_test'), PASSWORD);
   assert.deepEqual(b.vault.groups().map((group) => group.id), [login.group.id]);
   assert.equal(b.vault.redact(`token ${KEY}`), `token secret://${key.id}`, 'its redactor learned the value');
-  assert.equal(net.calls.filter((call) => call.to === 'dev_e').length, 0, 'an employee\'s PC gets no secret');
-  await assert.rejects(a.handlers.get('sync.secret')!({ items: [] }, 'dev_e'), /CEO/);
+  assert.equal(e.vault.list().length, 0, 'a member\'s device gets no secret');
+  const forged = { units: [{ k: 'secrets', id: 'sec_forged', v: `${e.device.user}.${e.device.n}.99`, at: e.h.clock.now(), s: { group: false, label: 'Forged', kind: 'api_key', description: '', tags: [], value: 'x' } }] };
+  await a.handlers.get('sync.units')!(forged, 'dev_e');
+  assert.equal(a.vault.list().some((info) => info.id === 'sec_forged'), false, 'and none is taken from it');
 
   a.vault.remove(key.id);
-  await settle();
+  for (let i = 0; i < 3; i++) await settle();
   assert.equal(b.vault.list().some((info) => info.id === key.id), false, 'a removal travels');
   for (const pc of [a, b]) {
-    const text = JSON.stringify(pc.logs) + JSON.stringify(pc.db.all('SELECT * FROM kv')) + JSON.stringify(net.calls);
-    assert.ok(!text.includes(KEY) && !text.includes(PASSWORD), `${pc.id}: no value in logs, kv or answers`);
-    const stored = JSON.stringify(pc.db.all('SELECT id, label, hint, description, tags FROM secrets'));
+    const text = all(pc, net) + JSON.stringify(net.calls.filter((call) => call.from === pc.id).map((call) => call.method));
+    assert.ok(!all(pc, net).includes(KEY) && !all(pc, net).includes(PASSWORD), `${pc.id}: no value in logs, kv, the unit index or answers`);
+    assert.ok(text.length > 0);
+    const stored = JSON.stringify(pc.h.db.all('SELECT id, label, hint, description, tags FROM secrets'));
     assert.ok(!stored.includes(PASSWORD), `${pc.id}: only the cipher holds it`);
   }
 });
 
-test('at the first link the PC that joined takes the other PC\'s value for an id both have and keeps its own beside it', async () => {
+test('both devices held an id before they ever synced: the older device\'s value wins, the other keeps its own beside it', async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
+  const a = withVault(net, 'dev_a');
+  const b = withVault(net, 'dev_b');
   await a.vault.save({ id: 'sec_shared', label: 'Shared key', kind: 'api_key', value: 'value-of-a' });
   await b.vault.save({ id: 'sec_shared', label: 'Shared key', kind: 'api_key', value: 'value-of-b' });
   for (const pc of [a, b]) await pc.vault.save({ id: 'sec_same', label: 'Same key', kind: 'api_key', value: 'one value' });
+  for (const pc of [a, b]) pc.restart(); // the first start with the sync: entries from before it are stamped at 0
   link(a, b); // B joined A
-  for (const pc of [a, b]) pc.sync.attach();
-  assert.ok(await a.sync.catchUp('dev_b', undefined));
-  assert.ok(await b.sync.catchUp('dev_a', undefined));
-  await settle();
+  for (let i = 0; i < 5; i++) await settle();
   assert.equal(await a.vault.use('sec_shared', 'ag_test'), 'value-of-a');
   assert.equal(await b.vault.use('sec_shared', 'ag_test'), 'value-of-a');
   for (const pc of [a, b]) {
@@ -117,19 +81,27 @@ test('at the first link the PC that joined takes the other PC\'s value for an id
   for (const pc of [a, b]) assert.ok(!JSON.stringify(pc.logs).includes('value-of-b'), `${pc.id}: no value in the logs`);
 });
 
-test('B-087: a catch-up whose link goes sends no further page – no dial or decrypt for each; the next link-up owes the rest', async () => {
+test('a link-up cut after its first page of secrets sends no further page; the next one resends from the vector', async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
-  for (let i = 0; i < 120; i++) await a.vault.save({ label: `Key ${i}`, kind: 'api_key', value: `value-${i}` }); // three pages
+  const a = withVault(net, 'dev_a');
+  const b = withVault(net, 'dev_b');
+  for (let i = 0; i < 450; i++) await a.vault.save({ label: `Key ${i}`, kind: 'api_key', value: `value-${i}` }); // two pages
+  for (const pc of [a, b]) pc.restart();
+  const receive = b.handlers.get('sync.units')!;
+  let pages = 0;
+  b.handlers.set('sync.units', async (params, from) => {
+    const answer = await receive(params, from);
+    if ((params as { units?: Array<{ k: string }> }).units?.some((unit) => unit.k === 'secrets') && ++pages === 1) net.up = false; // the link goes after the first page
+    return answer;
+  });
   link(a, b);
-  const receive = b.handlers.get('sync.secret')!;
-  b.handlers.set('sync.secret', async (params, from) => { const answer = await receive(params, from); net.pcs.delete('dev_b'); return answer; }); // the link goes after the first page
-  assert.equal(await a.sync.catchUp('dev_b', undefined), false, 'incomplete: the cursor stays');
-  assert.equal(net.calls.length, 1);
-  assert.equal(a.logs.filter((entry) => (entry as unknown[])[0] === 'secrets not sent').length, 0, 'no call after it, so none dials');
-  b.handlers.set('sync.secret', receive);
-  net.pcs.set('dev_b', b);
-  assert.ok(await a.sync.catchUp('dev_b', undefined), 'the next link-up');
-  assert.equal(b.vault.list().length, 120);
+  for (let i = 0; i < 5; i++) await settle();
+  const first = b.vault.list().length;
+  assert.ok(first > 0 && first < 450, `part arrived (${first})`);
+  assert.equal(pages, 1, 'no page after it, so none dialed');
+  b.handlers.set('sync.units', receive);
+  net.up = true;
+  assert.ok(await a.sync.catchUp('dev_b'), 'the next link-up');
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(b.vault.list().length, 450);
 });
