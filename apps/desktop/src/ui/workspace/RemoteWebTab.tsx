@@ -30,6 +30,7 @@ import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PULL_DEFAULT_BYTES, type BrowserInput } from '../../shared/model/browser.ts';
 import { SIDE_WAIT_MS, clampView, sameView, type SideDialog, type SideFrame, type SideNav, type SideViewSize, type SideViewState } from '../../shared/model/side-view.ts';
+import { useDevices } from '../lib/devices.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -113,21 +114,13 @@ function useBox(key: string, box: RefObject<HTMLElement>, keys: RefObject<HTMLIn
   }, [key]);
 }
 
-/** PC names this window learned (from the pulls, or the owner's device list while a PC is offline). */
+/** PC names this window learned from the pulls; else the window's one device list (lib/devices.ts) while a PC is offline. */
 const pcNames = new Map<string, string>();
-let listing: Promise<void> | null = null;
 
 function usePcName(device: string, state: SideViewState | null): string {
-  const [, redraw] = useState(0);
   if (state?.pc) pcNames.set(device, state.pc);
-  useEffect(() => {
-    if (pcNames.has(device) || !can('devices.list')) return;
-    listing ??= rpc.call('devices.list').then((list) => { for (const pc of list) pcNames.set(pc.id, pc.name); }, () => { listing = null; });
-    let live = true;
-    void listing?.then(() => { if (live) redraw((n) => n + 1); });
-    return () => { live = false; };
-  }, [device]);
-  return pcNames.get(device) ?? 'another PC';
+  const listed = useDevices(!pcNames.has(device)).find((pc) => pc.id === device)?.name;
+  return pcNames.get(device) ?? listed ?? 'another PC';
 }
 
 function useRemoteView(key: string, watching: boolean): FeedView<SideViewState, SideFrame> {

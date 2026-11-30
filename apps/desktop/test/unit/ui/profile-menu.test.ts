@@ -18,10 +18,11 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 const source = readFileSync(path.join(UI, 'shell', 'ProfileMenu.tsx'), 'utf8');
 
 test('the companies come from companies.list, only in the desktop window', () => {
-  assert.match(source, /if \(platform !== 'desktop'\) return;[^\n]*\n\s*rpc\.call\('companies\.list', \{ facts: true \}\)/, 'the PWA and phones never ask; 20.11.2026: with the facts of each company (Leave or Delete in its ⋯)');
-  assert.match(source, /useEffect\(loadCompanies, \[\]\)/, 'loaded when the bubble mounts');
+  const lists = readFileSync(path.join(UI, 'settings', 'settings-lists.ts'), 'utf8');
+  assert.match(lists, /companyList = liveList<'companies\.list', CompanyEntry>\(\{ method: 'companies\.list', params: \(\) => \(\{ facts: true \}\)/, '20.11.2026: with the facts of each company (Leave or Delete in its ⋯); Einfach-Runde 2: one list with Settings');
+  assert.match(source, /companyList\.use\(platform === 'desktop'\)/, 'held while the bubble shows; the PWA and phones never ask');
   assert.match(source, /onClick=\{\(\) => \{ if \(!open\) loadCompanies\(\); setOpen\(!open\); \}\}/, 'and again on each opening');
-  assert.match(source, /const companies = signal<CompanyEntry\[\]>\(\[\]\)/, 'kept between openings: the menu opens at its full height');
+  assert.match(source, /const companies = companyList\.items;/, 'kept between openings: the menu opens at its full height');
 });
 
 test('one section: the companies (the current one ticked), then Settings; B-078: the "+" beside the company name adds one three ways', () => {

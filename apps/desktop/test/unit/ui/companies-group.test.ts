@@ -19,7 +19,7 @@ const menu = readFileSync(path.join(UI, 'shell', 'ProfileMenu.tsx'), 'utf8');
 test('Settings › General ends with the companies, desktop window only, each other one with its own facts', () => {
   assert.match(general, /<\/Group>\n\n\s*<CompaniesGroup \/>\n\s*<\/>/, 'last on the page: nothing below moves when it arrives');
   assert.match(group, /const shown = platform === 'desktop' && can\('companies\.list'\);/);
-  assert.match(group, /rpc\.call\('companies\.list', \{ facts: true \}\)/);
+  assert.match(group, /const list = companyList\.use\(shown\);/, 'the one companies list (settings-lists.ts), with the facts');
   assert.match(group, /<Row key=\{entry\.folder\} label=\{entry\.label\} hint=\{[^\n]*companyLine\(entry\)[^\n]*\} reserve>/, 'one fixed row: the hint line is always there');
 });
 
@@ -42,7 +42,7 @@ test('Import… in the head and the profile menu\'s "+"; the menu names the fold
   assert.match(menu, /\{ label: 'Import a company', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
   assert.match(menu, /const describe = \(company: CompanyEntry, shared: boolean\): string => \[roleLine\(company\), shared \? company\.folder : ''\]\.filter\(Boolean\)\.join\(' · '\);/, '21.11.2026: the role line, then the folder where a name repeats');
   assert.match(menu, /const line = describe\(company, shared\(company\.label\)\);[\s\S]*?\.\.\.\(line \? \{ description: line \} : \{\}\),/);
-  assert.match(menu, /rpc\.call\('companies\.list', \{ facts: true \}\)\.then/, '20.11.2026: with the facts – its ⋯ names Leave or Delete as Settings does');
+  assert.match(menu, /const companies = companyList\.items;/, '20.11.2026: with the facts – its ⋯ names Leave or Delete as Settings does (the same list, Einfach-Runde 2)');
 });
 
 test('the row line: folder, this one or not running, employee, linked PCs; Leave where others keep it (20.11.2026: company-actions.ts)', () => {

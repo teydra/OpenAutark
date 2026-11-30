@@ -1999,7 +1999,9 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   **Pages notice silence** (`ui/lib/rpc.ts`, `shared/api/protocol.ts` `SILENT_MS` 60 s): the PC sends each page socket
   a beat `{}` with every keepalive tick (after its Hello; old pages and the CLI pass over it); 60 s without any frame
   while no call waits for its answer → the page reconnects and reloads everything; views load through `ui/lib/use-load.ts`
-  (again after every reconnect).
+  (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
+  devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
+  signal every view reads, read with its first holder and after every reconnect, kept current by its events.
 * **The meeting server** (`services/remote-relay`; address = `settings.devices.relay`, empty = off; default
   `DEFAULT_RELAY` = `wss://telecoding-relay.onrender.com/autark`, Autark's own, mounted under `/autark` in the
   TeleCoding relay process on Render behind Cloudflare, `AUTARK_IP_HEADER=cf-connecting-ip`; a test profile –

@@ -23,6 +23,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { act, Group, Row } from './controls.tsx';
 import { companyLine, leaves, plural } from './company-actions.ts';
+import { companyList } from './settings-lists.ts';
 
 
 /** "+" › Import a company and the group's Import…: a picked export (or backup folder) becomes a new company here; its window opens. */
@@ -106,15 +107,10 @@ export function DeleteDialog(props: { entry: CompanyEntry | null; onClose: () =>
 }
 
 export function CompaniesGroup() {
-  const [list, setList] = useState<CompanyEntry[]>([]);
   const [deleting, setDeleting] = useState<CompanyEntry | null>(null);
   const shown = platform === 'desktop' && can('companies.list');
-  const load = () => rpc.call('companies.list', { facts: true }).then((result) => setList(result.companies), () => { /* the last list stays */ });
-  useEffect(() => {
-    if (!shown) return;
-    void load();
-    return rpc.onOpen(() => { void load(); });
-  }, [shown]);
+  const list = companyList.use(shown); // the profile menu's list too (settings-lists.ts): again after every reconnect
+  const load = companyList.reload;
   if (!shown || !list.length) return null;
   const only = list.length === 1;
   const remove = async (entry: CompanyEntry) => {

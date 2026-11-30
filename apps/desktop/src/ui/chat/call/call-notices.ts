@@ -17,14 +17,15 @@ import { effect, signal } from '@preact/signals';
 import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
 import { navigate } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { can } from '../../lib/session.ts';
+import { liveList } from '../../lib/use-load.ts';
 import { activeConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
 
-/** The ringing and running calls of the person (empty until the runtime answered). */
-export const liveCalls = signal<readonly LiveCall[]>([]);
+/** The ringing and running calls of the person (empty until the runtime answered): a liveList (lib/use-load.ts) – the 'calls.live' event carries the whole list. */
+const callList = liveList<'calls.live', LiveCall>({ method: 'calls.live', read: (answer) => answer.calls, replace: ['calls.live'] });
+export const liveCalls = callList.items;
 /** Bumped when a ring's time is over (one armed timer), so the providers read the clock again. */
 const ringClock = signal(0);
 
@@ -109,18 +110,11 @@ function stopTone(): void {
 
 let watching = false;
 
-function load(): void {
-  if (!can('calls.live')) return;
-  rpc.call('calls.live').then((answer) => { liveCalls.value = answer.calls; }, () => undefined);
-}
-
 /** Follows the calls once (idempotent): the event, a load after every (re)connect, the ring's end and the tone. */
 function watchCalls(talking: CallNoticeContext['talking']): void {
   if (watching) return;
   watching = true;
-  rpc.on('calls.live', (data) => { liveCalls.value = data.calls; });
-  rpc.onOpen(load);
-  load();
+  callList.hold(); // for the window's life: read, again after every reconnect, and the event's list
   let armed: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     void ringClock.value;
