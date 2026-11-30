@@ -31,6 +31,14 @@ export function wordOverlap(a: string, b: string): number {
   return shared / Math.max(1, left.size + right.size - shared);
 }
 
+/** 30.11.2026: the repair note of a turn that wrote nothing while a person's line in `chatId` awaited it. */
+export const silentNote = (chatId: string): string => `My last turn ended without any text while a line in chat ${chatId} awaited an answer: nothing went there. If it still waits, I answer with a <chat to="${chatId}"> block.`;
+
+/** Whether this run posted a text of its own into `chatId` (a block, `wf send` or a tool). */
+export function saidThisRun(services: Pick<RuntimeServices, 'db'>, input: { runId: string; agentId: string; chatId: string }): boolean {
+  return services.db.get(`SELECT 1 AS n FROM messages WHERE run_id = ? AND author_id = ? AND conversation_id = ? AND kind = 'text'`, [input.runId, input.agentId, input.chatId]) !== undefined;
+}
+
 /** Whether `body`, the run's final text, would repeat what this run already told `chatId` (see the header). */
 export function answeredAlready(services: Pick<RuntimeServices, 'db' | 'clock'>, input: { runId: string; agentId: string; chatId: string; body: string }): boolean {
   let before: Array<{ body: string; created_at: number }>;

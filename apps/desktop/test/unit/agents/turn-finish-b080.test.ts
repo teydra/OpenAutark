@@ -168,6 +168,26 @@ test('30.11.2026: a turn that did not end done tells the agent next time what di
   }
 });
 
+test('30.11.2026: a done turn without any text while a person\'s line awaited it leaves one note – none once it said something there', async () => {
+  const silent = rig();
+  const notesOf = async (h: ReturnType<typeof rig>) => takeRepairNotes(h.services, h.tom.id, (await planTurn(h.services, h.request()))!.thread);
+  await silent.finish({ text: '  \n', stop: 'done' });
+  const notes = await notesOf(silent);
+  assert.equal(notes.length, 1, notes.join(' | '));
+  assert.match(notes[0], /without any text/);
+  assert.ok(notes[0].includes(`<chat to="${silent.other.id}">`), 'it names the chat that waits');
+  assert.deepEqual(silent.tomLines(silent.other.id), [], 'nothing is posted for it');
+
+  const tool = rig(); // wf send or a tool posted there under this run
+  tool.chats.send({ conversationId: tool.other.id, authorId: tool.tom.id, authorKind: 'agent', runId: tool.request().runId, body: 'Friday.' });
+  await tool.finish({ text: '', stop: 'done' });
+  assert.deepEqual(await notesOf(tool), []);
+
+  const spoke = rig(); // the safety net posts the final text: nothing is missing
+  await spoke.finish({ text: 'Friday still holds.', stop: 'done' });
+  assert.deepEqual(await notesOf(spoke), []);
+});
+
 test('30.11.2026: a failed turn without an open or refused block leaves no delivery note', async () => {
   const h = rig();
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
