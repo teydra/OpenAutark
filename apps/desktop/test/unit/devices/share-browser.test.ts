@@ -11,7 +11,7 @@ import path from 'node:path';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import type { ContextLike, StorageStateLike } from '../../../src/runtime/browser/page.ts';
 import { BrowserSessions, profileHooks } from '../../../src/runtime/browser/sessions.ts';
-import { mergeStates, putIn, removals, without } from '../../../src/runtime/devices/sync/share-state.ts';
+import { mergeStates, putIn, removals, without } from '../../../src/runtime/devices/files/index.ts';
 import { SHARE_METHOD, shareNow } from '../../../src/runtime/devices/sync/share.ts';
 import { agent } from '../chat/harness.ts';
 import { MARA, cookie, profile, sessionOf, sharePc, tmp, until, type SharePc } from './share-rig.ts';

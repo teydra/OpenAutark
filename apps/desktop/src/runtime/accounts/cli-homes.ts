@@ -19,8 +19,7 @@
 
 import os from 'node:os';
 import * as path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { promises as fsp, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { promises as fsp, readdirSync, readFileSync } from 'node:fs';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -28,7 +27,7 @@ import { acpProvider } from '../engines/acp/providers.ts';
 import type { AccountRepo } from './repo.ts';
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import { identity, loginEmail, loginIn, takeLogin } from './login-file.ts';
-import { replaceWithSync } from '../devices/sync/file-io.ts';
+import { writeWholeSync } from '../devices/files/writer.ts';
 
 /** kv namespace of the sign-out marks of plans without a home of their own (a CLI's default home). */
 export const SIGNED_OUT = 'accounts.signed-out';
@@ -51,9 +50,7 @@ export function readNote(home: string): HomeNote {
 export function writeNote(home: string, patch: { [K in keyof HomeNote]?: HomeNote[K] | undefined }): void {
   const next: Record<string, unknown> = { ...readNote(home), ...patch };
   for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
-  const file = path.join(home, NOTE);
-  const temp = `${file}.${randomUUID()}.tmp`;
-  try { writeFileSync(temp, JSON.stringify(next)); replaceWithSync(temp, file); } catch { /* no home (yet): nothing to note */ } finally { rmSync(temp, { force: true }); }
+  try { writeWholeSync(path.join(home, NOTE), JSON.stringify(next)); } catch { /* no home (yet): nothing to note */ }
 }
 
 export const sameEmail = (a: string | undefined, b: string | undefined): boolean => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());

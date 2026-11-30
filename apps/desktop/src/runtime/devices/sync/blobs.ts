@@ -1,22 +1,22 @@
-// Stored files (attachments, avatars: <blobs>/ab/cd/<sha256>) between the CEO's own PCs: their `files` rows travel
-// as rows (tables.ts), the bytes when they are first needed – a reader that finds a blob missing awaits needBlob(),
-// which pulls it by its sha from a CEO PC (op 'blob' of 'sync.file', files.ts) into <blobs>/tmp (mode 0600),
-// checks the hash and puts it in place. B-080: every CEO PC is asked, the online ones first – devices.call dials one
-// without a live link (a flapping link's gap no longer ends the pull). One pull per blob at a time; false when no CEO PC had it.
-// B-080 F4 (live: 9 of 10 recordings of 05.11. never got their length – their bytes came later, by a reader's pull,
-// which never reached the media hook): bytes that landed here are reported to the file store's arrival listener
-// (onArrival; compose/services.ts: the media library probes them then).
+// The root `blobs` of the one file engine (devices/files/roots.ts): stored files (attachments, avatars:
+// <blobs>/ab/cd/<sha256>) between the CEO's own PCs. Their `files` rows travel as rows (tables.ts), the bytes when they
+// are first needed – a reader that finds a blob missing awaits needBlob(), and the engine pulls it by its sha (op 'blob'
+// of 'sync.file', files.ts) into <blobs>/tmp (mode 0600; a crash leaves it to the blob clean-up), checks the hash and
+// the one writer puts it in place – content-addressed, so two holders never differ. B-080: every CEO PC is a holder, the
+// online ones asked first – devices.call dials one without a live link (a flapping link's gap no longer ends the pull).
+// One pull per blob at a time; false when no CEO PC had it. B-080 F4 (live: 9 of 10 recordings of 05.11. never got their
+// length – their bytes came later, by a reader's pull, which never reached the media hook): bytes that landed here are
+// reported to the file store's arrival listener (onArrival; compose/services.ts: the media library probes them then).
 // Owns: these pulls and the pieces this PC serves. Never: serves a blob without its files row, asks a PC that is no
 // 'ceo' link, passes a request on to a third PC, or logs content.
 
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, rm } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
-import { hashFile, pullPieces, readPiece, replaceWith, type Piece } from './file-io.ts';
-import { links } from './home.ts';
+import { ROOTS, pull, putInPlace, readPiece, type Piece } from '../files/index.ts';
 
-const SHA256 = /^[a-f0-9]{64}$/;
+const BLOBS = ROOTS.blobs;
 /** Running pulls by blob path (one data folder per runtime, so one entry per blob). */
 const pulling = new Map<string, Promise<boolean>>();
 
@@ -34,40 +34,40 @@ export function onArrival(files: RuntimeServices['files'], listener: (id: string
 
 /** A piece of a blob this PC has (its files row and its bytes); undefined: not here. */
 export async function blobPiece(s: Pick<RuntimeServices, 'files'>, id: string, offset: number): Promise<Piece | undefined> {
-  if (!SHA256.test(id) || !s.files.get(id)) return undefined;
+  if (!BLOBS.carries(id) || !s.files.get(id)) return undefined;
   return readPiece(s.files.path(id), offset);
 }
 
 /** Makes sure the bytes of stored file `id` are here: true when they are (now). */
 export function needBlob(s: BlobServices, id: string): Promise<boolean> {
-  if (!SHA256.test(id)) return Promise.resolve(false);
+  if (!BLOBS.carries(id)) return Promise.resolve(false);
   const file = s.files.path(id);
   let running = pulling.get(file);
   if (!running) {
-    running = pull(s, id, file).finally(() => pulling.delete(file));
+    running = take(s, id, file).finally(() => pulling.delete(file));
     pulling.set(file, running);
   }
   return running;
 }
 
-async function pull(s: BlobServices, id: string, file: string): Promise<boolean> {
+async function take(s: BlobServices, id: string, file: string): Promise<boolean> {
   if ((await lstat(file).catch(() => undefined))?.isFile()) return true;
-  const peers = links(s.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record.id)
-    .sort((a, b) => Number(s.devices.online(b)) - Number(s.devices.online(a)));
-  for (const peer of peers) {
-    const temp = path.join(s.paths.blobs, 'tmp', `${randomUUID()}.part`); // a crash leaves it to the blob clean-up
-    try {
-      await mkdir(path.dirname(temp), { recursive: true });
-      await pullPieces(temp, (offset) => s.devices.call(peer, 'sync.file', { op: 'blob', id, offset }));
-      if (await hashFile(temp) !== id) throw new Error('other bytes arrived');
-      await mkdir(path.dirname(file), { recursive: true });
-      await replaceWith(temp, file);
-      try { arrivals.get(s.files)?.(id); } catch (error) { s.log.info('stored file arrival not heard', { id, error: errorText(error) }); }
-      return true;
-    } catch (error) {
-      await rm(temp, { force: true }).catch(() => undefined);
-      s.log.info('stored file not pulled', { id, peer, error: errorText(error) });
-    }
+  const peers = BLOBS.holders(s);
+  if (!peers.length) return false;
+  try {
+    await mkdir(path.join(s.paths.blobs, 'tmp'), { recursive: true });
+    return await pull({
+      sha: id,
+      holders: peers.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'blob', id, offset }) })),
+      temp: () => path.join(s.paths.blobs, 'tmp', `${randomUUID()}${BLOBS.part}`),
+      place: async (temp) => {
+        await mkdir(path.dirname(file), { recursive: true });
+        await putInPlace(temp, file);
+        try { arrivals.get(s.files)?.(id); } catch (error) { s.log.info('stored file arrival not heard', { id, error: errorText(error) }); }
+      },
+    });
+  } catch (error) {
+    s.log.info('stored file not pulled', { id, peers: peers.length, error: errorText(error) });
+    return false;
   }
-  return false;
 }

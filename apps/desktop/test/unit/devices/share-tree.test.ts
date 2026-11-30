@@ -1,12 +1,17 @@
-// The plain rules of the home-project mirror (devices/sync/share-tree.ts): which paths travel, the walk, one file's
-// look, the one decision for a file two PCs hold differently, and the name of the version that lost.
+// The plain rules of the home-project mirror – the root home:<agent> of the one file engine (devices/files/roots.ts,
+// scan.ts, hooks.ts) and its manifest (devices/sync/share-tree.ts): which paths travel, the walk, one file's look, the
+// one decision for a file two PCs hold differently, and the name of the version that lost.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Guard, carried, copyName, decide, look, newer, readIndex, rootId, walk, writeIndex } from '../../../src/runtime/devices/sync/share-tree.ts';
+import { Guard, ROOTS, copyName, decide, look, newer, rootId, walk } from '../../../src/runtime/devices/files/index.ts';
+import { readIndex, writeIndex } from '../../../src/runtime/devices/sync/share-tree.ts';
+
+const HOME = ROOTS.home;
+const carried = (rel: string) => HOME.carries(rel);
 
 const seen = (sha: string, mtime = 1000) => ({ sha, size: 1, mtime });
 const made: string[] = [];
@@ -25,13 +30,13 @@ test('the walk lists carried files only and never enters a skipped folder', asyn
     await mkdir(path.dirname(path.join(root, rel)), { recursive: true });
     await writeFile(path.join(root, rel), rel);
   }
-  assert.deepEqual((await walk(root)).sort(), ['a.txt', 'src/b.ts']);
+  assert.deepEqual((await walk(root, HOME)).sort(), ['a.txt', 'src/b.ts']);
 });
 
 test('a look hashes a file only when its size or time moved', async () => {
   const root = await tmp('share-look-');
   await writeFile(path.join(root, 'a.txt'), 'one');
-  const guard = new Guard(root);
+  const guard = new Guard(root, HOME);
   const first = await look(root, 'a.txt', undefined, guard) as { sha: string; size: number; mtime: number };
   assert.equal(first.sha.length, 64);
   assert.equal(await look(root, 'a.txt', first, guard), first, 'unchanged: the same entry, no hash');
@@ -104,7 +109,7 @@ test('the guard lets no path leave the folder through a link or junction', async
   await mkdir(path.join(base, 'outside'));
   await writeFile(path.join(base, 'outside', 'secret.txt'), 'x');
   await symlink(path.join(base, 'outside'), path.join(root, 'linked'), 'junction');
-  const guard = new Guard(root);
+  const guard = new Guard(root, HOME);
   assert.equal(await guard.ok('a.txt'), true);
   assert.equal(await guard.ok('real/deep/a.txt'), true);
   assert.equal(await guard.ok('real/new/folder/a.txt'), true, 'folders that are not there yet');
@@ -113,5 +118,5 @@ test('the guard lets no path leave the folder through a link or junction', async
   assert.equal(await guard.ok('../outside/secret.txt'), false);
   assert.equal(await look(root, 'linked/secret.txt', undefined, guard), 'skip');
   assert.equal(await look(root, 'linked/none.txt', undefined, guard), 'skip', 'nothing behind a link reads as gone');
-  assert.deepEqual(await walk(root), []);
+  assert.deepEqual(await walk(root, HOME), []);
 });

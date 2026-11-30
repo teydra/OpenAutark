@@ -4,12 +4,13 @@
 // the sending agent (a call naming no agent gets only what is open), with a note why. A path that is no local absolute
 // path on this system (a network path `\\host\…`, `\\?\…`, a POSIX path on Windows and the reverse) is never touched: it
 // counts as no folder. Names: only what Windows cannot hold is changed (forbidden characters, trailing dots and spaces,
-// the reserved CON, PRN, AUX, NUL, COM1–9, LPT1–9 get "_"); leading dots stay (.git, .env). A taken name gets " (2)" –
-// a file is put in place by first creating its final name exclusively, so two landings never overwrite each other.
-// Owns: the landing place, names, putting a finished file or folder in place, and the free space there. Never: reads a
-// piece, writes outside the landing folder, or replaces a file that was there.
+// the reserved CON, PRN, AUX, NUL, COM1–9, LPT1–9 get "_"); leading dots stay (.git, .env). A taken name gets " (2)":
+// the finished file or folder is put in place by the one writer of the file engine under the root send:<id>'s rule
+// 'never overwrite' (devices/files/writer.ts placeFile, placeFolder).
+// Owns: the landing place, names, and the free space there. Never: reads a piece, writes outside the landing folder, or
+// replaces a file that was there.
 
-import { open, rename, stat, statfs } from 'node:fs/promises';
+import { stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -33,34 +34,6 @@ export function localAbsolute(target: string): boolean {
 
 const exists = async (target: string): Promise<boolean> => Boolean(await stat(target).catch(() => undefined));
 const isFolder = async (target: string): Promise<boolean> => Boolean((await stat(target).catch(() => undefined))?.isDirectory());
-
-/** The n-th candidate: "name", "name (2).ext", … ("name (2)" for a folder). */
-function candidate(dir: string, name: string, n: number, folder: boolean): string {
-  if (n === 1) return path.join(dir, name);
-  const { name: stem, ext } = folder ? { name, ext: '' } : path.parse(name); // '.env' parses as a name without extension
-  return path.join(dir, `${stem} (${n})${ext}`);
-}
-
-/** Puts the finished `part` in `dir` under the first free name: that name is created exclusively first, then filled. */
-export async function placeFile(part: string, dir: string, name: string): Promise<string> {
-  for (let n = 1; ; n++) {
-    const target = candidate(dir, name, n, false);
-    let handle;
-    try { handle = await open(target, 'wx'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue; throw error; }
-    await handle.close();
-    await rename(part, target); // over the empty file just made for it
-    return target;
-  }
-}
-
-/** Puts the finished working folder `work` in `dir` under the first free name. */
-export async function placeFolder(work: string, dir: string, name: string): Promise<string> {
-  for (let n = 1; ; n++) {
-    const target = candidate(dir, name, n, true);
-    if (await exists(target)) continue;
-    try { await rename(work, target); return target; } catch (error) { if (await exists(target)) continue; throw error; }
-  }
-}
 
 export interface LandingAsk { at?: string; from?: string; agentId?: string }
 

@@ -2,7 +2,8 @@
 // damit die KI wirklich übergreifend arbeiten kann, so wie Browser und Dateien"): what else stays the same on every PC
 // an agent is at home on – its browser sign-ins (share-browser.ts) and its home project (share-project.ts). Mesh method
 // 'sync.share', 'ceo' links only, and only between the PCs of one agent's homes: the PC it runs on (`deviceId`) and its
-// `homes`, as this PC's own agents row names them (homePeers) – a PC outside them is refused, an agent at home on one
+// `homes`, as this PC's own agents row names them (homePeers: the holders of the file engine's roots home:<agent> and
+// browser:<agent>, devices/files/roots.ts) – a PC outside them is refused, an agent at home on one
 // PC shares nothing. The set is read again when an agent's row or its agent.json changes. At every catch-up (service.ts:
 // at link-up and in rhythm) the browser states a home PC has not got go first (awaited: the wakes that follow may open a
 // page; a repeat with nothing new sends nothing); at link-up the home projects' whole lists follow in the background –
@@ -11,8 +12,8 @@
 // the leave: the open browser's state and the project changes still waiting go to the other homes before the agent
 // starts there. A home PC that does not mirror the project says why; the agent reads that once, on the PC it runs on,
 // at the start of its next turn.
-// Owns: this wiring, who an agent's home PCs are, and that one line. Never: sends to a PC that is no home of the agent
-// or no 'ceo' link, or logs what travels.
+// Owns: this wiring and that one line. Never: sends to a PC that is no home of the agent or no 'ceo' link, or logs
+// what travels.
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -20,6 +21,7 @@ import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
 import { profileHooks } from '../../browser/sessions.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { homePeers } from '../files/index.ts';
 import { homeElsewhere, isCeoPc, selfId } from './home.ts';
 import { BrowserShare } from './share-browser.ts';
 import { ProjectShare } from './share-project.ts';
@@ -30,19 +32,6 @@ const TOLD_NS = 'share.told';
 const REFRESH_MS = 300;
 /** The longest a leave waits for shareNow. */
 const NOW_MS = 10_000;
-
-/** The other PCs `agentId` is at home on, as this PC sees it: my own linked PCs among the one it runs on and its `homes`; empty when this PC is none of them. */
-export function homePeers(s: Pick<RuntimeServices, 'db' | 'org'>, agentId: string): string[] {
-  try {
-    const agent = s.org.get(agentId);
-    const self = selfId(s.db);
-    if (!agent || agent.archivedAt || !self) return [];
-    const all = new Set([agent.deviceId || self, ...(agent.homes ?? [])]);
-    return all.has(self) ? [...all].filter((id) => id !== self && isCeoPc(s.db, id)) : [];
-  } catch {
-    return [];
-  }
-}
 
 const running = new WeakMap<object, ShareSync>();
 

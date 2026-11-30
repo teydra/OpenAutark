@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addFile, fixture } from './fixture.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { readPiece } from '../../../src/runtime/devices/sync/file-io.ts';
+import { readPiece } from '../../../src/runtime/devices/files/index.ts';
 
 const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,

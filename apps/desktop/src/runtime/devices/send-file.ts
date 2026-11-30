@@ -1,9 +1,11 @@
-// devices.send_file: a file or a whole folder goes to another linked PC over the mesh's RPC, one piece of 1 MiB at a
-// time. The tool is a remote one, so `device` picks the PC the file lies on: with `device: "Tower", to: "<this PC's
-// name>"` a file comes from Tower to here ("this" there would mean Tower itself). Umzug 21.11.2026 (PCSEC): `path` may
-// be a folder – walked with everything in it, its layout kept, empty folders too; a link to a folder is not followed
-// (the answer counts them) – and `at` names a folder on the receiving PC. Where it lands without `at` (the same folder
-// as here when that PC has it, else its inbox/<this PC>/) and the free name are the receiver's (receive-file.ts).
+// devices.send_file: a file or a whole folder goes to another linked PC over the mesh's RPC – the root send:<id> of the
+// one file engine (devices/files/roots.ts: one target device, never overwrite), pushed in the engine's pieces of 1 MiB
+// (files/engine.ts pushPieces). The tool is a remote one, so `device` picks the PC the file lies on: with `device:
+// "Tower", to: "<this PC's name>"` a file comes from Tower to here ("this" there would mean Tower itself). Umzug
+// 21.11.2026 (PCSEC): `path` may be a folder – walked with everything in it (at most the engine's MAX_FILES files), its
+// layout kept, empty folders too; a link to a folder is not followed (the answer counts them) – and `at` names a folder
+// on the receiving PC. Where it lands without `at` (the same folder as here when that PC has it, else its
+// inbox/<this PC>/) and the free name are the receiver's (receive-file.ts).
 // Owns: this tool and the sending side of a transfer. Never: overwrites a file there, or leaves a partial one after a
 // stop (an abort tells the receiver to drop it).
 
@@ -16,15 +18,14 @@ import { clip, defineTool } from '../tools/builtin/util.ts';
 import { resolveDevice } from '../tools/placement.ts';
 import { failure, json, type ToolContext } from '../tools/types.ts';
 import { WAIT_MS } from '../security/approvals.ts';
+import { MAX_FILES, pushPieces } from './files/index.ts';
 
-/** A piece's base64 stays well under the channel's frame limit (8 MiB, channel.ts). */
-const PIECE_BYTES = 1024 * 1024; // B-077: 1 MiB, so the link's keepalive pings never wait long behind one piece
 /** `begin` may wait for the person's answer there (security.otherPcs ask). */
 const BEGIN_MS = WAIT_MS + 30_000;
 
 type Put = (params: Record<string, unknown>, timeoutMs?: number) => Promise<{ path?: string; landing?: string; note?: string; files?: number }>;
 
-/** Everything in `root`: files and empty folders by their path relative to it ('/' between parts), sorted. */
+/** Everything in `root`: files and empty folders by their path relative to it ('/' between parts), sorted; at most MAX_FILES files. */
 async function walk(root: string): Promise<{ files: Array<{ rel: string; abs: string }>; empty: string[]; links: number; bytes: number }> {
   const out = { files: [] as Array<{ rel: string; abs: string }>, empty: [] as string[], links: 0, bytes: 0 };
   const visit = async (dir: string, rel: string): Promise<void> => {
@@ -38,6 +39,7 @@ async function walk(root: string): Promise<{ files: Array<{ rel: string; abs: st
         const info = await stat(abs).catch(() => undefined); // a link counts as what it points to
         if (info?.isFile()) { out.files.push({ rel: next, abs }); out.bytes += info.size; } else if (entry.isSymbolicLink()) out.links++;
       }
+      if (out.files.length > MAX_FILES) throw new WorkforceError('conflict', `${path.basename(root)} holds more than ${MAX_FILES.toLocaleString('en')} files – send a smaller folder, or pack it first.`);
     }
   };
   await visit(root, '');
@@ -49,17 +51,13 @@ async function sendPieces(put: Put, file: string, ctx: ToolContext, extra: Recor
   const size = (await stat(file)).size;
   const handle = await open(file, 'r');
   try {
-    const buffer = Buffer.allocUnsafe(PIECE_BYTES);
-    let offset = 0;
-    for (;;) {
-      ctx.signal.throwIfAborted();
-      const { bytesRead } = await handle.read(buffer, 0, PIECE_BYTES, offset);
-      const last = offset + bytesRead >= size;
-      const answer = await put({ ...extra, offset, dataBase64: buffer.subarray(0, bytesRead).toString('base64'), last });
-      offset += bytesRead;
-      if (last) return { path: answer.path, bytes: offset };
-      if (!bytesRead) throw new WorkforceError('conflict', 'The file got shorter while it was being sent.');
-    }
+    const read = async (offset: number, length: number) => {
+      const buffer = Buffer.allocUnsafe(length);
+      const { bytesRead } = await handle.read(buffer, 0, length, offset);
+      return buffer.subarray(0, bytesRead);
+    };
+    const sent = await pushPieces(size, read, ({ offset, data, last }) => put({ ...extra, offset, dataBase64: data, last }), ctx.signal);
+    return { path: sent.answer.path, bytes: sent.bytes };
   } finally {
     await handle.close();
   }
