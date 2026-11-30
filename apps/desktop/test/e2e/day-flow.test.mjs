@@ -1,10 +1,10 @@
 // End-to-end (Quests round 20.11.2026: the Tasks page's input line, calendar and right-click): Robin's evening list
 // through the line, a time the line gave, a quest, a calendar slot, check-off, "Later" and "Send to team" – over the
 // real headless runtime (built app/runtime-cli.mjs) with the deterministic demo engine and real WebSocket RPC.
-//   * The line (tasks.quickCreate, the one intake) makes the person's to-do at once – the first line its title, the rest
-//     its notes; with a time (the phrase the page used, cut from the title) it stands on the calendar as their row.
+//   * The line (tasks.addLine, the one task door) makes the person's to-dos at once – one per non-empty line; with a
+//     slot's time it stands on the calendar as their row.
 //   * A quest the person starts (tasks.create kind 'quest'); a line typed while it is open goes into it.
-//   * A click into a free slot with text in the line (quickCreate at/minutes) and an event from a connected calendar's
+//   * A click into a free slot with text in the line (addLine slotAt, the default length) and an event from a connected calendar's
 //     kind (calendar.add 'event') stand side by side; moving the to-do's row (calendar.move) moves its `at`.
 //   * Ticking off a timed to-do keeps it on the calendar at the time it was done (the logbook).
 //   * "Later" (todos.snooze) moves the to-do's time; "Undo last change" (tasks.undo) takes it back.
@@ -18,8 +18,10 @@ import { startRuntime } from './lib/runtime-client.mjs';
 
 const MIN = 60_000;
 
-/** The input line's one intake: the person's to-do. */
-const add = async (client, input) => (await client.call('tasks.quickCreate', input)).task;
+/** The input line's one task door: the person's to-dos, one per line. */
+const addAll = async (client, input) => (await client.call('tasks.addLine', input)).tasks;
+/** The same for one line: its to-do. */
+const add = async (client, input) => (await addAll(client, input))[0];
 
 /** YYYY-MM-DD of `at` in `tz`. */
 function localDate(at, tz) {
@@ -53,19 +55,20 @@ test('Tasks page flow: the line, a time, a quest, a slot, check-off, Later and U
   const day = { from: wallTime(tomorrow, 0, 0, tz), to: wallTime(tomorrow, 23, 59, tz) };
   let taxes;
 
-  await t.test('the line: the person\'s to-do at once – the first line its title, the rest its notes', async () => {
-    taxes = await add(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', clientId: 'e2e-tasks-line' });
+  await t.test('the line: the person\'s to-dos at once – one per non-empty line', async () => {
+    const made = await addAll(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', clientId: 'e2e-tasks-line' });
+    taxes = made[0];
     assert.deepEqual([taxes.assigneeKind, taxes.kind, taxes.title], ['human', 'todo', 'Steuern erledigen']);
-    assert.match(taxes.notes, /Belege vom Oktober zuerst/);
-    const again = await add(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', clientId: 'e2e-tasks-line' });
-    assert.equal(again.id, taxes.id, 'a retried line returns the first to-do');
+    assert.equal(made[1]?.title, 'Belege vom Oktober zuerst');
+    const again = await addAll(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', clientId: 'e2e-tasks-line' });
+    assert.deepEqual(again.map((task) => task.id), made.map((task) => task.id), 'a retried line returns the first to-dos');
     assert.ok((await client.call('todos.list', { limit: 200 })).some((todo) => todo.id === taxes.id), 'on the person\'s list');
   });
 
   let timed;
-  await t.test('a time the line gave: one to-do at that time, the person\'s row on the calendar', async () => {
+  await t.test('a slot\'s time: one to-do at that time, the person\'s row on the calendar', async () => {
     const at = wallTime(tomorrow, 10, 0, tz);
-    timed = await add(client, { text: 'Steuerberater anrufen', at, clientId: 'e2e-tasks-timed' });
+    timed = await add(client, { text: 'Steuerberater anrufen', slotAt: at, clientId: 'e2e-tasks-timed' });
     assert.equal(timed.at, at);
     const list = await client.call('calendar.list', day);
     assert.ok(list.events.some((row) => row.kind === 'todo' && row.id === timed.id && row.ownerId === 'human' && row.startAt === at), 'its row');
@@ -84,7 +87,7 @@ test('Tasks page flow: the line, a time, a quest, a slot, check-off, Later and U
   let slot;
   await t.test('a slot with text in the line and an event stand side by side; moving the row moves the to-do', async () => {
     const at = wallTime(tomorrow, 15, 0, tz);
-    slot = await add(client, { text: 'Anna anrufen', at, minutes: 30, clientId: 'e2e-tasks-slot' });
+    slot = await add(client, { text: 'Anna anrufen', slotAt: at, clientId: 'e2e-tasks-slot' });
     assert.deepEqual([slot.at, slot.minutes], [at, 30]);
     const event = (await client.call('calendar.add', { text: 'Zahnarzt', startAt: wallTime(tomorrow, 11, 0, tz), endAt: wallTime(tomorrow, 12, 0, tz), kind: 'event' })).event;
     assert.equal(event.kind, 'event');

@@ -65,7 +65,7 @@ test('phone access: device token sees the To-do list and accounts, not owner-onl
   }).then((response) => response.json());
   assert.ok(exchange.result?.token, 'the secret is exchanged for a device token');
 
-  await client.call('tasks.quickCreate', { text: 'Sign the delivery note' });
+  await client.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'e2e-note' });
   const phone = await connect(runtime.port, exchange.result.token, 'pwa');
   t.after(() => phone.close());
   const todos = await phone.call('todos.list');

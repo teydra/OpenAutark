@@ -1,4 +1,4 @@
-// B-041 foundation / Quests round 20.11.2026: the calendar.* RPC surface (the person's line is tasks.quickCreate) – tiers ('todo' for the person's own day, 'tasks' to hand
+// B-041 foundation / Quests round 20.11.2026: the calendar.* RPC surface (the person's line is tasks.addLine) – tiers ('todo' for the person's own day, 'tasks' to hand
 // work to the team, 'settings' to read connected calendars, 'settings' on a secure transport – the owner's phone,
 // 16.11.2026 – for everything that holds a credential),
 // no person variants, 'unavailable' while a service is missing, empty reads on an empty profile,

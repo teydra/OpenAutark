@@ -7,8 +7,8 @@
 // the draft's level (a second pick sets it back to normal, the tick shows it).
 // 16.11.2026: "/feedback text" sends the report like the feedback menu's Send – this device writes its own row (ui/feedback/report.ts,
 // Einfach-Runde 29.11.2026) – with one status-line toast (its report number, or that it waits and goes by itself).
-// Quests 20.11.2026: "/todo text" is the Tasks page's input line (tasks.quickCreate – the one intake): the text stands at
-// once as the person's to-do and their assistant sorts it.
+// Quests 20.11.2026: "/todo text" is the Tasks page's input line (tasks.addLine – the one task door, Einfach-Runde 2): each
+// line stands at once as the person's to-do and their assistant sorts it.
 // Owns: the command list, their effects and the level entries. Never: free-text interpretation (agents do).
 
 import type { MethodName } from '../../../shared/api/methods.ts';
@@ -60,7 +60,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'model', hint: 'Choose model', needs: ['chats.update'] },
   { name: 'important', hint: 'Mark as important', needs: ['messages.send'] },
   { name: 'silent', hint: 'Send without notifying', needs: ['messages.send'] },
-  { name: 'todo', hint: 'Add to your tasks', needs: ['tasks.quickCreate'] },
+  { name: 'todo', hint: 'Add to your tasks', needs: ['tasks.addLine'] },
   { name: 'feedback', hint: 'Report a bug or idea', needs: ['feedback.status'] }, // every device sends its own report
 ];
 
@@ -129,7 +129,7 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
     case 'todo':
       if (!arg) return false;
       try {
-        await rpc.call('tasks.quickCreate', { text: arg, clientId: newId('up') });
+        await rpc.call('tasks.addLine', { text: arg, clientId: newId('up') });
         pushToast({ title: 'Added to your tasks' }, 3000);
         return true;
       } catch (error) { toastError(error); return false; }

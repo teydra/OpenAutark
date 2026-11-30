@@ -89,7 +89,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   const first = (await rpc.call('chats.list'))[0];
   const agents = await rpc.call('agents.list');
   assert.ok(agents.length > 0, 'the demo profile has an agent');
-  await rpc.call('tasks.quickCreate', { text: 'Call the supplier about the delivery' }).catch(() => {});
+  await rpc.call('tasks.addLine', { text: 'Call the supplier about the delivery', clientId: 'ui-supplier' }).catch(() => {});
   await rpc.call('tasks.create', { title: 'Compare three offers for the new office' }).catch(() => {});
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, first.id);
   await page.locator('textarea.composer-input').waitFor();

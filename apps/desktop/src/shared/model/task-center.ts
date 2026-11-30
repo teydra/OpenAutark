@@ -18,7 +18,10 @@ export interface QuickTaskTarget {
   id: string;
 }
 
-/** `tasks.quickCreate`: the person's line – their to-do now, sorted by their assistant (target: the bridge, see the header). */
+/**
+ * One line of the person's text as runtime/tasks/quick.ts quickCreate takes it (tasks.addLine makes each line through it):
+ * their to-do now, sorted by their assistant (target: the bridge, see the header).
+ */
 export interface QuickTaskParams {
   text: string;
   /** Files uploaded with files.upload (kept with the task). */
@@ -80,7 +83,5 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** 'todo': the one task door – the raw text, one to-do per line, the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
     'tasks.addLine': { params: AddLineParams; result: AddLineResult };
-    /** 'tasks': the person's line (runtime/tasks/quick.ts) – their to-do now, their assistant woken to sort it ("Only me" too, never handed on). */
-    'tasks.quickCreate': { params: QuickTaskParams; result: QuickTaskResult };
   }
 }

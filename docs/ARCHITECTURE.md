@@ -515,10 +515,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   then each to-do through the intake below with the clientId `<clientId>:<n>` (a retried send makes nothing twice);
   files go on the first. The Tasks page, the PC's floating to-do button and the Android bubble over other apps all send
   through it, so any later change of the task system reaches every input by itself.
-* **The one intake of a person's line** (`tasks/quick.ts`, RPC `tasks.quickCreate` – owner `rpc/handlers/task-center.ts`,
-  a colleague `people/rpc-tasks.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}` from the
-  Tasks page's line, a calendar slot (`calendar/add.ts`), the chat's `/todo` (`ui/chat/composer/slash.ts`), the phone's
-  to-do button and the float bar. The line stands at once as the person's own chat-free to-do (title = first line, notes
+* **The one intake of a person's line** (`tasks/quick.ts quickCreate`, the function – Einfach-Runde 2 removed its own RPC;
+  every input reaches it through `tasks.addLine`, the chat's `/todo` (`ui/chat/composer/slash.ts`) too, and a calendar
+  slot through `calendar/add.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}`. The line stands at once as the person's own chat-free to-do (title = first line, notes
   = the rest, a plain Done), in the picked quest, at the time they confirmed; then their assistant (`day/assistant.ts
   wakeAssistant`) is woken once with the line, the time phrases in it they did not confirm (`shared/text/when.ts
   findTimes`) and the open work it is about (`tasks/related.ts relatedWork`), and sorts it – person, agent or both as two
@@ -716,7 +715,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   used at once (× drops it), a day alone or two or more phrases are offered outlined until one is clicked, otherwise the
   assistant decides; each non-empty line is its own to-do (dictation stays one line); text plus a click on a calendar
   slot = a to-do at that time. Its `+` is the Plus menu: Files…, Only me, Send to… (a colleague, agent or team –
-  `target`). Enter → `tasks.quickCreate` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
+  `target`). Enter → `tasks.addLine` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
 * **The detail** (`TodoDetail.tsx`, `QuestDetail.tsx`, `TaskEdit.tsx`, `TodoWidget.tsx`): the title edits in place, the
   time chip opens a small field with the same phrase rule, notes as Markdown, the tool (the ask widget, a mini-app, the
   recorder – its big teleprompter only while recording), and the thread (`ui/chat/TaskThread.tsx` with a slim "Write to
@@ -732,7 +731,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **Runtime**: `calendar/service.ts` (appointments as stored rows; the to-dos with a time read from their tasks as rows of
   kind 'todo' – `calendar/repo.ts todoRow`, id = the task's, never stored: a person's open to-do at `at` for `minutes`, a
   done one at its end, a day-only one all-day; a move or removal changes the to-do's `at`), `calendar/add.ts` (a slot
-  click: an appointment, or the person's line through `tasks.quickCreate`), `calendar/rules.ts` (conflicts, busy spans,
+  click: an appointment, or the person's line through `tasks/quick.ts quickCreate`), `calendar/rules.ts` (conflicts, busy spans,
   free gaps), `day/assistant.ts` (the person's secretary or CEO assistant – sorts the line, §4.3), `day/keep-awake.ts`
   (keep the PC awake for agent work after hours), `day/clock.ts` (the profile zone and the day settings). Settings:
   `settings.json` `day` (work hours, `bufferMin`, `planAt` as the night's end, `aiHelps` for the line), `preferences.keepPcAwake` for the standby switch, and
@@ -2627,8 +2626,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       PC. A piece neither hears waits in `HeldAudio` (later ones behind it, so the words keep their order); the bubble
       hears it again by itself (15 s doubling to 2 min) and appends its words, and what still waits at Send goes along
       as WAV attachments the PC hears. No take is cut short or thrown away for a missing PC.
-    * The call runs in the bubble with no app (`phoneuse/BubbleCall.java`): SpeechRecognizer → first line via
-      `tasks.quickCreate` (routing) → `calls.start` in the agent's direct chat → lines as `messages.send` with speech
+    * The call runs in the bubble with no app (`phoneuse/BubbleCall.java`): SpeechRecognizer →
+      `calls.start` in the agent's direct chat → lines as `messages.send` with speech
       meta → agent rows of `chat:<id>` over `UseLink` read by `PhoneSpeech`.
   * Several devices in one call (`CallRecord.joined`, `calls.start {join:true}`, `runtime/calls/call-row.ts`):
     * Every joined microphone feeds the call, and only the device that heard the newest line reads the reply.

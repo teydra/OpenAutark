@@ -54,7 +54,7 @@ await say(group.id, `@Manager ${ui({ type: 'choice', question: 'Which thumbnail?
 await say(firstChat.id, `${ui({ type: 'timer', label: 'Call the bank', duration: 'PT2H' })} ${ui({ type: 'form', fields: [{ name: 'company', label: 'Company name' }, { name: 'vat', label: 'VAT ID' }], submit: 'Save' })}`);
 await say(firstChat.id, 'Create tasks [[tool:tasks.add {"title":"Edit the course trailer","notes":"Cut to 60 seconds"}]] [[tool:tasks.add {"title":"Answer YouTube comments"}]]');
 await say(firstChat.id, 'Clean up [[tool:shell.exec {"command":"echo cleanup"}]]');
-await rpc.call('tasks.quickCreate', { text: 'Sign the delivery note' });
+await rpc.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'tour-note' });
 await page.waitForTimeout(1500);
 
 const go = async (hash, name, wait = 900) => {
