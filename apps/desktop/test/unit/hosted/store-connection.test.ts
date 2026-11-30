@@ -20,7 +20,7 @@ async function saved() {
   const key = await newDeviceKey();
   const pub = b64url(new Uint8Array(32).fill(7));
   const pc = { deviceId: 'dev_desk0000001', name: 'Desk', fingerprint: createHash('sha256').update(Buffer.alloc(32, 7)).digest('hex'), publicKey: pub };
-  return { key, deviceId: newDeviceId(), relay: 'ws://127.0.0.1:9', token: 'tok_secret', pcs: [pc] };
+  return { key, deviceId: newDeviceId(), relay: 'ws://127.0.0.1:9', pcs: [pc] };
 }
 
 test('the store keeps the key as a CryptoKey that still signs; broken records read as not paired', async () => {
@@ -31,14 +31,14 @@ test('the store keeps the key as a CryptoKey that still signs; broken records re
   await store.save(state, 1);
   const identity = backend.data.get('identity') as { privateKey: CryptoKey; pub: string };
   assert.equal(identity.privateKey.extractable, false, 'the private half never leaves WebCrypto');
-  assert.equal(JSON.stringify(identity).includes('tok_secret'), false, 'the token is not stored with the key');
   const loaded = (await store.load())!;
-  assert.equal(loaded.token, 'tok_secret');
+  assert.equal(loaded.deviceId, state.deviceId);
+  assert.equal('token' in (backend.data.get('pairing') as object), false, 'identity-sync P8: no token is kept');
   const signature = await sign(loaded.key.privateKey, utf8('x'));
   assert.ok(verifyEd25519(loaded.key.pub, utf8('x'), signature), 'the stored key signs for its public half');
   await store.savePcs([...state.pcs, { deviceId: 'x', name: 'Bad', fingerprint: 'nothex', publicKey: 'A' }]);
   assert.equal((await store.load())!.pcs.length, 1, 'a row that does not hold together is dropped');
-  backend.data.set('pairing', { relay: 'ws://x', token: 'tok', pcs: [] });
+  backend.data.set('pairing', { relay: 'ws://x', token: 'tok', pcs: [] }); // an older record with a token and no PC
   assert.equal(await store.load(), undefined, 'no PC: not paired');
   await store.clear();
   assert.equal(backend.data.size, 0);
@@ -68,7 +68,7 @@ test('P5: the company record sits next to the device key – the company key a C
   backend.data.set('company', { ...company, cert: { ...company.cert, company: 'another' } });
   const broken = (await store.load())!;
   assert.equal(broken.company, undefined, 'a record that does not hold together: no company (the phone re-enrols)');
-  assert.equal(broken.token, 'tok_secret', 'the pairing stays');
+  assert.equal(broken.deviceId, state.deviceId, 'the pairing stays');
   await store.saveCompany(company, [...state.pcs, { deviceId: 'dev_tower', name: 'Tower', fingerprint: 'a'.repeat(64), publicKey: pub }]);
   assert.equal((await store.load())!.pcs.length, 2, 'a re-enrolment brings the company\'s PCs');
   await store.save(state, 2);
@@ -114,7 +114,7 @@ test('reconnecting backs off 1 s, 2 s … with one-shot timers; a resume redials
   connection.nudge(60_000);
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(dials, 3, 'a resume after a long pause dials at once');
-  assert.equal(await connection.awaitMux(30), undefined);
+  assert.equal(await connection.awaitChannel(30), undefined);
   connection.stop();
   const before = dials;
   await new Promise((resolve) => setTimeout(resolve, 1_200));

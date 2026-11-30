@@ -1,23 +1,21 @@
-// Owns: the app's own second socket to the PC (B-078, D6) – /ws through the same local entrance as the WebView (its gate
-// cookie, this phone's token), so it lives as long as the phone's connection, also while the app is in the background.
-// It calls phoneUse.attach (model, screen, whether phone use is on – again whenever that changes) and keeps the list of
-// my PCs the answer brings (the connection then pins all of them), hears phoneUse.request for this device only and
-// answers each with phoneUse.reply – one step at a time, on a thread of its own (StepThread), with the request's agent
-// (`by`) for the bubble; the AI's question (say with ask) holds the next steps until it is answered. Every attach goes there too:
-// a change arrives on Android's main thread (service on/off, the disclosure's "Agree"), which may not write to a socket
-// (10.11.2026). Hello and subscribe go out before a listener can see the socket, so attach never comes before them.
+// Owns: the app's own calls on the phone's one link (B-078, D6; identity-sync P8, 30.11.2026: no second socket – the
+// app's frames share the page's channel through relay/PageLink, with negative ids), so phone use lives as long as the
+// phone's connection, also while the app is in the background. It calls phoneUse.attach (model, screen, whether phone use
+// is on – again whenever that changes, and at every link to a device) and keeps the list of my PCs the answer brings (the
+// connection then pins all of them), and answers the device's call phoneUse.request – one step at a time, on a thread of
+// its own (StepThread), with the request's agent (`by`) for the bubble; the AI's question (say with ask) holds the next
+// steps until it is answered. Every attach goes there too: a change arrives on Android's main thread (service on/off, the
+// disclosure's "Agree"), which may not write to the network (10.11.2026).
 // When phone use is off it answers 'off' and shows the enable notification; a build without phone use offers its
 // phone-use build instead (PhoneUseUpgrade).
-// The PC's 'notify' events on the same subscription become the app's own notifications (AppNotices, B-084).
+// The device's 'notify' live frames on the 'system' topic become the app's own notifications (AppNotices, B-084).
 // It also carries the to-do button's own calls (TodoButton and its Outbox: files.uploadChunk, tasks.addLine, ui.state,
-// chats.get, messages.send) – call() sends one request and hands its {id, result} / {id, error:{message, code}} to the
-// caller's Answer; a socket that ends fails every call still waiting; request() is the same, waited for on the caller's
-// thread. The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach
-// answer tells the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to the events of
-// the chat topic it subscribed (listen(): every event frame besides the two above, and the socket's end).
+// chats.get, messages.send) – call() sends one request and hands its result or error {message, code} to the caller's
+// Answer; a link that ends fails every call still waiting on it; request() is the same, waited for on the caller's thread.
+// The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
+// the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
+// the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
 // A notice of the app sends its answer over the same link without waiting for one (the static call: CallNotice's calls.decline).
-// Reconnects with the LINK pace of the one waiting rule (Again: 1 s … 30 s) after the socket ended or never came up; the
-// wait starts again at 1 s only after a connection brought an attach answer.
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
 
@@ -27,20 +25,17 @@ import android.util.DisplayMetrics;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
-import com.teydralab.autark.android.relay.StreamProxy;
-import com.teydralab.autark.android.relay.WebSocketClient;
-import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
-public final class UseLink implements WebSocketClient.Listener {
+public final class UseLink {
     /** The PCs of the company arrived (phoneUse.attach). */
     public interface Pcs { void changed(List<PhoneConnection.Pc> pcs); }
 
-    /** The answer to one call(): exactly one of the two, on the socket's reader thread (or the caller's when nothing went out). */
+    /** The answer to one call(): exactly one of the two, on a thread of the link (or the caller's when nothing went out). */
     public interface Answer {
         void result(Object result);
         void error(String message);
@@ -48,7 +43,7 @@ public final class UseLink implements WebSocketClient.Listener {
         default void error(String message, String code) { error(message); }
     }
 
-    /** The events of a topic the bubble's call subscribed, and the socket's end – on the socket's reader thread. */
+    /** The live frames of a topic the bubble's call subscribed, and the link's end. */
     interface Events {
         void event(String name, Map<String, Object> data);
         void closed();
@@ -62,40 +57,30 @@ public final class UseLink implements WebSocketClient.Listener {
         Refused(String message, boolean late, String code) { super(message); this.late = late; this.code = code; }
     }
 
-    /** What a call hears when this phone has no socket to the PC right now, or the socket ended before the answer. */
-    static final String UNLINKED = "Autark is not reachable right now.";
+    /** What a call hears when this phone has no link to a device right now, or the link ended before the answer. */
+    static final String UNLINKED = PageLink.UNLINKED;
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
 
     private final Context context;
     private final String origin;
-    private final String gate;
-    private final String token;
     private final String deviceId;
     /** The phone's Ed25519 device key (the pairing key): signs voice.planLogin's proof. */
     private final byte[] seed;
     /** The last proof's `at`: each one rises (the PC takes a proof once). */
     private long proofAt;
     private final Pcs pcs;
+    private final PageLink link;
+    /** Checks the connection now (a call that heard nothing in time: a half-dead link ends and comes back). */
+    private final Runnable probe;
     private final StepThread steps = new StepThread((line) -> android.util.Log.w("autark", line));
     private final StepDeadline deadline = new StepDeadline();
     /** My listener for the service turning on or off (one object, so stop() drops exactly mine). */
     private final Runnable onService = this::changed;
-    private final AtomicInteger ids = new AtomicInteger(1);
-    private final Object lock = new Object();
-    private volatile WebSocketClient socket;
-    private volatile int attachId = -1;
     private volatile boolean stopped;
-    /** Counts ended sockets (closed() on the reader thread); guarded by lock. */
-    private long closes;
-    /** The current socket's attach answer arrived. */
-    private volatile boolean answered;
-    private Thread worker;
-    /** call()'s requests still waiting for their answer, by frame id. */
-    private final Map<Integer, Answer> calls = new ConcurrentHashMap<>();
     private volatile Events events;
 
-    /** The PC this link goes to (its address, no secret): what a value read from the PC belongs to. */
+    /** The company this link goes to (its local origin, no secret): what a value read from the PC belongs to. */
     String origin() { return origin; }
 
     /** The running link of the paired company, or null (not paired, or between two companies). */
@@ -109,9 +94,9 @@ public final class UseLink implements WebSocketClient.Listener {
         if (listener != null) listener.run();
     }
 
-    public UseLink(Context context, String origin, String gate, String token, String deviceId, byte[] seed, Pcs pcs) {
+    public UseLink(Context context, String origin, String deviceId, byte[] seed, Pcs pcs, PageLink link, Runnable probe) {
         this.context = context.getApplicationContext();
-        this.origin = origin; this.gate = gate; this.token = token; this.deviceId = deviceId; this.seed = seed; this.pcs = pcs;
+        this.origin = origin; this.deviceId = deviceId; this.seed = seed; this.pcs = pcs; this.link = link; this.probe = probe;
     }
 
     private synchronized long nextProofAt() {
@@ -121,9 +106,11 @@ public final class UseLink implements WebSocketClient.Listener {
 
     public void start() {
         UseService.onChange(onService);
-        worker = new Thread(this::run, "autark-phone-use");
-        worker.setDaemon(true);
-        worker.start();
+        link.serve("phoneUse.request", (params, reply) -> steps.post(() -> handle(params, reply))); // P8: the device's call on the one link
+        link.onLive(this::live);
+        link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
+        link.onUnlinked(() -> { Events ear = events; if (ear != null) ear.closed(); });
+        if (link.linked()) steps.post(this::attach);
         linked = this;
         tellLinked();
     }
@@ -132,25 +119,18 @@ public final class UseLink implements WebSocketClient.Listener {
     public void stop() {
         stopped = true;
         UseService.dropChange(onService);
-        WebSocketClient ws = socket;
-        if (ws != null) ws.close();
-        synchronized (lock) { lock.notifyAll(); }
         steps.stop();
         deadline.stop();
-        failCalls();
         if (linked == this) { linked = null; tellLinked(); }
     }
 
-    /** One request to the PC with this phone's rights (a thread of the caller's own, never the main one: it writes the
-     *  socket); `answer` hears its result or error once. */
+    /** One request to the PC with this phone's rights (any thread but the main one); `answer` hears its result or error once. */
     public void call(String method, Map<String, Object> params, Answer answer) {
-        WebSocketClient ws = socket;
-        if (ws == null || stopped) { answer.error(UNLINKED); return; }
-        int id = ids.getAndIncrement();
-        calls.put(id, answer);
-        send(ws, Json.map("id", id, "method", method, "params", params));
-        // The socket ended meanwhile (its close may have failed the waiting calls before this one was in the map).
-        if (socket != ws) { Answer left = calls.remove(id); if (left != null) left.error(UNLINKED); }
+        if (stopped) { answer.error(UNLINKED); return; }
+        link.appCall(method, params, new PageLink.Answer() {
+            @Override public void result(Object result) { answer.result(result); }
+            @Override public void error(String message, String code) { answer.error(message, code); }
+        });
     }
 
     /** call(), waited for on this (non-main) thread at most `ms`: the result, or Refused. */
@@ -187,129 +167,62 @@ public final class UseLink implements WebSocketClient.Listener {
         }, KeptLogins.of(context)); // 29.11.2026: kept between starts, encrypted – the plan hears without the PC
     }
 
-    /** Ends the current socket (a half dead one, which answered nothing in time): run() connects anew within its first backoff. */
-    void reconnect() {
-        WebSocketClient ws = socket;
-        if (ws != null) ws.close();
-    }
+    /** A call heard nothing in time: the connection checks its link now (a half-dead one ends and comes back). */
+    void reconnect() { probe.run(); }
 
-    /** `listener` hears the event frames and the socket's end from now on (one at a time: the bubble's call). */
+    /** `listener` hears the live frames and the link's end from now on (one at a time: the bubble's call). */
     void listen(Events listener) { events = listener; }
 
     /** Stops `listener` – only while it is still the one. */
     void unlisten(Events listener) { if (events == listener) events = null; }
 
-    private void failCalls() {
-        for (Integer id : new java.util.ArrayList<>(calls.keySet())) {
-            Answer left = calls.remove(id);
-            if (left != null) left.error(UNLINKED);
-        }
-    }
-
-    private void run() {
-        int attempt = 0;
-        while (!stopped) {
-            try {
-                long seen;
-                synchronized (lock) { seen = closes; answered = false; }
-                WebSocketClient ws = WebSocketClient.connect(origin.replaceFirst("^http", "ws") + "/ws", this, "Cookie: " + StreamProxy.GATE_COOKIE + "=" + gate + "\r\n");
-                send(ws, Json.map("protocol", 1, "token", token, "client", "pwa", "deviceName", model()));
-                send(ws, Json.map("id", ids.getAndIncrement(), "method", "events.subscribe", "params", Json.map("topics", java.util.Collections.singletonList("system"))));
-                // The reader runs already: a close that came before this line is counted in `closes`, never lost.
-                synchronized (lock) { if (closes == seen) socket = ws; }
-                if (socket == ws) steps.post(() -> attach(ws));
-                synchronized (lock) {
-                    while (!stopped && closes == seen) lock.wait(60_000);
-                    if (socket == ws) socket = null;
-                }
-                // A PC that accepts the socket and then closes it (unknown token, not on its roster yet) gets the same
-                // backoff as one that is out of reach; only an attach answer counts as a working connection.
-                if (answered) attempt = 0;
-            } catch (IOException | RuntimeException error) {
-                // out of reach (or a failure on this thread, which must not end the app) – the backoff below
-            } catch (InterruptedException error) {
-                return;
-            }
-            pause(Again.againIn(++attempt, Again.LINK));
-        }
-    }
-
     /** Phone use turned on or off, or the person agreed (any thread, often the main one): attach again on the step thread. */
-    private void changed() {
-        WebSocketClient ws = socket;
-        if (ws != null) steps.post(() -> attach(ws));
-    }
+    private void changed() { if (!stopped) steps.post(this::attach); }
 
-    /** phoneUse.attach on `ws` (on the step thread; nothing when that socket ended meanwhile). */
-    private void attach(WebSocketClient ws) {
-        if (socket != ws) return;
-        int id = ids.getAndIncrement();
-        attachId = id;
+    /** phoneUse.attach (on the step thread), with the 'system' topic for the device's notices. */
+    private void attach() {
+        if (stopped || !link.linked()) return;
+        link.appCall("events.subscribe", Json.map("topics", Collections.singletonList("system")), null);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        send(ws, Json.map("id", id, "method", "phoneUse.attach", "params", Json.map("model", model(), "ready", UseService.current() != null && UseConsent.agreed(context),
-                "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels))));
+        call("phoneUse.attach", Json.map("model", model(), "ready", UseService.current() != null && UseConsent.agreed(context),
+                "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels)), new Answer() {
+            @Override public void result(Object result) {
+                if (result instanceof Map) {
+                    List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(((Map<?, ?>) result).get("pcs"));
+                    if (!list.isEmpty()) pcs.changed(list);
+                }
+                tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
+            }
+            @Override public void error(String message) { /* the next link attaches again */ }
+        });
     }
 
-    @Override public void text(String text) {
-        Map<String, Object> frame;
-        try { frame = Json.object(text); } catch (IllegalArgumentException error) { return; }
-        if ("phoneUse.request".equals(frame.get("event")) && frame.get("data") instanceof Map) {
-            @SuppressWarnings("unchecked") Map<String, Object> request = (Map<String, Object>) frame.get("data");
-            if (!deviceId.equals(Json.str(request, "deviceId"))) return;
-            steps.post(() -> handle(request));
-            return;
-        }
-        if ("notify".equals(frame.get("event")) && frame.get("data") instanceof Map) {
-            @SuppressWarnings("unchecked") Map<String, Object> note = (Map<String, Object>) frame.get("data");
-            AppNotices.event(context, note);
-            return;
-        }
+    /** A live frame of the device: a notice becomes the app's own; every other one goes to the bubble's call, if it listens. */
+    private void live(String event, Map<String, Object> data) {
+        if ("notify".equals(event)) { AppNotices.event(context, data); return; }
         Events ear = events;
-        if (ear != null && frame.get("event") instanceof String && frame.get("data") instanceof Map) {
-            @SuppressWarnings("unchecked") Map<String, Object> data = (Map<String, Object>) frame.get("data");
-            ear.event((String) frame.get("event"), data);
-            return;
-        }
-        Answer waiting = frame.get("id") instanceof Number ? calls.remove(((Number) frame.get("id")).intValue()) : null;
-        if (waiting != null) {
-            Object error = frame.get("error");
-            if (error == null) { waiting.result(frame.get("result")); return; }
-            @SuppressWarnings("unchecked") Map<String, Object> failure = error instanceof Map ? (Map<String, Object>) error : Json.map();
-            String message = Json.str(failure, "message");
-            waiting.error(message == null || message.isEmpty() ? "Autark refused it." : message, Json.str(failure, "code"));
-            return;
-        }
-        if (Json.num(frame, "id", -1) == attachId && frame.get("result") instanceof Map) {
-            @SuppressWarnings("unchecked") Map<String, Object> result = (Map<String, Object>) frame.get("result");
-            answered = true;
-            List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(result.get("pcs"));
-            if (!list.isEmpty()) pcs.changed(list);
-            tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
-        }
+        if (ear != null) ear.event(event, data);
     }
 
-    private void handle(Map<String, Object> request) {
-        String id = Json.str(request, "id");
+    private void handle(Map<String, Object> request, PageLink.Reply reply) {
         String op = Json.str(request, "op");
-        if (id == null || op == null) return;
+        if (op == null) { reply.error("bad_request", "No step."); return; }
         Object args = request.get("args");
         @SuppressWarnings("unchecked") Map<String, Object> params = args instanceof Map ? (Map<String, Object>) args : Json.map();
         UseService service = UseService.current();
-        Map<String, Object> reply;
         if (service == null || !UseConsent.agreed(context)) {
             EnablePrompt.show(context);
             PhoneUseUpgrade.prompt(context);
-            reply = Json.map("id", id, "error", Json.map("code", "off", "message", offText(service != null)));
-        } else {
-            // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
-            long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
-            try { reply = Json.map("id", id, "result", deadline.run(() -> service.run(op, params, Json.str(request, "job"), Json.str(request, "by")), limit)); }
-            catch (StepDeadline.Late late) { reply = Json.map("id", id, "error", Json.map("code", "timeout", "message", StepDeadline.lateMessage(op, late.ms))); }
-            catch (UseService.UseError error) { reply = Json.map("id", id, "error", Json.map("code", error.code, "message", String.valueOf(error.getMessage()))); }
-            catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply = Json.map("id", id, "error", Json.map("code", "cancelled", "message", "Phone use stopped on the phone.")); }
-            catch (Exception error) { reply = Json.map("id", id, "error", Json.map("code", "conflict", "message", "The step failed on the phone: " + error.getClass().getSimpleName())); }
+            reply.error("off", offText(service != null));
+            return;
         }
-        send(Json.map("id", ids.getAndIncrement(), "method", "phoneUse.reply", "params", reply));
+        // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
+        long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
+        try { reply.result(deadline.run(() -> service.run(op, params, Json.str(request, "job"), Json.str(request, "by")), limit)); }
+        catch (StepDeadline.Late late) { reply.error("timeout", StepDeadline.lateMessage(op, late.ms)); }
+        catch (UseService.UseError error) { reply.error(error.code, String.valueOf(error.getMessage())); }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply.error("cancelled", "Phone use stopped on the phone."); }
+        catch (Exception error) { reply.error("conflict", "The step failed on the phone: " + error.getClass().getSimpleName()); }
     }
 
     /** The 'off' answer the AI reads: what this phone has and what I do next. */
@@ -322,35 +235,8 @@ public final class UseLink implements WebSocketClient.Listener {
 
     /** One RPC call over the running link (any thread: it goes out on the step thread); false without a link. The answer is not awaited. */
     public static boolean call(String method, Map<String, Object> params) {
-        UseLink link = linked;
-        return link != null && link.steps.post(() -> link.send(Json.map("id", link.ids.getAndIncrement(), "method", method, "params", params)));
-    }
-
-    private void send(Map<String, Object> frame) {
-        WebSocketClient ws = socket;
-        if (ws != null) send(ws, frame);
-    }
-
-    /** A write that fails – the socket ended, or Android refused it on the wrong thread – closes it; never thrown. A refusal
-     *  (a RuntimeException, not a lost connection) is said in logcat by class and place, without the frame's content. */
-    private static void send(WebSocketClient ws, Map<String, Object> frame) {
-        try { ws.sendText(Json.write(frame)); } catch (IOException | RuntimeException error) {
-            if (error instanceof RuntimeException) android.util.Log.w("autark", "phone-use write refused: " + error.getClass().getName() + StepThread.where(error));
-            ws.close();
-        }
-    }
-
-    @Override public void binary(byte[] data) { /* the RPC socket sends text only */ }
-
-    @Override public void closed(String reason) {
-        synchronized (lock) { closes++; socket = null; lock.notifyAll(); }
-        failCalls();
-        Events ear = events;
-        if (ear != null) ear.closed();
-    }
-
-    private void pause(long ms) {
-        synchronized (lock) { if (!stopped) { try { lock.wait(ms); } catch (InterruptedException error) { Thread.currentThread().interrupt(); } } }
+        UseLink running = linked;
+        return running != null && running.link.linked() && running.steps.post(() -> running.link.appCall(method, params, null));
     }
 
     private static String model() {

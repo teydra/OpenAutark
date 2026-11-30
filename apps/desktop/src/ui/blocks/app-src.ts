@@ -1,5 +1,6 @@
 // Where an ```app frame's document comes from and what it may use: the frame URL
-// (wf-sandbox:// on the desktop; elsewhere a short-lived capability URL from blocks.sandboxUrl,
+// (wf-sandbox:// on the desktop; identity-sync P8: in a phone app the sandbox document over the link, blocks.sandboxDoc,
+// served by the phone's own shell – pwa/phone-link.ts phoneFrame; elsewhere a short-lived capability URL from blocks.sandboxUrl,
 // fetched per mount and again after it expired) and the remembered permission grants
 // (microphone/camera/clipboard, per block, asked once).
 // Owns: URL lifecycle and grant storage for AppFrame.tsx. Never: renders, talks to the frame,
@@ -10,6 +11,7 @@ import { blockKey } from '../../shared/blocks/parse.ts';
 import { platform } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { hostedShell } from '../pwa/hosted.ts';
+import { onPhoneLink, phoneFrame } from '../pwa/phone-link.ts';
 import { sandboxSrc } from './host.ts';
 
 const GRANTS_KEY = 'wf.appGrants';
@@ -44,6 +46,13 @@ export function useSandboxSrc(messageId: string, index: number) {
   useEffect(() => {
     if (desktop) return;
     let cancelled = false;
+    if (onPhoneLink()) { // identity-sync P8: no HTTP route on a phone – the document over the link, served by the phone's own shell
+      rpc.call('blocks.sandboxDoc', { messageId, blockIndex: index })
+        .then((doc) => phoneFrame(`${messageId.replace(/[^\w.-]/g, '_')}-${index}`, doc.html, doc.policy))
+        .then((url) => { if (!cancelled) { expiresAt.current = Number.MAX_SAFE_INTEGER; loads.current = 0; setError(undefined); setFetched({ key, url }); } },
+          (failure: unknown) => { if (!cancelled) setError(errorText(failure)); });
+      return () => { cancelled = true; };
+    }
     rpc.call('blocks.sandboxUrl', { messageId, blockIndex: index }).then(
       (result) => {
         if (cancelled) return;

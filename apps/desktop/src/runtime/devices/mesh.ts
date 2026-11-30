@@ -87,6 +87,7 @@ export class DeviceMesh implements DeviceService {
   private meeting?: MeshMeeting;
   private company?: MeshCompany;
   private waker?: Waker;
+  private phones?: Pick<DeviceService, 'call' | 'online'>; // P8: linked phones (devices/phones) – called over their channel, online while linked
   /** The addresses and caps this PC last sent its links (a change goes out, sendAddresses). */
   private ownState = '';
   private closed = false;
@@ -114,7 +115,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   online(deviceId: string): boolean {
-    if (deviceId === this.deps.identity.deviceId) return true;
+    if (deviceId === this.deps.identity.deviceId || this.phones?.online(deviceId)) return true;
     const link = this.links.get(deviceId);
     return Boolean(link && !link.peer.channel.closed && !link.outdated); // an update-only link is not "online" (floor.ts)
   }
@@ -126,6 +127,7 @@ export class DeviceMesh implements DeviceService {
       if (!handler) throw new WorkforceError('not_found', `Unknown device method ${method}.`);
       return handler(params, deviceId, signal ?? new AbortController().signal);
     }
+    if (this.phones?.online(deviceId)) return this.phones.call(deviceId, method, params, signal, timeoutMs); // P8: a linked phone
     const peer = await this.connectUntil(deviceId, signal);
     if (signal?.aborted) throw cancelled(deviceId);
     if (belowFloor(peer.channel.peerVersion) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version); } // an update-only link (floor.ts)
@@ -142,6 +144,7 @@ export class DeviceMesh implements DeviceService {
   /** The meeting server's extra ways in, and (setWaker) the connection a wake goes through (wake.ts) – undefined: none. */
   setMeeting(meeting: MeshMeeting | undefined): void { this.meeting = meeting; }
   setWaker(waker: Waker | undefined): void { this.waker = waker; }
+  setPhones(phones: Pick<DeviceService, 'call' | 'online'> | undefined): void { this.phones = phones; } // P8: devices.call reaches a linked phone
   setCompany(company: MeshCompany | undefined): void { this.company = company; } // P5: rows in my hellos, trust by a row
   /** Before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS). */
   bye(reason: ByeReason): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason); }

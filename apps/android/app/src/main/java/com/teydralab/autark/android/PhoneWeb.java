@@ -13,7 +13,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.widget.Toast;
-import com.teydralab.autark.android.relay.StreamProxy;
+import com.teydralab.autark.android.relay.Entrance;
 import java.util.function.Supplier;
 
 final class PhoneWeb {
@@ -52,7 +52,7 @@ final class PhoneWeb {
     /** Lets only this WebView through the company's local entrance (the gate cookie on its origin). */
     static void admit(String origin, String gate) {
         CookieManager cookies = CookieManager.getInstance();
-        cookies.setCookie(origin, StreamProxy.GATE_COOKIE + "=" + gate + "; Path=/; HttpOnly; SameSite=Strict");
+        cookies.setCookie(origin, Entrance.GATE_COOKIE + "=" + gate + "; Path=/; HttpOnly; SameSite=Strict");
         cookies.flush();
     }
 
@@ -63,7 +63,7 @@ final class PhoneWeb {
         if (origin == null) return;
         WebStorage.getInstance().deleteOrigin(origin);
         CookieManager cookies = CookieManager.getInstance();
-        cookies.setCookie(origin, StreamProxy.GATE_COOKIE + "=; Max-Age=0; Path=/");
+        cookies.setCookie(origin, Entrance.GATE_COOKIE + "=; Max-Age=0; Path=/");
         cookies.flush();
     }
 }

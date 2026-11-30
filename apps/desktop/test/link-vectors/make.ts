@@ -66,7 +66,7 @@ export const signerOf = (seed: Buffer, deviceId: string, app?: string) => {
 };
 
 /** The frames a SecureChannel with `sessionKeys` writes for `messages` (counters from 0). */
-async function framesOf(sessionKeys: SessionKeys, messages: unknown[]): Promise<Array<{ hex: string; plain: string }>> {
+export async function framesOf(sessionKeys: SessionKeys, messages: unknown[]): Promise<Array<{ hex: string; plain: string }>> {
   const sent: Uint8Array[] = [];
   const wire: Wire = { send: (d) => { sent.push(typeof d === 'string' ? Buffer.from(d) : d); }, close() {}, onMessage() {}, onClose() {} };
   const channel = new SecureChannel(wire, sessionKeys, { id: 'x', pub: new Uint8Array(32), version: { p: 2 } });

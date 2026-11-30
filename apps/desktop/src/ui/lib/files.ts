@@ -1,6 +1,7 @@
 // File helpers for the UI: upload browser File/Blob objects to the blob store (inline for
 // small files, in ≤ 4 MB chunks above that – the PWA's /ws frame limit is 6 MB) and turn stored
-// file ids into object URLs for previews/avatars (cached, small files only; past PREVIEW_KEEP bytes the least recently
+// file ids into object URLs for previews/avatars (cached, small files only – identity-sync P8: on a phone's link read in
+// 1 MiB pieces, files.piece; past PREVIEW_KEEP bytes the least recently
 // drawn go first – never one a mounted component holds through useFileUrl – and load again when drawn).
 // F-52 (wave 2): on a person's device a file for a chat goes up chunked with that chat's id – people
 // upload only into their own chats (runtime/people/uploads.ts); the owner's uploads are unchanged.
@@ -16,6 +17,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
 import { isPersonSession } from './people.ts';
 import { rpc } from './rpc.ts';
+import { onPhoneLink } from '../pwa/phone-link.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
@@ -85,7 +87,26 @@ export const PREVIEW_KEEP = 48 * 1024 * 1024;
 /** The cap trim() uses (PREVIEW_KEEP; a test sets a small one). */
 export const previewLimit = { bytes: PREVIEW_KEEP };
 
+/** identity-sync P8: on a phone's link a file comes in pieces of at most 1 MiB (one frame each), up to PREVIEW_MAX. */
+async function readPieces(fileId: string): Promise<Blob> {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let mime = '';
+  for (let offset = 0; ;) {
+    const piece = await rpc.call('files.piece', { id: fileId, offset });
+    if (piece.size > PREVIEW_MAX) throw new Error('This file is too large to show here.');
+    const binary = atob(piece.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    parts.push(bytes);
+    mime = piece.mime;
+    offset += bytes.length;
+    if (offset >= piece.size || !bytes.length) break;
+  }
+  return new Blob(parts, { type: mime });
+}
+
 async function readBlob(fileId: string): Promise<Blob> {
+  if (onPhoneLink()) return readPieces(fileId);
   const { dataBase64, mime } = await rpc.call('files.read', { id: fileId, maxBytes: PREVIEW_MAX });
   const binary = atob(dataBase64);
   const bytes = new Uint8Array(binary.length);

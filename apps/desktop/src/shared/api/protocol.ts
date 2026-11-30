@@ -10,8 +10,10 @@ export const PROTOCOL_VERSION = 1;
  * identity-sync P2 (30.11.2026): the link protocol a device names in its handshake's hello and welcome (`p`;
  * the link core's shared/link/handshake.ts – the runtime's and the iPhone web app's –, Android's and iOS's PeerChannel) – 2 since the
  * identity-sync rebuild (the release after 0.3.23); a side that sends none is 1. The floor: runtime/devices/floor.ts.
+ * 3 since identity-sync P8: a phone link carries the one frame set (shared/link/frames.ts) – PCs at 2 still link with
+ * PCs at 3 (the floor stays 2), a phone and a PC below 3 tell each other to update.
  */
-export const LINK_PROTOCOL = 2;
+export const LINK_PROTOCOL = 3;
 
 /**
  * Fest round 22.11.2026: a page's socket hears a frame from the PC at least every 15 s (its beat, runtime/http/keepalive.ts),
@@ -89,9 +91,10 @@ export type ClientScope =
   /**
    * F-52: a person of the organisation (not the owner) on one of their devices; `secure` as for devices (runtime/people).
    * F13: `role` – the person's role (shared/model/people.ts PersonRole) when the token was checked ('ceo' opens the CEO's
-   * methods; absent = 'member').
+   * methods; absent = 'member'). identity-sync P8: a phone's link carries no token – its scope comes from its row (runtime/devices/phones);
+   * `tokenId` then is absent and the device row's life decides (people/service.ts isLive).
    */
-  | { kind: 'person'; personId: string; deviceId: string; tokenId: string; secure?: boolean; role?: 'member' | 'ceo' };
+  | { kind: 'person'; personId: string; deviceId: string; tokenId?: string; secure?: boolean; role?: 'member' | 'ceo' };
 
 /** First frame on a WebSocket connection. */
 export interface Hello {

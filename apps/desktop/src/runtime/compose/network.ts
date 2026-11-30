@@ -15,6 +15,7 @@ import { createDevices } from '../devices/connect.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { createPeople } from './people.ts';
 import { createPolicyApi } from '../routing/policies.ts';
+import { StaticFiles } from '../http/static.ts';
 import { RpcServer } from '../rpc/server.ts';
 import { HttpServer } from '../http/server.ts';
 import { DEFAULT_PORT, bindHostFor } from '../http/listen.ts';
@@ -104,6 +105,7 @@ export function createNetwork(options: NetworkOptions): Network {
   const devices = createDevices({
     s, identity: core.identity, mesh: core.mesh, computer, browser,
     adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer,
+    rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
   });
   createPeople(s); // F-52: people of the organisation – person tokens, revocation
 
@@ -176,6 +178,7 @@ export function createNetwork(options: NetworkOptions): Network {
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
     },
     relay: { state: () => devices.meeting.state() }, // the meeting server
+    ui: new StaticFiles(options.staticDir), // identity-sync P8: the interface for the iPhone web app over its link (phone.ui / phone.uiPiece)
   };
 
   const rpc = new RpcServer({ services, extras: () => extras, log: s.log });

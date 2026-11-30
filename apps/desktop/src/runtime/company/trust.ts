@@ -32,7 +32,7 @@ export async function admitByRow(deps: { db: Db; numbers: Numbers; log: Logger }
       deps.log.warn('a device row from a hello was not taken', { error: String((error as Error)?.message ?? error) });
       return false;
     }
-    settleRows(deps.db, numbers, [{ key, ...(row.device.token ? { token: row.device.token } : {}) }], deps.log);
+    settleRows(deps.db, numbers, [{ key }], deps.log);
     const taken = Boolean(liveDevice(numbers, key));
     if (taken) deps.log.info('device taken from its signed row', { deviceId: claimedId, by: numbers.deviceByKey(row.by)?.n });
     return taken;

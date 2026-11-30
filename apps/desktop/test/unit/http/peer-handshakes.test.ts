@@ -42,7 +42,7 @@ test('one address holds at most 4 sockets before their handshake; a failed one i
   const pc = await identity('Desk');
   const handset = await identity('Pixel');
   const phone = { id: 'dev_pixel0000001', name: 'Pixel', kind: 'phone' as const, role: 'client' as const, fingerprint: handset.fingerprint, publicKey: b64url(handset.publicKey), addresses: [], caps: {}, status: 'online' as const, self: false };
-  const bridge = new PhoneBridge({ identity: pc, log: silentLog, port: () => 1, phone: (fp) => (fp === handset.fingerprint ? phone : undefined) });
+  const bridge = new PhoneBridge({ identity: pc, log: silentLog, links: { add: () => true }, phone: (fp) => (fp === handset.fingerprint ? phone : undefined) });
   const listener = new PeerServer({
     pairing: { wellKnown: () => ({ app: 'workforce', protocol: 1, deviceId: pc.deviceId, name: 'Desk', fingerprint: pc.fingerprint }), handle: async () => ({ ok: true }) },
     mesh: { accept: async () => { throw new Error('no PC links here'); } },

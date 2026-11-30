@@ -4,7 +4,8 @@
 // (onnxruntime-web's wasm and loader, Silero VAD, Smart Turn; turnFile), never a path from the client.
 // F29 (16.11.2026): UI_HASHES_PATH lists the SHA-256 of every file below `root` – the iPhone web app fetches it over its
 // pinned channel and runs only files with those bytes (shared/model/ui-hashes.ts); each hash is kept until the file's
-// size or mtime changes, so an update of the UI folder is listed at once.
+// size or mtime changes, so an update of the UI folder is listed at once. identity-sync P8: the same list and the files' pieces
+// go to a phone over its link as calls (phone.ui, phone.uiPiece – rpc/handlers/ui-files.ts): no HTTP over a phone's channel.
 // Owns: URL → file mapping with traversal protection, the cache/CSP policy of UI files and their hash list.
 // Never: serves files outside `root`, dotfiles, or anything authenticated (files.ts does that).
 
@@ -19,6 +20,7 @@ import { TURN_ROUTE, turnFile } from '../../shared/model/local-speech-models.ts'
 import { UI_HASHES_PATH, type UiHashes } from '../../shared/model/ui-hashes.ts';
 import { modelDir } from '../voice/local/store.ts';
 import { BASE_HEADERS, sendError, sendJson } from './body.ts';
+import { readPiece, type Piece } from '../devices/files/index.ts';
 
 /** CSP of the UI shell served over HTTP (the PWA). */
 export const APP_CSP = [
@@ -122,6 +124,18 @@ export class StaticFiles {
     }
     sendError(res, 404, 'not_found', 'Not found.');
   }
+
+  /** identity-sync P8: the UI files' list for a phone over its link (phone.ui) – the same list as UI_HASHES_PATH. */
+  list(): Promise<Record<string, string>> { return this.uiHashes(); }
+
+  /** identity-sync P8: the piece of UI file `relative` at `offset` (phone.uiPiece); undefined for no file below the root. */
+  async piece(relative: string, offset: number): Promise<Piece | undefined> {
+    const file = resolveUnder(this.root, `/${relative}`, '');
+    return file && file !== this.root ? readPiece(file, offset) : undefined;
+  }
+
+  /** identity-sync P8: the `wf` helper of ```app frames (sandbox/wf.js) for a phone's frame document; undefined without one. */
+  sandboxHelper(): Promise<string | undefined> { return readFile(path.join(this.root, 'sandbox', 'wf.js'), 'utf8').catch(() => undefined); }
 
   /** F29: path below `root` → SHA-256 hex of every file there (dotfiles left out, as serve() never serves them). */
   private async uiHashes(): Promise<Record<string, string>> {

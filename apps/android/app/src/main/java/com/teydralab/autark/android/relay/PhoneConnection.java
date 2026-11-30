@@ -6,22 +6,22 @@
 // grows with phoneUse.attach, phoneuse/UseLink), reconnects at once after the
 // server or a PC went away and, when a try fails, with backoff per PC – the one waiting rule (phoneuse/Again): the FRONT
 // pace while the app is in front (0.5 s … 2 s, front(); owner 27.11.2026: it reconnects fast by itself), the LINK pace
-// behind (1 s … 30 s); a PC that comes online is tried at once –, and hands the local entrance (StreamProxy) the channel
-// the page uses (PcLinks: the first one up – owner 27.11.2026, no PC picker; the page takes it as soon as it is up, not
-// after the round's other PCs); when that PC drops, the page moves to another channel at once. check() (resume,
+// behind (1 s … 30 s); a PC that comes online is tried at once –, and hands the page's frames (PageLink, identity-sync P8:
+// the one frame set, no streams) the channel the page uses (PcLinks: the first one up – owner 27.11.2026, no PC picker; the
+// page takes it as soon as it is up, not after the round's other PCs); when that PC drops, the page moves to another
+// channel at once. A PC below FRAMES_PROTOCOL (an older Autark) gives no channel: "Update Autark on <PC>". check() (resume,
 // network change) resets the backoff and probes the link at once; onLinked hears the page reach another PC, or its PC
 // again after its channel ended (the page then hears 'resume'); refused() (the PC refused the page's token) moves the
 // page to a PC of the company that has not refused while this connection lives.
-// A better way to the same PC never cuts the page (owner 27.11.2026): the streams open on the old way run to their end
-// and only new streams take the new one.
+// A better way to the same PC never cuts the page (owner 27.11.2026): its frames move to the new way – the PC answers on
+// its newest channel – and the old one closes.
 // F29 stage 1 (16.11.2026): a channel goes straight to the PC whenever one of its addresses (phoneUse.attach, kept with
 // the PC) answers – Route races them and falls back to the tunnel, the same handshake either way; the direct socket
 // replaces that PC's tunnel. After a resume or a network change the page's PC, if reached through the tunnel, is tried
-// directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up); the tunnel drains
-// (StreamProxy.drain) and closes.
+// directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up); the tunnel closes.
 // F25 stage 2 (16.11.2026): when the page's PC is reached through the tunnel, the phone also tries the WebRTC way to it
 // (RtcWay over that channel, A; RtcPlan says when – once per channel and after each check(), no timer loop). Once the
-// PC says ready on the data channel, that channel (B) takes the page's new streams; the ones on A run on. A stays
+// PC says ready on the data channel, that channel (B) carries the page's frames; late answers on A still arrive. A stays
 // open; when B ends, the page is back on A at once. Without an Engine (no WebRTC on this phone) nothing of this runs.
 // W (19.11.2026): wake() sends a closed PC's wake over the same meeting-server link (Wake) – it needs no PC online.
 // Never: stores anything itself (the caller keeps Paired), polls the PC, or talks to a PC it does not pin.
@@ -34,7 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class PhoneConnection implements StreamProxy.Channels {
+public final class PhoneConnection {
     /** One PC of the company as the phone keeps it. */
     public static final class Pc {
         public final String fingerprint;
@@ -117,7 +117,9 @@ public final class PhoneConnection implements StreamProxy.Channels {
     private final byte[] seed;
     private final Status status;
     private final Object lock = new Object();
-    private StreamProxy proxy;
+    private Entrance entrance;
+    /** P8: the page's and the app's frames on the page's channel. */
+    private final PageLink pageLink = new PageLink(this::used, PageLink.background());
     private Thread worker;
     private volatile RelayLink link;
     private final PcLinks<PeerChannel> links = new PcLinks<>(PeerChannel::isClosed);
@@ -149,19 +151,19 @@ public final class PhoneConnection implements StreamProxy.Channels {
         this.enrol = new Enrol(seed);
         this.status = status;
         this.rtc = engine == null ? null : new PageRtc(engine, seed, paired.deviceId, new PageRtc.Host() {
-            @Override public void deliver(PeerChannel b, Map<String, Object> message) { proxy.deliver(b, message); }
-            @Override public void channelClosed(PeerChannel b) { proxy.channelClosed(b); }
+            @Override public void deliver(PeerChannel b, Map<String, Object> message) { pageLink.fromPc(b, message); }
+            @Override public void channelClosed(PeerChannel b) { pageLink.channelClosed(b); }
             @Override public void nudge() { PhoneConnection.this.nudge(); }
         });
     }
 
     /** Opens the local entrance on 127.0.0.1:`port` with the app's own interface `ui` and starts connecting; returns its origin. */
     public String start(int port, String gate, UiFiles ui) throws IOException {
-        proxy = new StreamProxy(port, gate, this, ui);
+        entrance = new Entrance(port, gate, ui);
         worker = new Thread(this::run, "autark-connection");
         worker.setDaemon(true);
         worker.start();
-        return proxy.origin();
+        return entrance.origin();
     }
 
     public void stop() {
@@ -175,7 +177,13 @@ public final class PhoneConnection implements StreamProxy.Channels {
     }
 
     /** Frees the local entrance's port now (a loopback listener: no network write, fine on Android's main thread). */
-    public void closeEntrance() { if (proxy != null) proxy.close(); }
+    public void closeEntrance() { if (entrance != null) entrance.close(); }
+
+    /** P8: the page's and the app's frames (NativePort and UseLink use it). */
+    public PageLink pageLink() { return pageLink; }
+
+    /** P8: an ```app frame the page fetched over the link, served by the entrance; its path there (null: refused). */
+    public String frame(String key, String html, String policy) { return entrance == null ? null : entrance.frame(key, html, policy); }
 
     /** The page's PC refused the page's token (4401, the page's 'refused'): the page moves to the next PC of the company
      *  that has not refused in this connection; when every linked PC refused, the page stays where it is ('Not paired'). */
@@ -202,7 +210,7 @@ public final class PhoneConnection implements StreamProxy.Channels {
     public void front(boolean inFront) { front = inFront; }
 
     /** The link and every direct channel are probed on the connection's own thread (a stuck send never blocks the caller). */
-    @Override public void probe() {
+    public void probe() {
         probeNow = true;
         nudge();
     }
@@ -254,24 +262,10 @@ public final class PhoneConnection implements StreamProxy.Channels {
     /** Open channels to PCs of the company (the page's one included). */
     public int linkedCount() { return links.live(); }
 
-    @Override public PeerChannel await(long timeoutMs) {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        synchronized (lock) {
-            PeerChannel used;
-            while (!stopped && (used = links.used()) == null) {
-                long left = deadline - System.currentTimeMillis();
-                if (left <= 0) return viaWay(links.pick(order())); // a round still opening a slow PC: a linked one serves now (null: none)
-                wake = true;
-                lock.notifyAll();
-                try { lock.wait(Math.min(left, 1_000)); } catch (InterruptedException error) { Thread.currentThread().interrupt(); return null; }
-            }
-            return viaWay(links.used());
-        }
-    }
+    /** The channel the page's frames take now (PageLink): its PC's, B while WebRTC carries; null while there is none. Never waits. */
+    public PeerChannel used() { return viaWay(links.used()); }
 
-    @Override public PeerChannel used() { return viaWay(links.used()); }
-
-    /** F25: the channel the page's streams take for PC channel `a` – its WebRTC channel B while that carries, else `a`. */
+    /** F25: the channel the page's frames take for PC channel `a` – its WebRTC channel B while that carries, else `a`. */
     private PeerChannel viaWay(PeerChannel a) { return rtc == null ? a : rtc.via(a); }
 
     private void run() {
@@ -315,8 +309,8 @@ public final class PhoneConnection implements StreamProxy.Channels {
         if (current != null) current.close();
     }
 
-    /** The page's PC after this round. A move to another PC ends the streams left on the old one; that move, or its own
-     *  PC back after its channel ended, tells the listener. A better way to the same PC moves nothing: new streams take it. */
+    /** The page's PC after this round. A move to another PC, or its own PC back after its channel ended, tells the page's
+     *  frames (PageLink: the page reconnects) and the listener. A better way to the same PC only moves the frames. */
     private void settle(List<String> order, RelayLink current, String failure) {
         PeerChannel next;
         String pc;
@@ -325,17 +319,19 @@ public final class PhoneConnection implements StreamProxy.Channels {
             attempt = 0;
             boolean otherPc = !pc.equals(shownPc);
             boolean back = next != shown && (shown == null || shown.isClosed());
+            boolean moved = next != shown;
             shown = next;
             shownPc = pc;
             int others = links.live() - 1;
             say("Connected to " + nameOf(pc) + (next.direct() ? " directly" : "") + (others > 0 ? " (+" + others + ")" : "") + ".", true);
-            if (otherPc) proxy.retire(next);
+            if (moved || otherPc) pageLink.linked(next, nameOf(pc), otherPc); // P8: the page's frames take it
             if (otherPc || back) {
                 Runnable listener = linked;
                 if (listener != null && !stopped) listener.run();
             }
             return;
         }
+        if (shown != null) pageLink.unlinked();
         shown = null;
         boolean any = false;
         for (String fp : order) any |= current.online(fp);
@@ -374,7 +370,7 @@ public final class PhoneConnection implements StreamProxy.Channels {
         PeerChannel used = links.used();
         if (fp == null || used == null || used.direct() || viaWay(used) != used || addressesOf(fp).isEmpty()) return false;
         try { openChannel(fp, true); } catch (IOException | RuntimeException error) { return false; } // it stays on the tunnel
-        proxy.drain(used);
+        used.close(); // P8: the page's frames moved to the direct channel (the PC answers on its newest one)
         return true;
     }
 
@@ -404,11 +400,11 @@ public final class PhoneConnection implements StreamProxy.Channels {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
                 if (RtcSignal.mine(message)) { if (rtc != null) rtc.signal(current, message); return; } // F25: the PC's side of a try
-                if (current != null) proxy.deliver(current, message);
+                if (current != null) pageLink.fromPc(current, message); // P8: the one frame set
             }
             @Override public void closed() {
                 PeerChannel current = holder[0];
-                if (current != null) proxy.channelClosed(current);
+                if (current != null) pageLink.channelClosed(current);
                 if (rtc != null) rtc.closed(current); // F25: a way on this channel ends with it
                 nudge();
             }
@@ -418,8 +414,9 @@ public final class PhoneConnection implements StreamProxy.Channels {
                 (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
         holder[0] = next;
         if (next.isClosed()) throw new IOException(nameOf(fp) + " closed the connection."); // waits its backoff, never a tight loop
+        if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); throw new IOException("Update Autark on " + nameOf(fp) + " – it is older than this app."); } // P8: no frames there
         synchronized (lock) { links.put(fp, next); }
-        if (next.isClosed()) proxy.channelClosed(next);
+        if (next.isClosed()) pageLink.channelClosed(next);
         else enrol.opened(next, paired.company != null);
     }
 
@@ -440,5 +437,4 @@ public final class PhoneConnection implements StreamProxy.Channels {
     /** This phone's own fingerprint. */
     public String self() { return Crypto.fingerprint(Crypto.ed25519Public(seed)); }
 
-    public int openStreams() { return proxy == null ? 0 : proxy.openStreams(); }
 }

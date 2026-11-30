@@ -1,11 +1,12 @@
 // RPC contract part (B-078, D5/D6): the owner's Android phone as a member of the company and as hands for agents.
 // Pairing: the phone opens the QR's link (PHONE_PAIR_LINK + a code of the company, shared/company/codes.ts) or types the
-// code, then the one pairing flow runs (runtime/remote). Phone use: the app's own
-// second socket (apps/android phoneuse/UseLink) calls phoneUse.attach – the answer lists my PCs, so the phone tunnels to
-// another one that is online when this one is off – and then hears `phoneUse.request` (only its own: the event names its
-// deviceId and reaches only that device, runtime/rpc/scopes.ts) and answers each with phoneUse.reply. The app reads
+// code, then the one pairing flow runs (runtime/remote). Phone use (identity-sync P8: on the phone's one link, no second
+// socket): the app (apps/android phoneuse/UseLink) calls phoneUse.attach – the answer lists my PCs, so the phone tunnels to
+// another one that is online when this one is off – and then answers the PC's call `phoneUse.request` (only on its own
+// link: runtime/devices/phones). The app reads
 // nothing until a request asks (AccessibilityService); its bubble names the agent of the step (`by`) and shows the AI's
-// line or question (op 'say', feedback 16.11.2026 F16). phoneUse.reply and phoneUse.attached are bus-only. The iPhone web
+// line or question (op 'say', feedback 16.11.2026 F16). On the PC the request, its answer (phoneUse.reply) and
+// phoneUse.attached are bus events only (phone/app-driver.ts). The iPhone web
 // app (ui/hosted, no phone use on iOS) asks phone.pcs for the same list without claiming phone use, and phone.forget
 // removes its own row when the person taps Forget there.
 // Handlers: runtime/rpc/handlers/phone-use.ts. Merged into Methods/EventMap by module augmentation.
@@ -86,18 +87,20 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** The Android app's own socket: phone use is reachable on this connection until it closes; the answer lists my PCs. */
     'phoneUse.attach': { params: PhoneUseAttach; result: { pcs: PhonePc[] } };
-    /** The answer to one phoneUse.request. */
-    'phoneUse.reply': { params: PhoneUseReply; result: { ok: true } };
     /** The paired phone itself (the iPhone web app, which has no phone use): my PCs it pins and tunnels to. */
     'phone.pcs': { params: void; result: { pcs: PhonePc[] } };
     /** The paired phone itself ("Forget this phone"): its own row, token and push subscriptions end, on every PC of the roster. */
     'phone.forget': { params: void; result: { ok: true } };
+    /** identity-sync P8: the interface files' SHA-256 (path → hex) for the iPhone web app, over its link. */
+    'phone.ui': { params: void; result: { files: Record<string, string> } };
+    /** identity-sync P8: an interface file's bytes at `offset` (≤ 1 MiB, base64) and its whole size. */
+    'phone.uiPiece': { params: { path: string; offset: number }; result: { data: string; size: number } };
   }
 }
 
 declare module '../api/events.ts' {
   interface EventMap {
-    /** A step for one phone (reaches only the device it names). */
+    /** Bus only: a step for one phone – its link (devices/phones) calls the phone with it. */
     'phoneUse.request': PhoneUseRequest;
     /** Bus only: a phone's answer, with the device that sent it. */
     'phoneUse.reply': PhoneUseReply & { deviceId: string };

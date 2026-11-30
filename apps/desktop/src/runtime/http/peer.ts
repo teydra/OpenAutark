@@ -7,7 +7,7 @@
 // peer sockets it accepted. B-080: a peer socket the keepalive cuts after a minute without any frame is logged
 // ('peer socket silent') and marked, so the mesh's 'peer link closed' line says code 4008 (devices/channel.ts).
 // F29 stage 1 (16.11.2026): only on the peer listener, `GET /peer/phone` – the Android app's own socket (the pinned
-// handshake, then its streams; devices/rendezvous/phone.ts acceptDirect trusts only accepted phones' keys). It is pinged
+// handshake, then the one frame set – identity-sync P8; devices/rendezvous/phone.ts acceptDirect trusts only accepted phones' keys). It is pinged
 // every 30 s like the meeting server pings the phone, so the direct socket wakes the phone no more often than the server.
 // Sockets before their handshake (both paths): at most MAX_HANDSHAKES_PER_ADDRESS per address, and a closed socket whose
 // other side never answers the close frame is cut after PEER_CLOSE_WAIT_MS – one client cannot fill the MAX_PEERS slots.

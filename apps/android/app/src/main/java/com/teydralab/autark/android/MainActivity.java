@@ -106,7 +106,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         companies = CompanyLink.companies(this, preferences);
-        port = new NativePort(this, () -> origin, this);
+        port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
         content = new FrameLayout(this);
         updates = new UpdateBar(this);
         LinearLayout root = new LinearLayout(this);

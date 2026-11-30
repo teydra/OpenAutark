@@ -205,7 +205,7 @@ public final class OutboxTest {
     }
 
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
-    private static void wiring(String button, String link) {
+    private static void wiring(String button, String link) throws Exception {
         check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
                 && button.contains("Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);"), "Send and the hold put an entry");
         check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
@@ -213,7 +213,7 @@ public final class OutboxTest {
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");
         check(!button.contains("heldRetry") && !button.contains("keepHeld") && !button.contains("waitForPc") && !button.contains("Resend") && !button.contains("Tap send when it is back"), "the old retry pieces are gone");
         check(button.contains("dotClock.setVisibility(outbox.has(company()) ? View.VISIBLE : View.GONE)"), "the dot shows the clock while something waits");
-        check(link.contains("waiting.error(message == null || message.isEmpty() ? \"Autark refused it.\" : message, Json.str(failure, \"code\"));"), "the PC's error code reaches the outbox");
+        check(source("app/src/main/java/com/teydralab/autark/android/relay/PageLink.java").contains("answer.error(text == null || text.isEmpty() ? \"Autark refused it.\" : text, Json.str(failure, \"code\"));") && link.contains("answer.error(message, code)"), "the PC's error code reaches the outbox (identity-sync P8: through PageLink)");
     }
 
     private static String source(String path) throws Exception {

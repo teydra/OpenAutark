@@ -3,11 +3,11 @@
 // pushConfig. B-075: the addresses put `tailscale serve`'s https address first (read at most every SERVE_CACHE_MS,
 // urls.ts); phone access turned on without a choice while only the loopback answers takes the same network. There is no
 // pairing link or code served here any more: a phone comes in through the one pairing flow (runtime/remote).
-// B-078 (D5): no switch gates phones any more – a phone or browser gets in exactly while its accepted device row and
-// token exist (Remove ends both); pwa.enabled stays a settings.json key that this file only ever writes true, pwa.bind says who
-// reaches the PC's HTTP port (LAN/Tailscale browsers; the phone app comes through the meeting server to the loopback).
-// pairPhone stores a phone accepted through the pairing flow (remote/accept.ts) and issues its token – mine, or with a
-// personId an employee's person token (people/tokens.ts).
+// B-078 (D5): no switch gates phones any more – a phone gets in exactly while its accepted device row exists (Remove ends
+// it); pwa.enabled stays a settings.json key that this file only ever writes true, pwa.bind says who reaches the PC's HTTP
+// port (LAN/Tailscale browsers with a token of their own). identity-sync P8: a phone app holds no token – its link is the
+// same link as a PC's (devices/phones), its scope comes from its row. pairPhone stores a phone accepted through the pairing
+// flow (remote/accept.ts) – mine, or with a personId an employee's.
 // B-087: a phone's subscription made at another of my PCs and held here through the roster (devices/sync/held-push.ts)
 // counts as on here too – this PC pushes to it – so the iPhone web app, which reaches whichever of my PCs is online, shows
 // "on" at each of them and never re-subscribes under this PC's key (that would cut off the PC where it was made).
@@ -28,7 +28,6 @@ import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { heldSubs } from '../devices/sync/held-push.ts';
 import { PERSON_SUBSCRIPTIONS_PER_DEVICE, isPushServiceEndpoint, parseSubscription, type PushMessage, type PushService } from './push.ts';
 import { PeopleRepo } from '../people/repo.ts';
-import { PersonTokens } from '../people/tokens.ts';
 import { TokenService } from './tokens.ts';
 import { readServeStatus, reachableUrls, serveUrls, type InterfacesFn } from './urls.ts';
 
@@ -100,17 +99,20 @@ export class PwaService {
   async state(): Promise<PwaState> {
     const urls = await this.freshUrls();
     const secure = urls[0]?.startsWith('https://') ?? false;
-    const names = new Map(this.devices.list({ kinds: ['phone', 'browser'] }).map((device) => [device.id, device.name]));
     const subscribed = this.deps.push.subscribedDevices();
     for (const sub of heldSubs(this.deps.db)) if (sub.deviceId) subscribed.add(sub.deviceId); // B-087: held from my other PCs
     const key = await this.vapidKey();
+    // identity-sync P8: my phones and browsers are their device rows (one source; a phone holds no token any more)
+    const mine = this.deps.db.all<{ id: string; name: string; paired_at: number | null; last_seen_at: number | null }>(
+      `SELECT id, name, paired_at, last_seen_at FROM devices WHERE kind IN ('phone', 'browser') AND self = 0 AND revoked_at IS NULL AND status != 'revoked'
+         AND json_extract(allow, '$.personId') IS NULL ORDER BY paired_at`);
     return {
       enabled: true, // D5: no switch; kept in the shape for 0.3.x readers
       urls,
       secure,
-      devices: this.tokens.devices().map((entry) => ({
-        id: entry.deviceId, name: names.get(entry.deviceId) ?? entry.name ?? 'Browser', createdAt: entry.createdAt, lastSeenAt: entry.lastUsedAt,
-        notifications: subscribed.has(entry.deviceId),
+      devices: mine.map((row) => ({
+        id: row.id, name: row.name || 'Phone', createdAt: Number(row.paired_at ?? 0), ...(row.last_seen_at !== null ? { lastSeenAt: Number(row.last_seen_at) } : {}),
+        notifications: subscribed.has(row.id),
       })),
       pushReady: key.ready,
       vapidPublicKey: key.publicKey,
@@ -151,22 +153,21 @@ export class PwaService {
   }
 
   /**
-   * A phone accepted here by Remote ID and code: stored as a phone with its key (pinned at the meeting server), its token.
-   * F1: with `personId` (an employee's phone, picked on Accept) it gets that person's token – the one a person's join
-   * issues (people/tokens.ts) – under its own device id, and its row carries the person; without one it is my own phone.
+   * A phone accepted here with a code: stored as a phone with its key (pinned at the meeting server). identity-sync P8: no
+   * token – its link names it and its row (its user's number) gives the scope (devices/phones/scope.ts). F1: with
+   * `personId` (an employee's phone, picked on Accept) its row carries the person; without one it is my own phone.
    * An earlier pairing of the same key here ends, so one phone never holds two accesses.
    */
-  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string }): { token: string; deviceId: string; person?: string } {
+  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string }): { deviceId: string; person?: string } {
     const key = fromB64url(input.publicKey);
     if (key.length !== 32) throw new WorkforceError('bad_request', 'Not a device key.');
     const fingerprint = fingerprintOf(key);
     const person = input.personId ? this.employee(input.personId) : undefined;
     const known = this.devices.get(input.id);
-    if (!person && known && !known.revokedAt && known.fingerprint !== fingerprint) throw new WorkforceError('conflict', 'Another device already uses this id.');
+    if (known && !known.revokedAt && known.fingerprint !== fingerprint) throw new WorkforceError('conflict', 'Another device already uses this id.');
     const now = this.deps.clock.now();
     const name = input.name.slice(0, 60) || 'Phone';
-    const issued = person ? new PersonTokens(this.deps.db, this.deps.clock).issue(person.id, name) : undefined;
-    const id = issued?.deviceId ?? input.id;
+    const id = input.id;
     const earlier = this.devices.byFingerprint(fingerprint);
     if (earlier && earlier.kind === 'phone' && earlier.id !== id) void this.revoke(earlier.id);
     const record = this.devices.upsert({
@@ -178,10 +179,9 @@ export class PwaService {
       people.save({ ...person, status: 'active', joinedAt: person.joinedAt ?? now, updatedAt: now });
       people.audit(person.id, now, HUMAN_ID, 'joined', { deviceId: id, device: name });
     }
-    const token = issued?.token ?? this.tokens.issueDevice(id, name);
     this.deps.bus.emit('device.upserted', publicDevice(record));
     void this.emit();
-    return { token, deviceId: id, ...(person ? { person: person.name } : {}) };
+    return { deviceId: id, ...(person ? { person: person.name } : {}) };
   }
 
   /** The employee a phone is accepted for; undefined for me (the owner); refused when that person has no access. */

@@ -1,7 +1,7 @@
 // Owns: a host repro of the phone-use socket's thread rule (10.11.2026, Nora's report of an abort on "Agree"; Konrad's
 // source trace UseDisclosure → UseService.notifyChanged → UseLink.attach → WebSocketClient.sendText on the main thread):
-// StepThread's order, survival and stop; UseLink's wiring read from its source (no socket write on a listener's thread,
-// attach only after the hello, a failing write never thrown at the caller); the exact 'off' texts the PC reads; and the
+// StepThread's order, survival and stop; UseLink's wiring read from its source (no network write on a listener's thread;
+// identity-sync P8: its calls and the device's phoneUse.request on the page's link, no second socket); the exact 'off' texts the PC reads; and the
 // restricted-settings way the app explains. Never: claims a crash cause or a phone result – that needs a device.
 package com.teydralab.autark.android.phoneuse;
 
@@ -59,22 +59,17 @@ public final class UseLinkThreadTest {
     }
 
     private static void wiring(String link) {
-        check(!link.contains("onChange(this::attach)")); // the main thread's change no longer writes the socket itself
+        check(!link.contains("onChange(this::attach)")); // the main thread's change never writes to the network itself
         check(link.contains("private final Runnable onService = this::changed;") && link.contains("UseService.onChange(onService)"));
         // 16.11.2026: the old company's link stops on its own thread, maybe after the next one started – it drops only its own listener.
         check(link.contains("UseService.dropChange(onService)") && !link.contains("UseService.onChange(null)"));
-        check(link.contains("steps.post(() -> attach(ws))"));
+        check(link.contains("private void changed() { if (!stopped) steps.post(this::attach); }"));
+        check(link.contains("link.onLinked(() -> steps.post(this::attach));")); // every link to a device attaches there, on the step thread
         check(!link.contains(" attach();") && !link.contains("{attach();")); // no direct attach() left anywhere
-        check(link.contains("try { ws.sendText(Json.write(frame)); } catch (IOException | RuntimeException error) {")); // a refused write never reaches the caller
-        check(link.contains("android.util.Log.w(\"autark\", \"phone-use write refused: \" + error.getClass().getName() + StepThread.where(error));")); // said, not swallowed
-        IllegalStateException secret = new IllegalStateException("frame with private text");
-        String place = StepThread.where(secret);
-        check(place.startsWith(" at ") && place.contains("UseLinkThreadTest") && !place.contains("private text")); // the place, never the message
-        int hello = link.indexOf("\"protocol\", 1");
-        int publish = link.indexOf("if (closes == seen) socket = ws;");
-        check(hello > 0 && publish > hello); // hello and subscribe go out before a listener can see the socket
-        check(link.contains("if (socket != ws) return;")); // a step for a socket that ended sends nothing on the next one
-        // The precise 'off' answers the PC passes on to the AI stay as they are.
+        // identity-sync P8: no second socket – the app's calls and the device's phoneUse.request go over the page's link
+        check(!link.contains("WebSocketClient") && !link.contains("\"token\"") && link.contains("link.serve(\"phoneUse.request\", (params, reply) -> steps.post(() -> handle(params, reply)));"));
+        check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // every call goes through PageLink (its writes leave on its own thread)
+        check(link.contains("if (stopped || !link.linked()) return;")); // a step for a link that ended sends nothing        // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
         check(link.contains("\"This app build carries no phone use. Autark is fetching its phone-use build by itself now \""));
         check(link.contains("\"This app build (from Google Play) carries no phone use and cannot add it by itself.\""));

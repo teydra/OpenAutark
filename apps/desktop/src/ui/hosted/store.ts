@@ -1,11 +1,12 @@
 // What the iPhone web app keeps (B-078 follow-up), in its own IndexedDB 'autark-hosted' (the PC UI keeps its own
-// 'workforce-pwa' and the token in localStorage 'wf.token'): 'identity' – the phone's Ed25519 key as a non-extractable
+// 'workforce-pwa'): 'identity' – the phone's Ed25519 key as a non-extractable
 // CryptoKey (IndexedDB structured-clones it; its bytes never reach script) with the raw public key and the device id;
 // 'company' (identity-sync P5, 30.11.2026) – its place in the company (company.ts Membership): the company key's public
 // half, name and Company ID, the company key's private half as a non-extractable CryptoKey next to the device key, the
 // certificate, the signed row and the phone's numbers (absent on a phone paired before: it re-enrols, connection.ts);
-// 'pairing' – the meeting server, the device token (until P8) and the PCs it pins; 'ui' – the PC UI's entry files from
-// the last marker check, so a start without a tunnel boots from the service worker's copy. The keys are stored only after
+// 'pairing' – the meeting server and the PCs it pins (identity-sync P8: no token – the link names the phone; a token an
+// older pairing kept is ignored); 'ui' – the UI's entry files from the last marker check, so a start without a channel boots
+// from the service worker's copy. The keys are stored only after
 // Accept; before Connect, keepsKeys() round-trips a throwaway key ('probe', removed again) to prove the browser can.
 // The backend is injectable (tests use memoryBackend).
 // Owns: these records and their checks. Never: sends them anywhere, or keeps a key that does not match its public half
@@ -30,7 +31,7 @@ export interface Backend {
 /**
  * True when this browser keeps a non-extractable Ed25519 key in `backend` and it still signs afterwards: checked with a
  * throwaway key before Connect, so a storage problem (private browsing, WebKit refusing the CryptoKey) shows before a
- * PC issues a token.
+ * device accepts the phone.
  */
 export async function keepsKeys(backend: Backend): Promise<boolean> {
   try {
@@ -47,9 +48,9 @@ export async function keepsKeys(backend: Backend): Promise<boolean> {
 }
 
 export interface HostedIdentity { privateKey: Key; pub: string; deviceId: string }
-export interface HostedPairing { relay: string; token: string; pcs: PhonePc[]; pairedAt: number }
+export interface HostedPairing { relay: string; pcs: PhonePc[]; pairedAt: number }
 export interface HostedUi { css: string; js: string }
-export interface Saved { key: DeviceKey; deviceId: string; relay: string; token: string; pcs: PhonePc[]; company?: Membership }
+export interface Saved { key: DeviceKey; deviceId: string; relay: string; pcs: PhonePc[]; company?: Membership }
 
 export function memoryBackend(): Backend & { data: Map<string, unknown> } {
   const data = new Map<string, unknown>();
@@ -125,22 +126,22 @@ export class HostedStore {
     const identity = (await this.backend.get('identity')) as Partial<HostedIdentity> | undefined;
     const pairing = (await this.backend.get('pairing')) as Partial<HostedPairing> | undefined;
     if (!identity?.privateKey || typeof identity.pub !== 'string' || typeof identity.deviceId !== 'string') return undefined;
-    if (!pairing || typeof pairing.relay !== 'string' || typeof pairing.token !== 'string' || !Array.isArray(pairing.pcs)) return undefined;
+    if (!pairing || typeof pairing.relay !== 'string' || !Array.isArray(pairing.pcs)) return undefined;
     let pub;
     try { pub = fromB64url(identity.pub); } catch { return undefined; }
     if (pub.length !== 32) return undefined;
     const pcs = pairing.pcs.filter(validPc).slice(0, MAX_PCS);
     if (!pcs.length) return undefined;
     const company = validCompany(await this.backend.get('company'));
-    return { key: { privateKey: identity.privateKey, pub }, deviceId: identity.deviceId, relay: pairing.relay, token: pairing.token, pcs, ...(company ? { company } : {}) };
+    return { key: { privateKey: identity.privateKey, pub }, deviceId: identity.deviceId, relay: pairing.relay, pcs, ...(company ? { company } : {}) };
   }
 
-  /** After Accept: the key, the company, the token and the company's PCs. */
+  /** After Accept: the key, the company and the company's PCs. */
   async save(saved: Saved, now = Date.now()): Promise<void> {
     await this.backend.set('identity', { privateKey: saved.key.privateKey, pub: b64url(saved.key.pub), deviceId: saved.deviceId } satisfies HostedIdentity);
     if (saved.company) await this.backend.set('company', saved.company);
     else await this.backend.remove('company');
-    await this.backend.set('pairing', { relay: saved.relay, token: saved.token, pcs: saved.pcs, pairedAt: now } satisfies HostedPairing);
+    await this.backend.set('pairing', { relay: saved.relay, pcs: saved.pcs, pairedAt: now } satisfies HostedPairing);
   }
 
   /** phone.pcs gave a new list (the PC this phone reaches is always kept). */

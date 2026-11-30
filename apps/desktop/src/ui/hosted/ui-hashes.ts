@@ -1,17 +1,18 @@
-// The iPhone web app's check of the PC's UI files (F29, 16.11.2026; the list: shared/model/ui-hashes.ts). shell.ts keeps
-// the list the PC just sent over the tunnel in the worker's cache under <scope>ui-hashes.json before the PC UI mounts;
-// sw.ts hands the page a file on that list only with exactly the listed bytes, and a script, stylesheet or worker that
-// is not on it not at all – fresh from the PC or from its copy alike. A copy that differs counts as none and is fetched
-// anew; a fresh file that differs is refused (sw.ts answers 403 with the reason and the shell page shows it). Before a
-// no, the list is read again (a newer start kept one) and then asked of the PC through the same tunnel (it updated
-// after this start), so the PC's own updates always pass.
-// Owns: the list's place in the cache and the check of one answer. Never: takes a list from anywhere but the PC's
-// answer over the tunnel, or decides which paths are the PC's (sw.ts does).
+// The iPhone web app's check of the device's UI files (F29, 16.11.2026; the list: shared/model/ui-hashes.ts). The shell
+// (pc-ui.ts – identity-sync P8: phone.ui over the link) keeps the list the device just sent in the worker's cache under
+// <scope>ui-hashes.json before the UI mounts; sw.ts hands the page a file on that list only with exactly the listed
+// bytes, and a script, stylesheet or worker that is not on it not at all. A copy that differs is refused (sw.ts answers
+// 403 with the reason and the shell page shows it). Before a no, the list is read again (a newer start kept one) and then
+// asked of the owner's `ask` (the worker gives none since P8: the shell fetches a device's update at its next start).
+// Owns: the list's place in the cache and the check of one answer. Never: takes a list from anywhere but the device's
+// answer over the link, or decides which paths are the device's (sw.ts does).
 
 import { UI_HASHES_PATH, uiHashesOf } from '../../shared/model/ui-hashes.ts';
 
-/** The worker's cache of the PC's files; the kept list sits there too. */
+/** The worker's cache of the device's files; the kept list sits there too. */
 export const PC_CACHE = 'autark-pc';
+/** identity-sync P8: the ```app frames the page fetched over the link (sandbox documents with their policy), served by sw.ts. */
+export const FRAME_CACHE = 'autark-frames';
 /** Request destinations that run code in the page or style it: each must be a file on the PC's list. */
 export const CODE = new Set(['script', 'style', 'worker', 'sharedworker', 'audioworklet', 'paintworklet', 'xslt']);
 

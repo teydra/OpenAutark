@@ -54,12 +54,13 @@ test('a token issued before B-078 reads like every other (Einfach-Runde 2: the r
   assert.deepEqual(pwa.authenticate(before.token), { kind: 'device', deviceId: before.deviceId });
 });
 
-test('pairPhone stores the phone with its key and issues a full-access token; another key cannot take its id', () => {
-  const { pwa } = setup();
+test('pairPhone stores the phone with its key and no token (identity-sync P8: its link and row name it); another key cannot take its id', () => {
+  const { pwa, db } = setup();
   const pub = Buffer.alloc(32, 9).toString('base64url');
   const issued = pwa.pairPhone({ id: 'dev_phonepair01', name: 'Pixel 8', publicKey: pub });
   assert.equal(issued.deviceId, 'dev_phonepair01');
-  assert.equal(pwa.authenticate(issued.token)?.kind, 'device');
+  assert.equal('token' in issued, false, 'no token: the phone\'s link names it');
+  assert.equal(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tokens WHERE device_id = ?', ['dev_phonepair01'])?.n, 0);
   assert.throws(() => pwa.pairPhone({ id: 'dev_phonepair01', name: 'Other', publicKey: Buffer.alloc(32, 8).toString('base64url') }), (error: { code?: string }) => error.code === 'conflict');
   assert.throws(() => pwa.pairPhone({ id: 'dev_phonepair02', name: 'Bad', publicKey: 'AAAA' }), (error: { code?: string }) => error.code === 'bad_request');
 });

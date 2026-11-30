@@ -41,7 +41,7 @@ public final class PhoneHarness {
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.equals("nudge")) connection.nudge();
-                if (line.equals("streams")) System.out.println(Json.write(Json.map("streams", connection.openStreams())));
+                if (line.equals("linked")) System.out.println(Json.write(Json.map("linked", connection.pageLink().linked()))); // P8: frames, no streams
                 if (line.equals("stop")) break;
             }
             connection.stop();

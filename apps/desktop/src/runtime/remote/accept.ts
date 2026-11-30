@@ -1,7 +1,7 @@
 // What Accept does on the device that holds a pairing request (identity-sync §3.4 step 4, P5 30.11.2026), once the new
 // device collects the answer: the person (an existing user, or a new person made now – people.save gives the user number,
-// runtime/numbers), the device row with the relation it has here (company/rules.ts relationOf; a phone also gets its
-// token until P8), the device number (the numbers island numbers every stored row), its certificate signed with the
+// runtime/numbers), the device row with the relation it has here (company/rules.ts relationOf; identity-sync P8: a phone
+// gets no token – its link and row name it), the device number (the numbers island numbers every stored row), its certificate signed with the
 // company key, its list row signed with this device's key, and the grant: the company key and name, the certificate and
 // row, the new device's numbers, the users and devices lists (with addresses and link ids) and the removals – sealed by
 // remote/requests.ts under the session key. The authority rule ran before (requests.ts decide).
@@ -17,7 +17,6 @@ import { rowDeviceOf, rowUserOf } from '../company/rows.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { peerInfoOf, type PeerInfo } from '../devices/pair-proof.ts';
 import type { Numbers } from '../numbers/types.ts';
-import { hashToken } from '../pwa/tokens.ts';
 import type { Accepted } from './requests.ts';
 
 export interface AcceptDeps {
@@ -27,8 +26,8 @@ export interface AcceptDeps {
   numbers(): Numbers | undefined;
   /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add). */
   addPc(info: PeerInfo, relation: { personId?: string; joinedAs?: 'employee' | 'colleague' }): void;
-  /** Stores a phone with its key and issues its token (pwa/service.ts pairPhone): mine, or that person's. */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string }): { token: string; deviceId: string };
+  /** Stores a phone with its key (pwa/service.ts pairPhone): mine, or that person's. */
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string }): { deviceId: string };
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(person: NewPerson): string;
   /** The company's name as it shows (its profile). */
@@ -56,14 +55,15 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   if (!owner || owner.status === 'removed') throw new WorkforceError('not_found', 'That person is not in the company any more.');
   const relation = relationOf(numbers, self.user, user);
   let ref = info.id;
-  let phone: { token: string; deviceId: string } | undefined;
+  let phone: { deviceId: string } | undefined;
   if (info.kind === 'pc') deps.addPc(peerInfoOf(info), relation);
   else {
     if (!deps.addPhone) throw new WorkforceError('unavailable', 'Phones cannot be added on this device.');
-    phone = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, ...(relation.personId ? { personId: relation.personId } : {}) });
-    ref = phone.deviceId;
+    const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, ...(relation.personId ? { personId: relation.personId } : {}) });
+    phone = { deviceId: added.deviceId };
+    ref = added.deviceId;
   }
-  const grant = grantFor(deps, info.pub, ref, phone ? hashToken(phone.token) : undefined);
+  const grant = grantFor(deps, info.pub, ref);
   deps.linked?.({
     title: `${info.name} is now in the company`,
     body: `${info.name} joined as ${owner.name}'s ${info.kind === 'pc' ? 'device' : 'phone'} (device ${(grant.me as { device: number }).device}). Remove it in Settings › Devices.`,
@@ -72,11 +72,11 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
 }
 
 /**
- * The grant for the listed device with key `key` and row id `ref` (`token`: a phone's token hash, until P8): the company
+ * The grant for the listed device with key `key` and row id `ref`: the company
  * key and name, its certificate and row, its numbers, the lists and the removals. Also what a phone paired before P5
  * gets when it re-enrols at its first link (devices/rendezvous/phone.ts {t:'enrol'}).
  */
-export function grantFor(deps: Pick<AcceptDeps, 'db' | 'company' | 'numbers' | 'companyName'>, key: string, ref: string, token?: string): Record<string, unknown> {
+export function grantFor(deps: Pick<AcceptDeps, 'db' | 'company' | 'numbers' | 'companyName'>, key: string, ref: string): Record<string, unknown> {
   const numbers = deps.numbers();
   const companyKey = deps.company.keys.grant();
   const entry = numbers?.deviceByKey(key);
@@ -88,7 +88,7 @@ export function grantFor(deps: Pick<AcceptDeps, 'db' | 'company' | 'numbers' | '
     v: 1,
     company: { key: companyKey, name: deps.companyName().slice(0, 80) },
     cert: deps.company.certFor(entry.n, entry.user, key),
-    row: deps.company.sign({ device: rowDeviceOf(entry, ref, token), user: rowUserOf(owner) }),
+    row: deps.company.sign({ device: rowDeviceOf(entry, ref), user: rowUserOf(owner) }),
     me: { user: entry.user, device: entry.n },
     users: numbers.users().map(rowUserOf),
     devices: numbers.devices().flatMap((device) => {
@@ -98,9 +98,4 @@ export function grantFor(deps: Pick<AcceptDeps, 'db' | 'company' | 'numbers' | '
     }),
     removed: deps.company.state.removals(),
   };
-}
-
-/** The token hash a phone signs in with here (its newest live token), for its row – until P8. */
-export function phoneTokenHash(db: Db, deviceId: string): string | undefined {
-  return db.get<{ hash: string }>(`SELECT hash FROM tokens WHERE device_id = ? AND kind IN ('device', 'person') AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`, [deviceId])?.hash;
 }

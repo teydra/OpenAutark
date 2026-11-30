@@ -43,7 +43,7 @@ public final class AgainTest {
         String link$ = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
         String phone = source("app/src/main/java/com/teydralab/autark/android/relay/PhoneConnection.java");
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
-        check(link$.contains("Again.againIn(++attempt, Again.LINK)") && !link$.contains("BACKOFF_MS"), "UseLink waits the LINK pace");
+        check(!link$.contains("BACKOFF_MS") && !link$.contains("Thread.sleep") && !link$.contains("pause("), "UseLink waits for nothing itself: identity-sync P8 – it follows the connection's link (PhoneConnection's LINK pace)");
         check(phone.contains("Again.againIn(Math.max(0, attempt) + 1,") && phone.contains("Again.LINK") && !phone.contains("BACKOFF_MS"), "PhoneConnection waits the LINK pace");
         // FRONT, the phone's own pace while the app is in front (owner 27.11.2026: it reconnects fast by itself)
         check(Again.FRONT.first == 500 && Again.FRONT.max == 2_000, "FRONT 500 ms → 2 s");

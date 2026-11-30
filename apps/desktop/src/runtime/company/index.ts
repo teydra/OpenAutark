@@ -143,13 +143,13 @@ export class Company {
   }
 
   /** A row about the listed device with key `key` (with its user's row), signed here; undefined for one I do not know. */
-  rowFor(key: string, token?: string): SignedRow | undefined {
+  rowFor(key: string): SignedRow | undefined {
     const numbers = this.deps.numbers();
     const device = numbers ? liveDevice(numbers, key) : undefined;
     const user = device ? numbers!.user(device.user) : undefined;
     const ref = device?.ref ?? (device ? new DevicesRepo(this.deps.db).list().find((record) => record.publicKey === key)?.id : undefined);
     if (!device || !ref) return undefined;
-    return this.sign({ device: rowDeviceOf(device, ref, token), ...(user ? { user: rowUserOf(user) } : {}) });
+    return this.sign({ device: rowDeviceOf(device, ref), ...(user ? { user: rowUserOf(user) } : {}) });
   }
 
   /** What the meeting server is told (§3.3): the certificate, the users this device answers for, removed fingerprints. */
