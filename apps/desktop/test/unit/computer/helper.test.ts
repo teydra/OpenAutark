@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WindowsHelper } from '../../../src/runtime/computer/helper.ts';
-import { HELPER_PROTOCOL } from '../../../src/runtime/computer/protocol.ts';
+import { DEADLINE_MS, HELPER_PROTOCOL, TYPE_MS_PER_CHAR, deadlineOf } from '../../../src/runtime/computer/protocol.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { fakeSpawn, testSupervisor, type SpawnCall } from '../engines/fakes.ts';
@@ -53,9 +53,9 @@ test('a hung request times out and restarts the helper; a crash rejects what is 
     if (message.op === 'cursor') call.child.exit(1);
     // 'tree' never answers
   });
-  const helper = new WindowsHelper({ supervisor: testSupervisor(fake.spawn), scriptPath: 'h.ps1', log: new MemoryLogger() });
+  const helper = new WindowsHelper({ supervisor: testSupervisor(fake.spawn), scriptPath: 'h.ps1', log: new MemoryLogger(), deadlineOf: () => 30 });
   await helper.call('windows');
-  await assert.rejects(helper.call('tree', {}, { timeoutMs: 30 }), (error: unknown) => error instanceof WorkforceError && error.code === 'timeout');
+  await assert.rejects(helper.call('tree'), (error: unknown) => error instanceof WorkforceError && error.code === 'timeout');
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(fake.calls[0].child.killed, true);
   await helper.call('windows');
@@ -63,6 +63,37 @@ test('a hung request times out and restarts the helper; a crash rejects what is 
   const crashed = helper.call('cursor');
   await assert.rejects(crashed, (error: unknown) => error instanceof WorkforceError && /stopped|restarted/.test(error.message));
   await helper.dispose();
+});
+
+// Einfach-Runde 2, point 9: 41 restarts in company-2 logged only {reason: 'timeout'} – now the op that hung, its deadline from
+// the one table and every request the restart drops with it, with its age. Nothing is sent again (an input never runs twice).
+test('a restart after a hang names the op, its deadline and the requests still waiting with their age; none is sent again', async () => {
+  let now = 50_000;
+  const fake = scripted((message, call) => {
+    if (message.op === 'windows') call.child.send({ id: message.id, ok: true, result: [] });
+    // 'tree' hangs; the click behind it gets no answer either
+  });
+  const log = new MemoryLogger();
+  const helper = new WindowsHelper({ supervisor: testSupervisor(fake.spawn), scriptPath: 'h.ps1', log, now: () => now, deadlineOf: (op, inputMs = 0) => (op === 'tree' ? 30 : 5_000) + inputMs });
+  await helper.call('windows');
+  const tree = helper.call('tree', { hwnd: 7 });
+  now += 400;
+  const click = helper.call('path', { steps: [] }, { inputMs: 900 });
+  await assert.rejects(tree, (error: unknown) => error instanceof WorkforceError && error.code === 'timeout');
+  await assert.rejects(click, (error: unknown) => error instanceof WorkforceError && /restarted/.test(error.message));
+  const restart = log.entries.find((entry) => entry.message === 'restarting computer helper');
+  assert.deepEqual(restart?.data, { reason: 'timeout', op: 'tree', deadlineMs: 30, waiting: [{ op: 'path', ageMs: 0 }] });
+  assert.equal(restart?.level, 'warn');
+  const sent = fake.calls[0].child.lines.map((line) => (line as { op: string }).op);
+  assert.deepEqual(sent, ['windows', 'tree', 'path'], 'the dropped path is never sent again');
+  await helper.dispose();
+});
+
+test('every helper op has its deadline in the one table; a call adds only its planned input', () => {
+  for (const [op, ms] of Object.entries(DEADLINE_MS)) assert.ok(ms >= 5_000 && ms <= 60_000, `${op}: ${ms}`);
+  assert.equal(deadlineOf('type', 50 * TYPE_MS_PER_CHAR), 10_000 + 1_000, 'typed text: the op\'s own plus its typing time');
+  assert.equal(deadlineOf('act', 700), 32_700, 'an element click: invoke + verification + its approach path');
+  assert.equal(deadlineOf('cursor'), 5_000);
 });
 
 test('a helper that exits before it is ready reports unavailable and cools down after repeated failures', async () => {

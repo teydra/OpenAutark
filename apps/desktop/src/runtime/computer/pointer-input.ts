@@ -20,14 +20,14 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { DEFAULT_MOTION, isMotionStyle, type MotionStep, type MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { POINTER_PERSON_TTL_MS, type PointerAction } from '../../shared/model/pointers.ts';
 import type { Point } from './geometry.ts';
-import type { HelperClient } from './helper.ts';
-import type { HelperOp } from './protocol.ts';
+import type { CallOptions, HelperClient } from './helper.ts';
+import { TYPE_MS_PER_CHAR, type HelperOp } from './protocol.ts';
 import type { ComputerActivity } from './activity.ts';
 import { HUMAN_IDLE_SECONDS, humanActive, isPresenceRefusal, judgePresence, type Presence } from './presence.ts';
 import type { ComputerCaller, PointerLease } from './lease.ts';
 import type { WindowMemory } from './window-memory.ts';
 import type { ScreenPointers } from './screen-pointers.ts';
-import { clickPath, dragPath, movePath, pathTimeout, wheelPath, type Button, type PlannedPath } from './motion.ts';
+import { clickPath, dragPath, movePath, wheelPath, type Button, type PlannedPath } from './motion.ts';
 
 export interface PointerInputDeps {
   host: Host;
@@ -66,7 +66,7 @@ export class PointerInput {
   /** The helper every computer-use request goes through (ComputerService.helper), counting the requests it has in flight. */
   counted(inner: HelperClient): HelperClient {
     return {
-      call: async <T>(op: HelperOp, args?: Record<string, unknown>, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<T> => {
+      call: async <T>(op: HelperOp, args?: Record<string, unknown>, options?: CallOptions): Promise<T> => {
         this.inFlight++;
         try { return await inner.call<T>(op, args, options); } finally { this.inFlight--; }
       },
@@ -109,12 +109,12 @@ export class PointerInput {
 
   async type(text: string, options: StepOptions): Promise<void> {
     await this.gate(options);
-    await this.send('type', { text }, options, text.length * 20 + 10_000);
+    await this.send('type', { text }, options, text.length * TYPE_MS_PER_CHAR);
   }
 
   async key(vks: number[], repeat: number, options: StepOptions): Promise<void> {
     await this.gate(options);
-    await this.send('key', { vks, repeat }, options, undefined);
+    await this.send('key', { vks, repeat }, options);
   }
 
   /** The gate of a pointer element step (computer.act click/focus): the lease, then the person (quiet-actions.ts swaps on either refusal). */
@@ -145,7 +145,7 @@ export class PointerInput {
    */
   async cursor(): Promise<Point | undefined> {
     let answer: (Presence & { x?: unknown; y?: unknown; window?: unknown }) | undefined;
-    try { answer = await this.deps.helper().call('cursor', {}, { timeoutMs: 5000 }); } catch { return undefined; }
+    try { answer = await this.deps.helper().call('cursor'); } catch { return undefined; }
     if (typeof answer?.x !== 'number' || typeof answer.y !== 'number' || !Number.isFinite(answer.x) || !Number.isFinite(answer.y)) return undefined;
     const point = { x: answer.x, y: answer.y };
     const idle = typeof answer.idleMs === 'number' ? answer.idleMs : undefined;
@@ -192,12 +192,12 @@ export class PointerInput {
 
   /** Precise check with the helper's tick counts (presence.ts judgePresence). */
   private async checkPresence(hostIdleMs?: number): Promise<void> {
-    judgePresence(await this.deps.helper().call<Presence>('presence', {}, { timeoutMs: 5000 }), hostIdleMs);
+    judgePresence(await this.deps.helper().call<Presence>('presence'), hostIdleMs);
   }
 
   private async cursorOfPerson(): Promise<void> {
     try {
-      const at = await this.deps.helper().call<{ x?: unknown; y?: unknown; idleMs?: unknown; window?: unknown }>('cursor', {}, { timeoutMs: 5000 });
+      const at = await this.deps.helper().call<{ x?: unknown; y?: unknown; idleMs?: unknown; window?: unknown }>('cursor');
       if (typeof at?.x === 'number' && typeof at.y === 'number') {
         this.deps.pointers.person({ x: at.x, y: at.y }, typeof at.idleMs === 'number' ? at.idleMs : undefined, typeof at.window === 'string' ? at.window : undefined);
       }
@@ -215,7 +215,7 @@ export class PointerInput {
   /** The old one-request ops for 'instant' (and the wheel where the pointer is). */
   private async oneShot(op: HelperOp, args: Record<string, unknown>, at: Point | undefined, action: PointerAction, options: StepOptions): Promise<PointerResult> {
     await this.gate(options);
-    const answer = await this.send<StepAnswer>(op, args, options, undefined);
+    const answer = await this.send<StepAnswer>(op, args, options);
     return this.after(at, action, options.caller, undefined, answer);
   }
 
@@ -227,15 +227,15 @@ export class PointerInput {
 
   private async finish(planned: PlannedPath, to: Point, action: PointerAction, options: StepOptions): Promise<PointerResult> {
     this.deps.pointers.agent(options.caller, to, action, planned.path); // before the move: the drawn AI cursor travels with the pointer
-    const answer = await this.send<StepAnswer>('path', { ...planned.args }, options, pathTimeout(planned));
+    const answer = await this.send<StepAnswer>('path', { ...planned.args }, options, planned.ms);
     return this.after(to, action, options.caller, planned.path, answer, true);
   }
 
-  /** One helper request under the lease; the person moving the mouse mid-path is their priority. */
-  private async send<T>(op: HelperOp, args: Record<string, unknown>, options: StepOptions, timeoutMs: number | undefined): Promise<T> {
+  /** One helper request under the lease (`inputMs`: the planned input's own length); the person moving the mouse mid-path is their priority. */
+  private async send<T>(op: HelperOp, args: Record<string, unknown>, options: StepOptions, inputMs?: number): Promise<T> {
     const end = this.deps.lease.begin(options.caller);
     try {
-      return await this.deps.helper().call<T>(op, args, { signal: options.signal, timeoutMs });
+      return await this.deps.helper().call<T>(op, args, { signal: options.signal, inputMs });
     } catch (error) {
       throw this.humanRefusal(error);
     } finally {

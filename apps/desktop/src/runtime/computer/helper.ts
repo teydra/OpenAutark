@@ -2,9 +2,11 @@
 // -NonInteractive` speaking JSON lines). Started lazily on the first call, leased from the
 // supervisor (hidden window) and idle-killed after 5 minutes. The same client
 // runs the Linux AT-SPI helper (computer/drivers.ts: another command, args and start-failure text).
-// Owns: start/ready handshake, request ids, per-request timeouts, restart after a hang or crash, a short
-// cool-down after repeated start failures, and the helper's "the person moved the mouse mid-path" as a
-// 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE).
+// Owns: start/ready handshake, request ids, each request's deadline (protocol.ts DEADLINE_MS – callers name only the input
+// they plan), restart after a hang or crash, a short cool-down after repeated start failures, and the helper's "the person
+// moved the mouse mid-path" as a 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE).
+// Einfach-Runde 2 (30.11.2026, point 9): a restart after a hang logs the op that hung, its deadline and every request still
+// waiting with its age – 41 restarts in company-2 said only {reason: 'timeout'}.
 // Sicher-Runde 19.11.2026: withGuardConfig keeps the helper's guard (Autark's windows, the allowed apps) current.
 // Never: retries a request by itself (an input action must never run twice) or polls.
 
@@ -12,11 +14,14 @@ import type { Logger } from '../contracts.ts';
 import type { Lease, Supervisor } from '../system/supervisor.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
-import { encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
+import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
+
+/** A request's options: its caller's stop, and the length of the input it plans (a path, typed text), which its deadline adds. */
+export interface CallOptions { inputMs?: number; signal?: AbortSignal }
 
 /** What ComputerService needs from a helper (tests inject a fake). */
 export interface HelperClient {
-  call<T = unknown>(op: HelperOp, args?: Record<string, unknown>, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<T>;
+  call<T = unknown>(op: HelperOp, args?: Record<string, unknown>, options?: CallOptions): Promise<T>;
   running(): boolean;
   dispose(): Promise<void>;
 }
@@ -35,16 +40,20 @@ export interface WindowsHelperDeps {
   idleMs?: number; // default 5 min
   startTimeoutMs?: number; // default 45 s (Add-Type compiles the C# part once per process)
   now?: () => number;
+  /** Each request's deadline (default protocol.ts deadlineOf; tests shorten it). */
+  deadlineOf?: (op: HelperOp, inputMs?: number) => number;
 }
 
 interface Pending {
+  op: HelperOp;
+  /** When it was sent (deps.now). */
+  at: number;
   resolve(value: unknown): void;
   reject(error: unknown): void;
   timer: ReturnType<typeof setTimeout>;
   settled: boolean;
 }
 
-const DEFAULT_TIMEOUT = 20_000;
 const FAILURE_WINDOW_MS = 60_000;
 
 export class WindowsHelper implements HelperClient {
@@ -65,7 +74,7 @@ export class WindowsHelper implements HelperClient {
     return Boolean(this.lease && this.ready);
   }
 
-  async call<T = unknown>(op: HelperOp, args: Record<string, unknown> = {}, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
+  async call<T = unknown>(op: HelperOp, args: Record<string, unknown> = {}, options: CallOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
     const lease = await this.ensure();
     // The process may have died between the start and this call: fail now instead of writing
@@ -75,18 +84,19 @@ export class WindowsHelper implements HelperClient {
     }
     if (this.deps.allowRequest?.() === false) throw new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL);
     const id = ++this.sequence;
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT;
+    const deadlineMs = (this.deps.deadlineOf ?? deadlineOf)(op, options.inputMs);
     lease.touch();
     return new Promise<T>((resolve, reject) => {
       const entry: Pending = {
-        settled: false,
+        op, at: this.now(), settled: false,
         resolve: (value) => { if (entry.settled) return; entry.settled = true; cleanup(); resolve(value as T); },
         reject: (error) => { if (entry.settled) return; entry.settled = true; cleanup(); reject(error); },
         timer: setTimeout(() => {
+          // A hung UIA call blocks every later request: restart instead of queueing behind it – and say which one hung.
+          const waiting = this.waiting(id);
           entry.reject(new WorkforceError('timeout', `The computer did not answer "${op}" in time. The helper was restarted; re-observe before trying again.`));
-          // A hung UIA call blocks every later request: restart instead of queueing behind it.
-          void this.restart(lease, 'timeout');
-        }, timeoutMs),
+          void this.restart(lease, { reason: 'timeout', op, deadlineMs, waiting });
+        }, deadlineMs),
       };
       (entry.timer as { unref?: () => void }).unref?.();
       const onAbort = () => entry.reject(new WorkforceError('cancelled', 'Stopped.'));
@@ -123,7 +133,7 @@ export class WindowsHelper implements HelperClient {
   }
 
   private async start(): Promise<Lease> {
-    const now = this.deps.now?.() ?? Date.now();
+    const now = this.now();
     this.failures = this.failures.filter((at) => now - at < FAILURE_WINDOW_MS);
     if (this.failures.length >= 3) {
       throw new WorkforceError('unavailable', this.deps.startFailure?.repeated ?? 'The Windows computer-use helper failed to start several times. Try again in a minute.', { retryAfterMs: FAILURE_WINDOW_MS });
@@ -169,7 +179,7 @@ export class WindowsHelper implements HelperClient {
     const outcome = await Promise.race([readyPromise, exitPromise.then(() => 'exit' as const), timeout]);
     clearTimeout(startTimer);
     if (outcome === 'timeout' || outcome === 'exit') {
-      this.failures.push(this.deps.now?.() ?? Date.now());
+      this.failures.push(this.now());
       this.deps.log.warn('computer helper did not start', { outcome, stderr: this.stderrTail.slice(-500) });
       if (this.lease === lease) this.lease = undefined;
       await lease.release();
@@ -195,9 +205,17 @@ export class WindowsHelper implements HelperClient {
     else entry.reject(new WorkforceError(errorCodeOf(response.error.code), response.error.message, response.error.code === HUMAN_ACTIVE ? { details: { humanActive: true } } : {}));
   }
 
-  private async restart(lease: Lease, reason: string): Promise<void> {
+  private now(): number { return this.deps.now?.() ?? Date.now(); }
+
+  /** The other requests still waiting, oldest first, with their age – what a restart drops along with the hung one. */
+  private waiting(except: number): Array<{ op: HelperOp; ageMs: number }> {
+    const now = this.now();
+    return [...this.pending].filter(([id]) => id !== except).map(([, entry]) => ({ op: entry.op, ageMs: now - entry.at }));
+  }
+
+  private async restart(lease: Lease, why: { reason: 'timeout'; op: HelperOp; deadlineMs: number; waiting: Array<{ op: HelperOp; ageMs: number }> }): Promise<void> {
     if (this.lease !== lease) return;
-    this.deps.log.warn('restarting computer helper', { reason });
+    this.deps.log.warn('restarting computer helper', why);
     this.lease = undefined;
     this.ready = undefined;
     this.rejectAll(new WorkforceError('unavailable', 'The computer-use helper was restarted. Re-observe before trying again.'));
@@ -227,7 +245,7 @@ export const CLOSED_GUARD: HelperGuard = { appPids: [], apps: [] };
 export function withGuardConfig(inner: HelperClient, guard: () => HelperGuard | undefined): HelperClient {
   let sent: string | undefined;
   return {
-    call: async <T>(op: HelperOp, args?: Record<string, unknown>, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<T> => {
+    call: async <T>(op: HelperOp, args?: Record<string, unknown>, options?: CallOptions): Promise<T> => {
       if (op !== 'config') {
         let wanted: HelperGuard | undefined;
         try { wanted = guard(); } catch { wanted = CLOSED_GUARD; }

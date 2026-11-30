@@ -2355,7 +2355,9 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   element ref), click, type, key, scroll, drag; since B-092 also `computer.wait` and `computer.batch` (on the model of the
   browser's), and `ui_tree` passes its max through. One pointer lease per PC (`lease.ts`), named pointers for each agent
   (`pointers/hub.ts`), human priority while the person uses the PC (`presence.ts`), human-like motion. A simple
-  Stop/Resume (`computer.stop`/`resume`, a latch in kv) and the emergency stop cut computer input.
+  Stop/Resume (`computer.stop`/`resume`, a latch in kv) and the emergency stop cut computer input. Each helper op's
+  deadline is one table (`protocol.ts` `DEADLINE_MS`; a call adds only the input it plans); a hang restarts the helper and
+  logs the op, its deadline and the requests it dropped with their age – none is sent again.
   **Named pointers** (`shared/model/pointers.ts`, B-081): a person's pointer stays in the agents' lines for 5 minutes
   (`POINTER_PERSON_TTL_MS`, `liveFor`; an agent's 15 s, `POINTER_TTL_MS`) – "is moving over X" under 2 s since the last
   move, else "rests on X (selector), last move 40 s ago" (minutes from 90 s), a click or typing in the past tense;
