@@ -3,13 +3,15 @@
 // (challenge → hello, never findable), the PCs it pins, their presence (only with a box key the PC's device key signed),
 // finding a PC by Remote ID (B-084: or a PC whose chain proves the person code), sealed pairing requests (PAIR_INFO) and tunnels it opens (TUNNEL_INFO, the ephemeral key
 // signed with the phone's key). A browser cannot see WebSocket pings, so a resume asks one `find` as a probe instead of a
-// watchdog; more than 16 MiB waiting in the socket's send buffer ends the tunnel that filled it (MAX_SEND_BUFFER).
+// watchdog; more than 16 MiB waiting in the socket's send buffer ends the tunnel that filled it (MAX_SEND_BUFFER). The server's
+// text beat is echoed (identity-sync P1, 30.11.2026: inbound data for its host).
 // Owns: this connection's frames and requests. Never: accepts tunnels, answers pairing requests, or trusts a box key its
 // PC's device key did not sign.
 
 import { b64url, fromB64url, fromUtf8, readU32, utf8, type Bytes } from './bytes.ts';
 import { belongs, CounterCipher, fingerprint, hkdf, newX25519, Serial, sign, toBox, verify, x25519, type DeviceKey } from './crypto.ts';
 import { Tunnel } from './tunnel.ts';
+import { RELAY_BEAT } from '../../shared/model/relay.ts';
 
 export const PAIR_INFO = 'wf-relay-pair-v1';
 export const TUNNEL_INFO = 'wf-relay-tunnel-v1';
@@ -232,6 +234,7 @@ export class RelayLink {
       }
       case 'incoming': this.sendJson({ t: 'close', tid: frame.tid }); return; // a phone accepts no tunnels
       case 'pair': this.sendJson({ t: 'pairReply', ref: frame.ref, error: 'failed' }); return; // nobody pairs with a phone
+      case RELAY_BEAT: this.sendJson({ t: RELAY_BEAT }); return; // the echo: inbound data for the server's host
       default: {
         const waiter = typeof frame?.ref === 'number' ? this.pending.get(frame.ref) : undefined;
         waiter?.(frame);

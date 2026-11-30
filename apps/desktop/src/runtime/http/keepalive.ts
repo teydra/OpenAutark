@@ -12,6 +12,8 @@
 // notices a silent connection the same way, but a page cannot see pings (the browser answers them below JavaScript) – also
 // gets BEAT, a tiny text frame, with every ping; ui/lib/rpc.ts closes and reconnects after a minute without any frame.
 // G: the time from a page's ping to its pong is one round trip to its device (devices/link-quality.ts) – no new traffic.
+// 30.11.2026 (identity-sync P1): `cutSockets` reaches the sockets of every keepalive that holds some – when this PC's
+// addresses change (devices/net-change.ts), the ones whose own address left this PC end at once instead of after a minute.
 // Owns: that interval, the last-life times, which sockets get BEAT and whose round trips they are. Never: closes healthy
 // sockets or keeps one after close.
 
@@ -26,6 +28,16 @@ export const BEAT = '{}';
 
 /** A socket's state: its last frame; for a page whether it beats, its device and when its last ping went out. */
 interface SocketState { lastLife: number; beat?: true; device?: string; pingAt?: number }
+
+/** The keepalives that hold sockets now (armed ones). */
+const armed = new Set<Keepalive>();
+
+/** Terminates every socket of every keepalive that `gone` names (its own address left this PC); returns how many. */
+export function cutSockets(gone: (ws: WebSocket) => boolean | undefined): number {
+  let cut = 0;
+  for (const keepalive of [...armed]) cut += keepalive.cut(gone);
+  return cut;
+}
 
 /** One interval for all sockets, armed only while sockets exist; peers silent for SILENT_PINGS intervals are terminated. */
 export class Keepalive {
@@ -60,7 +72,22 @@ export class Keepalive {
       this.last = this.now();
       this.timer = setInterval(() => this.tick(), this.intervalMs);
       this.timer.unref?.();
+      armed.add(this);
     }
+  }
+
+  /** Terminates the sockets `gone` names; returns how many. */
+  cut(gone: (ws: WebSocket) => boolean | undefined): number {
+    let cut = 0;
+    for (const ws of [...this.sockets.keys()]) {
+      let off = false;
+      try { off = gone(ws) === true; } catch { off = false; }
+      if (!off) continue;
+      try { ws.terminate(); } catch { /* closed already */ }
+      this.remove(ws);
+      cut++;
+    }
+    return cut;
   }
 
   /** A page's socket: from now on it also gets BEAT with every ping, and its round trips count for `deviceId` (a phone's or browser's). */
@@ -76,6 +103,7 @@ export class Keepalive {
     if (!this.sockets.size && this.timer) {
       clearInterval(this.timer);
       this.timer = undefined;
+      armed.delete(this);
     }
   }
 
@@ -87,6 +115,7 @@ export class Keepalive {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.sockets.clear();
+    armed.delete(this);
   }
 
   /** Exposed for tests: one round of the interval. */

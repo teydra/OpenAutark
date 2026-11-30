@@ -1,12 +1,13 @@
 // Meeting server tests on loopback with real WebSocket clients: registration by signed challenge, presence
 // (with the address the server sees and the peer port) and tunnels only between devices that pinned each other, unpinning cuts tunnels, Remote ID
 // lookup only for devices that accept requests, sealed pairing messages are passed through
-// untouched, and the limits (rate, per-address connections, replaced registrations).
+// untouched, the limits (rate, per-address connections, replaced registrations) and the beat (30.11.2026).
 
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import WebSocket from 'ws';
 import { createRelay, remoteIdOf } from '../src/relay.ts';
 import { connect, device, settle } from './clients.ts';
 
@@ -132,6 +133,27 @@ test('presence carries the address the server sees with the peer port; a new por
   ca.send({ t: 'update', peers: [b.fp], port: 47900 });
   const moved = await cb.next('presence', (frame) => frame.fp === a.fp);
   assert.deepEqual(moved.addrs, ['http://127.0.0.1:47900']);
+});
+
+test('the beat: a registered device gets one with every ping and may echo it; one that only answers pings (an app from before) stays', async (t) => {
+  const relay = await createRelay({ port: 0, host: '127.0.0.1', limits: { pingIntervalMs: 40, helloTimeoutMs: 5_000 } });
+  t.after(() => relay.close());
+  const echo = await connect(relay.port);
+  await echo.next('ready');
+  const quiet = await connect(relay.port);
+  await quiet.next('ready');
+  const unregistered = new WebSocket(`ws://127.0.0.1:${relay.port}/`);
+  const early: string[] = [];
+  unregistered.on('message', (raw) => early.push(String(raw)));
+  t.after(() => unregistered.close());
+  assert.deepEqual(await echo.next('beat'), { t: 'beat' });
+  for (let round = 0; round < 3; round++) { echo.send({ t: 'beat' }); await echo.next('beat'); }
+  await quiet.next('beat');
+  await settle(200);
+  assert.equal([...echo.frames, ...quiet.frames].filter((frame) => frame.t === 'error').length, 0, 'the echo is taken without an answer');
+  assert.equal(relay.stats().devices, 2, 'the device that never echoes is still registered – its pongs keep it');
+  assert.deepEqual(early.map((text) => JSON.parse(text).t), ['challenge'], 'no beat before the hello');
+  echo.ws.close(); quiet.ws.close();
 });
 
 test('mounted on another HTTP server (noServer): its upgrades register and meet; the address comes from the proxy header', async (t) => {

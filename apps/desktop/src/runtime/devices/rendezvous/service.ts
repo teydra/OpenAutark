@@ -145,6 +145,9 @@ export class Meeting {
   /** Host resume/unlock: the server connection may have died while asleep. */
   nudge(): void { this.relay.nudge(); }
 
+  /** This PC's addresses changed (devices/net-change.ts): a connection on an address that left ends now, else it is probed. */
+  networkChanged(): void { this.relay.networkChanged(); }
+
   /** The peer listener moved: the server learns the new port. */
   portChanged(): void { this.syncPeers(); }
 

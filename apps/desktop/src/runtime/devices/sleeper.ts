@@ -6,8 +6,8 @@
 // fresh and once (checkWake). Then it answers, starts the app (an ordinary start – the person's, so a quit by the person
 // does not hold it back) and ends. Anything else gets a refusal. It ends as well when the meeting server hands its key to
 // another helper (close 4009) or when the app starts by itself (sleeper-main.ts watches run-state.json).
-// Reconnects with backoff (1 s … 30 s, PACE.link, one-shot timers); no ping from the server for 90 s ends the socket (re-armed by
-// traffic – no polling).
+// Reconnects with backoff (1 s … 30 s, PACE.link, one-shot timers); no ping from the server for 60 s ends the socket (re-armed by
+// traffic – no polling); the server's text beat is echoed (identity-sync P1, 30.11.2026: inbound data for its host).
 // Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a copied ladder 1, 2, 5, 15, 30, 60 s.
 // Owns: the helper's server connection and its one decision. Never: tunnels data, answers anything but a wake, starts
 // anything but the app, or logs keys.
@@ -17,6 +17,7 @@ import { importPrivate, signEd25519, b64url } from './keys.ts';
 import { PAIR_INFO, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from './rendezvous/seal.ts';
 import { checkWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
+import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 
 /** The part of a `ws` WebSocket the helper uses. */
 export interface SleeperSocket {
@@ -40,7 +41,6 @@ export interface SleeperDeps {
   log?(line: string): void;
 }
 
-const WATCHDOG_MS = 90_000;
 /** After the answer to a wake: the socket gets this long to send it before the helper ends. */
 const FLUSH_MS = 1_000;
 export const REFUSED = { ok: false, error: { code: 'forbidden', message: 'This PC wakes only for its own linked devices.' } };
@@ -109,6 +109,8 @@ export class Sleeper {
       this.deps.log?.('waiting for a wake at the meeting server');
     } else if (frame.t === 'pair') {
       this.pair(ws, frame);
+    } else if (frame.t === RELAY_BEAT) {
+      send(ws, { t: RELAY_BEAT });
     }
   }
 
@@ -145,7 +147,7 @@ export class Sleeper {
   private arm(): void {
     if (this.watchdog !== undefined) this.timers.clear(this.watchdog);
     const ws = this.ws;
-    this.watchdog = this.timers.set(() => { this.watchdog = undefined; if (this.ws === ws) ws?.terminate(); }, WATCHDOG_MS);
+    this.watchdog = this.timers.set(() => { this.watchdog = undefined; if (this.ws === ws) ws?.terminate(); }, RELAY_WATCHDOG_MS);
   }
 }
 

@@ -13,11 +13,11 @@
 // Never: decides which devices are trusted (callers pass `trust`) or interprets payloads.
 
 import { createCipheriv, createDecipheriv } from 'node:crypto';
-import { networkInterfaces } from 'node:os';
 import type { WebSocket } from 'ws';
 import { WorkforceError } from '../../shared/errors.ts';
 import { clientFinish, clientHello, serverWelcome, type AuthMessage, type HelloMessage, type SessionKeys, type Signer, type WelcomeMessage } from './handshake.ts';
 import { fingerprintOf } from './keys.ts';
+import { localGone } from './net-change.ts';
 
 export interface SocketLike {
   send(data: Buffer | string): void;
@@ -232,16 +232,11 @@ export async function acceptSecure(socket: SocketLike, self: Signer, trust: (pee
 /** A socket error's cause: its code and syscall, whether this PC still has the address the socket ran on, age, bytes waiting (no address is logged). */
 export function closeWhy(ws: WebSocket, error: unknown, opened: number): CloseWhy {
   const err = error as { code?: unknown; syscall?: unknown; message?: unknown } | undefined;
-  const raw = (ws as unknown as { _socket?: { localAddress?: string; localPort?: number } })._socket;
-  const address = raw?.localAddress;
-  let localGone: boolean | undefined;
-  if (address) {
-    try { localGone = !Object.values(networkInterfaces()).flat().some((entry) => entry?.address === address.replace(/^::ffff:/, '')); } catch { localGone = undefined; }
-  }
+  const gone = localGone(ws);
   return {
     error: typeof err?.code === 'string' ? err.code : String(err?.message ?? err).slice(0, 80),
     ...(typeof err?.syscall === 'string' ? { syscall: err.syscall } : {}),
-    ...(localGone !== undefined ? { localGone } : {}),
+    ...(gone !== undefined ? { localGone: gone } : {}),
     ageMs: Date.now() - opened,
     buffered: ws.bufferedAmount,
   };

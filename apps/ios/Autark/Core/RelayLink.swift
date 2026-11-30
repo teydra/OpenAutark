@@ -221,6 +221,8 @@ public final class RelayLink: WebSocketListener {
             sendJson(["t": "close", "tid": Json.num(frame, "tid", -1)] as JSONObject)
         case "pair": // nobody pairs with a phone through the server
             sendJson(["t": "pairReply", "ref": frame["ref"] ?? NSNull(), "error": "failed"] as JSONObject)
+        case "beat": // the server's text beat, echoed: inbound data for its host (30.11.2026)
+            sendJson(["t": "beat"] as JSONObject)
         default:
             let ref = Json.num(frame, "ref", -1)
             if ref < 0 { return }

@@ -29,6 +29,11 @@ What it does:
   Connect and direct links go on. `GET /healthz` shows `tunnelBytesToday` and `tunnelsOn`.
 - **Remove is immediate.** When a PC removes another, it unpins it here: presence ends and open
   tunnels between them close.
+- **A beat keeps a free host awake.** With every keepalive ping (`RELAY_PING_INTERVAL_MS`, 30 s) a registered
+  device also gets the text frame `{"t":"beat"}` and echoes it as is – inbound data every 30 s, for a host that
+  sleeps after minutes without inbound traffic (Render Free: 15 min; WebSocket pongs may not count there). It is
+  additive: an app from before ignores the beat and stays connected by its pongs, and a client never sends it unasked.
+  The desktop app ends a meeting-server connection that brought no frame and no ping for 60 s.
 
 ## Run it
 
@@ -64,7 +69,8 @@ Cloudflare address, not the PC's.
 **Inside another server.** `createRelay({ noServer: true, ... })` listens nowhere; the host program
 passes the WebSocket upgrades of one path to `relay.handleUpgrade(request, socket, head)`. The
 TeleCoding relay does this for `/autark` (`wss://telecoding-relay.onrender.com/autark`), with a copy
-of `src/relay.ts`, `src/protocol.ts` and `src/limits.ts` in its `apps/relay/src/autark/`.
+of `src/relay.ts`, `src/protocol.ts` and `src/limits.ts` in its `apps/relay/src/autark/`. Every change here goes
+into that copy too (the three files as they are) and is deployed there; `test/*.test.ts` here are the tests of both.
 
 **On one PC for tests.** `RELAY_PORT=8790 RELAY_HOST=127.0.0.1 node src/main.ts` and
 `"relay": "ws://127.0.0.1:8790"` (the e2e `test/e2e/runtime-remote.test.mjs` in `apps/desktop` does this).

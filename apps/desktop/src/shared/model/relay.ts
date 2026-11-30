@@ -11,6 +11,15 @@
  * on the TeleCoding relay host under /autark (B-072, 04.11.2026; one Render process, behind Cloudflare). */
 export const DEFAULT_RELAY = 'wss://telecoding-relay.onrender.com/autark';
 
+/**
+ * 30.11.2026 (identity-sync P1): the type of the meeting server's text beat – it comes with every 30 s ping, and every client
+ * (PC, wake helper, phone apps) echoes `{ t: RELAY_BEAT }`: inbound data that keeps a free host awake. A server from before
+ * sends none, and nothing is sent unasked.
+ */
+export const RELAY_BEAT = 'beat';
+/** A meeting-server connection without any frame or ping this long is ended (the server pings and beats every 30 s). */
+export const RELAY_WATCHDOG_MS = 60_000;
+
 /** What Settings › Devices shows about the meeting server (remote.relay; `relay.updated` carries changes). */
 export interface RelayState {
   /** Off: no address set (devices.relay empty); a Remote ID then reaches only PCs on this network. */

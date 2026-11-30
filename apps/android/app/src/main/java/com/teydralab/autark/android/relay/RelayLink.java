@@ -3,6 +3,7 @@
 // keeps them), presence of those PCs, finding a PC by Remote ID, sealed pairing requests and tunnels it opens –
 // mirroring the PC side (rendezvous/relay-client.ts). B-084: every frame counts as traffic (the server's pings too); a
 // connection silent for 65 s ends, probe() ends one that does not answer a ping within 2 s, and a dead one is killed.
+// identity-sync P1 (30.11.2026): the server's text beat (with every 30 s ping) is echoed – inbound data that keeps its host awake.
 // Never: trusts a box key its PC's device key did not sign, accepts tunnels, or makes this phone findable.
 package com.teydralab.autark.android.relay;
 
@@ -248,6 +249,9 @@ public final class RelayLink implements WebSocketClient.Listener {
                 return;
             case "pair": // nobody pairs with a phone through the server
                 sendJson(Json.map("t", "pairReply", "ref", frame.get("ref"), "error", "failed"));
+                return;
+            case "beat": // the server's text beat, echoed: inbound data for its host (30.11.2026)
+                sendJson(Json.map("t", "beat"));
                 return;
             default: {
                 long ref = Json.num(frame, "ref", -1);

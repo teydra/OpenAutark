@@ -114,7 +114,7 @@ test('registration: signed challenge and box key; backoff only while configured;
 
   sockets[0].terminate(); // closed before ready
   assert.equal(client.state().status, 'error');
-  assert.deepEqual(timers.delays().filter((ms) => ms !== 90_000), [1_000], 'first pause about 1 s');
+  assert.deepEqual(timers.delays().filter((ms) => ms !== 60_000), [1_000], 'first pause about 1 s');
   timers.fire(1_000);
   assert.equal(sockets.length, 2);
   sockets[1].terminate();
@@ -162,8 +162,32 @@ test('presence counts only with a box key the pinned device signed; watchdog and
   const next = sockets[1];
   next.frame({ t: 'challenge', v: 1, n: 'n2' });
   next.frame({ t: 'ready', fp: 'me', online: [] });
-  timers.fire(90_000);
-  assert.equal(next.terminated, true, 'a connection silent for 90 s is ended (the relay pings every 30 s)');
+  timers.fire(60_000);
+  assert.equal(next.terminated, true, 'a connection silent for 60 s is ended (the relay pings and beats every 30 s)');
+  client.stop();
+});
+
+test('identity-sync P1: the beat is echoed and counts as traffic; an address change cuts a socket on a vanished address, probes any other', () => {
+  const { client, sockets, timers } = setup();
+  client.configure('ws://127.0.0.1:9');
+  const ws = sockets[0];
+  ws.frame({ t: 'challenge', v: 1, n: 'n' });
+  ws.frame({ t: 'ready', fp: 'me', online: [] });
+  ws.sent.length = 0;
+  ws.frame({ t: 'beat' });
+  assert.deepEqual(ws.sent, [{ t: 'beat' }], 'echoed as is');
+  assert.deepEqual(timers.delays(), [60_000], 'one watchdog, re-armed by the beat');
+
+  Object.assign(ws, { _socket: { localAddress: '127.0.0.1' } }); // an address this PC still has
+  client.networkChanged();
+  assert.equal(ws.pings, 1, 'probed like a resume');
+  assert.equal(ws.terminated, false);
+  ws.emit('pong');
+  Object.assign(ws, { _socket: { localAddress: '203.0.113.77' } }); // the Wi-Fi address that went away
+  client.networkChanged();
+  assert.equal(ws.terminated, true, 'cut at once');
+  assert.equal(client.state().status, 'error');
+  assert.ok(timers.delays().includes(1_000), 'and a new connection about 1 s later');
   client.stop();
 });
 

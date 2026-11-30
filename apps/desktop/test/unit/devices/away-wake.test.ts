@@ -125,8 +125,19 @@ function playedHelper(file: WakeFile, now: () => number) {
     const reply = sent.shift()!;
     return openJson(cipher, reply.c);
   };
-  return { hello, request, started, exited: () => exited, timers, close: (code: number) => listeners.get('close')!(code) };
+  return { hello, request, started, exited: () => exited, timers, sent, frame, close: (code: number) => listeners.get('close')!(code) };
 }
+
+test('identity-sync P1: the helper echoes the meeting server\'s beat; its watchdog is 60 s', async () => {
+  const { a } = await linkedPair();
+  const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
+  const helper = playedHelper(file, () => 1);
+  helper.sent.length = 0;
+  helper.frame({ t: 'beat' });
+  assert.deepEqual(helper.sent, [{ t: 'beat' }], 'echoed as is');
+  assert.ok(helper.timers.some((timer) => timer.ms === 60_000), 'a connection silent for 60 s ends');
+  assert.ok(!helper.timers.some((timer) => timer.ms === 90_000));
+});
 
 test('Wake from a linked own PC: found under the helper\'s key, checked, the app starts and the helper ends', async () => {
   const { a, b } = await linkedPair();

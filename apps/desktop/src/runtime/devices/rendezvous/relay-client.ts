@@ -7,8 +7,9 @@
 // Remote ID (B-084: also by the IDs my chains prove – Eine-ID 22.11.2026: `chains` [company, me] go with hello and update,
 // `chain` the first of them for a server from before; a found entry counts when its
 // own ID or its chain proves the ID). Reconnects with backoff after a failure (1 s … 30 s, PACE.link, one-shot timers); a host resume
-// probes the connection once (nudge). The server pings every 30 s; no ping or message for 90 s ends
-// the connection (one watchdog timer, re-armed by traffic – no polling).
+// probes the connection once (nudge). The server pings and beats every 30 s (the beat is echoed: inbound data for its host); no
+// ping or message for 60 s ends the connection (one watchdog, re-armed by traffic – no polling); a change of this PC's addresses
+// (net-change.ts) cuts a socket whose own address left this PC, else probes it (identity-sync P1, 30.11.2026; was 90 s).
 // A malicious server can drop traffic or hand out wrong addresses (the pinned-key handshake refuses
 // them) but not make this PC hold much: incoming tunnels need the opener's signed ephemeral key and
 // are capped (2 per PC, 32 in all); a send buffer the server does not drain ends the tunnel.
@@ -22,9 +23,12 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { belongs, type Chain } from '../../remote/code.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
+import { realTimers } from '../mesh-retry.ts';
 import { PAIR_INFO, TUNNEL_INFO, boxSigned, boxText, fromSender, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Box } from './seal.ts';
 import { RelayTunnel } from './tunnel.ts';
 import { againIn, PACE } from '../../../shared/flow/again.ts';
+import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
+import { localGone } from '../net-change.ts';
 
 export interface RelayPeer { fp: string; pub: string }
 export interface RelayEntry { fp: string; pub: string; box: string; chain?: unknown }
@@ -51,7 +55,6 @@ export interface RelayClientDeps {
   now?: () => number;
 }
 
-const WATCHDOG_MS = 90_000;
 const PROBE_MS = 5_000;
 const OPEN_TIMEOUT_MS = 10_000;
 const MAX_INCOMING_PER_PEER = 2;
@@ -66,11 +69,6 @@ function addressesOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && DIRECT.test(item)).slice(0, 4) : [];
 }
 const SOURCE_TAG = /^[0-9a-f]{16}$/;
-
-const realTimers: Timers = {
-  set: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; },
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
 
 const openSocket = (url: string) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false });
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
@@ -163,6 +161,9 @@ export class RelayClient {
     }
     if (!this.ws) { this.cancelRetry(); this.connect(); }
   }
+
+  /** This PC's addresses changed: a socket on an address that left this PC ends now (a reconnect ~1 s later), else a probe. */
+  networkChanged(): void { if (this.ws && localGone(this.ws)) this.ws.terminate(); else this.nudge(); }
 
   /** A tunnel to a pinned PC online here; its text frames are sealed to that PC's box key. */
   async open(fp: string): Promise<RelayTunnel> {
@@ -258,6 +259,7 @@ export class RelayClient {
         if (Number.isInteger(frame.tid)) this.tunnels.get(frame.tid as number)?.ended();
         return;
       case 'pair': return this.pairIn(frame);
+      case RELAY_BEAT: return this.sendJson({ t: RELAY_BEAT }); // the echo: inbound data for the server's host
       default: {
         const pending = typeof frame.ref === 'number' ? this.pending.get(frame.ref) : undefined;
         if (!pending || (frame.t !== pending.expect && frame.t !== 'error')) return;
@@ -377,7 +379,7 @@ export class RelayClient {
   private armWatchdog(): void {
     if (this.watchdog !== undefined) this.timers.clear(this.watchdog);
     const ws = this.ws;
-    this.watchdog = this.timers.set(() => { this.watchdog = undefined; if (this.ws === ws) ws?.terminate(); }, WATCHDOG_MS);
+    this.watchdog = this.timers.set(() => { this.watchdog = undefined; if (this.ws === ws) ws?.terminate(); }, RELAY_WATCHDOG_MS);
   }
 
   /** The socket ended: everything on it ends, and (still configured) a reconnect is scheduled. */

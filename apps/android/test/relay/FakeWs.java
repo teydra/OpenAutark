@@ -23,6 +23,8 @@ final class FakeWs implements AutoCloseable {
     final AtomicInteger accepted = new AtomicInteger();
     final LinkedBlockingQueue<Long> acceptTimes = new LinkedBlockingQueue<>();
     final LinkedBlockingQueue<Integer> opcodes = new LinkedBlockingQueue<>();
+    /** The phone's text frames, in order (its hello first). */
+    final LinkedBlockingQueue<String> texts = new LinkedBlockingQueue<>();
     volatile Socket last;
     private final Mode mode;
 
@@ -69,6 +71,7 @@ final class FakeWs implements AutoCloseable {
                 int[] op = new int[1];
                 byte[] payload = read(in, op);
                 opcodes.offer(op[0]);
+                if (op[0] == 0x1) texts.offer(new String(payload, StandardCharsets.UTF_8));
                 if (!ready && op[0] == 0x1) { ready = true; send(socket, 0x1, "{\"t\":\"ready\",\"online\":[]}".getBytes(StandardCharsets.UTF_8)); }
                 else if (op[0] == 0x9 && mode == Mode.RELAY_ANSWERS) send(socket, 0xA, payload);
                 else if (op[0] == 0x8) { socket.close(); return; }
