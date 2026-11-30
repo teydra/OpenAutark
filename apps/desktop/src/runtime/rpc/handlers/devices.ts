@@ -1,13 +1,12 @@
 // RPC handlers: linked devices (list, rename, remove), phone/browser access (pwa.*), the live screen
 // preview and the person's computer-use Stop / Resume.
-// Owns: param checks and scope rules. `pwa.exchange` is callable without a token (via `POST /rpc`);
-// `pwa.pushSubscribe`, `pwa.pushConfig` and `pwa.pushUnsubscribe` are open to every authenticated
+// Owns: param checks and scope rules. `pwa.pushSubscribe`, `pwa.pushConfig` and `pwa.pushUnsubscribe` are open to every authenticated
 // device and bound to the caller's scope; computer.activity/stop/resume to every paired device
 // ('todo'); B-084 (D6): devices.list/rename/revoke also to the owner's phone on a secure transport ('settings' + secure,
 // as remote.*) – Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
-// Everything else (pwa.state/enable/link, computer.preview) is owner-only; a phone or browser is removed with devices.revoke.
+// Everything else (pwa.state/enable, computer.preview) is owner-only; a phone or browser is removed with devices.revoke.
 // Never: implements mesh/PWA behaviour.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -15,7 +14,6 @@ import type { Settings } from '../../../shared/model/system.ts';
 import { bad, id, input, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
 import { computerActivityOf } from '../../computer/activity.ts';
 import { callerDeviceName } from '../device-name.ts';
-import { isPhoneRoute } from '../../../shared/api/phone-route.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
@@ -27,11 +25,6 @@ import { fromMain } from './security.ts';
 const BINDS: readonly Settings['pwa']['bind'][] = ['localhost', 'lan', 'tailscale'];
 /** B-084 (D6): device administration for my phone on a secure transport, like the PC. */
 const DEVICE_ADMIN = { capability: 'settings', secure: true } as const;
-
-/** Phones name themselves "iPhone · Safari" / "Android · Chrome" (ui/pwa/install.ts). */
-function clientKind(name: string | undefined): 'phone' | 'browser' {
-  return name && /^(iphone|android)\b/i.test(name) ? 'phone' : 'browser';
-}
 
 /** `{endpoint?}` of pwa.pushConfig / pwa.pushUnsubscribe: a browser's https push endpoint. */
 function pushEndpoint(params: unknown): string | undefined {
@@ -69,9 +62,19 @@ export function register(table: HandlerTable): void {
     const deviceId = id(input(params));
     const device = ctx.services.devices.list().find((entry) => entry.id === deviceId);
     if (!device) throw new WorkforceError('not_found', 'Device not found.');
-    // Phones/browsers hold PWA tokens and push subscriptions: those end too.
-    if (device.kind === 'phone' || device.kind === 'browser') await ctx.extras.pwa.revoke(deviceId);
+    // identity-sync P5: a device with a key leaves the company everywhere – the company's signed removal (a CEO's device
+    // only), which also ends a phone's tokens here; a browser without a key only loses its token here.
+    const key = ctx.extras.company?.keyOf(deviceId);
+    if (key && ctx.extras.company) ctx.extras.company.remove(key);
+    else if (device.kind === 'phone' || device.kind === 'browser') await ctx.extras.pwa.revoke(deviceId);
     else ctx.extras.mesh.revoke(deviceId);
+    return { ok: true };
+  }, DEVICE_ADMIN);
+  table.add('devices.commOnly', 'setup', (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['id', 'on']);
+    if (!ctx.extras.company) throw new WorkforceError('unavailable', 'The company is not available on this device.');
+    ctx.extras.company.setCommOnly(id(o), optBool(o, 'on') ?? bad('on', 'true or false'));
     return { ok: true };
   }, DEVICE_ADMIN);
   table.add('devices.bye', 'setup', (params, ctx) => bye(params, ctx));
@@ -93,13 +96,6 @@ export function register(table: HandlerTable): void {
     if (enabled === undefined) bad('enabled', 'true or false');
     return ctx.extras.pwa.enable({ enabled, bind: optOneOf(o, 'bind', BINDS) });
   });
-  table.add('pwa.link', 'person', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['name', 'route']);
-    const route = optText(o, 'route', { max: 210 });
-    if (route !== undefined && !isPhoneRoute(route)) bad('route', 'an app route such as #/tasks or #/chat/<id>');
-    return ctx.extras.pwa.link({ name: optText(o, 'name', { max: 60 }), ...(route ? { route } : {}) });
-  });
   table.add('pwa.pushSubscribe', 'setup', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['subscription']);
@@ -113,13 +109,6 @@ export function register(table: HandlerTable): void {
   }, 'any');
   table.add('pwa.pushConfig', 'open', (params, ctx) => ctx.extras.pwa.pushConfig(ctx.scope, pushEndpoint(params)), 'any');
   table.add('pwa.pushUnsubscribe', 'setup', (params, ctx) => ({ ok: true, removed: ctx.extras.pwa.pushUnsubscribe(ctx.scope, pushEndpoint(params)) }), 'any');
-  table.add('pwa.exchange', 'setup', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['secret', 'name']);
-    const secret = text(o, 'secret', { max: 200 });
-    const name = optText(o, 'name', { max: 60 });
-    return ctx.extras.pwa.exchange(secret, { name, kind: clientKind(name) });
-  }, 'any');
 
   // ---------------------------------------------------------------- computer use
   table.add('computer.preview', 'computer', (params, ctx) => {

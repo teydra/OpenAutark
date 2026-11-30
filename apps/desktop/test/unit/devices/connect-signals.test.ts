@@ -13,12 +13,13 @@ test('online, resume and unlock nudge the meeting server; suspend and lock do no
 });
 
 test('a connect request\'s notice opens Settings › Devices, on the event and on every push channel', () => {
-  const view = { name: 'Pixel', code: '123', role: 'phone' } as RemoteIncoming;
+  const view: RemoteIncoming = { id: 'ri_1', kind: 'company', deviceKind: 'phone', deviceId: 'dev_pixel0000001', name: 'Pixel', fingerprint: 'f'.repeat(64), code: '123', expiresAt: 1 };
   const notice = connectNotice(view);
   assert.equal(notice.route, '#/settings/devices');
   assert.equal(DEVICES_ROUTE, '#/settings/devices');
-  assert.match(notice.title, /^Phone Pixel asks to connect · code 123$/);
-  assert.equal(connectNotice({ ...view, role: 'employee', name: 'Tower' } as RemoteIncoming).body, 'As a new member. Accept in Settings › Devices if Tower shows the same code.');
+  assert.match(notice.title, /^The phone Pixel asks to join · code 123$/);
+  assert.equal(notice.body, 'As a device of the company. Accept in Settings › Devices if it shows the same code.');
+  assert.equal(connectNotice({ ...view, kind: 'personal', deviceKind: 'pc', name: 'Tower', user: { n: 2, name: 'Lena' } }).body, "As Lena's device. Accept in Settings › Devices if Tower shows the same code.");
 
   const { bus, events } = recordingBus();
   const settings = { get: () => ({ notifications: { enabled: true, sound: true, pushFor: [] } }) };

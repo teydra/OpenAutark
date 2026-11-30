@@ -67,7 +67,6 @@ test("bind 'tailscale': a LAN peer gets 403 on every client route; pairing route
     }
     const rpc = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret: 's' } }) });
     assert.equal(rpc.status, 403);
-    assert.equal(f.rpc.http.length, 0, 'the pairing exchange never ran');
     await assert.rejects(openSocket(`ws://127.0.0.1:${port}/ws`), /status 403/);
     assert.equal((await request(port, { path: '/.well-known/workforce' })).status, 200, 'linked-PC discovery keeps its own rules');
   } finally {

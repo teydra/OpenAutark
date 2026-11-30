@@ -1,0 +1,82 @@
+// identity-sync §3.2 Authority (P5): any device may accept a new member and a device for a new user or its own user, and
+// rename itself; adding a device for another existing user, roles and managers, removing devices and a new Company ID come
+// only from a CEO user's device. Which devices show a request; the relation a row is stored with until P6; the decide path
+// refuses a member's device that names another person's device.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateEd25519, rawPublic, b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { mayAccept, mayLead, mayRemove, mayRename, mayShow, relationOf } from '../../../src/runtime/company/index.ts';
+import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
+import { ManualClock, fakeHost, memoryDb } from '../devices/fakes.ts';
+import { FakeNumbers } from './fake-numbers.ts';
+import { World, settle } from './rig.ts';
+
+async function lists() {
+  const db = memoryDb();
+  await DeviceIdentity.load({ db, host: fakeHost(), clock: new ManualClock(), name: 'CEO PC' });
+  const numbers = new FakeNumbers(db, 'Noah');
+  const ana = numbers.addUser('per_ana0000000', 'Ana');
+  const ben = numbers.addUser('per_ben0000000', 'Ben');
+  const repo = new DevicesRepo(db);
+  const device = (id: string, personId?: string) => {
+    const key = b64url(rawPublic(generateEd25519().publicKey));
+    repo.upsert({ id, name: id, kind: 'pc', role: 'home', fingerprint: fingerprintOf(Buffer.from(key, 'base64url')), publicKey: key, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: 1, ...(personId ? { personId } : {}) });
+    return key;
+  };
+  const ceo = repo.self()!.publicKey!;
+  return { numbers, ana, ben, ceo, anaPc: device('dev_anapc000000', ana.ref), benPc: device('dev_benpc000000', ben.ref), repo };
+}
+
+test('any device accepts a new member or a device for its own user; another person\'s device only a CEO\'s', async () => {
+  const { numbers, ana, ben, ceo, anaPc } = await lists();
+  assert.equal(mayAccept(numbers, anaPc, 'new'), undefined, 'a member\'s device adds a new member');
+  assert.equal(mayAccept(numbers, anaPc, ana.n), undefined, 'and a device of its own person');
+  assert.match(mayAccept(numbers, anaPc, ben.n)!, /Only a device of that person or of a CEO/);
+  assert.equal(mayAccept(numbers, ceo, ben.n), undefined, 'a CEO\'s device adds a device for anyone');
+  assert.match(mayAccept(numbers, b64url(rawPublic(generateEd25519().publicKey)), 'new')!, /not in the company/);
+});
+
+test('removing devices, roles, managers and a new Company ID: a CEO user\'s device only; a device renames itself', async () => {
+  const { numbers, ceo, anaPc, benPc } = await lists();
+  assert.equal(mayRemove(numbers, ceo), undefined);
+  assert.match(mayRemove(numbers, anaPc)!, /CEO/);
+  assert.equal(mayLead(numbers, ceo), undefined);
+  assert.match(mayLead(numbers, anaPc)!, /CEO/);
+  assert.equal(mayRename(numbers, anaPc, anaPc), undefined);
+  assert.match(mayRename(numbers, anaPc, benPc)!, /renames itself/);
+  assert.equal(mayRename(numbers, ceo, benPc), undefined);
+});
+
+test('who shows a request: a Company ID every device, a My ID that person\'s and the CEOs\' devices; the relation follows the users', async () => {
+  const { numbers, ana, ben, ceo, anaPc, benPc } = await lists();
+  assert.ok(mayShow(numbers, benPc, { kind: 'company' }));
+  assert.ok(mayShow(numbers, anaPc, { kind: 'personal', user: ana.n }));
+  assert.ok(mayShow(numbers, ceo, { kind: 'personal', user: ana.n }));
+  assert.equal(mayShow(numbers, benPc, { kind: 'personal', user: ana.n }), false);
+  assert.deepEqual(relationOf(numbers, 1, 1), {}, 'my own device');
+  assert.deepEqual(relationOf(numbers, 1, ana.n), { personId: ana.ref }, 'a member\'s device on a CEO\'s');
+  assert.deepEqual(relationOf(numbers, ana.n, 1), { joinedAs: 'employee' }, 'the company\'s on a member\'s');
+  assert.deepEqual(relationOf(numbers, ana.n, ben.n), { joinedAs: 'colleague' }, 'two members: in the list, not linked until P6');
+});
+
+test('a My ID request decided on a member\'s device of another person is refused there; on that person\'s own device it goes', async () => {
+  const world = new World();
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await world.ask(b, a.company.ids().companyId!, 'Bea');
+  await a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  // a member's device may not add a device for the owner (user 1): only the owner's devices or a CEO's
+  const myIdOfOwner = a.company.ids().myId!;
+  const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
+  a.findable = false;
+  a.remote.refresh();
+  await assert.rejects(c.remote.connect({ code: myIdOfOwner }), /No device with this code/, 'a member\'s device does not even answer for the owner\'s My ID');
+  a.findable = true;
+  a.remote.refresh();
+  await world.ask(c, myIdOfOwner);
+  const onB = b.remote.state().incoming.find((row) => row.kind === 'personal');
+  assert.equal(onB, undefined, 'a My ID request does not show on another member\'s device');
+});

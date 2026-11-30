@@ -28,8 +28,11 @@ export interface DialOptions {
 }
 
 export interface AnswerOptions {
-  /** The known device id for the other side's key (and the id it claims), else undefined: refused. */
-  trust(peerPub: Uint8Array, claimedId: string): string | undefined;
+  /**
+   * The known device id for the other side's key (and the id it claims), else undefined: refused. P5: `rows` – the signed
+   * list rows the hello carried, for a device not in the list yet (runtime/company/trust.ts); the answer may wait for that check.
+   */
+  trust(peerPub: Uint8Array, claimedId: string, rows: unknown[]): string | undefined | Promise<string | undefined>;
   signal?: Deadline;
   fresh?: Fresh;
 }
@@ -86,16 +89,17 @@ export async function answer(wire: Wire, self: Signer, options: AnswerOptions): 
     wire.close(SELF_CLOSE, 'self'); // B-087: my own dial came back (an address of another device that leads here)
     throw new Error('A dial of this device reached this device itself');
   }
-  const deviceId = options.trust(server.peerPub, server.peerId);
-  if (!deviceId) {
-    wire.close(REFUSED_CLOSE, 'unknown device');
-    throw new Error('Unknown device');
-  }
+  // The auth and early frames may come while a row is checked (P5): listen before the trust decision.
   const auth = nextText(wire, options.signal);
   auth.catch(() => undefined);
   const early: Uint8Array[] = [];
   let ready = false;
   wire.onMessage((data, isText) => { if (!isText && !ready) early.push(data); });
+  const deviceId = await options.trust(server.peerPub, server.peerId, server.rows);
+  if (!deviceId) {
+    wire.close(REFUSED_CLOSE, 'unknown device');
+    throw new Error('Unknown device');
+  }
   wire.send(JSON.stringify(server.message));
   const keys = await server.verifyAuth((await auth) as AuthMessage);
   if (!keys) {

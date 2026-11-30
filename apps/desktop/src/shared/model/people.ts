@@ -1,7 +1,7 @@
 // People (F-52): real humans as first-class members of the one organisation, next to the agents.
 // The owner of this PC (the CEO, member id 'human') is the first person and the admin; everyone
-// else is invited (Team › People › Invite: a one-time link / QR code / short code bound to that
-// person) and connects a phone or browser with a person-scoped token – never the owner's scope.
+// else is added by the owner and joins with a device through the one pairing flow (runtime/remote: a code, accepted on a
+// device) – a phone or browser then holds a person-scoped token, never the owner's scope.
 // One org chart: an agent's or a person's manager may be a person or an agent. Chats hold people
 // and agents (a chat without the CEO is possible); a person sees only the chats they belong to,
 // from the time they joined unless the chat shares its whole history (`history: 'full'`). Data
@@ -16,9 +16,8 @@
 // plan accounts, keys, secrets, Settings or the owner's own 1:1s (runtime/people/access.ts, rpc-ceo.ts).
 // Owns: the shapes shared by runtime and UI, the people.* methods and person.* events (augmenting
 // Methods / EventMap / SessionInfo – methods.ts is at its size limit) and the id helpers.
-// Never: carries tokens, tickets or invite codes beyond the one invite answer shown to the owner.
+// Never: carries tokens, tickets or codes.
 
-import type { AccessTicket, AccessWait } from '../api/methods.ts';
 import type { Avatar } from './org.ts';
 
 /** invited: no device yet · active: at least one device joined · revoked: access ended (devices cut, chats left). */
@@ -72,23 +71,8 @@ export interface Person {
   revokedAt?: number;
   /** On an employee's PC: a colleague its company named (devices/company-facts.ts) – shown, never managed here. */
   fromEmployer?: true;
-  /** Owner's view only: the person's connected devices; an open invite's expiry. */
+  /** Owner's view only: the person's connected devices. */
   devices?: PersonDevice[];
-  inviteOpenUntil?: number;
-}
-
-/** Team › People › Invite: shown once to the owner (link, QR, short code). */
-export interface PersonInvite {
-  personId: string;
-  url: string;
-  qrDataUrl: string;
-  /** 6 digits ("482 913") for Enter code on this PC's address; valid 10 minutes. */
-  code: string;
-  codeExpiresAt: number;
-  /** The link: valid 72 hours, one use. */
-  expiresAt: number;
-  /** False when only this PC's own address exists (set up Tailscale or the network first). */
-  reachable: boolean;
 }
 
 /** One audit line of a person (invited, joined, device removed, scopes changed, revoked …). */
@@ -165,11 +149,7 @@ declare module '../api/methods.ts' {
      * at the top unless a manager is named). F13: a CEO adds and edits members, never the owner, another CEO or a role.
      */
     'people.save': { params: { id?: string; name?: string; title?: string; avatar?: Avatar; managerId?: string | null; scopes?: PersonScopes; role?: PersonRole }; result: Person };
-    // F13: invite, closeInvite, revoke, remove, removeDevice, audit and chats – a CEO too, for members (runtime/people/rpc-ceo.ts).
-    /** Owner: a new invite for a person (replaces an open one): link + QR (72 h, one use) and a 6-digit code (10 min). */
-    'people.invite': { params: { id: string }; result: PersonInvite };
-    /** Owner: ends a person's open invite. */
-    'people.closeInvite': { params: { id: string }; result: { ok: true } };
+    // F13: revoke, remove, removeDevice, audit and chats – a CEO too, for members (runtime/people/rpc-ceo.ts).
     /** Owner: ends a person's access at once – devices cut, chats left, their open work back to the team. */
     'people.revoke': { params: { id: string }; result: Person };
     /** Owner: a person who never joined leaves for good – reports move up, chats and open work go back, invite and code end. */
@@ -180,10 +160,6 @@ declare module '../api/methods.ts' {
     'people.audit': { params: { id: string; limit?: number }; result: PersonAudit[] };
     /** Owner (admin): a person's chats as metadata – titles and members, never messages. */
     'people.chats': { params: { id: string }; result: PersonChat[] };
-    /** Tokenless: a person's browser asks to join with the invite's ticket (link / QR) or code. */
-    'people.join': { params: { ticket?: string; code?: string; name?: string }; result: AccessTicket };
-    /** Tokenless long request (≤ 55 s): the owner's decision on the join request. */
-    'people.awaitJoin': { params: { ticket: string }; result: AccessWait };
   }
 }
 

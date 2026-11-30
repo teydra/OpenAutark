@@ -20,7 +20,7 @@ import { OutageTracker, COOLING_END_MARGIN_MS, ONLINE_SETTLE_MS } from './outage
 import { turnAccounts, turnAccountUsable } from '../accounts/failure.ts';
 import { blockedUntil, isHealthy } from '../accounts/candidates.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../schedules/scheduler.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { DETAILED, causeOf, restartNote, type RestartCause } from './restart-note.ts';

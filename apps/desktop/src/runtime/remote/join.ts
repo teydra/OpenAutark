@@ -1,39 +1,27 @@
-// The requester side of a connect request: "Connect" with a Remote ID or an address, or a PC on
-// this network. Finds the PC (remote/find.ts), runs the exchange of shared/link/sas.ts against the address
-// that answered (an http(s) address or the meeting server's sealed route), shows the code here while
-// the other PC's person decides, and holds one long remote3 request at a time (<= 55 s, sent again
-// while open) that receives the decision. A network failure is retried with growing one-shot pauses
-// (the link pace, <= 30 s; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts) until the request expired on both sides; giving up tells the other PC (remoteCancel), so
-// it never stores this PC alone. Accepted: the other PC is stored with its proven key and dialed
-// (mesh.add 'joiner'). The role – 'ceo' for my other device (B-078: no role of its own, a full mirror; the roster then
-// makes it whatever this PC is elsewhere) or 'employee' – is part of the transcript both codes cover.
-// One request at a time: a second connect while one starts is refused, a new one cancels the previous.
-// Eine-ID 22.11.2026: nobody picks the role here – the PC asked decides it from the ID typed and answers it (and its
-// company's name) to remote1; an older PC that answers none makes this a new member ('employee', never a full mirror by
-// accident) – remote1 asks 'employee' for exactly that PC. As a new member this side proposes its name (`name` at connect,
-// `rename` while it waits): a `remoteName` message MAC'd with the session key; accepted, that name goes with the link
-// (Fest 22.11.2026: the PC keeps it as its person's name where none is set – devices/connect.ts finishFirstRun). A member
-// PC that admits me through its company answers with that company's PC (`employer`, MAC'd on its own): I link that PC,
-// not the one I asked.
-// Review 22.11.2026: an answer that makes this PC one of someone's devices ('ceo', a full mirror both ways) stops at
-// 'confirm' before remote2 – with whose devices (`person`) – until this side says yes (`confirm`, only the person: the
-// agents' tool never does) or cancels; no yes within CONFIRM_MS ends it. Several PCs found for an ID are asked in order
-// until one answers (a stale or wrong entry does not end the search).
-// Owns: the outgoing request and its waiting chain. Never: stores an unproven key, or waits without
-// a request in flight (no timer polling).
+// The joining side of a pairing request (identity-sync §3.4, P5 30.11.2026): "Enter a code" – a Company ID or My ID, typed
+// or the QR's link. Finds a device of that company (remote/find.ts: this network, then the meeting server), asks it
+// (remote1 with the code), checks that the device's certificate proves the code (the company key signed it; the code is
+// that key's Company ID or the Personal ID of the user it answered for), runs the exchange of shared/link/sas.ts, shows the
+// 4-digit code here while a person on a device of the company decides, and holds one long remote3 request at a time
+// (≤ 55 s, sent again while open). Accepted: the grant opens with the session key only (shared/company/proofs.ts) and
+// grant.ts applies it – this device holds the company key, its certificate and row, the lists – and dials the company's
+// devices. A network failure is retried on the link pace until the request expired on both sides; giving up tells the
+// other device (remoteCancel). A Company ID join proposes this device's person's name (`name`, `rename`: remoteName, MAC'd).
+// An agent's request (devices.connect) stops at 'confirm' until the person here says yes (`confirm`) or cancels.
+// Several devices found are asked in order until one answers (a stale entry does not end the search).
+// Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key, or
+// waits without a request in flight (no timer polling).
 
 import { randomBytes } from 'node:crypto';
-import type { JoinRole, RemoteOutgoing } from '../../shared/model/remote.ts';
+import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
+import { certOk, companyIdOf, openGrant, personalIdOf, readCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { parseInfo, workingFirst, type PeerInfo } from '../devices/pair-proof.ts';
-import { belongs } from './code.ts';
-import { parseTarget, remoteIdOf, type RemoteTarget } from './id.ts';
-import { notFoundText, type Found } from './find.ts';
-import type { Timers } from './requests.ts';
-import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, IDENTITY_FAILED, REQUEST_TTL_MS, WAIT_MAX_MS } from './requests.ts';
+import { parseJoiner, workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
+import { notFoundText, type Proven } from './find.ts';
+import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, WAIT_MAX_MS, roleText, type Meaning, type Timers } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
@@ -42,50 +30,45 @@ const KNOWN_CODES: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'c
 export interface JoinDeps {
   now(): number;
   timers: Timers;
-  self(): PeerInfo;
-  signer: { sign(data: Uint8Array): Buffer };
-  /** Candidates for the target (remote/find.ts); none: rejects not_found with what was searched. */
-  find(target: RemoteTarget): Promise<Found[]>;
-  /** Keeps the peer listener open while the request runs (the other PC dials the addresses sent). */
+  self(): JoinerInfo;
+  signer: { sign(data: Uint8Array): Uint8Array };
+  /** Devices of the company `code` names (remote/find.ts findCode); none: rejects not_found. */
+  find(code: string): Promise<Proven[]>;
+  /** Why this device may not join (it is in another company with linked devices), else undefined. */
+  refusal?(): string | undefined;
+  /** Keeps the peer listener open while the request runs (the other device dials the addresses sent). */
   holdListener(): Promise<(() => void) | undefined>;
-  /** POST JSON to `<address>/peer/pair`; plain Error on network failure or timeout. */
+  /** POST JSON to `<address>/peer/pair` (or `relay:<fp>`); plain Error on network failure or timeout. */
   post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
-  /**
-   * Stores the accepted device with its proven key (`info.name` already plain) and dials it – as `role` answered; `name`:
-   * the name I proposed as a new member, when I proposed one (Fest 22.11.2026: this PC keeps it as its person's name).
-   */
-  link(info: PeerInfo, role: JoinRole, name?: string): void;
+  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. */
+  joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void>;
   changed(): void;
   log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
 }
 
-/** `name`: the name I propose as a new member (the other side may change it). */
-export interface ConnectInput { target: string; name?: string }
+/** `name`: the name I propose for my person (a Company ID join); `agent`: an agent asked – the person says yes first. */
+export interface ConnectInput { code: string; name?: string; agent?: boolean }
 
 interface Outgoing {
-  view: RemoteOutgoing;
-  address: string;
-  session: string;
-  key: Uint8Array;
-  t: Uint8Array;
-  info: PeerInfo;
-  /** What remote2 checks: the two ephemeral keys and the other PC's commitment. */
-  ephA: Uint8Array;
-  ephB: Uint8Array;
-  commit: string;
-  abort: AbortController;
-  release?: () => void;
-  /** Review H1: the timer that ends an unanswered 'confirm'. */
-  yes?: unknown;
+  view: RemoteOutgoing; address: string; session: string; key: Uint8Array; t: Uint8Array; info: JoinerInfo;
+  ephA: Uint8Array; ephB: Uint8Array; commit: string; abort: AbortController; release?: () => void; yes?: unknown;
 }
 
-/** How long my yes may take: within the other PC's time for remote2 (requests.ts COMMIT_TTL_MS), with a margin for the way. */
+/** How long a person's yes may take: within the other device's time for remote2, with a margin for the way. */
 export const CONFIRM_MS = COMMIT_TTL_MS - 10_000;
-/** Refusals after which the next PC found is asked (a stale or wrong entry); a busy PC or an open request stops the search. */
+/** Refusals after which the next device found is asked (a stale or wrong entry); a busy device or an open request stops the search. */
 const NEXT_ON: ReadonlySet<string> = new Set(['unavailable', 'not_found', 'forbidden', 'bad_request']);
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const labelOf = (name: string) => plainLabel(name) || 'PC';
+const labelOf = (name: string) => plainLabel(name) || 'Device';
+
+/** True when `cert` (checked for `pub`) proves `code` with this meaning. */
+async function provesCode(cert: unknown, pub: string, code: string, meaning: Meaning): Promise<string | undefined> {
+  const proof = await certOk(cert, pub);
+  if (!proof) return undefined;
+  const ok = meaning.kind === 'company' ? (await companyIdOf(proof.company)) === code : meaning.user !== undefined && (await personalIdOf(proof.company, meaning.user)) === code;
+  return ok ? proof.company : undefined;
+}
 
 export class RemoteJoiner {
   private readonly deps: JoinDeps;
@@ -95,45 +78,41 @@ export class RemoteJoiner {
 
   constructor(deps: JoinDeps) { this.deps = deps; }
 
-  /** The request this PC made (open or its last outcome), for Settings › Devices. */
+  /** The request this device made (open or its last outcome), for the Devices page. */
   outgoing(): RemoteOutgoing | undefined { return this.current?.view ?? this.last; }
 
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {
-    if (this.starting) throw new WorkforceError('conflict', 'A connection request is starting already. Try again in a moment.');
+    if (this.starting) throw new WorkforceError('conflict', 'A request is starting already. Try again in a moment.');
     this.starting = true;
-    try {
-      return await this.start(input);
-    } finally {
-      this.starting = false;
-    }
+    try { return await this.start(input); } finally { this.starting = false; }
   }
 
-  /** Cancels the open request (the other PC's to-do closes) or closes the last outcome. */
-  cancel(): void {
-    void this.withdraw();
-  }
+  /** Cancels the open request (the other device's row closes) or closes the last outcome. */
+  cancel(): void { void this.withdraw(); }
 
-  /** The name I propose while my request as a new member waits; the other PC shows it at once. */
+  /** The name I propose while my Company ID request waits; the other device shows it at once. */
   async rename(name: string): Promise<void> {
     const out = this.current;
-    if (!out || out.view.status !== 'waiting' || out.view.role !== 'employee') throw new WorkforceError('not_found', 'No request of this PC waits to join as a new member.');
+    if (!out || out.view.status !== 'waiting' || out.view.kind !== 'company') throw new WorkforceError('not_found', 'No request of this device waits to join a company.');
     out.view = { ...out.view, myName: plainLabel(name, 80) };
     this.deps.changed();
     await this.sendName(out);
   }
 
   private async start(input: ConnectInput): Promise<RemoteOutgoing> {
-    let target: RemoteTarget;
-    try { target = parseTarget(input.target); } catch (error) { throw new WorkforceError('bad_request', errorText(error)); }
-    const found = await this.deps.find(target);
-    if (!found.length) throw new WorkforceError('not_found', notFoundText(target));
-    await this.withdraw(); // one request at a time: the other PC hears of the old one's end first
+    let code: string;
+    try { code = readCode(input.code); } catch (error) { throw new WorkforceError('bad_request', errorText(error)); }
+    const refusal = this.deps.refusal?.();
+    if (refusal) throw new WorkforceError('conflict', refusal);
+    const found = await this.deps.find(code);
+    if (!found.length) throw new WorkforceError('not_found', notFoundText());
+    await this.withdraw(); // one request at a time: the other device hears of the old one's end first
     this.last = undefined;
-    const release = await this.deps.holdListener(); // the addresses sent to the other PC are listening
+    const release = await this.deps.holdListener();
     try {
-      const out = await this.askFirst(found, target, input.name);
+      const out = await this.askFirst(found, code, input.name);
       out.release = release;
-      if (out.view.status === 'confirm') return this.holdForYes(out);
+      if (input.agent) return this.holdForYes(out);
       await this.reveal(out);
       return await this.begin(out);
     } catch (error) {
@@ -142,17 +121,17 @@ export class RemoteJoiner {
     }
   }
 
-  /** Review H1: yes to becoming one of the other person's devices – the request goes on (remote2) and shows its code. */
+  /** The person's yes to an agent's request – it goes on (remote2) and shows its code. */
   async confirm(): Promise<RemoteOutgoing> {
     const out = this.current;
-    if (!out || out.view.status !== 'confirm') throw new WorkforceError('not_found', 'No request of this PC waits for your yes.');
-    if (this.starting) throw new WorkforceError('conflict', 'A connection request is starting already. Try again in a moment.');
+    if (!out || out.view.status !== 'confirm') throw new WorkforceError('not_found', 'No request of this device waits for your yes.');
+    if (this.starting) throw new WorkforceError('conflict', 'A request is starting already. Try again in a moment.');
     this.starting = true;
     try {
       this.deps.timers.clear(out.yes);
       await this.reveal(out);
     } catch (error) {
-      this.end(out, 'failed', error instanceof WorkforceError ? error.message : 'The other PC is not reachable.');
+      this.end(out, 'failed', error instanceof WorkforceError ? error.message : 'The other device is not reachable.');
       void this.tellCancel(out);
       throw error;
     } finally {
@@ -162,8 +141,8 @@ export class RemoteJoiner {
     return this.begin(out);
   }
 
-  /** 'confirm': the request waits here for my yes (CONFIRM_MS); the other PC shows nothing yet. */
   private holdForYes(out: Outgoing): RemoteOutgoing {
+    out.view = { ...out.view, status: 'confirm', expiresAt: this.deps.now() + CONFIRM_MS };
     this.current = out;
     out.yes = this.deps.timers.set(() => {
       if (this.current !== out || out.view.status !== 'confirm') return;
@@ -174,7 +153,6 @@ export class RemoteJoiner {
     return out.view;
   }
 
-  /** The request runs: its code shows, my proposed name goes, the long wait starts. */
   private async begin(out: Outgoing): Promise<RemoteOutgoing> {
     this.current = out;
     this.deps.changed();
@@ -183,7 +161,6 @@ export class RemoteJoiner {
     return out.view;
   }
 
-  /** Ends the open request here and tells the other PC (≤ 3 s); clears the last outcome. */
   private async withdraw(): Promise<void> {
     const open = this.current;
     const had = Boolean(open ?? this.last);
@@ -198,7 +175,6 @@ export class RemoteJoiner {
     return this.deps.post(out.address, body, { timeoutMs: 3_000 }).catch(() => undefined);
   }
 
-  /** The proposed name to the PC asked, MAC'd with the session key. */
   private async sendName(out: Outgoing): Promise<void> {
     const name = out.view.myName ?? '';
     await this.call(out.address, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
@@ -206,48 +182,42 @@ export class RemoteJoiner {
 
   // ---------------------------------------------------------------- the exchange
 
-  /** remote1 to the PCs found, in order, until one answers; the first refusal is the one told when none does. */
-  private async askFirst(found: readonly Found[], target: RemoteTarget, name: string | undefined): Promise<Outgoing> {
+  private async askFirst(found: readonly Proven[], code: string, name: string | undefined): Promise<Outgoing> {
     let first: unknown;
     for (const candidate of found) {
-      try { return await this.ask(candidate, target, name); } catch (error) {
+      try { return await this.ask(candidate, code, name); } catch (error) {
         if (!(error instanceof WorkforceError) || !NEXT_ON.has(error.code)) throw error;
         first ??= error;
-        this.deps.log.warn('connect request: next PC found', { deviceId: candidate.deviceId, error: errorText(error) });
+        this.deps.log.warn('pairing request: next device found', { deviceId: candidate.deviceId, error: errorText(error) });
       }
     }
     throw first;
   }
 
-  /** remote1: the other PC's identity, its commitment and the role it decided ('ceo' stops at 'confirm'). */
-  private async ask(candidate: Found, target: RemoteTarget, name: string | undefined): Promise<Outgoing> {
+  /** remote1: the other device's identity, its commitment, what the code means there and its certificate proving it. */
+  private async ask(candidate: Proven, code: string, name: string | undefined): Promise<Outgoing> {
     const mine = this.deps.self();
     const eph = await sas.newEphemeral();
-    const first = await this.postAny(candidate.addresses, {
-      // 'employee' is for an older PC only (it would take no role as 'ceo'); a current one decides from the ID.
-      kind: 'remote1', v: 1, device: mine, eph: b64url(eph.pub), role: 'employee', ...('remoteId' in target ? { target: { remoteId: target.remoteId } } : {}),
-    });
-    const role: JoinRole = first.reply.role === 'ceo' ? 'ceo' : 'employee';
-    const company = plainLabel(first.reply.company, 80);
-    const myName = role === 'employee' ? plainLabel(name, 80) : '';
-    const info = parseInfo(first.reply.device);
-    const ephA = sas.bytesOf(first.reply.eph);
-    const commit = typeof first.reply.commit === 'string' ? first.reply.commit : '';
-    const session = typeof first.reply.session === 'string' ? first.reply.session : '';
-    if (!info || !ephA || !commit || !session) throw new WorkforceError('bad_request', 'Update Autark on the other PC.');
-    const fingerprint = fingerprintOf(fromB64url(info.pub));
-    // B-084: a PC answering for the person code proves it with its chain (remote/code.ts); its own ID needs none.
-    const proven = (id: string) => belongs(id, fingerprint, first.reply.chain) || belongs(id, fingerprint, candidate.chain);
-    if (info.id !== candidate.deviceId || fingerprint !== candidate.fingerprint || ('remoteId' in target && !proven(target.remoteId))) {
-      throw new WorkforceError('forbidden', 'A different PC answered than the one that was found.');
+    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code });
+    const reply = first.reply;
+    const info = parseJoiner(reply.device);
+    const ephA = sas.bytesOf(reply.eph);
+    const commit = typeof reply.commit === 'string' ? reply.commit : '';
+    const session = typeof reply.session === 'string' ? reply.session : '';
+    const kind: JoinKind | undefined = reply.kind === 'company' || reply.kind === 'personal' ? reply.kind : undefined;
+    const meaning: Meaning | undefined = kind ? { kind, ...(kind === 'personal' && Number.isSafeInteger(reply.user) ? { user: reply.user as number } : {}) } : undefined;
+    if (!info || !ephA || !commit || !session || !meaning || (kind === 'personal' && meaning.user === undefined)) throw new WorkforceError('bad_request', 'Update Autark on the other device.');
+    const company = await provesCode(reply.cert, info.pub, code, meaning);
+    if (info.id !== candidate.deviceId || info.pub !== candidate.pub || !company || company !== candidate.proof.company) {
+      throw new WorkforceError('forbidden', 'A different device answered than the one found under this code.');
     }
-    const t = await sas.transcript(info, mine, ephA, eph.pub, commit, role);
-    const person = role === 'ceo' ? plainLabel(first.reply.person, 80) : '';
-    const confirm = role === 'ceo' && first.reply.role === 'ceo';
+    const t = await sas.transcript(info, mine, ephA, eph.pub, commit, roleText(meaning));
+    const companyName = plainLabel(reply.company, 80);
+    const person = kind === 'personal' ? plainLabel(reply.person, 80) : '';
+    const myName = kind === 'company' ? plainLabel(name, 80) : '';
     const view: RemoteOutgoing = {
-      id: `ro_${randomBytes(8).toString('hex')}`, role, ...(company ? { company } : {}), ...(myName ? { myName } : {}), ...(person ? { person } : {}),
-      deviceId: info.id, name: labelOf(info.name), remoteId: 'remoteId' in target ? target.remoteId : remoteIdOf(fingerprint), fingerprint,
-      code: '', status: confirm ? 'confirm' : 'waiting', expiresAt: this.deps.now() + (confirm ? CONFIRM_MS : REQUEST_TTL_MS),
+      id: `ro_${randomBytes(8).toString('hex')}`, typed: code, kind, ...(companyName ? { company: companyName } : {}), ...(person ? { person } : {}), ...(myName ? { myName } : {}),
+      deviceId: info.id, name: labelOf(info.name), fingerprint: fingerprintOf(fromB64url(info.pub)), code: '', status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS,
     };
     return {
       view, address: first.address, session, key: await sas.sessionKey(eph.privateKey, ephA, t), t,
@@ -264,13 +234,10 @@ export class RemoteJoiner {
       throw new WorkforceError('forbidden', IDENTITY_FAILED);
     }
     out.view = { ...out.view, code: await sas.matchCode(out.t, na, nb), status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS };
-    this.deps.log.info('connect request sent', { id: out.view.id, role: out.view.role });
+    this.deps.log.info('pairing request sent', { id: out.view.id, kind: out.view.kind });
   }
 
-  /**
-   * The long-request chain: one remote3 at a time until the other PC decides or the request ends.
-   * Network failures are retried (1, 2, 4 … 30 s, the link pace) until the request expired there too.
-   */
+  /** One remote3 at a time until the other side decides or the request ends; network failures on the link pace. */
   private async wait(out: Outgoing): Promise<void> {
     const deadline = out.view.expiresAt + DELIVERY_GRACE_MS;
     let failures = 0;
@@ -282,7 +249,7 @@ export class RemoteJoiner {
         failures = 0;
       } catch (error) {
         if (out.abort.signal.aborted || this.current !== out) return;
-        this.deps.log.warn('connect wait failed', { error: errorText(error) });
+        this.deps.log.warn('pairing wait failed', { error: errorText(error) });
         if (this.deps.now() >= deadline) return this.giveUp(out);
         failures++;
         await this.pause(Math.min(againIn(failures, PACE.link), Math.max(0, deadline - this.deps.now())), out.abort.signal);
@@ -290,37 +257,29 @@ export class RemoteJoiner {
       }
       if (this.current !== out) return;
       if (reply.status === 'accepted') return this.accepted(out, reply);
-      if (reply.status === 'declined') return this.end(out, 'declined', typeof reply.reason === 'string' ? labelOfReason(reply.reason) : 'The other PC declined.');
+      if (reply.status === 'declined') return this.end(out, 'declined', typeof reply.reason === 'string' ? labelOfReason(reply.reason) : 'The other device declined.');
       if (reply.status !== 'pending') return this.end(out, 'expired', 'Nobody accepted it in time.');
       if (this.deps.now() - started < 1_000) await this.pause(3_000, out.abort.signal); // an early answer never spins
     }
   }
 
-  /** The other PC stayed unreachable until the request expired: it hears that this side gave up. */
   private giveUp(out: Outgoing): void {
-    this.end(out, 'failed', 'The other PC is not reachable any more.');
+    this.end(out, 'failed', 'The other device is not reachable any more.');
     void this.tellCancel(out);
   }
 
   private async accepted(out: Outgoing, reply: Record<string, unknown>): Promise<void> {
-    const info = parseInfo(reply.device);
+    const info = parseJoiner(reply.device);
     if (!info || info.id !== out.info.id || info.pub !== out.info.pub || !sas.macOk(await sas.mac(out.key, 'remote-accept', reply.device, b64url(out.t)), reply.mac)) {
-      return this.end(out, 'failed', 'The other PC could not prove its identity.');
+      return this.end(out, 'failed', 'The other device could not prove its identity.');
     }
-    const role = out.view.role ?? 'employee';
-    let linked: PeerInfo = { ...info, name: labelOf(info.name), addresses: directFirst(out.address, info.addresses) };
-    if (reply.employer !== undefined) { // admitted through the company: its PC is the one I link
-      const employer = parseInfo(reply.employer);
-      if (role !== 'employee' || !employer || employer.id === this.deps.self().id || !sas.macOk(await sas.mac(out.key, 'remote-employer', reply.employer, b64url(out.t)), reply.employerMac)) {
-        return this.end(out, 'failed', 'The other PC could not prove its company\'s PC.');
-      }
-      linked = { ...employer, name: labelOf(employer.name) };
-    }
-    if (this.current !== out) return; // withdrawn while the MACs were checked
+    const grant = await openGrant(out.key, out.t, reply.grant);
+    if (grant === undefined) return this.end(out, 'failed', 'The answer did not open with this request\'s key – update Autark on both devices.');
+    if (this.current !== out) return; // withdrawn while the answer was checked
     try {
-      this.deps.link(linked, role, out.view.myName || undefined);
+      await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined);
     } catch (error) {
-      return this.end(out, 'failed', error instanceof WorkforceError ? error.message : 'This PC could not store the other PC.');
+      return this.end(out, 'failed', error instanceof WorkforceError ? error.message : 'This device could not take the company\'s answer.');
     }
     this.end(out, 'accepted');
   }
@@ -339,10 +298,9 @@ export class RemoteJoiner {
     out.release?.();
     out.release = undefined;
     if (this.current === out) this.current = undefined;
-    this.deps.log.info('connect request ended', { id: out.view.id, status });
+    this.deps.log.info('pairing request ended', { id: out.view.id, status });
   }
 
-  /** One-shot pause (aborted with the request). */
   private pause(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
       if (signal.aborted) return resolve();
@@ -358,7 +316,7 @@ export class RemoteJoiner {
     const reply = (await this.deps.post(address, body, { timeoutMs, signal })) as { ok?: unknown; error?: { code?: string; message?: string } } & Record<string, unknown>;
     if (reply?.ok === true) return reply;
     const code = (KNOWN_CODES.has(String(reply?.error?.code)) ? reply.error!.code : 'forbidden') as ErrorCode;
-    throw new WorkforceError(code, typeof reply?.error?.message === 'string' ? reply.error.message.slice(0, 300) : 'The other PC refused the request.');
+    throw new WorkforceError(code, typeof reply?.error?.message === 'string' ? reply.error.message.slice(0, 300) : 'The other device refused the request.');
   }
 
   /** remote1 to the first address that answers; an answer (even a refusal) ends the search. */
@@ -370,17 +328,16 @@ export class RemoteJoiner {
         last = error;
       }
     }
-    this.deps.log.warn('connect request: no address answered', { error: errorText(last) });
-    throw new WorkforceError('unavailable', 'The other PC is not reachable.');
+    this.deps.log.warn('pairing request: no address answered', { error: errorText(last) });
+    throw new WorkforceError('unavailable', 'The other device is not reachable.');
   }
 }
 
-/** A reason the other PC sent: one line, at most 200 characters. */
 function labelOfReason(reason: string): string {
-  return reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'The other PC declined.';
+  return reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'The other device declined.';
 }
 
-/** The http(s) address that answered first, then the other PC's own list (a meeting-server route is no address to store). */
+/** The http(s) address that answered first, then the other device's own list (a meeting-server route is no address to store). */
 function directFirst(address: string, reported: readonly string[]): string[] {
   return /^https?:\/\//.test(address) ? workingFirst(address, reported) : [...reported].slice(0, 8);
 }

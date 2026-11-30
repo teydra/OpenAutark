@@ -42,7 +42,7 @@ import { register as rpcMethods } from './rpc-methods.ts'; // rpc.methods: what 
 import { register as pages } from './pages.ts'; // the views in <data>/pages
 import { register as companies } from './companies.ts'; // B-072: the companies on this PC (companies.list / companies.open)
 import { register as sideTabs } from './side-tabs.ts'; // B-076: the phone's side pane (tabs.get/set) and tab view positions
-import { register as phoneUse } from './phone-use.ts'; // B-078: phoneUse.attach/reply and phone.pairLink (the owner's Android phone)
+import { register as phoneUse } from './phone-use.ts'; // B-078: phoneUse.attach/reply (the owner's Android phone)
 import { register as securityMode } from './security-mode.ts'; // 19.11.2026: the security mode's topic texts
 import { register as securityApprovals } from './security-approvals.ts'; // 19.11.2026: security requests, answers, window apps
 import { register as voicePlan } from './voice-plan.ts'; // STIMME 21.11.2026: voice.planLogin – my phone hears dictation at the plan itself

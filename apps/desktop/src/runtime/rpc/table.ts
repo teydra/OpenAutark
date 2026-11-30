@@ -8,7 +8,7 @@
 // with a person variant (`addPerson`, rule `{ person: true, base }`); everything else is closed to people.
 // F13: a person variant marked `ceo` (rule `{ person: true, base, ceo: true }`) is open only to a person whose scope
 // carries the role 'ceo' (people/service.ts authenticate) – session.info lists it for exactly them –, on a secure
-// transport where the owner's own rule asks for one (people.invite: the link and code travel in it).
+// transport where the owner's own rule asks for one.
 // Every method declares at add() what it needs from an owner session that is not the person – an agent's `wf`, a
 // runtime.json token (security/rpc-needs.ts: open, a switch, the person's own step, or what the call decides) –, and its
 // handler is wrapped with security/rpc-guard.ts, which reads that declaration.

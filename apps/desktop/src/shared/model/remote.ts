@@ -1,18 +1,14 @@
-// Connecting devices (Settings › Devices): PCs on this network are listed directly; a PC further
-// away is found by an ID (over the meeting server) or a typed address. Both screens show the
-// same 4-digit code; the person on the other PC accepts. Eine-ID (owner 22.11.2026): the ID typed decides how the
-// requester joins, nobody picks a role – the company's ID (one per company; every member's PC shows it and accepts)
-// makes it a new member (wire role 'employee', a person of the organisation, people/*), my ID (one per person) makes it
-// one of my own devices (wire role 'ceo': everything the same). Either side may name the new member; one name is enough.
-// Phones scan the pwa.link QR code (CEO) or a person's invite (people.invite, employee).
-// F17 (16.11.2026): a request waiting on one of my other PCs shows here too (`via`, remote/mirror.ts); Accept there goes
-// to that PC. F13: Accept may name a new person (`newPerson`) – the person is made when the device links, in one step.
-// F09: a PC on this network names its company (`company`), so Settings › Devices lists a PC's companies under it.
-// A Remote ID's ninth digit is a Luhn check digit of the first eight (luhnDigit/validRemoteId – the PC's runtime/remote/
-// id.ts and the iPhone web app's ui/hosted read the same rule), so a typo is caught before anything is sent.
-// Owns: the shapes shared by runtime and UI for this flow, the Remote ID's check digit, the remote.* methods and the
-// remote.updated event (augmenting Methods / EventMap).
-// Never: carries keys, tickets, session secrets or tokens.
+// Pairing devices to a company (identity-sync §3.4, P5 30.11.2026): one field "Enter a code" – the Company ID (one per
+// company: the new device joins as a device of a new or existing person) or a person's My ID (their Personal ID: the new
+// device joins as one of that person's devices), typed or scanned from the QR (shared/company/codes.ts). The new device
+// finds a device of the company (this network first, then the meeting server); every device that may accept shows the
+// request with the same 4-digit code as the new device (a Company ID: every device of the company; a My ID: that person's
+// devices and every CEO's); the first answer wins. Accept names the device and – for a Company ID – the person and where
+// they stand in the org; the accepting device makes the numbers, signs the certificate and hands over the company key
+// and the devices list, sealed. A code's ninth digit is a Luhn check digit (luhnDigit/validRemoteId), so a typo is caught
+// before anything is sent.
+// Owns: the shapes shared by runtime and UI for this flow, the check digit, the remote.* methods and the remote.updated
+// event (augmenting Methods / EventMap). Never: carries keys, session secrets, grants or tokens.
 
 import type { PersonRole } from './people.ts';
 
@@ -32,139 +28,121 @@ export function validRemoteId(digits: string): boolean {
   return /^\d{9}$/.test(digits) && luhnDigit(digits.slice(0, 8)) === digits[8];
 }
 
-/** How a device joins (decided by the PC asked, from the ID typed): one of my own devices ('ceo', everything the same) or a new member of the company ('employee', a person). */
-export type JoinRole = 'ceo' | 'employee';
+/** What the code typed means: 'company' – the Company ID (a device of a new or existing person); 'personal' – a person's My ID. */
+export type JoinKind = 'company' | 'personal';
+/** What kind of device joins. */
+export type JoinDevice = 'pc' | 'phone' | 'web';
 
-/** This installation as other PCs find it. */
+/** This device as the Devices page shows it. */
 export interface RemoteSelf {
   deviceId: string;
   name: string;
-  /** 9 digits, derived from this PC's public key – the phone QR's ID and what older PCs type; Settings shows companyId and myId. */
-  remoteId: string;
-  /**
-   * Eine-ID: the company's ID (9 digits) – the same on every member's PC; typing it makes a new member. Owner 22.11.2026
-   * ("erst nachdem man mit einer Firma connected ist … erst wenn man dieses erste Startmenü fertig gemacht hat"): both IDs
-   * exist only once this is a company – its first run is done (set up, or connected to a company or to my other PC);
-   * absent before, and the PC is not findable then.
-   */
-  companyId?: string;
-  /** Eine-ID: my own ID (9 digits) – the same on all my devices; typing it makes one of my devices. Absent like companyId. */
-  myId?: string;
-  /** Review 22.11.2026: this PC is a member's (it has an employer) – a new member's person is made by the company, so Accept here only names them. */
-  member?: true;
   fingerprint: string;
-  /** Other PCs can find this PC and ask to connect (settings.devices.findable). */
+  /** Other devices may ask to join here (settings.devices.findable, the company exists). */
   findable: boolean;
+  /** The Company ID (9 digits) – the same on every device of the company; absent until this device holds the company key. */
+  companyId?: string;
+  /** My ID – this device's user's Personal ID; absent like companyId, or before the numbers are here. */
+  myId?: string;
+  /** This device's user and device number. */
+  user?: number;
+  device?: number;
+  /** This device belongs to a CEO user (removing devices, roles, a new Company ID are done here). */
+  ceo?: true;
 }
 
-/** A PC asking this PC to connect, waiting for this PC's person; role 'phone' (B-078) is the owner's phone app. */
+/** A device asking to join, waiting for a person's answer. */
 export interface RemoteIncoming {
   id: string;
-  role: JoinRole | 'phone';
+  kind: JoinKind;
+  deviceKind: JoinDevice;
   deviceId: string;
   name: string;
-  /** Its Remote ID (derived from its key) and fingerprint – public values. */
-  remoteId: string;
   fingerprint: string;
   /** The code both screens show; accept only when they are the same. */
   code: string;
-  /** Where the request came from (empty when it came through this PC's own loopback). */
+  /** Where the request came from (empty when it came through this device's own loopback). */
   address?: string;
   expiresAt: number;
-  /** F17: the request waits on this other PC of mine (Accept here answers there); absent = it waits on this PC. */
+  /** The request waits on this other device (Accept here answers there); absent = it waits on this device. */
   via?: { deviceId: string; name: string };
-  /** Eine-ID: the name the new member gave themselves (plain text, ≤ 80); Accept may keep or change it. */
+  /** The name the new device's person gave themselves (a Company ID join; plain text, ≤ 80). */
   proposedName?: string;
+  /** A My ID join: whose device it becomes. */
+  user?: { n: number; name: string };
 }
 
-/** F13: the person Accept makes for an employee's PC or phone (people.save) – made when that device links, as them. */
+/** The person Accept makes for a Company ID join (people.save) – made when that device collects the answer. */
 export interface NewPerson {
   name: string;
   title?: string;
-  /** Their manager: an agent or a person (people/manager.ts). */
+  /** Their manager: an agent or a person (people/manager.ts) – where they stand in the org. */
   managerId?: string;
-  /** F13: 'ceo' – a second CEO beside the owner (shared/model/people.ts); absent = a member. */
+  /** 'ceo' – another CEO beside the owner (shared/model/people.ts); absent = a member. */
   role?: PersonRole;
 }
 
-/** This PC's own request to another PC (one at a time). */
+/** This device's own request to join (one at a time). */
 export interface RemoteOutgoing {
   id: string;
-  /** Eine-ID: decided by the PC asked from the ID typed; absent until it answered. */
-  role?: JoinRole;
-  /** Eine-ID: the company the PC asked answers for (plain text) – "Joining Dojo as a new member". */
+  /** The code typed (9 digits). */
+  typed: string;
+  /** What the code meant, once a device of the company answered. */
+  kind?: JoinKind;
+  /** The company that answered (plain text) – "Joining Dojo". */
   company?: string;
-  /** Eine-ID: the name this side proposes for itself as a new member (remote.name). */
+  /** A My ID join: whose device this becomes (plain ≤ 80). */
+  person?: string;
+  /** A Company ID join: the name this side proposes for its person (remote.name). */
   myName?: string;
   deviceId: string;
   name: string;
-  remoteId: string;
   fingerprint: string;
   code: string;
-  /**
-   * Review 22.11.2026 (H1): 'confirm' – the PC asked answers that this PC would become one of `person`'s devices (a full
-   * mirror both ways); nothing goes on until this side says yes (remote.confirm) or cancels.
-   */
+  /** 'confirm': an agent asked (devices.connect) – the person here says yes first (remote.confirm) or cancels. */
   status: 'confirm' | 'waiting' | 'accepted' | 'declined' | 'expired' | 'failed' | 'cancelled';
-  /** Review 22.11.2026: whose devices this PC would join (the other PC's person, plain ≤ 80) – with role 'ceo'. */
-  person?: string;
-  /** Why it ended (declined, expired, the other PC unreachable …). */
   reason?: string;
   expiresAt: number;
 }
 
-/** What Settings › Devices shows (remote.state; `remote.updated` carries changes). */
+/** What the Devices page shows (remote.state; `remote.updated` carries changes). */
 export interface RemoteState {
   self: RemoteSelf;
   incoming: RemoteIncoming[];
   outgoing?: RemoteOutgoing;
 }
 
-/** A PC on this network that accepts requests (LAN hello answer). */
-export interface NearbyPc {
-  deviceId: string;
-  name: string;
-  /** Its 9-digit Remote ID. */
-  remoteId: string;
-  fingerprint: string;
-  /** Base URLs it answered on (http://<ip>:<port>). */
-  addresses: string[];
-  /** F09: the company this answer is (one PC holds several; each has its own key and Remote ID); absent from older PCs. */
-  company?: string;
-  /** Eine-ID: that company's ID – Connect on the row asks with it (a new member); absent from older PCs (then remoteId). */
-  companyId?: string;
-  /** 'new' not linked yet, 'linked' already linked, 'waiting' this PC's request to it is open. */
-  state: 'new' | 'linked' | 'waiting';
-}
+/** A code with its QR, as the Devices page shows it. */
+export interface CodeQr { code: string; url: string; qrDataUrl: string }
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** Owner: this PC (name, Remote ID, fingerprint, findable), PCs asking here, and this PC's own request. */
+    /** Owner: this device (name, codes, numbers, findable), the devices asking here, and this device's own request. */
     'remote.state': { params: void; result: RemoteState };
-    /**
-     * Owner: connect by an ID or address ("203.0.113.5", "pc.example.org:47812"). Eine-ID: the PC asked decides from the ID –
-     * its company's ID (or its own device ID): a new member; its person's ID: one of my devices. `name`: the name I propose as a new member.
-     */
-    'remote.connect': { params: { target: string; name?: string }; result: RemoteOutgoing };
-    /** Review 22.11.2026 (H1): yes to becoming one of the other person's devices (outgoing status 'confirm'); the request goes on. */
+    /** Owner: "Enter a code" – a Company ID or My ID (or the QR's link); `name`: the name I propose for my person (Company ID). */
+    'remote.connect': { params: { code: string; name?: string }; result: RemoteOutgoing };
+    /** An agent's request (status 'confirm'): the person's yes; the request goes on. */
     'remote.confirm': { params: void; result: RemoteOutgoing };
-    /** Eine-ID: changes the name I propose while my request waits (the other side shows it at once). */
+    /** Changes the name I propose while my request waits (the other side shows it at once). */
     'remote.name': { params: { name: string }; result: { ok: true } };
-    /** Owner: cancels this PC's open request, or closes its last outcome. */
+    /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
     /**
-     * Owner: accept or decline a request waiting on this PC or (F17) on another of my PCs (`via`); an employee's PC needs
-     * the person it belongs to – `personId`, or `newPerson` to make them (F13); a phone takes either too (none = mine).
+     * Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a
+     * Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one
+     * (`newPerson`, with their manager).
      */
-    'remote.decide': { params: { id: string; accept: boolean; personId?: string; newPerson?: NewPerson }; result: { ok: true } };
-    /** Owner: PCs on this network that accept requests (self excluded); `refresh` asks the network again. */
-    'remote.nearby': { params: { refresh?: boolean } | void; result: NearbyPc[] };
+    'remote.decide': { params: { id: string; accept: boolean; name?: string; user?: number; personId?: string; newPerson?: NewPerson }; result: { ok: true } };
+    /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
+    'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
+    /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */
+    'remote.newCompanyId': { params: void; result: { companyId: string } };
   }
 }
 
 declare module '../api/events.ts' {
   interface EventMap {
-    /** A PC asks this PC to connect, a request was decided, or this PC's own request changed (topic: system, owner). */
+    /** A device asks to join, a request was decided, or this device's own request changed (topic: system, owner). */
     'remote.updated': RemoteState;
   }
 }

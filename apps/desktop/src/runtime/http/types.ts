@@ -4,7 +4,7 @@
 // Owns: these interface shapes and the per-request facts handed to route modules.
 // Never: implementations or business logic.
 
-import type { ClientScope, RpcResponse } from '../../shared/api/protocol.ts';
+import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import type { SocketLike } from '../devices/channel.ts';
 import type { RpcConnection } from '../rpc/connection.ts';
@@ -16,8 +16,6 @@ export type { RpcConnection };
 export interface RpcAttach {
   /** Serves one authenticated connection; returns a detach function. */
   attach(connection: RpcConnection, scope: ClientScope): () => void;
-  /** The unauthenticated `POST /rpc` path (only `pwa.exchange` is allowed there). */
-  handleHttp(frame: unknown): Promise<RpcResponse>;
 }
 
 export interface McpReply {

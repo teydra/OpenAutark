@@ -43,6 +43,10 @@ export interface PhoneBridgeDeps {
   /** F25: the WebRTC way (rtc.ts) – its STUN list, or off; absent, a phone's rtc hello goes unanswered, as at an older PC. */
   rtc?: Omit<PhoneRtcDeps, 'log'>;
   now?: () => number;
+  /** identity-sync P5: a phone unknown here that shows its row signed by a device of my list (runtime/company/trust.ts). */
+  admit?(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
+  /** P5: a phone of the company app asks for its certificate and rows over its channel ({t:'enrol'}, enrol.ts). */
+  enrol?(deviceId: string): Promise<unknown>;
 }
 
 /** A relay phone: a phone record carrying the key it pairs with. */
@@ -85,9 +89,18 @@ export class PhoneBridge {
     await this.serve(tunnel, 'relay', (pub) => (Buffer.compare(pub, expected) === 0 ? record.id : undefined));
   }
 
-  /** F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone; its device id. */
+  /** F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone (P5: or one its row admits); its device id. */
   async acceptDirect(socket: SocketLike): Promise<string> {
-    return (await this.serve(socket, 'direct', (pub) => this.accepted(pub))).peerId;
+    return (await this.serve(socket, 'direct', (pub, id, rows) => this.acceptedOrRow(pub, id, rows))).peerId;
+  }
+
+  /** P5: a tunnel of a phone unknown here – its row signed by a device of my list admits it, then the same channel. */
+  async acceptUnknown(tunnel: SocketLike): Promise<void> {
+    await this.serve(tunnel, 'relay', (pub, id, rows) => this.acceptedOrRow(pub, id, rows));
+  }
+
+  private async acceptedOrRow(pub: Uint8Array, id: string, rows: unknown[]): Promise<string | undefined> {
+    return this.accepted(pub) ?? (rows.length && await this.deps.admit?.(rows, Buffer.from(pub).toString('base64url'), id) ? this.accepted(pub) : undefined);
   }
 
   /** F25: the data channel the phone with key `pub` signalled for on its tunnel – the handshake again, with exactly that
@@ -126,12 +139,12 @@ export class PhoneBridge {
     return relayPhone(record) && Buffer.compare(fromB64url(record.publicKey!), pub) === 0 ? record.id : undefined;
   }
 
-  private async serve(socket: SocketLike, path: PhonePath, trust: (pub: Uint8Array) => string | undefined): Promise<SecureChannel> {
+  private async serve(socket: SocketLike, path: PhonePath, trust: (pub: Uint8Array, id: string, rows: unknown[]) => string | undefined | Promise<string | undefined>): Promise<SecureChannel> {
     const meter = { id: '', early: 0 };
     const measured = counted(socket, (bytes) => { if (meter.id) this.traffic.add(meter.id, path, bytes); else meter.early += bytes; });
     const channel = await acceptSecure(measured, this.deps.identity, trust);
     // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only
-    if (trust(channel.peerPub) !== channel.peerId) {
+    if ((this.deps.phone ? this.accepted(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
       measured.close(REFUSED_CLOSE, 'unknown device');
       throw new Error('The phone was removed during the handshake');
     }
@@ -143,7 +156,7 @@ export class PhoneBridge {
     channel.onClose(end);
     if (channel.closed) end(); // it ended before it was here: its close listeners never run
     else {
-      serveStreams(channel, () => this.deps.port(), this.deps.log);
+      serveStreams(channel, () => this.deps.port(), this.deps.log, this.deps.enrol ? () => this.deps.enrol!(channel.peerId) : undefined);
       // F25: only a tunnel's channel signals a WebRTC way – never a direct socket or a data channel itself
       if (path === 'relay') this.rtc?.attach(channel, channel.peerId, (dataChannel) => this.acceptRtc(dataChannel, channel.peerPub));
     }
@@ -160,8 +173,12 @@ export class PhoneBridge {
 
 interface Stream { socket: net.Socket; unacked: number; ended: boolean }
 
-/** The PC end of the stream protocol: each stream is one TCP connection to 127.0.0.1:port. */
-export function serveStreams(channel: SecureChannel, port: () => number, log: Logger): void {
+/**
+ * The PC end of the stream protocol: each stream is one TCP connection to 127.0.0.1:port. identity-sync P5 (30.11.2026):
+ * {t:'enrol'} – a phone of this release asks for its company certificate and rows (the one-time switch: a phone paired
+ * before re-enrols at its first link); the answer is {t:'enrolled', …} or {t:'enrolled', error}.
+ */
+export function serveStreams(channel: SecureChannel, port: () => number, log: Logger, enrol?: () => Promise<unknown>): void {
   const streams = new Map<number, Stream>();
   const send = (message: unknown) => { if (!channel.closed) channel.send(message); };
   const end = (id: number, tell: boolean) => {
@@ -173,6 +190,13 @@ export function serveStreams(channel: SecureChannel, port: () => number, log: Lo
   };
   channel.onMessage((value) => {
     const message = value as { t?: unknown; s?: unknown; b?: unknown; n?: unknown } | null;
+    if (message?.t === 'enrol') {
+      void (enrol?.() ?? Promise.reject(new Error('not here'))).then(
+        (grant) => send({ t: 'enrolled', ...(grant as object) }),
+        (error: unknown) => send({ t: 'enrolled', error: String((error as Error)?.message ?? error).slice(0, 200) }),
+      );
+      return;
+    }
     const id = message?.s;
     if (!Number.isInteger(id) || (id as number) < 0) return;
     const s = id as number;

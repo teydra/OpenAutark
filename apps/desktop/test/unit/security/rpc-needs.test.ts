@@ -43,7 +43,7 @@ test('needs that depend on the call: a path, an export folder, my own agent, a c
   assert.deepEqual(methodNeed('settings.update', { voice: {} }), { kind: 'switch', capability: 'setup' });
 });
 
-test('the person\'s own steps: the security setup and new tokens in every mode; what hands out power in Secure mode', () => {
-  for (const method of ['security.saveTopic', 'security.answer', 'pwa.link', 'phone.pairLink', 'people.invite']) assert.deepEqual(methodNeed(method, {}), { kind: 'person', always: true }, method);
+test('the person\'s own steps: the security setup in every mode; what hands out power in Secure mode', () => {
+  for (const method of ['security.saveTopic', 'security.answer']) assert.deepEqual(methodNeed(method, {}), { kind: 'person', always: true }, method);
   for (const method of ['secrets.export', 'companies.export', 'system.restore', 'remote.connect', 'remote.decide', 'remote.name', 'remote.confirm', 'bridges.linkOwner']) assert.deepEqual(methodNeed(method, {}), { kind: 'person' }, method);
 });

@@ -197,7 +197,7 @@ test('a large reply in flight does not count as a slow consumer; a growing backl
   const keepalive = new Keepalive();
   let connection: RpcConnection | undefined;
   const sockets = new ClientSockets({
-    rpc: { attach: (next) => { connection = next; return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (next) => { connection = next; return () => {}; } },
     authenticate: () => ({ kind: 'owner' }),
     keepalive,
     log: () => silentLog,
@@ -229,7 +229,7 @@ test('frames a locked-out device sends during the close handshake are not delive
   const keepalive = new Keepalive();
   const delivered: unknown[] = [];
   const sockets = new ClientSockets({
-    rpc: { attach: (connection) => { connection.onMessage((data) => delivered.push(data)); return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (connection) => { connection.onMessage((data) => delivered.push(data)); return () => {}; } },
     authenticate: () => ({ kind: 'device', deviceId: 'dev_phone0000001', capabilities: ['todo', 'chat'] }),
     keepalive,
     log: () => silentLog,

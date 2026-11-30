@@ -211,21 +211,31 @@ test('identity-sync P1: the beat is echoed and counts as traffic; an address cha
   client.stop();
 });
 
-test('Eine-ID: hello and update carry `chains` (company, me) and `chain` – the first – for a server from before', async () => {
+test('identity-sync P5: a v2 hello and update carry the company registration (certificate, users, removed); a server from before gets none', async () => {
   const { client, sockets } = setup();
-  const company = { root: 'r'.repeat(43), links: [{ pub: 'p'.repeat(43), sig: 's'.repeat(86) }] };
-  const me = { root: 'm'.repeat(43), links: [{ pub: 'p'.repeat(43), sig: 't'.repeat(86) }] };
-  client.setPeers([], true, undefined, [company, me]);
+  const cert = { body: { n: 1 }, sig: 's'.repeat(86) } as never;
+  const company = { cert, users: [3, 4], removed: ['f'.repeat(64)] };
+  client.setPeers([], true, undefined, company);
   client.configure('ws://127.0.0.1:9');
-  sockets[0].frame({ t: 'challenge', v: 1, n: 'abc' });
+  sockets[0].frame({ t: 'challenge', v: 1, max: 2, n: 'abc' });
   await drained(client);
   const hello = sockets[0].sent[0];
-  assert.deepEqual(hello.chains, [company, me]);
-  assert.deepEqual(hello.chain, company);
+  assert.equal(hello.v, 2);
+  assert.deepEqual([hello.cert, hello.users, hello.removed], [cert, [3, 4], company.removed]);
   sockets[0].frame({ t: 'ready', fp: 'x', online: [] });
   await drained(client);
-  client.setPeers([], true, undefined, [me]);
-  assert.deepEqual(sockets[0].sent.at(-1), { t: 'update', peers: [], findable: true, chains: [me], chain: me });
-  client.setPeers([], false, undefined, []);
-  assert.deepEqual(sockets[0].sent.at(-1), { t: 'update', peers: [], findable: false }, 'not findable: no chains');
+  client.setPeers([], true, undefined, { cert, users: [3], removed: [] });
+  assert.deepEqual(sockets[0].sent.at(-1), { t: 'update', peers: [], findable: true, cert, users: [3], removed: [] });
+  client.setPeers([], false, undefined, undefined);
+  assert.deepEqual(sockets[0].sent.at(-1), { t: 'update', peers: [], findable: false }, 'no company: no registration');
+  client.stop();
+
+  const old = setup();
+  old.client.setPeers([], true, undefined, company);
+  old.client.configure('ws://127.0.0.1:9');
+  old.sockets[0].frame({ t: 'challenge', v: 1, n: 'abc' });
+  await drained(old.client);
+  assert.equal(old.sockets[0].sent[0].v, 1, 'protocol 1 for a server that does not say max: 2');
+  assert.equal('cert' in old.sockets[0].sent[0], false);
+  old.client.stop();
 });

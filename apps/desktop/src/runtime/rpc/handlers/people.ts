@@ -1,9 +1,7 @@
 // RPC handlers: people of the organisation (F-52, runtime/people). The owner manages people
-// (list, add/edit, invite, revoke, remove one who never joined, devices, audit, a person's chats as metadata; the owner's own phones
-// may read the list to name people and – B-084 (D6), on a secure transport ('settings' + secure) – open and close a
-// person's invite (their page's "Invite a device"): the same person-scoped invite as on the PC);
-// a person's device joins with the tokenless people.join / people.awaitJoin (rpc/tokenless.ts) and
-// then reaches only the person variants (runtime/people/rpc-*.ts, table.addPerson). F13: the owner gives a person the
+// (list, add/edit, revoke, remove one who never joined, devices, audit, a person's chats as metadata; the owner's own phones
+// may read the list to name people); a person's device joins through the one pairing flow (runtime/remote, accepted on a
+// device) and then reaches only the person variants (runtime/people/rpc-*.ts, table.addPerson). F13: the owner gives a person the
 // role 'ceo' with people.save; a CEO person manages the members through their own variants (people/rpc-ceo.ts).
 // Owns: param checks, scope rules and the registration of the person variants.
 // Never: business logic (people/service.ts) or any person access the variants do not check.
@@ -23,12 +21,8 @@ import { registerPersonWork } from '../../people/rpc-work.ts'; // their files an
 import { registerPersonPane } from '../../people/rpc-pane.ts'; // the tabs shared with them in their chats' areas
 import { registerPersonCeo, saveInput } from '../../people/rpc-ceo.ts';
 import type { PeopleService } from '../../people/service.ts';
-import { currentCaller } from '../caller.ts';
-import { id, input, onlyKeys, optNum, optText } from '../params.ts';
+import { id, input, optNum } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
-
-/** B-084 (D6): device administration for my phone on a secure transport, like the PC. */
-const DEVICE_ADMIN = { capability: 'settings', secure: true } as const;
 
 export function peopleOf(services: RuntimeServices): PeopleService {
   if (!services.people) throw new WorkforceError('unavailable', 'People are not available on this PC.');
@@ -59,8 +53,6 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- the owner (admin)
   table.add('people.list', 'open', (_params, ctx) => peopleOf(ctx.services).list(), { capability: 'todo' }); // the owner's own phones name people too
   table.add('people.save', 'setup', (params, ctx) => peopleOf(ctx.services).save(saveInput(params))); // F13: with the role
-  table.add('people.invite', 'person', (params, ctx) => peopleOf(ctx.services).invite(id(input(params))), DEVICE_ADMIN);
-  table.add('people.closeInvite', 'setup', (params, ctx) => { peopleOf(ctx.services).closeInvite(id(input(params))); return { ok: true }; }, DEVICE_ADMIN);
   table.add('people.revoke', 'setup', (params, ctx) => peopleOf(ctx.services).revoke(id(input(params))));
   table.add('people.remove', 'setup', (params, ctx) => { peopleOf(ctx.services).remove(id(input(params))); return { ok: true }; }); // F14: one who never joined
   table.add('people.removeDevice', 'setup', (params, ctx) => {
@@ -72,17 +64,6 @@ export function register(table: HandlerTable): void {
     return peopleOf(ctx.services).audit(id(o), optNum(o, 'limit', { min: 1, max: 500 }));
   });
   table.add('people.chats', 'open', (params, ctx) => { const personId = id(input(params)); peopleOf(ctx.services).require(personId); return chatsOf(ctx.services, personId); });
-
-  // ---------------------------------------------------------------- tokenless joining (rpc/tokenless.ts serves these)
-  table.add('people.join', 'setup', (params, ctx) => {
-    const o = input(params);
-    onlyKeys(o, ['ticket', 'code', 'name']);
-    const ticket = optText(o, 'ticket', { max: 200 });
-    const code = optText(o, 'code', { max: 12 });
-    if (ticket === undefined && code === undefined) throw new WorkforceError('bad_request', 'Open the invite link, scan its QR code or enter its code.');
-    return peopleOf(ctx.services).join({ ticket, code, name: optText(o, 'name', { max: 60, allowEmpty: true }), remote: currentCaller()?.remote });
-  });
-  table.add('people.awaitJoin', 'open', (params, ctx) => peopleOf(ctx.services).awaitJoin(optText(input(params), 'ticket', { max: 200 }) ?? '', ctx.signal));
 
   // ---------------------------------------------------------------- what a person's device may call
   registerPersonBase(table);

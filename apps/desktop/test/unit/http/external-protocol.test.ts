@@ -1,6 +1,6 @@
 // B-050 K8 (d) on the real HttpServer (fake RPC behind it): POST /rpc with a bearer token runs one
 // request with the token's scope (the /ws Hello's tokens: owner from this PC, device, connector), 401
-// without a valid token, 403 for a revoked one, and without the header the tokenless path stays;
+// without a valid token, 403 for a revoked one, and with no header at all there is no tokenless call – 401 as well (identity-sync P5);
 // GET /events streams Server-Sent Events – `ready`, then each event with message payloads carrying
 // author, chat and level – needs a token and valid topics, refuses a foreign Origin, and its RPC
 // connection is detached when the reader goes; a connector's /ws socket gets the same message view;
@@ -34,7 +34,7 @@ const call = (port: number, token: string | undefined, body: unknown, headers: R
   headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
 });
 
-test('POST /rpc with a bearer token: one call with its scope; 401 unknown, 403 revoked; the tokenless path stays', async () => {
+test('POST /rpc with a bearer token: one call with its scope; 401 unknown or none, 403 revoked; no tokenless call', async () => {
   const f = withConnector();
   try {
     const { port } = await f.server.listen();
@@ -54,9 +54,9 @@ test('POST /rpc with a bearer token: one call with its scope; 401 unknown, 403 r
     assert.equal((await request(port, { path: '/rpc', headers: { authorization: `Bearer ${LAUNCH_TOKEN}` } })).status, 405);
 
     const tokenless = await call(port, undefined, { id: 2, method: 'pwa.exchange', params: { secret: 's' } });
-    assert.equal(tokenless.status, 200);
-    assert.equal(tokenless.json().result.token, 'new-device-token');
-    assert.equal(f.rpc.http.length, 1, 'only the call without a token took the pairing path');
+    assert.equal(tokenless.status, 401, 'no token, no call: the pairing flow is not over HTTP');
+    assert.equal(tokenless.headers['www-authenticate'], 'Bearer');
+    assert.equal(f.rpc.attached.length, 3, 'and nothing was attached for it');
   } finally {
     await f.close();
   }

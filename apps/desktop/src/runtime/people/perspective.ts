@@ -146,7 +146,7 @@ export function viewAgent(self: string, agent: Agent, ceo = false): Agent {
 /** The directory entry of a person: no devices, invites or other people's scopes; F13 a CEO (`ceo`) manages members, so all of it. */
 export function viewPerson(self: string, person: Person, ceo = false): Person {
   if (ceo) return { ...person, id: viewId(self, person.id), managerId: viewId(self, person.managerId) };
-  const { devices: _devices, inviteOpenUntil: _invite, revokedAt: _revoked, ...rest } = person;
+  const { devices: _devices, revokedAt: _revoked, ...rest } = person;
   return { ...rest, id: viewId(self, person.id), managerId: viewId(self, person.managerId), scopes: person.id === self ? person.scopes : DEFAULT_PERSON_SCOPES };
 }
 

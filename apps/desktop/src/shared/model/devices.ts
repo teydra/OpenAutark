@@ -91,8 +91,12 @@ export interface Device {
    * own device (everything the same). An employee's PC may not run tools on this PC.
    */
   personId?: string;
-  /** B-081: this PC joined that PC – as its CEO (everything the same) or as an employee there (files stay there). */
-  joinedAs?: 'ceo' | 'employee';
+  /**
+   * B-081: this PC joined that PC – as its CEO (everything the same) or as an employee there (files stay there).
+   * identity-sync P5: 'colleague' – another member's device, in the devices list but not linked until P6 decides what
+   * colleagues share (runtime/company/rules.ts relationOf).
+   */
+  joinedAs?: 'ceo' | 'employee' | 'colleague';
   /** 19.11.2026: a linked PC that said goodbye before a deliberate stop (device.bye); gone again once its link is back. */
   away?: DeviceAway;
   /** G (22.11.2026): this PC's connection to it now, while measured (never stored). */
@@ -104,6 +108,8 @@ export interface Device {
    * but carries only its update; `version` as it last said (absent: unknown). Memory only, while that link is up.
    */
   outdated?: { version?: string };
+  /** P4: communication only – no tools, no computer use, no agent runs there (identity-sync §3.2). */
+  commOnly?: boolean;
 }
 
 export interface PwaState {

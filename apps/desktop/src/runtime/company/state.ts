@@ -1,0 +1,120 @@
+// What two linked devices of a company tell each other at every link-up and on a change (identity-sync P5, 30.11.2026):
+// 'company.state' carries the company key (the private half inside the channel – every device holds it), the receiver's
+// own list row signed by the sender (so the receiver can show it to a device that has not heard of it yet), and the signed
+// removals the sender keeps. This is also the one-time switch of an installation from before: the CEO device that made
+// the key hands it to every device it links with, and each device signs its own certificate with it (index.ts).
+// Taking in: a key of a higher generation (a new Company ID) only from a CEO user's device, else the winning key
+// (keys.ts wins); rows about this device signed by the sender, at most MAX_ROWS signers kept; removals signed by a CEO
+// user's device of my list – the removed device's links end here and its fingerprint goes to the meeting server.
+// P6 takes this over: the devices list (with its removals) and the company key become units of the version-vector sync.
+// Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'). Never: takes a key, row or
+// removal from a device outside my list, or a removal from a member's device.
+
+import type { Db } from '../db/database.ts';
+import type { Logger } from '../contracts.ts';
+import type { Numbers } from '../numbers/types.ts';
+import { KvRepo } from '../store/kv.ts';
+import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
+import type { CompanyKeys } from './keys.ts';
+import { isCeoDevice, liveDevice } from './rules.ts';
+
+export const STATE_METHOD = 'company.state';
+const NS = 'company';
+export const MAX_ROWS = 4;
+const MAX_REMOVALS = 256;
+
+export interface StateMessage { key?: unknown; rows?: unknown[]; removed?: unknown[] }
+
+export interface StateDeps {
+  db: Db;
+  log: Logger;
+  keys: CompanyKeys;
+  numbers(): Numbers | undefined;
+  /** This device's own key (base64url). */
+  selfKey: string;
+  /** A removal taken: the removed device's links end here (devices/connect.ts wires mesh.revoke / the phone's tokens). */
+  removeHere(key: string, at: number): void;
+  /** What the link to the device with this key carries today (index.ts linkKindOf). */
+  linkKind(key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined;
+}
+
+const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+
+export class CompanyState {
+  private readonly deps: StateDeps;
+  constructor(deps: StateDeps) { this.deps = deps; }
+
+  /** Rows about this device, signed by other devices (shown in the hello to a device that does not know this one). */
+  rows(): SignedRow[] { return new KvRepo(this.deps.db).get<SignedRow[]>(NS, 'rows') ?? []; }
+
+  /** The signed removals this device keeps (and passes on). */
+  removals(): Removal[] { return new KvRepo(this.deps.db).get<Removal[]>(NS, 'removals') ?? []; }
+
+  /** Keeps a row about this device (from the pairing grant or a linked device); the newest per signer, at most MAX_ROWS. */
+  keepRow(row: SignedRow): boolean {
+    if (row.device.key !== this.deps.selfKey) return false;
+    const before = this.rows();
+    const next = [row, ...before.filter((entry) => entry.by !== row.by)].slice(0, MAX_ROWS);
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
+    new KvRepo(this.deps.db).set(NS, 'rows', next, Date.now());
+    return true;
+  }
+
+  /** Keeps a removal (made here or taken in); false when it was known. */
+  keepRemoval(removal: Removal): boolean {
+    const before = this.removals();
+    if (before.some((entry) => entry.key === removal.key)) return false;
+    new KvRepo(this.deps.db).set(NS, 'removals', [removal, ...before].slice(0, MAX_REMOVALS), Date.now());
+    return true;
+  }
+
+  /** The message for a linked device: the key, a row about it signed here (`row`), and my removals. */
+  message(row: SignedRow | undefined): StateMessage {
+    const key = this.deps.keys.grant();
+    return { ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), removed: this.removals() };
+  }
+
+  /** 'company.state' from the linked device with key `from`; returns what changed here. */
+  async receive(params: unknown, from: string): Promise<{ key: boolean; rows: number; removed: number }> {
+    const numbers = this.deps.numbers();
+    const message = (params ?? {}) as StateMessage;
+    const out = { key: false, rows: 0, removed: 0 };
+    if (!numbers || !liveDevice(numbers, from)) return out; // only a device of my list is heard
+    out.key = await this.takeKey(numbers, message.key, from);
+    for (const value of (Array.isArray(message.rows) ? message.rows : []).slice(0, MAX_ROWS)) {
+      const row = await rowOk(value);
+      if (row && row.by === from && this.keepRow(row)) out.rows++;
+    }
+    for (const value of (Array.isArray(message.removed) ? message.removed : []).slice(0, MAX_REMOVALS)) {
+      if (await this.takeRemoval(numbers, value)) out.removed++;
+    }
+    return out;
+  }
+
+  /** A removal from elsewhere: kept and applied when a CEO user's device of my list signed it. */
+  async takeRemoval(numbers: Numbers, value: unknown): Promise<boolean> {
+    const removal = await removalOk(value);
+    if (!removal || removal.key === this.deps.selfKey || !isCeoDevice(numbers, removal.by)) return false;
+    if (!this.keepRemoval(removal)) return false;
+    try { this.deps.removeHere(removal.key, removal.at); } catch (error) { this.deps.log.warn('a removal was not applied here', { error: errorText(error) }); }
+    return true;
+  }
+
+  /**
+   * The sender's key: on an employee's PC from before, its employer's key always (the company's); from an employee's PC
+   * only while I have none; a new Company ID (a higher generation than mine) only from a CEO user's device; else the rule.
+   */
+  private async takeKey(numbers: Numbers, value: unknown, from: string): Promise<boolean> {
+    const grant = value as { gen?: unknown } | undefined;
+    if (!grant) return false;
+    const gen = Number.isSafeInteger(grant.gen) ? grant.gen as number : 0;
+    const kind = this.deps.linkKind(from);
+    const has = this.deps.keys.has();
+    if (kind === 'colleague' || (kind === 'employee' && has)) return false;
+    if (has && kind !== 'employer' && gen > this.deps.keys.gen() && !isCeoDevice(numbers, from)) return false;
+    try { return await this.deps.keys.take(value, kind === 'employer'); } catch (error) {
+      this.deps.log.warn('company key from a linked device not kept', { error: errorText(error) });
+      return false;
+    }
+  }
+}

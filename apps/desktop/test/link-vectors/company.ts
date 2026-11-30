@@ -1,0 +1,60 @@
+// The company wire's test vectors (identity-sync P5, 30.11.2026): fixed keys in, the exact values out – the Company ID
+// and Personal IDs of a company key, a device certificate (its signed text and Ed25519 signature – deterministic), a list
+// row signed by a device, a signed removal, the sealed grant of a pairing (AES-256-GCM under HKDF of a fixed session key
+// and transcript) and the transcript role texts. `node test/link-vectors/company.ts` writes company-v1.json, read by
+// test/unit/company/vectors.test.ts (the runtime and the iPhone web app share shared/company) and
+// apps/android/test/relay/CompanyVectorsTest.java (Android's port).
+// Owns: the vector inputs and how they are run. Never: changes the code it runs.
+
+import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { certText, companyIdOf, personalIdOf, removalText, rowText, sealGrant, type RowBody } from '../../src/shared/company/index.ts';
+import { roleText } from '../../src/runtime/remote/requests.ts';
+import * as keys from '../../src/runtime/devices/keys.ts';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const COMPANY_VECTORS_FILE = path.join(here, 'company-v1.json');
+const ED_PKCS8 = Buffer.from('302e020100300506032b657004220420', 'hex');
+const edPrivate = (seed: Buffer) => createPrivateKey({ key: Buffer.concat([ED_PKCS8, seed]), format: 'der', type: 'pkcs8' });
+const pubOf = (seed: Buffer) => keys.b64url(keys.rawPublic(createPublicKey(edPrivate(seed))));
+const signText = (seed: Buffer, text: string) => keys.b64url(sign(null, Buffer.from(text, 'utf8'), edPrivate(seed)));
+
+/** The fixed inputs: seeds of the company key and two device keys, numbers, a session key and transcript. */
+export const COMPANY_INPUT = {
+  companySeed: Buffer.alloc(32, 0xc1), pcSeed: Buffer.alloc(32, 0x22), phoneSeed: Buffer.alloc(32, 0x11),
+  device: 3, user: 2, sessionKey: Buffer.alloc(32, 0x5e), transcript: Buffer.alloc(32, 0x7a), at: 1_790_000_000_000,
+};
+
+export async function companyVectors(): Promise<Record<string, unknown>> {
+  const input = COMPANY_INPUT;
+  const company = pubOf(input.companySeed);
+  const pc = pubOf(input.pcSeed);
+  const phone = pubOf(input.phoneSeed);
+  const certBody = { company, device: input.device, user: input.user, key: phone };
+  const cert = { ...certBody, sig: signText(input.companySeed, certText(certBody)) };
+  const body: RowBody = {
+    device: { n: input.device, user: input.user, kind: 'phone', name: 'Pixel', key: phone, ref: 'dev_0123456789abcdefghij', addedAt: input.at, addedBy: 1, token: 'ab'.repeat(32) },
+    user: { n: input.user, kind: 'human', name: 'Ana', role: 'member', ref: 'per_ana0000000', manager: 1, addedAt: input.at },
+  };
+  const row = { ...body, by: pc, sig: signText(input.pcSeed, rowText(body, pc)) };
+  const removalBody = { key: phone, at: input.at, by: pc };
+  const removal = { ...removalBody, sig: signText(input.pcSeed, removalText(removalBody)) };
+  const grant = { v: 1, me: { user: input.user, device: input.device }, cert, row };
+  return {
+    inputs: { companySeed: input.companySeed.toString('hex'), pcSeed: input.pcSeed.toString('hex'), phoneSeed: input.phoneSeed.toString('hex'), sessionKey: input.sessionKey.toString('hex'), transcript: input.transcript.toString('hex') },
+    keys: { company, pc, phone },
+    codes: { companyId: await companyIdOf(company), personal: { 1: await personalIdOf(company, 1), 2: await personalIdOf(company, 2), 42: await personalIdOf(company, 42) } },
+    cert: { text: certText(certBody), value: cert },
+    row: { text: rowText(body, pc), value: row },
+    removal: { text: removalText(removalBody), value: removal },
+    grant: { plain: JSON.stringify(grant), sealed: await sealGrant(input.sessionKey, input.transcript, grant) },
+    roles: { company: roleText({ kind: 'company' }), personal2: roleText({ kind: 'personal', user: 2 }) },
+  };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  writeFileSync(COMPANY_VECTORS_FILE, `${JSON.stringify(await companyVectors(), null, 2)}\n`);
+  console.log(`wrote ${COMPANY_VECTORS_FILE}`);
+}

@@ -46,8 +46,8 @@ export function connectSecure(socket: SocketLike, self: Signer, expectFingerprin
   return dial(socket, self, { expect: (pub) => fingerprintOf(pub) === expectFingerprint, signal: AbortSignal.timeout(timeoutMs) });
 }
 
-/** Listening side. `trust` maps the peer's public key to a known device id (or rejects). */
-export function acceptSecure(socket: SocketLike, self: Signer, trust: (peerPub: Uint8Array, claimedId: string) => string | undefined, timeoutMs = HANDSHAKE_MS): Promise<SecureChannel> {
+/** Listening side. `trust` maps the peer's public key to a known device id (or rejects); `rows`: its hello's signed rows (P5). */
+export function acceptSecure(socket: SocketLike, self: Signer, trust: (peerPub: Uint8Array, claimedId: string, rows: unknown[]) => string | undefined | Promise<string | undefined>, timeoutMs = HANDSHAKE_MS): Promise<SecureChannel> {
   return answer(socket, self, { trust, signal: AbortSignal.timeout(timeoutMs) });
 }
 

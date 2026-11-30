@@ -1,9 +1,9 @@
-// Linking PCs from an agent (devices/connect-tool.ts, list-tool.ts): devices.connect exists where connecting PCs is
-// wired and asks through the same remote.connect as Settings › Devices – Eine-ID 22.11.2026: with no role, the PC asked
-// decides from the ID (the person's own ID: one of their devices, a company's ID: a new member; the other PC's person still
-// compares the code and accepts), and its description says so in my own words and what a link hands over; its refusal
-// reaches the agent as is; devices.list adds this PC's Remote ID and the meeting server in one word ('error' still
-// retries, so it is 'connecting' with the reason) – and names both, and devices.connect, in its description only there.
+// Linking devices from an agent (devices/connect-tool.ts, list-tool.ts; identity-sync P5): devices.connect exists where
+// pairing is wired and asks through the same remote.connect as Settings › Devices "Enter a code" – a 9-digit Company ID or
+// My ID, flagged as an agent's request so it stops at 'confirm' until the person says yes; its description says so in my own
+// words, its refusal reaches the agent as is; devices.list adds the company's ID, my own ID and the meeting server in one
+// word ('error' still retries, so it is 'connecting' with the reason) – and names both, and devices.connect, in its
+// description only there.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +22,7 @@ const stubs = { computer: { activity: {} } as unknown as ComputerService, browse
 function rig(relay: RelayState = { status: 'connected', peersOnline: 0, relayed: [] }) {
   const asked: Array<Record<string, unknown>> = [];
   let refuse: Error | undefined;
-  let answer: RemoteOutgoing = { id: 'ro_1', role: 'employee', company: 'Dojo', deviceId: 'dev_tower', name: 'Tower', remoteId: '123456782', fingerprint: 'f'.repeat(64), code: '4821', status: 'waiting', expiresAt: 1 };
+  let answer: RemoteOutgoing = { id: 'ro_1', typed: '482913071', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '4821', status: 'waiting', expiresAt: 1 };
   const link: DeviceLink = {
     remote: {
       ids: () => ({ companyId: '482913071', myId: '123456782' }),
@@ -43,43 +43,41 @@ function rig(relay: RelayState = { status: 'connected', peersOnline: 0, relayed:
   return { tools, asked, ctx, refuse: (error: Error) => { refuse = error; }, answer: (next: RemoteOutgoing) => { answer = next; } };
 }
 
-test('devices.connect only where connecting is wired; no role – the ID decides; it says what happens next', async () => {
-  assert.equal(deviceTools(stubs).some((tool) => tool.name === 'devices.connect'), false, 'not without the connect flow');
+test('devices.connect only where pairing is wired; one code; it says what happens next', async () => {
+  assert.equal(deviceTools(stubs).some((tool) => tool.name === 'devices.connect'), false, 'not without the pairing flow');
   const { tools, asked, ctx } = rig();
   const tool = tools.get('devices.connect')!;
   assert.ok(tool, 'listed with the device tools');
-  assert.equal(tool.remote, undefined, 'it runs on this PC');
+  assert.equal(tool.remote, undefined, 'it runs on this device');
   assert.equal(tool.requires, undefined, 'offered in every mode that lists it');
   const schema = tool.inputSchema as { required: string[]; properties: Record<string, unknown> };
-  assert.deepEqual(schema.required, ['target']);
-  assert.deepEqual(Object.keys(schema.properties), ['target'], 'no role to pick');
+  assert.deepEqual(schema.required, ['code']);
+  assert.deepEqual(Object.keys(schema.properties), ['code']);
   assert.ok(tool.description.length < 650);
-  // In my own words, no permission language: what the ID decides and what a link hands over.
-  assert.match(tool.description, /^Asks another PC to link with this one, by an ID or address\. The ID I type decides:/);
-  assert.match(tool.description, /a person's own ID would make it one of their devices – a full mirror of company, secrets, settings and phones, with commands on both – which the person here says yes to in Settings › Devices first/);
-  assert.match(tool.description, /a company's ID makes this PC a new member of that company/);
+  assert.match(tool.description, /^Asks to add this device to a company, by its 9-digit Company ID or a person's My ID\./);
+  assert.match(tool.description, /The person here says yes in Settings › Devices first/);
   assert.doesNotMatch(tool.description, /\byou may\b|\ballowed\b|\bonly if\b|\bask before\b/i);
-  const out = await tool.run({ target: '123 456 782' }, ctx);
-  assert.deepEqual(asked, [{ target: '123 456 782' }], 'the same remote.connect, without a role');
+  const out = await tool.run({ code: '482 913 071' }, ctx);
+  assert.deepEqual(asked, [{ code: '482 913 071', agent: true }], 'the same remote.connect as the page, flagged as an agent\'s');
   const result = out.structured as Record<string, string>;
-  assert.deepEqual([result.code, result.status, result.role, result.company], ['4821', 'waiting', 'employee', 'Dojo'], 'the role the other PC decided');
-  assert.match(result.next, /Tower shows the code 4821 as well; the person there accepts/);
-  assert.deepEqual(tool.describe?.({ target: '123 456 782' }, ctx), { summary: 'Ask PC 123 456 782 to link', resource: '123 456 782', reversible: true, external: true });
+  assert.deepEqual([result.status, result.kind, result.company, result.device], ['waiting', 'company', 'Dojo', 'Tower']);
+  assert.match(result.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then Tower and this device show the same code and a person there accepts\.$/);
+  assert.deepEqual(tool.describe?.({ code: '482 913 071' }, ctx), { summary: 'Ask to join the company of code 482 913 071', resource: '482 913 071', reversible: true, external: true });
 });
 
-test('review H1: an answer that would make this PC one of someone\'s devices comes back as "confirm" – the tool never says yes', async () => {
+test('review H1: a My ID request says whose device this becomes, and the tool never says yes', async () => {
   const { tools, ctx, answer } = rig();
-  answer({ id: 'ro_2', role: 'ceo', person: 'Momo', deviceId: 'dev_tower', name: 'Tower', remoteId: '123456782', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
-  const result = (await tools.get('devices.connect')!.run({ target: '123456782' }, ctx)).structured as Record<string, string>;
-  assert.deepEqual([result.status, result.role, result.person, 'code' in result], ['confirm', 'ceo', 'Momo', false]);
-  assert.match(result.next, /^This PC would become one of Momo's devices – everything here shared with them\. The person here says yes in Settings › Devices \(or cancels\); then Tower shows a code\.$/);
+  answer({ id: 'ro_2', typed: '123456782', kind: 'personal', person: 'Momo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
+  const result = (await tools.get('devices.connect')!.run({ code: '123456782' }, ctx)).structured as Record<string, string>;
+  assert.deepEqual([result.status, result.kind, result.person], ['confirm', 'personal', 'Momo']);
+  assert.match(result.next, /^This device would join that company as one of Momo's devices\. The person here says yes in Settings › Devices/);
   // DeviceLink.remote is Pick<RemoteService, 'ids' | 'connect'>: the tool has no way to say yes.
 });
 
 test('devices.connect passes the refusal through: the agent reads why', async () => {
   const { tools, ctx, refuse } = rig();
-  refuse(new WorkforceError('not_found', 'No PC with this Remote ID is online. Open Autark on that PC – Settings › Devices shows its Remote ID.'));
-  await assert.rejects(tools.get('devices.connect')!.run({ target: '123456782' }, ctx), (error: unknown) => error instanceof WorkforceError && /Settings › Devices shows its Remote ID/.test(error.message));
+  refuse(new WorkforceError('not_found', 'No device of that company is online. Open Autark on one – Settings › Devices shows its Company ID.'));
+  await assert.rejects(tools.get('devices.connect')!.run({ code: '482913071' }, ctx), (error: unknown) => error instanceof WorkforceError && /Settings › Devices shows its Company ID/.test(error.message));
 });
 
 test('devices.list: the company ID, my own ID and the meeting server in one word, with the hint to devices.connect', async () => {
@@ -101,6 +99,6 @@ test('devices.list: the company ID, my own ID and the meeting server in one word
   assert.ok(tools.get('devices.list')!.description.length < 500);
   const plain = new Map(deviceTools(stubs).map((tool) => [tool.name, tool]));
   const { ctx } = rig();
-  assert.equal('companyId' in ((await plain.get('devices.list')!.run({}, ctx)).structured as object), false, 'without the connect flow: nothing claimed');
+  assert.equal('companyId' in ((await plain.get('devices.list')!.run({}, ctx)).structured as object), false, 'without the pairing flow: nothing claimed');
   assert.doesNotMatch(plain.get('devices.list')!.description, /devices\.connect|Remote ID|meeting server/, 'and its description points at nothing missing');
 });

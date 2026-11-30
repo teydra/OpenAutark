@@ -1,20 +1,25 @@
-// LAN discovery (devices/discovery.ts): while this PC accepts requests the responder answers the hello
-// probe from this network only (private, link-local, loopback; never a VPN, the internet or a low
-// port) with the public identity and the Remote ID of its key; the asking PC keeps one entry per
-// device and key, never itself, only for its own probe, at most MAX_HELLO_ANSWERS, and stops after
-// its timeout; directed broadcasts include link-local networks; the test-only
-// WORKFORCE_DISCOVERY_TARGETS override sends probes to loopback only and binds the responder there.
+// LAN hello (devices/discovery.ts, identity-sync P5): while this device accepts requests the responder answers the hello
+// probe from this network only (private, link-local, loopback; never a VPN, the internet or a low port) with its public
+// identity – device id, name, key, fingerprint, addresses, its company certificate, the users it answers for and the
+// company's name; the asking device keeps one entry per device and key, never itself, only for its own probe, only an
+// answer whose fingerprint is its key's and that carries a certificate, at most MAX_HELLO_ANSWERS, and stops after its
+// timeout; directed broadcasts include link-local networks; the test-only WORKFORCE_DISCOVERY_TARGETS override sends
+// probes to loopback only and binds the responder there.
 // Owns: these assertions only. Never: binds anything but 127.0.0.1 or leaves sockets open.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSocket } from 'node:dgram';
 import { broadcastAddresses, discover, DiscoveryResponder, loopbackOnly, loopbackTargets, MAX_HELLO_ANSWERS, parseAnswer, type Candidate, type UdpSocket } from '../../../src/runtime/devices/discovery.ts';
-import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
-import { chainTo, keyOf } from '../remote/chain-keys.ts';
+import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 
-const FP = 'a'.repeat(64);
-const identity = (id = 'dev_aaaaaaaaaaaa'): Candidate => ({ deviceId: id, name: 'Laptop', fingerprint: FP, addresses: ['http://192.168.1.20:47812'], remoteId: remoteIdOf(FP) });
+/** A device key: the answer's fingerprint is that key's. */
+function keyed() {
+  const raw = rawPublic(generateEd25519().publicKey);
+  return { pub: b64url(raw), fingerprint: fingerprintOf(raw) };
+}
+const KEY = keyed();
+const identity = (id = 'dev_aaaaaaaaaaaa', key = KEY): Candidate => ({ deviceId: id, name: 'Laptop', ...key, addresses: ['http://192.168.1.20:47812'], cert: { n: 1 }, users: [1, 2] });
 
 /** A fake socket: records what it sends; `deliver` plays an incoming datagram. */
 function fakeSocket() {
@@ -52,13 +57,13 @@ test('responder: answers hello with the public identity only while answering, fr
   for (const address of ['10.1.2.3', '172.16.5.5', '169.254.7.7', '127.0.0.1', '::ffff:192.168.1.31']) fake.deliver(probe('ok'), { address, port: 50000 });
   assert.deepEqual(fake.sent.map((item) => item.address), ['10.1.2.3', '172.16.5.5', '169.254.7.7', '127.0.0.1', '::ffff:192.168.1.31']);
   const answer = JSON.parse(fake.sent[0].message) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(answer).sort(), ['a', 'addresses', 'deviceId', 'fingerprint', 'n', 'name', 'remoteId', 'v']);
+  assert.deepEqual(Object.keys(answer).sort(), ['a', 'addresses', 'cert', 'deviceId', 'fingerprint', 'n', 'name', 'pub', 'users', 'v']);
   responder.answer(undefined);
   assert.equal(responder.open, false);
   assert.equal(fake.closed(), true);
 });
 
-test('asking: one entry per device and key, never itself, only its own probe, wrong Remote IDs dropped, at most MAX_HELLO_ANSWERS', async () => {
+test('asking: one entry per device and key, never itself, only its own probe, a key that does not match its fingerprint or no certificate dropped, at most MAX_HELLO_ANSWERS', async () => {
   const joiner = fakeSocket();
   const pending = discover({ socket: () => joiner.socket, targets: () => ['255.255.255.255', '169.254.255.255'], timeoutMs: 30, self: 'dev_selfselfself' });
   assert.deepEqual(joiner.sent.map((item) => item.address), ['255.255.255.255', '169.254.255.255']);
@@ -67,20 +72,21 @@ test('asking: one entry per device and key, never itself, only its own probe, wr
   const reply = (extra: Record<string, unknown> = {}, n = probe.n) => ({ a: 'wf-hello', v: 1, n, ...identity(), ...extra });
   joiner.deliver(reply());
   joiner.deliver(reply({ name: 'Laptop again' }));
-  joiner.deliver(reply({ fingerprint: 'b'.repeat(64), remoteId: remoteIdOf('b'.repeat(64)), name: 'Impostor' }));
-  joiner.deliver(reply({ deviceId: 'dev_cccccccccccc', remoteId: '123456782' }));
+  const other = keyed();
+  joiner.deliver(reply({ ...other, name: 'Second device' }));
+  joiner.deliver(reply({ deviceId: 'dev_bbbbbbbbbbbb', fingerprint: other.fingerprint, name: 'Impostor' })); // another key's fingerprint on this key
+  joiner.deliver(reply({ deviceId: 'dev_cccccccccccc', cert: undefined })); // no certificate
   joiner.deliver(reply({ deviceId: 'dev_selfselfself' }));
   joiner.deliver(reply({ deviceId: 'dev_dddddddddddd' }, 'another-probe'));
   const found = await pending;
-  assert.deepEqual(found.map((candidate) => candidate.name), ['Laptop', 'Impostor'], 'the impostor never hides the real PC');
+  assert.deepEqual(found.map((candidate) => candidate.name), ['Laptop', 'Second device'], 'a wrong fingerprint or no certificate is dropped and never hides the real device');
   assert.equal(joiner.closed(), true);
 
   const flood = fakeSocket();
   const many = discover({ socket: () => flood.socket, targets: () => ['192.168.1.255'], timeoutMs: 30 });
   const n = (JSON.parse(flood.sent[0].message) as { n: string }).n;
   for (let i = 0; i < MAX_HELLO_ANSWERS + 8; i++) {
-    const fingerprint = i.toString(16).padStart(64, '0');
-    flood.deliver({ a: 'wf-hello', v: 1, n, ...identity(`dev_${String(i).padStart(12, '0')}`), fingerprint, remoteId: remoteIdOf(fingerprint) });
+    flood.deliver({ a: 'wf-hello', v: 1, n, ...identity(`dev_${String(i).padStart(12, '0')}`, keyed()) });
   }
   assert.equal((await many).length, MAX_HELLO_ANSWERS);
 });
@@ -123,7 +129,7 @@ test('test-only override: probes go to loopback only, the responder listens ther
 
 test('parseAnswer drops bad addresses; broadcastAddresses covers each IPv4 network incl. link-local', () => {
   const parsed = parseAnswer(Buffer.from(JSON.stringify({ a: 'wf-hello', v: 1, n: 'n', ...identity(), addresses: ['http://10.0.0.1:1', 'ftp://x', 5] })), 'n');
-  assert.deepEqual(parsed, { deviceId: 'dev_aaaaaaaaaaaa', name: 'Laptop', fingerprint: FP, addresses: ['http://10.0.0.1:1'], remoteId: remoteIdOf(FP) });
+  assert.deepEqual(parsed, { ...identity(), addresses: ['http://10.0.0.1:1'] });
   const targets = broadcastAddresses({
     eth: [{ address: '192.168.1.20', netmask: '255.255.255.0', family: 'IPv4', internal: false, mac: '', cidr: null }],
     cable: [{ address: '169.254.10.20', netmask: '255.255.0.0', family: 'IPv4', internal: false, mac: '', cidr: null }],
@@ -162,18 +168,13 @@ test('real sockets on 127.0.0.1: a directed hello is answered', async () => {
   }
 });
 
-test('Eine-ID: parseAnswer keeps the company chain and the `me` chain, each only when it ends at the answering key', () => {
-  const [company, meRoot, member, stranger] = [keyOf(140), keyOf(141), keyOf(142), keyOf(143)];
-  const base = { a: 'wf-hello', v: 1, n: 'n', deviceId: 'dev_mmmmmmmmmmmm', name: 'Seat', fingerprint: member.fingerprint, addresses: [], remoteId: remoteIdOf(member.fingerprint) };
+test('parseAnswer keeps the certificate and the users, drops an answer whose fingerprint is not its key or that has no certificate, and a whole answer with a full company name fits one message', () => {
+  const base = { a: 'wf-hello', v: 1, n: 'n', deviceId: 'dev_mmmmmmmmmmmm', name: 'Seat', ...KEY, addresses: [], cert: { n: 7 }, users: [3, 'x', -1, 4] };
   const answer = (extra: Record<string, unknown>) => parseAnswer(Buffer.from(JSON.stringify({ ...base, ...extra })), 'n');
-  const both = answer({ chain: chainTo(company, member), me: chainTo(meRoot, member) });
-  assert.deepEqual(both?.chain, chainTo(company, member));
-  assert.deepEqual(both?.me, chainTo(meRoot, member));
-  const wrong = answer({ chain: chainTo(company, stranger), me: chainTo(meRoot, stranger) });
-  assert.ok(wrong, 'the PC still answers');
-  assert.equal(wrong?.chain, undefined, 'a chain ending at another key is dropped');
-  assert.equal(wrong?.me, undefined);
-  assert.equal(answer({})?.me, undefined, 'an older PC sends none');
-  const deep = { root: company.pub, links: Array.from({ length: 8 }, () => chainTo(company, member).links[0]) };
-  assert.ok(Buffer.byteLength(JSON.stringify({ ...base, n: 'n'.repeat(64), chain: deep, me: deep, company: '€'.repeat(80), addresses: Array(8).fill('http://192.168.100.200:47812') })) < 4096, 'two full chains fit one message');
+  assert.deepEqual(answer({}), { deviceId: 'dev_mmmmmmmmmmmm', name: 'Seat', ...KEY, addresses: [], cert: { n: 7 }, users: [3, 4] }, 'only positive whole user numbers stay');
+  assert.equal(answer({ fingerprint: keyed().fingerprint }), undefined, 'a fingerprint of another key');
+  assert.equal(answer({ pub: keyed().pub }), undefined, 'a key that does not match the fingerprint');
+  assert.equal(answer({ cert: undefined }), undefined, 'no certificate');
+  assert.equal(answer({ users: 'all' })?.users.length, 0);
+  assert.ok(Buffer.byteLength(JSON.stringify({ ...base, n: 'n'.repeat(64), company: '€'.repeat(80), addresses: Array(8).fill('http://192.168.100.200:47812'), users: Array(256).fill(99999) })) < 4096, 'within one message');
 });

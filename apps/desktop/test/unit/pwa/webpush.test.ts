@@ -12,10 +12,10 @@ import { ManualClock, fakeHost, memoryDb, silentLog } from '../devices/fakes.ts'
 
 const b = (value: string) => Buffer.from(value, 'base64url');
 
-/** Pairs `deviceId` the way pwa.exchange does: an active device token. */
+/** Pairs `deviceId` the way the pairing flow ends: an active device token. */
 function pairDevice(db: Db, clock: ManualClock, deviceId: string): TokenService {
   const tokens = new TokenService(db, clock);
-  assert.ok(tokens.exchange(tokens.createLink({}).secret, deviceId));
+  assert.ok(tokens.issueDevice(deviceId));
   return tokens;
 }
 

@@ -200,4 +200,4 @@ export type MethodName = keyof Methods;
 export type ParamsOf<M extends MethodName> = Methods[M]['params'];
 export type ResultOf<M extends MethodName> = Methods[M]['result'];
 
-export type { AccessTicket, AccessWait, SessionInfo } from './methods-devices.ts';
+export type { SessionInfo } from './methods-devices.ts';

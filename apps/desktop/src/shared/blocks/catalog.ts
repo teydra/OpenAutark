@@ -204,7 +204,7 @@ export const LIMITS = {
 } as const;
 
 /**
- * Props only the host sets on a to-do widget – a device's access request `accessRequestId` (runtime/remote/todo.ts).
+ * Props only the host sets on a to-do widget – a device's access request `accessRequestId` (no longer made by the host since identity-sync P5; the guard stays so an agent can never forge one).
  * validateBlock and tasks.add drop them from everything an agent writes.
  */
 export const HOST_ONLY_PROPS: readonly string[] = ['accessRequestId'];

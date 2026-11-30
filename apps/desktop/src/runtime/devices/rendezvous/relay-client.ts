@@ -1,26 +1,22 @@
-// The one outbound WebSocket to the self-hosted meeting server (services/remote-relay, protocol v1) while
-// settings.devices.relay has an address. Registers this PC's key (signed challenge), a per-session box key, its peer
-// listener port (the server adds the address it sees this PC on) and the fingerprints of its linked PCs; learns which of
-// them are online there and the addresses the server saw them on (only PCs that pinned this one too); opens and accepts
-// tunnels (the last fallback) and passes sealed connect requests for PCs found by Remote ID (B-084: also by the IDs my
-// chains prove – Eine-ID 22.11.2026: `chains` [company, me] go with hello and update, `chain` the first of them for a
-// server from before; a found entry counts when its own ID or its chain proves the ID). Reconnects with backoff after a
-// failure (againIn(n, PACE.link): 1 s … 30 s, one-shot timers); a host resume probes the connection once (nudge). The
-// server pings and beats every 30 s (the beat is echoed: inbound data for its host); no ping or message for 60 s ends the
-// connection (one watchdog, re-armed by traffic – no polling); a change of this PC's addresses (net-change.ts) cuts a
-// socket whose own address left this PC, else probes it (identity-sync P1, 30.11.2026; was 90 s). identity-sync P3: the
-// box key, the seal and the tunnel are the link core's (shared/link, asynchronous WebCrypto), so the server's frames are
-// handled strictly in arrival order through one queue (a tunnel's first frame never comes before the tunnel).
-// A malicious server can drop traffic or hand out wrong addresses (the pinned-key handshake refuses them) but not make
-// this PC hold much: incoming tunnels need the opener's signed ephemeral key and are capped (2 per PC, 32 in all); a send
-// buffer the server does not drain ends the tunnel.
+// The one outbound WebSocket to the self-hosted meeting server (services/remote-relay) while settings.devices.relay has an
+// address. Registers this PC's key (signed challenge), a per-session box key, its peer listener port (the server adds the
+// address it sees this PC on) and the fingerprints of its linked devices; identity-sync P5: with a server that says
+// `max: 2`, protocol 2 – also its certificate, the users it answers for and the removed fingerprints (`company`), so the
+// server shows it every device of its company (their key and certificate come along) and finds it under the codes.
+// Opens and accepts tunnels (the last fallback), passes sealed pairing requests for devices found by a code (find: entries
+// with a box their key signed; the caller checks the certificate). Reconnects on the link pace (againIn, one-shot timers);
+// a host resume probes once (nudge). The server pings and beats every 30 s (the beat is echoed); no traffic for 60 s ends
+// the connection (one watchdog); a change of this PC's addresses cuts a socket whose own address left, else probes it (P1).
+// P3: box key, seal and tunnel are the link core's (asynchronous WebCrypto) – the server's frames are handled strictly in
+// arrival order through one queue. A malicious server can drop traffic or hand out wrong addresses (the handshake refuses
+// them) but not make this PC hold much: incoming tunnels need the opener's signed ephemeral key and are capped (2 per
+// device, 32 in all); a send buffer the server does not drain ends the tunnel.
 // Owns: the server connection, its requests and tunnels. Never: trusts a box key that its pinned or registered device
-// key did not sign, accepts a tunnel from an unpinned PC, or logs keys.
-
+// key did not sign, accepts a tunnel from a device neither pinned nor of my company, or logs keys.
 import WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { belongs, type Chain } from '../../remote/code.ts';
+import type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { realTimers } from '../mesh-retry.ts';
@@ -29,17 +25,7 @@ import { againIn, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
 
-export interface RelayPeer { fp: string; pub: string }
-export interface RelayEntry { fp: string; pub: string; box: string; chain?: unknown }
-export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
-
-export interface RelayEvents {
-  changed(): void;
-  presence(fp: string, online: boolean): void;
-  incoming(tunnel: Tunnel): void;
-  /** A sealed pairing message from the key `from` (opened; the reply is sealed back); `source`: the relay's tag of its network source. */
-  pair(from: string, body: unknown, source: string | undefined): Promise<unknown>;
-}
+export type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
 export interface RelayClientDeps {
   identity: { publicKey: Buffer; sign(data: Uint8Array): Buffer };
@@ -93,10 +79,12 @@ export class RelayClient {
   private peers = new Map<string, string>();
   private findable = false;
   private port?: number;
-  /** My chains to my IDs' roots (company, me; Eine-ID 22.11.2026), each only when I am not that root. */
-  private chains: Chain[] = [];
-  /** Pinned PCs online at the server: their box key and the addresses the server saw them on. */
-  private present = new Map<string, { box: string; addrs: string[] }>();
+  /** P5: the certificate, users and removed fingerprints for protocol 2 (none: protocol 1 only). */
+  private company?: RelayCompany;
+  /** The server speaks protocol 2 (its challenge said `max: 2`). */
+  private v2 = false;
+  /** Devices online at the server (pinned, or – P5 – of my company: `mate`): key, box key and the addresses the server saw them on. */
+  private present = new Map<string, { pub: string; box: string; addrs: string[]; mate?: true }>();
   private pending = new Map<number, Pending>();
   private tunnels = new Map<number, Tunnel>();
   private inbound = new Set<Tunnel>();
@@ -129,19 +117,21 @@ export class RelayClient {
     if (next) this.connect();
   }
 
-  /** The linked PCs this PC pins (fingerprint + device key), whether it accepts requests here, its peer port and its chains (≤ 2). */
-  setPeers(peers: RelayPeer[], findable: boolean, port?: number, chains: Chain[] = []): void {
+  /** The linked devices this PC pins (fingerprint + key), whether it accepts requests here, its peer port and (P5) its company registration. */
+  setPeers(peers: RelayPeer[], findable: boolean, port?: number, company?: RelayCompany): void {
     const next = new Map(peers.map((peer) => [peer.fp, peer.pub]));
-    const same = findable === this.findable && port === this.port && JSON.stringify(chains) === JSON.stringify(this.chains)
+    const same = findable === this.findable && port === this.port && JSON.stringify(company ?? null) === JSON.stringify(this.company ?? null)
       && next.size === this.peers.size && [...next].every(([fp, pub]) => this.peers.get(fp) === pub);
     if (same) return; // device events fire often; the server hears only real changes
     this.peers = next;
     this.findable = findable;
     this.port = port;
-    this.chains = chains.slice(0, 2);
-    for (const fp of [...this.present.keys()]) if (!this.peers.has(fp)) this.gone(fp);
-    for (const tunnel of [...this.tunnels.values()]) if (!this.peers.has(tunnel.peer)) tunnel.close();
-    if (this.ready) this.announce();
+    this.company = company;
+    const removed = new Set(company?.removed ?? []);
+    const kept = (fp: string) => this.peers.has(fp) || (this.present.get(fp)?.mate === true && !removed.has(fp));
+    for (const fp of [...this.present.keys()]) if (!kept(fp)) this.gone(fp);
+    for (const tunnel of [...this.tunnels.values()]) if (!kept(tunnel.peer)) tunnel.close();
+    if (this.ready) this.announce(); // a new certificate goes with the update: the server groups presence again
   }
 
   online(fp: string): boolean { return this.ready && this.present.has(fp); }
@@ -177,18 +167,21 @@ export class RelayClient {
     return this.track(new Tunnel(tid as number, fp, this.link(tid as number), cipher));
   }
 
-  /** Devices accepting requests under this Remote ID (box key signed by the registered key; own ID or a chain proving it). */
-  async find(remoteId: string, signal?: AbortSignal): Promise<RelayEntry[]> {
-    const reply = await this.ask({ t: 'find', id: remoteId }, 'found', OPEN_TIMEOUT_MS, signal);
+  /** Devices accepting requests under this code (box key signed by its key; P5: the caller checks the certificate proves the code). */
+  async find(code: string, signal?: AbortSignal): Promise<RelayEntry[]> {
+    const reply = await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal);
     const entries = Array.isArray(reply.entries) ? reply.entries.slice(0, 4) as Array<Record<string, unknown>> : [];
     const out: RelayEntry[] = [];
     for (const entry of entries) {
       if (typeof entry.pub !== 'string' || !(await boxSigned(entry.pub, entry.box, entry.boxSig))) continue;
-      const fp = fingerprintOf(fromB64url(entry.pub));
-      if (belongs(remoteId, fp, entry.chain)) out.push({ fp, pub: entry.pub, box: entry.box as string, ...(entry.chain ? { chain: entry.chain } : {}) });
+      const as = Number.isSafeInteger(entry.as) ? { as: entry.as as number } : {};
+      out.push({ fp: fingerprintOf(fromB64url(entry.pub)), pub: entry.pub, box: entry.box as string, ...(entry.cert ? { cert: entry.cert } : {}), ...as });
     }
     return out;
   }
+
+  /** The key of a device online here (pinned, or of my company), for its tunnels' signed ephemeral keys. */
+  private keyOf(fp: string): string | undefined { return this.peers.get(fp) ?? this.present.get(fp)?.pub; }
 
   /** One sealed pairing request to `fp` (box from find) and its opened reply. */
   async request(fp: string, box: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown> {
@@ -244,8 +237,9 @@ export class RelayClient {
         const sign = (text: string) => b64url(this.deps.identity.sign(Buffer.from(text, 'utf8')));
         const box = (await this.box).pub;
         if (this.ws !== ws) return;
+        this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
-        this.sendJson({ t: 'hello', v: 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.chainsFrame() });
+        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });
         return;
       }
       case 'ready':
@@ -279,10 +273,13 @@ export class RelayClient {
 
   private async seen(entry: Record<string, unknown>): Promise<void> {
     const fp = typeof entry.fp === 'string' ? entry.fp : '';
-    const pub = this.peers.get(fp);
-    if (!pub || !(await boxSigned(pub, entry.box, entry.boxSig)) || !this.ready || this.peers.get(fp) !== pub) return; // only pinned PCs with a box their own key signed
+    // a pinned device, or (P5) a device of my company the server shows with its key and certificate – its key must be its fingerprint's
+    const mate = !this.peers.has(fp) && this.company?.cert && typeof entry.pub === 'string' && entry.pub.length <= 64 && entry.cert !== undefined
+      && fingerprintOf(fromB64url(entry.pub)) === fp && !this.company.removed.includes(fp);
+    const pub = this.peers.get(fp) ?? (mate ? entry.pub as string : undefined);
+    if (!pub || !(await boxSigned(pub, entry.box, entry.boxSig)) || !this.ready || (this.peers.get(fp) ?? (mate ? pub : undefined)) !== pub) return; // only with a box its own key signed
     const known = this.present.has(fp);
-    this.present.set(fp, { box: entry.box as string, addrs: addressesOf(entry.addrs) });
+    this.present.set(fp, { pub, box: entry.box as string, addrs: addressesOf(entry.addrs), ...(mate ? { mate: true as const } : {}) });
     this.deps.events.changed();
     if (!known) this.deps.events.presence(fp, true);
   }
@@ -298,7 +295,7 @@ export class RelayClient {
     const tid = frame.tid;
     if (!Number.isInteger(tid)) return;
     const from = typeof frame.from === 'string' ? frame.from : '';
-    const pub = this.peers.get(from);
+    const pub = this.keyOf(from);
     const e = typeof frame.e === 'string' && frame.e.length <= 64 ? frame.e : '';
     const box = await this.box;
     const signedByPeer = Boolean(pub && e && typeof frame.es === 'string' && frame.es.length <= 128 && !this.usedKeys.has(e)
@@ -347,17 +344,20 @@ export class RelayClient {
     };
   }
 
-  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, this.port ?? 0, this.chains]); }
+  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, this.port ?? 0, this.v2 ? this.company ?? null : null]); }
 
-  /** `chains` for the server, and `chain` (the first) for a server from before 22.11.2026. */
-  private chainsFrame(): Record<string, unknown> { return this.chains.length ? { chains: this.chains, chain: this.chains[0] } : {}; }
+  /** P5: the certificate, the users answered for and the removed fingerprints – to a server of protocol 2 only. */
+  private companyFrame(): Record<string, unknown> {
+    const company = this.company;
+    return this.v2 && company?.cert ? { cert: company.cert, users: company.users, removed: company.removed } : {};
+  }
 
-  /** Tells the server the current pins, findable and port when they differ from what it has. */
+  /** Tells the server the current pins, findable, port and company when they differ from what it has. */
   private announce(): void {
     const now = this.pins();
     if (now === this.announced) return;
     this.announced = now;
-    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.chainsFrame() });
+    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });
   }
 
   private ask(frame: Record<string, unknown>, expect: string, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown>> {

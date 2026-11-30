@@ -18,6 +18,10 @@ export interface UserEntry {
   /** The record this user is in the person/agent tables (their id there, an old id or a stamp). */
   ref: string;
   status: 'active' | 'archived' | 'removed';
+  /** P4: the person's title or the agent's role as their record says it ("CEO", "DevOps") – for the legend. */
+  title?: string;
+  /** P4: when this user got its number (merge.ts: of two users with one number the earlier keeps it). Absent: 0. */
+  addedAt?: number;
 }
 
 /** A device: every device of a person is technically the same – a PC, a phone or a browser (web). */
@@ -35,6 +39,20 @@ export interface DeviceEntry {
   addedBy?: number;
   addedAt: number;
   removedAt?: number;
+  /**
+   * The device's row id on the link today (`dev_…`) – the mesh, homes and runs still name a device by it (P4 adds the same
+   * field). Never shown to the AI. Absent in an entry from elsewhere: matched by key.
+   */
+  ref?: string;
+}
+
+/** What `take` / `join` changed here – numbers of users and devices that moved (from → to) and the values re-stamped (P4). */
+export interface Renumbered {
+  users: Array<[from: number, to: number]>;
+  devices: Array<[from: number, to: number]>;
+  added: { users: number; devices: number };
+  restamped: number;
+  ids: Array<[from: string, to: string]>;
 }
 
 /** The numbers island's door (RuntimeServices.numbers). */
@@ -56,4 +74,18 @@ export interface Numbers {
   device(n: number): DeviceEntry | undefined;
   /** The device with this public key (removed ones too – the caller decides). */
   deviceByKey(key: string): DeviceEntry | undefined;
+  /**
+   * Another device's lists (or a part: one signed row a device showed in its hello), merged into mine by one rule on both
+   * sides (P4: the same entry keeps one number; of two entries with one number the earlier `addedAt` keeps it). Only between
+   * devices of one company. (P4 adds the same member.)
+   */
+  take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered;
+  /**
+   * P5 (30.11.2026): this device joined a company through the pairing flow (runtime/remote) – the accepting device's lists
+   * come in and this device is device `me.device` of user `me.user` there: its own person record (HUMAN_ID here) is that
+   * user from now on, and every stamp it made before is re-stamped onto it. Then as `take`. P4 implements it.
+   */
+  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered;
+  /** P5: communication only on or off for device `n` (runtime/company checks first that no agent has it as a home). P4 implements it. */
+  setCommOnly(n: number, on: boolean): void;
 }

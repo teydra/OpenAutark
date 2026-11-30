@@ -233,7 +233,7 @@ test('removal revokes the token and closes the socket; a re-added member needs a
   t.after(() => keepalive.stop());
   const attached: ClientScope[] = [];
   const sockets = new ClientSockets({
-    rpc: { attach: (_connection, scope) => { attached.push(scope); return () => {}; }, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: (_connection, scope) => { attached.push(scope); return () => {}; } },
     authenticate: () => undefined, // neither the launch token nor a device token
     external: externalAgentSockets(() => s.f.services as RuntimeServices),
     keepalive,

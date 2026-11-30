@@ -1,9 +1,11 @@
-// The proofs of a connect request (remote/requests.ts, remote/join.ts): the identity a PC presents (PeerInfo, strictly
-// parsed), the `{ ok: false }` reply shape, which addresses count (http(s) base URLs), and the order of a linked PC's
-// addresses (the one that answered first). identity-sync P3: the MACs are the link core's (shared/link/sas.ts).
+// The identities a pairing request carries (remote/requests.ts, remote/join.ts): the PeerInfo a linked PC is stored with
+// (devices/mesh.ts add), and – identity-sync P5 (30.11.2026) – the joining device's info (JoinerInfo: a PC, phone or web
+// device, strictly parsed), the `{ ok: false }` reply shape, which addresses count (http(s) base URLs), and the order of a
+// linked PC's addresses (the one that answered first). The MACs and the SAS are the link core's (shared/link/sas.ts).
 // Owns: these pure helpers. Never: network, storage or secrets kept beyond a call.
 
 import type { Device } from '../../shared/model/devices.ts';
+import type { JoinDevice } from '../../shared/model/remote.ts';
 import { fromB64url } from './keys.ts';
 
 /** An http(s) base URL without credentials (≤ 200 characters) – what a linked PC is dialed on. */
@@ -24,17 +26,27 @@ export interface PeerInfo {
   addresses: string[];
 }
 
+/** A device in a pairing request – the one that joins, and the one that answers (always a PC today). */
+export interface JoinerInfo { id: string; name: string; kind: JoinDevice; pub: string; addresses: string[] }
+
 export type Reply = { ok: true; [key: string]: unknown } | { ok: false; error: { code: string; message: string } };
 
-export function parseInfo(value: unknown): PeerInfo | undefined {
-  const info = value as Partial<PeerInfo>;
-  if (!info || typeof info !== 'object' || typeof info.id !== 'string' || !/^dev_[0-9a-z]{10,40}$/.test(info.id)) return undefined;
+const DEVICE_ID = /^dev_[0-9a-z]{10,40}$/;
+const addressList = (value: unknown): string[] =>
+  (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && validAddress(item)).slice(0, 8) : []);
+
+/** A device info from the wire, strictly: a `dev_` id, a name (≤ 60), a kind, a 32-byte key, http(s) addresses. */
+export function parseJoiner(value: unknown): JoinerInfo | undefined {
+  const info = value as Partial<JoinerInfo>;
+  if (!info || typeof info !== 'object' || typeof info.id !== 'string' || !DEVICE_ID.test(info.id)) return undefined;
   if (typeof info.name !== 'string' || !info.name.trim() || info.name.length > 60) return undefined;
-  if (info.role !== 'home' && info.role !== 'node') return undefined;
-  if (typeof info.pub !== 'string' || fromB64url(info.pub).length !== 32) return undefined;
-  const addresses = Array.isArray(info.addresses) ? info.addresses.filter((item): item is string => typeof item === 'string' && validAddress(item)).slice(0, 8) : [];
-  return { id: info.id, name: info.name.trim(), role: info.role, pub: info.pub, addresses };
+  if (info.kind !== 'pc' && info.kind !== 'phone' && info.kind !== 'web') return undefined;
+  if (typeof info.pub !== 'string' || info.pub.length > 64 || fromB64url(info.pub).length !== 32) return undefined;
+  return { id: info.id, name: info.name.trim(), kind: info.kind, pub: info.pub, addresses: info.kind === 'pc' ? addressList(info.addresses) : [] };
 }
+
+/** The PeerInfo a joined PC is stored with in the mesh. */
+export const peerInfoOf = (info: JoinerInfo): PeerInfo => ({ id: info.id, name: info.name, role: 'home', pub: info.pub, addresses: info.addresses });
 
 /** The address that answered first, then the other PC's own list (no duplicates, at most 8). */
 export function workingFirst(address: string, reported: readonly string[]): string[] {

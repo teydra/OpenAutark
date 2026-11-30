@@ -62,8 +62,7 @@ function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   const boss = f.org.add(agent('ag_boss', 'Mara', { mode: 'manager', role: 'Manager', spaceId: 'sp_co' }));
   const chat = f.chats.create({ agentIds: [boss.id], createdBy: 'human' });
   const tokens = new TokenService(f.db, f.clock);
-  const link = tokens.createLink({ name: 'Pixel' });
-  tokens.exchange(link.secret, 'dev_phone', 'Pixel');
+  tokens.issueDevice('dev_phone', 'Pixel');
   new BridgeRepo(f.db).insert({ id: 'br_1', kind: 'telegram', conversationId: chat.id, externalChatId: '123', status: 'connected', createdAt: 0, updatedAt: 0, secretId: 'sec_bot' });
   return { ...f, boss, chat, settings };
 }

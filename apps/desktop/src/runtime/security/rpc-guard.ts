@@ -5,8 +5,7 @@
 // company's runtime). For those:
 // What each method needs is its own declaration (rpc/table.ts add, security/rpc-needs.ts):
 // - the person's own steps – the security setup (security.saveTopic, security.answer, settings.update with `security`)
-//   and the links that make a new device or person token (pwa.link, phone.pairLink, people.invite – such a token is a
-//   person session, REVIEW-2 5) – are refused in every mode ('person'), what hands out power (exports, restore, linked
+//   and whatever makes a new device or person token (such a token is a person session, REVIEW-2 5) – are refused in every mode ('person'), what hands out power (exports, restore, linked
 //   PCs: 'person-secure') in Secure mode – Trust AI stays the open system;
 // - an approval request's to-do (client id apr:…, tasks/approval-todo.ts) is not finished, changed or removed through
 //   the tasks/todos methods – it ends with the person's answer (REVIEW-2 11);
@@ -111,7 +110,6 @@ export function personOnlyText(method: string, name: string): string {
   if (method === 'security.answer') return `Answering a security request is ${name}'s own step; their answer reaches me as a wake.`;
   if (method === 'security.saveTopic') return `${name} saves the security texts in Settings › Security. In Trust AI mode I change an agreement in its file under security/trust/ when ${name} clearly wants that change.`;
   if (method === 'settings.update') return `The security mode and its switches are ${name}'s; they change them in Settings › Security.`;
-  if (method === 'pwa.link' || method === 'phone.pairLink' || method === 'people.invite') return `A link for a new phone, browser or person is ${name}'s own step: they add it in Settings › Devices › Add a device. I tell ${name} what it is for, and they make it there.`;
   return `${method} is ${name}'s own step: the app takes it only from ${name} themselves – Autark's window or their phone –, never from a wf or a script. I tell ${name} what it is for, and they do it there.`;
 }
 

@@ -81,7 +81,7 @@ tells the AI.
   `external` (an external agent docked into one chat). `rpc/server.ts` dispatches, `rpc/scopes.ts` filters pushed
   events, the handler table (`rpc/handlers/*`) decides which scope may call what.
 * **HTTP server** (`runtime/http/server.ts`, port 47811 or the next free one): static UI and service worker for the
-  PWA, `/ws` RPC, `POST /rpc` (tokenless pairing/join exchange, or a bearer token for programs), `GET /events`
+  PWA, `/ws` RPC, `POST /rpc` (a bearer token for programs; the tokenless pairing exchange is gone, P5), `GET /events`
   (Server-Sent Events, `docs/EXTERNAL_PROTOCOL.md`), `/mcp` (the MCP hub, loopback only), `/files/<sha256>`,
   `/sandbox/app` (mini-tools for the PWA), `GET /ui-hashes.json` (the sha256 of every UI file, for the iPhone web app's
   check, §8; `shared/model/ui-hashes.ts`). `http/peer-server.ts` is the separate peer listener (47812) other PCs
@@ -102,7 +102,7 @@ paths: `runtime/system/paths.ts`.
 folder. The first is `<appData>/Autark`, every other one `<appData>/Autark Companies/<id>` (id `[a-z0-9][a-z0-9-]{0,39}`,
 new ones `company-2`, `company-3` …; the folders are the list). `main/index.ts` reads `--company=<id>` and sets userData
 before the single-instance lock, so each company is its own process with its own lock, runtime, database,
-`settings.json`, tray, window, Remote ID and "Keep agents running" launcher (task, LaunchAgent or unit named with its id);
+`settings.json`, tray, window, company key (so its own Company ID) and "Keep agents running" launcher (task, LaunchAgent or unit named with its id);
 the workspace of every company but the first is `<data>/workspace`, and `AUTARK_DATA=<data>` points its agents' `wf`
 at its own runtime. `logins` is a reserved name: `<appData>/Autark Companies/logins` is the PC's one folder of plan
 logins that all its companies share (§6). Every `CompanyEntry` carries its `folder` (`first` or the id, shared
@@ -461,13 +461,12 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   what the person already looks at.
   **The owner's other PCs** (B-077, B-078 held push; `devices/sync/notify.ts`, `held-push.ts`): a notification that
   pushes gets an id and a tag. The PC that decides it pushes it itself – to its own subscriptions (`pwa/push.ts`) and to
-  the owner's subscriptions of my other PCs, which the roster (`sync/roster.ts`) brings with their VAPID keys –, whether
-  or not it has a phone itself. Only an online CEO PC that never sent a roster (0.3.x) still gets the old hand-over (mesh
-  `notify.relay`, not open to an employee's PC), and only while this PC reaches no owner phone; that PC gives it only to
-  its own phones – no desktop notification, no relay again. The service worker shows a notification with the same tag
+  the owner's subscriptions of my other PCs, which sync brings with their VAPID keys (the old roster, `sync/roster.ts`,
+  went with identity-sync P5; the devices list as a sync unit follows in P6) –, whether or not it has a phone itself.
+  The old hand-over (mesh `notify.relay`) is gone (P2). The service worker shows a notification with the same tag
   and id only once within its origin and wakes the open page on every push; a phone with subscriptions in two origins
-  (a browser paired by QR at two PCs' own addresses) is alerted once per origin – one pairing (Remote ID, the iPhone web
-  app or the Android app) avoids it.
+  (a browser paired by QR at two PCs' own addresses) is alerted once per origin – one pairing (a code typed in the
+  iPhone web app or the Android app) avoids it.
 
 ### 4.3 Quests and to-dos (Quests-Runde 20.11.2026)
 
@@ -1920,34 +1919,44 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
 **One connect surface** – Settings › Devices (`ui/settings/DevicesGroup.tsx`, rows `connect-rows.tsx`, texts
 `connect-text.ts`; the same connect rows open from the first run's "Connect to my other PC" beside Skip,
 `ui/onboarding/ConnectCard.tsx`, and a link as CEO ends the first run), in this order:
-this PC's **Remote ID** (9 digits: 8 from the key fingerprint plus a check digit, `remote/id.ts`) with Copy and the
-meeting server's state in its hint ("meeting server connected", "only this network …"); incoming
-requests with their code (Accept – for an employee's PC or phone with the person it belongs to, or a new person made in
-the same step – or Decline; my other own PCs' requests show too, below); "Connect a phone" (only this PC's own Remote ID
-as a QR, `phone.pairLink` → `remoteId`; whose phone it is, Accept says – an employee's too, Quests-Runde 20.11.2026);
-**PCs on this network** with Connect (`remote/nearby.ts`,
-the LAN hello on UDP 47813, `devices/discovery.ts`; the hello answer names its `company`, and `connect-text.ts`
-`nearbyGroups` shows one row per PC, or a PC row with one row per company; one fixed "PCs on this network" row with
-Refresh holds the place); "Connect a PC" by Remote ID or address (IP:port of a fixed IP or local server), as CEO
-or as employee; one row per device with right-click Rename and Remove (a PC behind this one ends with its version,
-`device-version.ts`); the Connection group with one row per phone (its way and bytes, below). Connection settings (`devices.findable`,
-`devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.enabled`, `pwa.bind`) are `settings.json` keys the AI changes.
+the **Company ID** and **My ID** (the person's Personal ID; 9 digits each, 8 from a SHA-256 plus a check digit,
+`shared/company/codes.ts`; Copy and QR via `remote.qr`) with the meeting server's state in its hint ("meeting server
+connected", "only this network …"); one field **"Enter a code"** (a Company ID or My ID, typed or scanned – `remote.connect
+{code}`; the first run's "Connect to an existing company" is the same field); incoming requests with their code (Accept
+names the device, for a Company ID join also the person and where they stand – `remote.decide {id, accept, name?, user?,
+personId?, newPerson?}` – or Decline; every device that may accept shows the request, below); one row per device with
+right-click Rename and Remove (a PC behind this one ends with its version, `device-version.ts`); the Connection group with one
+row per phone (its way and bytes, below). `remote.newCompanyId` makes a new company key and ID. Connection settings
+(`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.enabled`, `pwa.bind`) are `settings.json`
+keys the AI changes. Gone with P5 (30.11.2026): Remote IDs per device and their ID trees and chains (`remote/code.ts`), the
+nearby list, connect by address, the PC-served pairing links, `people.invite`/`join`, `phone.pairLink` and Team › PersonJoin.
 
-* **Connecting PCs** (`runtime/remote`): find the PC (LAN first, then the meeting server – `remote/find.ts`; the
-  lookup waits once for the server's `connected` state, up to 45 s for a free host's cold start,
-  `rendezvous/service.ts`, and "not found" names the cause first: no such PC online, server off or not reachable), run the
-  numeric-comparison exchange (`shared/link/sas.ts`, a 4-digit code both people compare; the chosen role is part of what
-  the code covers), the target person accepts (`remote/requests.ts`: 5-minute TTL, at most 3 open requests, 5 per
-  address in 10 minutes – the endpoint faces the internet). The accepted PC is stored with its proven key. Agents link
-  a PC with `devices.connect {target, role?}` (`devices/connect-tool.ts`; the role is how this PC joins the other PC's
-  company, CEO by default); `devices.list` also shows this PC's `remoteId` and `meetingServer`
-  (connected | connecting | off). **Requests on every own PC** (16.11.2026, `remote/mirror.ts` `RequestMirror`): the PC
-  that holds requests sends its whole list (public view, peer `remote.requests`) to each online `ceo` link on every
-  change and at link-up; the receiver shows them with `via`, expiry moved onto its own clock, and Accept or Decline there
-  runs peer `remote.decide` on the holder (first answer wins; a later one hears the request is no longer open).
-  `remote.decide {id, accept, personId? | newPerson {name, title?, managerId?, role?}}` (`readDecide`): a new person is
-  made only when the device collects the acceptance (once, `people.save`), an employee's PC that links marks its person
-  joined (`people.joinedWith`), a phone gets a person token; a `ceo` request never becomes a person's.
+* **Company, codes and trust** (`runtime/company`, `shared/company`; identity-sync §3.2): the **company key** (Ed25519,
+  `keys.ts`) is made with the company on a CEO user's first device and every device holds it (handed over in the sealed pairing
+  answer). **Company ID** = 9 digits of its fingerprint, **Personal ID** of user n = 9 digits of `H(company key ‖ n)`
+  (`shared/company/codes.ts`; the meeting server and the phone apps derive the same bytes). A **certificate** is the company
+  key's signature over `{device n, user n, device key}` (`shared/company/proofs.ts`): it proves membership to strangers.
+  **Link trust = the devices list** (`trust.ts`): a handshake succeeds when the other key is in my list and not removed; a
+  device I have not heard of shows its own list row, signed by a device of my list, and is taken. **Authority**
+  (`rules.ts`): any device adds a member and a device for a new user or its own user (Accept) and renames itself; roles,
+  managers of existing users and **removals** are taken only from a CEO user's device. Removals are signed rows
+  (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
+  fingerprints. **Communication only** (`devices.commOnly`): no tools, computer use, agent moves or runs on that device;
+  settable only while no agent has it as a home.
+* **Connecting devices** (`runtime/remote`; the one flow, §3.4): the new device types a code (`join.ts`), finds a device of that
+  company (this network by LAN hello, then the meeting server – `find.ts`; the lookup waits once for the server's `connected`
+  state, up to 45 s for a free host's cold start, `rendezvous/service.ts`, and "not found" names the cause first: no such device
+  online, server off or not reachable) and checks that its certificate proves the code, runs the numeric-comparison exchange
+  (`shared/link/sas.ts`, a 4-digit code both people compare), and holds one long request. Every online device that may accept
+  shows the request (`shown.ts`, rules `mayShow`: a Company ID join – every device of the company; a My ID join – that person's
+  devices and every CEO user's): the holder sends each online linked device its list on every change and at link-up, Accept or
+  Decline there is peer `remote.decide` on the holder (first answer wins; a later one hears the request is no longer open).
+  Requests live 5 minutes, at most 3 open, 5 per address in 10 minutes (`requests.ts` – the endpoint faces the internet).
+  Accept (`accept.ts`): the accepting device makes the user (if new, once, `people.save`) and the device number, signs the
+  certificate and hands the company key and the devices list in a sealed answer that opens with the session key only
+  (`grant.ts`, `shared/company/proofs.ts`); the new device links. A phone is paired by the same flow (QR from `remote.qr`).
+  Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
+  `devices.list` also shows `meetingServer` (connected | connecting | off).
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and `sync.rows` (which takes
@@ -1998,8 +2007,11 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   `WORKFORCE_TEST_DATA` or the demo engine – skips the default, `devices/connect.ts` `meetingAddress`; the copy in the
   TeleCoding repo is `apps/relay/src/autark/` and must follow changes here): a PC registers its key and peer port; the server shares the address it sees only between two
   PCs that pinned each other; they then talk directly. A sealed tunnel through it is the last resort – the server
-  cannot read or alter the traffic. Remote ID lookups are sealed end to end. Client side:
-  `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
+  cannot read or alter the traffic. **Protocol 2** (P5, `services/remote-relay/src/company.ts`; v1 stays served until the
+  version floor): a device registers with its company certificate, the server derives the Company ID and groups presence by
+  company, finds devices under the Company ID and under the Personal IDs a device answers for (its user's; on a CEO user's
+  device every user's, ≤ 256), and gives removed fingerprints (sent with the hello) no presence; pairing messages stay sealed
+  end to end. Client side: `devices/rendezvous/{service,relay-client,seal,tunnel}.ts`. It runs on its own port (`src/main.ts`; bundled by the
   build target `meet` to `app/meet.mjs`, unpacked from the asar, so the app's own binary as Node can run it; a
   `Dockerfile`) or mounted on another program's HTTP server (`createRelay({ noServer: true })`, the host hands over the
   WebSocket upgrades); behind a proxy `RELAY_IP_HEADER` names the header with the client's address (e.g.
@@ -2017,8 +2029,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   start-up reconcile, §4.1; mesh methods `sync.rows`, `sync.secret`, `sync.file`, `sync.login`, `sync.reading`, `sync.live`; listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – whatever travels comes
   again on its own, so a lost message heals without retry code of its own: every link runs its catch-up again every 2 min
-  while it stays up (`service.ts` `rhythm`, each round announced as `sync.round` so other modules follow it – company-facts
-  does), sending only what is owed since the last round; after either PC changes version its cursors start from zero
+  while it stays up (`service.ts` `rhythm`, each round announced as `sync.round` so other modules follow it), sending only what is owed since the last round; after either PC changes version its cursors start from zero
   once (`stamps.ts`: one cursor per part 'rows'/'files', keyed by both PCs' versions); a PC keeps settings units it does
   not know and passes them on (`settings.ts` BASE + per-key units, kv `sync.settings`). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
@@ -2038,7 +2049,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   own lines and changes to their own tasks (`employee.ts`; her own open to-dos reach the company as hers, an "Only me"
   one too – it hides nothing; anything else is dropped quietly, wakes from it are ignored).
   A link coming up sends what is owed since that PC's cursor (everything the first time), in this order (B-087,
-  `sync/service.ts` `linkUps`): roster, side pane, rows, secrets, every plan's login, then the wakes that waited (they
+  `sync/service.ts` `linkUps`; the company's removals and rows come with `company.state` at link-up): side pane, rows, secrets, every plan's login, then the wakes that waited (they
   may need that login or secret), then settings and the file manifest with its rescan (the rescan and the ledger only at
   link-up, not in the 2-minute rounds; a file that failed to pull is offered again by the next round). Only that PC's own link-up
   releases the wakes that wait for it (`rows.ts` `resume(peer)`, held agents included). One link-up per PC at a time; an
@@ -2181,8 +2192,9 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
     takes single files into its inbox only.
   * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, takeover after 120 s,
     merge after a split).
-* **Phones since B-078 (D5)**: a phone pairs by this PC's Remote ID through the meeting server, the same 4-digit code
-  on both screens, Accept on the PC; access exists exactly while its accepted device row exists (no "Phone access"
+* **Phones since B-078 (D5)**: a phone pairs through the one flow (a code or QR of `remote.qr` through the meeting server, the same 4-digit code
+  on both screens, Accept on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
+  re-enrols at its first link with `{t:'enrol'}` (`rendezvous/phone.ts`) and gets its certificate and rows; access exists exactly while its accepted device row exists (no "Phone access"
   switch). Android: the native app (`apps/android`, phone use via an AccessibilityService). **Direct first** (16.11.2026,
   stage 1): the Android app goes straight to a PC whenever one of its addresses answers – `phoneUse.attach` and
   `phone.pcs` give each PC's peer `addresses` (http(s), at most 8), the app dials them all at once (`Route`, 1.5 s) to
@@ -2218,11 +2230,11 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   fetched again, a fresh file that does not match or an unlisted script, style or worker gets a 403 and the screen
   "Autark stopped a file" (after one more look at the PC's list); a PC without the list (before 0.3.9) gets "Update
   Autark on your PC". `phone.pcs` lists the company's PCs for the phone, `phone.forget` revokes its own row.
-  The PC-served web app and its `pwa.link` code below stay as the other way (Tailscale/LAN).
+  The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
-  `pwa.bind` (localhost, lan, tailscale) decide where. "Connect a phone" makes a one-time pairing link (`pwa.link`, QR
-  `#pair=<secret>`) that the phone trades for a device token (`pwa.exchange`); only token hashes are stored. A paired
-  phone of the owner has full access; on a secure transport (the app's tunnel or direct path, HTTPS, the tailnet) it
+  `pwa.bind` (localhost, lan, tailscale) decide where. The PC-served browser pairing is gone (P5: `pwa.link`, `pwa.exchange`, the 6-digit code `pwa/pair-code.ts`,
+  `ui/pwa` AccessRequest/JoinRequest, join and access pages); a browser or phone pairs through the one flow (§8
+  "Connecting devices"). A paired phone of the owner has full access; on a secure transport (the app's tunnel or direct path, HTTPS, the tailnet) it
   reaches every Settings page (16.11.2026: each method by its page's capability plus secure – `settings` for calendar,
   backup and restore, provider histories and the feedback inbox; `manage` for `system.root`, `chats.export`,
   `skills.delete`, `modes.*`, local command servers and the mailbox; `permissions` for `secrets.export`). Owner-only stay
@@ -2233,15 +2245,10 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   'open', `PANE_MISSING` without a pane) – and the phone shows that tab in its pane sheet (`ui/workspace/phone-tabs.ts`
   `openInPcPane`, `showOpenedOnPc`); PC files open there too (`ui/settings/open-file.ts` `openPathHere`). `calendar.sources`
   events reach such a phone, and `calendar` is one of the `SECURE_DEVICE_SETTINGS`. The phone shows its own OS
-  light/dark (`lib/theme.ts` `shownTheme`; the theme setting is the PC window's). Beside the QR stands a 6-digit code for the same link (`pwa/pair-code.ts`, B-075:
-  an installed iPhone app keeps its storage apart from Safari's, so it types the code, `ui/pwa/AccessRequest.tsx`) –
-  10 minutes, one use, kept in memory as sha256 only; the open codes face 10 wrong codes together and the 10th drops
-  them all (`rate_limited`); `pwa.exchange` takes the secret or the code. The phone's address (`pwa/service.ts`
+  light/dark (`lib/theme.ts` `shownTheme`; the theme setting is the PC window's). The phone's address (`pwa/service.ts`
   `phoneUrl`, from `urls.ts`) is `tailscale serve`'s https address first (`tailscale serve status --json`, read again
-  when older than 30 s, `SERVE_CACHE_MS`; showing the QR waits for that read), then LAN and tailnet – never this PC's
-  loopback: with nothing else `pwa.link` refuses (`conflict`, "choose 'The same
-  network' or ask the AI to set up Tailscale"), and `pwa.enable` without a bind while only the loopback answers takes
-  `lan`. Web push with VAPID: one push request (`push.ts pushOne`: encrypt, headers, 404/410 = gone) and one signer
+  when older than 30 s, `SERVE_CACHE_MS`), then LAN and tailnet – never this PC's
+  loopback; `pwa.enable` without a bind while only the loopback answers takes `lan`. Web push with VAPID: one push request (`push.ts pushOne`: encrypt, headers, 404/410 = gone) and one signer
   (`vapid.ts vapidHeader`) for the own subscriptions and the held ones (`devices/sync/held-push.ts`),
   `webpush-crypto.ts`; the service
   worker is `ui/pwa/sw.ts`, registered by browsers only: inside a phone app (user agent `AutarkAndroid/` or `AutarkIOS/`,
@@ -2298,7 +2305,7 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   new one opens – its `onOpen` reloads chats, tasks and the open chat (a socket a sleeping phone kept "open" stopped all
   events until the OS noticed). The desktop window's port is untouched. The Android app calls it when its link is back,
   the iPhone web app's shell when its channel to a PC opens again (`autarkResume`, B-087). A phone's notification
-  switch shows "on" on every PC that pushes to it – also through a subscription held from another PC's roster (B-087,
+  switch shows "on" on every PC that pushes to it – also through a subscription held from another PC (B-087,
   `pwa/service.ts`), so turning it on there never replaces the working one. A "clear" push closes the notice; only on
   Apple's push service (iOS wants every push to show something; the PCs send it no clears anyway) is it shown again
   quietly – in Chrome or Edge on the iPhone web app's site a dismissed notice no longer comes back.
@@ -2314,24 +2321,22 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   A phone opens the PC's own address: on the LAN, a fixed IP or forwarded port, or
   `tailscale serve` set up by the AI with the skill `phone-access`. On the phone the UI is mostly chats, plus voice.
 * **People of the organisation** (`runtime/people`): the owner is the first person (`human`); employees are people
-  with name, role, a manager and their own chats and to-dos. **One way for a person's device** (F13; Quests-Runde
-  20.11.2026 – no person-scoped QR or 6-digit invite): the device asks with this PC's connect
-  code, and Accept says whose it is – "Invite a device" on a person's page shows `ui/team/PersonJoin.tsx` (this PC's code
-  and each incoming request with that person preset); the device gets a person token. An invite link (`people.invite`,
-  72 hours, one use) stays only for "Copy link" – a browser on the network.
+  with name, role, a manager and their own chats and to-dos. **One way for a person's device** (identity-sync P5, 30.11.2026 – the
+  one pairing flow, §8): the device types the company's Company ID or the person's My ID, and Accept says whose it is
+  (`remote.decide personId | newPerson`); the device is then a device of that person in the company's list. `people.invite`,
+  `closeInvite`, `join`, `awaitJoin` (with `people/join.ts`, `remote/todo.ts`) and `ui/team/PersonJoin.tsx` are gone.
   Person devices call the person variants (`people/rpc-*.ts`) and see the chats they are members of and their own
   to-dos (`people/access.ts`, `perspective.ts`). The owner sees everything. A new message in a chat reaches the
   devices of every person who is a member by push (`pwa/person-push.ts`). Team › Add › Person is a page
-  (`#/team/person/new`, `ui/team/PersonNew.tsx`): name, title, reports to, role (owner only), this PC's connect QR and
-  the incoming requests, each accepted as that new person (`remote.decide newPerson`); "Copy link" makes the person and
-  an invite. Someone who never joined (`hasJoined`) sits in the Team sidebar's "Invited (n)" fold, not in the org tree
-  (`ui/team/org-state.ts` `splitInvited`); `people.remove {id}` (owner) offboards them, deletes their tokens, invites, row
+  (`#/team/person/new`, `ui/team/PersonNew.tsx`): name, title, reports to, role (owner only), the Company ID as QR and
+  the incoming requests, each accepted as that new person (`remote.decide newPerson`). Someone who never joined (`hasJoined`) sits in the Team sidebar's "Invited (n)" fold, not in the org tree
+  (`ui/team/org-state.ts` `splitInvited`); `people.remove {id}` (owner) offboards them, deletes their tokens, row
   and audit lines and emits `person.removed {id}` (topic `org`; a people `gone` item to my other PCs) – who joined keeps
   "Remove access". **Co-CEO** (16.11.2026; `Person.role` 'member' | 'ceo' in the scopes JSON, no migration; only the
   owner gives or takes it): a CEO gets `CEO_SCOPES`, sits at the top of the org unless a manager is named, and its
   devices' scope carries the role (a change reconnects them). Methods registered with `{ ceo: true }` (`rpc/table.ts`,
   under the same transport ceiling; `people/rpc-ceo.ts`: `agents.templates/create/update/archive/restore`,
-  `people.save/invite/closeInvite/revoke/remove/removeDevice/audit/chats`) act on members only – never the owner's row,
+  `people.save/revoke/remove/removeDevice/audit/chats`) act on members only – never the owner's row,
   another CEO's or their own – and keep off the setup of the owner's personal agents (`access.ts` `ownersOwnAgent`). A
   CEO reads every company chat – all but app-owned chats, people's own and the owner's own (alone or with one other;
   bridged `ext:` contacts do not count; one that grew into a group only from the third member's join, `companySince`) –
@@ -2858,7 +2863,7 @@ area). On the phone, files open with the system app.
 * **The pane between people** (21.11.2026, `shared/model/pane.ts`, `runtime/pane/`): a tab runs on one PC – its
   origin – and shows in the panes of the people it is given to; a person sees their pane on all their PCs and phones (a
   person with no PC keeps it on the company's PCs as space `person:<id>`). `targets.ts` names each person's PCs (own PCs
-  = this one + 'ceo' links, a colleague = 'employee' links or – on an employee's PC – the PCs company.facts names, the CEO
+  = this one + 'ceo' links, a colleague = 'employee' links or – on an employee's PC – the PCs the company's devices list gives that user (`devices/company-facts.ts` only reads what an employee's PC stored before), the CEO
   there = 'employer' links) and the default PC (the one I am on if it is theirs, else their only one, else one online).
   `put.ts`: **putOn** (Open on: a website loads anew on the target PC; other tabs carry their origin – a path tab names
   its PC), **receive** on the target (mesh `pane.put`, every link kind; a copy naming that PC is its own tab again),
@@ -3220,7 +3225,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Composition roots | `runtime/main.ts`, `runtime/compose/*` (services, network, lifecycle, calendar, splits, people, decisions …), `main/desktop.ts`, `ui/main.tsx`, `ui/App.tsx` |
 | Service contracts | `runtime/contracts.ts`, `runtime/contracts/*` |
 | RPC | contract `shared/api/*`, server `runtime/rpc/server.ts`, scopes `rpc/scopes.ts`, handlers `rpc/handlers/*`, extras `rpc/extras.ts`; client `ui/lib/rpc.ts` |
-| HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts` incl. `/ui-hashes.json`), `runtime/pwa/*` (`pair-code.ts` the 6-digit code, `urls.ts`), `ui/pwa/*`, `ui/hosted/*` (`ui-hashes.ts` the file check), `shared/model/ui-hashes.ts` |
+| HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts` incl. `/ui-hashes.json`), `runtime/pwa/*` (`urls.ts`), `ui/pwa/*`, `ui/hosted/*` (`ui-hashes.ts` the file check), `shared/model/ui-hashes.ts` |
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
@@ -3231,7 +3236,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TodoDetail.tsx`, `QuestDetail.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
-| Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer, `rpc-ceo.ts` the co-CEO's methods), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `PersonJoin.tsx` a person's device, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
+| Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer, `rpc-ceo.ts` the co-CEO's methods), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
 | Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
 | Transcript by IDs (§5.5) | `runtime/context/ledger/*`, `runtime/contracts/ledger.ts`, `shared/model/context-ledger.ts`, `runtime/tools/builtin/context.ts`, `runtime/agents/rebuild*.ts`, `runtime/engines/{codex,claude}/rebuild*.ts`, `runtime/engines/claude/transcript.ts`, `runtime/engines/trace-text.ts` |
@@ -3243,7 +3248,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Connectors, bridges | `runtime/apps/*`, `runtime/bridges/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto for the runtime and the iPhone web app; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
-| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `logins.ts`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`mirror.ts` requests on every own PC), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
+| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `logins.ts`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`chat.call`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |
