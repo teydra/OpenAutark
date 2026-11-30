@@ -240,7 +240,7 @@ Ohne WebRTC läuft ein iPhone im Mobilnetz über den Tunnel und im WLAN direkt �
 
 **Auf einem Mac:** `brew install xcodegen && cd apps/ios && xcodegen generate && open Autark.xcodeproj`.
 
-**Testvektoren neu erzeugen** (nach Änderungen am Desktop-Protokoll): `node --experimental-strip-types apps/ios/Tools/gen-vectors.mjs <Quellbaum> apps/ios/Tests/CoreTests/DesktopVectors.swift`
+**Testvektoren neu erzeugen** (nach Änderungen am Desktop-Protokoll): `node apps/desktop/test/link-vectors/make.ts` (aus `apps/desktop`: `node test/link-vectors/make.ts`) – schreibt `apps/desktop/test/link-vectors/link-v1.json` (dieselben Vektoren prüfen der Desktop und Android) und `apps/ios/Tests/CoreTests/DesktopVectors.swift`
 (das Skript importiert `remote/sas.ts`, `devices/{pair-proof,handshake,channel,keys}.ts`, `rendezvous/seal.ts` und `services/remote-relay/src/protocol.ts` nur lesend;
 der Quellbaum ist der private Desktop-Baum, im CI-Klon liegt er nicht).
 
