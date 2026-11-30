@@ -279,8 +279,15 @@ test('codex: listModels filters hidden and normalizes efforts; checkAccount read
   assert.equal(check.plan, 'plus');
   assert.equal(check.email, 'a@b.c');
   assert.deepEqual(check.limits?.windows.map((w) => [w.name, w.usedPercent, w.resetsAt]), [['5h', 10, 2_000_000], ['weekly', 40, 3_000_000]]);
-  // one process for both calls
-  assert.equal(fake.calls.length, 1);
+  // Einfach-Runde 2, point 2: with no server running each reading has a short process of its own, ended by closing its input
+  assert.equal(fake.calls.length, 2);
+  assert.ok(fake.calls.every((call) => call.child.stdin.writableEnded), 'each reading\'s process ended right after it');
+  // with a running server (work started it) both read on it
+  await e.rebuildVersion(account());
+  await e.listModels(account());
+  await e.checkAccount(account());
+  assert.equal(fake.calls.length, 3, 'one more process, for the work');
+  assert.equal(fake.calls[2].child.stdin.writableEnded, false, 'the readings leave a working server running');
   await e.dispose();
 });
 
@@ -363,7 +370,7 @@ test('B-080: Codex\'s "no rollout found" for thread/delete means the thread is g
   assert.equal(threadGone(new RpcError(-32601, 'method not found')), false);
   const fake = appServer();
   const e = engine(fake.spawn);
-  await e.listModels(account()); // the server is up
+  await e.rebuildVersion(account()); // the server is up (work started it; a reading's process would end right after)
   const child = fake.calls[0].child;
   const answer = child.onLine!;
   child.onLine = (msg, self) => {

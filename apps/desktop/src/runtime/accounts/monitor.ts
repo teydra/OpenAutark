@@ -1,8 +1,8 @@
 // Account and quota monitor: provider pushes reach AccountService.updateLimits immediately;
 // one cancellable timer also reads Codex every 15 s and Claude Code every 60 s while an agent turn
 // is queued or running and for WORK_TAIL_MS after the last one ended; with no turn it reads every
-// QUIET_MS (usage in other apps still shows; owner 09.11.2026: the app stays light while it does not
-// work – a Claude read starts two CLI processes of ~120 MB, measured). A turn that starts, and the
+// QUIET_MS, 15 min (usage in other apps still shows; owner 09.11. and 30.11.2026: the app stays light while it does not
+// work – a quiet Claude read is one CLI process of ~120 MB, a Codex read starts no lasting server). A turn that starts, and the
 // window brought to the front (usage.list), read what is older than the working cadence at once. Startup always checks
 // again. All checks share one serial queue; after failed reads the next one waits its cadence plus the link pace
 // (1 s doubling to 30 s; Einfach-Runde 29.11.2026: one waiting rule, shared/flow/again.ts). Signed-out/disabled accounts
@@ -31,8 +31,12 @@ import { PROVIDER_LABELS } from './service-shape.ts';
 
 const MINUTE = 60_000;
 export const REFRESH_MS = { codex: 15_000, claude: MINUTE } as const;
-/** The cadence while no agent turn is queued or running. */
-export const QUIET_MS = 10 * MINUTE;
+/**
+ * The cadence while no agent turn is queued or running: usage stays visible while Autark is idle (owner 30.11.2026). A reading
+ * makes no process cycle (Einfach-Runde 2, point 2): Codex reads on its running server or on one that ends right after,
+ * Claude needs one probe process (its `auth status` once an hour).
+ */
+export const QUIET_MS = 15 * MINUTE;
 /** After the last turn ended the working cadence holds this long (a person's next message often follows). */
 export const WORK_TAIL_MS = 2 * MINUTE;
 /** Failed reads become visibly stale instead of looking current for half an hour (while quiet: past QUIET_MS plus this). */

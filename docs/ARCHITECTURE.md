@@ -1505,9 +1505,11 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
 
 * **MCP hub** (`runtime/mcp/hub.ts`): ONE Streamable-HTTP MCP server inside the runtime for every CLI engine run; each
   run gets a lease token (`/mcp`, loopback only). Clients see our tools as `mcp__workforce__<name>`.
-* **Engine registry** (`engines/registry.ts`): lazy construction; a Codex server or ACP process ends itself when idle
-  (one `IdleTimer`, `engines/shared.ts`); processes are leases of the supervisor. Codex and ACP speak through one
-  newline JSON-RPC client (`engines/line-rpc.ts`).
+* **Engine registry** (`engines/registry.ts`): lazy construction; a Codex server or ACP process that did work ends itself
+  when idle (one `IdleTimer`, `engines/shared.ts`); a Codex reading (limits, model list) uses the running server or one
+  started for it alone that ends right after by closing its input (`codex/server.ts` `reading`, Einfach-Runde 2). Processes
+  are leases of the supervisor; only a lease that carried a turn warns when killed after its grace and has its orphans
+  swept. Codex and ACP speak through one newline JSON-RPC client (`engines/line-rpc.ts`).
   The CLI engines get the agents' env once (`engines/wf-shim.ts` `agentEnv`: `<data>/bin` first on PATH,
   `AUTARK_DATA`, §3); `childEnv` still strips provider keys.
   A provider's transient failure is an outage of the account, not of the model (`provider-outage.ts`).
@@ -1519,8 +1521,9 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
   sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
-  while an agent turn is queued or running and 2 min after; with no turn every 10 min – a Claude read starts two CLI
-  processes of ~120 MB –; a starting turn and the window brought to the front read at once; 09.11.2026).
+  while an agent turn is queued or running and 2 min after; with no turn every 15 min – a quiet Claude read is one probe
+  process of ~120 MB (`auth status` once an hour), a Codex read starts no lasting server –; a starting turn and the window
+  brought to the front read at once; 09.11. and 30.11.2026).
   Every signed-in plan of a provider takes turns (owner 09.11.2026, no switch): `accounts/candidates.ts` puts paying
   accounts last, then the plan whose current weekly reading resets first, then the order of Move up/down in Settings
   (priority), then the share left; a 5h limit only pauses a plan, a used-up week until its reset.

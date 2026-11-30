@@ -122,8 +122,14 @@ export class AcpProcess {
     return () => { if (session.turn === turn) session.turn = undefined; };
   }
 
-  /** Marks work in progress (no idle shutdown meanwhile). Returns the end function. */
+  /** Marks work in progress (no idle shutdown meanwhile) – a probe or a sign-in. Returns the end function. */
+  hold(): () => void {
+    return this.idle.hold();
+  }
+
+  /** A turn runs (held like hold()); its process then counts as one that carried a turn (supervisor: orphan sweep, kill warning). */
   beginTurn(): () => void {
+    this.lease.carriesTurn();
     return this.idle.hold();
   }
 

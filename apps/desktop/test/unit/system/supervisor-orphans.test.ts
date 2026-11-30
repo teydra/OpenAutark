@@ -1,6 +1,6 @@
 // Orphans after a CLI's end (BEFUND-RUNTIME-JAN §5, 17.11.2026): the tree kill reached a CLI's children only while the
-// CLI itself lived; one that ended by itself left its shells, grep and rg running (12 orphans found on 17.11.). A heavy
-// lease now ends what its process left behind once it exits; a light one does not. On Windows the real path runs once
+// CLI itself lived; one that ended by itself left its shells, grep and rg running (12 orphans found on 17.11.). A lease
+// that carried a turn now ends what its process left behind once it exits; any other does not (Einfach-Runde 2, point 2). On Windows the real path runs once
 // with a real child (a fake CLI that starts `ping -n 600` and exits) – it failed before the fix: the ping lived on.
 // Owns: these assertions only.
 
@@ -27,7 +27,7 @@ function fakeChild(pid: number): ChildLike & EventEmitter {
   return child;
 }
 
-test('a heavy lease is reaped when it exits, a light one is not', async () => {
+test('a lease that carried a turn is reaped when it exits; a check, a reading or a server that only read is not (point 2)', async () => {
   const reaped: number[] = [];
   const children: Array<ChildLike & EventEmitter> = [];
   const supervisor = new Supervisor({
@@ -36,11 +36,29 @@ test('a heavy lease is reaped when it exits, a light one is not', async () => {
     killTree: async () => {},
     reapOrphans: async (root) => { reaped.push(root.pid); return 0; },
   });
-  supervisor.spawn({ command: 'claude', args: [], owner: 'claude:run_1', kind: 'heavy' });
+  supervisor.spawn({ command: 'claude', args: [], owner: 'claude:run_1', kind: 'heavy', turn: true });
   supervisor.spawn({ command: 'git', args: [], owner: 'git', kind: 'light' });
+  supervisor.spawn({ command: 'codex', args: [], owner: 'codex:acc_1', kind: 'heavy' }); // read the limits only
+  supervisor.spawn({ command: 'codex', args: [], owner: 'codex:acc_2', kind: 'heavy' }).carriesTurn(); // a turn ran on it
   for (const child of children) { (child as { exitCode: number | null }).exitCode = 0; child.emit('exit', 0, null); }
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(reaped, [300]);
+  assert.deepEqual(reaped, [300, 303], 'no process listing after the reading (before: one PowerShell listing every 10 min)');
+});
+
+test('a kill after the grace warns only for a turn\'s process; a check that hangs is an info line (point 2)', async () => {
+  const lines: Array<[string, string, unknown]> = [];
+  const children: Array<ChildLike & EventEmitter> = [];
+  const supervisor = new Supervisor({
+    spawn: () => { const child = fakeChild(400 + children.length); children.push(child); return child; },
+    os: { platform: 'win32' },
+    killTree: async (pid) => { const child = children.find((c) => c.pid === pid)!; (child as { exitCode: number | null }).exitCode = 1; child.emit('exit', 1, null); },
+    reapOrphans: async () => 0,
+    log: { warn: (message, data) => lines.push(['warn', message, data]), info: (message, data) => lines.push(['info', message, data]) },
+  });
+  const check = supervisor.spawn({ command: 'claude', args: [], owner: 'claude-status:acc_1', kind: 'light' });
+  const turn = supervisor.spawn({ command: 'claude', args: [], owner: 'claude:run_1', kind: 'heavy', turn: true });
+  await Promise.all([check.releaseAfter(5), turn.releaseAfter(5)]);
+  assert.deepEqual(lines.map(([level, , data]) => [level, (data as { owner: string }).owner]), [['info', 'claude-status:acc_1'], ['warn', 'claude:run_1']]);
 });
 
 test('Windows, real processes: a CLI that exits by itself leaves no child behind', { skip: process.platform !== 'win32' }, async () => {
@@ -48,7 +66,7 @@ test('Windows, real processes: a CLI that exits by itself leaves no child behind
   // detached: outside Node's own job object (a Node parent's children die with it anyway) – like the shells of a CLI
   // that is no Node process. Measured 17.11.: without the reaper this ping still ran 15 s later; with it, gone after ~1 s.
   const script = "const c = require('child_process').spawn('ping', ['-n', '600', '127.0.0.1'], { stdio: 'ignore', detached: true }); console.log(c.pid); setTimeout(() => process.exit(0), 300);";
-  const lease = supervisor.spawn({ command: process.execPath, args: ['-e', script], owner: 'claude:test', kind: 'heavy', stdio: ['ignore', 'pipe', 'ignore'] });
+  const lease = supervisor.spawn({ command: process.execPath, args: ['-e', script], owner: 'claude:test', kind: 'heavy', turn: true, stdio: ['ignore', 'pipe', 'ignore'] });
   let out = '';
   lease.child.stdout?.on('data', (chunk: Buffer) => { out += chunk.toString(); });
   await lease.exited;

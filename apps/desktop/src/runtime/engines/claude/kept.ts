@@ -54,7 +54,7 @@ export class ClaudeKept {
 
   /** Starts the process of a new conversation; `ref` is the session id it was started with, `read` runs once its prompt is read. */
   start(ref: string, accountId: string, spawn: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }, read?: () => void): void {
-    const lease = this.deps.supervisor.spawn({ ...spawn, owner: `claude:kept:${ref}`, kind: 'heavy', stdio: ['pipe', 'pipe', 'ignore'] });
+    const lease = this.deps.supervisor.spawn({ ...spawn, owner: `claude:kept:${ref}`, kind: 'heavy', turn: true, stdio: ['pipe', 'pipe', 'ignore'] });
     const proc: Proc = { ref, accountId, lease, queue: Promise.resolve(), dead: false, read };
     this.procs.set(ref, proc);
     const gone = () => {

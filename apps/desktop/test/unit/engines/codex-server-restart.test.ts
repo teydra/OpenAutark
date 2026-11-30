@@ -1,5 +1,6 @@
 // engines/codex/server.ts: a running app-server restarts between turns – never during one – when its home's login file
-// changed (it then runs on the login that is there) or when PowerShell 7 arrived after it started (Windows).
+// changed (it then runs on the login that is there) or when PowerShell 7 arrived after it started (Windows); a reading
+// makes no start/stop cycle (Einfach-Runde 2, point 2).
 // Owns: these assertions. Never starts a real binary (scripted app-server over fakes.ts).
 
 import { test } from 'node:test';
@@ -20,10 +21,10 @@ function appServer() {
   });
 }
 
-function codexServer(home: string, fake: ReturnType<typeof fakeSpawn>, env: NodeJS.ProcessEnv = { PATH: '/bin' }, lifecycle?: ConstructorParameters<typeof CodexServer>[0]['lifecycle']): CodexServer {
+function codexServer(home: string, fake: ReturnType<typeof fakeSpawn>, env: NodeJS.ProcessEnv = { PATH: '/bin' }): CodexServer {
   return new CodexServer({
     key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
-    supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env, lifecycle,
+    supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env,
   });
 }
 
@@ -91,22 +92,88 @@ test('a Windows app-server started before PowerShell 7 was there restarts betwee
   }
 });
 
-test('a cold account check and intervals without a turn hold are distinct measurements', async (t) => {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'wf-codex-idle-'));
+// Einfach-Runde 2, point 2 (29.11.: idle stop 12:53:57, cold start "account-check" 12:54:00, stop 13:04:00, start 13:04:03 …):
+// a reading never makes a start/stop cycle – it reads on the running process, or on one of its own that ends right after it.
+
+/** An app-server that answers every request and, like Codex, exits once its input closes (`stays`: it ignores that). */
+function readingServer(options: { stays?: boolean; slow?: () => Promise<void>; noInit?: boolean } = {}) {
+  return fakeSpawn(({ child }) => {
+    if (!options.stays) child.stdin.on('end', () => setImmediate(() => child.exit(0)));
+    child.onLine = (msg) => {
+      if (msg.id === undefined) return;
+      if (msg.method === 'initialize' && options.noInit) return;
+      if (msg.method === 'initialize') { child.send({ id: msg.id, result: { userAgent: 'codex_cli_rs/0.167.0' } }); return; }
+      void (options.slow?.() ?? Promise.resolve()).then(() => child.send({ id: msg.id, result: { account: null } }));
+    };
+  });
+}
+
+const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
+
+test('an idle reading starts a process for itself alone, which ends right after it: its input closes, no idle timer, no kill', async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'wf-codex-read-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const samples: Array<[string, Record<string, unknown>]> = [];
-  const server = codexServer(home, appServer(), undefined, (name, details) => samples.push([name, details]));
+  const fake = readingServer();
+  const logged: string[] = [];
+  const server = new CodexServer({
+    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, idleMs: 20,
+    log: (message) => logged.push(message),
+  });
   t.after(() => server.dispose());
-  await server.rpc('account-check');
+  assert.deepEqual(await server.reading((rpc) => rpc.request('account/read')), { account: null });
+  assert.equal(server.running, false, 'the reading\'s process is no longer the server\'s');
+  assert.equal(fake.calls[0].child.stdin.writableEnded, true, 'its input closed');
+  await until(() => fake.calls[0].child.exitCode !== null);
+  assert.equal(fake.calls[0].child.exitCode, 0, 'it exited by itself');
+  assert.equal(fake.calls[0].child.killed, false, 'never killed');
+  await server.reading((rpc) => rpc.request('account/read'));
+  assert.equal(fake.calls.length, 2, 'the next reading starts its own process again (15 min later in the app)');
+  await until(() => fake.calls[1].child.exitCode !== null);
+  assert.deepEqual(logged, [], 'the normal end of a reading\'s process warns nothing');
+});
+
+test('a reading uses the running server and leaves it running; work that joins a reading\'s process keeps it', async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'wf-codex-read-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const fake = readingServer({ slow: () => gate });
+  const server = codexServer(home, fake);
+  t.after(() => server.dispose());
+  const reading = server.reading((rpc) => rpc.request('account/read'));
+  await until(() => fake.calls[0]?.child.lines.length >= 2);
+  const work = await server.rpc(); // a turn starts while the reading's request is out
+  release();
+  await reading;
+  assert.equal(server.current, work, 'work took the process over: it stays');
+  assert.equal(fake.calls[0].child.stdin.writableEnded, false);
+  await server.reading((rpc) => rpc.request('account/read'));
+  assert.equal(fake.calls.length, 1, 'a reading on the running server starts nothing');
+  assert.equal(server.current, work);
+});
+
+test('work arms the idle shutdown; a reading that cannot start the server warns nothing', async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'wf-codex-read-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const fake = readingServer();
+  const server = new CodexServer({
+    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, idleMs: 20,
+  });
+  t.after(() => server.dispose());
   await server.rpc();
-  const one = server.beginTurn(), two = server.beginTurn();
-  one();
-  assert.equal(samples.length, 2, 'one cold start, one idle sample before the first hold');
-  two();
-  await server.dispose();
-  assert.deepEqual(samples[0], ['codex server cold start', { account: 'acc_test', reason: 'account-check' }]);
-  assert.deepEqual(samples.slice(1).map(([name, data]) => [name, data.end]), [
-    ['codex server without a turn hold', 'hold'], ['codex server without a turn hold', 'clear'],
-  ]);
-  assert.ok(samples.slice(1).every(([, { durationMs }]) => typeof durationMs === 'number' && durationMs >= 0));
+  await until(() => !server.running);
+  assert.equal(server.running, false, 'a process work used ends after its idle time');
+
+  const logged: string[] = [];
+  const mute = readingServer({ noInit: true });
+  const silent = new CodexServer({
+    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    supervisor: testSupervisor(mute.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, log: (message) => logged.push(message),
+  });
+  const failed = silent.reading((rpc) => rpc.request('account/read'));
+  setImmediate(() => mute.calls[0].child.exit(1)); // it dies before it answers initialize
+  await assert.rejects(failed);
+  assert.deepEqual(logged, [], 'the monitor counts a failed reading; no warning');
 });
