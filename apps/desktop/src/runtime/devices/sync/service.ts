@@ -1,8 +1,9 @@
 // The sync between linked devices, put together once by the runtime's composition root (main.ts).
 // identity-sync P6 (30.11.2026): users, devices and the rows of the shared tables go through the version-vector sync –
 // one mechanism for every unit (engine.ts: stamps, the links' queues, link-up from the vectors; apply.ts: what arrives;
-// access.ts: who may have and change what; kinds/*: what a unit is; wakes.ts: wakes after the rows they name;
-// tombstones.ts; receipts.ts) – on the mesh methods sync.have, sync.units, sync.seen and sync.wakes, open to every link
+// digest.ts: key ranges compared before states; access.ts: who may have and change what; kinds/*: what a unit is;
+// wakes.ts: wakes after the rows they name; tombstones.ts; receipts.ts) – on the mesh methods sync.have, sync.units,
+// sync.digest, sync.seen and sync.wakes, open to every link
 // (access decides by user, never by link). It runs while the numbers island knows this device and at least one other;
 // before (no numbers yet) it waits and says so once.
 // P6b: secrets, settings, the side pane, plan readings and logins, the data files' manifest and the push subscriptions
@@ -38,6 +39,7 @@ import { noteMove } from '../../agents/move.ts';
 import { SHARE_METHOD, ShareSync } from './share.ts';
 import { HAVE_METHOD, SEEN_METHOD, SyncEngine, UNITS_METHOD } from './engine.ts';
 import { receiveHave, receiveSeen, receiveUnits } from './apply.ts';
+import { answerDigest, DIGEST_METHOD } from './digest.ts';
 import { syncKinds } from './kinds/index.ts';
 import { servePiece, type WatcherTap } from './kinds/files.ts';
 import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
@@ -114,6 +116,7 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
   register(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from), EVERY_LINK);
   register(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from), EVERY_LINK);
   register(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from), EVERY_LINK);
+  register(DIGEST_METHOD, (params, from) => answerDigest(engine, params, from), EVERY_LINK); // ranges before states (digest.ts; whole links only, it decides)
   register(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from), ['ceo']); // one company's devices only
   register(WAKES_METHOD, async (params, from) => wakes.receive(params, from), EVERY_LINK);
   register('sync.file', (params, from) => servePiece(s, params, from)); // the data files' and stored files' pieces (kinds/files.ts)

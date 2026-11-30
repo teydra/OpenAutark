@@ -14,6 +14,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { SyncEngine, HAVE_METHOD, SEEN_METHOD, UNITS_METHOD } from '../../../src/runtime/devices/sync/engine.ts';
 import { receiveHave, receiveSeen, receiveUnits } from '../../../src/runtime/devices/sync/apply.ts';
+import { answerDigest, DIGEST_METHOD } from '../../../src/runtime/devices/sync/digest.ts';
 import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/kinds/index.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
@@ -153,6 +154,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
   handlers.set(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from));
   handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));
+  handlers.set(DIGEST_METHOD, async (params, from) => answerDigest(engine, params, from));
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from));
   handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));

@@ -5,7 +5,8 @@
 // (settings.ts), the side pane's spaces (tabs.ts), plan readings and logins (plans.ts, logins.ts), the data files' manifest
 // (files.ts), push subscriptions and their keys (push.ts) – so the engine has one way to stamp, select, send and apply
 // them all. A kind's merge rule lives in its write (Written 'kept').
-// Owns: the kind contract and the wire form of a unit. Never: versions, vectors or access (units.ts, vector.ts, access.ts).
+// Owns: the kind contract, the wire form of a unit and how units are cut into calls. Never: versions, vectors or access
+// (units.ts, vector.ts, access.ts).
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { EventName } from '../../../../shared/api/events.ts';
@@ -54,8 +55,15 @@ export interface Kind {
   compared?(state: State): unknown;
   /** Whether the unit is here at all (a row that stays here still is). */
   has(key: string): boolean;
-  /** Every key here – the first stamping of what was here before the sync. */
+  /** Every key here not stamped yet (at least those; local.ts checks) – the first stamping of what was here before the sync. */
   keys(): string[];
+  /**
+   * A kind with many units (the agents' records): its units never stamped, as slices of their states read in bulk – set up
+   * when called (before the kind listens), read as iterated, stamped in the background (local.ts); the kind itself must
+   * tell a change made meanwhile from what was there (the record: its look starts where this ends). Default: `keys` and
+   * `read` per key, stamped before the kind listens.
+   */
+  existing?(): Iterable<Existing[]>;
   /**
    * Writes a change that won here; true when a reference it names is not here yet (it was left out); 'kept' when the
    * kind's merge rule kept (part of) what was here – what is here now then travels back as this device's own change, to
@@ -79,6 +87,27 @@ export interface Kind {
   /** Units this state names that go first (a stored file's row before the row that names it). */
   along?(state: State): Array<{ kind: string; key: string }>;
 }
+
+/** Characters of one call (the channel takes frames up to 8 MiB). */
+const MAX_CALL = 1_000_000;
+
+/** Units split into calls of at most MAX_CALL characters, in their order. */
+export function chunks(wires: Wire[]): Wire[][] {
+  const out: Wire[][] = [];
+  let current: Wire[] = [];
+  let size = 0;
+  for (const wire of wires) {
+    const length = JSON.stringify(wire).length;
+    if (current.length && size + length > MAX_CALL) { out.push(current); current = []; size = 0; }
+    current.push(wire);
+    size += length;
+  }
+  if (current.length) out.push(current);
+  return out;
+}
+
+/** A unit from before the sync, for its first stamping. */
+export interface Existing { key: string; state: State }
 
 /** A local change of a unit, as the engine hears it. */
 export type Changed = (kind: string, key: string, gone?: boolean) => void;

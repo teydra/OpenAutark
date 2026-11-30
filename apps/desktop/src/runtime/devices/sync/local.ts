@@ -1,5 +1,6 @@
 // This device's own changes in the version-vector sync (identity-sync §3.5, P6; split out of engine.ts): what was here
-// before the sync is stamped at 0 (any real change wins over it) – the kinds read through the keychain one unit at a time,
+// before the sync is stamped at 0 (any real change wins over it), slice by slice with a block of counters each, a kind
+// with many units in the background (stampExisting) – the kinds read through the keychain one unit at a time,
 // outside a transaction –; a local change whose state changed takes this device's next stamp (numbers.next) and an t
 // past the one it replaces and is put on its way (engine push); one that changed nothing that travels – also the echo of
 // a write from another device – stamps nothing. A unit of a keychain kind is looked at one change at a time.
@@ -8,30 +9,80 @@
 import type { Self } from './access.ts';
 import type { SyncEngine } from './engine.ts';
 import { hashOf } from './units.ts';
-import type { Kind, State, Wire } from './kinds/kind.ts';
+import { sourceOf, stampOf } from '../../../shared/stamp.ts';
+import type { Existing, Kind, State, Wire } from './kinds/kind.ts';
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 /** Per engine and unit of a keychain kind: its change being looked at (one at a time). */
 const lookings = new WeakMap<SyncEngine, Map<string, Promise<void>>>();
 
-/** Stamps what was here before the sync (at 0: any real change wins over it), so it travels like the rest. */
-export function stampExisting(engine: SyncEngine): void {
-  const self = engine.self();
-  if (!self) return;
-  for (const kind of engine.kinds.values()) {
-    if (kind.async) continue; // stampLater
-    try {
-      for (const missing of unstamped(engine, kind)) {
-        engine.s.db.tx(() => {
-          for (const key of missing) {
-            const state = kind.read(key) as State | undefined;
-            if (state) stampAtZero(engine, kind, key, state, self);
-          }
-        });
+/**
+ * Stamps what was here before the sync (at 0: any real change wins over it), so it travels like the rest – slice by slice:
+ * a slice's states read, hashed, then stamped in one transaction with a block of this device's counters (numbers.atLeast
+ * raises it once) and one statement. The kinds read per key are stamped at once, before they listen – their events may
+ * name units that did not change (settings.updated names them all), which must find a version then; a kind with many
+ * units reads them in bulk (Kind.existing – it tells its own changes apart) in the background, the runtime getting its turn
+ * between slices. company-2's first start (423,000 units) took 352 s in one blocking loop of a dozen statements per unit.
+ */
+export async function stampExisting(engine: SyncEngine, done: () => void = () => {}): Promise<void> {
+  try {
+    if (!engine.self()) return;
+    const bulk = [...engine.kinds.values()].flatMap((kind) => (kind.existing && !kind.async ? [{ kind, slices: kind.existing() }] : [])); // set up now: before the kinds listen
+    stampNow(engine);
+    for (const { kind, slices } of bulk) {
+      try {
+        for (const slice of slices) {
+          if (!stampSlice(engine, kind, slice)) return;
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      } catch (error) {
+        engine.s.log.warn('sync units not stamped', { kind: kind.name, error: errorText(error) });
       }
-    } catch (error) {
-      engine.s.log.warn('sync units not stamped', { kind: kind.name, error: errorText(error) });
     }
+  } finally {
+    done(); // synchronously when nothing went in bulk
+  }
+}
+
+/**
+ * The kinds without bulk slices, at once – each link-up looks again: a row written without its event travels too (a kind
+ * with bulk slices sees its own changes, Kind.existing; what its first stamping left is stamped at the next start).
+ */
+export function stampNow(engine: SyncEngine): void {
+  for (const kind of engine.kinds.values()) {
+    if (kind.async || kind.existing) continue;
+    try { for (const slice of slicesOf(engine, kind)) if (!stampSlice(engine, kind, slice)) return; } catch (error) { engine.s.log.warn('sync units not stamped', { kind: kind.name, error: errorText(error) }); }
+  }
+}
+
+/** One slice stamped at 0 in one transaction; false when this device has no number (any more). */
+function stampSlice(engine: SyncEngine, kind: Kind, slice: Existing[]): boolean {
+  const self = engine.self(); // per slice: a number that moved meanwhile (lists.ts) stamps the rest under the new one
+  if (!self) return false;
+  const hashes = slice.map(({ key, state }) => [key, hashOf(kind.compared ? kind.compared(state) : state)] as const);
+  engine.s.db.tx(() => {
+    const from = engine.numbers.counter(self.user.n);
+    const last = stampOf({ user: self.user.n, device: self.device.n, counter: from + hashes.length });
+    engine.numbers.atLeast(last); // the block of counters, durable with the units it stamps
+    engine.units.putExisting(kind.name, sourceOf(last)!, from, hashes);
+    engine.vectors.note(self.device.n, last);
+  });
+  return true;
+}
+
+/** How many units one slice of the first stamping holds. */
+export const SLICE = 2000;
+
+/** The units of `kind` never stamped, in slices of their states: its keys, those without a version, each read. */
+function* slicesOf(engine: SyncEngine, kind: Kind): Generator<Existing[]> {
+  const keys = kind.keys();
+  for (let index = 0; index < keys.length; index += SLICE) {
+    const slice: Existing[] = [];
+    for (const key of engine.units.missing(kind.name, keys.slice(index, index + SLICE))) {
+      const state = kind.read(key) as State | undefined;
+      if (state) slice.push({ key, state });
+    }
+    if (slice.length) yield slice;
   }
 }
 
@@ -61,8 +112,8 @@ export async function stampLater(engine: SyncEngine): Promise<void> {
 function unstamped(engine: SyncEngine, kind: Kind): string[][] {
   const keys = kind.keys();
   const out: string[][] = [];
-  for (let index = 0; index < keys.length; index += 2000) {
-    const missing = engine.units.missing(kind.name, keys.slice(index, index + 2000));
+  for (let index = 0; index < keys.length; index += SLICE) {
+    const missing = engine.units.missing(kind.name, keys.slice(index, index + SLICE));
     if (missing.length) out.push(missing);
   }
   return out;

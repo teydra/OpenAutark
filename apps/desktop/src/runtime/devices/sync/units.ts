@@ -3,8 +3,10 @@
 // here (`h`). The state lives in its own table (rows, numbers …): this is only "which change of it do I hold". A new local
 // change takes the next stamp of this device (numbers.next) and an `at` past the old one, so it wins over every version
 // it replaces; one that arrives is kept with its own stamp. Selection for a linked device: every unit whose stamp's
-// counter is past that device's vector entry for the stamp's source. Tombstones go when every device's vector passed them
-// (6d, vector.ts decides who counts).
+// counter is past that device's vector entry for the stamp's source (in change order, migration 125's index; within a key
+// range for digest.ts, whose ranges read keys with their hashes in key order). What was here before the sync is stamped
+// in one statement per slice (putExisting). Tombstones go when every device's vector passed them (6d, vector.ts decides
+// who counts).
 // Owns: sync_units. Never: reads or writes a unit's state, decides access, or sends anything.
 
 import { createHash } from 'node:crypto';
@@ -14,6 +16,8 @@ import type { Vector } from './vector.ts';
 
 /** A unit's version as kept here. */
 export interface Version { v: Stamp; at: number; gone: boolean; h: string }
+/** Keys of one kind after `lo` up to and with `hi` (null: to the end) – in the order SQLite sorts text, alike on every device. */
+export interface Range { lo: string; hi: string | null }
 /** A unit's place in the index. */
 export interface Indexed extends Version { kind: string; key: string }
 
@@ -63,18 +67,42 @@ export class Units {
   }
 
   /**
+   * The first stamping of units never stamped (local.ts): each [key, hash] at 0 with the stamps `src`.(from+1),
+   * `src`.(from+2) … in one statement; a unit stamped meanwhile keeps its version (that stamp stays unused).
+   */
+  putExisting(kind: string, src: string, from: number, hashes: ReadonlyArray<readonly [string, string]>): void {
+    if (!hashes.length) return;
+    this.db.run(
+      `INSERT INTO sync_units (kind, key, v, src, c, at, gone, h)
+       SELECT ?1, json_extract(j.value, '$[0]'), ?2 || '.' || (CAST(?3 AS INTEGER) + j.key + 1), ?2, CAST(?3 AS INTEGER) + j.key + 1, 0, 0, json_extract(j.value, '$[1]')
+         FROM json_each(?4) AS j WHERE true
+       ON CONFLICT(kind, key) DO NOTHING`,
+      [kind, src, from, JSON.stringify(hashes)],
+    );
+  }
+
+  /**
    * One page of `kind`'s units the vector `seen` does not cover (stamp counter past its entry for the stamp's source),
    * after `after` (the last unit of the page before), in the order they changed (time, then source and counter – what
-   * was here before the sync in the order it was stamped, which is the order it was made).
+   * was here before the sync in the order it was stamped, which is the order it was made); only keys in `range` when given.
    */
-  lacking(kind: string, seen: Vector, after?: Indexed, limit = PAGE): Indexed[] {
+  lacking(kind: string, seen: Vector, after?: Indexed, limit = PAGE, range?: Range): Indexed[] {
     const from = after ? [after.at, sourceOf(after.v) ?? '', parseStamp(after.v)?.counter ?? 0, after.key] : [-1, '', 0, ''];
+    const within = !range ? '' : range.hi === null ? ' AND key > ?' : ' AND key > ? AND key <= ?';
+    const bounds = !range ? [] : range.hi === null ? [range.lo] : [range.lo, range.hi];
     return this.db.all<Row>(
       `SELECT kind, key, v, at, gone, h FROM sync_units
-        WHERE kind = ? AND (at, src, c, key) > (?, ?, ?, ?) AND c > COALESCE(json_extract(?, '$."' || src || '"'), 0)
+        WHERE kind = ?${within} AND (at, src, c, key) > (?, ?, ?, ?) AND c > COALESCE(json_extract(?, '$."' || src || '"'), 0)
         ORDER BY at, src, c, key LIMIT ?`,
-      [kind, ...from, JSON.stringify(seen), limit],
+      [kind, ...bounds, ...from, JSON.stringify(seen), limit],
     ).map(toIndexed);
+  }
+
+  /** `kind`'s units in `range` in key order: each key with its content hash ('' for a removal) and version – what digest.ts compares. */
+  inRange(kind: string, range: Range): Array<{ key: string; h: string; v: Stamp; at: number }> {
+    return range.hi === null
+      ? this.db.all('SELECT key, h, v, at FROM sync_units WHERE kind = ? AND key > ? ORDER BY key', [kind, range.lo])
+      : this.db.all('SELECT key, h, v, at FROM sync_units WHERE kind = ? AND key > ? AND key <= ? ORDER BY key', [kind, range.lo, range.hi]);
   }
 
   /** The tombstones (removals still indexed), oldest first. */

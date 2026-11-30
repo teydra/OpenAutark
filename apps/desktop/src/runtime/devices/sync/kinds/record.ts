@@ -4,7 +4,10 @@
 // tool call of the same run and a minimal runs row – ledger-wire.ts). A device that runs the agent (its lease, the agents
 // row's device) writes its record; every CEO user's PC holds it, and a member's device the record of an agent the company
 // moved there (access.ts). A local change is seen by the record's change counter (`changed`, raised by the table's
-// triggers on every insert and update): what passed the last look is a change, looked at every LOOK_MS. Two devices' work
+// triggers on every insert and update): what passed the last look is a change, looked at every LOOK_MS; the counter looked
+// at last is kept, so a restart looks on from there, and what was here before the sync is stamped once, in bulk slices of
+// rows read in the table's order (`existing`, up to the counter the look starts from). Its content hash is the entry's row
+// alone (`compared`): what two devices compare by digest (digest.ts) is the entry, not where its originals are. Two devices' work
 // merges by id: an arriving entry under an id that holds another entry here (two devices ran the agent while they could
 // not reach each other) moves this device's entry aside – the next free id and order of its thread – where it travels as a
 // change of its own, and an entry at the same place in the thread moves to the end; nothing is dropped, and the agent
@@ -19,11 +22,17 @@ import { blobIdsOf } from '../../../context/ledger/originals.ts';
 import { DevicesRepo } from '../../repo.ts';
 import { needBlob } from '../blobs.ts';
 import { homeElsewhere } from '../home.ts';
-import { COLUMNS, originalsIn, originalsOf, putOriginals, rerouted, sameItem, SELECT, validRow, type LocalRow, type WireRow } from '../ledger-wire.ts';
-import type { Changed, Ctx, Kind, State } from './kind.ts';
+import { COLUMNS, originalsIn, originalsOf, putOriginals, rerouted, sameItem, SELECT, validRow, wireOf, type LocalRow, type WireRow } from '../ledger-wire.ts';
+import { KvRepo } from '../../../store/kv.ts';
+import type { Changed, Ctx, Existing, Kind, State } from './kind.ts';
 
 /** How often the record's change counter is looked at. */
 export const LOOK_MS = 1000;
+/** kv: the change counter up to which every entry is stamped or looked at – kept once the first stamping is complete. */
+const MARK_NS = 'sync.record';
+const MARK_KEY = 'mark';
+/** Entries per slice of the first stamping. */
+const SLICE = 2000;
 
 /** The line an agent reads at its next turn (agents/move.ts noteMove, passed by service.ts; tests record it). */
 export type Note = (s: RuntimeServices, agentId: string, text: string) => void;
@@ -99,11 +108,30 @@ export function recordKind(s: RuntimeServices, note?: Note): Kind {
       arrived.clear();
     });
   };
+  const kv = new KvRepo(db);
+  const kept = () => kv.get<number>(MARK_NS, MARK_KEY);
+  /** The highest change counter the first stamping covers: fixed by whichever comes first, the stamping or the look. */
+  let top: number | undefined;
+  const firstTop = () => (top ??= Number(db.get<{ n: number | null }>('SELECT MAX(changed) AS n FROM context_items')?.n ?? 0));
+  /** The entries never stamped up to `upTo`, in slices of their rows (read in the table's order); then the mark is kept. */
+  function* slices(upTo: number): Generator<Existing[]> {
+    for (let after = -1; ;) {
+      const rows = db.all<LocalRow & { r: number }>(
+        `SELECT rowid AS r, ${SELECT} FROM context_items c WHERE rowid > ? AND changed <= ?
+           AND NOT EXISTS (SELECT 1 FROM sync_units u WHERE u.kind = 'record' AND u.key = c.agent_id || '/' || c.conversation_id || '/' || c.item_id)
+         ORDER BY rowid LIMIT ?`, [after, upTo, SLICE]);
+      if (!rows.length) break;
+      after = Number(rows[rows.length - 1].r);
+      yield rows.map((local) => ({ key: keyOf(local), state: { row: wireOf(local) } as unknown as State })); // the row is what is compared
+    }
+    kv.set(MARK_NS, MARK_KEY, Math.max(upTo, mark), s.clock.now()); // every entry up to it stamped, every later change looked at
+  }
   const look = () => {
     if (!changed) return;
     try {
       const rows = db.all<{ agent_id: string; conversation_id: string; item_id: string; changed: number }>('SELECT agent_id, conversation_id, item_id, changed FROM context_items WHERE changed > ? ORDER BY changed LIMIT 2000', [mark]);
       for (const row of rows) { mark = Math.max(mark, Number(row.changed)); changed('record', keyOf(row)); }
+      if (rows.length && kept() !== undefined) kv.set(MARK_NS, MARK_KEY, mark, s.clock.now()); // a restart looks on from here
       if (rows.length === 2000) queueMicrotask(look); // more: the next slice at once
     } catch (error) { s.log.warn('record changes not looked at', { error: errorText(error) }); }
   };
@@ -117,11 +145,16 @@ export function recordKind(s: RuntimeServices, note?: Note): Kind {
       const originals = originalsOf(db, [row]);
       return { row, ...(originals.items.length || originals.runs.length ? { originals } : {}) } as unknown as State;
     },
+    // What counts is the entry itself: its originals ride along (a missing one is fetched when needed, ledger-fetch.ts), and a
+    // copy's run status ('unknown' while it runs on its PC) or a run item that took a new id is no change – nor a digest's difference.
+    compared: (state) => state.row,
     has: (key) => Boolean(rowAt(db, key)),
     // Only the entries not stamped yet (a record holds hundreds of thousands): the sync stamps them at 0.
     keys: () => db.all<{ key: string }>(
       `SELECT c.agent_id || '/' || c.conversation_id || '/' || c.item_id AS key FROM context_items c
         WHERE NOT EXISTS (SELECT 1 FROM sync_units u WHERE u.kind = 'record' AND u.key = c.agent_id || '/' || c.conversation_id || '/' || c.item_id)`).map((row) => row.key),
+    // The first stamping in bulk; once it is complete (the mark is kept) every change is the look's.
+    existing: () => (kept() !== undefined ? [] : slices(firstTop())),
     write: (key, state, ctx: Ctx) => {
       const row = state.row as WireRow;
       if (!validRow(row) || keyOf(row) !== key) throw new Error('not a record entry');
@@ -145,7 +178,7 @@ export function recordKind(s: RuntimeServices, note?: Note): Kind {
     emit: () => {},
     listen: (on: Changed) => {
       changed = on;
-      mark = Number(db.get<{ n: number | null }>('SELECT MAX(changed) AS n FROM context_items')?.n ?? 0); // what was here is stamped at attach
+      mark = kept() ?? firstTop(); // a restart looks on from its last look; the first start from where its stamping ends
       const timer = setInterval(look, LOOK_MS);
       (timer as { unref?: () => void }).unref?.();
       lookers.set(db, look);

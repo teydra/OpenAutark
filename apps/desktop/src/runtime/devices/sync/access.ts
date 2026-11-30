@@ -8,7 +8,8 @@
 // phone or browser keeps a window (recent lines, open tasks, people, devices) – older lines come by RPC (P8).
 // `claimable`: a device that holds only part of what the receiver may have claims only its own sources ("with these you
 // have everything I have" would hand the receiver an incomplete vector otherwise): a phone its own device's, a member's
-// device its user's. `taken`: what arrives from a member's device is checked here like a line from their phone – their
+// device its user's. `whole`: two CEO users' PCs, where a digest may stand for a state (digest.ts). `taken`: what arrives
+// from a member's device is checked here like a line from their phone – their
 // own lines, chats they started with company agents, their tasks (employee.ts takenFrom) – and a user or device entry
 // only when it is new or the sender renames itself (§3.2 Authority: roles, managers and removals only from a CEO user).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is translated on the
@@ -47,6 +48,14 @@ export const windowed = (device: DeviceEntry): boolean => device.kind !== 'pc';
 /** A unit as employee.ts reads it (a row as it travels). */
 interface RowUnit { t: string; id: string; row?: State; gone?: true }
 const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wire.k, id: wire.id, row: wire.s } : { t: wire.k, id: wire.id, gone: true });
+
+/**
+ * A whole link: two CEO users' PCs of one company – each holds every unit as it is (no window, no person's terms, no
+ * origin marks, no other company's numbers). Only there may a digest stand for a unit's state (digest.ts).
+ */
+export function whole(a: Side, b: Peer | Side): boolean {
+  return !windowed(a.device) && !windowed(b.device) && !(b as Peer).foreign && !(b as Peer).asMember && ceo(a.user) && ceo(b.user);
+}
 
 /** Which sources a claim from `from` to `to` may cover (see the header). */
 export function claimable(from: Side, to: Side): (source: string) => boolean {

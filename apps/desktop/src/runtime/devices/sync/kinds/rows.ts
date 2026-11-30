@@ -31,6 +31,15 @@ const FILE_ID = /\b[a-f0-9]{64}\b/g;
 /** The stored files a value names (their rows go first). */
 export const filesIn = (value: unknown): string[] => [...new Set(JSON.stringify(value ?? null).match(FILE_ID) ?? [])];
 
+/**
+ * The keys of a table's rows that have no version yet, in the order they were made – the anti-join reads the key's index,
+ * not the rows (each link-up looks again: a row written without its event travels too).
+ */
+function unstamped(s: RuntimeServices, name: string, key: string): string[] {
+  return s.db.all<{ id: unknown; r: number }>(`SELECT ${key} AS id, rowid AS r FROM ${name} t WHERE NOT EXISTS (SELECT 1 FROM sync_units u WHERE u.kind = ? AND u.key = t.${key})`, [name])
+    .sort((a, b) => a.r - b.r).map((row) => String(row.id));
+}
+
 function rowKind(s: RuntimeServices, table: Table): Kind {
   const key = table.key ?? 'id';
   const kind: Kind = {
@@ -38,7 +47,7 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     read: (id) => readRow(s, table, id, selfId(s.db)),
     compared: (state) => compared(table, state as Row),
     has: (id) => Boolean(s.db.get(`SELECT 1 FROM ${table.name} WHERE ${key} = ?`, [id])),
-    keys: () => s.db.all<{ id: string }>(`SELECT ${key} AS id FROM ${table.name} ORDER BY rowid`).map((row) => String(row.id)),
+    keys: () => unstamped(s, table.name, key),
     write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first }, existed) : upsert(s.db, table.name, state as Row, [key])),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
     emit: (id, ctx, existed) => table.emit(id, { s: ctx.s, first: ctx.first }, existed),

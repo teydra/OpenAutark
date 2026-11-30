@@ -6,7 +6,9 @@
 //   does not cover, kind by kind in the fixed order (users, devices, the tables in reference order, read marks), and last
 //   its claim – its vector as it stood when the selection began. The receiver raises its own vector by the claim
 //   (apply.ts), so "from u.d I have everything up to c" stays true: a batch cut by a crash or a lost link raises nothing,
-//   and the next link-up sends again from the vector (an equal version is skipped).
+//   and the next link-up sends again from the vector (an equal version is skipped). A kind with more than a leaf of units
+//   from before the sync goes by digests of key ranges first on a whole link (digest.ts): what the other holds the same
+//   stays here, only the rest's states travel – company-2's first link-up after the update moves 0.7 MB instead of 690.
 // - Once that claim arrived the link is steady: every later push carries the claim of the moment it was gathered – all
 //   changes up to it went into this queue before it, in order.
 // - Every answer carries the receiver's vector: the receipt. A device's vector covering a stamp means the change is there
@@ -22,14 +24,15 @@ import type { Numbers } from '../../numbers/types.ts';
 import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
 import { DevicesRepo } from '../repo.ts';
 import { linkOf, selfId } from './home.ts';
-import { claimable, mayHave, reached, shapeOut, windowed, type Self } from './access.ts';
-import { hashOf, Units, type Indexed } from './units.ts';
+import { claimable, mayHave, reached, shapeOut, whole, windowed, type Self } from './access.ts';
+import { hashOf, PAGE, Units, type Indexed, type Range } from './units.ts';
+import { LEAF, reconcile } from './digest.ts';
 import { covers, deviceOfSource, only, Vectors, type Vector } from './vector.ts';
 import { sourceOf } from '../../../shared/stamp.ts';
-import type { Kind, Peer, State, Wire } from './kinds/kind.ts';
+import { chunks, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { attachBackfill, backfill, backfillRecords } from './backfill.ts';
 import { Gossip } from './gossip.ts';
-import { changed, stampExisting, stampLater, unitOf } from './local.ts';
+import { changed, stampExisting, stampLater, stampNow, unitOf } from './local.ts';
 import { takeLists } from './lists.ts';
 import { LINKED_NS } from './health.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -38,8 +41,6 @@ export { SEEN_METHOD, TELL_MS } from './gossip.ts';
 
 /** How long local changes gather before they go (one call per device, each unit once in its latest state). */
 export const FLUSH_MS = 300;
-/** Characters of one call (the channel takes frames up to 8 MiB). */
-const MAX_CALL = 1_000_000;
 /** Rounds of sending failed units again on one link (retry) before its next link-up brings them. */
 export const RETRIES = 5;
 
@@ -72,21 +73,6 @@ export interface Link {
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
-/** Splits units into calls of at most MAX_CALL characters. */
-function chunks(wires: Wire[]): Wire[][] {
-  const out: Wire[][] = [];
-  let current: Wire[] = [];
-  let size = 0;
-  for (const wire of wires) {
-    const length = JSON.stringify(wire).length;
-    if (current.length && size + length > MAX_CALL) { out.push(current); current = []; size = 0; }
-    current.push(wire);
-    size += length;
-  }
-  if (current.length) out.push(current);
-  return out;
-}
-
 /** `retry`: the pace of sending failed units again (tests make it quick). */
 export interface EngineOptions { flushMs?: number; tellMs?: number; retry?: Pace }
 
@@ -117,6 +103,9 @@ export class SyncEngine {
   epoch = 0;
   /** Passing the vectors on (gossip.ts). */
   readonly gossip: Gossip;
+  /** The first stamping (attach): what arrives waits for it, so every unit here has its version before another's is compared. */
+  stamped: Promise<void> = Promise.resolve();
+  private stamping = false;
   private readonly flushMs: number;
   private readonly retryPace: Pace;
   private flushing?: ReturnType<typeof setTimeout>;
@@ -173,9 +162,10 @@ export class SyncEngine {
 
   // ---------------------------------------------------------------- local changes
 
-  /** Stamps what was not stamped yet, then listens to every kind's events; returns the off switch. */
+  /** Stamps what was not stamped yet, listens to every kind's events; returns the off switch. */
   attach(): () => void {
-    this.stampExisting();
+    this.stamping = true; // what was here before the sync (local.ts: the kinds read per key now, a kind with many in the background)
+    this.stamped = stampExisting(this, () => { this.stamping = false; }); // done at once when nothing goes in bulk: no link-up waits then
     void this.stampLater();
     const changed = (kind: string, key: string, gone?: boolean) => this.changed(kind, key, gone);
     const offs: Array<() => void> = [];
@@ -193,8 +183,7 @@ export class SyncEngine {
     return () => { for (const off of offs) off(); };
   }
 
-  /** Stamps what was here before the sync (local.ts); the keychain kinds follow in `stampLater`. */
-  stampExisting(): void { stampExisting(this); }
+  /** The keychain kinds' first stamping (local.ts). */
   stampLater(): Promise<void> { return stampLater(this); }
   /** A local change of a unit (a service event): stamped and on its way when its state changed (local.ts). */
   changed(kindName: string, key: string, gone = false): void { changed(this, kindName, key, gone); }
@@ -269,9 +258,12 @@ export class SyncEngine {
   private async linkUp(link: Link, first: Self): Promise<void> {
     let self = first;
     try {
-      this.stampExisting(); // a row written without its event since (a repair, an import) travels too
-      // What this link-up covers: this device's vector as it begins (taken before anything waits) – the claim it ends with,
-      // and what counts as history for a device that never synced (it is read there and wakes nobody).
+      // What counts as history for a device that never synced (read there, waking nobody): what was here before the sync (at
+      // 0) and what this device held as the link-up began, before anything waits.
+      let start = this.own(self);
+      if (this.stamping) await this.stamped; // the first start's stamping: what was here before the sync belongs to this link-up
+      stampNow(this); // a row written without its event since (a repair, an import) travels too
+      // What this link-up covers – the claim it ends with: this device's vector now.
       let before = this.own(self);
       let claim = only(before, claimable(this.toward(self, link.peer), link.peer));
       const stamping = this.stampLater(); // the kinds read through the keychain (secrets): after the snapshot, before their pages
@@ -281,7 +273,7 @@ export class SyncEngine {
       if (this.epoch !== epoch) { // here or by the other side's call
         self = this.self() ?? self;
         link.peer = this.peer(link.peer.id) ?? link.peer;
-        before = this.own(self);
+        start = before = this.own(self);
         claim = only(before, claimable(this.toward(self, link.peer), link.peer));
       }
       const have = link.peer.foreign ? { seen: this.vectors.of(this.holdsOf(link.peer, self)) } : { seen: this.own(self), all: this.vectors.all() };
@@ -291,23 +283,13 @@ export class SyncEngine {
       await stamping;
       const fresh = Object.keys(link.theirs).every((source) => deviceOfSource(source) === link.peer.device.n);
       const pairedAt = new DevicesRepo(this.s.db).get(link.peer.id)?.pairedAt ?? Infinity;
-      const history = (unit: Indexed) => fresh && unit.at <= pairedAt && covers(before, unit.v);
+      const history = (unit: Indexed) => fresh && unit.at <= pairedAt && (unit.at === 0 || covers(start, unit.v));
       for (const kind of this.order) {
-        for (let after: Indexed | undefined; link.alive;) {
-          const page = this.units.lacking(kind, link.theirs, after);
-          if (!page.length) break;
-          after = page[page.length - 1];
-          const picked = page.filter((unit) => {
-            const key = `${unit.kind}/${unit.key}`;
-            if (link.pushed.get(key) === unit.v) return false; // it went live already
-            const abroad = this.fromAbroad.get(key);
-            if (abroad?.v === unit.v && abroad.peer === link.peer.id) return false; // that company's own change, kept here
-            if (link.pending.get(key)?.v === unit.v) link.pending.delete(key); // it goes with this page, not again with the next push
-            return true;
-          });
-          const wires = (await Promise.all(picked.map((unit) => this.wireOf(unit, self, history(unit))))).flat();
-          if (wires.length) await this.enqueue(link, () => this.post(link, self, wires));
-        }
+        const first = link.alive ? this.units.lacking(kind, link.theirs) : [];
+        const send = (range?: Range, keys?: ReadonlySet<string>) => this.sendLacking(link, self, kind, history, range?.lo || range?.hi ? range : undefined, keys);
+        // More than a leaf of what was here before the sync: the other may hold it already – digests before states (digest.ts).
+        if (first.length > LEAF && first[LEAF].at === 0 && whole(self, link.peer)) await reconcile(this, link, kind, send);
+        else if (first.length) await send();
       }
       await this.enqueue(link, () => this.post(link, self, [], claim));
       link.steady = true;
@@ -324,6 +306,26 @@ export class SyncEngine {
       if (link.alive || this.links.get(link.peer.id) === link) this.s.log.info('link-up not complete', { peer: link.peer.id, error: errorText(error) });
       this.broke(link, error); // whatever stopped it (a failed call or a fault here): this link is done, the next starts from the vectors
       link.settle(false);
+    }
+  }
+
+  /** The units of `kind` (in `range`, of `keys`) `link`'s vector lacks, page by page – but what went live already or is another company's own change kept here. */
+  private async sendLacking(link: Link, self: Self, kind: string, history: (unit: Indexed) => boolean, range?: Range, keys?: ReadonlySet<string>): Promise<void> {
+    for (let after: Indexed | undefined; link.alive;) {
+      const page = this.units.lacking(kind, link.theirs, after, PAGE, range);
+      if (!page.length) break;
+      after = page[page.length - 1];
+      const picked = page.filter((unit) => {
+        if (keys && !keys.has(unit.key)) return false; // the other holds it the same (digest.ts)
+        const key = `${unit.kind}/${unit.key}`;
+        if (link.pushed.get(key) === unit.v) return false; // it went live already
+        const abroad = this.fromAbroad.get(key);
+        if (abroad?.v === unit.v && abroad.peer === link.peer.id) return false; // that company's own change, kept here
+        if (link.pending.get(key)?.v === unit.v) link.pending.delete(key); // it goes with this page, not again with the next push
+        return true;
+      });
+      const wires = (await Promise.all(picked.map((unit) => this.wireOf(unit, self, history(unit))))).flat();
+      if (wires.length) await this.enqueue(link, () => this.post(link, self, wires));
     }
   }
 

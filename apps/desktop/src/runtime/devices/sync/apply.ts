@@ -6,7 +6,8 @@
 // A unit whose reference was not here is written again after the batch (it may have come in the same one). A unit that
 // cannot be applied is never dropped silently: it is answered as failed (the sender logs it), and the claim raises that
 // source only below it, so the next link-up brings it again. The claim raises this device's vector – only for the sources
-// the sender may vouch for (access.ts claimable). The answer is this device's vector: the sender's receipt.
+// the sender may vouch for (access.ts claimable). The answer is this device's vector: the sender's receipt. While the
+// first start's stamping runs, what arrives waits for it: a unit here has its version before another's is compared.
 // Kept from the row sync: a member's line that arrives from their device is delivered here like a line from their phone,
 // their task status change runs the task service's path (follow-ups, wakes), the agent the company moved to their device
 // takes its SYSTEM.md along (employee.ts takeSetup), and a device that joined retires its own untouched first-run Manager
@@ -43,9 +44,10 @@ function from(engine: SyncEngine, id: string): Peer {
 }
 
 /** 'sync.have': the other side's vector at its link-up (and the vectors it knows); answered with this device's. */
-export function receiveHave(engine: SyncEngine, params: unknown, id: string): { seen: Record<string, number>; all: Record<number, Record<string, number>> } {
+export async function receiveHave(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; all: Record<number, Record<string, number>> }> {
   const peer = from(engine, id);
   const value = (params ?? {}) as { seen?: unknown; all?: unknown };
+  await engine.stamped; // what was here before the sync has its version before the other's is compared with it
   const self = engine.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   if (peer.foreign) return { seen: engine.vectors.of(engine.holdsOf(peer, self)), all: {} }; // another company: what I hold of its stamps, nothing of ours mixed in
@@ -69,6 +71,7 @@ const outcomeOf = (written: Written): Outcome => (written === 'kept' ? 'kept' : 
 /** 'sync.units': units (applied when they win, then passed on) and, with a complete batch, the sender's claim. */
 export async function receiveUnits(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }> }> {
   const peer = from(engine, id);
+  await engine.stamped;
   const mine = engine.self();
   if (!mine) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const self = engine.toward(mine, peer);
