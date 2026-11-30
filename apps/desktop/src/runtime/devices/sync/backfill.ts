@@ -44,9 +44,36 @@ export function backfill(engine: SyncEngine, link: Link, chatIds?: readonly stri
   }
 }
 
-/** Listens for changed chats (made here or arrived): each member device linked here gets what it lacks of them. */
+/**
+ * P6c: an agent the company moved to a member's device (its row names that device) – its record goes there once per move
+ * (the agents unit's version marks the move): that device's vector covers the entries it could not have before.
+ */
+export function backfillRecords(engine: SyncEngine, link: Link): void {
+  const self = engine.self();
+  if (!self || self.user.role !== 'ceo' || link.peer.user.role === 'ceo' || !link.alive) return;
+  const kv = new KvRepo(engine.s.db);
+  let agents: Array<{ id: string; deviceId?: string }> = [];
+  try { agents = engine.s.org.list(); } catch { return; }
+  for (const agent of agents) {
+    if (agent.deviceId !== link.peer.id) continue;
+    const mark = `${link.peer.device.n}/record/${agent.id}/${engine.units.get('agents', agent.id)?.v ?? ''}`;
+    if (kv.get<boolean>(NS, mark)) continue;
+    const keys = engine.s.db.all<{ key: string }>(`SELECT agent_id || '/' || conversation_id || '/' || item_id AS key FROM context_items WHERE agent_id = ? ORDER BY conversation_id, "order"`, [agent.id]);
+    void Promise.all(keys.map(({ key }) => engine.unitOf('record', key)))
+      .then((wires) => engine.send(link, wires.filter((wire): wire is Wire => Boolean(wire))))
+      .then((ok) => { if (ok) kv.set(NS, mark, true, engine.s.clock.now()); });
+  }
+}
+
+/** Listens for changed chats and agents (made here or arrived): each member device linked here gets what it lacks of them. */
 export function attachBackfill(engine: SyncEngine): () => void {
-  return engine.s.bus.on('conversation.upserted', (chat) => {
-    for (const link of engine.links.values()) if (link.steady) backfill(engine, link, [chat.id]);
-  });
+  const offs = [
+    engine.s.bus.on('conversation.upserted', (chat) => {
+      for (const link of engine.links.values()) if (link.steady) backfill(engine, link, [chat.id]);
+    }),
+    engine.s.bus.on('agent.upserted', () => {
+      for (const link of engine.links.values()) if (link.steady) backfillRecords(engine, link);
+    }),
+  ];
+  return () => { for (const off of offs) off(); };
 }

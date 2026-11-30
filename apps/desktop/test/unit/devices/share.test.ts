@@ -80,10 +80,10 @@ test('22.11.2026: a catch-up in rhythm looks at no project folder – the whole 
 test('a link-up shares before the wakes (the logins came with its units)', async () => {
   const order: string[] = [];
   const parts: AfterParts = {
-    wakes: { resume: () => { order.push('wakes'); } }, ledger: { catchUp: async () => { order.push('ledger'); return true; } }, share: { catchUp: async () => { order.push('share'); } },
+    wakes: { resume: () => { order.push('wakes'); } }, forgets: { catchUp: async () => { order.push('forgets'); return true; } }, share: { catchUp: async () => { order.push('share'); } },
   };
   const run = afterLinkUp({ log: silentLog }, parts, () => true);
   run('B');
   await until(() => order.includes('wakes'));
-  assert.deepEqual(order, ['ledger', 'share', 'wakes']);
+  assert.deepEqual(order, ['forgets', 'share', 'wakes']);
 });

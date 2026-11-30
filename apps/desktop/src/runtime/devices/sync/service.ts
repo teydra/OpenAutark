@@ -8,7 +8,7 @@
 // P6b: secrets, settings, the side pane, plan readings and logins, the data files' manifest and the push subscriptions
 // with their keys are units too (kinds/*, one list in kinds/index.ts); 'sync.file' serves the files' pieces. Not units:
 // files.path (paths.ts) and tabs.position (positions.ts) – asked or light, never stored –, sync.roster and device.sibling
-// (roster.ts, P5 removes them), sync.live and sync.live.cancel (live.ts, presence), sync.ledger (ledger.ts) and
+// (roster.ts, P5 removes them), sync.live and sync.live.cancel (live.ts, presence), sync.ledger (ledger.ts: originals and forgets; the agents' records are units, kinds/record.ts) and
 // sync.share (share.ts). What they owe goes after a device's link-up of the units (`afterLinkUp`) – no rhythm, no cursor;
 // the waiting wakes go after the units' link-up (wakes.ts).
 // Owns: this wiring and the remaining catch-up order. Never: decides what a link carries (access.ts) or logs content.
@@ -31,8 +31,9 @@ import { CANCEL_METHOD, LIVE_METHOD, LiveSync, bindLiveSync } from './live.ts';
 import { chatLiveOf } from '../../chat/live.ts';
 import { cancelRunHere } from '../../rpc/handlers/org.ts';
 import { UPDATE_METHOD, serveUpdate } from './update.ts';
-import { LedgerSync } from './ledger.ts';
+import { flushers, receiveLedger } from './ledger.ts';
 import { LEDGER_METHOD } from './ledger-fetch.ts';
+import { dropForgets, owedForgets } from './ledger-forget.ts';
 import { noteMove } from '../../agents/move.ts';
 import { SHARE_METHOD, ShareSync } from './share.ts';
 import { HAVE_METHOD, SEEN_METHOD, SyncEngine, UNITS_METHOD } from './engine.ts';
@@ -60,8 +61,8 @@ const errorText = (error: unknown) => String((error as Error)?.message ?? error)
 export interface AfterParts {
   /** My devices as the roster carries them (P5 replaces it by the devices list). */
   roster?: Pick<RosterSync, 'linkUp'>;
-  /** The agents' records (until 6c makes them units). */
-  ledger?: Pick<LedgerSync, 'catchUp'>;
+  /** The prints of a "Forget permanently" owed to that PC (ledger-forget.ts; the records themselves are units, kinds/record.ts). */
+  forgets?: { catchUp(peer: string): Promise<unknown> };
   /** What an agent's home PCs keep the same (browser sign-ins awaited, home projects in the background). */
   share?: Pick<ShareSync, 'catchUp'>;
   /** The wakes that wait for that device (wakes.ts). */
@@ -69,7 +70,7 @@ export interface AfterParts {
 }
 
 /**
- * What follows a device's link-up of the units (engine onSteady), one run per device at a time: the roster, the records,
+ * What follows a device's link-up of the units (engine onSteady), one run per device at a time: the roster, the forgets owed,
  * an agent's browser sign-ins and home projects – before the wakes, a woken turn may open a page – and then the wakes
  * that wait for that device. A link that becomes steady again while one runs (a link swap) runs it once more after it; a
  * run whose link is gone ends before its next step. No rhythm and no cursor: each part sends what it owes from its own
@@ -82,7 +83,7 @@ export function afterLinkUp(s: Pick<RuntimeServices, 'log'>, parts: AfterParts, 
     running.set(peer, false);
     const steps: Array<() => Promise<unknown> | unknown> = [
       () => parts.roster?.linkUp(peer).catch((error: unknown) => s.log.warn('roster not exchanged', { peer, error: errorText(error) })),
-      () => parts.ledger?.catchUp(peer),
+      () => parts.forgets?.catchUp(peer),
       () => parts.share?.catchUp(peer).catch((error: unknown) => s.log.warn('homes not shared', { peer, error: errorText(error) })),
       () => parts.wakes?.resume(peer),
     ];
@@ -106,7 +107,8 @@ export function afterLinkUp(s: Pick<RuntimeServices, 'log'>, parts: AfterParts, 
 export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['register'], tap?: WatcherTap): { engine: SyncEngine; wakes: WakeHandOver; refresh(): void; stop(): void } | undefined {
   const numbers = s.numbers;
   if (!numbers) { s.log.warn('sync waits: the numbers island is not wired'); return undefined; }
-  const engine = new SyncEngine(s, numbers, syncKinds(s, numbers, { files: { tap } }));
+  const engine = new SyncEngine(s, numbers, syncKinds(s, numbers, { files: { tap }, note: noteMove }));
+  flushers.set(s.db, () => engine.flush()); // a leave: what changed in a record goes now (ledger.ts flushLedger)
   const wakes = new WakeHandOver(s, engine);
   engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers, (device) => { const kind = device.ref ? linkOf(new DevicesRepo(s.db).get(device.ref))?.kind : undefined; return kind !== 'employee' && kind !== 'employer'; }); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
   register(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from), EVERY_LINK);
@@ -143,12 +145,11 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
 export function startSync(input: SyncInput): Sync {
   const { s, mesh } = input;
   const units = startEngine(s, mesh.register.bind(mesh), input.tap);
-  const ledger = new LedgerSync(s, noteMove);
   const share = new ShareSync(s);
   const paths = new RemotePaths(s, units ? { item: (id) => units.engine.unitOf('files', id), take: (item, from) => receiveUnits(units.engine, { units: [item] }, from) } : undefined, PATH_OPS);
   const { add, revoke, selfInfo } = mesh;
   const roster = add && revoke && selfInfo ? new RosterSync(s, { register: mesh.register.bind(mesh), add: add.bind(mesh), revoke: revoke.bind(mesh), selfInfo: selfInfo.bind(mesh) }) : undefined;
-  mesh.register(LEDGER_METHOD, (params, from) => ledger.receive(params, from), ['ceo', 'employer']); // Konrad 26.11.2026: from my employer only its moved agents' records (ledger.ts)
+  mesh.register(LEDGER_METHOD, (params, from) => receiveLedger(s, params, from), ['ceo']); // originals fetched and forgets – the records are units (kinds/record.ts)
   mesh.register(SHARE_METHOD, (params, from) => share.receive(params, from), ['ceo']);
   mesh.register('files.path', (params, from) => paths.serve(params, from), EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
   mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo'], { floor: true }); // Update pressed on another own PC – also over an update-only link (floor.ts)
@@ -167,14 +168,14 @@ export function startSync(input: SyncInput): Sync {
   const refresh = () => {
     const linked = links(s.db).length > 0;
     if (linked && !detach) {
-      const offs = [ledger.attach(), share.attach(), ...(roster ? [roster.attach()] : []), ...(live ? [live.attach()] : [])];
+      const offs = [share.attach(), ...(roster ? [roster.attach()] : []), ...(live ? [live.attach()] : [])];
       detach = () => { for (const off of offs) off(); };
     } else if (!linked && detach) {
       detach();
       detach = undefined;
     }
   };
-  const after = afterLinkUp(s, { roster, ledger, share, wakes: units?.wakes }, (peer) => online.has(peer));
+  const after = afterLinkUp(s, { roster, forgets: { catchUp: (peer) => owedForgets(s, peer) }, share, wakes: units?.wakes }, (peer) => online.has(peer));
   if (units) units.engine.onSteady = after; // what follows a device's link-up of the units
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping at link-up (link-quality.ts)
   // Which PC fires a schedule follows the links (tables.ts placeSchedules).
@@ -187,7 +188,7 @@ export function startSync(input: SyncInput): Sync {
       online.delete(device.id);
       units?.engine.offline(device.id);
       live?.linkDown(device.id);
-      if (device.status === 'revoked') { ledger.dropCursor(device.id); place(); }
+      if (device.status === 'revoked') { dropForgets(s, device.id); place(); }
       return;
     }
     if (online.has(device.id)) return;

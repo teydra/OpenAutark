@@ -27,7 +27,7 @@ import { hashOf, Units, type Indexed } from './units.ts';
 import { covers, deviceOfSource, only, Vectors, type Vector } from './vector.ts';
 import { sourceOf } from '../../../shared/stamp.ts';
 import type { Kind, Peer, State, Wire } from './kinds/kind.ts';
-import { attachBackfill, backfill } from './backfill.ts';
+import { attachBackfill, backfill, backfillRecords } from './backfill.ts';
 import { Gossip } from './gossip.ts';
 import { changed, stampExisting, stampLater, unitOf } from './local.ts';
 import { takeLists } from './lists.ts';
@@ -319,6 +319,7 @@ export class SyncEngine {
       this.onSteady?.(link.peer.id);
       this.flush(); // what gathered meanwhile goes now, with a claim
       backfill(this, link, undefined, fresh); // a member's chats it may lack from before it was in them (a fresh device just got them all)
+      backfillRecords(this, link); // and the records of agents the company moved there
     } catch (error) {
       if (link.alive || this.links.get(link.peer.id) === link) this.s.log.info('link-up not complete', { peer: link.peer.id, error: errorText(error) });
       this.broke(link, error); // whatever stopped it (a failed call or a fault here): this link is done, the next starts from the vectors

@@ -2146,20 +2146,21 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
   states together; contract `.local/umzug-20261121/CONTRACT.md`; migration 113: `agents.homes`, `context_items.pc` and
   `changed`, counter table `context_seq`). An agent runs on exactly one PC (`Agent.deviceId`; NULL = this PC, and an
   incoming row naming this PC is stored as NULL). That PC writes its record (§5.5); every other CEO PC mirrors it.
-  * **The record between CEO PCs** (`devices/sync/ledger.ts`, `ledger-wire.ts`, `ledger-branch.ts`, `ledger-fetch.ts`,
-    `ledger-forget.ts`; mesh method `sync.ledger`, CEO links only, never relayed, never to an employee's PC or a phone):
-    the PC an agent runs on pushes its `context_items` rows whose `changed` (raised by two triggers from `context_seq`,
-    so deletes never lower it) is past that peer's cursor (kv), in pages ≤ 2 MiB, at link-up right after `rows` and
-    before secrets, logins and wakes, then every second while linked (one push per peer in flight, a failed one again
-    after 30 s). With each kept or condensed row go its originals (the run item, its tool_call row, a minimal runs row –
-    a copy keeps the source's final status and never counts as this PC's run, `context/recent-actions.ts`); hidden rows
-    go without (96 % of the rows, measured 21.11.). A receiver writes nothing for a row equal to its copy (no echo). A PC
-    that becomes an agent's writer owes each CEO peer that agent's whole record once (`becameWriter`). Blobs come with
-    `fetchOriginals` after an arrival (`needBlob`); a restore of a hidden item whose original is elsewhere fetches it
-    from the PC in the row's `pc`, then from the others (`context/ledger/restore.ts restoreFetched`, ≤ 10 s; the
-    subconscious's sync restore says "it is on its way"); with that PC off it says where it is. "Forget permanently"
-    reaches every CEO PC (op `forget`, owed in kv to an offline one).
-  * **Moving** (`agents/move.ts`, one watcher on `agent.upserted` for every cause – the tool, the app's "Works on",
+  * **The record as units** (identity-sync P6c; `devices/sync/kinds/record.ts`, `ledger-wire.ts`): every `context_items`
+    entry is a unit of the version-vector sync of its own (`<agent>/<thread>/<item id>`), with its own stamp – the row
+    (every column but `pc` and `changed`) and, for a kept or condensed row, its originals (the run item, its tool_call
+    row, a minimal runs row – a copy keeps the source's final status and never counts as this PC's run,
+    `context/recent-actions.ts`); hidden rows go without. A local change is seen by the `changed` counter (two triggers
+    from `context_seq`), looked at every second; between CEO users' PCs every record, to a member's device only the record
+    of an agent the company moved there (once per move, `backfill.ts backfillRecords`) and nothing back. **Two devices'
+    work merges by id**: an arriving entry under an id that holds another entry here moves this one aside (the next free
+    id and order of its thread), where it travels as a change; nothing is dropped, the agent's native sessions go after the
+    running turn and it hears once that its record holds both. `sync.ledger` keeps only op `fetch` (originals of hidden
+    items on demand: `fetchOriginals` after an arrival, a restore from the PC in the row's `pc`, `context/ledger/restore.ts
+    restoreFetched`) and op `forget` ("Forget permanently" on every CEO PC, owed in kv to an offline one until its
+    link-up). `flushLedger` (a leave) stamps the changes of this moment and pushes them. Gone: the cursors, owed rows,
+    `becameWriter`, branches (`ledger-branch.ts`) and the busy/settled announcements (`ledger-settled.ts`,
+    `settled-state.ts`; migration 124 drops their kv).  * **Moving** (`agents/move.ts`, one watcher on `agent.upserted` for every cause – the tool, the app's "Works on",
     a synced row, a takeover): leaving this PC stops the agent's main turn at once like the person's Stop (its own
     `agents.update device` call runs to its end, `movingMyself`), stops its parts, flushes the record and sends its
     waiting wakes on; arriving here marks it `arriving` (the dispatcher starts no turn) and asks the PC it came from
@@ -2168,22 +2169,15 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
     so the next turn rebuilds its session from the record (§5.5), and one line in the next turn says where it runs now.
     A move to an own PC that is offline is refused – tool and app (`moveRefused`). From inside a split part an agent
     does not move itself.
-  * **Going on elsewhere – only where set up, only with the newest state** (owner 21.11. ~14:00; `devices/sync/takeover.ts`,
-    `home.ts goesOn`/`settledHere`, `ledger-settled.ts`; `Agent.homes` – the PCs it is also at home on, set by the agent
-    itself with `agents.update {homes}`, empty by default = it never switches by itself): the agent's PC announces to its
-    homes `busy` when a run of the agent starts and `settled {head}` when no run is open and every row up to head was
-    acknowledged (`resettle` asks again after a link-up); a newer row or `busy` clears it. `settled` carries a fingerprint
-    of the agent's state (`settled-state.ts`: its chats' message counts and times, its tasks, the file manifest of
-    `agents/<id>/` and `memory/`), compared with the stand-in's own at the moment the link drops; it is believed only on
-    the link generation it came on, cleared at start and after a sleep (heartbeat older than 30 s). When the agent's PC is a CEO PC
-    gone ≥ 2 min (`TAKEOVER_MS`, counted from the later of its last-seen time and this runtime's start) and a wake is due,
-    the smallest-id online PC among its homes takes it **only if it holds `settled`** – it writes `deviceId` itself (the
-    row travels; the PC it left stays one of its homes); else the agent waits for its PC (one info line). A PC that holds
-    the wake but is not that home hands the wake there; a schedule of such an agent is armed there too (`firesHere`). The
-    agent reads "My PC <H> has not been reachable since HH:MM; my record was complete here, so I go on on <me> …"; when <H>
-    is back it stays and hears it once. Known limit: with three or more homes, when the smallest online one is not
-    settled but a larger one is, nobody takes the agent.
-  * **The same on every home** (`devices/sync/share*.ts`, mesh `sync.share`, only between the agent's homes, CEO links,
+  * **Going on elsewhere – the lease** (owner 21.11.; identity-sync P6c; `devices/sync/takeover.ts`, `home.ts goesOn`;
+    `Agent.homes` – the PCs it is also at home on, set by the agent itself with `agents.update {homes}`; empty = it never
+    switches by itself): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
+    the holder is a CEO PC gone ≥ 2 min (`TAKEOVER_MS`, from the later of its last-seen time and this runtime's start), the
+    smallest-id online PC among its homes takes the lease – with a wake due or not – by writing `deviceId` itself (the row
+    travels; the PC it left stays one of its homes); no "settled" gate: what the old holder did meanwhile merges with this
+    work by id at their next link-up. A PC that holds a wake but is not that home hands it there; the agent's schedules
+    fire where the lease is (`firesHere`). The agent reads "My PC <H> has not been reachable since HH:MM, so I go on on
+    <me>; what I did there meanwhile joins my record once it is back …"; when <H> is back the lease stays and it hears it once.  * **The same on every home** (`devices/sync/share*.ts`, mesh `sync.share`, only between the agent's homes, CEO links,
     inside the channel): its browser sign-ins – Playwright storage state (cookies + per-site storage) read through the
     browser when its session closes and at a leave (`shareNow`), kept encrypted (`host.encrypt`, `<data>/share/`),
     merged on the other home before its next page (incoming wins per cookie and site; a removal since the last share
@@ -2193,13 +2187,6 @@ or as employee; one row per device with right-click Rename and Remove (a PC behi
     both kept ("name (from <PC>).ext"), deletions travel; not mirrored to a PC where the path is not absolute, a network
     path, its parent is missing or the folder is not write-open to the agent (`security.check`) – the agent hears it once. Lines of different kinds (arrival, back,
     branch) stand together, a newer one of the same kind replaces the older (`noteMove`, repair notes of the main thread).
-  * **Two records that drifted apart**: the agents row (last writer wins) names the writer. The other PC's own rows the
-    writer lacks go to it as a branch; it appends them after its own rows with fresh ids and orders, `pc` = the PC that
-    wrote them (their hidden originals stay there for a restore), drops the sessions and tells the agent once ("While
-    <P> could not reach <me> (…) I also worked on <P>: n items, first–last"). Rows from before this version (older than
-    the PC's first ledger start, kv `sync.ledger.start`) are appended hidden ("My older record from <P> …"); an agent
-    with no rows at all on the writer takes the rows as they are. The loser deletes only rows the writer took. One agent's
-    conflict never holds back the others (`refused` answer, owed per agent).
   * **Files and folders**: `devices.send_file` (`send-file.ts`, receiver `receive-file.ts`, names and place
     `landing.ts`) sends a file or a whole folder (layout and empty folders kept, links to folders not followed) in 1 MiB
     pieces after a `begin` that announces the total size (free space checked); to `at` (an absolute folder there), else

@@ -150,6 +150,10 @@ async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boole
   if (restamp && local && (wire.s ? !local.gone && local.h === hash(wire.s) : local.gone)) return 'skipped';
   if (local && arrivingOrder(engine, wire, local) <= 0) return 'skipped'; // here already, or older than the one here
   const key = `${wire.k}/${wire.id}`;
+  if (!restamp && local && (wire.s ? !local.gone && local.h === hash(wire.s) : local.gone)) { // the same state under another version (both held it before the sync): only the version moves
+    engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: local.gone, h: local.h });
+    return 'skipped';
+  }
   const v = restamp ? engine.numbers.next() : wire.v;
   const keep = (state: State | undefined, gone: boolean) => { engine.units.put(wire.k, wire.id, { v, at: wire.at, gone, h: state ? hash(state) : '' }); if (restamp) { engine.vectors.note(restamp.device.n, v); engine.fromAbroad.set(key, { v, peer: ctx.from.id }); } };
   engine.quiet.add(key);

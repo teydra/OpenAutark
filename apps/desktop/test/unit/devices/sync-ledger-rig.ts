@@ -1,31 +1,39 @@
-// The rig of the record sync tests (sync-ledger*.test.ts): the row sync's fake PCs (sync-net.ts) with a LedgerSync each
-// on 'sync.ledger', the agent Mara and helpers that write her record the way capture does (LedgerStore) with run journal
-// rows behind it. Owns: this rig only. Never: asserts anything.
+// The rig of the record tests (sync-ledger*.test.ts, agents/move.test.ts): the rig's devices (sync-net.ts) – whose sync
+// carries the agents' records as units (kinds/record.ts) – with 'sync.ledger' (originals fetched, forgets), the agent Mara
+// and helpers that write her record the way capture does (LedgerStore) with run journal rows behind it, and `look` – the
+// record's change counter looked at now (the kind looks every second).
+// Owns: this rig only. Never: asserts anything.
 
 import { LedgerStore } from '../../../src/runtime/context/ledger/store.ts';
-import { LedgerSync } from '../../../src/runtime/devices/sync/ledger.ts';
+import { receiveLedger } from '../../../src/runtime/devices/sync/ledger.ts';
+import { lookAtRecord } from '../../../src/runtime/devices/sync/kinds/record.ts';
 import type { LedgerKind, LedgerState } from '../../../src/shared/model/context-ledger.ts';
 import { agent } from '../chat/harness.ts';
-import { makePc, type Net, type Pc } from './sync-net.ts';
+import { makePc, settle, unitCalls, type Net, type Pc } from './sync-net.ts';
 
 export const MARA = 'ag_mara';
 export const THREAD = 'main';
 
-export type LedgerPc = Pc & { ledger: LedgerSync; notes: Array<{ agentId: string; text: string }> };
+export type LedgerPc = Pc & { notes: Array<{ agentId: string; text: string }> };
 
-/** A PC with the record sync on its mesh; Mara runs on `home`. */
+/** A device with the record ops on its mesh; Mara runs on `home`. */
 export function ledgerPc(net: Net, id: string, home: string): LedgerPc {
-  const pc = makePc(net, id);
   const notes: Array<{ agentId: string; text: string }> = [];
-  const ledger = new LedgerSync(pc.h.services, (_s, agentId, text) => notes.push({ agentId, text }));
-  pc.handlers.set('sync.ledger', (params, from) => ledger.receive(params, from));
+  const pc = makePc(net, id, 0, { kinds: { note: (_s, agentId, text) => notes.push({ agentId, text }) } });
+  pc.handlers.set('sync.ledger', (params, from) => receiveLedger(pc.h.services, params, from));
   pc.h.org.add(agent(MARA, 'Mara', { deviceId: home }));
-  return Object.assign(pc, { ledger, notes });
+  return Object.assign(pc, { notes });
 }
 
 /** Mara now runs on `home` as `pc` sees it. */
 export function homeOf(pc: Pc, home: string): void {
   pc.h.org.add({ ...pc.h.org.get(MARA)!, deviceId: home });
+}
+
+/** The record's changes on `pcs` are looked at now and every call they cause has settled. */
+export async function look(...pcs: Pc[]): Promise<void> {
+  for (const pc of pcs) lookAtRecord(pc.h.db);
+  for (let i = 0; i < 3; i++) await settle();
 }
 
 let at = Date.UTC(2026, 10, 21, 9, 0, 0);
@@ -62,4 +70,5 @@ export function record(pc: Pc, thread = THREAD, agentId = MARA) {
 
 export const items = (pc: Pc) => pc.h.db.all<{ id: string }>('SELECT id FROM run_items ORDER BY id').map((item) => item.id);
 
-export const ledgerCalls = (net: Net, op?: string) => net.calls.filter((call) => call.method === 'sync.ledger' && (!op || (call.params as { op?: string }).op === op));
+/** The calls that carried record units ('from>to'). */
+export const recordCalls = (net: Net) => unitCalls(net, 'record');

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
 import { restoreFetched, restoreItems } from '../../../src/runtime/context/ledger/restore.ts';
 import { link, Net, settle } from './sync-net.ts';
-import { homeOf, items, journal, ledgerPc, MARA, row, THREAD } from './sync-ledger-rig.ts';
+import { homeOf, items, journal, ledgerPc, look, MARA, row, THREAD } from './sync-ledger-rig.ts';
 
 /** Mara's record went from A to B with one hidden tool row; then she moved to B. */
 async function moved(tool = 'shell.exec') {
@@ -19,7 +19,7 @@ async function moved(tool = 'shell.exec') {
   journal(a, 'run_1', 'ri_hidden', 30);
   a.h.db.run('UPDATE run_items SET name = ? WHERE run_id = ?', [tool, 'run_1']);
   const hidden = row(a, 'tool', { ref: 'item:ri_hidden', runId: 'run_1', state: 'hidden', title: 'unverified historical title' });
-  await a.ledger.catchUp('dev_b');
+  await look(a);
   for (const pc of [a, b]) homeOf(pc, 'dev_b');
   b.h.services.ledger = new ContextLedgerService({ services: () => b.h.services });
   return { net, a, b, id: hidden.item_id };

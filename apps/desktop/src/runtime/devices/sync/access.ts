@@ -19,7 +19,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
+import { asPerson, fromEmployer, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
@@ -78,10 +78,24 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Si
   return undefined;
 }
 
+/**
+ * P6c, an agent's record entry (kinds/record.ts) between this device (`self`) and `other`, `out` toward it: between CEO users'
+ * PCs and a person's own PCs every one; to a member's device only the record of an agent the company moved there (its row
+ * names that device), and nothing back from it (what the agent learns there stays there); never a phone.
+ */
+function recordGoes(s: RuntimeServices, wire: Pick<Wire, 'id'>, self: Side, other: Peer, out: boolean): boolean {
+  if (windowed(self.device) || windowed(other.device)) return false;
+  if (same(self, other) || (ceo(self.user) && ceo(other.user))) return true;
+  const agentId = wire.id.split('/')[0];
+  if (out) return ceo(self.user) && s.org.get(agentId)?.deviceId === other.id;
+  return ceo(other.user) && fromEmployer(s.db, agentId);
+}
+
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (windowed(to.device) && !inWindow(wire.k, wire.s, s.clock.now())) return false;
   if (wire.k === 'users' || wire.k === 'devices') return true;
+  if (wire.k === 'record') return recordGoes(s, wire, self, to, true);
   const other = beside(s, wire, self, to);
   if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
@@ -128,6 +142,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): T
   const moves: StatusMove[] = [];
   if (windowed(from.device) && deviceOfSource(sourceOf(wire.v) ?? '') !== from.device.n) return undefined; // a phone forwards only its own entries
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
+  if (wire.k === 'record') return recordGoes(s, wire, self, from, false) ? { wire, moves, scoped: false } : undefined;
   const other = beside(s, wire, self, from);
   if (other !== undefined) return other ? { wire, moves, scoped: false } : undefined;
   const table = TABLE.get(wire.k);

@@ -1,26 +1,21 @@
-// Umzug 21.11.2026 (owner: an agent goes on where it is when its PC is gone): wakes.ts handOver asks here where an agent's
-// due wakes go (handOverTargets). They wait while the agent's record is still on its way from this PC (agents/move.ts,
-// leaving). With none of their PCs online they go to the PC that goes on with the agent (home.ts goesOn: its PC out of
-// reach here for TAKEOVER_MS, the online PC with the smallest id among those it is at home on – Agent.homes; part 2: an
-// agent without homes waits for its PC) – review H3: a PC that is not that one hands them over the normal way, and that
-// PC takes the agent. Part 2 (owner: only with the newest state): this PC takes it only when it held the agent's
-// complete, settled record when the contact broke (home.ts settledHere); was the agent at work there or were rows still
-// owed, it waits for its PC – one info line, no wake, no note. When this PC is the stand-in, it writes itself as the
-// agent's PC through the org service (the row is stamped and travels; the PC it left stays one of its homes), keeps
-// whose agent it took and logs one line; the
-// arrival (agents/move.ts) writes the one line the agent reads and runs its wakes here. While wakes wait, and while one of
-// my PCs is out of reach but not yet for TAKEOVER_MS, a look every RECHECK_MS (and at every device change) – no busy loop;
-// once such a PC passes TAKEOVER_MS the schedules are placed again, so an agent's schedule fires on its stand-in (M4).
+// Umzug 21.11.2026 (owner: an agent goes on where it is when its PC is gone); identity-sync P6c: the agent's lease is its
+// row's device (where it runs). Any of the agent's homes (Agent.homes) takes the lease once the holder – one of my PCs – has
+// been out of reach for TAKEOVER_MS: the online home with the smallest id (home.ts goesOn), this PC when it is that one. It
+// writes itself as the agent's PC through the org service (the row is stamped and travels; the PC it left stays one of its
+// homes), keeps whose agent it took and logs one line; the arrival (agents/move.ts) writes the one line the agent reads and
+// runs its wakes here; its schedules follow the lease (home.ts firesHere). No "settled" gate: the record entries are units
+// that merge by id, so whatever the old holder did meanwhile meets this device's work at their next link-up
+// (kinds/record.ts). wakes.ts handOver asks here where an agent's due wakes go (handOverTargets): they wait while its record
+// is still on its way from this PC (agents/move.ts, leaving); with none of their PCs online they go to the home that takes
+// the lease. While one of my PCs is out of reach, a look every RECHECK_MS (and at every device change) – no busy loop.
 // When the old PC is online again, the agent hears once that it stays here (no wake for that).
 // Owns: that decision, its timer, the taken-from list (kv 'move.taken') and announcing an agent's wakes again. Never:
-// cuts a run, dials, or sends a wake itself (rows.ts does).
-
+// cuts a run, dials, or sends a wake itself (wakes.ts does).
 import type { RuntimeServices } from '../../contracts.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { clockText, profileZone } from '../../context/time.ts';
 import { DevicesRepo } from '../repo.ts';
 import { goesOn, homeElsewhere, isCeoPc, links, liveHomes, selfId, standIn, TAKEOVER_MS, watchAwayFrom } from './home.ts';
-import { placeSchedules } from './tables.ts';
 
 /** How often waiting agents (and PCs not yet away for TAKEOVER_MS) are looked at again. */
 export const RECHECK_MS = 30_000;
@@ -70,7 +65,7 @@ export function goneLine(s: RuntimeServices, home: string): string {
   const me = devices.self()?.name ?? 'this PC';
   const zone = profileZone(s);
   const seen = record?.lastSeenAt ?? s.clock.now();
-  return `My PC ${name} has not been reachable since ${clockText(seen, zone)}; my record was complete here, so I go on on ${me}. `
+  return `My PC ${name} has not been reachable since ${clockText(seen, zone)}, so I go on on ${me}; what I did there meanwhile joins my record once it is back. `
     + `Files and programs that only ${name} has are out of reach until it is back.`;
 }
 
@@ -83,11 +78,8 @@ export class Takeover {
   readonly deps: TakeoverDeps;
   private readonly s: RuntimeServices;
   private readonly since: number;
-  private readonly waiting = new Set<string>();
-  /** My PCs out of reach here whose schedules are not placed again yet (they pass TAKEOVER_MS). */
+  /** My PCs out of reach here (their agents' leases are looked at until they are back or taken). */
   private readonly away = new Set<string>();
-  /** Agents that wait for their PC because their record was not complete here, with that PC (the one log line each). */
-  private readonly staying = new Map<string, string>();
   private timer?: unknown;
 
   constructor(s: RuntimeServices, deps: TakeoverDeps) {
@@ -96,14 +88,14 @@ export class Takeover {
     this.since = s.clock.now();
   }
 
-  /** Answers rows.ts and listens to device changes; returns the off switch. */
+  /** Answers wakes.ts and listens to device changes; returns the off switch. */
   attach(): () => void {
     attached.set(this.s, this);
     watchAwayFrom(this.s.db, this.since);
     try { for (const { record, link } of links(this.s.db)) if (link.kind === 'ceo' && !this.s.devices.online(record.id)) this.away.add(record.id); } catch { /* no devices */ }
     const off = this.s.bus.on('device.upserted', (device) => {
       if (device.kind !== 'pc' || device.self) return;
-      if (device.status === 'online') { this.away.delete(device.id); for (const [id, pc] of this.staying) if (pc === device.id) this.staying.delete(id); this.back(device.id); }
+      if (device.status === 'online') { this.away.delete(device.id); this.back(device.id); }
       else if (device.outdated) this.away.delete(device.id); // identity-sync P2: below the floor it runs on and updates (floor.ts) – nobody takes its agents over
       else if (isCeoPc(this.s.db, device.id)) this.away.add(device.id);
       this.recheck();
@@ -116,29 +108,25 @@ export class Takeover {
     };
   }
 
-  /** The agent's due wakes found no online PC to go to, and this PC is the one that would go on with it (or nobody yet). */
+  /** The agent's due wakes found no online PC to go to: its lease is looked at now. */
   held(agentId: string): void {
-    this.waiting.add(agentId);
     this.check(agentId);
     this.rearm();
   }
 
-  /** Every waiting agent once more, and the schedules of agents whose PC is now away long enough (the timer, a device change). */
+  /** The leases of every agent whose holder is one of my PCs out of reach (the timer, a device change). */
   recheck(): void {
-    for (const id of [...this.waiting]) this.check(id);
+    const repo = new DevicesRepo(this.s.db);
+    for (const pc of [...this.away]) if (!repo.get(pc) || this.s.devices.online(pc)) this.away.delete(pc);
+    try { for (const agent of this.s.org.list()) if (agent.homes?.length) this.check(agent.id); } catch (error) { this.s.log.warn('leases not looked at', { error: String(error) }); }
+    // A PC away for TAKEOVER_MS was looked at past the limit: what waits now waits for a device change (a home online).
     const now = this.s.clock.now();
-    for (const pc of [...this.away]) {
-      const record = new DevicesRepo(this.s.db).get(pc);
-      if (!record || this.s.devices.online(pc)) { this.away.delete(pc); continue; }
-      if (now - Math.max(record.lastSeenAt ?? 0, this.since) < TAKEOVER_MS) continue;
-      this.away.delete(pc);
-      try { placeSchedules(this.s); } catch (error) { this.s.log.warn('schedules not placed', { error: String(error) }); }
-    }
+    for (const pc of [...this.away]) if (now - Math.max(repo.get(pc)?.lastSeenAt ?? 0, this.since) >= TAKEOVER_MS) this.away.delete(pc);
     this.rearm();
   }
 
   private rearm(): void {
-    if (!this.waiting.size && !this.away.size) { this.disarm(); return; }
+    if (!this.away.size) { this.disarm(); return; }
     if (this.timer !== undefined) return;
     this.timer = (this.deps.timers ?? realTimers).set(() => { this.timer = undefined; this.recheck(); }, RECHECK_MS);
   }
@@ -148,34 +136,27 @@ export class Takeover {
     this.timer = undefined;
   }
 
-  /** Takes the agent when this PC is its stand-in, hands its wakes on when another is; drops it when there is nothing to wait for. */
+  /** Takes the agent's lease when this PC is the home that goes on with it; its wakes go to that home when another is. */
   private check(agentId: string): void {
     const s = this.s;
     try {
       const agent = s.org.get(agentId);
       const home = agent && !agent.archivedAt ? homeElsewhere(s, agentId) : undefined;
+      // Back, gone, at home nowhere else, or a holder this PC never linked (the CEO PC that knows it decides): not mine to take.
+      if (!agent || !home || !agent.homes?.length || s.devices.online(home) || !isCeoPc(s.db, home)) return;
+      const { to, soon } = goesOn(s, agentId);
+      if (soon) { this.away.add(home); return; } // looked at again once it is away long enough
+      if (!to) return; // none of its homes online: a device change looks again
+      if (to !== selfId(s.db)) { announceWakes(s, agentId); return; } // wakes.ts hands them to that home (handOverTargets)
       const now = s.clock.now();
-      const due = s.wakes.list(agentId).some((wake) => !wake.claimedAt && wake.dueAt <= now);
-      // Back, gone, at home nowhere else, a home this PC never linked (the CEO PC that knows it decides) or nothing due: not mine to take.
-      if (!agent || !home || !due || !agent.homes?.length || s.devices.online(home) || !isCeoPc(s.db, home)) { this.waiting.delete(agentId); return; }
-      const { to, soon, unsettled } = goesOn(s, agentId);
-      if (soon) return; // not away long enough yet
-      this.waiting.delete(agentId);
-      if (unsettled && this.staying.get(agentId) !== home) {
-        this.staying.set(agentId, home);
-        s.log.info('agent waits for its PC, its record was not complete here', { agentId, pc: home });
-      }
-      if (!to) return; // it waits for its PC, or for one of its homes to come online (that PC's link-up takes its wakes)
-      if (to !== selfId(s.db)) { announceWakes(s, agentId); return; } // rows.ts hands them to that PC (handOverTargets)
       new KvRepo(s.db).set(TAKEN_NS, agentId, home, now);
-      s.log.info('agent taken over', { agentId, from: home });
-      // This PC (no deviceId), and the PC it left stays one of its homes; stamped, it travels.
+      s.log.info('agent lease taken', { agentId, from: home });
+      // This PC holds the lease now (no deviceId), and the PC it left stays one of its homes; stamped, it travels.
       s.org.update(agentId, { deviceId: undefined, homes: liveHomes(s.db, [...agent.homes, home]) }, { by: 'system', reason: 'takeover' });
     } catch (error) {
       s.log.warn('takeover not checked', { agentId, error: String(error) });
     }
   }
-
   /** `pc` is online again: each agent this PC took from it and still runs hears once that it stays here. */
   private back(pc: string): void {
     const s = this.s;
