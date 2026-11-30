@@ -17,7 +17,6 @@ import { linkOf } from './home.ts';
 import { DevicesRepo } from '../repo.ts';
 import { planPeers, sharesPlan } from './plan-peers.ts';
 import { linkQuality } from '../link-quality.ts';
-import { noMethod } from './no-method.ts';
 
 export const READING_METHOD = 'sync.reading';
 /** One reading as it travels. */
@@ -68,8 +67,6 @@ export class ReadingSync {
   private readonly s: RuntimeServices;
   /** Per `peer/account`: the newest reading that PC has (sent from here or come from there) – never sent again. */
   private readonly has = new Map<string, number>();
-  /** PCs whose version has no 'sync.reading': nothing goes there until the next link-up (catchUp). */
-  private readonly older = new Set<string>();
   private readonly pending = new Set<string>();
   private timer?: ReturnType<typeof setTimeout>;
 
@@ -102,7 +99,6 @@ export class ReadingSync {
 
   /** Sends `peer` each reading of `accounts` that it shares and has no newer of; false when the call failed. */
   private async post(peer: string, accounts: readonly Account[]): Promise<boolean> {
-    if (this.older.has(peer)) return true;
     const link = linkOf(new DevicesRepo(this.s.db).get(peer));
     const fresh = accounts.filter(plan).filter((account) => sharesPlan(this.s.db, link, account) && (this.has.get(`${peer}/${account.id}`) ?? -Infinity) < account.limits.readAt);
     if (!fresh.length) return true;
@@ -115,7 +111,6 @@ export class ReadingSync {
       for (const reading of readings) this.has.set(`${peer}/${reading.account}`, reading.limits.readAt);
       return true;
     } catch (error) {
-      if (noMethod(error)) { this.older.add(peer); this.s.log.info('readings not sent: that PC has none', { peer }); return false; }
       this.s.log.info('readings not sent', { peer, count: readings.length, error: error instanceof WorkforceError ? error.code : 'failed' });
       return false;
     }
@@ -123,7 +118,7 @@ export class ReadingSync {
 
   /** What a link-up (`again` false: every reading) or a round in rhythm (only newer ones) owes `peer`. */
   async catchUp(peer: string, again = false): Promise<boolean> {
-    if (!again) { this.older.delete(peer); for (const key of [...this.has.keys()]) if (key.startsWith(`${peer}/`)) this.has.delete(key); }
+    if (!again) { for (const key of [...this.has.keys()]) if (key.startsWith(`${peer}/`)) this.has.delete(key); }
     return this.post(peer, this.s.accounts.list());
   }
 

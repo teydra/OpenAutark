@@ -107,8 +107,7 @@ test('files.put refuses a piece out of order and a bad id', async (t) => {
   const id = '00000000-0000-4000-8000-000000000000';
   await assert.rejects(receivePiece(services, { id: 'x/../y', name: 'a', offset: 0, dataBase64: '' }, 'dev'), /transfer id/);
   await assert.rejects(receivePiece(services, { id, name: 'a', offset: 5, dataBase64: 'aGk=' }, 'dev'), /no longer open here/, 'Umzug: a piece of no open transfer');
-  const done = await receivePiece(services, { id, name: '../../evil.txt', offset: 0, dataBase64: 'aGk=', last: true }, 'dev');
-  assert.equal(path.dirname(done.path!), path.join(there, 'inbox', 'linked PC'), 'a name cannot climb out of the inbox');
+  await assert.rejects(receivePiece(services, { id, name: 'a', offset: 0, dataBase64: 'aGk=' }, 'dev'), /no longer open here/, 'identity-sync P2: a first piece without `begin` opens nothing');
 });
 
 test('spend.note: books into the journal, takes a file id as the receipt, loses nothing of the line, and says when 0 books nothing', async () => {

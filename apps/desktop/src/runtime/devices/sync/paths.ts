@@ -11,8 +11,7 @@
 // Sicher-Runde 19.11.2026 (REVIEW-2 3): the request names who asks (`by`: the person, an agent with its id and name, or
 // neither – a script); this PC gates it with its own settings like a forwarded tool call (security/tool-gate.ts
 // gateForwarded): an agent's read/list/store passes `read`, its write `write`, for that path – it may wait for the person's
-// answer –, a call naming neither passes only what is open, the person's passes as it is. A PC older than
-// GATES_FORWARDED_FROM gets no `by` (it would refuse the unknown key); there the sender's gate with the path is all.
+// answer –, a call naming neither passes only what is open, the person's passes as it is.
 // 20.11.2026: a network path (`\\host\share\…`) asked by an agent or a script is refused here until the person confirmed
 // that host on this PC (files/net-hosts.ts); the person's own request was asked on the PC it came from.
 // Umzug 21.11.2026 (PCSEC H1): before that, every request but the person's passes this PC's `security.otherPcs`
@@ -38,7 +37,6 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { SECURITY_LABELS, type SecuritySwitch } from '../../../shared/model/security-settings.ts';
 import { fingerprintOf } from '../../security/policy.ts';
 import { WAIT_MS } from '../../security/approvals.ts';
-import { peerGates } from '../../security/tool-gate.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { DevicesRepo } from '../repo.ts';
 import { isCeoPc, linkOf } from './home.ts';
@@ -78,9 +76,8 @@ export class RemotePaths {
     const name = record?.name ?? 'That PC';
     if (linked && !this.s.devices.online(device)) throw new WorkforceError('unavailable', `${name} is offline.`, { details: { deviceId: device, reachable: false } });
     if (op === 'write' && bytesOf(params) > FRAME_ROOM) throw new WorkforceError('bad_request', `This text is too large to save on ${name} (about 7 MB at most between PCs).`, { details: { deviceId: device } });
-    const gates = !linked || peerGates(record?.caps?.version); // a PC reached through the company's PC is new enough to share
-    const waits = gates && !('person' in by); // that PC may ask the person first (up to WAIT_MS)
-    const sent = { ...params, op, ...(gates ? { by } : {}) };
+    const waits = !('person' in by); // that PC may ask the person first (up to WAIT_MS)
+    const sent = { ...params, op, by };
     const answer = await callPc(this.s, device, 'files.path', sent, undefined, waits ? WAIT_MS + 30_000 : undefined);
     if (op !== 'store') return answer;
     const { ref, item } = (plain(answer) ? answer : {}) as { ref?: FileRef; item?: unknown };
@@ -139,7 +136,7 @@ export class RemotePaths {
       return;
     }
     if (security.check({ agentId: '', capability, path: target, fingerprint }) === 'open') return;
-    throw new WorkforceError('forbidden', `${SECURITY_LABELS[capability]} is closed on ${this.selfName()} for this file, and the call from ${pc} names no agent (a script, or a PC on an older Autark – updating it helps): there is nobody the app could ask. The person opens the file in Autark.`);
+    throw new WorkforceError('forbidden', `${SECURITY_LABELS[capability]} is closed on ${this.selfName()} for this file, and the call from ${pc} names no agent (a script): there is nobody the app could ask. The person opens the file in Autark.`);
   }
 
   /** The absolute path, resolved here (no '..' out of a shared folder), when it is shared with the caller's person; else 'forbidden'. */

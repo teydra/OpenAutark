@@ -84,7 +84,7 @@ export interface EventMap {
   /** Something that deserves the human's attention (UI decides toast vs OS notification); 'call': an agent rings (the window
    *  shows its own call notice from calls.live; the Android app shows an incoming call notice, and the same kind with
    *  `call.until` already past ends that notice wherever the ring was answered, declined or missed).
-   *  `toast` (C3): the runtime's decision for the in-window toast (the chat's notification level); absent from older runtimes. */
+   *  `toast` (C3): the runtime's decision for the in-window toast (the chat's notification level; the runtime always sends it). */
   'notify': { kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean; call?: { id: string; until: number } };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;

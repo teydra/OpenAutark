@@ -52,7 +52,8 @@ export interface StatusLine { word: StatusWord; part: string; reason: string }
 export interface StatusFacts {
   engines?: Array<{ name: string; state: AccountState; hold?: string }>;
   retries?: number;
-  pcs?: Array<{ name: string; online: boolean; rttMs?: number; slow?: boolean }>;
+  /** `outdated`: below the version floor (identity-sync P2, devices/floor.ts) – with its version when known ('' unknown). */
+  pcs?: Array<{ name: string; online: boolean; rttMs?: number; slow?: boolean; outdated?: string }>;
   meeting?: { status: RelayState['status']; error?: string; held?: 'quota' | 'off' };
   phones?: Array<{ name: string; via: 'app' | 'adb'; use?: 'on' | 'off' | 'away'; pc?: string }>;
   apps?: Array<{ name: string; status: AppStatus; error?: string }>;
@@ -98,7 +99,8 @@ function pcLines(pcs: NonNullable<StatusFacts['pcs']>): StatusLine[] {
   const okNames: string[] = [];
   const bad: StatusLine[] = [];
   for (const pc of pcs) {
-    if (!pc.online) bad.push(line('waits', part, `${pc.name}: offline – work for it waits until it is back`));
+    if (pc.outdated !== undefined) bad.push(line('needs you', part, `${pc.name}: runs ${pc.outdated ? `Autark ${pc.outdated}` : 'an older Autark'}, below the version floor – it links only for its update; update it (Settings › Devices › Update, or on that PC)`));
+    else if (!pc.online) bad.push(line('waits', part, `${pc.name}: offline – work for it waits until it is back`));
     else if (pc.slow) bad.push(line('fallback', part, `${pc.name}: online, slow link (${pc.rttMs} ms) – calls take longer`));
     else okNames.push(`${pc.name}${pc.rttMs !== undefined ? ` (${pc.rttMs} ms)` : ''}`);
   }
@@ -251,7 +253,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
     .map((device) => {
       const online = s.devices.online(device.id);
       const link = online ? linkQuality(device.id, now) : undefined;
-      return { name: cleanLabel(device.name), online, ...(link ? { rttMs: link.rttMs, ...(link.slow ? { slow: true } : {}) } : {}) };
+      return { name: cleanLabel(device.name), online, ...(link ? { rttMs: link.rttMs, ...(link.slow ? { slow: true } : {}) } : {}), ...(device.outdated ? { outdated: (device.outdated.version ?? '').replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 40) } : {}) };
     }));
   const relay = quiet(() => sources.relay?.());
   if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}) };

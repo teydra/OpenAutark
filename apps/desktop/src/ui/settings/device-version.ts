@@ -18,9 +18,12 @@ type Listed = Pick<Device, 'id' | 'kind' | 'name' | 'caps' | 'status'>;
 export const isOwnPc = (device: Pick<Device, 'kind' | 'personId' | 'joinedAs'>): boolean =>
   device.kind === 'pc' && !device.personId && device.joinedAs !== 'employee';
 
-/** Whether a PC's row offers its Update: my own PC that runs an older version than another listed PC, and is online. */
-export function updateOffered(device: Pick<Device, 'id' | 'kind' | 'caps' | 'status' | 'personId' | 'joinedAs'>, list: ReadonlyArray<Listed>): boolean {
-  return isOwnPc(device) && device.status === 'online' && versionHint(device, list).includes(' – behind ');
+/**
+ * Whether a PC's row offers its Update: my own PC that runs an older version than another listed PC, and is online – or
+ * (identity-sync P2) is below the version floor, whose update-only link carries exactly this (runtime/devices/floor.ts).
+ */
+export function updateOffered(device: Pick<Device, 'id' | 'kind' | 'caps' | 'status' | 'personId' | 'joinedAs' | 'outdated'>, list: ReadonlyArray<Listed>): boolean {
+  return isOwnPc(device) && (Boolean(device.outdated) || (device.status === 'online' && versionHint(device, list).includes(' – behind ')));
 }
 
 /** The version part of a PC's line in Settings › Devices; '' for a phone, a browser or a PC that sends no version. */
@@ -60,10 +63,10 @@ export const UPDATE_ALL_FROM = 2;
  * The one action in a row's fixed slot: 'update' (offered, see above), 'wake' (my own linked PC that is offline and
  * whose wake helper key it sent – its app is closed or it is away; runtime/devices/wake.ts) or nothing.
  */
-export function rowAction(device: Pick<Device, 'id' | 'kind' | 'caps' | 'status' | 'self' | 'personId' | 'joinedAs'>, list: ReadonlyArray<Listed>, selfOffered = false): 'update' | 'wake' | undefined {
+export function rowAction(device: Pick<Device, 'id' | 'kind' | 'caps' | 'status' | 'self' | 'personId' | 'joinedAs' | 'outdated'>, list: ReadonlyArray<Listed>, selfOffered = false): 'update' | 'wake' | undefined {
   if (device.self) return selfOffered || updateOffered(device, list) ? 'update' : undefined;
   if (updateOffered(device, list)) return 'update';
-  return isOwnPc(device) && device.status === 'offline' && device.caps.wakeKey ? 'wake' : undefined;
+  return isOwnPc(device) && device.status === 'offline' && !device.outdated && device.caps.wakeKey ? 'wake' : undefined;
 }
 
 export interface AnswerText { title: string; body?: string; tone?: 'error' }

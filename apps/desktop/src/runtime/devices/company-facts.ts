@@ -9,8 +9,8 @@
 // Fest 22.11.2026 ("Stand statt Nachricht", contract rule 6: never store a fallback): the facts come again with every
 // round of the link's catch-up rhythm ('sync.round', sync/service.ts – every 2 min), so a renamed company or person heals on
 // its own, and a name stored before (an older version wrote the employer PC's name) is overwritten by the next answer
-// that names the company. Nothing but the company's answer is written: a company PC that does not know the method yet
-// (older version) leaves profile.company as it is, and the Remote ID to that PC's own. The name the company knows the
+// that names the company. Nothing but the company's answer is written: no answer leaves profile.company as it is, and
+// the Remote ID to that PC's own. The name the company knows the
 // person by fills an empty profile.name here (a name the person chose stays; join.ts keeps the one typed while joining).
 // Owner 21.11.2026 (photos: on the employee's PC the CEO's lines read "Former member"): the answer also names the
 // company's people – id as the person sees it ('owner' = the CEO here), name and title, nothing else – so that PC names
@@ -194,7 +194,7 @@ export function startCompanyFacts(s: RuntimeServices, mesh: Pick<DeviceMesh, 're
       titleMe(s, facts);
       if (fresh) changed();
     } catch {
-      // an older company PC (no such method) or none in reach: what this PC knows stays, the next answer brings the rest
+      // no company PC in reach: what this PC knows stays, the next answer brings the rest
     }
   };
   const isEmployer = (peer: string) => links(s.db).some(({ record, link }) => record.id === peer && link.kind === 'employer' && record.status === 'online');

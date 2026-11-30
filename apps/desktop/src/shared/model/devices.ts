@@ -99,6 +99,11 @@ export interface Device {
   link?: LinkQuality;
   /** 24.11.2026: this linked PC refuses the plan logins this PC sends it ('forbidden'; runtime/devices/logins-refused.ts, memory only) – Settings › Devices says so. */
   loginsRefused?: { at: number };
+  /**
+   * identity-sync P2 (30.11.2026): this linked PC is below the version floor (runtime/devices/floor.ts) – its link is up
+   * but carries only its update; `version` as it last said (absent: unknown). Memory only, while that link is up.
+   */
+  outdated?: { version?: string };
 }
 
 export interface PwaState {

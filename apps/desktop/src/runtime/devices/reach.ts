@@ -1,9 +1,10 @@
 // How a linked PC is reached: the address list a PC advertises (merge), the first socket of several
 // dials, and one handshake over the routes in order (direct addresses at once, then a tunnel).
-// Owns: seenText, mergeAddresses, firstOpen, openChannel, the MeshMeeting shape. Never: stores anything, retries, or knows
+// Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), firstOpen, openChannel, the MeshMeeting shape. Never: stores anything, retries, or knows
 // the mesh's links – devices/mesh.ts decides what to do with the channel or the refusal.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import type { DeviceCaps } from '../../shared/model/devices.ts';
 import { ageText } from '../knowledge/age.ts';
 import { REFUSED_CLOSE, connectSecure, type SecureChannel, type SocketLike } from './channel.ts';
 import type { Signer } from './handshake.ts';
@@ -38,6 +39,21 @@ export function mergeAddresses(received: readonly string[], known: readonly stri
   if (!fresh.length) return [...new Set(known.filter(validAddress))].slice(0, MAX_ADDRESSES);
   const older = known.filter((address) => validAddress(address) && !fresh.includes(address)).slice(0, 1);
   return [...fresh, ...older].slice(0, MAX_ADDRESSES);
+}
+
+/**
+ * What `device.addresses` from a linked PC changes on its row (only what differs): its own list becomes the truth plus at
+ * most one older address, and its caps as it sends them (a phone attached to that PC shows in every PC's prompt).
+ */
+export function addressesPatch(record: Pick<DeviceRecord, 'addresses' | 'caps'>, params: unknown): { addresses?: string[]; caps?: DeviceCaps } {
+  const sent = (params ?? {}) as { addresses?: unknown; caps?: unknown };
+  const list = Array.isArray(sent.addresses) ? sent.addresses.filter((item): item is string => typeof item === 'string' && validAddress(item)).slice(0, MAX_ADDRESSES) : [];
+  const next = mergeAddresses(list, record.addresses);
+  const caps = sent.caps && typeof sent.caps === 'object' && !Array.isArray(sent.caps) ? (sent.caps as DeviceCaps) : undefined;
+  return {
+    ...(JSON.stringify(next) !== JSON.stringify(record.addresses) ? { addresses: next } : {}),
+    ...(caps && JSON.stringify(caps) !== JSON.stringify(record.caps) ? { caps } : {}),
+  };
 }
 
 /** The first socket of several dials that opens (the others close as they open); rejects when all fail. */

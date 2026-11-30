@@ -10,8 +10,7 @@
 // Presence is only shared between PCs that pinned each other; revoking unpins at once.
 // Phone apps paired through the server (rendezvous/phone-pair.ts; B-078: also the ones the roster brings from my other
 // PCs) are pinned the same way for as long as their device row exists; their tunnels go to the phone bridge, never into
-// the PC mesh. A phone's connect request (role 'phone') takes the same route as a PC's; the old `phone` code message of
-// 0.3.x apps gets one line asking for the app update. F29 stage 1: the Android app's channel goes straight to the peer
+// the PC mesh. A phone's connect request (role 'phone') takes the same route as a PC's. F29 stage 1: the Android app's channel goes straight to the peer
 // listener whenever one of my addresses answers; the state names each phone's bytes direct and through the server today
 // (phone-traffic.ts), and a removed phone's direct channels end after the same drain as its pin.
 // B-084: it opens my IDs' trees (remote/code.ts – it holds my key and database). Eine-ID 22.11.2026: it sends both chains

@@ -135,7 +135,7 @@ enum PeerHandshake {
     }
 
     static func hello(deviceId: String, pub: Bytes, eph: Bytes, nonce: Bytes) -> JSONObject {
-        ["t": "hello", "v": 1, "id": deviceId, "pub": Crypto.b64url(pub), "eph": Crypto.b64url(eph), "n": Crypto.b64url(nonce)]
+        ["t": "hello", "v": 1, "p": 2, "id": deviceId, "pub": Crypto.b64url(pub), "eph": Crypto.b64url(eph), "n": Crypto.b64url(nonce)]
     }
 
     private static func key32(_ value: String?) -> Bytes? {

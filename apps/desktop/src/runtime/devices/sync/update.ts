@@ -4,7 +4,8 @@
 // download and install as the button) or, with `device`, on a linked own PC over the mesh ('system.update', CEO links only:
 // an employer's or employee's PC never updates another's). What gets installed is always the official update of that PC's
 // own feed, never a file from the caller. E4 (Sicher-Runde 19.11.2026): the answer is what that PC's updater said after its
-// check (UpdateAnswer – 'current', 'downloading', an error …); a PC on an older version answers only `{ ok: true }`.
+// check (UpdateAnswer – 'current', 'downloading', an error …); a PC on an older version answers only `{ ok: true }` – it
+// still gets here below the version floor, over its update-only link (identity-sync P2, devices/floor.ts).
 // Owns: the forward and the serve. Never: decides the version or installs a file itself.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -43,7 +44,9 @@ export async function updateOn(s: RuntimeServices, device: string | undefined): 
   if (!device || device === selfId(s.db)) return updateHere(s);
   const record = new DevicesRepo(s.db).get(device);
   if (!record || linkOf(record)?.kind !== 'ceo') throw new WorkforceError('not_found', 'That PC is not one of your linked PCs.', { details: { deviceId: device } });
-  if (!s.devices.online(device)) throw new WorkforceError('unavailable', `${record.name} is offline right now.`, { details: { deviceId: device, reachable: false } });
+  // identity-sync P2: a PC below the version floor is not online, but its update-only link carries exactly this (floor.ts)
+  const updateOnly = Boolean(s.devices.list().find((one) => one.id === device)?.outdated);
+  if (!s.devices.online(device) && !updateOnly) throw new WorkforceError('unavailable', `${record.name} is offline right now.`, { details: { deviceId: device, reachable: false } });
   return answerOf(await s.devices.call(device, UPDATE_METHOD, {}));
 }
 

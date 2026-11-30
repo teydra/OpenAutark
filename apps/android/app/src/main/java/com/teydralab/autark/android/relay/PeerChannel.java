@@ -42,7 +42,8 @@ public final class PeerChannel implements Pipe.Listener {
         byte[] pub = Crypto.ed25519Public(seed);
         byte[][] eph = Crypto.x25519Pair();
         byte[] nonce = Crypto.random(16);
-        tunnel.sendText(Json.write(Json.map("t", "hello", "v", 1, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce))));
+        // "p": the link protocol (shared/api/protocol.ts LINK_PROTOCOL; identity-sync P2, 30.11.2026) – a PC from before ignores it
+        tunnel.sendText(Json.write(Json.map("t", "hello", "v", 1, "p", 2, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce))));
         Object reply;
         try { reply = channel.handshake.poll(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); reply = null; }

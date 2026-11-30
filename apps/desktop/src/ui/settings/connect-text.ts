@@ -182,6 +182,8 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   if (device.self) return 'This PC';
   if (device.kind !== 'pc') return [device.kind === 'phone' ? 'Phone' : 'Browser', device.lastSeenAt ? `Last used ${time(device.lastSeenAt)}` : ''].filter(Boolean).join(' · ');
   const employee = device.personId ? `Employee · ${personName(device.personId) ?? 'a person'}` : '';
+  // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
+  if (device.outdated) return ['PC', employee, `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link`].filter(Boolean).join(' · ');
   const away = awayText(device, time, now);
   if (away) return ['PC', employee, away].filter(Boolean).join(' · ');
   const status = STATUS_TEXT[device.status] ?? device.status;

@@ -30,7 +30,7 @@ test('the ping answers the load to my own PCs only', async () => {
   const record = (id: string, extra: object) => repo.upsert({ id, name: id, kind: 'pc', role: 'home', fingerprint: id, addresses: [], caps: {}, status: 'online', self: false, pairedAt: 0, lastSeenAt: 0, ...extra });
   record('dev_notebook', {});
   record('dev_staff', { personId: 'per_anna' });
-  const ping = (mesh as unknown as { handlers: Map<string, { handler: (params: unknown, from: string) => Promise<unknown> }> }).handlers.get('ping')!.handler;
+  const ping = (mesh as unknown as { methods: { own(method: string): ((params: unknown, from: string) => Promise<unknown>) | undefined } }).methods.own('ping')!;
   assert.deepEqual(await ping(null, 'dev_notebook'), { ok: true, at: clock.now(), load: { freeMemoryMb: 7000, runs: 1 } });
   assert.deepEqual(await ping(null, 'dev_staff'), { ok: true, at: clock.now() }, 'an employee\'s PC gets no load');
 });

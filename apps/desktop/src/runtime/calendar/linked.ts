@@ -5,7 +5,7 @@
 // employees' calendars) gets the entries, a to-do block by its to-do's title ("Only me" too); an employee's PC asking the
 // company ('employee' link) gets busy spans only. An 'add' goes through this PC's own calendar rules (never over an
 // appointment or a block the person set) and names the asking PC in its notes; it is never retried. Asking an
-// offline PC answers "<name> is offline" at once; an older PC without the method answers that it cannot yet.
+// offline PC answers "<name> is offline" at once.
 // Owns: the peer method and the client call. Never: passes a request on to a third PC, sends a source's address
 // or a connected calendar's notes, or logs titles.
 
@@ -84,20 +84,12 @@ function facts(s: AskServices, from: number, to: number, local = localAvailabili
   return { tz: local.tz, ...(local.hours ? { hours: local.hours } : {}), bufferMin: local.bufferMin, busy: local.busy, fixed: local.fixed };
 }
 
-/** Asks linked PC `deviceId` (named `who.name` / `who.pc` in the answers); offline or older: a clear 'unavailable'. */
+/** Asks linked PC `deviceId` (named `who.name` / `who.pc` in the answers); offline: a clear 'unavailable'. */
 export async function askPeer(s: Pick<RuntimeServices, 'devices'>, deviceId: string, params: AskParams, who: { name: string; pc: string }, signal?: AbortSignal): Promise<AskAnswer> {
   let online = false;
   try { online = s.devices.online(deviceId); } catch { online = false; }
   if (!online) throw new WorkforceError('unavailable', `${who.name} is offline (${who.pc}).`, { details: { deviceId, reachable: false } });
-  let answer: unknown;
-  try {
-    answer = await s.devices.call(deviceId, ASK_METHOD, params, signal);
-  } catch (error) {
-    if (error instanceof WorkforceError && error.code === 'not_found' && /peer method/i.test(error.message)) {
-      throw new WorkforceError('unavailable', `${who.pc} runs an older Autark that does not answer calendar requests yet.`, { details: { deviceId } });
-    }
-    throw error;
-  }
+  const answer = await s.devices.call(deviceId, ASK_METHOD, params, signal);
   if (!plain(answer)) throw new WorkforceError('unavailable', `${who.pc} sent no calendar answer.`);
   const hours = plain(answer.hours) && typeof answer.hours.start === 'string' && typeof answer.hours.end === 'string' ? { start: answer.hours.start, end: answer.hours.end } : undefined;
   const entries = Array.isArray(answer.entries)

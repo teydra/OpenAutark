@@ -15,7 +15,7 @@
 import { createCipheriv, createDecipheriv } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { WorkforceError } from '../../shared/errors.ts';
-import { clientFinish, clientHello, serverWelcome, type AuthMessage, type HelloMessage, type SessionKeys, type Signer, type WelcomeMessage } from './handshake.ts';
+import { LINK_PROTOCOL, clientFinish, clientHello, serverWelcome, type AuthMessage, type HelloMessage, type PeerVersion, type SessionKeys, type Signer, type WelcomeMessage } from './handshake.ts';
 import { fingerprintOf } from './keys.ts';
 import { localGone } from './net-change.ts';
 
@@ -59,6 +59,8 @@ const FRAME_OVERHEAD = 8 + 16;
 export class SecureChannel {
   readonly peerId: string;
   readonly peerPub: Buffer;
+  /** identity-sync P2: the link protocol and app version the other side named in its hello or welcome (handshake.ts). */
+  readonly peerVersion: PeerVersion;
   private readonly socket: SocketLike;
   private readonly keys: SessionKeys;
   private sendCounter = 0n;
@@ -72,11 +74,12 @@ export class SecureChannel {
   private closeListeners: Array<(code?: number, why?: CloseWhy) => void> = [];
   closed = false;
 
-  constructor(socket: SocketLike, keys: SessionKeys, peerId: string, peerPub: Buffer) {
+  constructor(socket: SocketLike, keys: SessionKeys, peerId: string, peerPub: Buffer, peerVersion: PeerVersion = { p: LINK_PROTOCOL }) {
     this.socket = socket;
     this.keys = keys;
     this.peerId = peerId;
     this.peerPub = peerPub;
+    this.peerVersion = peerVersion;
     socket.onMessage((data, isText) => {
       if (isText) return this.close(); // after the handshake only encrypted binary frames are valid
       this.receive(data);
@@ -193,7 +196,7 @@ export async function connectSecure(socket: SocketLike, self: Signer, expectFing
     throw new Error('Peer key does not match the paired device');
   }
   // Construct before sending auth so the first encrypted frame is never missed.
-  const channel = new SecureChannel(socket, done.keys, done.peerId, done.peerPub);
+  const channel = new SecureChannel(socket, done.keys, done.peerId, done.peerPub, done.peer);
   socket.send(JSON.stringify(done.message));
   return channel;
 }
@@ -223,7 +226,7 @@ export async function acceptSecure(socket: SocketLike, self: Signer, trust: (pee
     socket.close(REFUSED_CLOSE, 'bad signature');
     throw new Error('Peer signature invalid');
   }
-  const channel = new SecureChannel(socket, keys, deviceId, server.peerPub);
+  const channel = new SecureChannel(socket, keys, deviceId, server.peerPub, server.peer);
   ready = true;
   channel.feed(early);
   return channel;

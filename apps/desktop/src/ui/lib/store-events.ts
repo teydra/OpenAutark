@@ -131,8 +131,8 @@ export function wireEvents(): void {
   rpc.on('notify', (note) => {
     // OS notifications and their sound are main's job; in-window we show a toast for what matters (a to-do, a
     // blocker or an important message stays until Open or Dismiss, see below). The
-    // runtime's `toast` flag follows the chat's notification level (C3); older runtimes send none.
-    if (!(note.toast ?? (note.kind !== 'info' && note.kind !== 'reply'))) return;
+    // runtime's `toast` flag follows the chat's notification level (C3).
+    if (!note.toast) return;
     if (atToastTarget(note) && document.hasFocus()) return; // the person sees it already
     toastNotification(note);
   });

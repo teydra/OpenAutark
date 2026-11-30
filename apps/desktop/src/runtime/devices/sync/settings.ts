@@ -9,7 +9,7 @@
 // carries that this PC lacks – is kept as received (kv 'sync.settings') and travels on in this PC's copies with the same
 // value and hash, so nothing echoes and nothing is lost on the way; once this PC knows it (a later version), it moves
 // into settings.json. A unit is stamped only when its shared part really changes; one without a stamp gets a baseline
-// at 0 (an older single 'settings' stamp counts for every unit), so a change in one unit never resets another and a
+// at 0, so a change in one unit never resets another and a
 // PC that joins never beats the existing PC with settings nobody changed. The receiver turns a unit that wins into a
 // settings.update patch (a known key the copy lacks becomes null), so the store checks and announces it like an edit.
 // A PC that joins takes the existing PC's settings and keeps what only it had (at 0 the joiner merges, and an empty or
@@ -41,8 +41,6 @@ const BASE: Readonly<Record<string, readonly string[]>> = {
 };
 
 const PREFIX = 'settings/';
-/** The single stamp of older versions (the whole file). */
-const LEGACY = 'settings';
 /** kv: what arrived that this PC does not know, by unit (`v`: a unit's value; `keys`: a section's keys it lacks). */
 const KEPT = 'sync.settings';
 const MAX_KEPT = 100;
@@ -198,12 +196,9 @@ export class SettingsSync {
     }
   }
 
-  /** A unit's stamp here: its own, else the older single stamp's time with its current hash. */
-  private stampOf(name: string, value: unknown): Stamp | undefined {
-    const own = this.stamps.get(PREFIX + name);
-    if (own) return own;
-    const legacy = this.stamps.get(LEGACY);
-    return legacy ? { at: legacy.at, h: hashOf(value) } : undefined;
+  /** A unit's stamp here (undefined: it has none yet). */
+  private stampOf(name: string): Stamp | undefined {
+    return this.stamps.get(PREFIX + name);
   }
 
   /** Stamps and sends each unit whose shared part changed since its stamp; a unit without one gets its baseline. */
@@ -213,14 +208,13 @@ export class SettingsSync {
       const sections: Record<string, SectionCopy> = {};
       for (const [name, value] of Object.entries(shared)) {
         const h = hashOf(value);
-        const old = this.stampOf(name, value);
+        const old = this.stampOf(name);
         if (!old) { this.stamps.set(PREFIX + name, { at: 0, h }); continue; } // nothing changed since the link
-        if (old.h === h) { if (!this.stamps.get(PREFIX + name)) this.stamps.set(PREFIX + name, old); continue; }
+        if (old.h === h) continue;
         const stamp = this.stamps.next(old, h);
         this.stamps.set(PREFIX + name, stamp);
         sections[name] = { at: stamp.at, h, value };
       }
-      if (this.stamps.get(LEGACY)) this.stamps.drop(LEGACY); // every unit has its own stamp now
       if (Object.keys(sections).length) this.send({ sections });
     } catch (error) {
       this.s.log.warn('settings change not synced', { error: String((error as Error)?.message ?? error) });
@@ -231,7 +225,7 @@ export class SettingsSync {
   current(): SettingsMessage {
     const sections: Record<string, SectionCopy> = {};
     for (const [name, value] of Object.entries(syncedSettings(this.s.settings.get(), this.kept()))) {
-      sections[name] = { at: this.stampOf(name, value)?.at ?? 0, h: hashOf(value), value };
+      sections[name] = { at: this.stampOf(name)?.at ?? 0, h: hashOf(value), value };
     }
     return { sections };
   }
@@ -246,7 +240,7 @@ export class SettingsSync {
     for (const [name, copy] of Object.entries(message.sections)) {
       if (!validCopy(copy) || !travels(name) || !room(name, copy)) continue;
       // A unit this PC never had is taken as it comes (also a joiner's at 0).
-      const local = this.stampOf(name, shared[name]) ?? (shared[name] === undefined ? undefined : { at: 0, h: hashOf(shared[name]) });
+      const local = this.stampOf(name) ?? (shared[name] === undefined ? undefined : { at: 0, h: hashOf(shared[name]) });
       if (local?.h !== copy.h && wins({ at: copy.at, h: copy.h }, local, joined)) won[name] = copy;
     }
     const names = Object.keys(won);

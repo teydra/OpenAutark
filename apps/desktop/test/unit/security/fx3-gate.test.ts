@@ -1,7 +1,7 @@
 // FX3 of the Sicher-Runde (19.11.2026, REVIEW-2 1–6, 8, 10/11/13): the secrets.export tool leaves card data out in Secure
 // mode and its file – the default one in Downloads too – needs `write`; devices.connect is closed in Secure mode; a file
-// method keeps its path with `device` and the linked PC gates its own files.path for the caller; a linked PC older than
-// GATES_FORWARDED_FROM gets its tool calls gated here; the links that mint a person session, computer.preview,
+// method keeps its path with `device` and the linked PC gates its own files.path for the caller; a call for a linked PC is
+// gated there only (identity-sync P2); the links that mint a person session, computer.preview,
 // chats.export {dir}, spaces.save, bridges.connectTelegram and an approval request's to-do map as decided.
 // Owns: these assertions only. Never: a real linked PC, a real vault on disk outside a temp home, or Electron.
 
@@ -16,7 +16,7 @@ import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { exportSecrets, exportTarget } from '../../../src/runtime/secrets/export.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
-import { gateToolCall, needsOf, peerGates } from '../../../src/runtime/security/tool-gate.ts';
+import { gateToolCall, needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { connectText } from '../../../src/runtime/devices/connect-tool.ts';
 import { declaredNeed, methodNeed, realTool } from './declared.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
@@ -159,15 +159,7 @@ test('REVIEW-2 10: a person\'s join is admitted only by the person (or the runti
   assert.equal(mayAdmit({ kind: 'device', deviceId: 'd', capabilities: ['todo', 'settings'], secure: true }), false, 'a phone, as before');
 });
 
-test('REVIEW-2 4: a linked PC older than GATES_FORWARDED_FROM (or of unknown version) gets its calls gated here first', async () => {
-  assert.equal(peerGates(undefined), false);
-  assert.equal(peerGates('0.3.12'), false);
-  assert.equal(peerGates('0.2.0'), false);
-  assert.equal(peerGates('0.3.14'), false, '0.3.14 shipped without the receiving gate');
-  assert.equal(peerGates('0.3.15'), true);
-  assert.equal(peerGates('0.3.15-local.1'), true, 'its pre-releases are this round');
-  assert.equal(peerGates('0.4.0'), true);
-
+test('identity-sync P2: a call for a linked PC is gated there, not here – whatever version it last named (an older PC links only for its update)', async () => {
   const version = { now: '0.3.12' };
   const forwarded: string[] = [];
   const { security, gated } = fakeSecurity('secure', 'ask');
@@ -190,13 +182,13 @@ test('REVIEW-2 4: a linked PC older than GATES_FORWARDED_FROM (or of unknown ver
   };
   registry.register(write);
   const base = { agent: agent('ag_1', 'Mira'), runId: 'run_1', mode: 'general', signal: new AbortController().signal, status: () => {} };
-  const old = await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt', device: 'dev_tower' }, base, 'call_1');
-  assert.equal(old.isError, true);
-  assert.deepEqual(gated.map((one) => [one.capability, one.path]), [['write', 'C:\\Users\\m\\x.txt']], 'gated here for the old PC');
-  assert.deepEqual(forwarded, [], 'nothing went to it');
+  await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt', device: 'dev_tower' }, base, 'call_1');
   version.now = '0.3.15';
   await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt', device: 'dev_tower' }, base, 'call_2');
-  assert.deepEqual(forwarded, ['dev_tower'], 'a PC that gates itself decides there');
+  assert.deepEqual(forwarded, ['dev_tower', 'dev_tower'], 'the linked PC decides there, with its own settings');
+  assert.equal(gated.length, 0, 'never gated twice');
+  const here = await registry.call('files.write', { path: 'C:\\Users\\m\\x.txt' }, base, 'call_3');
+  assert.equal(here.isError, true, 'a call here passes this PC\'s gate (it asks)');
   assert.equal(gated.length, 1);
 });
 
@@ -227,6 +219,6 @@ test('REVIEW-2 3: the linked PC gates files.path for the calling agent with its 
   assert.equal(read.text, 'on A', 'the person\'s own tab reads as before');
   b.repo.patch(a.id, { caps: { version: '0.3.12' } });
   const frames = net.calls.length;
-  await assert.rejects(onDevice(ctx(AGENT), { path: note, device: a.id }, 'read', PATH_OPS.read), /names no agent/, 'an old PC gets no caller: unnamed there');
-  assert.equal((net.calls[frames]?.params as { by?: unknown }).by, undefined, 'and no unknown key it would refuse');
+  await assert.rejects(onDevice(ctx(AGENT), { path: note, device: a.id }, 'read', PATH_OPS.read), /closed: read/, 'identity-sync P2: the caller goes whatever version it last named');
+  assert.ok((net.calls[frames]?.params as { by?: unknown }).by, 'with `by`');
 });

@@ -103,7 +103,9 @@ export class Takeover {
     try { for (const { record, link } of links(this.s.db)) if (link.kind === 'ceo' && !this.s.devices.online(record.id)) this.away.add(record.id); } catch { /* no devices */ }
     const off = this.s.bus.on('device.upserted', (device) => {
       if (device.kind !== 'pc' || device.self) return;
-      if (device.status === 'online') { this.away.delete(device.id); for (const [id, pc] of this.staying) if (pc === device.id) this.staying.delete(id); this.back(device.id); } else if (isCeoPc(this.s.db, device.id)) this.away.add(device.id);
+      if (device.status === 'online') { this.away.delete(device.id); for (const [id, pc] of this.staying) if (pc === device.id) this.staying.delete(id); this.back(device.id); }
+      else if (device.outdated) this.away.delete(device.id); // identity-sync P2: below the floor it runs on and updates (floor.ts) – nobody takes its agents over
+      else if (isCeoPc(this.s.db, device.id)) this.away.add(device.id);
       this.recheck();
     });
     this.rearm();

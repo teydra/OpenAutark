@@ -10,6 +10,7 @@
 import { b64url, concat, fromB64url, fromUtf8, random, readU64, same, u64, utf8, type Bytes } from './bytes.ts';
 import { aesKey, hkdf, newX25519, open, seal, Serial, sha256, sign, verify, x25519, type DeviceKey } from './crypto.ts';
 import { textOf } from './tunnel.ts';
+import { LINK_PROTOCOL } from '../../shared/api/protocol.ts';
 
 /** What the handshake and the channel run over: a meeting-server tunnel (tunnel.ts) or a data channel (rtc.ts RtcPipe). */
 export interface Wire {
@@ -123,7 +124,8 @@ export async function connectChannel(tunnel: Wire, self: { key: DeviceKey; devic
   if (tunnel.closed) throw new Error('The tunnel closed.');
   const eph = await newX25519();
   const n = random(16);
-  void tunnel.sendText(JSON.stringify({ t: 'hello', v: 1, id: self.deviceId, pub: b64url(self.key.pub), eph: b64url(eph.pub), n: b64url(n) }));
+  // p: the link protocol (identity-sync P2) – a PC from before ignores it
+  void tunnel.sendText(JSON.stringify({ t: 'hello', v: 1, p: LINK_PROTOCOL, id: self.deviceId, pub: b64url(self.key.pub), eph: b64url(eph.pub), n: b64url(n) }));
   const timer = setTimeout(() => answer?.(undefined), timeoutMs);
   const text = await reply;
   clearTimeout(timer);

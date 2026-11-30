@@ -14,7 +14,8 @@
 // Umzug 21.11.2026 (PCSEC): each PC keeps its own security; per PC its mode (`security`) and `otherPcs` (what calls from
 // agents on its other PCs get there) – this PC's from its settings, an online PC's from its ping (none from older PCs).
 // Fest round 22.11.2026 (G): each PC and phone with how good its connection is now (`link`: round trip, `slow`, a PC's
-// clock offset – devices/link-quality.ts); the pings above are timed for it (pingLink).
+// clock offset – devices/link-quality.ts); the pings above are timed for it (pingLink). identity-sync P2 (30.11.2026): a PC
+// below the version floor is not pinged and says so with its version (`outdated`, devices/floor.ts) – it links only for its update.
 // Owns: devices.list. Never: stores anything.
 
 import type { LinkQuality } from '../../shared/model/devices.ts';
@@ -26,6 +27,7 @@ import { forwardedHome } from '../tools/placement.ts';
 import { deviceLoad, loadIn, type DeviceLoad } from './load.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { linkQuality, pingLink } from './link-quality.ts';
+import { outdatedText } from './floor.ts';
 
 /** A connection as the list says it: round trip, slow, a PC's clock offset (its clock minus mine) – the time of the sample left out. */
 function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'> } {
@@ -59,7 +61,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
       // Browsers with the app are the person's screens, not places where tools run; phones are listed apart (phone.* works on them).
       const linked = () => service.list().filter((device) => device.kind === 'pc' && device.status !== 'revoked');
       const answered = new Map<string, DeviceLoad | undefined>(); // a PC that answered, with the load it sent
-      await Promise.all(linked().filter((device) => !device.self && device.id !== self.id).map((device) =>
+      await Promise.all(linked().filter((device) => !device.self && device.id !== self.id && !device.outdated).map((device) =>
         pingLink(service, device.id, { signal: ctx.signal, timeoutMs: PROBE_MS }).then((answer) => { answered.set(device.id, loadIn(answer)); }, () => undefined)));
       const rules = (() => { try { return ctx.services.security?.current(); } catch { return undefined; } })();
       const own = (() => { try { return deviceLoad(ctx.services.dispatcher.activity().length, rules); } catch { return undefined; } })();
@@ -84,6 +86,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
             id: device.id, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: device.caps,
             ...('runs' in load ? { load } : {}), ...(security ? { security, ...(otherPcs ? { otherPcs } : {}) } : {}),
             ...(device.personId ? { employeeOf: device.personId } : {}),
+            ...(device.outdated ? { outdated: outdatedText(device.name, device.outdated.version) } : {}), // identity-sync P2 (floor.ts)
             ...(thisPc || !online ? {} : linkOf(linkQuality(device.id))),
             ...(!thisPc && device.lastSeenAt ? { lastSeen: new Date(device.lastSeenAt).toISOString() } : {}),
           };

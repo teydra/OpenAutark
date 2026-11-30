@@ -2,7 +2,7 @@
 // socket pairs and manual backoff timers – no network, no real timers (nothing is left scheduled that a test does not
 // fire itself; `fire(ms)` fires only those armed for at most ms, so two PCs' timers one close armed fire in their real
 // order). A PC can be switched off (`down`), hold its dials (`hold`), lose its dialed link the way sleep does
-// (`cut`), and have its keepalive cut that link (`silence`, close code 4008).
+// (`cut`), have its keepalive cut that link (`silence`, close code 4008), and play a PC from before the version floor (`old`).
 // Owns: this rig only. Never: asserts anything.
 
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
@@ -33,6 +33,20 @@ export interface Node {
   cut?: () => void;
   /** This PC's keepalive cuts its last dialed link (http/keepalive.ts): this end hears 4008, the other end a close. */
   silence?: () => void;
+  /** identity-sync P2: this PC plays one from before the floor – its hello and welcome carry no `p` and no `app` (floor.test.ts). */
+  old?: boolean;
+}
+
+/** `socket` as `node` sends: a PC from before the floor sends its handshake without `p` and `app`. */
+function asSentBy(node: () => Node | undefined, socket: SocketLike): SocketLike {
+  return {
+    ...socket,
+    send: (data) => {
+      if (!node()?.old || typeof data !== 'string') { socket.send(data); return; }
+      const { p: _p, app: _app, ...rest } = JSON.parse(data) as Record<string, unknown>;
+      socket.send(JSON.stringify(rest));
+    },
+  };
 }
 
 /** Every PC of the current test by the addresses that reach it. */
@@ -70,7 +84,9 @@ export async function makeNode(name: string, address: string, log: Logger = sile
       await self.hold;
       const remote = nodes.get(target);
       if (!remote || remote.down) throw new Error('unreachable');
-      const [raw, theirs] = socketPair();
+      const [plain, open] = socketPair();
+      const raw = asSentBy(() => nodes.get(address), plain);
+      const theirs = asSentBy(() => remote, open);
       let cut = false;
       const hearing: Array<(code?: number) => void> = [];
       self.cut = () => { cut = true; theirs.close(); };

@@ -163,7 +163,6 @@ export class RequestMirror {
     for (const device of this.deps.mesh.list()) {
       if (linkOf(device)?.kind !== 'ceo' || device.status !== 'online' || (only && device.id !== only)) continue;
       void this.deps.mesh.call(device.id, REQUESTS_METHOD, body, undefined, SEND_MS).catch((error: unknown) => {
-        if (error instanceof WorkforceError && error.code === 'not_found') return; // a PC before 0.3.9 has no such method
         this.deps.log.warn('connect requests not mirrored', { deviceId: device.id, error: errorText(error) });
       });
     }

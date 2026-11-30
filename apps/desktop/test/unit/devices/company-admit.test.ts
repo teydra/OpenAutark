@@ -11,6 +11,7 @@ import type { PeerInfo } from '../../../src/runtime/devices/pair-proof.ts';
 import type { PeerHandler } from '../../../src/runtime/devices/rpc-peer.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
+import { outdatedError } from '../../../src/runtime/devices/floor.ts';
 import { memoryDb } from './fakes.ts';
 
 const pub = () => b64url(rawPublic(generateEd25519().publicKey));
@@ -45,7 +46,7 @@ test('serveAdmit answers a member\'s PC only, with this PC\'s identity once the 
   assert.equal(admitted.length, 1);
 });
 
-test('admitThrough: the company PC\'s answer as linked; away or older → one plain line; its refusal as it said', async () => {
+test('admitThrough: the company PC\'s answer as linked; away → one plain line, below the floor its own words; its refusal as it said', async () => {
   const officeKey = pub();
   const office = device('dev_office000001', officeKey, { joinedAs: 'employee', status: 'online' });
   const nora = info('dev_nora00000001');
@@ -54,7 +55,7 @@ test('admitThrough: the company PC\'s answer as linked; away or older → one pl
   assert.deepEqual(await admitThrough(mesh(() => ({ employer: self })), office, nora, 'Nora'), self);
   await assert.rejects(admitThrough(mesh(() => { throw new WorkforceError('unavailable', 'The linked device is offline.'); }), office, nora, 'Nora'), code('unavailable', /^Office is not reachable right now\. The new member is added on it – try again once it is on\.$/));
   await assert.rejects(admitThrough(mesh(() => { throw new WorkforceError('timeout', 'late'); }), office, nora, 'Nora'), code('unavailable', /not reachable/));
-  await assert.rejects(admitThrough(mesh(() => { throw new WorkforceError('not_found', 'Unknown device method company.admit.'); }), office, nora, 'Nora'), code('unavailable', /^Update Autark on Office/));
+  await assert.rejects(admitThrough(mesh(() => { throw outdatedError('dev_office000001', 'Office', '0.3.21'); }), office, nora, 'Nora'), code('unavailable', /^Office runs Autark 0\.3\.21, older than this PC links with/), 'below the version floor: its own words');
   await assert.rejects(admitThrough(mesh(() => { throw new WorkforceError('conflict', 'Nora PC is linked here already.'); }), office, nora, 'Nora'), code('conflict', /linked here already/));
   await assert.rejects(admitThrough(mesh(() => ({ employer: info('dev_office000001') })), office, nora, 'Nora'), code('forbidden'), 'another key than the linked company PC\'s');
   assert.equal(unreachable({ name: '' }), 'The PC of the company is not reachable right now. The new member is added on it – try again once it is on.');

@@ -1,0 +1,40 @@
+// identity-sync P2 (30.11.2026): the version floor – one check at the hello instead of compatibility branches spread
+// through sync, files, tools and the interface ("no extra logic for people on an old version – then they simply update").
+// Hello and welcome carry the link protocol (handshake.ts LINK_PROTOCOL; none sent = 1). A linked PC below LINK_FLOOR
+// still completes the handshake – it cannot do otherwise – but its link is an update-only link (mesh.ts): it does not
+// count as online (no sync, no tools, no takeover through it), only the methods registered with `floor` pass in either
+// direction – ping, device.caps (so its own updater sees this PC's newer version and checks at once), device.addresses,
+// device.bye and system.update (Settings › Devices › Update still works for it) – and every other call either way is
+// refused with the text below. Settings › Devices, devices.list and STATUS.md name the PC and its version
+// (Device.outdated). Raised with the change that drops what an older PC needs; phone apps send `p` from this release on
+// and are not held to the floor yet (their own updater runs on the store's pace).
+// Owns: the floor number, the test and the words. Never: closes a link, or decides which methods pass (mesh.register).
+
+import { WorkforceError } from '../../shared/errors.ts';
+import { plainLabel } from '../../shared/text/device-label.ts';
+import type { PeerVersion } from './handshake.ts';
+
+/** A linked PC below this protocol links only for its update. 2: the identity-sync rebuild (the release after 0.3.23). */
+export const LINK_FLOOR = 2;
+
+/** True when the other side of a link is below the floor. */
+export const belowFloor = (peer: PeerVersion | undefined): boolean => (peer?.p ?? 1) < LINK_FLOOR;
+
+const versionText = (version: string | undefined) => (version ? `Autark ${version}` : 'an older Autark');
+
+/** This PC's words for a linked PC below the floor (Settings › Devices, devices.list, STATUS.md, a refused call). */
+export function outdatedText(name: string, version: string | undefined): string {
+  const pc = plainLabel(name) || 'That PC';
+  return `${pc} runs ${versionText(version)}, older than this PC links with – it links only for its update. Update Autark on ${pc} (Settings › Devices › Update, or on that PC).`;
+}
+
+/** A call to a linked PC below the floor that is not one of the update-only methods. */
+export function outdatedError(deviceId: string, name: string, version: string | undefined): WorkforceError {
+  return new WorkforceError('unavailable', outdatedText(name, version), { details: { deviceId, reachable: false, outdated: version ?? true } });
+}
+
+/** What a PC below the floor hears for any call but the update-only ones: who refuses, and to update itself. */
+export function tooOldHere(selfName: string, selfVersion: string | undefined): WorkforceError {
+  const me = plainLabel(selfName) || 'The other PC';
+  return new WorkforceError('unavailable', `${me}${selfVersion ? ` (Autark ${selfVersion})` : ''} links only with an Autark of its release or newer: update Autark on this PC (Settings › About) – until then this link carries only the update.`, { details: { reachable: false } });
+}

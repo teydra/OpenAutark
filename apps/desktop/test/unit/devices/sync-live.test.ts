@@ -1,13 +1,13 @@
 // Live work between the CEO's own PCs (src/runtime/devices/sync/live.ts, live-wire.ts, chat/live.ts; feedback F10/F21
 // 16.11.2026): what A runs is one of B's running runs (deviceId A) – in its chats and in what B's windows hear as
 // agent.activity, a step and the end follow, A's state leaves B when the link goes, an employee's PC is refused, a Stop
-// on B reaches A's dispatcher, a PC without the method is asked again only after its next link-up. 22.11.2026 (owner:
+// on B reaches A's dispatcher. 22.11.2026 (owner:
 // "nur das, was eben neu ist … mit den IDs … kurzen Befehlen"): after the whole state, a change travels as a short
 // command with the run's id and the next number, an end at once; a lost command (a gap) or a pulse whose hash differs
-// brings the whole state; a pulse goes only while A has running work; B drops A's runs when A's messages stop; a PC on
-// 0.3.16 sends and gets the whole state {runs} and its state never expires; a context fold travels with its mark. Review:
-// a lost first whole state comes with the next pulse round; a pulse on a slow line asks for nothing; empty answers of a
-// 0.3.16 PC announce nothing; a whole state is kept as it came (the sender's hash, whatever its limits).
+// brings the whole state; a pulse goes only while A has running work; B drops A's runs when A's messages stop; a context
+// fold travels with its mark. Review: a lost first whole state comes with the next pulse round; a pulse on a slow line asks
+// for nothing; answers in another form announce nothing; a whole state is kept as it came (the sender's hash, whatever its
+// limits). identity-sync P2: the 0.3.16 form and "a PC without the method" went with the version floor (devices/floor.ts).
 // Owns: these assertions only. Never: network, Electron, engines.
 
 import { after, test } from 'node:test';
@@ -158,25 +158,6 @@ test('22.11.2026: a pulse goes only while A has running work; B drops A\'s runs 
   void b;
 });
 
-test('22.11.2026: a PC on 0.3.16 sends and gets the whole state {runs}; its state never expires', async () => {
-  const { net, a, b } = setup(30, 60);
-  const chat = a.h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  await settle();
-  const old: unknown[] = [];
-  const theirs = { activity: { ...tom(chat.id), runId: 'run_old', startedAt: 50 }, chats: [chat.id] };
-  b.handlers.set(LIVE_METHOD, async (params) => { old.push(params); return { ok: true, runs: [theirs] }; }); // what a 0.3.16 runtime answers
-  a.h.running.push(tom(chat.id)); // what A's dispatcher reports
-  a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
-  await settle();
-  a.h.bus.emit('run.item', call('run_tom'));
-  await wait(150);
-  assert.ok(old.length >= 2 && old.every((params) => Array.isArray((params as { runs?: unknown }).runs)), 'every change as the whole state, never a command or a pulse');
-  assert.deepEqual(liveOf(a, chat.id)?.map((run) => [run.runId, run.deviceId ?? 'here']), [['run_old', 'pc_b'], ['run_tom', 'here']], 'its answer brings its runs');
-  await wait(150);
-  assert.equal(liveOf(a, chat.id)?.length, 2, 'they do not expire: that PC never repeats them');
-  void net;
-});
-
 test('22.11.2026 review: when the first whole state does not arrive, the next pulse round brings it – B holds the run within one pulse period', async () => {
   const { a, b } = setup(300, 10_000);
   const chat = a.h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -311,22 +292,6 @@ test('only a CEO link sends live work or a Stop', async () => {
   a.repo.upsert(record('pc_emp', { personId: 'per_1' }));
   assert.throws(() => liveA.receive({ runs: [] }, 'pc_emp'), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
   await assert.rejects(liveA.cancel({ runId: 'run_tom' }, 'pc_emp'), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
-});
-
-test('a PC without sync.live is asked again only after its next link-up', async () => {
-  const { a, b, liveA, sent } = setup();
-  b.handlers.set(LIVE_METHOD, async () => { throw new WorkforceError('not_found', 'Unknown peer method sync.live.'); }); // what a runtime before 16.11. answers
-  const chat = a.h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  await settle();
-  a.h.bus.emit('agent.activity', { active: [tom(chat.id)] });
-  await settle();
-  assert.equal(sent().length, 1);
-  a.h.bus.emit('agent.activity', { active: [{ ...tom(chat.id), note: 'editing' }] });
-  await settle();
-  assert.equal(sent().length, 1, 'not asked again');
-  liveA.linkUp('pc_b');
-  await settle();
-  assert.equal(sent().length, 2, 'asked again at its link-up');
 });
 
 test('a run from another PC takes only the live bar\'s fields and never its own deviceId; the short form goes there and back', () => {
