@@ -13,7 +13,7 @@
 import { computed } from '@preact/signals';
 import type { Avatar as AvatarModel } from '../../shared/model/org.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import { isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import { avatarInitials, distinctLooks } from '../../shared/text/avatar-looks.ts';
 import { useFileUrl } from './files.ts';
 import { agents, knownAgentMap, settings } from './store.ts';
@@ -68,18 +68,13 @@ export function Avatar(props: AvatarProps) {
   return <span class={className} data-color={color} style={style} title={label} role="img" aria-label={label}>{content}</span>;
 }
 
-/** True when `id` names a human from this connection's side: the caller, a person, or (on a person's device) the CEO. */
-function isHumanId(id: string): boolean {
-  return isHumanActor(id) || id === OWNER_ALIAS;
-}
-
 /** Avatar of an agent by id (falls back to initials for removed agents); people's ids draw them round. */
 export function AgentAvatar(props: { agentId: string; size?: number; working?: boolean; onClick?: (event: MouseEvent) => void }) {
   if (props.agentId === 'human') return <HumanAvatar size={props.size} onClick={props.onClick} />; // the caller: the profile button's identity
   const agent = knownAgentMap.value.get(props.agentId); // an archived agent keeps its name and picture in its old chats
   const person = agent ? undefined : peopleMap.value.get(props.agentId); // F-52: a person of the organisation
   if (person) return <Avatar name={person.name} avatar={person.avatar.value ? person.avatar : undefined} seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />;
-  if (!agent && isHumanId(props.agentId)) return <Avatar name="?" seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />; // a person not loaded here
+  if (!agent && isHumanActor(props.agentId)) return <Avatar name="?" seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />; // a person not loaded here
   return <Avatar name={agent?.name ?? '?'} avatar={agent?.avatar} seed={props.agentId} size={props.size} working={props.working} onClick={props.onClick} agent />;
 }
 

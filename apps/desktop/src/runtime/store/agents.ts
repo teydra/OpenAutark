@@ -5,7 +5,8 @@
 // other value an older version left (its per-step 'working', 'waiting', 'error') reads as 'idle' – whether an agent works
 // is never stored (it works while it has a running run, chat/live.ts).
 // F-52: an agent's manager may be a person of the organisation – stored in person_manager_id
-// (manager_id references agents), both read as Agent.managerId.
+// (manager_id references agents), both read as Agent.managerId. Which column: isHumanActor, the one split
+// (shared/model/people.ts) – the identity rebuild merges both columns into one users reference.
 // F14: the list with archived agents leaves out those that left no trace (listWithArchived).
 // Umzug 21.11.2026: `homes` (migration 113, a JSON list of PC ids, default '[]') reads as Agent.homes – absent when empty.
 // Never: validation, org rules or events (org/service.ts).
@@ -13,8 +14,7 @@
 import { json, toJson, type Db, type Row } from '../db/database.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { compact, nul, opt, optNumber } from './rows.ts';
-import { isPersonId } from '../../shared/model/people.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 
 function toAgent(row: Row): Agent {
   return compact({
@@ -88,13 +88,17 @@ export class AgentRepo {
     return this.db.all('SELECT * FROM agents WHERE manager_id = ? AND archived_at IS NULL ORDER BY created_at, rowid', [managerId]).map(toAgent);
   }
 
-  /** Inserts or fully replaces the row. */
+  /**
+   * Inserts or fully replaces the row. Einfach-Runde 2 point 1: a manager in any person form (isHumanActor – 'human',
+   * 'owner' on an employee's PC, 'per_…') goes to person_manager_id; only an agent goes to manager_id, which references
+   * agents(id) – 'owner' there failed the foreign key on every save of such an agent (1,158 warnings in one company).
+   */
   save(agent: Agent): void {
-    // 24.11.2026: 'human' is the owner as a person too (an employee's PC names its personal manager so); as an agent id it
-    // would reference agents(id) and fail the foreign key.
-    const toPerson = isPersonId(agent.managerId) || agent.managerId === HUMAN_ID;
-    this.saveRow({ ...agent, managerId: toPerson ? undefined : agent.managerId });
-    this.db.run('UPDATE agents SET person_manager_id = ? WHERE id = ?', [toPerson ? agent.managerId! : null, agent.id]);
+    const toPerson = isHumanActor(agent.managerId);
+    this.db.tx(() => {
+      this.saveRow({ ...agent, managerId: toPerson ? undefined : agent.managerId });
+      this.db.run('UPDATE agents SET person_manager_id = ? WHERE id = ?', [toPerson ? agent.managerId! : null, agent.id]);
+    });
   }
 
   private saveRow(agent: Agent): void {

@@ -825,7 +825,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   (Schlank 26.11.2026: no table, list, event or synced row carries a copy; the old `agents.instructions` column stays
   unread and unwritten), `skills/` its Main Skills, `agent.json` its label and home project. Every reader – the prompt,
   the agent page (`agents.instructions`), an export, the tools – goes through `org.instructions` → `AgentCore.read` (one
-  stat, the file read again only when it changed); an edit in the app writes the file before the row is saved, an edit
+  stat, the file read again only when it changed); an edit in the app writes the file right after its row, in one
+  transaction (a refused row never changes the file, a refused write takes the row back), an edit
   on disk or a linked PC's file is simply the new text (`agentCore.changed`). Between PCs only the file travels (§8).
   A SYSTEM.md removed while the app runs is written again from the text read last (deleting it never drops the
   instructions; a removal the file sync brought travels back the same way); without a file on disk nothing writes one –

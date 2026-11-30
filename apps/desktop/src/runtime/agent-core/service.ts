@@ -3,7 +3,8 @@
 //   - read() is the one function every reader uses (the prompt of a turn, the agent page through agents.instructions,
 //     an export, the tools): one stat, the file read again only when its change time or size moved (store.ts);
 //   - write() is the one way the app changes them (OrgService: agents.update, the agents.update tool, a standard
-//     update, a revert) – atomic, before the row is saved; a failed write fails the edit (an editor's stale draft is
+//     update, a revert) – atomic, right after the row in its transaction (Einfach-Runde 2 point 1: a refused row never
+//     reaches the file); a failed write rolls the edit back (an editor's stale draft is
 //     refused before that: agents.update `base`, root/text-doc.ts staleBase); the same text writes nothing;
 //   - an edit on disk (an editor, a script, a linked PC's file through devices/sync/files.ts) is simply the new text;
 //     the data folder watcher (watch.ts → runtime/root/watcher.ts, the owner of <data>/agents) tells
@@ -120,7 +121,7 @@ export class AgentCore {
     return state.text ?? '';
   }
 
-  /** OrgService hook before an edit is saved: SYSTEM.md gets the new text. Throws (and the edit is not saved) when it cannot be written. */
+  /** OrgService hook in an edit's transaction, after its row: SYSTEM.md gets the new text. Throws (the row rolls back) when it cannot be written. */
   write(agentId: string, text: string): void {
     if (!isCoreFolderName(agentId)) throw new WorkforceError('conflict', 'This agent has no agent folder, so it cannot have instructions.');
     const wanted = canonical(text);

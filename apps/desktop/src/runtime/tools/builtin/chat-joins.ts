@@ -17,7 +17,7 @@
 import type { ToolContext } from '../types.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import type { Conversation } from '../../../shared/model/chat.ts';
-import { isPersonId, type Person } from '../../../shared/model/people.ts';
+import { isHumanActor, isPersonId, type Person } from '../../../shared/model/people.ts';
 import { humanAliases } from '../../chat/mentions.ts';
 import { mayUseAgent } from '../../people/access.ts';
 import { PeopleRepo } from '../../people/repo.ts';
@@ -43,7 +43,7 @@ function fitting(entries: Array<{ id: string; name: string }>, wanted: string): 
 /** The member `raw` names (see the header), or why it names nobody or more than one. */
 function named(ctx: ToolContext, raw: string): string | { refused: string } {
   const value = raw.trim();
-  if (value === HUMAN_ID || isPersonId(value) || ctx.services.org.get(value)) return value;
+  if (isHumanActor(value) || ctx.services.org.get(value)) return value;
   const all = directory(ctx);
   // B-080 (live: a guessed "ag_nora" for Nora): an id-like value that is no known id is an agent's name after its prefix.
   const fits = ID_LIKE.test(value)
@@ -76,7 +76,7 @@ export function namedMembers(ctx: ToolContext, raws: readonly string[]): string[
   return ids;
 }
 
-const isAgentId = (id: string): boolean => id !== HUMAN_ID && id !== SYSTEM_ID && !isPersonId(id) && !id.startsWith('ext:');
+const isAgentId = (id: string): boolean => !isHumanActor(id) && id !== SYSTEM_ID && !id.startsWith('ext:');
 
 /**
  * Why the change would seat a colleague with an agent they may not work with (see the header); undefined when it

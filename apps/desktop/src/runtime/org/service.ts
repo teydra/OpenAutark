@@ -7,8 +7,9 @@
 // avatar image file ids agents use (references for blob clean-up – org/avatar-files.ts). F14: the list with archived
 // agents leaves out those that never ran and are in no chat and no task (store/agents.ts listWithArchived).
 // An agent's instructions are its SYSTEM.md (agent-core/service.ts, setCoreFiles) and nothing else: instructions() reads
-// the file, an edit that brings them writes it before the row is saved (a refused write saves nothing), and a hire gets
-// its folder with its first text. Without the agent core (tests) the text is kept while the org runs.
+// the file, an edit that brings them writes it right after the row, in one transaction (Einfach-Runde 2 point 1: a
+// refused save never changes the file, a refused write takes the row back), and a hire gets its folder with its first
+// text. Without the agent core (tests) the text is kept while the org runs.
 // Emits 'agent.upserted', 'agent.removed' ('space.upserted' via spaces.ts). Whether an agent works is no part of it: an
 // agent works while it has a running run (agents/dispatch-live.ts, chat/live.ts) – its stored status is only the pause.
 // FIXES-3b F3: an edit that changes the start model (ModelPolicy.pin) ends the agent's older model.set request for another
@@ -23,6 +24,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { MAX_SYSTEM_MD } from '../../shared/model/agent-core.ts';
 import type { Agent, AgentPatch, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
+import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { AgentRepo } from '../store/agents.ts';
 import { avatarFiles } from './avatar-files.ts';
 import { hiredAgent, type CreateInput } from './hire.ts';
@@ -33,7 +35,6 @@ import { loadTemplates } from './templates.ts';
 import { Spaces } from './spaces.ts';
 import { buildTree } from './tree.ts';
 import { cleanText } from './validate.ts';
-import { isPersonId } from '../../shared/model/people.ts';
 import { activePerson, personManagerId } from '../people/repo.ts';
 import { reportsUpTo } from '../people/manager.ts';
 import { startModelSet } from '../agents/next-route.ts';
@@ -77,7 +78,7 @@ declare module '../contracts.ts' {
 export interface CoreFiles {
   /** SYSTEM.md's text now ('' without one). */
   read(agentId: string): string;
-  /** Writes SYSTEM.md before an edit is saved; throws to refuse the edit (it cannot be written). */
+  /** Writes SYSTEM.md in the edit's transaction, right after its row; throws to roll the row back (it cannot be written). */
   write(agentId: string, text: string): void;
   /** After a hire was saved: its folder with its first SYSTEM.md (never throws). */
   created(agent: Agent, instructions: string): void;
@@ -272,7 +273,7 @@ export class Org implements OrgService {
 
   // ---------------------------------------------------------------- helpers
 
-  /** Validates and saves an edit (org/patch.ts); its instructions go to SYSTEM.md first – a refused write saves nothing. */
+  /** Validates and saves an edit (org/patch.ts); its instructions go to SYSTEM.md right after the row (one transaction). */
   private edit(agent: Agent, patch: AgentPatch): Agent {
     const id = agent.id;
     const { instructions, ...fields } = patch;
@@ -280,29 +281,36 @@ export class Org implements OrgService {
       nameTaken: (name) => this.nameTaken(name, id),
       spaceExists: (spaceId) => this.spaceBook.get(spaceId) !== undefined,
       checkManager: (managerId) => {
-        // F-52: a person of the organisation may manage an agent (one org chart; runtime/people).
+        // F-52: a person of the organisation may manage an agent (one org chart; runtime/people) – any person form
+        // (isHumanActor): the owner and, on an employee's PC, their CEO ('owner') are always there.
         if (isPersonId(managerId)) {
           if (!activePerson(this.deps.db, managerId)) throw new WorkforceError('not_found', 'This person is no longer in the organisation.');
-        } else {
+        } else if (!isHumanActor(managerId)) {
           this.requireActive(managerId);
         }
         // No cycles: the new manager must not be the agent itself or one of its reports – across people and agents.
-        const managerOf = (node: string) => (isPersonId(node) || node === HUMAN_ID ? personManagerId(this.deps.db, node) : this.agents.get(node)?.managerId);
+        const managerOf = (node: string) => (isHumanActor(node) ? personManagerId(this.deps.db, node) : this.agents.get(node)?.managerId);
         if (managerId === id || this.managers(managerId).some((boss) => boss.id === id) || reportsUpTo(managerOf, managerId, id)) {
           throw new WorkforceError('bad_request', 'An agent cannot report to itself or to one of its reports.');
         }
       },
     });
     next.updatedAt = this.deps.clock.now();
+    let text: string | undefined; // the new SYSTEM.md, checked before anything is written
     if (Object.hasOwn(patch, 'instructions')) {
       const given = cleanText(instructions ?? '', 'instructions', MAX_SYSTEM_MD);
-      const text = withoutOldStandard(given); // the next write drops the comment older files carry (org/standard.ts)
+      text = withoutOldStandard(given); // the next write drops the comment older files carry (org/standard.ts)
       // A text of nothing but that comment is no text: it is not written, or it would be the newer file on a linked PC.
-      if (text.trim() !== '' || given.trim() === '') {
-        if (this.coreFiles) this.coreFiles.write(id, text); else this.texts.set(id, text);
-      }
+      if (text.trim() === '' && given.trim() !== '') text = undefined;
     }
-    this.agents.save(next);
+    // Einfach-Runde 2 point 1: the row first, then SYSTEM.md, in one transaction – a refused save (a foreign key) leaves the
+    // file untouched, a refused write takes the row back. SYSTEM.md written first and the save failing after it left a
+    // changed file that travelled to the linked PC and back, again and again (1,158 warnings in one company).
+    this.deps.db.tx(() => {
+      this.agents.save(next);
+      if (text === undefined) return;
+      if (this.coreFiles) this.coreFiles.write(id, text); else this.texts.set(id, text);
+    });
     const saved = this.require(id);
     if (agent.modelPolicy?.pin !== saved.modelPolicy?.pin) startModelSet(this.deps.db, id, saved.modelPolicy?.pin); // F3: the newest choice of a model holds
     this.deps.bus.emit('agent.upserted', saved);

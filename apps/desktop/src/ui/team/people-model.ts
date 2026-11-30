@@ -158,7 +158,7 @@ export function managerOf(managerId: string | undefined, options: { isAgent: (id
   if (!managerId) return top;
   if (managerId === HUMAN_ID) return { kind: 'self' };
   if (options.isAgent(managerId)) return { kind: 'agent', id: managerId };
-  const person = options.isPerson?.(managerId) || isHumanActor(managerId) || managerId === OWNER_ALIAS;
+  const person = options.isPerson?.(managerId) || isHumanActor(managerId);
   return person ? { kind: 'person', id: managerId } : top;
 }
 
