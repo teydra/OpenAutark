@@ -369,7 +369,7 @@ public final class PhoneConnection: Channels, RelayEvents {
     }
 
     /// Asks the page's PC for its PC list (phone.pcs): new PCs get pinned, their addresses are kept for the direct route. One small
-    /// request on the connection's thread, like the version; an older PC without phone.pcs simply does not answer.
+    /// request on the connection's thread, like the version; a PC that does not answer in time leaves the list as it was.
     private func refreshPcList() {
         guard let fp = links.usedPc(), let channel = links.usedChannel(), !channel.isClosed else { return }
         state.lock(); let listener = listeners[ObjectIdentifier(channel)]; let token = pairedValue.token; state.unlock()

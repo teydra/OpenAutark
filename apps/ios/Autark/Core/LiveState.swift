@@ -15,7 +15,7 @@ public struct LiveState: Codable, Hashable, Sendable {
     public static let buttonsMax = 8
     public static let buttonMax = 40
 
-    /// The PC's run this belongs to (phoneUse.request `job`; "" for an older PC without job ids).
+    /// The PC's run this belongs to (phoneUse.request `job`, every supported PC names one; "" for none).
     public var job: String
     /// The agent's name: "<by> is using this phone".
     public var by: String

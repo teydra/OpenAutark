@@ -23,7 +23,7 @@ public final class PcList {
     /// True for a message of this request's stream (the channel's listener hands it to deliver).
     public static func mine(_ message: JSONObject) -> Bool { Json.num(message, "s", -1) == stream }
 
-    /// The PCs the PC listed, or nil when it did not answer within `timeoutMs` (an older PC has no phone.pcs) or the answer has none.
+    /// The PCs the PC listed, or nil when it did not answer within `timeoutMs` or the answer has none.
     public func fetch(token: String, timeoutMs: Int) -> [Pc]? {
         let body = Crypto.utf8(Json.write(["id": 1, "method": "phone.pcs"] as JSONObject))
         let head = "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer \(token)\r\nContent-Type: application/json\r\nX-Workforce-Protocol: 1\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"

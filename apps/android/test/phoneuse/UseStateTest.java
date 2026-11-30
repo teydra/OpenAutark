@@ -18,7 +18,7 @@ public final class UseStateTest {
     public static void main(String[] args) {
         explicitPauseThenContinue();
         endStopsTheJobForGood();
-        endWithoutJobIds();
+        stepWithoutJob();
         lateStepOfEndedJobAfterNewerJob();
         personPauseHolds();
         agreedOpensTheJob();
@@ -28,39 +28,33 @@ public final class UseStateTest {
 
     private static void personPauseHolds() {
         UseState s = new UseState();
-        s.step("run_l", 0);
+        s.step("run_l");
         check(s.pause(), "the person's Pause");
-        check(code(s.step("run_l", UseState.SESSION_MS * 100)).equals("paused"), "Pause holds however long");
-        check(code(s.step("run_other", UseState.SESSION_MS * 100)).equals("paused"), "also for another job: the person has the phone");
-        check(s.resume() && code(s.step("run_l", UseState.SESSION_MS * 101)).equals("run"), "Continue lifts it");
+        check(code(s.step("run_l")).equals("paused"), "Pause holds however long");
+        check(code(s.step("run_other")).equals("paused"), "also for another job: the person has the phone");
+        check(s.resume() && code(s.step("run_l")).equals("run"), "Continue lifts it");
         UseState e = new UseState();
-        e.step("run_n", 0);
+        e.step("run_n");
         e.end();
         check(!e.pause() && !e.resume(), "ended stays ended: Pause and Continue change nothing");
-        check(code(e.step("run_n", 50_000)).equals("ended"), "its steps stay refused");
+        check(code(e.step("run_n")).equals("ended"), "its steps stay refused");
     }
 
     private static void agreedOpensTheJob() {
         UseState s = new UseState();
-        s.step("run_o", 0);
+        s.step("run_o");
         s.pause();
-        s.agreed("run_o", 1_000);
-        check(s.acting() && code(s.step("run_o", 1_001)).equals("run"), "✓ to the AI's question ends the person's Pause for that job");
+        s.agreed("run_o");
+        check(s.acting() && code(s.step("run_o")).equals("run"), "✓ to the AI's question ends the person's Pause for that job");
         s.end();
-        check(code(s.step("run_o", 2_000)).equals("ended"), "✕ ends the job");
-        s.agreed("run_o", 3_000);
-        check(code(s.step("run_o", 3_001)).equals("run"), "✓ after ✕ opens that job again");
-        UseState old = new UseState();
-        old.step(null, 0);
-        old.end();
-        check(code(old.step(null, 1_000)).equals("ended"), "an older PC without job ids: ended within the session");
-        old.agreed(null, 2_000);
-        check(code(old.step(null, 2_001)).equals("run"), "and ✓ opens it again");
+        check(code(s.step("run_o")).equals("ended"), "✕ ends the job");
+        s.agreed("run_o");
+        check(code(s.step("run_o")).equals("run"), "✓ after ✕ opens that job again");
     }
 
     private static void refusalsAreFacts() {
         UseState s = new UseState();
-        s.step("run_q", 0);
+        s.step("run_q");
         s.pause();
         String held = s.midStep().message;
         s.end();
@@ -75,60 +69,64 @@ public final class UseStateTest {
 
     private static void explicitPauseThenContinue() {
         UseState s = new UseState();
-        s.step("run_e", 0);
+        s.step("run_e");
         check(s.pause(), "the person's Pause");
         check(s.mode() == UseState.Mode.PAUSED, "paused by the person");
-        UseState.Refusal r = s.step("run_e", 1_000);
+        UseState.Refusal r = s.step("run_e");
         check(code(r).equals("paused") && r.message.contains("Pause") && r.message.contains("Continue"), "the AI reads why and what lifts it");
         check(!s.pause(), "Pause twice changes nothing");
         check(s.resume(), "Continue");
         check(!s.resume(), "Continue while active changes nothing");
-        check(code(s.step("run_e", 2_000)).equals("run"), "the job goes on");
+        check(code(s.step("run_e")).equals("run"), "the job goes on");
     }
 
     private static void endStopsTheJobForGood() {
         UseState s = new UseState();
-        s.step("run_f", 0);
+        s.step("run_f");
         check(s.end(), "✕");
         check(!s.acting(), "the running step stops");
         check(code(s.midStep()).equals("ended"), "a cut step says ended");
-        for (int i = 1; i <= 5; i++) check(code(s.step("run_f", i * 1_000)).equals("ended"), "every further step of that job is refused (" + i + ")");
-        check(code(s.step("run_f", UseState.SESSION_MS * 10)).equals("ended"), "also much later: ✕ is for good for that job");
+        for (int i = 1; i <= 5; i++) check(code(s.step("run_f")).equals("ended"), "every further step of that job is refused (" + i + ")");
+        check(code(s.step("run_f")).equals("ended"), "also much later: ✕ is for good for that job");
         check(!s.resume(), "Continue does not undo ✕");
-        check(code(s.step("run_g", UseState.SESSION_MS * 10 + 1)).equals("run"), "a new job may use the phone");
+        check(code(s.step("run_g")).equals("run"), "a new job may use the phone");
         UseState p = new UseState();
-        p.step("run_h", 0);
+        p.step("run_h");
         p.pause();
         check(p.end(), "✕ while paused");
-        check(code(p.step("run_h", 1_000)).equals("ended"), "ended, not paused");
+        check(code(p.step("run_h")).equals("ended"), "ended, not paused");
     }
 
-    private static void endWithoutJobIds() {
+    /** Einfach-Runde 2 point 30: every PC from 0.3.6 on names its run, phones assume 0.3.21 – no session guess for steps without
+     *  one: a step without a job is one job of its own, ended until the person's ✓, however long it waits. */
+    private static void stepWithoutJob() {
         UseState s = new UseState();
-        s.step(null, 0);
+        s.step(null);
         s.end();
-        check(code(s.step(null, 60_000)).equals("ended"), "an older PC without job ids: refused within the session");
-        check(code(s.step(null, 60_000 + UseState.SESSION_MS)).equals("ended"), "each refused try keeps the session");
-        check(code(s.step(null, 60_000 + 2 * UseState.SESSION_MS + 1)).equals("run"), "after a quiet session a new job starts");
+        check(code(s.step(null)).equals("ended"), "a step without a job after ✕: refused");
+        check(code(s.step("")).equals("ended"), "no job and an empty job are the same one");
+        check(code(s.step("run_x")).equals("run"), "a named job may run");
+        s.agreed(null);
+        check(code(s.step(null)).equals("run"), "✓ opens it again");
     }
 
     // Konrad's repro 10.11.2026 21:16: A, ✕, B, then a late step of A was let through.
     private static void lateStepOfEndedJobAfterNewerJob() {
         UseState s = new UseState();
-        s.step("A", 0);
+        s.step("A");
         s.end();
-        check(code(s.step("A", 1)).equals("ended"), "A right after ✕ is refused");
-        check(code(s.step("B", 2)).equals("run"), "a new job B may run");
-        check(code(s.step("A", 3)).equals("ended"), "a late step of A stays refused after B");
-        check(code(s.step("B", 4)).equals("run"), "B goes on");
+        check(code(s.step("A")).equals("ended"), "A right after ✕ is refused");
+        check(code(s.step("B")).equals("run"), "a new job B may run");
+        check(code(s.step("A")).equals("ended"), "a late step of A stays refused after B");
+        check(code(s.step("B")).equals("run"), "B goes on");
         check(s.mode() == UseState.Mode.ACTIVE, "A's refusal does not touch B's state");
         s.end();
-        check(code(s.step("B", 5)).equals("ended") && code(s.step("A", 6)).equals("ended"), "both ended jobs stay refused");
-        check(code(s.step("C", 7)).equals("run"), "a third job may run");
+        check(code(s.step("B")).equals("ended") && code(s.step("A")).equals("ended"), "both ended jobs stay refused");
+        check(code(s.step("C")).equals("run"), "a third job may run");
         UseState many = new UseState();
-        many.step("first", 0); many.end();
-        for (int i = 0; i < UseState.ENDED_KEPT - 1; i++) { many.step("job" + i, i + 1); many.end(); }
-        check(code(many.step("first", 1_000)).equals("ended"), "the oldest of ENDED_KEPT ended jobs is still refused");
+        many.step("first"); many.end();
+        for (int i = 0; i < UseState.ENDED_KEPT - 1; i++) { many.step("job" + i); many.end(); }
+        check(code(many.step("first")).equals("ended"), "the oldest of ENDED_KEPT ended jobs is still refused");
     }
 
 }

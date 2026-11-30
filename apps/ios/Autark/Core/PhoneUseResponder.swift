@@ -108,7 +108,7 @@ public final class PhoneUseResponder {
         question = nil
         lock.unlock()
         let answer = SayChoices.answer(label)
-        if answer == "yes" { rules.agreed(open.request.job, now: now()) }
+        if answer == "yes" { rules.agreed(open.request.job) }
         reply(["id": open.request.id, "result": ["answer": answer] as JSONObject])
         show(open.request, line: nil, ask: false, labels: [])
         drain()
@@ -174,7 +174,6 @@ public final class PhoneUseResponder {
     private func run(_ request: Request) {
         switch request.op {
         case "done":
-            rules.finished(request.job)
             reply(["id": request.id, "result": [:] as JSONObject])
             if isCurrent(request.job) { end() }
         case "say":
@@ -193,7 +192,7 @@ public final class PhoneUseResponder {
         }
         let wantsAnswer = request.args["ask"] as? Bool == true
         let asks = SayChoices.asks(request.args["buttons"], ask: wantsAnswer)
-        let refused = rules.step(request.job, now: now())
+        let refused = rules.step(request.job)
         if !asks, let refused = refused, refused.code == "ended" {
             reply(PhoneUseResponder.refusal(request.id, refused))
             return
@@ -210,7 +209,7 @@ public final class PhoneUseResponder {
             early = nil
             lock.unlock()
             let answer = SayChoices.answer(tap.label)
-            if answer == "yes" { rules.agreed(request.job, now: now()) }
+            if answer == "yes" { rules.agreed(request.job) }
             reply(["id": request.id, "result": ["answer": answer] as JSONObject])
             show(request, line: text, ask: false, labels: [])
             return

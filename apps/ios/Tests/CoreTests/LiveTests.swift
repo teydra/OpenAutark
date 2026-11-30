@@ -182,17 +182,17 @@ final class LiveTests: XCTestCase {
 
     func testUseStatePauseEndAndAgree() {
         let rules = UseState()
-        XCTAssertNil(rules.step("a", now: 0))
+        XCTAssertNil(rules.step("a"))
         XCTAssertTrue(rules.pause())
-        XCTAssertEqual(rules.step("a", now: 1)?.code, "paused")
+        XCTAssertEqual(rules.step("a")?.code, "paused")
         XCTAssertTrue(rules.resume())
-        XCTAssertNil(rules.step("a", now: 2))
+        XCTAssertNil(rules.step("a"))
         XCTAssertTrue(rules.end())
-        XCTAssertEqual(rules.step("a", now: 3)?.code, "ended")
-        XCTAssertNil(rules.step("b", now: 4), "a new job runs after the Stop of the one before")
-        XCTAssertEqual(rules.step("a", now: 5)?.code, "ended", "the ended job stays refused")
-        rules.agreed("a", now: 6)
-        XCTAssertNil(rules.step("a", now: 7), "✓ to its question gives the job back")
+        XCTAssertEqual(rules.step("a")?.code, "ended")
+        XCTAssertNil(rules.step("b"), "a new job runs after the Stop of the one before")
+        XCTAssertEqual(rules.step("a")?.code, "ended", "the ended job stays refused")
+        rules.agreed("a")
+        XCTAssertNil(rules.step("a"), "✓ to its question gives the job back")
         XCTAssertEqual(UseState.ended, "The person ended my phone use for this task with ✕; this step did not run, and the phone stays theirs for this task. I finish it another way, or tell them in the chat what is left on the phone.")
     }
 

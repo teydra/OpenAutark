@@ -377,8 +377,8 @@ final class TodoButton {
 
     /**
      * The Autark profile's language from the PC, once per link (the main thread), by the narrow call todos.speechLanguage:
-     * its answer holds the language tag or null and nothing else. A PC that does not know the call (an older one) or has no
-     * language gives the phone's own language; the broad settings call is never used instead. A temporary failure (no
+     * its answer holds the language tag or null and nothing else (every supported PC knows it – 0.3.21 or newer). A refusal or
+     * no language gives the phone's own language; the broad settings call is never used instead. A temporary failure (no
      * answer, no socket) keeps the language last received from the same PC and asks again at the next sync; a language kept
      * for another PC does not count.
      */
@@ -401,7 +401,7 @@ final class TodoButton {
                 if (again) { languageFor = null; return; }
                 profileLanguage = found;
                 german = UiLang.german(found);
-                if (found == null) place.edit().remove("speech_lang").remove("speech_lang_origin").apply(); // an older PC, or none set: the phone's own
+                if (found == null) place.edit().remove("speech_lang").remove("speech_lang_origin").apply(); // none set (or refused): the phone's own
                 else place.edit().putString("speech_lang", found).putString("speech_lang_origin", origin).apply();
             });
         });
