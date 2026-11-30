@@ -40,7 +40,20 @@ function skillName(o: Record<string, unknown>): string {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- knowledge
-  table.add('knowledge.list', { agent: 'open' }, async (params, ctx) => {
+  table.add('knowledge.list', { agent: 'open', params: {
+    type: 'object',
+    description: '`kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than"); the first page names the kinds stored at all (`kinds`).',
+    properties: {
+      scope: { type: 'string', enum: ['mode', 'agent', 'global', 'space', 'conversation', 'website', 'app', 'reference', null] },
+      scopeId: { type: ['string', 'null'], maxLength: 200 },
+      kind: { type: 'string', enum: ['note', 'plan', 'reference', 'fact', 'preference', 'experience', 'procedure', null] },
+      kinds: { type: ['array', 'null'] },
+      pinned: { type: ['boolean', 'null'] },
+      cursor: { type: ['string', 'null'], maxLength: 12 },
+      limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 },
+      before: { type: ['integer', 'null'], minimum: 0 },
+    },
+  } }, async (params, ctx) => {
     const o = input(params);
     const cursor = optText(o, 'cursor', { max: 12 });
     if (cursor !== undefined && !/^\d{1,9}$/.test(cursor)) bad('cursor', 'the cursor from the previous page');
@@ -59,9 +72,13 @@ export function register(table: HandlerTable): void {
     return { items, ...(rows.length > limit ? { next: String(offset + limit) } : {}), ...(kinds ? { kinds } : {}) };
   });
   // Owner only: deletes every version. Without confirm: true nothing happens.
-  table.add('knowledge.forget', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('knowledge.forget', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'forget permanently – every version of the item and its search rows. Owner only; `confirm` must be true.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, confirm: { type: ['boolean', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'confirm']);
     const itemId = id(o);
     if (o.confirm !== true) bad('confirm', 'true (forgetting deletes every version and cannot be undone)');
     const print = fingerprint(ctx.services.knowledge.history(itemId).flatMap((item) => [item.title, item.body]));
@@ -73,35 +90,70 @@ export function register(table: HandlerTable): void {
   });
 
   // ---------------------------------------------------------------- skills & modes
-  table.add('skills.list', { agent: 'open' }, (params, ctx) => (input(params).every === true ? ctx.services.skills.every?.() : undefined) ?? ctx.services.skills.list());
-  table.add('skills.open', { agent: 'setup', secure: true }, (params, ctx) => {
+  table.add('skills.list', { agent: 'open', params: {
+    type: 'object',
+    description: 'every: one row per copy, not per name (Settings › Skills & memory)',
+    properties: { every: { type: ['boolean', 'null'] } },
+  } }, (params, ctx) => (input(params).every === true ? ctx.services.skills.every?.() : undefined) ?? ctx.services.skills.list());
+  table.add('skills.open', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'One copy\'s text by its SkillInfo.id – Settings › Skills where no file tab opens SKILL.md (the phone); read-only.',
+    properties: { id: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     const skillId = text(o, 'id', { max: 64 });
     if (!/^[a-f0-9]{64}$/.test(skillId)) bad('id', 'a skill id');
     if (!ctx.services.skills.open) throw new WorkforceError('unavailable', 'This runtime has no skill library on disk.');
     return ctx.services.skills.open(skillId);
   });
-  table.add('skills.save', { agent: 'setup' }, (params, ctx) => {
+  table.add('skills.save', { agent: 'setup', params: {
+    type: 'object',
+    description: '`modes` (CTX4): modes whose skill index lists the skill ([] = every mode); absent keeps the current ones.',
+    properties: {
+      name: { type: ['string', 'null'] },
+      description: { type: ['string', 'null'], maxLength: 1024 },
+      body: { type: ['string', 'null'], maxLength: 200000 },
+      ownerAgentId: { type: ['string', 'null'], maxLength: 128 },
+      modes: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 30 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['name', 'description', 'body', 'ownerAgentId', 'modes']);
     return ctx.services.skills.save({
       name: skillName(o), description: text(o, 'description', { max: 1024 }), body: text(o, 'body', { max: 200_000, multiline: true }),
       ownerAgentId: optId(o, 'ownerAgentId'),
       modes: optStrings(o, 'modes', { maxItems: 30, max: 64 }), // CTX4: [] = every mode, absent keeps them (keys checked by the service)
     });
   });
-  table.add('skills.delete', { agent: 'setup', secure: true }, (params, ctx) => {
+  table.add('skills.delete', { agent: 'setup', secure: true, params: { type: 'object', properties: { name: { type: ['string', 'null'] } } } }, (params, ctx) => {
     const name = skillName(input(params));
     if (!ctx.services.skills.get(name)) notFound('Skill', { name });
     ctx.services.skills.remove(name);
     return { ok: true };
   });
-  table.add('modes.list', { agent: 'open' }, (_params, ctx) => ctx.services.modes.list());
+  table.add('modes.list', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.modes.list());
   // CTX8 (the owner and the owner's secure phone): fields left out keep the mode's values (or those of `from`); unknown skills are reported.
-  table.add('modes.save', { agent: 'setup', secure: true }, (params, ctx) => {
+  table.add('modes.save', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'save a mode of your own (left-out fields keep the mode\'s or `from`\'s values) / delete it (`restored`: the built-in is back).',
+    properties: {
+      key: { type: ['string', 'null'], maxLength: 64 },
+      from: { type: ['string', 'null'], maxLength: 64 },
+      name: { type: ['string', 'null'] },
+      description: { type: ['string', 'null'] },
+      instructions: { type: ['string', 'null'] },
+      skills: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 100 },
+      tools: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 100 },
+      category: { type: ['string', 'null'] },
+      workspace: { type: 'string', enum: ['', 'video', 'web', 'computer', 'browser', 'docs', null] },
+      verifier: { type: ['string', 'null'] },
+      minTier: { type: 'string', enum: ['any', 'strong', 'frontier', null] },
+      qualifiedTier: { type: 'string', enum: ['', 'strong', 'frontier', null] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['key', 'from', 'name', 'description', 'instructions', 'skills', 'tools', 'category', 'workspace', 'verifier', 'minTier', 'qualifiedTier']);
     return ctx.services.modes.save({
       key: text(o, 'key', { max: 64 }), from: optText(o, 'from', { max: 64 }),
       name: optText(o, 'name', { max: LIMITS.name }), description: optText(o, 'description', { max: LIMITS.description }),
@@ -113,9 +165,8 @@ export function register(table: HandlerTable): void {
     });
   });
   // CTX8 (the owner and the owner's secure phone): deletes a user mode; a built-in mode of the same key comes back (`restored`).
-  table.add('modes.delete', { agent: 'setup', secure: true }, (params, ctx) => {
+  table.add('modes.delete', { agent: 'setup', secure: true, params: { type: 'object', properties: { key: { type: ['string', 'null'], maxLength: 64 } }, additionalProperties: false } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['key']);
     return { ok: true, ...ctx.services.modes.remove(text(o, 'key', { max: 64 })) };
   });
 }

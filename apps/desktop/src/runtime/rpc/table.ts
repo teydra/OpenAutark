@@ -6,7 +6,11 @@
 //            wrapped with security/rpc-guard.ts, which reads that declaration;
 //   secure – true: a phone/browser reaches it only over a secure transport (loopback, the local https proxy, the
 //            tailnet); plain LAN http hears "Open the HTTPS address" (secrets, plans, devices, paths, a browser's view,
-//            and what acts on the PC itself – what travels must not be read on the way).
+//            and what acts on the PC itself – what travels must not be read on the way);
+//   params – the method's params as a JSON Schema (Einfach-Runde 2, point 21: described once) – checked before the guard
+//            and the handler with the tools' own validator (tools/validate.ts), so a key the method does not take, a wrong
+//            type or a missing required key is a bad_request; rpc.methods hands out the schema itself. The handler still
+//            reads its values with rpc/params.ts (ids, lengths, defaults), but keeps no key list of its own.
 // The owner's window and every paired phone or browser of theirs (a device token is the owner's, one tier) call every
 // method under that one rule. The server (server.ts), session.info (with the methods that would need a secure transport)
 // and rpc.methods read this statement; nothing else lists who may do what.
@@ -25,11 +29,15 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { RpcExtras } from './extras.ts';
 import { checkCall } from '../security/rpc-guard.ts';
 import type { RpcNeed } from '../security/rpc-needs.ts';
+import type { JsonSchema } from '../tools/types.ts';
+import { validate } from '../tools/validate.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 
 /** One method's statement at its registration (see the header). */
 export interface MethodSpec {
   agent: RpcNeed;
   secure?: true;
+  params: JsonSchema;
 }
 
 /** What the server checks for a call: the method's transport rule, and which other kinds of caller reach their variants. */
@@ -63,6 +71,8 @@ export type Handler<M extends MethodName> = (params: ParamsOf<M>, ctx: HandlerCo
 export interface HandlerEntry {
   handler: Handler<MethodName>;
   rule: CallRule;
+  /** The method's params (absent for a method that exists for people only). */
+  params?: JsonSchema;
 }
 
 export class HandlerTable {
@@ -79,7 +89,9 @@ export class HandlerTable {
   add<M extends MethodName>(method: M, spec: MethodSpec, handler: Handler<M>): void {
     if (this.entries.has(method)) throw new Error(`RPC method registered twice: ${method}`);
     this.needs.set(method, spec.agent);
-    this.entries.set(method, { handler: guarded(method, spec.agent, handler as unknown as Handler<MethodName>), rule: spec.secure ? { secure: true } : {} });
+    const run = guarded(method, spec.agent, handler as unknown as Handler<MethodName>);
+    const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
+    this.entries.set(method, { handler: checked, rule: spec.secure ? { secure: true } : {}, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it
   }
 
@@ -110,11 +122,12 @@ export class HandlerTable {
     if (!both) {
       const refuse: Handler<MethodName> = () => { throw new Error(`No owner handler for ${method}`); };
       const base: HandlerEntry = entry && external
-        ? { rule: { ...entry.rule, external: true }, handler: (params, ctx) => (ctx.scope.kind === 'external' ? external(params, ctx) : entry.handler(params, ctx)) }
+        ? { rule: { ...entry.rule, external: true }, params: entry.params, handler: (params, ctx) => (ctx.scope.kind === 'external' ? external(params, ctx) : entry.handler(params, ctx)) }
         : entry ?? { rule: { personOnly: true }, handler: refuse };
       both = person
         ? {
           rule: { ...base.rule, person: person.ceo ? 'ceo' : 'member', ...(person.secure ? { personSecure: true as const } : {}) },
+          ...(base.params ? { params: base.params } : {}),
           handler: (params, ctx) => (ctx.scope.kind === 'person' ? person.handler(params, ctx) : base.handler(params, ctx)),
         }
         : base;
@@ -139,6 +152,23 @@ function guarded(method: string, need: RpcNeed, handler: Handler<MethodName>): H
     if (!ctx.scope || ctx.scope.kind !== 'owner' || (ctx.scope.person && !ctx.scope.agentId)) return handler(params, ctx); // no scope: the runtime itself
     return checkCall(method, need, params, ctx).then(() => handler(params, ctx));
   };
+}
+
+/**
+ * A call's params against the method's schema (see the header): bad_request with the first problem – an unknown key named
+ * `params.<key>` (as the old key lists named it), any other by its path.
+ */
+export function checkParams(schema: JsonSchema, params: unknown): void {
+  if (params !== undefined && params !== null && (typeof params !== 'object' || Array.isArray(params))) {
+    throw new WorkforceError('bad_request', 'Invalid parameter "params": expected an object.', { details: { param: 'params' } });
+  }
+  const [first] = validate(params ?? {}, schema, 'the method');
+  if (!first) return;
+  const at = first.indexOf(': ');
+  const path = at < 0 ? 'params' : first.slice(0, at);
+  const problem = at < 0 ? first : first.slice(at + 2);
+  const param = problem.startsWith('unknown property') && path !== 'params' ? `params.${path}` : path;
+  throw new WorkforceError('bad_request', `Invalid parameter "${param}": ${problem}.`, { details: { param } });
 }
 
 /** True for the owner and for a device on a secure transport. */

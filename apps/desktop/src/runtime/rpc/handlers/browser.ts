@@ -25,9 +25,19 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { registerPointers } from '../../pointers/rpc.ts';
 import { browserPc, forwardBrowser, pullReply, type BrowserMethod } from '../../devices/browser-view.ts';
 import type { RpcNeed } from '../../security/rpc-needs.ts';
+import type { JsonSchema } from '../../tools/types.ts';
 
 /** What each of browserHandlers needs from an agent's wf: watching is open, steering an agent's browser is web. */
 const BROWSER_NEEDS: Record<BrowserMethod, RpcNeed> = { 'browser.pull': 'open', 'browser.pullPart': 'open', 'browser.navigate': 'web', 'browser.input': 'web', 'browser.takeover': 'web' };
+/** Their params (the helpers below check each key once more: people and linked PCs call them too). */
+const AGENT = { agentId: { type: 'string', maxLength: 128 } };
+const BROWSER_PARAMS: Record<BrowserMethod, JsonSchema> = {
+  'browser.pull': { type: 'object', description: "One state or frame of an agent's browser (phones and views of an agent on another PC).", properties: { ...AGENT }, required: ['agentId'] },
+  'browser.pullPart': { type: 'object', description: 'A part of a large frame.', properties: { ...AGENT, at: { type: 'integer', minimum: 0 }, index: { type: 'integer', minimum: 0, maximum: 1000 } }, required: ['agentId', 'at', 'index'] },
+  'browser.navigate': { type: 'object', description: "Steers an agent's browser: a tab, an address or an action (back, forward, reload …).", properties: { ...AGENT, tab: {}, url: {}, action: {}, window: {} }, required: ['agentId'] },
+  'browser.input': { type: 'object', description: "A click, a key or typed text in an agent's browser.", properties: { ...AGENT, tab: {}, input: { type: 'object' } }, required: ['agentId', 'input'] },
+  'browser.takeover': { type: 'object', description: 'The person takes the browser over (on) or hands it back.', properties: { ...AGENT, on: {}, url: {}, wake: {} }, required: ['agentId'] },
+};
 
 /** Browsers one connection may watch at once. */
 const MAX_WATCHES = 8;
@@ -104,9 +114,13 @@ export const browserHandlers: Record<BrowserMethod, BrowserHandler> = {
 };
 
 export function register(table: HandlerTable): void {
-  table.add('browser.list', { agent: 'open', secure: true }, (_params, ctx) => browserViewOf(ctx.services).list());
+  table.add('browser.list', { agent: 'open', secure: true, params: { type: 'object', description: 'The open agent browsers.', properties: {} } }, (_params, ctx) => browserViewOf(ctx.services).list());
 
-  table.add('browser.subscribe', { agent: 'open', secure: true }, async (params, ctx) => {
+  table.add('browser.subscribe', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Starts this connection\'s live view of an agent\'s browser: state and frames on topic browser:<agentId>.',
+    properties: { agentId: { type: ['string', 'null'] } },
+  } }, async (params, ctx) => {
     const { agentId } = browserTarget(params);
     const view = browserViewOf(ctx.services);
     const mine = watchesOf(ctx);
@@ -118,7 +132,7 @@ export function register(table: HandlerTable): void {
     return await view.current(agentId);
   });
 
-  table.add('browser.unsubscribe', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('browser.unsubscribe', { agent: 'open', secure: true, params: { type: 'object', properties: { agentId: { type: ['string', 'null'] } } } }, (params, ctx) => {
     const { agentId } = browserTarget(params);
     const mine = watchesOf(ctx);
     mine.get(agentId)?.();
@@ -127,7 +141,7 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
 
-  for (const [method, handler] of Object.entries(browserHandlers)) table.add(method as BrowserMethod, { agent: BROWSER_NEEDS[method as BrowserMethod], secure: true }, handler as never);
+  for (const [method, handler] of Object.entries(browserHandlers)) table.add(method as BrowserMethod, { agent: BROWSER_NEEDS[method as BrowserMethod], secure: true, params: BROWSER_PARAMS[method as BrowserMethod] }, handler as never);
 
   registerPointers(table); // the person's named pointer
 }

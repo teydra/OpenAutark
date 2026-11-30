@@ -205,7 +205,11 @@ function settledPage(s: RuntimeServices, conversationId: string, beforeSeq: numb
 
 /** chats.connectExternal and the external agents' variants (called from rpc/handlers/chats.ts). */
 export function registerExternalAgents(table: HandlerTable): void {
-  table.add('chats.connectExternal', { agent: 'setup', secure: true }, (params, ctx) => connectExternalAgent(ctx.services, params));
+  table.add('chats.connectExternal', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'an external agent joins the chat as a member; its token is shown once. B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only).',
+    properties: { conversationId: { type: ['string', 'null'] }, name: { type: ['string', 'null'] }, trusted: { type: ['boolean', 'null'] } },
+  } }, (params, ctx) => connectExternalAgent(ctx.services, params));
   table.addExternal('chats.get', (params, ctx) => {
     const scope = live(ctx);
     ownChat(scope, id(input(params)));

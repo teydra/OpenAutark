@@ -14,9 +14,20 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 const LIST_MAX = 200;
 
 export function register(table: HandlerTable): void {
-  table.add('splits.list', { agent: 'open' }, (params, ctx) => {
+  table.add('splits.list', { agent: 'open', params: {
+    type: 'object',
+    description: 'Split groups, newest first: of an agent, of one parent run, one group, or of a chat; `active`: not yet gathered or stopped.',
+    properties: {
+      agentId: { type: ['string', 'null'], maxLength: 128 },
+      parentRunId: { type: ['string', 'null'], maxLength: 128 },
+      groupId: { type: ['string', 'null'], maxLength: 128 },
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      active: { type: ['boolean', 'null'] },
+      limit: { type: ['integer', 'null'], minimum: 1 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['agentId', 'parentRunId', 'groupId', 'conversationId', 'active', 'limit']);
     const agentId = optId(o, 'agentId');
     if (agentId) ctx.services.org.require(agentId);
     const query = {
@@ -26,16 +37,24 @@ export function register(table: HandlerTable): void {
     return ctx.services.splits?.list(query) ?? [];
   });
 
-  table.add('splits.get', { agent: 'open' }, (params, ctx) => {
+  table.add('splits.get', { agent: 'open', params: {
+    type: 'object',
+    description: 'One split with its group.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     const splitId = id(o);
     return ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
   });
 
-  table.add('splits.stop', { agent: 'open' }, (params, ctx) => {
+  table.add('splits.stop', { agent: 'open', params: {
+    type: 'object',
+    description: 'The person\'s Stop of one split (`id`) or of a whole group: running ones are aborted, waiting ones stopped.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, groupId: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'groupId']);
     const splitId = optId(o, 'id');
     const groupId = optId(o, 'groupId');
     if (!splitId && !groupId) bad('id', 'a split id or a groupId');

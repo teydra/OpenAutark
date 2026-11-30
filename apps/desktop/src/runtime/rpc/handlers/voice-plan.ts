@@ -52,9 +52,18 @@ export function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'ser
 }
 
 export function register(table: HandlerTable): void {
-  table.add('voice.planLogin', { agent: 'open', secure: true }, async (params, ctx) => {
+  table.add('voice.planLogin', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'My paired Android phone\'s copy of the ChatGPT plan login for its own dictation (it posts a take to the plan\'s endpoint itself): the access token, the account id, when the token expires (ms), and the language hint this PC would send for `la…',
+    properties: {
+      language: { type: ['string', 'null'], maxLength: 16 },
+      fresh: { type: ['boolean', 'null'] },
+      at: { type: ['integer', 'null'], minimum: 0 },
+      proof: { type: ['string', 'null'], maxLength: 200 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['language', 'fresh', 'at', 'proof']);
     const language = optText(o, 'language', { max: 16 });
     if (language !== undefined && !/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(language)) bad('language', 'a language code like "de" or "en-US"');
     if (o.fresh !== undefined && o.fresh !== true) bad('fresh', 'true or left out');

@@ -57,9 +57,17 @@ function rings(ctx: Pick<HandlerContext, 'services'>) {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('calls.start', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.start', { agent: 'open', params: {
+    type: 'object',
+    description: 'Opens this device\'s call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or the connection. B-081: a callId takes that call – answers a ring (say: the agent\'s opening line, also posted in the chat)…',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      callId: { type: ['string', 'null'], maxLength: 64 },
+      join: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'callId', 'join']);
     const conversationId = id(o, 'conversationId');
     const take = optText(o, 'callId', { max: 64 });
     const join = optBool(o, 'join');
@@ -77,26 +85,50 @@ export function register(table: HandlerTable): void {
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;
     return answer(taken.callId, opening?.say);
   });
-  table.add('calls.end', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.end', { agent: 'open', params: {
+    type: 'object',
+    description: 'This device leaves its call; the call ends with the last device in it (its row gets endedAt).',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['callId']);
     callLog(ctx).end(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
     return { ok: true };
   });
-  table.add('calls.decline', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.decline', { agent: 'open', params: {
+    type: 'object',
+    description: 'the person says no to a ringing call (any device): the row ends declined and the agent hears it.',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['callId']);
     rings(ctx).decline(text(o, 'callId', { max: 64 }), callDevice(ctx));
     return { ok: true };
   });
-  table.add('calls.live', { agent: 'open' }, (params, ctx) => {
-    onlyKeys(input(params), []);
+  table.add('calls.live', { agent: 'open', params: {
+    type: 'object',
+    description: 'the ringing and running calls (also pushed as the event calls.live on topic chats).',
+    properties: {},
+    additionalProperties: false,
+  } }, (params, ctx) => {
     callDevice(ctx); // the owner's PCs and paired devices; a person's calls come after B-080
     return { calls: ringsOf(ctx.services)?.live() ?? [] };
   });
-  table.add('calls.turn', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.turn', { agent: 'open', params: {
+    type: 'object',
+    description: 'One call turn as the device measured it (ui/chat/call/turn-meter.ts), in ms after the end of the person\'s speech: heard, the answer\'s first word, the answer handed to the reading voice; who heard it (voice.transcribe\'s `by`) and who answer…',
+    properties: {
+      callId: { type: ['string', 'null'], maxLength: 64 },
+      heardMs: { type: ['number', 'null'] },
+      answerMs: { type: ['number', 'null'] },
+      speakMs: { type: ['number', 'null'] },
+      heardBy: { type: 'string', enum: ['plan', 'local', 'service', 'listener', 'unknown', null] },
+      answeredBy: { type: ['string', 'null'] },
+      model: { type: ['string', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['callId', 'heardMs', 'answerMs', 'speakMs', 'heardBy', 'answeredBy', 'model']);
     const ms = (key: string) => num(o, key, { min: 0, max: 3_600_000 });
     ctx.services.log.info('call turn', {
       callId: text(o, 'callId', { max: 64 }), device: callDevice(ctx).key,
@@ -105,43 +137,71 @@ export function register(table: HandlerTable): void {
     });
     return { ok: true };
   });
-  table.add('calls.realtimeOpen', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.realtimeOpen', { agent: 'open', params: {
+    type: 'object',
+    description: 'Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call.',
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'callId']);
     return realtimeOf(ctx.services).open(id(o, 'conversationId'), callDevice(ctx), ctx.signal, optText(o, 'callId', { max: 64 }));
   });
-  table.add('calls.realtimeSend', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.realtimeSend', { agent: 'open', params: {
+    type: 'object',
+    description: 'Microphone audio: base64 PCM16 LE mono 24 kHz.',
+    properties: { sessionId: { type: ['string', 'null'], maxLength: 64 }, audio: { type: ['string', 'null'], maxLength: 40000 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['sessionId', 'audio']);
     realtimeOf(ctx.services).send(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key, text(o, 'audio', { max: 40_000, allowEmpty: true }));
     return { ok: true };
   });
-  table.add('calls.realtimePull', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.realtimePull', { agent: 'open', params: {
+    type: 'object',
+    description: 'Waits (≤ 25 s) for the session\'s next audio/turn events after `after`.',
+    properties: { sessionId: { type: ['string', 'null'], maxLength: 64 }, after: { type: ['integer', 'null'], minimum: 0 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['sessionId', 'after']);
     return realtimeOf(ctx.services).pull(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key, optNum(o, 'after', { min: 0 }) ?? 0, ctx.signal);
   });
-  table.add('calls.realtimeInterrupt', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.realtimeInterrupt', { agent: 'open', params: {
+    type: 'object',
+    description: 'The person talked over the answer on this device: the model stops it.',
+    properties: { sessionId: { type: ['string', 'null'], maxLength: 64 }, playedMs: { type: ['integer', 'null'], minimum: 0, maximum: 3600000 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['sessionId', 'playedMs']);
     realtimeOf(ctx.services).interrupt(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key, optNum(o, 'playedMs', { min: 0, max: 3_600_000 }));
     return { ok: true };
   });
-  table.add('calls.realtimeClose', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.realtimeClose', { agent: 'open', params: { type: 'object', properties: { sessionId: { type: ['string', 'null'], maxLength: 64 } }, additionalProperties: false } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['sessionId']);
     realtimeOf(ctx.services).close(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key);
     return { ok: true };
   });
   // Team-Call 21.11.2026: this PC window's peers in its call and its WebRTC signals to them (calls/call-peer.ts)
-  table.add('calls.peers', { agent: 'open' }, (params, ctx) => {
+  table.add('calls.peers', { agent: 'open', params: {
+    type: 'object',
+    description: 'Team-Call: whom this PC window hears in its call – the other people\'s PC windows in it – and how the call names it.',
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'callId']);
     return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), callDevice(ctx).key);
   });
-  table.add('calls.signal', { agent: 'open' }, async (params, ctx) => {
+  table.add('calls.signal', { agent: 'open', params: {
+    type: 'object',
+    description: 'Team-Call: a WebRTC signal to one of those peers (its PC\'s window hears the event calls.signal); sent false: not a peer now.',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      callId: { type: ['string', 'null'], maxLength: 64 },
+      to: { type: ['string', 'null'], maxLength: 200 },
+      data: {},
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'callId', 'to', 'data']);
     const data = callSignal(o.data);
     if (!data) bad('data', 'a call signal (hello, bye, or an offer/answer with its SDP)');
     return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), callDevice(ctx).key, text(o, 'to', { max: 200 }), data) };

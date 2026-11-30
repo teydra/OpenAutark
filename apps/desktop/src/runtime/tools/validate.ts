@@ -70,13 +70,13 @@ function either(words: string[]): string {
   return unique.length > 1 ? `${unique.slice(0, -1).join(', ')} or ${unique.at(-1)}` : unique[0] ?? 'another shape';
 }
 
-function check(value: unknown, schema: Schema, path: string, errors: string[]): void {
+function check(value: unknown, schema: Schema, path: string, errors: string[], subject = 'the tool'): void {
   if (errors.length >= MAX_ERRORS || !schema || typeof schema !== 'object') return;
   const where = path || 'arguments';
 
   const alternatives = schema.anyOf ?? schema.oneOf;
   if (alternatives?.length) {
-    const tried = alternatives.map((option) => { const inner: string[] = []; check(value, option, path, inner); return inner; });
+    const tried = alternatives.map((option) => { const inner: string[] = []; check(value, option, path, inner, subject); return inner; });
     if (tried.some((inner) => inner.length === 0)) return;
     // An object or a list whose type fits one shape only: that shape's own lines say what is wrong inside it.
     const structured = typeOf(value) === 'object' || Array.isArray(value);
@@ -110,7 +110,7 @@ function check(value: unknown, schema: Schema, path: string, errors: string[]): 
   if (Array.isArray(value)) {
     if (schema.minItems !== undefined && value.length < schema.minItems) errors.push(`${where}: needs at least ${schema.minItems} items`);
     if (schema.maxItems !== undefined && value.length > schema.maxItems) errors.push(`${where}: at most ${schema.maxItems} items`);
-    if (schema.items) value.forEach((item, index) => check(item, schema.items!, `${where}[${index}]`, errors));
+    if (schema.items) value.forEach((item, index) => check(item, schema.items!, `${where}[${index}]`, errors, subject));
   }
   if (typeOf(value) === 'object') {
     const record = value as Record<string, unknown>;
@@ -122,20 +122,20 @@ function check(value: unknown, schema: Schema, path: string, errors: string[]): 
     for (const [key, item] of Object.entries(record)) {
       const childPath = path ? `${path}.${key}` : key;
       if (properties[key]) {
-        if (item !== undefined) check(item, properties[key], childPath, errors);
+        if (item !== undefined) check(item, properties[key], childPath, errors, subject);
       } else if (schema.additionalProperties === false) {
-        errors.push(`${childPath}: unknown property – ${path ? `${path} takes` : 'the tool takes'} ${takes.length ? takes.join(', ') : 'none'}`);
+        errors.push(`${childPath}: unknown property – ${path ? `${path} takes` : `${subject} takes`} ${takes.length ? takes.join(', ') : 'none'}`);
       } else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
-        check(item, schema.additionalProperties, childPath, errors);
+        check(item, schema.additionalProperties, childPath, errors, subject);
       }
     }
   }
 }
 
-/** Returns error lines (empty when valid). `undefined`/`null` args are validated as `{}`. */
-export function validate(value: unknown, schema: JsonSchema): string[] {
+/** Returns error lines (empty when valid). `undefined`/`null` args are validated as `{}`. `subject`: what takes them (rpc/table.ts: 'the method'). */
+export function validate(value: unknown, schema: JsonSchema, subject = 'the tool'): string[] {
   const errors: string[] = [];
-  check(value ?? {}, schema as Schema, '', errors);
+  check(value ?? {}, schema as Schema, '', errors, subject);
   return errors;
 }
 

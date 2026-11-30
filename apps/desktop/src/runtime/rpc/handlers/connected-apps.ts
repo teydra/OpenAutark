@@ -43,14 +43,22 @@ function addEntries(params: unknown): Array<{ name: string; entry: Record<string
 }
 
 export function register(table: HandlerTable): void {
-  table.add('apps.list', { agent: 'open', secure: true }, (params, ctx) => {
-    onlyKeys(input(params), []);
+  table.add('apps.list', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Every connector with its state (no tokens, no header or env values).',
+    properties: {},
+    additionalProperties: false,
+  } }, (params, ctx) => {
     return appsOf(ctx).list();
   });
 
-  table.add('apps.reconnect', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('apps.reconnect', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'Connects again; an MCP server that needs a sign-in opens it in the system browser (\'waiting\').',
+    properties: { id: { type: ['string', 'null'] }, name: { type: ['string', 'null'] }, transport: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'name', 'transport']);
     if (typeof o.id !== 'string' || !APP_ID_PATTERN.test(o.id)) bad('id', 'an app id');
     // A device must repeat the visible tuple; slug IDs can move when colliding connectors change.
     const expected = ctx.scope.kind === 'device' ? target(o)
@@ -58,35 +66,58 @@ export function register(table: HandlerTable): void {
     return appsOf(ctx).reconnect(o.id, expected);
   });
 
-  table.add('apps.setEnabled', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('apps.setEnabled', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    properties: {
+      id: { type: ['string', 'null'] },
+      name: { type: ['string', 'null'] },
+      transport: { type: ['string', 'null'] },
+      enabled: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'name', 'transport', 'enabled']);
     const selected = target(o);
     if (typeof o.enabled !== 'boolean') bad('enabled', 'a boolean');
     appsOf(ctx).mutate({ kind: 'setEnabled', ...selected, enabled: o.enabled });
   });
 
-  table.add('apps.remove', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('apps.remove', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    properties: { id: { type: ['string', 'null'] }, name: { type: ['string', 'null'] }, transport: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'name', 'transport']);
     const selected = target(o);
     // Removing a mailbox drops its DNC binding (allowMailRemoval: the owner's own click, or their phone's on a secure transport).
     appsOf(ctx).mutate({ kind: 'remove', ...selected, ...(selected.transport === 'mail' ? { allowMailRemoval: true } : {}) });
   });
 
-  table.add('apps.setToken', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('apps.setToken', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    properties: {
+      id: { type: ['string', 'null'] },
+      name: { type: ['string', 'null'] },
+      transport: { type: ['string', 'null'] },
+      secretId: { type: ['string', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'name', 'transport', 'secretId']);
     const selected = target(o);
     if (selected.transport !== 'http' || typeof o.secretId !== 'string') bad('target', 'an HTTP connector and secret id');
     appsOf(ctx).mutate({ kind: 'setToken', id: selected.id, name: selected.name, transport: 'http', secretId: o.secretId });
   });
 
-  table.add('apps.validateAdd', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('apps.validateAdd', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Preflight the entire MCP batch before the UI stores any pasted secrets. Writes and connects nothing.',
+    properties: { entries: { type: ['array', 'null'] } },
+  } }, (params, ctx) => {
     const entries = addEntries(params);
     return appsOf(ctx).validateAdd(entries);
   });
-  table.add('apps.add', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('apps.add', { agent: 'accounts', secure: true, params: { type: 'object', properties: { entries: { type: ['array', 'null'] } } } }, (params, ctx) => {
     const entries = addEntries(params);
     return appsOf(ctx).mutate({ kind: 'add', entries });
   });

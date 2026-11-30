@@ -37,5 +37,5 @@ export function sessionInfo(table: HandlerTable, scope: ClientScope): SessionInf
 }
 
 export function register(table: HandlerTable): void {
-  table.add('session.info', { agent: 'open' }, (_params, ctx) => sessionInfo(table, ctx.scope));
+  table.add('session.info', { agent: 'open', params: { type: 'object', description: 'Who this connection is and which methods it may call (open to every authenticated client).', properties: {} } }, (_params, ctx) => sessionInfo(table, ctx.scope));
 }

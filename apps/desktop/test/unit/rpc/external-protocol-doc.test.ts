@@ -12,13 +12,24 @@ import { methodList } from '../../../src/runtime/rpc/handlers/rpc-methods.ts';
 const DOC = readFileSync(new URL('../../../../../docs/EXTERNAL_PROTOCOL.md', import.meta.url), 'utf8');
 
 /** The rows of the "Methods for chats" table: each named method with its Who cell. */
-function rows(): Array<{ method: string; who: string }> {
+function rows(): Array<{ method: string; params: string; who: string }> {
   const section = DOC.slice(DOC.indexOf('## Methods for chats'), DOC.indexOf('## Levels'));
   return section.split('\n').filter((line) => line.startsWith('| `')).flatMap((line) => {
     const cells = line.split('|').map((cell) => cell.trim());
-    return [...cells[1].matchAll(/`([a-zA-Z]+\.[a-zA-Z]+)`/g)].map((match) => ({ method: match[1], who: cells[3] }));
+    return [...cells[1].matchAll(/`([a-zA-Z]+\.[a-zA-Z]+)`/g)].map((match) => ({ method: match[1], params: cells[2], who: cells[3] }));
   });
 }
+
+test('every key the table\'s Params column names is one the method\'s schema takes (point 21)', () => {
+  const list = methodList(createHandlerTable()).methods;
+  for (const { method, params } of rows()) {
+    const shape = /`\{([^}`]*)\}`/.exec(params)?.[1];
+    if (!shape) continue;
+    const keys = shape.split(',').map((key) => key.trim().replace(/\?$/, '')).filter(Boolean);
+    const properties = (list.find((entry) => entry.name === method)?.params.properties ?? {}) as Record<string, unknown>;
+    for (const key of keys) assert.ok(key in properties, `${method}: ${key} is in its schema`);
+  }
+});
 
 test('the method table of EXTERNAL_PROTOCOL.md matches rpc.methods', () => {
   const list = methodList(createHandlerTable()).methods;

@@ -22,9 +22,24 @@ function targetOf(o: Obj): QuickTaskTarget | undefined {
 
 export function register(table: HandlerTable): void {
   // One task door – the raw text, the line rule runs in runtime/tasks/line.ts. Need 'open' (the team's own work).
-  table.add('tasks.addLine', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.addLine', { agent: 'open', params: {
+    type: 'object',
+    description: 'the one task door – the raw text, one to-do per line, the time phrase rule of the Tasks page\'s line (runtime/tasks/line.ts).',
+    properties: {
+      text: { type: ['string', 'null'], maxLength: 8000 },
+      clientId: { type: 'string', maxLength: 100 },
+      attachments: { type: ['array', 'null'], maxItems: 20 },
+      quest: { type: ['string', 'null'], maxLength: 128 },
+      target: { type: ['object', 'null'] },
+      private: { type: ['boolean', 'null'] },
+      slotAt: { type: ['number', 'null'] },
+      picked: { type: ['string', 'null'] },
+      dropped: { type: ['array', 'null'], maxItems: 20 },
+    },
+    required: ['clientId'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, LINE_KEYS);
     const target = targetOf(o);
     const quest = optId(o, 'quest');
     const onlyMe = optBool(o, 'private');
@@ -32,7 +47,7 @@ export function register(table: HandlerTable): void {
   });
 }
 
-/** The keys tasks.addLine takes (the person's variant checks the same ones). */
+/** The keys tasks.addLine takes – the person's variant checks them (people/rpc-tasks.ts); the owner's are its schema above. */
 export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'target', 'private', 'slotAt', 'picked', 'dropped'];
 
 /** The checked text, idempotency key, slot time and phrase choice of a tasks.addLine call (shared by the person's variant). */

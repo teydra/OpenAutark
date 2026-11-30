@@ -47,10 +47,19 @@ const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills',
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- spaces
-  table.add('spaces.list', { agent: 'open' }, (_params, ctx) => ctx.services.org.spaces());
-  table.add('spaces.save', { agent: 'team' }, (params, ctx) => {
+  table.add('spaces.list', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.spaces());
+  table.add('spaces.save', { agent: 'team', params: {
+    type: 'object',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      name: { type: ['string', 'null'], maxLength: 80 },
+      kind: { type: 'string', enum: ['company', 'brand', 'private', 'custom', null] },
+      color: { type: ['string', 'null'], maxLength: 40 },
+      sort: { type: ['integer', 'null'], minimum: -1000000, maximum: 1000000 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'name', 'kind', 'color', 'sort']);
     const space: Partial<Space> & { name: string } = { name: text(o, 'name', { max: 80 }) };
     const spaceId = optId(o, 'id');
     if (spaceId) space.id = spaceId;
@@ -62,26 +71,48 @@ export function register(table: HandlerTable): void {
     if (sort !== undefined) space.sort = sort;
     return ctx.services.org.saveSpace(space);
   });
-  table.add('spaces.archive', { agent: 'open' }, (params, ctx) => {
+  table.add('spaces.archive', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     ctx.services.org.archiveSpace(id(input(params)));
     return { ok: true };
   });
 
   // ---------------------------------------------------------------- agents
-  table.add('agents.list', { agent: 'open' }, (params, ctx) => ctx.services.org.list({ includeArchived: optBool(input(params), 'includeArchived') ?? false }));
-  table.add('agents.get', { agent: 'open' }, (params, ctx) => ctx.services.org.require(id(input(params))));
-  table.add('agents.instructions', { agent: 'setup' }, (params, ctx) => ({ text: ctx.services.org.instructions(ctx.services.org.require(id(input(params))).id) }));
-  table.add('agents.org', { agent: 'open' }, (_params, ctx) => ctx.services.org.tree());
-  table.add('agents.templates', { agent: 'open' }, (_params, ctx) => ctx.services.org.templates());
+  table.add('agents.list', { agent: 'open', params: { type: 'object', properties: { includeArchived: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.org.list({ includeArchived: optBool(input(params), 'includeArchived') ?? false }));
+  table.add('agents.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.org.require(id(input(params))));
+  table.add('agents.instructions', { agent: 'setup', params: {
+    type: 'object',
+    description: 'The agent\'s instructions: its SYSTEM.md as it is now (\'\' without one) – the agent page reads them here, no list carries them.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+  } }, (params, ctx) => ({ text: ctx.services.org.instructions(ctx.services.org.require(id(input(params))).id) }));
+  table.add('agents.org', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.tree());
+  table.add('agents.templates', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.templates());
   // 0.3.20 (Konrad #830): the person's new agent is at home on all of their own PCs (agents/own-homes.ts); existing ones stay as they are
-  table.add('agents.create', { agent: 'team' }, (params, ctx) => homeOnOwnPcs(ctx.services, ctx.services.org.create(hireInput(params, HUMAN_ID)), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' }));
-  table.add('agents.update', { agent: ownAgent('setup') }, (params, ctx) => updateAgent(params, ctx, HUMAN_ID));
-  table.add('agents.archive', { agent: 'team' }, (params, ctx) => archiveAgent(params, ctx, HUMAN_ID));
-  table.add('agents.restore', { agent: 'team' }, (params, ctx) => ctx.services.org.restore(id(input(params)), PERSON));
-  table.add('agents.activity', { agent: 'open' }, (_params, ctx) => allActivity(ctx.services.bus, ctx.services.dispatcher.activity())); // F10: with the runs of the person's other PCs
+  table.add('agents.create', { agent: 'team', params: {
+    type: 'object',
+    properties: {
+      name: { type: ['string', 'null'] },
+      template: { type: ['string', 'null'] },
+      role: { type: ['string', 'null'] },
+      managerId: { type: ['string', 'null'] },
+      spaceId: { type: ['string', 'null'] },
+      instructions: { type: ['string', 'null'] },
+      mode: { type: ['string', 'null'] },
+    },
+  } }, (params, ctx) => homeOnOwnPcs(ctx.services, ctx.services.org.create(hireInput(params, HUMAN_ID)), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' }));
+  table.add('agents.update', { agent: ownAgent('setup'), params: { type: 'object', properties: { id: { type: ['string', 'null'] }, patch: {}, base: { type: ['object', 'null'] } } } }, (params, ctx) => updateAgent(params, ctx, HUMAN_ID));
+  table.add('agents.archive', { agent: 'team', params: { type: 'object', properties: { id: { type: ['string', 'null'] } } } }, (params, ctx) => archiveAgent(params, ctx, HUMAN_ID));
+  table.add('agents.restore', { agent: 'team', params: {
+    type: 'object',
+    description: 'brings an archived agent back (under its old manager while active, else the person).',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+  } }, (params, ctx) => ctx.services.org.restore(id(input(params)), PERSON));
+  table.add('agents.activity', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => allActivity(ctx.services.bus, ctx.services.dispatcher.activity())); // F10: with the runs of the person's other PCs
 
   // ---------------------------------------------------------------- runs
-  table.add('agents.runs', { agent: 'open' }, (params, ctx) => {
+  table.add('agents.runs', { agent: 'open', params: {
+    type: 'object',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 } },
+  } }, (params, ctx) => {
     const o = input(params);
     const agentId = id(o);
     ctx.services.org.require(agentId);
@@ -90,22 +121,33 @@ export function register(table: HandlerTable): void {
     const runs = ctx.services.runs.listTopLevel?.(agentId, limit) ?? ctx.services.runs.list(agentId, limit);
     return runs.filter((run) => !run.splitId); // a journal without listTopLevel
   });
-  table.add('agents.log', { agent: 'open' }, (params, ctx) => {
+  table.add('agents.log', { agent: 'open', params: {
+    type: 'object',
+    description: 'An agent\'s activity log: the latest turns (`before`: those that started earlier), oldest first, with their items.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, before: { type: ['integer', 'null'], minimum: 0 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'before']);
     const agentId = id(o);
     ctx.services.org.require(agentId);
     const before = optNum(o, 'before', { min: 0 });
     return readAgentLog(ctx.services.db, agentId, before === undefined ? {} : { before });
   });
-  table.add('runs.items', { agent: 'open' }, (params, ctx) => {
+  table.add('runs.items', { agent: 'open', params: { type: 'object', properties: { runId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const runId = id(input(params), 'runId');
     if (!ctx.services.runs.get(runId)) notFound('Run', { runId });
     return ctx.services.runs.items(runId);
   });
-  table.add('runs.cancel', { agent: 'open' }, async (params, ctx) => {
+  table.add('runs.cancel', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      runId: { type: ['string', 'null'], maxLength: 128 },
+      agentId: { type: ['string', 'null'], maxLength: 128 },
+      chatId: { type: ['string', 'null'], maxLength: 128 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['runId', 'agentId', 'chatId']);
     const runId = id(o, 'runId');
     const agentId = optId(o, 'agentId');
     const chatId = optId(o, 'chatId');

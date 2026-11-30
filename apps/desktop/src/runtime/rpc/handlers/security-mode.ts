@@ -23,16 +23,31 @@ export const SAVE_TOPIC_PERSON_ONLY = 'security.saveTopic is the person\'s own s
   + 'in Secure mode the texts are theirs and the app keeps them closed to me.';
 
 export function register(table: HandlerTable): void {
-  table.add('security.topics', { agent: 'open' }, (params, ctx) => {
+  table.add('security.topics', { agent: 'open', params: {
+    type: 'object',
+    description: 'Every topic text of a mode (files or defaults).',
+    properties: { mode: { type: 'string', enum: ['secure', 'trust', null] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['mode']);
     return securityTopics(ctx.services).list(oneOf(o, 'mode', SECURITY_MODES));
   });
 
-  table.add('security.saveTopic', { agent: 'person', secure: true }, (params, ctx) => {
+  table.add('security.saveTopic', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Writes one topic file; `text: null` deletes it (back to the default). Person sessions only.',
+    properties: {
+      mode: { type: 'string', enum: ['secure', 'trust', null] },
+      topic: {
+        type: 'string',
+        enum: ['general', 'captcha', 'read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', null],
+      },
+      text: { type: ['string', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', SAVE_TOPIC_PERSON_ONLY);
     const o = input(params);
-    onlyKeys(o, ['mode', 'topic', 'text']);
     const mode = oneOf(o, 'mode', SECURITY_MODES);
     const topic = oneOf(o, 'topic', SECURITY_TOPICS);
     const value = o.text === null ? null : text(o, 'text', { max: MAX_TOPIC_TEXT, allowEmpty: true, multiline: true });
@@ -41,10 +56,20 @@ export function register(table: HandlerTable): void {
     return securityTopics(services).save(mode, topic, value, by);
   });
 
-  table.add('security.saveTrustAgreement', { agent: 'setup', secure: true }, (params, ctx) => {
+  table.add('security.saveTrustAgreement', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Changes one Trust AI agreement from a runtime-bound agent session, with that agent in the change log.',
+    properties: {
+      topic: {
+        type: 'string',
+        enum: ['publish', 'read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'accounts', 'setup', 'team', 'money', 'general', 'captcha', null],
+      },
+      text: { type: ['string', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     requireTrustAgreementActor(ctx);
     const o = input(params);
-    onlyKeys(o, ['topic', 'text']);
     const topic = oneOf(o, 'topic', TRUST_TOPICS);
     const value = o.text === null ? null : text(o, 'text', { max: MAX_TOPIC_TEXT, multiline: true });
     return securityTopics(ctx.services).save('trust', topic, value, () => requireTrustAgreementActor(ctx));

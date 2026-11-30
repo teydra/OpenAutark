@@ -17,9 +17,13 @@ function privacy(services: RuntimeServices) {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('privacy.purgeProviderHistory', { agent: 'setup', secure: true }, (params, ctx) => {
+  table.add('privacy.purgeProviderHistory', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner, confirm: true: deletes every Claude Code session history of one of this app\'s accounts (claude purge --all); its sessions start fresh.',
+    properties: { accountId: { type: ['string', 'null'], maxLength: 128 }, confirm: { type: ['boolean', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['accountId', 'confirm']);
     if (o.confirm !== true) bad('confirm', 'true (deleting the provider history cannot be undone)');
     return privacy(ctx.services).purgeProviderHistory(id(o, 'accountId'));
   });

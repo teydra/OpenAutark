@@ -26,9 +26,21 @@ function saveParams(params: unknown): { conversationId: string; text: string } {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('notes.get', { agent: 'open' }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return getNotes(ctx.services, chat); });
-  table.add('notes.meta', { agent: 'open' }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return notesMeta(ctx.services, chat); });
-  table.add('notes.save', { agent: 'open' }, (params, ctx) => {
+  table.add('notes.get', { agent: 'open', params: {
+    type: 'object',
+    description: 'The chat\'s notes now (version 0 and empty text when nobody wrote any yet).',
+    properties: { conversationId: { type: ['string', 'null'] } },
+  } }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return getNotes(ctx.services, chat); });
+  table.add('notes.meta', { agent: 'open', params: {
+    type: 'object',
+    description: 'The same without the text – whether the chat has notes (version > 0) and who changed them last.',
+    properties: { conversationId: { type: ['string', 'null'] } },
+  } }, (params, ctx) => { const chat = chatOf(params); openChat(ctx.services, chat); return notesMeta(ctx.services, chat); });
+  table.add('notes.save', { agent: 'open', params: {
+    type: 'object',
+    description: 'Replaces the text (last write wins); `baseVersion` (the version the editor loaded) is accepted and not needed.',
+    properties: { conversationId: { type: ['string', 'null'] }, text: { type: ['string', 'null'] }, baseVersion: { type: ['number', 'null'] } },
+  } }, (params, ctx) => {
     const p = saveParams(params);
     openChat(ctx.services, p.conversationId);
     return saveNotes(ctx.services, p.conversationId, p.text, HUMAN_ID);

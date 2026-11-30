@@ -8,7 +8,7 @@ import type { HandlerTable } from '../table.ts';
 
 
 export function register(table: HandlerTable): void {
-  table.add('remote.relay', { agent: 'setup', secure: true }, (_params, ctx) => {
+  table.add('remote.relay', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner: the meeting server\'s state (address in settings.devices.relay).', properties: {} } }, (_params, ctx) => {
     if (!ctx.extras.relay) throw new WorkforceError('unavailable', 'The meeting server is not available on this PC.');
     return ctx.extras.relay.state();
   });

@@ -254,5 +254,5 @@ test('handlers: ids and speaker numbers are checked; only the owner downloads; c
   await assert.rejects(call('voice.pullLocal', { id: CANARY.id }, { ...phone, secure: false }), /Not allowed/, 'the download over a secure transport only');
   await assert.rejects(call('voice.pullLocal', { id: 'silero-vad' }), /local speech model id/);
   await assert.rejects(call('voice.speak', { text: 'Hallo', voice: 'Hedda' }, phone), /speaker number/);
-  await assert.rejects(call('voice.speak', { text: 'x'.repeat(2_001) }, phone), /at most 2000/);
+  await assert.rejects(call('voice.speak', { text: 'x'.repeat(2_001) }, phone), /2000/);
 });

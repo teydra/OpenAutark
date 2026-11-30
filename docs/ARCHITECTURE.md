@@ -1886,9 +1886,11 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
     needs nothing of its own, anything else is a message out; its path arguments are files), and a tool without a
     declaration is judged by its category (`defaultNeeds`).
   * an RPC method of a non-person owner session (an agent's or a shell's `wf`): its registration, `table.add(method,
-    {agent, secure?}, handler)` – the one statement per method (Einfach-Runde 2: `secure` = a phone or browser only over
-    a secure transport; every paired device calls every method the owner calls, people and connectors only their
-    variants) – with `agent` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
+    {agent, secure?, params}, handler)` – the one statement per method (Einfach-Runde 2: `secure` = a phone or browser
+    only over a secure transport; every paired device calls every method the owner calls, people and connectors only
+    their variants; `params` = the method's params as a JSON Schema, checked before the guard and the handler with the
+    tools' validator `tools/validate.ts` and handed out by `rpc.methods` – no key list in the handler, no build step that
+    reads the contract as text) – with `agent` (`security/rpc-needs.ts`: open, a switch, the person's own step in every mode or in Secure mode
     only, or a need that depends on the call – a file method's path, `chats.export` into a folder, a change of one's own
     agent, a company's removal, the `security` part of `settings.update`); `security/rpc-guard.ts` reads it.
   * an engine's own tool (§6): one table `security/native-needs.ts` for Claude Code's tools, ACP's tool-call kinds and
@@ -3150,7 +3152,9 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
 
 **Leftovers still in the tree** (harmless, to remove when their callers go): compatibility stubs and legacy fields
 named in their file headers (e.g. `TaskView.route`, `shared/model/browser.ts` device fields); `session.info`'s fixed
-`capabilities` list for interfaces before 0.3.24; the person-variant RPC handlers instead of one membership check; the emptied `settings` table; an old
+`capabilities` list for interfaces before 0.3.24; the person- and connector-variant RPC handlers not yet folded into their
+method's one handler (Einfach-Runde 2 point 22: a registration says `person`/`external` and the body works through
+`rpc/actor.ts` – events.subscribe/unsubscribe so far; `test/unit/rpc/caller-kinds.test.ts` pins who reaches what); the emptied `settings` table; an old
 `<data>/custom` folder on existing installs; the inactive Guard class in `windows-helper.ps1`/`linux_guard.py`;
 a deleted agent's `agent:<id>` space
 in `side-tabs.json`; some header comments that still name removed modules or only the global and chat spaces; from B-062: "Settings → Models &

@@ -85,7 +85,15 @@ export function eventData(data: unknown): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('blocks.answer', { agent: 'open' }, async (params, ctx) => {
+  table.add('blocks.answer', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      messageId: { type: ['string', 'null'], maxLength: 128 },
+      blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 },
+      answer: {},
+      clientId: { type: ['string', 'null'], maxLength: 100 },
+    },
+  } }, async (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -97,7 +105,10 @@ export function register(table: HandlerTable): void {
     return view ? { ok: true, taskId: view.id } : { ok: true };
   });
 
-  table.add('blocks.state', { agent: 'open' }, (params, ctx) => {
+  table.add('blocks.state', { agent: 'open', params: {
+    type: 'object',
+    properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 }, state: {} },
+  } }, (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -112,7 +123,11 @@ export function register(table: HandlerTable): void {
     return { state: kv.get<unknown>(STATE_NS, key) ?? answeredState(ctx.services, message, blockIndex) ?? null };
   });
 
-  table.add('blocks.appHtml', { agent: 'open' }, (params, ctx) => {
+  table.add('blocks.appHtml', { agent: 'open', params: {
+    type: 'object',
+    description: 'raw HTML of an ```app fence, served by main at wf-sandbox://app/<messageId>/<blockIndex>.',
+    properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 } },
+  } }, (params, ctx) => {
     const o = input(params);
     const message = messageOrThrow(ctx.services, id(o, 'messageId'));
     const html = appHtmlOf(message.body, num(o, 'blockIndex', { min: 0, max: 9999 }));
@@ -121,7 +136,11 @@ export function register(table: HandlerTable): void {
   });
 
   // PWA frames: GET /sandbox/app only serves with this short-lived token (http/sandbox-token.ts).
-  table.add('blocks.sandboxUrl', { agent: 'open' }, (params, ctx) => {
+  table.add('blocks.sandboxUrl', { agent: 'open', params: {
+    type: 'object',
+    description: 'the PWA frame path of an ```app fence (`/sandbox/app?m=…&i=…&e=<expiresAt>&t=<HMAC>`), valid for 10 minutes and until the runtime restarts. `expiresAt` is runtime time. The desktop uses wf-sandbox:// instead.',
+    properties: { messageId: { type: ['string', 'null'], maxLength: 128 }, blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 } },
+  } }, (params, ctx) => {
     const o = input(params);
     const message = messageOrThrow(ctx.services, id(o, 'messageId'));
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -129,7 +148,16 @@ export function register(table: HandlerTable): void {
     return sandboxTokens(ctx.services).mint(message.id, blockIndex);
   });
 
-  table.add('blocks.event', { agent: 'open' }, (params, ctx) => {
+  table.add('blocks.event', { agent: 'open', params: {
+    type: 'object',
+    description: 'an event from a sandboxed ```app (wf.send → name/data; wf.prompt → name \'prompt\', data {text}). Delivered to the authoring agent as `[ui-event …] (from mini-app)`; never counts as consent or an approval. The host rate-limits before calling.',
+    properties: {
+      messageId: { type: ['string', 'null'], maxLength: 128 },
+      blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 },
+      name: { type: ['string', 'null'], maxLength: 64 },
+      data: {},
+    },
+  } }, (params, ctx) => {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const blockIndex = num(o, 'blockIndex', { min: 0, max: 9999 });
@@ -153,7 +181,15 @@ export function register(table: HandlerTable): void {
   });
 
   // A mini-app to-do's wf.upload, after the host stored the file (files.uploadChunk).
-  table.add('blocks.file', { agent: 'open' }, (params, ctx) => {
+  table.add('blocks.file', { agent: 'open', params: {
+    type: 'object',
+    description: 'registers a stored file (files.uploadChunk) as handed back by block (messageId, blockIndex) – an agent\'s open mini-app to-do (its wf.upload). count and bytes are the block\'s totals (bytes include files it refused for their type or size; it…',
+    properties: {
+      messageId: { type: ['string', 'null'], maxLength: 128 },
+      blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 },
+      fileId: { type: ['string', 'null'], maxLength: 64 },
+    },
+  } }, (params, ctx) => {
     const o = input(params);
     return registerAppFile(ctx.services, {
       messageId: id(o, 'messageId'), blockIndex: num(o, 'blockIndex', { min: 0, max: 9999 }), fileId: text(o, 'fileId', { max: 64 }),

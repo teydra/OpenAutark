@@ -31,9 +31,18 @@ async function capture(services: RuntimeServices, request: { conversationId: str
 }
 
 export function registerChatCapture(table: HandlerTable): void {
-  table.add('secrets.capture', { agent: 'accounts', secure: true }, async (params, ctx) => {
+  table.add('secrets.capture', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'Secure chat input: creates a general secret for this chat\'s current agents only.',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      value: { type: ['string', 'null'], maxLength: 16384 },
+      description: { type: ['string', 'null'], maxLength: 4000 },
+      clientId: { type: ['string', 'null'], maxLength: 128 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'value', 'description', 'clientId']);
     const request = { conversationId: id(o, 'conversationId'), clientId: id(o, 'clientId'), value: text(o, 'value', { max: 16_384, multiline: true }),
       description: optText(o, 'description', { max: 4000, multiline: true, allowEmpty: true }) };
     let calls = pending.get(ctx.services);

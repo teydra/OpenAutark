@@ -43,7 +43,7 @@ function rig(verdict: 'open' | 'ask' | 'closed' = 'ask') {
   const table = new HandlerTable();
   const methods = ['pwa.link', 'secrets.export', 'system.restore', 'people.invite', 'remote.connect', 'security.answer', 'settings.update',
     'chats.list', 'messages.send', 'agents.update', 'agents.create', 'files.writePath', 'files.readPath', 'secrets.save', 'secrets.list', 'companies.tool', 'privacy.purgeProviderHistory'];
-  for (const method of methods) table.add(method as never, { agent: declaredNeed(method), secure: true }, (() => { ran.push(method); return { ok: true }; }) as never);
+  for (const method of methods) table.add(method as never, { agent: declaredNeed(method), secure: true, params: { type: 'object' } }, (() => { ran.push(method); return { ok: true }; }) as never);
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
@@ -116,7 +116,7 @@ function rigWithMode(mode: 'trust' | 'secure') {
     security: { current: () => ({ mode }), check: () => 'open', gate: async () => ({ ok: true }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'secrets.export', 'people.invite', 'security.answer', 'settings.update']) table.add(method as never, { agent: declaredNeed(method), secure: true }, (() => { ran.push(method); return { ok: true }; }) as never);
+  for (const method of ['pwa.link', 'secrets.export', 'people.invite', 'security.answer', 'settings.update']) table.add(method as never, { agent: declaredNeed(method), secure: true, params: { type: 'object' } }, (() => { ran.push(method); return { ok: true }; }) as never);
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
@@ -159,7 +159,7 @@ test('a session without an agent\'s name has nobody to ask for: only what is ope
 test('companies.tool: never from an agent\'s own wf; another company\'s runtime (no agent name) passes – gated inside', async () => {
   const services = { org: { get: (id: string) => (id === 'ag_tom' ? { id } : undefined) } };
   const table = new HandlerTable();
-  table.add('companies.tool' as never, { agent: declaredNeed('companies.tool'), secure: true }, (() => 'ran') as never);
+  table.add('companies.tool' as never, { agent: declaredNeed('companies.tool'), secure: true, params: { type: 'object' } }, (() => 'ran') as never);
   const call = (params: unknown, scope: ClientScope) => Promise.resolve(table.get('companies.tool')!.handler(params as never, { scope, services, topics: new Set(), signal: new AbortController().signal } as unknown as HandlerContext));
   await assert.rejects(call({ name: 'files.read', agentId: 'ag_x' }, AGENT), /another company/);
   assert.equal(await call({ name: 'files.read', agentId: 'ag_tom' }, PLAIN), 'ran', 'a company made from an export has the same agent ids');

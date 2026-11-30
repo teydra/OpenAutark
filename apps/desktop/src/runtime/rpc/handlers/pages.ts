@@ -7,10 +7,14 @@ import { input, onlyKeys, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {
-  table.add('pages.list', { agent: 'open', secure: true }, (_params, ctx) => listPages(ctx.services.paths.data));
-  table.add('pages.read', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('pages.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => listPages(ctx.services.paths.data));
+  table.add('pages.read', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'The document of a page, as its frame loads it.',
+    properties: { name: { type: ['string', 'null'], maxLength: 200 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['name']);
     return { html: pageHtml(ctx.services.paths.data, text(o, 'name', { max: 200 })) };
   });
 }

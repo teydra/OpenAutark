@@ -26,34 +26,58 @@ function reportId(o: Obj): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('feedback.inboxList', { agent: 'open', secure: true }, (params, ctx) => {
-    onlyKeys(input(params), []);
+  table.add('feedback.inboxList', { agent: 'open', secure: true, params: { type: 'object', description: 'the team inbox on the PC holding the team\'s private key.', properties: {}, additionalProperties: false } }, (params, ctx) => {
     return inbox(ctx).list();
   });
-  table.add('feedback.inboxFetch', { agent: 'open', secure: true }, (params, ctx) => {
-    onlyKeys(input(params), []);
+  table.add('feedback.inboxFetch', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Fetches the mailbox now (opened and stored on this PC; the letter stays for the team\'s other PCs and companies).',
+    properties: {},
+    additionalProperties: false,
+  } }, (params, ctx) => {
     return inbox(ctx).fetch();
   });
-  table.add('feedback.inboxRemove', { agent: 'message', secure: true }, (params, ctx) => {
+  table.add('feedback.inboxRemove', { agent: 'message', secure: true, params: {
+    type: 'object',
+    description: 'Deletes the report on this PC and its letter in the mailbox (it does not come back).',
+    properties: { id: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     return inbox(ctx).remove(reportId(o));
   });
-  table.add('feedback.inboxMark', { agent: 'message', secure: true }, (params, ctx) => {
+  table.add('feedback.inboxMark', { agent: 'message', secure: true, params: {
+    type: 'object',
+    description: 'Marks a stored report done or not relevant (null clears it); a marked one is removed 7 days later.',
+    properties: { id: { type: ['string', 'null'] }, as: {} },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'as']);
     const as = o.as;
     if (as !== null && as !== 'done' && as !== 'irrelevant') bad('as', '"done", "irrelevant" or null');
     return inbox(ctx).mark(reportId(o), as as 'done' | 'irrelevant' | null);
   });
-  table.add('feedback.inboxImage', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('feedback.inboxImage', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Image `index` (0-based) of a stored report.',
+    properties: { id: { type: ['string', 'null'] }, index: { type: ['integer', 'null'], minimum: 0 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'index']);
     return inbox(ctx).image(reportId(o), num(o, 'index', { integer: true, min: 0, max: FEEDBACK_IMAGES_MAX - 1 }));
   });
-  table.add('feedback.setup', { agent: 'message', secure: true }, (params, ctx) => {
+  table.add('feedback.setup', { agent: 'message', secure: true, params: {
+    type: 'object',
+    description: 'wf feedback setup: keys into the vault, receiver.json, the rules to paste.',
+    properties: {
+      project: { type: ['string', 'null'], maxLength: 30 },
+      apiKey: { type: ['string', 'null'], maxLength: 100 },
+      serviceAccountPath: { type: ['string', 'null'], maxLength: 1024 },
+      rotate: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['project', 'apiKey', 'serviceAccountPath', 'rotate']);
     const setup = ctx.extras.feedback.setup;
     if (!setup) throw new WorkforceError('unavailable', 'Feedback setup is not available.');
     return setup.call(ctx.extras.feedback, {

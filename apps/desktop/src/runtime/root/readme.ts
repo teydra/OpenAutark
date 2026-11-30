@@ -67,7 +67,7 @@ export function rootReadme(paths: MapPaths): string {
     'Almost everything the app window can do, a program or an agent can do too – except the security setup and answering its requests, which are the person\'s own (and in Secure mode what that company\'s switches keep closed). runtime.json here holds {port, token} while the app runs:',
     '- the wf command line client: wf call <method> [json params] (also wf chats, wf send, wf todos, wf export); it finds the app through this folder;',
     '- or plain HTTP: POST http://127.0.0.1:<port>/rpc with the header "Authorization: Bearer <token>" and the body {"id":1,"method":"<method>","params":{…}}.',
-    'The method rpc.methods lists every method with its params (params {"match":"chat"} narrows it and spells out the types).',
+    'The method rpc.methods lists every method with its params as a JSON Schema (params {"match":"chat"} narrows it).',
     'Other companies on this PC each have a data folder of their own (the first is the app\'s folder, the others lie in "Autark Companies/<id>" beside it): wf call companies.list names them; companies.open {"id":"<id>"} switches to one (its window opens, this one goes to the tray and keeps working), {"create":true} starts a new one; companies.export {"dir":"<folder>"} writes one out (a backup plus secrets.csv), companies.import {"path":"<that export>"} makes it a new company here, and companies.remove {"id":"<id>"} takes one off this PC (its folder goes to the recycle bin; linked PCs keep their copy and drop this PC).',
     'An agent acts in another of these companies right from its own chat: tools.call {"name":"<tool>","args":{…},"company":"<name or folder from companies.list>"} runs that tool there.',
     '',

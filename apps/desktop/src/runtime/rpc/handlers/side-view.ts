@@ -26,9 +26,18 @@ import { callPc } from '../../pane/relay.ts';
 import { bad, input, onlyKeys, optId, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RpcNeed } from '../../security/rpc-needs.ts';
+import type { JsonSchema } from '../../tools/types.ts';
 
 /** What each of sideHandlers needs from an agent's wf: watching a tab is open, steering it is web. */
 const SIDE_NEEDS: Record<'side.pull' | 'side.pullPart' | 'side.input' | 'side.nav', RpcNeed> = { 'side.pull': 'open', 'side.pullPart': 'open', 'side.input': 'web', 'side.nav': 'web' };
+/** Their params (`device`: a linked PC's pane; browser/side-view.ts checks each key once more – linked PCs call it too). */
+const DEVICE = { device: { type: ['string', 'null'], maxLength: 128 } };
+const SIDE_PARAMS: Record<keyof typeof SIDE_NEEDS, JsonSchema> = {
+  'side.pull': { type: 'object', description: "One state or frame of a tab of the PC's side pane.", properties: { ...DEVICE, tab: {}, after: {}, maxBytes: {}, gapMs: {} } },
+  'side.pullPart': { type: 'object', description: 'A part of a large frame.', properties: { ...DEVICE, tab: {}, at: { type: 'integer', minimum: 0 }, index: { type: 'integer', minimum: 0 } } },
+  'side.input': { type: 'object', description: 'A click, a key or typed text in a tab of the side pane.', properties: { ...DEVICE, tab: {}, input: { type: 'object' } }, required: ['input'], additionalProperties: false },
+  'side.nav': { type: 'object', description: 'An address, back, forward, reload or a dialog answer in a tab of the side pane.', properties: { ...DEVICE, tab: {}, url: {}, action: {}, dialog: {} }, additionalProperties: false },
+};
 
 /** side.open's answer when this PC has no pane to open it in. */
 export const PANE_MISSING = "The PC's browser pane is not available – it lives in Autark's window on the PC.";
@@ -122,11 +131,15 @@ export const sideHandlers: Record<'side.pull' | 'side.pullPart' | 'side.input' |
 };
 
 export function register(table: HandlerTable): void {
-  for (const [method, handler] of Object.entries(sideHandlers)) table.add(method as keyof typeof sideHandlers, { agent: SIDE_NEEDS[method as keyof typeof sideHandlers], secure: true }, handler as never);
+  for (const [method, handler] of Object.entries(sideHandlers)) table.add(method as keyof typeof sideHandlers, { agent: SIDE_NEEDS[method as keyof typeof sideHandlers], secure: true, params: SIDE_PARAMS[method as keyof typeof sideHandlers] }, handler as never);
 
-  table.add('side.open', { agent: 'web', secure: true }, async (params, ctx) => {
+  table.add('side.open', { agent: 'web', secure: true, params: {
+    type: 'object',
+    description: 'a page opened in a new tab of this PC\'s pane (global), shown there at once – the phone\'s pane is the PC\'s, so a page that has to run on the PC (a sign-in whose answer returns to the PC\'s own address) is done from the phone; `tab`: its id t…',
+    properties: { url: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['url', 'device']);
     const url = openUrlOf(o);
     const device = remoteOf(o, ctx);
     if (device) {

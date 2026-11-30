@@ -39,14 +39,14 @@ function setup(options: { runs?: Map<string, Run> } = {}) {
   system(table);
   const gates: Array<() => void> = [];
   const seen: HandlerContext[] = [];
-  table.add('spaces.list', { agent: 'open' }, async (_params, ctx) => {
+  table.add('spaces.list', { agent: 'open', params: { type: 'object' } }, async (_params, ctx) => {
     seen.push(ctx);
     await new Promise<void>((resolve) => gates.push(resolve)); // held until released
     return [];
   });
-  table.add('agents.org', { agent: 'open' }, () => { throw new Error('boom with secret sk-123'); });
-  table.add('agents.templates', { agent: 'open' }, () => { throw new WorkforceError('conflict', 'Busy.'); });
-  table.add('todos.list', { agent: 'open' }, () => []);
+  table.add('agents.org', { agent: 'open', params: { type: 'object' } }, () => { throw new Error('boom with secret sk-123'); });
+  table.add('agents.templates', { agent: 'open', params: { type: 'object' } }, () => { throw new WorkforceError('conflict', 'Busy.'); });
+  table.add('todos.list', { agent: 'open', params: { type: 'object' } }, () => []);
   const server = new RpcServer({ services: () => services, extras: () => fakeExtras(), table, log: nullLogger });
   return { bus, server, gates, seen, runs, lookups: () => runLookups };
 }

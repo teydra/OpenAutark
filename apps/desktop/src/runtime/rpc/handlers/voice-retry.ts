@@ -12,9 +12,13 @@ import type { HandlerTable } from '../table.ts';
 
 
 export function register(table: HandlerTable): void {
-  table.add('voice.retranscribe', { agent: 'open' }, async (params, ctx) => {
+  table.add('voice.retranscribe', { agent: 'open', params: {
+    type: 'object',
+    description: 'hears the recording of my own sent audio-only message again whose hearing failed (meta.dictation.failed); the text lands in its body.',
+    properties: { messageId: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['messageId']);
     const messageId = id(o, 'messageId');
     const message = ctx.services.chats.message(messageId) ?? notFound('Message', { messageId });
     if (message.authorKind !== 'human' || message.authorId !== HUMAN_ID) throw new WorkforceError('forbidden', 'Only your own recordings can be heard again.', { details: { messageId } });

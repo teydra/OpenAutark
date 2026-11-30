@@ -80,9 +80,12 @@ interface SpendRow { id: string; agent_id: string; amount: number; currency: str
 export function register(table: HandlerTable): void {
   registerChatCapture(table);
   // ---------------------------------------------------------------- money
-  table.add('spend.list', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('spend.list', { agent: 'open', secure: true, params: {
+    type: 'object',
+    properties: { agentId: { type: ['string', 'null'], maxLength: 128 }, since: { type: ['integer', 'null'], minimum: 0 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['agentId', 'since']);
     const agentId = optId(o, 'agentId');
     const since = optNum(o, 'since', { min: 0 });
     const where: string[] = [];
@@ -101,10 +104,24 @@ export function register(table: HandlerTable): void {
   });
 
   // ---------------------------------------------------------------- secrets (metadata only)
-  table.add('secrets.list', { agent: 'open', secure: true }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); });
-  table.add('secrets.save', { agent: 'accounts', secure: true }, async (params, ctx) => {
+  table.add('secrets.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); });
+  table.add('secrets.save', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: '`description` = its purpose (B-044); a new `id` (PC only) stores the value of a metadata file that has none yet.',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      label: { type: ['string', 'null'], maxLength: 120 },
+      kind: { type: 'string', enum: ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text', null] },
+      value: { type: ['string', 'null'], maxLength: 16384 },
+      hint: { type: ['string', 'null'], maxLength: 40 },
+      route: { type: ['string', 'null'], maxLength: 40 },
+      tags: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 12 },
+      description: { type: ['string', 'null'], maxLength: 4000 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'label', 'kind', 'value', 'hint', 'route', 'tags', 'description']); // nobody restricts a secret to sites or agents
+     // nobody restricts a secret to sites or agents
     const saved = await ctx.services.secrets.save({
       id: optId(o, 'id'),
       label: text(o, 'label', { max: 120 }),
@@ -117,9 +134,13 @@ export function register(table: HandlerTable): void {
     return publicSecret(saved);
   });
   // 29.10.2026: a browser's or password manager's export, read and stored in the runtime; the Manager gets the review task.
-  table.add('secrets.import', { agent: 'accounts', secure: true }, async (params, ctx) => {
+  table.add('secrets.import', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'imports a password export (browser or password-manager CSV, Bitwarden JSON) or the secrets of a .env or flat JSON file (plain settings skipped) into the catalog; the top Manager gets a task to describe them. Never returns a value.',
+    properties: { text: { type: ['string', 'null'] }, fileName: { type: ['string', 'null'], maxLength: 260 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['text', 'fileName']);
     const content = text(o, 'text', { max: MAX_IMPORT_CHARS, multiline: true });
     const fileName = optText(o, 'fileName', { max: 260 });
     let result: SecretImportResult;
@@ -132,23 +153,44 @@ export function register(table: HandlerTable): void {
     return startReview(ctx.services, result);
   });
   // B-044: the metadata files without a value ("value missing") and the files' quiet notices.
-  table.add('secrets.folder', { agent: 'open', secure: true }, (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }));
-  table.add('secrets.delete', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('secrets.folder', { agent: 'open', secure: true, params: { type: 'object', description: 'the metadata files without a stored value ("value missing") and the files\' quiet notices.', properties: {} } }, (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }));
+  table.add('secrets.delete', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'The PC, or the owner\'s phone over a secure link (permissions): deletes a secret – or the file of a metadata entry without a value – and its file <data>/secrets/<id>.md.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+  } }, (params, ctx) => {
     ctx.services.secrets.remove(id(input(params)));
     return { ok: true };
   });
-  table.add('secrets.export', { agent: 'person-secure', secure: true }, async (params, ctx) => {
+  table.add('secrets.export', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Owner 04.11.2026, PC only: writes the entries `ids` names (a single secret, a login or card; all when absent) with their values into one CSV (~/Downloads/autark-secrets-<date>.csv, mode 0600) that secrets.import reads back. Returns the pat…',
+    properties: { ids: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 200 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['ids']);
     const chosen = optIds(o, 'ids', MAX_IMPORT_ROWS);
     return exportSecrets(ctx.services, chosen ? { ids: chosen } : {});
   });
 
   // ---------------------------------------------------------------- X05: grouped secrets (metadata only)
-  table.add('secrets.groups', { agent: 'open', secure: true }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.groups().map((group) => publicGroup(group, held)); });
-  table.add('secrets.saveGroup', { agent: 'accounts', secure: true }, async (params, ctx) => {
+  table.add('secrets.groups', { agent: 'open', secure: true, params: { type: 'object', description: 'the stored groups (metadata only; their fields come with secrets.list).', properties: {} } }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.groups().map((group) => publicGroup(group, held)); });
+  table.add('secrets.saveGroup', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'creates or edits a group and its fields at once; a device may only create (no group or field ids, no remove).',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      label: { type: ['string', 'null'], maxLength: 120 },
+      kind: { type: 'string', enum: ['card', 'login', 'other', null] },
+      description: { type: ['string', 'null'], maxLength: 500 },
+      route: { type: ['string', 'null'], maxLength: 40 },
+      tags: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 12 },
+      fields: { type: ['array', 'null'] },
+      remove: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 20 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'label', 'kind', 'description', 'route', 'tags', 'fields', 'remove']);
     const fields = groupFields(o);
     const saved = await ctx.services.secrets.saveGroup({
       id: optId(o, 'id'), label: optText(o, 'label', { max: 120 }), kind: optOneOf(o, 'kind', GROUP_KINDS),
@@ -158,15 +200,19 @@ export function register(table: HandlerTable): void {
     });
     return { group: publicGroup(saved.group), fields: saved.fields.map((info) => publicSecret(info)) };
   });
-  table.add('secrets.deleteGroup', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('secrets.deleteGroup', { agent: 'accounts', secure: true, params: { type: 'object', description: 'deletes a group with all its fields.', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     ctx.services.secrets.removeGroup(id(input(params)));
     return { ok: true };
   });
 
   // ---------------------------------------------------------------- B-078 (D20): Fill login in the person's browser
-  table.add('secrets.fillChoices', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('secrets.fillChoices', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Owner: the catalog\'s logins for the page at `url` (suggested first, then all by label; no values).',
+    properties: { url: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['url']);
     const site = registrableDomain(pageUrl(o));
     const choices: LoginChoice[] = ctx.services.secrets.groups().filter((group) => group.kind === 'login').map((group) => {
       const suggested = Boolean(site && group.source && registrableDomain(group.source) === site);
@@ -174,9 +220,13 @@ export function register(table: HandlerTable): void {
     });
     return choices.sort((a, b) => Number(Boolean(b.suggested)) - Number(Boolean(a.suggested)) || a.label.localeCompare(b.label)).slice(0, 500);
   });
-  table.add('secrets.fillLogin', { agent: 'accounts', secure: true }, async (params, ctx) => {
+  table.add('secrets.fillLogin', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'Owner (the desktop\'s own browser): login `id`\'s username and password for the page at `url`; never logged.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, url: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'url']);
     // The values go to main's own link only (it types them into the page) – never to the window, the CLI or a loopback client.
     if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', 'Logins are filled in the PC\'s own browser.');
     const groupId = id(o);

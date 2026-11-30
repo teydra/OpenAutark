@@ -17,15 +17,23 @@ const BOT_TOKEN = /^\d{1,20}:[A-Za-z0-9_-]{20,128}$/;
 const TELEGRAM_CHAT = /^(?:-?\d{1,20}|@[A-Za-z0-9_]{4,32})$/;
 
 export function register(table: HandlerTable): void {
-  table.add('bridges.list', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('bridges.list', { agent: 'open', secure: true, params: { type: 'object', properties: { conversationId: { type: ['string', 'null'], maxLength: 128 } }, additionalProperties: false } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId']);
     return ctx.extras.bridges.list(optId(o, 'conversationId'));
   });
 
-  table.add('bridges.connectTelegram', { agent: 'accounts', secure: true }, (params, ctx) => {
+  table.add('bridges.connectTelegram', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'Mirrors a chat to a Telegram chat. A `botToken` goes straight into the secret vault. Owner scope.',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      botToken: { type: ['string', 'null'], maxLength: 200 },
+      secretId: { type: ['string', 'null'], maxLength: 128 },
+      externalChatId: { type: ['string', 'null'], maxLength: 64 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'botToken', 'secretId', 'externalChatId']);
     const botToken = optText(o, 'botToken', { max: 200 })?.trim();
     if (botToken !== undefined && !BOT_TOKEN.test(botToken)) bad('botToken', 'a Telegram bot token');
     const secretId = optId(o, 'secretId');
@@ -38,23 +46,30 @@ export function register(table: HandlerTable): void {
     return ctx.extras.bridges.connectTelegram(request);
   });
 
-  table.add('bridges.disconnect', { agent: 'message', secure: true }, (params, ctx) => {
+  table.add('bridges.disconnect', { agent: 'message', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } }, additionalProperties: false } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     ctx.extras.bridges.disconnect(id(o));
     return { ok: true };
   });
 
   // C9: "Link my Telegram" – a one-time code for /link in the bridged chat – and unlinking it.
-  table.add('bridges.linkOwner', { agent: 'person-secure', secure: true }, (params, ctx) => {
+  table.add('bridges.linkOwner', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: '"Link my Telegram": a one-time code (8 characters, 10 minutes, memory only) for /link in the bridged chat; replaces an unused one.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     return ownerLink(ctx).linkOwner(id(o));
   });
 
-  table.add('bridges.unlinkOwner', { agent: 'message', secure: true }, (params, ctx) => {
+  table.add('bridges.unlinkOwner', { agent: 'message', secure: true, params: {
+    type: 'object',
+    description: 'The linked Telegram account posts as an external contact again; an unused code is withdrawn.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
     return ownerLink(ctx).unlinkOwner(id(o));
   });
 }

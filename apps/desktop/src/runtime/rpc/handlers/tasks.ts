@@ -135,71 +135,183 @@ function movedTo(services: RuntimeServices, schedule: Schedule, conversationId: 
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- tasks
-  table.add('tasks.list', { agent: 'open' }, (params, ctx) => ctx.services.tasks.list(filterOf(params)));
-  table.add('tasks.get', { agent: 'open' }, (params, ctx) => taskOrThrow(ctx.services, id(input(params))));
-  table.add('tasks.create', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.list', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      conversationId: { type: ['string', 'null'] },
+      kind: { type: ['string', 'null'] },
+      status: { type: ['array', 'null'] },
+      assigneeKind: { type: ['string', 'null'] },
+      assigneeId: { type: ['string', 'null'] },
+      spaceId: { type: ['string', 'null'] },
+      search: { type: ['string', 'null'] },
+      includeSteps: { type: ['boolean', 'null'] },
+      limit: { type: ['number', 'null'] },
+      completedSince: { type: ['number', 'null'] },
+      givenBy: { type: ['string', 'null'] },
+      readableByPerson: { type: ['string', 'null'] },
+    },
+  } }, (params, ctx) => ctx.services.tasks.list(filterOf(params)));
+  table.add('tasks.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => taskOrThrow(ctx.services, id(input(params))));
+  table.add('tasks.create', { agent: 'open', params: {
+    type: 'object',
+    description: '`to`: an agent id, \'human\', a colleague\'s per_… id, \'team\' (Autark picks one owner now) or \'me\' (default). No conversationId = a chat-free task.',
+    properties: {
+      kind: { type: ['string', 'null'] },
+      notes: { type: ['string', 'null'] },
+      private: { type: ['boolean', 'null'] },
+      plan: { type: ['array', 'null'] },
+      at: { type: ['number', 'null'] },
+      parentId: { type: ['string', 'null'] },
+      conversationId: { type: ['string', 'null'] },
+      title: { type: ['string', 'null'] },
+      checklist: { type: ['array', 'null'] },
+      item: { type: ['object', 'null'] },
+      again: { type: ['string', 'null'] },
+      waitingOn: { type: ['object', 'null'] },
+      givenIn: { type: ['string', 'null'] },
+      minutes: { type: ['number', 'null'] },
+      priority: { type: ['number', 'null'] },
+      doneWhen: { type: ['string', 'null'] },
+      dependsOn: { type: ['array', 'null'] },
+      widget: { type: ['object', 'null'] },
+      clientId: { type: ['string', 'null'] },
+      to: { type: ['string', 'null'] },
+    },
+  } }, (params, ctx) => {
     const { input: fields, to } = createInput(params);
     return ctx.services.tasks.createTo({ ...fields, createdBy: HUMAN_ID }, to);
   });
-  table.add('tasks.update', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.update', { agent: 'open', params: {
+    type: 'object',
+    description: '`status` \'open\': resume a paused task or reopen a finished one (a to-do of a closed quest only with its quest); `at`/`minutes` its time and `parentId` its quest (null clears).',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, rev: { type: ['integer', 'null'], minimum: 0 }, patch: {} },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'rev', 'patch']);
     return ctx.services.tasks.update(taskOrThrow(ctx.services, id(o)).id, patchOf(o.patch), HUMAN_ID, optNum(o, 'rev', { min: 0 }));
   });
-  table.add('tasks.give', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.give', { agent: 'open', params: {
+    type: 'object',
+    description: 'Gives the task to `to` (as tasks.create); the receiver hears at once, the giver hears how it ends.',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      to: { type: ['string', 'null'], maxLength: 120 },
+      note: { type: ['string', 'null'], maxLength: 4000 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'to', 'note']);
     const task = taskOrThrow(ctx.services, id(o));
     return ctx.services.tasks.give(task.id, text(o, 'to', { max: 120 }), HUMAN_ID, { note: optText(o, 'note', { max: 4000, multiline: true }) });
   });
-  table.add('tasks.undo', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.undo', { agent: 'open', params: {
+    type: 'object',
+    description: 'Ends a task: done (default; a to-do with a widget is answered) or dropped.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, changeId: { type: ['string', 'null'], maxLength: 40 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'changeId']);
     return ctx.services.tasks.undo(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, optText(o, 'changeId', { max: 40 }));
   });
-  table.add('tasks.finish', { agent: 'open' }, (params, ctx) => finish(params, ctx));
+  table.add('tasks.finish', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      id: { type: ['string', 'null'] },
+      status: { type: ['string', 'null'] },
+      answer: {},
+      note: { type: ['string', 'null'] },
+      clientId: { type: ['string', 'null'] },
+    },
+  } }, (params, ctx) => finish(params, ctx));
   // P7 (tasks/cards.ts): the person answers a "Waiting on you" card, or puts it off ("Later", default tomorrow 09:00 local)
-  table.add('tasks.answerCard', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.answerCard', { agent: 'open', params: {
+    type: 'object',
+    description: 'one answer for a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts)',
+    properties: {
+      ids: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 200 },
+      reply: { type: ['string', 'null'], maxLength: 4000 },
+      choice: { type: ['string', 'null'], maxLength: 300 },
+      decline: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['ids', 'reply', 'choice', 'decline']);
     return ctx.services.tasks.answerCard({
       ids: ids(o, 'ids', MAX_CARD_TASKS), reply: optText(o, 'reply', { max: 4000, allowEmpty: true, multiline: true }),
       choice: optText(o, 'choice', { max: 300 }), decline: optBool(o, 'decline'),
     }, HUMAN_ID);
   });
-  table.add('tasks.laterCard', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.laterCard', { agent: 'open', params: {
+    type: 'object',
+    description: 'the card rests until its follow-up (default tomorrow 09:00 local)',
+    properties: { ids: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 200 }, until: { type: ['integer', 'null'], minimum: 0 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['ids', 'until']);
     const until = optNum(o, 'until', { min: 0 }) ?? nextFollowUp(ctx.services.clock.now(), dayZone(ctx.services));
     return ctx.services.tasks.laterCard(ids(o, 'ids', MAX_CARD_TASKS), until, HUMAN_ID);
   });
-  table.add('tasks.handOverItem', { agent: 'open' }, async (params, ctx) => {
+  table.add('tasks.handOverItem', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      itemId: { type: ['string', 'null'], maxLength: 80 },
+      to: { type: ['string', 'null'], maxLength: 120 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'itemId', 'to']);
     const task = taskOrThrow(ctx.services, id(o));
     await ctx.services.tasks.handOverItem(task.id, text(o, 'itemId', { max: 80 }), text(o, 'to', { max: 120 }), HUMAN_ID);
     return ctx.services.tasks.get(task.id)!;
   });
-  table.add('tasks.runAgain', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.runAgain', { agent: 'open', params: {
+    type: 'object',
+    description: 'a finished task as a new one, checklist ticks reset, same owners',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, title: { type: ['string', 'null'], maxLength: 300 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'title']);
     return ctx.services.tasks.runAgain(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, { title: optText(o, 'title', { max: 300 }) });
   });
-  table.add('tasks.delete', { agent: 'open' }, (params, ctx) => {
+  table.add('tasks.delete', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };
   });
 
   // ---------------------------------------------------------------- human to-dos
-  table.add('todos.list', { agent: 'open' }, (params, ctx) => ctx.services.tasks.todos(optNum(input(params), 'limit', { min: 1, max: 200 }) ?? 50));
-  table.add('todos.changeWidget', { agent: 'open' }, (params, ctx) => {
+  table.add('todos.list', { agent: 'open', params: {
+    type: 'object',
+    description: 'Human to-dos: open tasks assigned to the human, across all chats.',
+    properties: { limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 } },
+  } }, (params, ctx) => ctx.services.tasks.todos(optNum(input(params), 'limit', { min: 1, max: 200 }) ?? 50));
+  table.add('todos.changeWidget', { agent: 'open', params: {
+    type: 'object',
+    description: '"Show as" a widget type; with `repeat` (type \'timer\') the to-do repeats at its time (Repeat › Daily · Weekdays · Weekly).',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      type: { type: ['string', 'null'], maxLength: 40 },
+      repeat: { type: 'string', enum: ['daily', 'weekdays', 'weekly', null] },
+    },
+  } }, (params, ctx) => {
     const o = input(params);
     return ctx.services.tasks.changeWidget(taskOrThrow(ctx.services, id(o)).id, text(o, 'type', { max: 40 }), optOneOf(o, 'repeat', TODO_REPEATS));
   });
   // Snooze (F03): by to-do id or by the chat block it came from; minutes from now or an exact time.
-  table.add('todos.snooze', { agent: 'open' }, (params, ctx) => {
+  table.add('todos.snooze', { agent: 'open', params: {
+    type: 'object',
+    description: 'snooze a to-do (by id or its chat block) for `minutes` or until a time (epoch ms).',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      messageId: { type: ['string', 'null'], maxLength: 128 },
+      blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 1000 },
+      minutes: { type: ['integer', 'null'], minimum: 1, maximum: 43200 },
+      until: { type: ['integer', 'null'], minimum: 0 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'messageId', 'blockIndex', 'minutes', 'until']);
     const minutes = optNum(o, 'minutes', { min: 1, max: 30 * 24 * 60 });
     const until = optNum(o, 'until', { min: 0 });
     if ((minutes === undefined) === (until === undefined)) bad('minutes', 'either minutes or until');
@@ -208,34 +320,67 @@ export function register(table: HandlerTable): void {
     if (typeof ref === 'string') taskOrThrow(ctx.services, ref);
     return ctx.services.tasks.snooze(ref, when);
   });
-  table.add('todos.stopRepeating', { agent: 'open' }, (params, ctx) => {
+  table.add('todos.stopRepeating', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     return ctx.services.tasks.stopRepeating(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
   });
   // "Can't do this…": the person declines a to-do (dropped, their line, its author woken with the reason). Remove: only
   // to-dos the person added.
-  table.add('todos.decline', { agent: 'open' }, (params, ctx) => {
+  table.add('todos.decline', { agent: 'open', params: {
+    type: 'object',
+    description: '"Can\'t do this…": the person declines a to-do (dropped with the reason; its author is woken). Not for host approvals.',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      reason: { type: ['string', 'null'] },
+      clientId: { type: ['string', 'null'], maxLength: 100 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'reason', 'clientId']);
     const taskId = taskOrThrow(ctx.services, id(o)).id;
     const reason = optText(o, 'reason', { max: MAX_DECLINE_REASON, allowEmpty: true });
     const view = ctx.services.tasks.answer({ taskId, answer: declineAnswer(reason), by: HUMAN_ID, clientId: optText(o, 'clientId', { max: 100 }), decline: true });
     return view ?? taskOrThrow(ctx.services, taskId);
   });
-  table.add('todos.remove', { agent: 'open' }, (params, ctx) => {
+  table.add('todos.remove', { agent: 'open', params: {
+    type: 'object',
+    description: 'removes a to-do the person added (agents\' to-dos are declined instead).',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+  } }, (params, ctx) => {
     removeTodo(ctx.services.tasks, taskOrThrow(ctx.services, id(input(params))).id);
     return { ok: true };
   });
 
   // ---------------------------------------------------------------- schedules
-  table.add('schedules.list', { agent: 'open' }, (params, ctx) => {
+  table.add('schedules.list', { agent: 'open', params: {
+    type: 'object',
+    description: '`all`: the paused and ended ones too – the default for the person; an agent\'s own `wf` gets the running ones unless it asks (owner 21.11.2026).',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      ownerId: { type: ['string', 'null'], maxLength: 128 },
+      all: { type: ['boolean', 'null'] },
+    },
+  } }, (params, ctx) => {
     const o = input(params);
     const list = ctx.services.scheduler.list({ conversationId: optId(o, 'conversationId'), ownerId: optId(o, 'ownerId') });
     const agent = ctx.scope.kind === 'agent' || (ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined);
     return (optBool(o, 'all') ?? !agent) ? list : list.filter(stillRuns); // what no longer runs reaches an agent when it asks
   });
-  table.add('schedules.update', { agent: 'open' }, (params, ctx) => {
+  table.add('schedules.update', { agent: 'open', params: {
+    type: 'object',
+    description: '`body`/`priority`/`mentions` reword a scheduled message (an agent\'s too) – `body` alone an agent\'s reminder note; `conversationId` moves a message to another chat (owner 21.11.2026).',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 },
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      active: { type: ['boolean', 'null'] },
+      spec: { type: ['object', 'null'] },
+      title: { type: ['string', 'null'], maxLength: 120 },
+      body: { type: ['string', 'null'], maxLength: 100000 },
+      priority: { type: 'string', enum: ['normal', 'important', 'silent', null] },
+      mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id', 'conversationId', 'active', 'spec', 'title', 'body', 'priority', 'mentions']);
     const scheduleId = id(o);
     const current = ctx.services.scheduler.get(scheduleId) ?? notFound('Schedule', { scheduleId });
     const patch: Parameters<RuntimeServices['scheduler']['update']>[1] = {};
@@ -253,14 +398,18 @@ export function register(table: HandlerTable): void {
     return ctx.services.scheduler.update(scheduleId, patch, HUMAN_ID); // B-044: the person's pause only the person lifts
   });
   /** T11: read-only next-run preview for the schedule dialog (the chat tier schedules messages). */
-  table.add('schedules.preview', { agent: 'open' }, (params, ctx) => {
+  table.add('schedules.preview', { agent: 'open', params: {
+    type: 'object',
+    description: 'the next fire times of a spec (default 3, at most 10; `runs` already made count against maxRuns). Read-only.',
+    properties: { spec: { type: ['object', 'null'] }, count: { type: ['integer', 'null'], minimum: 1 }, runs: { type: ['integer', 'null'], minimum: 0 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['spec', 'count', 'runs']);
     const spec = optObj(o, 'spec') ?? bad('spec', 'a schedule spec ({at} | {cron} | {everyMs} | {times})');
     const options = { count: optNum(o, 'count', { min: 1, max: PREVIEW_MAX }), runs: optNum(o, 'runs', { min: 0 }) };
     return { times: previewTimes(spec as ScheduleSpec, ctx.services.clock.now(), options) };
   });
-  table.add('schedules.delete', { agent: 'open' }, (params, ctx) => {
+  table.add('schedules.delete', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const scheduleId = id(input(params));
     ctx.services.scheduler.get(scheduleId) ?? notFound('Schedule', { scheduleId });
     ctx.services.scheduler.remove(scheduleId);

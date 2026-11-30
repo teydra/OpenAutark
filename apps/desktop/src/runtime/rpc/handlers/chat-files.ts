@@ -25,9 +25,13 @@ function folderPath(value: string, key: string): string {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('chats.direct', { agent: 'open' }, (params, ctx) => {
+  table.add('chats.direct', { agent: 'open', params: {
+    type: 'object',
+    description: 'the caller\'s default 1:1 with memberId (agent, person or the owner), created on first open',
+    properties: { memberId: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['memberId']);
     const memberId = id(o, 'memberId');
     if (memberId === HUMAN_ID) bad('memberId', 'someone other than you');
     const conversationId = findOrCreateDirect(ctx.services, HUMAN_ID, memberId, { createdBy: HUMAN_ID });
@@ -35,9 +39,13 @@ export function register(table: HandlerTable): void {
     rememberConversation(ctx, conversationId);
     return ctx.services.chats.summary(conversationId);
   });
-  table.add('chats.export', { agent: exportNeed, secure: true }, (params, ctx) => {
+  table.add('chats.export', { agent: exportNeed, secure: true, params: {
+    type: 'object',
+    description: 'chat folders and their files',
+    properties: { conversationIds: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 500 }, dir: { type: ['string', 'null'], maxLength: 1024 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationIds', 'dir']);
     const conversationIds = [...new Set(ids(o, 'conversationIds', 500))];
     if (!conversationIds.length) bad('conversationIds', 'at least one chat id');
     const dir = optText(o, 'dir', { max: 1024 });

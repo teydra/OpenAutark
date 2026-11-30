@@ -20,9 +20,19 @@ function fileIdList(o: Record<string, unknown>): string[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('media.list', { agent: 'open' }, (params, ctx) => {
+  table.add('media.list', { agent: 'open', params: {
+    type: 'object',
+    description: 'Media of all chats or one chat, newest first; `text` searches name, description and tags.',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      fileIds: { type: ['array', 'null'] },
+      kind: { type: 'string', enum: ['other', 'image', 'video', 'audio', 'document', null] },
+      text: { type: ['string', 'null'], maxLength: 200 },
+      limit: { type: ['integer', 'null'], minimum: 1, maximum: 500 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'fileIds', 'kind', 'text', 'limit']);
     const filter: MediaFilter = {};
     const conversationId = optId(o, 'conversationId');
     if (conversationId) filter.conversationId = conversationId;
@@ -37,9 +47,17 @@ export function register(table: HandlerTable): void {
     return ctx.extras.media.list(filter);
   });
 
-  table.add('media.describe', { agent: 'open' }, (params, ctx) => {
+  table.add('media.describe', { agent: 'open', params: {
+    type: 'object',
+    description: 'Sets the description/tags of a stored file (by the human). Owner scope.',
+    properties: {
+      fileId: { type: ['string', 'null'], minLength: 64, maxLength: 64 },
+      description: { type: ['string', 'null'], maxLength: 4000 },
+      tags: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 30 },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['fileId', 'description', 'tags']);
     const patch: MediaPatch = {};
     const description = optText(o, 'description', { max: 4000, allowEmpty: true, multiline: true });
     if (description !== undefined) patch.description = description;
@@ -50,15 +68,26 @@ export function register(table: HandlerTable): void {
 
   // MM6: what still uses a file, and deleting it for good (with the confirmed messages that
   // show it). Owner only – like deleting a chat, removing stored files stays on the PC.
-  table.add('media.uses', { agent: 'open', secure: true }, (params, ctx) => {
+  table.add('media.uses', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'what still uses a stored file (messages, drafts, tasks, avatars …; busy = an agent works with it). Owner scope.',
+    properties: { fileId: { type: ['string', 'null'], minLength: 64, maxLength: 64 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['fileId']);
     return ctx.extras.media.uses(fileId(o));
   });
 
-  table.add('media.delete', { agent: 'open', secure: true }, async (params, ctx) => {
+  table.add('media.delete', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'deletes a stored file for good with the listed messages that show it; \'conflict\' (details.uses) while anything else uses it. Owner scope.',
+    properties: {
+      fileId: { type: ['string', 'null'], minLength: 64, maxLength: 64 },
+      messageIds: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 100 },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['fileId', 'messageIds']);
     const id = fileId(o);
     await ctx.extras.media.delete(id, { messageIds: optIds(o, 'messageIds', 100) ?? [] });
     return { ok: true as const };

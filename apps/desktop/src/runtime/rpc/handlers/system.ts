@@ -146,10 +146,14 @@ function draftAttachments(value: unknown): Attachment[] {
 }
 
 export function register(table: HandlerTable): void {
-  table.add('system.info', { agent: 'open' }, (_params, ctx) => ctx.extras.system.info());
-  table.add('system.resources', { agent: 'open', secure: true }, (_params, ctx) => ctx.extras.system.resources());
-  table.add('system.restartReadiness', { agent: 'open', secure: true }, (_params, ctx) => ctx.extras.system.restartReadiness());
-  table.add('system.prepareRestart', { agent: 'setup', secure: true }, async (params, ctx) => {
+  table.add('system.info', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.extras.system.info());
+  table.add('system.resources', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.extras.system.resources());
+  table.add('system.restartReadiness', { agent: 'open', secure: true, params: { type: 'object', description: 'may the app restart now without losing work?', properties: {} } }, (_params, ctx) => ctx.extras.system.restartReadiness());
+  table.add('system.prepareRestart', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'pause new wakes, checkpoint runs, flush WAL before quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the update brings; the next start says whether it landed (tasks/recover-notes.ts…',
+    properties: { cancel: { type: ['boolean', 'null'] }, to: { type: ['string', 'null'], maxLength: 64 } },
+  } }, async (params, ctx) => {
     // 16.11.2026: an agent's update script paused its own company here and the pause cut off the agent's turn with it.
     if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', PREPARE_RESTART_MAIN_ONLY);
     const o = input(params);
@@ -157,25 +161,33 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
   // B-080: a build installed the way an update installs (tasks/recover-notes.ts installBuild; owner only: this PC's program).
-  table.add('system.install', { agent: 'setup', secure: true }, async (params, ctx) => {
+  table.add('system.install', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'installs the Autark build `installer` (the Setup .exe of `npm run package`, an AppImage on Linux) on this PC the way an update installs: every running turn ends cleanly, the installer runs, the new version starts and says at its start whet…',
+    properties: { installer: { type: ['string', 'null'], maxLength: 1024 } },
+  } }, async (params, ctx) => {
     const record = await installBuild(ctx.services, text(input(params), 'installer', { max: 1024 }));
     return { ok: true, from: record.from, ...(record.to ? { to: record.to } : {}) };
   });
 
   // Feedback 1b136d01 (19.11.2026): this PC's Update button, or with `device` a linked own PC's – the official update only.
-  table.add('system.update', { agent: 'setup', secure: true }, (params, ctx) => {
+  table.add('system.update', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'this PC\'s Update button, or (device) a linked own PC\'s – what its updater said (E4). Owner scope.',
+    properties: { device: { type: ['string', 'null'], maxLength: 128 } },
+  } }, (params, ctx) => {
     const o = input(params);
     const device = o.device === undefined ? undefined : id(o, 'device');
     return updateOn(ctx.services, device);
   });
 
-  table.add('events.subscribe', { agent: 'open' }, (params, ctx) => subscribe(params, ctx));
-  table.add('events.unsubscribe', { agent: 'open' }, (params, ctx) => {
+  table.add('events.subscribe', { agent: 'open', params: { type: 'object', properties: { topics: { type: ['array', 'null'] } } } }, (params, ctx) => subscribe(params, ctx));
+  table.add('events.unsubscribe', { agent: 'open', params: { type: 'object', properties: { topics: { type: ['array', 'null'] } } } }, (params, ctx) => {
     for (const topic of topicsOf(params)) ctx.topics.delete(topic);
     return { ok: true };
   });
 
-  table.add('todos.speechLanguage', { agent: 'open' }, (_params, ctx) => {
+  table.add('todos.speechLanguage', { agent: 'open', params: { type: 'object', description: 'The Android To-do Bubble only needs the owner\'s preferred speech language.', properties: {} } }, (_params, ctx) => {
     const value = ctx.services.settings.get().profile.language;
     const raw = typeof value === 'string' && value.length <= 64 ? value.trim().replaceAll('_', '-') : '';
     if (!raw || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(raw)) return { language: null };
@@ -187,12 +199,45 @@ export function register(table: HandlerTable): void {
       return { language: null };
     }
   });
-  table.add('settings.get', { agent: 'open' }, (_params, ctx) => ctx.services.settings.get());
-  table.add('settings.update', { agent: settingsNeed }, (params, ctx) => updateSettings(params, ctx));
-  table.add('settings.securityLog', { agent: 'open' }, (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)));
+  table.add('settings.get', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.settings.get());
+  table.add('settings.update', { agent: settingsNeed, params: {
+    type: 'object',
+    properties: {
+      profile: { type: ['object', 'null'] },
+      preferences: { type: ['object', 'null'] },
+      notifications: { type: ['object', 'null'] },
+      voice: { type: ['object', 'null'] },
+      routing: { type: ['object', 'null'] },
+      onboarding: { type: ['object', 'null'] },
+      feedback: { type: ['object', 'null'] },
+      pwa: { type: ['object', 'null'] },
+      devices: { type: ['object', 'null'] },
+      library: { type: ['object', 'null'] },
+      usage: { type: ['object', 'null'] },
+      providers: { type: ['object', 'null'] },
+      security: { type: ['object', 'null'] },
+      apps: { type: ['object', 'null'] },
+      day: { type: ['object', 'null'] },
+      calendar: { type: ['object', 'null'] },
+      lifecycle: { type: ['object', 'null'] },
+    },
+  } }, (params, ctx) => updateSettings(params, ctx));
+  table.add('settings.securityLog', { agent: 'open', params: {
+    type: 'object',
+    description: 'Settings › Security\'s change log – who changed the security mode, a switch or a topic text, when, old → new (newest first).',
+    properties: {},
+  } }, (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)));
 
-  table.add('ui.state', { agent: 'open' }, (_params, ctx) => uiState(ctx));
-  table.add('ui.saveDraft', { agent: 'open' }, (params, ctx) => {
+  table.add('ui.state', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => uiState(ctx));
+  table.add('ui.saveDraft', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      conversationId: { type: ['string', 'null'], maxLength: 128 },
+      text: { type: ['string', 'null'] },
+      attachments: { type: ['array', 'null'] },
+      secrets: { type: ['array', 'null'] },
+    },
+  } }, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
@@ -203,10 +248,14 @@ export function register(table: HandlerTable): void {
 
   // MM7: Settings › About › Backup – the restore's state and the in-app restart (paths and the runtime of this PC; 16.11.2026
   // the owner's own phone on a secure transport too, like system.backup).
-  table.add('system.restoreStatus', { agent: 'open', secure: true }, (_params, ctx) => restoreStatus(ctx.services));
-  table.add('system.restartRuntime', { agent: 'setup', secure: true }, (_params, ctx) => restartRuntime(ctx.services));
+  table.add('system.restoreStatus', { agent: 'open', secure: true, params: { type: 'object', description: 'staged/last restore, canRestart. Owner scope.', properties: {} } }, (_params, ctx) => restoreStatus(ctx.services));
+  table.add('system.restartRuntime', { agent: 'setup', secure: true, params: { type: 'object', description: 'the host restarts the runtime (applies a staged restore); \'unavailable\' headless. Owner scope.', properties: {} } }, (_params, ctx) => restartRuntime(ctx.services));
   // B-044: where <data> and its generated README.md map are (paths of this PC – 16.11.2026 for whoever reads its paths:
   // the owner and the phone's pane on a secure transport). B-081: with `device` that
   // linked CEO PC's (files.path 'root', devices/sync/paths.ts) – the new-tab page's Files cell of that PC.
-  table.add('system.root', { agent: 'open', secure: true }, (params, ctx) => onDevice(ctx, params, 'root', async () => rootInfo(ctx.services)));
+  table.add('system.root', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'where `<data>` and its map are (Settings › About "Autark folder"); B-081 `device`: that linked CEO PC\'s.',
+    properties: { device: { type: ['string', 'null'] } },
+  } }, (params, ctx) => onDevice(ctx, params, 'root', async () => rootInfo(ctx.services)));
 }

@@ -13,20 +13,32 @@ import type { HandlerTable } from '../table.ts';
 const SPACES_MAX = 400_000;
 
 export function register(table: HandlerTable): void {
-  table.add('tabs.get', { agent: 'open' }, (_params, ctx) => paneTabs(ctx.services));
-  table.add('tabs.set', { agent: 'open' }, (params, ctx) => {
+  table.add('tabs.get', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => paneTabs(ctx.services));
+  table.add('tabs.set', { agent: 'open', params: {
+    type: 'object',
+    properties: { spaces: { type: ['object', 'null'] }, closed: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 200 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['spaces', 'closed']);
     const spaces = obj(o, 'spaces');
     capJson('spaces', spaces, SPACES_MAX);
     setPaneTabs(ctx.services, spaces, optStrings(o, 'closed', { maxItems: 200, max: 700 }) ?? []);
     return { ok: true as const };
   });
-  table.add('tabs.position', { agent: 'open' }, (params, ctx) => {
+  table.add('tabs.position', { agent: 'open', params: {
+    type: 'object',
+    properties: {
+      tab: { type: ['string', 'null'] },
+      fraction: { type: ['number', 'null'] },
+      line: { type: ['number', 'null'] },
+      time: { type: ['number', 'null'] },
+      from: { type: ['string', 'null'] },
+    },
+  } }, (params, ctx) => {
     const position = positionOf(params);
     if (!position) bad('params', 'a tab position {tab, fraction, line?, time?, from}');
     tabPositions(ctx.services).report(position);
     return { ok: true as const };
   });
-  table.add('tabs.positions', { agent: 'open' }, (_params, ctx) => tabPositions(ctx.services).list());
+  table.add('tabs.positions', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => tabPositions(ctx.services).list());
 }
