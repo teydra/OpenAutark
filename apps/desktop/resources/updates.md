@@ -5,6 +5,73 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.23
+
+Agents get the CPU they wait on: the supervisor no longer starts engine CLIs, probes, MCP servers and the computer helper
+below the commands agents run, so an emulator an agent starts next to them cannot starve every turn any more. Both
+standard prompts and the chats skill now say that an agent's closing words reach nobody once it wrote a block; an open
+chat catches up a line its event missed, like the chats of the list. Mask: runtime owner tokens and wake keys are masked
+in every tool output. Deleting: files.delete (literal paths, dry run, kept company, profile and app data) and a check
+before shell.exec stop a recursive delete that would hit the data folders; the engines of Claude Code and Codex run
+without a shell of their own, so that check covers them. On Windows a slim native wake helper (AutarkWakeHelper.exe,
+under 20 MB idle) replaces the Node helper that keeps "wake while closed" alive; Mac and Linux keep theirs.
+
+Phones: the connection text names the real way (directly, through the meeting server, or partly) instead of always
+"directly device to device"; the feedback video no longer starts by itself on a phone, the "How feedback works" link
+stays. The phone's status line sits in the page flow and wraps instead of covering the day strip; the calendar note sits
+at the left and the task detail uses the full height. The Android app checks its stored interface files at start and
+falls back to the bundled interface when one differs. The iPhone app takes the first open channel in the phone's order
+like Android; its TestFlight way needs no registered device, and the App Store build ships its interface. A phone's start
+notice reads "Reinstalled X" after an app.install of the same version that ended cleanly, not "did not install".
+
+Nothing needs repair on an older install. Check that a phone app on 0.3.23 reaches a PC on 0.3.21 or newer.
+
+## 0.3.22
+
+The Android and iPhone apps now carry their own interface. The page opens from the app's own files, starts without a PC
+and takes only data from the PC. A newer interface arrives as a signed list (ui.json under the active key or its reserve)
+from the versioned release and is fetched file by file. The PC picker and the offline cover are gone; the link retries
+by itself and says "Update Autark on <PC>" when a PC is older than the interface needs (0.3.21 or newer). A PC that is
+off reads "This PC is not online right now" instead of the meeting server's raw codes.
+
+Android: phone use works behind a dark screen (phone.key wakeup turns the screen on, the lock stays; below Android 14
+with a wake lock); phone.swipe takes points for a lock pattern; each phone step answers within its limit. The Bubble
+sends its words without a screenshot on Android 8-10 and says so, the keyboard comes on Android 10, the dot lies at the
+side edge while the Autark app is in front, and a finished run shows a short "fertig mit dem Handy". A long press uses
+Android's own text selection. The website APK asks once for the battery exemption.
+
+Tasks: stuck work is told up the chain (manager after a day, the head above after three), linked checklist items and
+"Waiting on you" cards, the calendar at 360 px, and the phone's Tasks page shows age, checklist and dated waits.
+tasks.list shows a quest's next note. Calls: an AI voice notice, a Supertonic steps setting and the first piece at the
+first comma. media.speak has its own Speech route apart from the Voice setting. Standard prompt texts follow the task
+system's first wave.
+
+Nothing needs repair on an older install. Check that a phone app on 0.3.22 reaches a PC on 0.3.21 or newer; an older
+PC answers "Update Autark".
+
+## 0.3.21
+
+Tasks show when they were created and when they stopped moving. A task can carry a checklist, and creating a
+similar task shows a suggestion without blocking it. Calendar and the regular Tasks view both stay. Old Android
+shortcuts and notices for the former day page open Tasks. The Android QR scanner opens the system image chooser instead of
+requesting access to recent photos.
+
+The chat composer shows Auto without guessing a model name. A manual pick is a hint for one outgoing message;
+the next starts on Auto. Change an agent's standing model on its own page. On Android, with the matching PC
+update, the Bubble sends to the last chat you opened, with the screen capture when available, instead of creating
+a task. The reply appears in the chat. Earlier Bubble to-dos are not moved automatically; leave them unless you can
+confirm they are finished or duplicates.
+
+On Windows, the updater can recover once a drained app hangs on quit. The move *from* 0.3.20 can still hit the old
+quit behavior. If an update seemed to finish but the app still reports 0.3.20, check its version again before
+reporting success. After saving work, use the signed installer if retrying from the app does not work. Confirm the
+installed version and run the bundled broker's install.ps1 with -Check; do not reinstall or restart while a turn is
+using that same runtime.
+
+A company already in Secure mode with its web switch set to all sites moves once to chosen sites. An agent may now
+ask the person for a site it previously opened without asking. This is expected. Check Settings > Security > Web;
+keep that setting unless the person wants a different scope. Trust AI is not changed by this migration.
+
 ## 0.3.20
 
 What changed: the left rail's destinations follow an order the person sets (drag, Alt+Arrow or the right-click menu;
@@ -59,7 +126,7 @@ they no longer make "No other model account can run the team", a stale sign-out 
 in again creates nothing, and the work closes once the account is signed in again, also while it is at its limit. The
 app's own to-dos show "from Autark".
 
-**A sign-in to-do for the person although other accounts run.** Shows as: "Sign in to … again" on the person's Tasks page,
+**A sign-in to-do for the person although other accounts run.** Shows as: "Sign in to … again" among the person's Tasks,
 "No other model account can run the team". I check: app.status for the account and the others; the to-do's notes. I fix
 it: if the account is signed in, I close the to-do; if not, I sign it in myself (accounts.sign_in) and tell the person
 only what only they can do.

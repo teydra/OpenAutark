@@ -24,12 +24,29 @@ public final class ReconnectTest {
         probe(FakeWs.Mode.RELAY_SILENT, false);
         probe(FakeWs.Mode.RELAY_ANSWERS, true);
         checkCutsBackoff();
+        refusalInWords();
         System.out.println(assertions + " reconnect assertions passed.");
     }
 
+    /** task_68vcwjq4: a refusal of the meeting server reaches a person in words, never as a raw code. */
+    private static void refusalInWords() {
+        for (String code : new String[] { "unavailable", "offline", "not-found" }) {
+            String text = RelayLink.refusal(code);
+            check(text.startsWith("This PC is not online right now."), "a PC that is off says so (" + code + ")");
+            check(!text.contains("(" + code + ")"), "no raw code in the sentence (" + code + ")");
+        }
+        String other = RelayLink.refusal("quota");
+        check(other.contains("(quota)") && other.contains("Try again"), "an unknown refusal keeps its code and says what to do");
+    }
+
     private static void backoff() {
-        long[] expected = { 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000 };
-        for (int i = 0; i < expected.length; i++) check(PhoneConnection.backoff(i) == expected[i], "backoff step " + i);
+        // the one waiting rule (phoneuse/Again): behind the LINK pace, in front the FRONT pace
+        long[] behind = { 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000 };
+        long[] front = { 500, 1_000, 2_000, 2_000, 2_000, 2_000, 2_000 }; // owner 27.11.2026: in front the steps stay short
+        for (int i = 0; i < behind.length; i++) {
+            check(PhoneConnection.backoff(i, false) == behind[i], "backoff step " + i + " behind");
+            check(PhoneConnection.backoff(i, true) == front[i], "backoff step " + i + " in front");
+        }
     }
 
     private static WebSocketClient.Listener quiet(AtomicInteger closes) {
@@ -118,7 +135,8 @@ public final class ReconnectTest {
             PhoneConnection.Paired paired = new PhoneConnection.Paired(server.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", "token", pcs);
             AtomicReference<String> status = new AtomicReference<>("");
             PhoneConnection connection = new PhoneConnection(paired, (text, connected) -> status.set(text));
-            connection.start(0, "gate");
+            connection.front(false); // behind: the long steps (in front they stop at 2 s)
+            connection.start(0, "gate", new UiFiles(path -> null));
             try {
                 for (int i = 0; i < 4; i++) check(server.acceptTimes.poll(6, TimeUnit.SECONDS) != null, "try " + (i + 1) + " reached the stand-in");
                 long fourth = System.currentTimeMillis(); // the next pause is 8 s

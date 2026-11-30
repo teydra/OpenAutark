@@ -1,5 +1,5 @@
 // Owns: host checks of Again (Einfach-Runde 29.11.2026), the Java mirror of apps/desktop/src/shared/flow/again.ts: the four
-// paces and the formula first × 2^(tries−1), at most max, a hint that wins only when longer; the callers that moved onto it
+// paces (plus the phone's own FRONT) and the formula first × 2^(tries−1), at most max, a hint that wins only when longer; the callers that moved onto it
 // (UseLink, PhoneConnection, TodoButton) are read from their sources. Never: a timer.
 package com.teydralab.autark.android.phoneuse;
 
@@ -45,6 +45,11 @@ public final class AgainTest {
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         check(link$.contains("Again.againIn(++attempt, Again.LINK)") && !link$.contains("BACKOFF_MS"), "UseLink waits the LINK pace");
         check(phone.contains("Again.againIn(Math.max(0, attempt) + 1,") && phone.contains("Again.LINK") && !phone.contains("BACKOFF_MS"), "PhoneConnection waits the LINK pace");
+        // FRONT, the phone's own pace while the app is in front (owner 27.11.2026: it reconnects fast by itself)
+        check(Again.FRONT.first == 500 && Again.FRONT.max == 2_000, "FRONT 500 ms → 2 s");
+        long[] front = { 500, 1_000, 2_000, 2_000, 2_000 };
+        for (int tries = 1; tries <= front.length; tries++) check(Again.againIn(tries, Again.FRONT) == front[tries - 1], "FRONT try " + tries);
+        check(phone.contains("front ? com.teydralab.autark.android.phoneuse.Again.FRONT : com.teydralab.autark.android.phoneuse.Again.LINK"), "PhoneConnection waits FRONT in front, LINK behind");
         check(button.contains("Again.againIn(heldTries, Again.SEND)") && !button.contains("HELD_FIRST_MS") && !button.contains("HELD_MAX_MS"), "held audio waits the SEND pace");
         System.out.println(assertions + " waiting-rule assertions passed.");
     }

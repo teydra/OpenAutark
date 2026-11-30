@@ -1,23 +1,20 @@
 // Host capabilities the feedback panel uses: window screenshot (desktop preload, capture.window() → PNG data URL); without a
 // bridge (phone, browser) an image the person picks (file input: a screenshot from the gallery or a new camera photo), scaled to
 // PICK_MAX_SIDE and re-encoded through a canvas, so photo metadata such as the location never leaves the device.
-// The window shot includes the side browser (main/capture.ts composites it). Feedback 16.11.2026: the Android app (0.3.15+)
-// takes the shot of its own window over the port (native-port.ts requestNativeShot, at most 2 s); the picker ("Add photo",
-// the form's +) works everywhere.
+// The window shot includes the side browser (main/capture.ts composites it). Feedback 16.11.2026: the Android app takes the
+// shot of its own window over the port (native-port.ts requestNativeShot, at most 2 s); the picker ("Add photo", the form's +)
+// works everywhere.
 // Einfach-Runde 29.11.2026: the dictation copy that lived here (DictationButton, useDictation) is gone – the feedback mics use
 // the app's one dictation (tasks/use-dictation.ts, chat/composer/voice.ts; see talk.ts).
 // Owns: the screenshot and picked-image helpers. Never: uploads anything (the outbox sends, direct.ts) or keeps audio.
 
 import { bridge } from '../lib/platform.ts';
 import { hasNativePort, requestNativeShot } from '../pwa/native-port.ts';
-import { androidShell, versionAtLeast } from './client.ts';
+import { isAndroidApp } from '../pwa/native.ts';
 
-/** The first Android app that answers {t:'shot'} (older ones would only let the request time out). */
-export const NATIVE_SHOT_SINCE = '0.3.15';
-
-/** The Android app can take the shot of its window (its port is here and it is new enough). */
+/** The Android app can take the shot of its window (its port is here; the page is the app's own, so it answers). */
 export function nativeShotHere(userAgent: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {
-  return hasNativePort() && versionAtLeast(androidShell(userAgent)?.version, NATIVE_SHOT_SINCE);
+  return hasNativePort() && isAndroidApp(userAgent);
 }
 
 /** Takes a screenshot of the app window if the host can; null otherwise. */

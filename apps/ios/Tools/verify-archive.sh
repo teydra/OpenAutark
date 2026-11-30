@@ -1,0 +1,65 @@
+#!/bin/bash
+# Proves what is inside an Autark release archive: the app, the widgets extension and the share extension with their bundle IDs,
+# version and build number, the app's own phone interface, the privacy manifest, the embedded core framework, and (if the archive
+# is signed) the entitlements. The runner target must NOT be inside.
+# usage: verify-archive.sh <path.xcarchive> <build number> <marketing version> [--require-entitlements]
+set -uo pipefail
+ARCHIVE=${1:?archive}; BUILD=${2:?build}; VERSION=${3:?version}; REQUIRE=${4:-}
+APP="$ARCHIVE/Products/Applications/Autark.app"
+GROUP=group.com.teydralab.autark
+fail=0
+out() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+bad() { echo "::error::$*"; fail=1; }
+pl() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null || echo "?"; }
+[ -d "$APP" ] || { echo "::error::no Autark.app in the archive"; find "$ARCHIVE/Products" -maxdepth 3 | head -20; exit 1; }
+
+out "### Release archive (Release, generic iOS device)"
+out ""
+out "| bundle | bundle ID | version (build) | min iOS | App Group | Push | non-exempt encryption |"
+out "|---|---|---|---|---|---|---|"
+check() { # dir, expected id, expects push (yes/no)
+  local dir=$1 want=$2 push=$3 id ver build minos ents grp aps
+  id=$(pl "$dir/Info.plist" CFBundleIdentifier); ver=$(pl "$dir/Info.plist" CFBundleShortVersionString)
+  build=$(pl "$dir/Info.plist" CFBundleVersion); minos=$(pl "$dir/Info.plist" MinimumOSVersion)
+  [ "$id" = "$want" ] || bad "$(basename "$dir"): bundle ID is '$id', expected '$want'"
+  [ "$ver" = "$VERSION" ] || bad "$(basename "$dir"): version is '$ver', expected '$VERSION'"
+  [ "$build" = "$BUILD" ] || bad "$(basename "$dir"): build is '$build', expected '$BUILD'"
+  ents=$(codesign -d --entitlements :- "$dir" 2>/dev/null || true)
+  grp=no; aps=no
+  printf '%s' "$ents" | grep -q "$GROUP" && grp=yes
+  printf '%s' "$ents" | grep -q 'aps-environment' && aps=yes
+  enc=$(pl "$dir/Info.plist" ITSAppUsesNonExemptEncryption)
+  [ "$enc" = false ] || bad "$(basename "$dir"): ITSAppUsesNonExemptEncryption is '$enc', expected false (else App Store Connect holds every build for the export question)"
+  out "| $(basename "$dir") | $id | $ver ($build) | $minos | $grp | $aps | $enc |"
+  if [ "$REQUIRE" = "--require-entitlements" ]; then
+    [ "$grp" = yes ] || bad "$(basename "$dir"): the App Group entitlement is missing in the archive"
+    if [ "$push" = yes ] && [ "$aps" != yes ]; then bad "$(basename "$dir"): aps-environment is missing in the archive"; fi
+  fi
+}
+check "$APP" com.teydralab.autark yes
+[ -d "$APP/PlugIns/AutarkWidgets.appex" ] && check "$APP/PlugIns/AutarkWidgets.appex" com.teydralab.autark.widgets no || bad "the widgets extension (PlugIns/AutarkWidgets.appex) is not in the app"
+[ -d "$APP/PlugIns/AutarkShare.appex" ] && check "$APP/PlugIns/AutarkShare.appex" com.teydralab.autark.share no || bad "the share extension (PlugIns/AutarkShare.appex) is not in the app"
+out ""
+n=$(find "$APP/PlugIns" -maxdepth 1 -name '*.appex' | wc -l | tr -d ' ')
+[ "$n" = 2 ] || bad "expected exactly 2 extensions in PlugIns, found $n"
+[ -f "$APP/ui/index.html" ] && [ -f "$APP/ui/ui.json" ] && out "- phone interface inside the app: ui/index.html, ui/ui.json ($(find "$APP/ui" -type f | wc -l | tr -d ' ') files)" || bad "the app's phone interface (ui/index.html, ui/ui.json) is not in the app"
+if [ -f "$APP/PrivacyInfo.xcprivacy" ]; then
+  plutil -lint "$APP/PrivacyInfo.xcprivacy" >/dev/null || bad "PrivacyInfo.xcprivacy is not a valid plist"
+  types=$(plutil -extract NSPrivacyCollectedDataTypes json -o - "$APP/PrivacyInfo.xcprivacy" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); assert all(t["NSPrivacyCollectedDataTypeLinked"] is False and t["NSPrivacyCollectedDataTypeTracking"] is False for t in d); print(", ".join(t["NSPrivacyCollectedDataType"].replace("NSPrivacyCollectedDataType","") for t in d))' 2>/dev/null) || bad "PrivacyInfo.xcprivacy: collected data types missing or linked/tracking is not false"
+  [ -n "${types:-}" ] || bad "PrivacyInfo.xcprivacy declares no collected data type (privacy-labels.md says three)"
+  out "- privacy manifest: valid; collected (not linked, no tracking): ${types:-none}; tracking $(plutil -extract NSPrivacyTracking raw -o - "$APP/PrivacyInfo.xcprivacy")"
+else bad "PrivacyInfo.xcprivacy is not in the app"; fi
+# App Store build: the interface is never fetched (APP_STORE, Guideline 2.5.2) - neither the update address nor a key of the interface is in any binary
+hits=$(for b in "$APP/Autark" "$APP/Frameworks/AutarkCore.framework/AutarkCore"; do [ -f "$b" ] && strings -a "$b" | grep -E 'releases/latest/download|LdtLJGLSC54dj8bV|Haes-56_0BQE7NuB' ; done)
+[ -z "$hits" ] && out "- interface updates: none in this build (no update address, no interface key in the binaries)" || bad "the binaries still carry the interface update (APP_STORE not set for Release?): $(echo "$hits" | head -3 | tr '\n' ' ')"
+[ -d "$APP/Frameworks/AutarkCore.framework" ] && out "- embedded framework: AutarkCore.framework" || bad "AutarkCore.framework is not embedded"
+[ "$(pl "$APP/Info.plist" UIDeviceFamily:0)" = 1 ] && out "- device family: iPhone only" || out "- device family: $(pl "$APP/Info.plist" UIDeviceFamily:0) (expected iPhone = 1)"
+[ "$(pl "$APP/Info.plist" DTPlatformName)" = iphoneos ] && out "- platform: iphoneos (device build, not Simulator)" || bad "the archive is not an iphoneos build (DTPlatformName=$(pl "$APP/Info.plist" DTPlatformName))"
+if find "$ARCHIVE" -iname '*Runner*' -o -iname '*E2E*' | grep -q .; then bad "a test/runner bundle is inside the archive"; else out "- no runner or E2E bundle inside"; fi
+out "- archive size: $(du -sh "$ARCHIVE" | cut -f1); signature: $(codesign -dv "$APP" 2>&1 | grep -E '^(Signature|Authority|TeamIdentifier)=' | tr '\n' ' ' || true)"
+out ""
+out "Entitlements of the app as archived:"
+out '```'
+codesign -d --entitlements :- "$APP" 2>/dev/null | plutil -convert xml1 -o - - 2>/dev/null | grep -E '<key>|<string>|<true/>' | sed -E 's/^[[:space:]]+//' | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" || out "(none: the archive is unsigned)"
+out '```'
+exit $fail

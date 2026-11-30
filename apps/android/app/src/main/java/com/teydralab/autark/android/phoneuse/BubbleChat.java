@@ -5,7 +5,9 @@
 // failed}. What stays of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the chat the
 // person used last (ui.state's lastConversationId, which only the person moves) and its agent, and one silent line with
 // the draft's shots before a call (shotsLine). Each shot is named for the agent, which reads "[Image: <name>]" with the
-// picture: SHOT. Pure, so a host test pins it.
+// picture: SHOT. The plus menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
+// photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
+// Pure, so a host test pins it.
 // Never: Android classes, or a chat line for a send – a send is a task.
 package com.teydralab.autark.android.phoneuse;
 
@@ -28,6 +30,48 @@ final class BubbleChat {
         return index <= 1 ? SHOT + ".jpg" : SHOT + " (" + index + ").jpg";
     }
 
+    /** The plus menu's photo, named for the agent like the shots (owner 24.11.2026, task_r0y9wcex). */
+    static final String PHOTO = "Photo taken with the phone camera";
+
+    /** The name of photo `index` (1 …). */
+    static String photoName(int index) {
+        return index <= 1 ? PHOTO + ".jpg" : PHOTO + " (" + index + ").jpg";
+    }
+
+    /** The name of audio recording `index` (1 …) of `ms`: the agent reads that it is a recording, sent as sound – not words. */
+    static String audioName(long ms, int index) {
+        return "Audio recording" + (index <= 1 ? "" : " (" + index + ")") + ", " + spoken(ms) + ".m4a";
+    }
+
+    /** A picked file keeps its own name (no folder, no control characters, at most 120 characters with its extension); without one "File (n)". */
+    static String fileName(String original, int index) {
+        String name = original == null ? "" : original;
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (slash >= 0) name = name.substring(slash + 1);
+        name = name.replaceAll("[\\u0000-\\u001f]", "_").trim();
+        if (name.isEmpty() || name.equals(".") || name.equals("..")) return index <= 1 ? "File" : "File (" + index + ")";
+        if (name.length() <= 120) return name;
+        int dot = name.lastIndexOf('.');
+        String extension = dot > 0 && name.length() - dot <= 10 ? name.substring(dot) : "";
+        return name.substring(0, 120 - extension.length()) + extension;
+    }
+
+    /** A length as people say it: "12 s", "1 min 5 s", "3 min". */
+    static String spoken(long ms) {
+        long seconds = Math.max(1, Math.round(ms / 1000.0));
+        long minutes = seconds / 60;
+        seconds %= 60;
+        if (minutes == 0) return seconds + " s";
+        return seconds == 0 ? minutes + " min" : minutes + " min " + seconds + " s";
+    }
+
+    /** A running or recorded length on the chip and the status line: "0:07", "12:30". */
+    static String clock(long ms) {
+        long seconds = Math.max(0, ms / 1000);
+        long rest = seconds % 60;
+        return (seconds / 60) + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
     // ------------------------------------------------------------------ a send: tasks.addLine
 
     /** tasks.addLine's params: the person's words (at most TEXT_MAX), the post's client id, the uploaded files {fileId, name} on the first to-do. */
@@ -45,6 +89,14 @@ final class BubbleChat {
         }
         if (!files.isEmpty()) params.put("attachments", files);
         return params;
+    }
+
+    /** The words with a note for the agent (BubbleLock's lock-screen note, TodoButton's missing screenshot) at the end of
+     *  their last line, never a line of its own: tasks.addLine makes one to-do per non-empty line. No words: the note alone. */
+    static String withNote(String words, String note) {
+        String text = words == null ? "" : words.replaceAll("\\s+$", "");
+        if (note == null || note.isEmpty()) return text;
+        return text.isEmpty() ? note : text + " " + note;
     }
 
     /** The assistant that took the line (`assistantId` in the result), or null. */

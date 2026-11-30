@@ -32,7 +32,7 @@ test('a heavy lease is reaped when it exits, a light one is not', async () => {
   const children: Array<ChildLike & EventEmitter> = [];
   const supervisor = new Supervisor({
     spawn: () => { const child = fakeChild(300 + children.length); children.push(child); return child; },
-    os: { freemem: () => 8e9, cpuCount: () => 4, setPriority: () => {}, platform: 'win32' },
+    os: { platform: 'win32' },
     killTree: async () => {},
     reapOrphans: async (root) => { reaped.push(root.pid); return 0; },
   });

@@ -1,6 +1,6 @@
 // Client for the persistent Windows helper process (one `powershell.exe -NoProfile
 // -NonInteractive` speaking JSON lines). Started lazily on the first call, leased from the
-// supervisor (below-normal priority, hidden window) and idle-killed after 5 minutes. The same client
+// supervisor (hidden window) and idle-killed after 5 minutes. The same client
 // runs the Linux AT-SPI helper (computer/drivers.ts: another command, args and start-failure text).
 // Owns: start/ready handshake, request ids, per-request timeouts, restart after a hang or crash, a short
 // cool-down after repeated start failures, and the helper's "the person moved the mouse mid-path" as a

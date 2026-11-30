@@ -55,7 +55,7 @@ export function needsOf(tool: Pick<ToolDef, 'category' | 'needs'>, args: Record<
   const add = (need: Need) => { if (!needs.some((one) => one.capability === need.capability && one.path === need.path)) needs.push(need); };
   const ofFiles = own.gate !== undefined && own.gate === access; // the switch is about the file it names
   if (ofFiles) { // that file as given – or, none named, the switch itself (the home folder for a search)
-    const given = (own.files ?? []).flatMap((key) => str(args[key]) ?? []);
+    const given = (own.files ?? []).flatMap((key) => (Array.isArray(args[key]) ? args[key] as unknown[] : [args[key]]).flatMap((one) => str(one) ?? []));
     needs.push(...(given.length ? given.map((path) => ({ capability: access, path })) : [{ capability: access, ...(own.home ? { path: os.homedir() } : {}) }]));
   } else if (own.gate === 'web') needs.push(webNeed(own.web, args));
   else if (own.gate === 'computer') {

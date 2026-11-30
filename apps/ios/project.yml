@@ -17,6 +17,12 @@ settings:
     # Signing (apps/ios/SIGNING.md): automatic for every target. The team is not in the spec – the TestFlight workflow passes
     # DEVELOPMENT_TEAM (secret APPLE_TEAM_ID) on the command line; the Simulator builds set CODE_SIGNING_ALLOWED=NO and need none.
     CODE_SIGN_STYLE: Automatic
+  configs:
+    # The App Store build (archive = Release; Debug stays for the Simulator tests and the E2E run) does not fetch its interface:
+    # Autark/Core/UiUpdate.swift has no key and no address under APP_STORE, so no ui.json is ever asked for and no download of an
+    # older build is read (App Review Guideline 2.5.2; Konrad 28.11.2026). Tools/verify-archive.sh proves it in the archive.
+    Release:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: APP_STORE
 targets:
   # The platform-independent core (relay, pairing, peer channel, local entrance): one framework, shared by the app and the tests.
   AutarkCore:
@@ -39,6 +45,11 @@ targets:
       - path: Autark/Platform
       - path: Autark/Resources
       - path: Autark/Shared
+      # The app's own phone interface (Tools/build-ui.sh: apps/desktop's UI build and its ui.json): a folder reference, so the bundle has
+      # <app>/ui/index.html. Missing when the script did not run (a build then shows "Not found" – every workflow checks for it).
+      - path: build/ui
+        type: folder
+        optional: true
     dependencies:
       - target: AutarkCore
       # wave 2: the Live Activity / Lock Screen widgets / Control Center buttons, and "Share to Autark" (embedded in PlugIns)
@@ -58,6 +69,9 @@ targets:
         CFBundleDisplayName: Autark
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only standard encryption of the operating system (CryptoKit, Security, URLSession): App Store Connect asks no export-compliance
+        # question per build (app-store/compliance.md).
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -112,6 +126,7 @@ targets:
         CFBundleDisplayName: Autark
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -142,6 +157,7 @@ targets:
         CFBundleDisplayName: Autark
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

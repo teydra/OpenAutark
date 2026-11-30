@@ -1,7 +1,7 @@
 {
   "name": "autark",
   "productName": "Autark",
-  "version": "0.3.20",
+  "version": "0.3.23",
   "private": true,
   "description": "Local-first AI workforce: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",
@@ -117,6 +117,10 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
+      "multiLanguageInstaller": false,
+      "installerLanguages": [
+        "en_US"
+      ],
       "include": "assets/installer.nsh"
     },
     "mac": {

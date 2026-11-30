@@ -27,7 +27,7 @@ const statusLines = (h: ReturnType<typeof team>, chatId: string) =>
   h.chats.messages(chatId, { limit: 100 }).filter((message) => message.kind === 'status').map((message) => message.body);
 
 test('R1 (was: a memory dip parked waiters until another turn ended): no admission and no global cap at all – four agents start at once', async () => {
-  const supervisor = new Supervisor({ os: { freemem: () => 0, cpuCount: () => 8, setPriority: () => {}, platform: 'win32' } });
+  const supervisor = new Supervisor({ os: { platform: 'win32' } });
   for (const gone of ['admit', 'maxHeavy', 'canAdmit', 'nudge']) assert.equal(gone in supervisor, false, `Supervisor.${gone} is gone`);
   const h = team();
   // B-080: no global place count either – the dispatcher has no maxConcurrent, its split lanes no slotFree; the one bound is the agent's own.

@@ -24,8 +24,8 @@ import type { EventName } from '../../../shared/api/events.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { chatWakeKey, deliverHandedOver } from '../../chat/delivery-route.ts';
 import { DevicesRepo } from '../repo.ts';
-import { asPerson, fromEmployer, goesBack, withPlanOrigin, heldStatus, markOrigin, moveStatus, noteSent, owedOnce, ownTodos, paidOnce, takenFrom, theirMaker, type StatusMove } from './employee.ts';
-import { homeElsewhere, isCeoPc, linkOf, links, ownWake, selfId } from './home.ts';
+import { asPerson, fromEmployer, goesBack, withPlanOrigin, heldStatus, markOrigin, moveStatus, noteSent, owedOnce, ownTodos, paidOnce, takeSetup, takenFrom, theirMaker, type StatusMove } from './employee.ts';
+import { homeElsewhere, isCeoPc, linkOf, links, onEmployeePc, ownWake, selfId } from './home.ts';
 import { compared, placeSchedules, readRow, TABLE, TABLES, upsert, type Apply, type Wire } from './tables.ts';
 import { hashOf, wins, type Stamp, type Stamps } from './stamps.ts';
 import { handOverTargets } from './takeover.ts'; // Umzug 21.11.2026
@@ -200,7 +200,7 @@ export class RowSync {
       if (record.id === except || ((item.origin || mineOnly) && link.kind !== 'ceo')) continue; // an employer's row (or a read) goes on only to my own PCs
       if (link.kind === 'employer' && !goesBack(item, record.id, this.s.db, this.s.clock.now())) continue; // an employee's PC sends back only its person's own part
       if (link.kind === 'employee' && !(table.employee && (item.gone || table.employee(item.row!, link.personId, this.s.db)))) continue;
-      this.box(record.id).items.set(`${item.t}/${item.id}`, link.kind === 'employee' ? asPerson(item, link.personId, true) : item);
+      this.box(record.id).items.set(`${item.t}/${item.id}`, link.kind === 'employee' ? asPerson(item, link.personId, true, record.id, (id) => this.s.org.instructions(id)) : item);
     }
     this.later();
   }
@@ -263,7 +263,7 @@ export class RowSync {
         if (row && link.kind === 'employee' && !table.employee!(row, link.personId, this.s.db)) return undefined;
         const item: Item = { t: table.name, id, at: stamp?.at ?? 0, ...(row ? { row } : { gone: true as const }), ...(since === undefined && link.kind !== 'employer' && (stamp?.at ?? 0) <= (record?.pairedAt ?? Infinity) ? { first: true as const } : {}) }; // history: what was there before the link
         if (link.kind === 'employer') return goesBack(item, peer, this.s.db, this.s.clock.now()) ? item : undefined; // the person's own part that waited for the link
-        return link.kind === 'employee' ? asPerson(item, link.personId, true) : withPlanOrigin(this.s.db, item); // 22.11.2026: a company's plan says so on the person's other PCs
+        return link.kind === 'employee' ? asPerson(item, link.personId, true, peer, (id) => this.s.org.instructions(id)) : withPlanOrigin(this.s.db, item); // 22.11.2026: a company's plan says so on the person's other PCs
       };
       if (link.kind === 'employer') { // only rows changed here since the cursor can be this person's own – and, the first time, their open to-dos
         const changed = this.stamps.since(`${table.name}/`, since ?? -1).map(({ key, stamp }) => take(key.slice(table.name.length + 1), stamp));
@@ -303,7 +303,7 @@ export class RowSync {
     const person = link.kind === 'employee' ? link.personId : undefined; // that PC's person: only their own part (employee.ts)
     let items = (Array.isArray(batch.items) ? batch.items : []).filter(valid).filter((item) => !scoped || Boolean(TABLE.get(item.t)!.employee));
     const moves: StatusMove[] = [];
-    if (person) items = items.map((item) => asPerson(item, person, false)).filter((item) => takenFrom(item, person, this.s.db))
+    if (person) items = items.map((item) => asPerson(item, person, false)).filter((item) => takenFrom(item, person, this.s.db, from))
       .map((item) => heldStatus(this.s.db, theirMaker(this.s.db, item, person), moves, from));
     items.sort(byOrder);
     const self = selfId(this.s.db);
@@ -320,11 +320,11 @@ export class RowSync {
     });
     for (const { item, existed, ctx } of applied) {
       if (item.gone) continue;
+      if (scoped) takeSetup(this.s, item, self); // the agent my employer moved here: its SYSTEM.md (employee.ts; never throws)
       try {
         TABLE.get(item.t)!.emit(item.id, ctx, existed);
         // Written on the person's PC, where no agent of this company runs: delivered here, like a line from their phone.
-        const message = person && item.t === 'messages' && !existed ? this.s.chats.message(item.id) : undefined;
-        if (message) this.s.delivery.onMessage(message);
+        if (person && item.t === 'messages' && !existed) { const message = this.s.chats.message(item.id); if (message) this.s.delivery.onMessage(message); }
       } catch (error) { this.s.log.warn('synced row not announced', { table: item.t, id: item.id, error: errorText(error) }); }
     }
     // A person's status change of their task – in a row that won here – runs as one from their phone: its follow-ups and wakes (employee.ts).
@@ -401,7 +401,7 @@ export class RowSync {
   private handOver(agentId: string, linkedUp?: string): void {
     if (this.moving.has(agentId) || (linkedUp === undefined && this.holding.has(agentId)) || fromEmployer(this.s.db, agentId)) return; // 21.11.2026: the company delivers its own
     const home = homeElsewhere(this.s, agentId);
-    if (!home) { this.holding.delete(agentId); return; } // it runs here now: nothing to hold for another PC
+    if (!home || onEmployeePc(this.s.db, home)) { this.holding.delete(agentId); if (home) this.s.wakes.done(this.s.wakes.claim(agentId).map((wake) => wake.id)); return; } // it runs here now – or on an employee's PC, whose own lines wake it there: a wake here is void (home.ts)
     const known = links(this.s.db).filter(({ link }) => link.kind === 'ceo');
     const found = (known.some(({ record }) => record.id === home) ? [home] : known.map(({ record }) => record.id)).filter((id) => this.s.devices.online(id));
     // They wait for the link-up of a PC they go to – or, Umzug 21.11.2026, for the record still on its way from here; with no PC online they go to the PC that goes on with the agent (takeover.ts).

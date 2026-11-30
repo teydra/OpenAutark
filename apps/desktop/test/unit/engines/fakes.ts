@@ -65,10 +65,7 @@ export function fakeSpawn(setup: (call: SpawnCall) => void = () => {}): { spawn:
   return { spawn, calls };
 }
 
-export const fakeOs = (free = 4 * 1024 ** 3, cores = 4, platform: NodeJS.Platform = 'linux'): OsLike & { priorities: number[] } => {
-  const priorities: number[] = [];
-  return { freemem: () => free, cpuCount: () => cores, setPriority: (pid) => { priorities.push(pid); }, platform, priorities };
-};
+export const fakeOs = (platform: NodeJS.Platform = 'linux'): OsLike => ({ platform });
 
 export function testSupervisor(spawn: SpawnFn): Supervisor {
   return new Supervisor({ spawn, os: fakeOs(), killTree: async () => {} });

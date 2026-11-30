@@ -3,7 +3,7 @@
 // shim points at with node (npm's npx.cmd, cmd-shim's `"%dp0%\…\cli.js" %*`) or the .exe it names; a shim it cannot
 // read runs through `cmd /d /c` only when every argument is plain (no spaces, quotes or shell characters).
 // childEnv() is the small inherited base (PATH, HOME, APPDATA …) plus the app's own env – never the runtime's whole
-// env (it holds other services' keys). supervisorSpawner() adapts the runtime/system supervisor (below-normal
+// env (it holds other services' keys). supervisorSpawner() adapts the runtime/system supervisor (the app's
 // priority, hidden window, tree kill); defaultSpawner uses a private one until composition hands its own.
 // Owns: that resolution, the env base and the adapter. Never: runs anything through a shell with free text, logs an
 // env value, or reads a file other than a shim's first few KB.

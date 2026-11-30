@@ -26,6 +26,7 @@ import { loadDay } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { byPlace, isSending, newestStoredSeq, withSending } from './chat-order.ts';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 
 export { route, isMobile };
 
@@ -261,6 +262,8 @@ export function agentName(id: string): string {
 // ------------------------------------------------------------------ loaders
 
 const PAGE = 60;
+/** A failed loadAll asks again on the same open socket by itself (owner 27.11.2026: no Try now), on the page pace (shared/flow/again.ts). */
+let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0;
 
 const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
 
@@ -365,11 +368,13 @@ export async function loadModels(refresh = false): Promise<ModelInfo[]> {
  * (lib/session.ts); snapshots it may not read are not asked for (optional ones: only when
  * can(); scoped ones: skipped when the session says no, tried while it is unknown). A refused
  * snapshot never sets loadError or blocks `loaded` – it is empty. A failed load (session.info too) keeps every signal
- * as it was (D2, 19.11.2026: the shown data and the session stay) and records loadError. After the batch, without
- * waiting: the calendar window, the open chat's messages, system.info and – where this connection may – the model catalog.
+ * as it was (D2, 19.11.2026: the shown data and the session stay), records loadError and asks again by itself on the
+ * page pace while the socket stays open (owner 27.11.2026: no Try now; a new socket loads anyway). After the batch,
+ * without waiting: the calendar window, each chat's newest line into its list, system.info and the model catalog.
  */
 export async function loadAll(): Promise<void> {
   epoch += 1; // a (re)connect: the lines held here may carry another PC's seqs now
+  clearTimeout(retryLoad); retryLoad = undefined;
   try {
     await loadSession(rpc.call);
     void loadPeople(); // F-52: people of the organisation (only when this connection may read them)
@@ -391,21 +396,18 @@ export async function loadAll(): Promise<void> {
       secretDrafts.value = merge(snapshot.secretDrafts, secretDrafts.value);
       draftFiles.value = merge(snapshot.draftFiles, draftFiles.value);
       loadError.value = null;
+      loadFailures = 0;
       loaded.value = true;
       cachedAt.value = null;
     });
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
     void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
-    // Each chat's `last` goes into its list; lists lacking it are caught up – the open chat first, then at most CATCH_UP_MAX
-    // (the others get their page when opened or when their next line comes).
+    // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
     const open = activeConversationId.value;
     if (open && messages.has(open)) refreshSoon(open);
-    const recent = snapshot.chats.filter((chat) => chat.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0));
     let caught = 0;
-    for (const chat of recent) {
-      const last = chat.last as Message;
-      const list = messages.get(chat.id)?.peek();
-      const missing = !!list && behind(list, last);
+    for (const chat of snapshot.chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
+      const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
       putMessage(last, true, false);
       if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
     }
@@ -414,6 +416,7 @@ export async function loadAll(): Promise<void> {
     if (can('models.list')) void loadModels().catch(() => undefined);
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : 'Could not load data.';
+    if (rpc.status.peek() === 'open') retryLoad = setTimeout(() => { retryLoad = undefined; if (rpc.status.peek() === 'open') void loadAll(); }, againIn(++loadFailures, PACE.page));
   }
 }
 
@@ -437,9 +440,7 @@ export async function updateSettings(patch: SettingsPatch): Promise<void> {
   }
 }
 
-export function updatePreferences(patch: Partial<Preferences>): Promise<void> {
-  return updateSettings({ preferences: patch });
-}
+export const updatePreferences = (patch: Partial<Preferences>): Promise<void> => updateSettings({ preferences: patch });
 
 export const preferences = computed<Preferences>(() => settings.value?.preferences ?? {
   theme: 'system', sidebarOpen: true, sidebarWidth: 288,

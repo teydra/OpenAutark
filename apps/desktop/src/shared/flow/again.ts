@@ -1,7 +1,7 @@
 // The one waiting rule (Einfach-Runde 29.11.2026; owner: "nicht hier eine Lösung und da eine andere" – before, about
 // twenty hand-made schedules waited between tries: ladders like 1, 2, 5, 15, 30, 60 s copied three times, flat 10 and
 // 30 minutes, doublings from 0.5 s, 5 s, 15 s and 60 s). Every try again – a socket, a dial, a line or a recording
-// waiting for its receiver, work waiting for an account – waits `first × 2^(tries−1)`, at most `max`, with one of four
+// waiting for its receiver, work waiting for an account – waits `first × 2^(tries−1)`, at most `max`, with one of five
 // paces named for what it protects. A hint the other side gave (a provider's retry-after) wins when it is longer.
 // Owns: the paces and the formula. Never: holds a timer or state (the caller counts its tries and sets its timer).
 
@@ -13,7 +13,9 @@ export interface Pace {
 }
 
 export const PACE = {
-  /** A page a person looks at, reconnecting to its PC: fast, never long. */
+  /** A page or phone link in front of the person, reconnecting after a drop (owner 27.11.2026: "it simply reconnects fast by itself"; Again.FRONT in Java). */
+  front: { first: 500, max: 2_000 },
+  /** A page a person looks at, reconnecting to its PC: fast, never long (hidden, or refused by its PC). */
   page: { first: 500, max: 10_000 },
   /** A link between devices or to the meeting server. */
   link: { first: 1_000, max: 30_000 },

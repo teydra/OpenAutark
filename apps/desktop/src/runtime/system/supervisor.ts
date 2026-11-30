@@ -1,6 +1,9 @@
 // Process supervisor: every child process the runtime starts is a *lease*.
-// Owns: spawning (below-normal priority, hidden windows), idle kill timers and kill trees
+// Owns: spawning (hidden windows), idle kill timers and kill trees
 // (Windows `taskkill /T /F`, POSIX process groups).
+// 28.11.2026: a lease runs at the app's own priority. Every process here is one an agent waits on (engine CLIs, their
+// probes, MCP servers, the computer helper), while the commands agents run start at normal priority through the broker;
+// below normal, an emulator one of them started took all eight cores and every turn stalled for 2.5 hours.
 // 07.11.2026: no admission any more – the RAM-based heavy slots (headroom.ts, "waiting for capacity") are gone; how many
 // turns run is the dispatcher's one rule (agents/dispatcher.ts: every agent's own turn at once, splits share its cap).
 // Login guard 03.11.: a lease can end gently (releaseAfter: the process exits by itself, its tree is killed only after a
@@ -11,7 +14,6 @@
 // Never: decides *what* or *how many* to run (engines/accounts and the dispatcher do) or polls – timers are per lease and reset by activity.
 
 import { spawn as nodeSpawn } from 'node:child_process';
-import * as nodeOs from 'node:os';
 import type { Readable, Writable } from 'node:stream';
 
 /** The part of ChildProcess the runtime uses (fakes in tests implement just this). */
@@ -39,9 +41,6 @@ export interface SpawnOptions {
 export type SpawnFn = (command: string, args: string[], options: SpawnOptions) => ChildLike;
 
 export interface OsLike {
-  freemem(): number;
-  cpuCount(): number;
-  setPriority(pid: number, priority: number): void;
   platform: NodeJS.Platform;
 }
 
@@ -74,12 +73,7 @@ export interface SpawnInput {
 }
 
 export function defaultOs(): OsLike {
-  return {
-    freemem: () => nodeOs.freemem(),
-    cpuCount: () => nodeOs.availableParallelism?.() ?? nodeOs.cpus().length,
-    setPriority: (pid, priority) => nodeOs.setPriority(pid, priority),
-    platform: process.platform,
-  };
+  return { platform: process.platform };
 }
 
 export interface SupervisorDeps {
@@ -179,9 +173,6 @@ export class Supervisor {
       cwd: input.cwd, env, stdio: input.stdio ?? ['pipe', 'pipe', 'pipe'], windowsHide: true,
       detached: posix, // own process group so the whole tree can be killed
     });
-    if (child.pid) {
-      try { this.os.setPriority(child.pid, nodeOs.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* best effort */ }
-    }
     const id = ++this.sequence;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let released = false;

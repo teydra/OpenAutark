@@ -1,16 +1,27 @@
 # Signing and TestFlight for the Autark iPhone app
 
 The goal: once the Apple Developer Program account exists, **one** run of `.github/workflows/testflight.yml` produces a signed
-build in TestFlight. Nobody needs a Mac, a certificate file or a provisioning profile. Xcode signs automatically through an App
-Store Connect API key:
+build in TestFlight. Nobody needs a Mac, a certificate file, a provisioning profile or **a registered iPhone**.
 
-- `xcodebuild archive -allowProvisioningUpdates -authenticationKey…` registers the missing App IDs (`com.teydralab.autark`,
-  `.widgets`, `.share`), puts the App Group and Push on them, and creates a development certificate and profiles to archive with.
-- `xcodebuild -exportArchive` (method `app-store-connect`) signs with Apple's **cloud-managed distribution certificate**.
-- `xcrun altool --upload-package` uploads the `.ipa`.
+**Why no Xcode automatic signing (decided 28.11.2026).** Xcode's automatic archive signs with a *development* profile, and Apple
+cannot make one without a registered device. Ad hoc signing is not an escape: Xcode 26 refuses it for iOS ("Ad Hoc code signing is not
+allowed with SDK 'iOS 26.2'", CI run 46169283629), and an unsigned archive carries no entitlements (they live in the signature), so
+it cannot be exported with the App Group. App Store profiles and Apple Distribution certificates need no device, and the API makes
+them. So the workflow signs **manually** with what `Tools/asc_signing.py` makes through the API (Admin key) in every run:
 
-A Linux preflight job checks the key, the app record, a registered device and the next build number before the macOS job starts
-(macOS minutes count tenfold in a private repository).
+- an **Apple Distribution certificate** (a CSR made on the runner; revoked at the end of the run, uploaded builds stay valid),
+- the **three App IDs** (`com.teydralab.autark`, `.widgets`, `.share`) with the App Groups capability and, for the app, Push,
+- one **App Store profile** (IOS_APP_STORE) per App ID,
+- then `xcodebuild archive` (manual, one profile per target through `PROVISIONING_PROFILE_SPECIFIER = $(AUTARK_PROFILE_$(PRODUCT_NAME))`),
+  `-exportArchive` (manual) and `xcrun altool --upload-package`.
+
+What the API cannot do, and a human does once (step 4): create the App Group `group.com.teydralab.autark` and assign it to the three
+App IDs. The job checks every profile for the group and stops with that exact instruction when it is missing.
+
+A Linux preflight job checks the key, the app record and the next build number before the macOS job starts
+(macOS minutes count tenfold in a private repository). The unsigned proof of the archive step alone, without any account, is
+`ios-archive-check.yml` (push to a `ci/ios-*` branch with `[archive]` in the commit message). Offline tests of the Python parts:
+`python3 apps/ios/Tools/test_asc_preflight.py` and `test_asc_signing.py`.
 
 ## Steps after paying, in order
 
@@ -29,17 +40,14 @@ Holder. Steps 6–7 are GitHub. Step 4 can also go through the API once the key 
    - Download `AuthKey_<KEYID>.p8`. It can be downloaded **only once**. Note the Key ID and the Issuer ID shown above the list.
    - Sources: [App Store Connect API](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api),
      [Cloud-managed certificates](https://developer.apple.com/help/account/certificates/cloud-managed-certificates).
-4. **Register the iPhone, the main App ID and the App Group** (Certificates, Identifiers & Profiles):
-   - **Devices > +**: platform iOS, name and UDID of the agreed test iPhone, with the device owner's consent. A development profile needs a registered device; the automatic-signing archive may need one. TestFlight installation itself does not require enrolling the device.
-     ([Register a single device](https://developer.apple.com/help/account/devices/register-a-single-device))
-     On Windows, the UDID comes from `ios list` (go-ios) with the iPhone on USB. The PC's iPhone runner needs the same
-     registration anyway.
-   - **Identifiers > + > App IDs > App**: Explicit, Bundle ID `com.teydralab.autark`, description `Autark`, capabilities
-     **App Groups** and **Push Notifications**. The App Store Connect app record in step 5 must match this bundle ID.
-     ([Register an App ID](https://developer.apple.com/help/account/identifiers/register-an-app-id))
-   - **Identifiers > + > App Groups**: `group.com.teydralab.autark`. Xcode can create it too, but doing it by hand removes one
-     unknown from the single run. ([Register an app group](https://developer.apple.com/help/account/identifiers/register-an-app-group))
-   - The extensions' App IDs (`com.teydralab.autark.widgets`, `com.teydralab.autark.share`) are left to Xcode.
+4. **The App Group and the three App IDs with it** (developer.apple.com > Certificates, Identifiers & Profiles). No iPhone, no UDID.
+   - **Identifiers > + > App Groups**: description `Autark`, identifier `group.com.teydralab.autark`.
+     ([Register an app group](https://developer.apple.com/help/account/identifiers/register-an-app-group))
+   - **Identifiers > + > App IDs > App**, three times, Explicit: `com.teydralab.autark` (capabilities **App Groups** and **Push
+     Notifications**), `com.teydralab.autark.widgets` and `com.teydralab.autark.share` (capability **App Groups**). On each, App Groups >
+     Configure > tick `group.com.teydralab.autark`. ([Register an App ID](https://developer.apple.com/help/account/identifiers/register-an-app-id))
+     The workflow would create the App IDs and their capabilities itself through the API, but **the group assignment exists only on the
+     website** (the API can switch the capability on, not attach a group), so this is where the three App IDs are best made.
 5. **Create the app record.** App Store Connect > Apps > + > New App:
    - Platform iOS, name `Autark`, primary language English (U.S.), Bundle ID `com.teydralab.autark`, SKU `autark-ios`, Full Access.
    - The API cannot create apps: "create new apps on the App Store Connect website"
@@ -48,11 +56,11 @@ Holder. Steps 6–7 are GitHub. Step 4 can also go through the API once the key 
      store. The name on the home screen stays `Autark` (`CFBundleDisplayName`).
      ([Add a new app](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app),
      [App information](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information))
-6. **Set four repository secrets** (GitHub > teydra/proactive-agent-runtime > Settings > Secrets and variables > Actions, or
+6. **Set four repository secrets** (GitHub > teydra/OpenAutark > Settings > Secrets and variables > Actions, or
    `gh secret set NAME`): `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8_BASE64`. The last one is the `.p8` file
    as one base64 line:
-   - Windows (PowerShell): `[Convert]::ToBase64String([IO.File]::ReadAllBytes("AuthKey_XXXX.p8")) | gh secret set ASC_KEY_P8_BASE64 --repo teydra/proactive-agent-runtime`
-   - Linux: `base64 -w0 AuthKey_XXXX.p8 | gh secret set ASC_KEY_P8_BASE64 --repo teydra/proactive-agent-runtime`
+   - Windows (PowerShell): `[Convert]::ToBase64String([IO.File]::ReadAllBytes("AuthKey_XXXX.p8")) | gh secret set ASC_KEY_P8_BASE64 --repo teydra/OpenAutark`
+   - Linux: `base64 -w0 AuthKey_XXXX.p8 | gh secret set ASC_KEY_P8_BASE64 --repo teydra/OpenAutark`
 
    The key file itself goes into the team's secrets catalog, not into the repository.
 7. **Start the workflow.**
@@ -83,8 +91,10 @@ Holder. Steps 6–7 are GitHub. Step 4 can also go through the API once the key 
 
 ## What else is fixed in the project for this
 
-- Every target signs `Automatic` (`project.yml` base setting). The team is never in the spec; the workflow passes
-  `DEVELOPMENT_TEAM`. The Simulator builds keep `CODE_SIGNING_ALLOWED=NO` and do not change.
+- Every target is `Automatic` in `project.yml`; the TestFlight archive overrides that on the command line (Manual, the distribution
+  identity, the team, one profile per target). The team is never in the spec. The Simulator builds keep `CODE_SIGNING_ALLOWED=NO`.
+- `ITSAppUsesNonExemptEncryption: false` is in the Info.plist of app, widgets and share (only the operating system's standard
+  encryption: app-store/compliance.md), so App Store Connect asks no export-compliance question per build. `verify-archive.sh` checks it.
 - Entitlements come from `project.yml`, and XcodeGen writes the `.entitlements` files:
   - app, widgets and share: App Group `group.com.teydralab.autark`;
   - app only: `aps-environment` (Push on the App ID). Push stays off in the app (`AutarkPushEnabled: false`) until APNs has a sender.
@@ -102,15 +112,13 @@ Holder. Steps 6–7 are GitHub. Step 4 can also go through the API once the key 
 
 ## Not verified yet (the first run shows it)
 
-- **Admin key and cloud signing from `xcodebuild`.** Apple documents the Account Holder/Admin requirement for cloud-managed
-  certificates in general, not for API keys. Developer reports say only Admin keys work, and that a key cannot be given the
-  separate "Access to Cloud Managed Distribution Certificate" permission
-  ([forum 810658](https://developer.apple.com/forums/thread/810658), [forum 698117](https://developer.apple.com/forums/thread/698117)).
-- **Extension App IDs.** That `xcodebuild` with an API key registers the extension App IDs and assigns App Group and Push the way
-  the Xcode app does. Apple describes this for Xcode's automatic signing; steps 4b–4c take the riskiest part off.
-- **Development certificate per run.** The private key of the development certificate that Xcode creates for the archive dies with
-  the runner, so each run creates a new one ("Created via API"). If Apple's certificate limit is reached, revoke old ones under
-  Certificates, or later keep one development certificate as a secret.
+- **Certificate API.** That the Admin key may create a DISTRIBUTION certificate and profiles through the API (it should: Admin can),
+  and that the `.p12` made by `asc_signing.py` imports into the runner's keychain. Both are tested offline against a fake API only.
+- **Per-target profile names on the command line.** `PROVISIONING_PROFILE_SPECIFIER='$(AUTARK_PROFILE_$(PRODUCT_NAME))'` relies on
+  Xcode's nested build-setting expansion. If Xcode rejects it, the fix is one xcconfig file; the archive step then fails early with a
+  readable error before any export.
+- **Certificate limit.** Apple allows a few distribution certificates per account; the run makes one and revokes it at the end
+  (`cleanup`). If a run is killed, a stale one stays: revoke it under Certificates.
 - **altool's exit code.** Xcode 26's altool was reported to exit 0 on a failed upload; the workflow therefore also reads its output.
   ([Bitrise note](https://discuss.bitrise.io/t/deploy-to-app-store-connect-application-loader-formerly-itunes-connect-v2-0-0/25564),
   [altool man page](https://keith.github.io/xcode-man-pages/altool.1.html))

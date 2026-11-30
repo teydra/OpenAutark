@@ -44,6 +44,13 @@ jobs:
             ls -la core* 2>/dev/null || true
           done
           exit $rc
+      - name: App Store mode (-DAPP_STORE, the Release flag of project.yml) - the interface never updates, the suite still passes
+        working-directory: apps/ios
+        shell: bash
+        run: |
+          set -o pipefail
+          swift build --build-tests --scratch-path .build-store -Xswiftc -DAPP_STORE 2>&1 | tail -30
+          swift test --skip-build --scratch-path .build-store -Xswiftc -DAPP_STORE 2>&1 | tee "$GITHUB_WORKSPACE/out/store-mode.log" | grep -E "Executed [0-9]+ tests|error:|Fatal|signal|Segmentation|crashed|testTheBuildFlag|testWithUpdatesOff" | tail -12
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4

@@ -4,13 +4,14 @@
 It asks the App Store Connect API, with the same key the macOS job signs with, what Xcode cannot fix by itself:
   1. the key works (401 = wrong key ID / issuer / file, 403 = role too low or an agreement is not accepted yet),
   2. the app record for the bundle ID exists (the API cannot create it: that is a step on the website),
-  3. at least one iPhone is registered (Xcode's automatic signing needs one for the development profile it archives with),
+  3. (no device check any more: the release archive is ad hoc signed and App Store profiles need no device; registered
+     devices are only counted and reported),
   4. which build number comes next (one above the highest CFBundleVersion App Store Connect has for this app).
 It prints the bundle IDs already registered (Xcode registers the missing ones itself) and writes app_id and build_number to
 $GITHUB_OUTPUT. Nothing is created or changed. Only dependency: `cryptography` (ES256 for the token).
 
 Usage: asc_preflight.py --key-file AuthKey_X.p8 --key-id X --issuer-id UUID --bundle-id com.teydralab.autark
-                        [--build-number N] [--allow-no-device] [--github-output FILE]
+                        [--build-number N] [--github-output FILE]
 """
 from __future__ import annotations
 
@@ -79,7 +80,7 @@ def explain(error: ApiError) -> str:
     return f"{hint} ({error}; {details})"
 
 
-def preflight(get, bundle_id: str, build_number: str, allow_no_device: bool) -> tuple[dict[str, str], list[str], list[str]]:
+def preflight(get, bundle_id: str, build_number: str) -> tuple[dict[str, str], list[str], list[str]]:
     """Returns (outputs, errors, notes). `get(path, params)` is the API call (a fake in the tests)."""
     errors: list[str] = []
     notes: list[str] = []
@@ -99,18 +100,10 @@ def preflight(get, bundle_id: str, build_number: str, allow_no_device: bool) -> 
     try:
         devices = get("/v1/devices", {"filter[platform]": "IOS", "filter[status]": "ENABLED", "limit": "200",
                                       "fields[devices]": "deviceClass"}).get("data", [])
-        phones = devices  # any enabled iOS-platform device lets Xcode make the development profile
-        if phones:
-            notes.append(f"registered devices: {len(phones)}")
-        elif allow_no_device:
-            notes.append("no registered iPhone – going on because allow_no_device is set (the archive may fail with "
-                         "'Your team has no devices from which to generate a provisioning profile')")
-        else:
-            errors.append("no iPhone is registered in the developer account. Xcode's automatic signing archives with a development "
-                          "profile and cannot make one without a device. Register the agreed test iPhone (UDID) under Certificates, "
-                          "Identifiers & Profiles > Devices (SIGNING.md step 4), or start the workflow with allow_no_device.")
+        notes.append(f"registered iOS devices: {len(devices)} (not needed: the release archive is ad hoc signed and App Store "
+                     "profiles carry no devices)")
     except ApiError as error:
-        errors.append(explain(error))
+        notes.append("devices could not be listed (not needed): " + explain(error))
 
     try:
         ids = get("/v1/bundleIds", {"filter[identifier]": bundle_id, "limit": "200", "fields[bundleIds]": "identifier"}).get("data", [])
@@ -152,14 +145,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--issuer-id", required=True)
     parser.add_argument("--bundle-id", required=True)
     parser.add_argument("--build-number", default="")
-    parser.add_argument("--allow-no-device", action="store_true")
     parser.add_argument("--github-output", default="")
     args = parser.parse_args(argv)
 
     with open(args.key_file, "rb") as handle:
         token = make_token(handle.read(), args.key_id, args.issuer_id)
     outputs, errors, notes = preflight(lambda path, params: http_get(token, path, params),
-                                       args.bundle_id, args.build_number.strip(), args.allow_no_device)
+                                       args.bundle_id, args.build_number.strip())
     for note in notes:
         print(note)
     for error in errors:
