@@ -203,6 +203,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     });
     saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(mimicked ? [MIMICKED_NOTE] : [])]);
   } else {
+    // 30.11.2026: what did not arrive in this turn is told on the next one here too, a block cut off mid-way included.
+    out?.cut();
+    saveRepairNotes(services, agentId, thread, out?.notes ?? []);
     const partial = chatBlocks(attempt.streamed, { final: true }).rest;
     answer = attempt.streamed;
     const files = result.files ?? [];

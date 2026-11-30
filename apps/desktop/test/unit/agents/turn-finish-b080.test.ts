@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
+import { finishTurn, takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { isStaleMessageGroup, type WakeGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
@@ -151,4 +151,29 @@ test('privacy fix keeps the net: a person\'s line to the agent, and one addresse
   await during.finish('task', { lastSeq: input, steeredSeq: asked.seq });
   assert.deepEqual(during.tomLines(), ['Done with the task.'], 'the line addressed into the running task turn');
   assert.equal(during.net(), 1);
+});
+
+test('30.11.2026: a turn that did not end done tells the agent next time what did not arrive – the cut block and a refused one', async () => {
+  for (const stop of ['error', 'interrupted', 'limit'] as const) {
+    const h = rig();
+    const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
+    out.text(`<chat to="ch_nowhere">Refused.</chat>\n<chat to="${h.other.id}">Half a sent`);
+    await out.done();
+    await h.finish({ text: '', stop }, { out });
+    const notes = takeRepairNotes(h.services, h.tom.id, (await planTurn(h.services, h.request()))!.thread);
+    assert.equal(notes.length, 2, `${stop}: ${notes.join(' | ')}`);
+    assert.match(notes[0], /ch_nowhere.*was not posted/);
+    assert.equal(notes[1], `My <chat to="${h.other.id}"> block was cut off when the turn ended and was not posted.`);
+    assert.ok(!h.tomLines(h.other.id).some((message) => message.body.includes('Half a sent')), 'an unfinished block is never posted');
+  }
+});
+
+test('30.11.2026: a failed turn without an open or refused block leaves no delivery note', async () => {
+  const h = rig();
+  const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
+  out.text(`<chat to="${h.other.id}">Whole.</chat> Then prose naming <chat> only.`);
+  await out.done();
+  await h.finish({ text: '', stop: 'error' }, { out });
+  assert.deepEqual(takeRepairNotes(h.services, h.tom.id, (await planTurn(h.services, h.request()))!.thread), []);
+  assert.deepEqual(h.tomLines(h.other.id).map((message) => message.body), ['Whole.']);
 });

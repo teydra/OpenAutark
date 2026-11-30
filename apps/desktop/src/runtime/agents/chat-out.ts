@@ -159,6 +159,15 @@ export class ChatOutbox {
     return blocks;
   }
 
+  /** A turn that did not end done: a block still open in the stream is never posted – said, not dropped in silence. */
+  cut(): void {
+    const left = this.buffer;
+    this.buffer = '';
+    if (!chatBlocks(left).open) return;
+    const to = chatBlocks(left, { final: true }).blocks.at(-1)?.to ?? [];
+    this.note(`My <chat to="${to.join(' ')}"> block was cut off when the turn ended and was not posted.`);
+  }
+
   /** Waits for every post started so far. */
   async done(): Promise<void> {
     await this.queue;
