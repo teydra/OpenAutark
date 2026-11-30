@@ -9,10 +9,11 @@
 // When phone use is off it answers 'off' and shows the enable notification; a build without phone use offers its
 // phone-use build instead (PhoneUseUpgrade).
 // The PC's 'notify' events on the same subscription become the app's own notifications (AppNotices, B-084).
-// It also carries the to-do button's own calls (TodoButton: files.upload, ui.state, chats.get, messages.send) – call()
-// sends one request and hands its {id, result} / {id, error:{message}} to the caller's Answer; a socket that ends fails
-// every call still waiting; request() is the same, waited for on the caller's thread. The link that runs is linked() (one
-// per paired company; the to-do button shows while one does). The bubble's call (BubbleCall) listens to the events of
+// It also carries the to-do button's own calls (TodoButton and its Outbox: files.uploadChunk, tasks.addLine, ui.state,
+// chats.get, messages.send) – call() sends one request and hands its {id, result} / {id, error:{message, code}} to the
+// caller's Answer; a socket that ends fails every call still waiting; request() is the same, waited for on the caller's
+// thread. The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach
+// answer tells the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to the events of
 // the chat topic it subscribed (listen(): every event frame besides the two above, and the socket's end).
 // A notice of the app sends its answer over the same link without waiting for one (the static call: CallNotice's calls.decline).
 // Reconnects with the LINK pace of the one waiting rule (Again: 1 s … 30 s) after the socket ended or never came up; the
@@ -43,6 +44,8 @@ public final class UseLink implements WebSocketClient.Listener {
     public interface Answer {
         void result(Object result);
         void error(String message);
+        /** The PC's error with its code (null: none given); by default only the message counts. */
+        default void error(String message, String code) { error(message); }
     }
 
     /** The events of a topic the bubble's call subscribed, and the socket's end – on the socket's reader thread. */
@@ -51,14 +54,16 @@ public final class UseLink implements WebSocketClient.Listener {
         void closed();
     }
 
-    /** request()'s failure: the PC's message, or none when it did not answer in time (`late`). */
+    /** request()'s failure: the PC's message and error code (null: none given), or none when it did not answer in time (`late`). */
     static final class Refused extends Exception {
         final boolean late;
-        Refused(String message, boolean late) { super(message); this.late = late; }
+        final String code;
+        Refused(String message, boolean late) { this(message, late, null); }
+        Refused(String message, boolean late, String code) { super(message); this.late = late; this.code = code; }
     }
 
     /** What a call hears when this phone has no socket to the PC right now, or the socket ended before the answer. */
-    static final String UNLINKED = Resend.UNLINKED;
+    static final String UNLINKED = "Autark is not reachable right now.";
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
 
@@ -152,13 +157,15 @@ public final class UseLink implements WebSocketClient.Listener {
     Object request(String method, Map<String, Object> params, long ms) throws Refused, InterruptedException {
         java.util.concurrent.atomic.AtomicReference<Object> result = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> code = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         call(method, params, new Answer() {
             @Override public void result(Object value) { result.set(value); done.countDown(); }
-            @Override public void error(String message) { error.set(message); done.countDown(); }
+            @Override public void error(String message) { error(message, null); }
+            @Override public void error(String message, String why) { code.set(why); error.set(message); done.countDown(); }
         });
         if (!done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS)) throw new Refused(null, true);
-        if (error.get() != null) throw new Refused(error.get(), false);
+        if (error.get() != null) throw new Refused(error.get(), false, code.get());
         return result.get();
     }
 
@@ -180,14 +187,7 @@ public final class UseLink implements WebSocketClient.Listener {
         }, KeptLogins.of(context)); // 29.11.2026: kept between starts, encrypted – the plan hears without the PC
     }
 
-    /** Whether the PC answers within `ms` (on a non-main thread): any answer, also a refusal of an older PC, shows a living socket;
-     *  no answer, or no socket, does not. The socket has no keep-alive of its own, so one half dead after a network change says nothing. */
-    boolean alive(long ms) throws InterruptedException {
-        try { request("todos.speechLanguage", Json.map(), ms); return true; }
-        catch (Refused refused) { return Resend.provesAlive(refused.late, refused.getMessage()); }
-    }
-
-    /** Ends the current socket (a half dead one): run() connects anew within its first backoff. */
+    /** Ends the current socket (a half dead one, which answered nothing in time): run() connects anew within its first backoff. */
     void reconnect() {
         WebSocketClient ws = socket;
         if (ws != null) ws.close();
@@ -274,8 +274,9 @@ public final class UseLink implements WebSocketClient.Listener {
         if (waiting != null) {
             Object error = frame.get("error");
             if (error == null) { waiting.result(frame.get("result")); return; }
-            @SuppressWarnings("unchecked") String message = error instanceof Map ? Json.str((Map<String, Object>) error, "message") : null;
-            waiting.error(message == null || message.isEmpty() ? "Autark refused it." : message);
+            @SuppressWarnings("unchecked") Map<String, Object> failure = error instanceof Map ? (Map<String, Object>) error : Json.map();
+            String message = Json.str(failure, "message");
+            waiting.error(message == null || message.isEmpty() ? "Autark refused it." : message, Json.str(failure, "code"));
             return;
         }
         if (Json.num(frame, "id", -1) == attachId && frame.get("result") instanceof Map) {
@@ -283,6 +284,7 @@ public final class UseLink implements WebSocketClient.Listener {
             answered = true;
             List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(result.get("pcs"));
             if (!list.isEmpty()) pcs.changed(list);
+            tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
         }
     }
 

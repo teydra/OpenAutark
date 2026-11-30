@@ -1,0 +1,258 @@
+// Owns: the bubble's durable outbox (Einfach-Runde 2 point 26, 30.11.2026; the shape of the iPhone's ShareInbox): what the
+// person sent from the bubble and Autark has not taken yet, one folder per entry under the app's files – entry.json (the
+// client id, the words, the files with their file ids once uploaded) and the files beside it (screenshots, photos,
+// recordings, picked files, dictation nobody heard) – so neither a dead link nor Android ending the accessibility service
+// loses it (20.11.2026: six recordings arrived after 14 hours on a dead socket; 29.11.2026: "nicht connected", the
+// recording gone). deliver() sends one entry: every file up once in files.uploadChunk pieces (its file id kept in
+// entry.json, so a later try uploads nothing twice), then one tasks.addLine with the entry's client id – Autark answers a
+// repeat with the first to-dos (runtime/tasks/line.ts, tasks/quick.ts byClientId), so a resend after a lost answer makes
+// nothing twice. round() is the one send loop's round: oldest first, one at a time, the first that waits ends it; the
+// bubble runs it again after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
+// Pure Java (relay/Json), so a host test pins it (test/phoneuse/OutboxTest.java).
+// Never: Android classes, logs the words, keeps an entry Autark took, or names an entry whose files are not all there.
+package com.teydralab.autark.android.phoneuse;
+
+import com.teydralab.autark.android.relay.Json;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+final class Outbox {
+    /** One call to Autark over the link standing now. */
+    interface Wire { Object call(String method, Map<String, Object> params) throws Waiting, Refused, InterruptedException; }
+
+    /** No link, no answer in time, or a passing refusal: the entry waits for the next round. */
+    static final class Waiting extends Exception {
+        private static final long serialVersionUID = 1L;
+        Waiting() { super(null, null, false, false); }
+    }
+
+    /** Autark answered that it never takes this (a bad request, not allowed): the entry leaves the outbox. */
+    static final class Refused extends Exception {
+        private static final long serialVersionUID = 1L;
+        Refused(String why) { super(why); }
+    }
+
+    /** A refusal that sending again cannot change (an error code of the PC's WorkforceError); any other waits. */
+    static boolean forGood(String code) { return "bad_request".equals(code) || "forbidden".equals(code); }
+
+    /** What goes into an entry: a file's name for the agent, its type, and its bytes or a file of the app's to move in. */
+    static final class Part {
+        final String name;
+        final String mime;
+        final byte[] bytes;
+        final File file;
+        Part(String name, String mime, byte[] bytes) { this.name = name; this.mime = mime; this.bytes = bytes; this.file = null; }
+        Part(String name, String mime, File file) { this.name = name; this.mime = mime; this.bytes = null; this.file = file; }
+    }
+
+    /** One file of an entry: its name in the entry's folder, its name for the agent, its type, its file id once uploaded. */
+    static final class Item {
+        final String stored;
+        final String name;
+        final String mime;
+        volatile String fileId;
+        Item(String stored, String name, String mime, String fileId) { this.stored = stored; this.name = name; this.mime = mime; this.fileId = fileId; }
+    }
+
+    /** One entry: its folder's name, the client id it goes out with every time, the words, when it was put, its files. */
+    static final class Entry {
+        final String id;
+        final String clientId;
+        final String text;
+        final long at;
+        final List<Item> files;
+        Entry(String id, String clientId, String text, long at, List<Item> files) { this.id = id; this.clientId = clientId; this.text = text; this.at = at; this.files = files; }
+    }
+
+    /** What a round did: the entries Autark took (with tasks.addLine's answer), those it refused (with why), whether one waits. */
+    static final class Round {
+        final List<Entry> sent = new ArrayList<>();
+        final List<Object> results = new ArrayList<>();
+        final List<Entry> refused = new ArrayList<>();
+        final List<String> why = new ArrayList<>();
+        boolean waiting;
+    }
+
+    private static final String ENTRY = "entry.json";
+    private final File folder;
+
+    Outbox(File folder) { this.folder = folder; }
+
+    /** Puts an entry: its files first, entry.json last (an entry never names a file that is not there yet). */
+    synchronized Entry put(String text, List<Part> parts, long now) throws IOException {
+        String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
+        File dir = new File(folder, id);
+        if (!dir.mkdirs()) throw new IOException("no outbox folder");
+        List<Item> files = new ArrayList<>();
+        List<File[]> moved = new ArrayList<>(); // {from, to}: a put that fails moves them back, the draft keeps its files
+        try {
+            for (Part part : parts) {
+                String stored = files.size() + ".bin";
+                File target = new File(dir, stored);
+                if (part.bytes != null) write(target, part.bytes);
+                else if (part.file.renameTo(target)) moved.add(new File[] { part.file, target });
+                else Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                files.add(new Item(stored, part.name, part.mime, null));
+            }
+            Entry entry = new Entry(id, UUID.randomUUID().toString(), text == null ? "" : text, now, files);
+            save(entry);
+            for (Part part : parts) if (part.file != null) part.file.delete(); // a copied one; a moved one is gone already
+            return entry;
+        } catch (IOException | RuntimeException error) {
+            for (File[] move : moved) move[1].renameTo(move[0]);
+            delete(dir);
+            throw error;
+        }
+    }
+
+    /** The entries, oldest first; a folder without entry.json (a put cut off midway) goes. */
+    synchronized List<Entry> entries() {
+        List<Entry> out = new ArrayList<>();
+        File[] dirs = folder.listFiles(File::isDirectory);
+        if (dirs == null) return out;
+        for (File dir : dirs) {
+            Entry entry = read(dir);
+            if (entry == null) delete(dir); else out.add(entry);
+        }
+        out.sort((a, b) -> a.at != b.at ? Long.compare(a.at, b.at) : a.id.compareTo(b.id));
+        return out;
+    }
+
+    synchronized boolean isEmpty() {
+        String[] names = folder.list();
+        return names == null || names.length == 0;
+    }
+
+    synchronized int size() { return entries().size(); }
+
+    /** Autark took the entry (or refused it for good): its folder goes. */
+    synchronized void remove(Entry entry) { delete(new File(folder, entry.id)); }
+
+    /** One round (a worker thread): the entries oldest first, one at a time, until the first that waits. */
+    Round round(Wire wire) throws InterruptedException {
+        Round round = new Round();
+        for (Entry entry : entries()) {
+            try {
+                Object result = deliver(entry, wire);
+                remove(entry);
+                round.sent.add(entry);
+                round.results.add(result);
+            } catch (Refused refused) {
+                remove(entry);
+                round.refused.add(entry);
+                round.why.add(refused.getMessage());
+            } catch (Waiting | IOException | RuntimeException waits) {
+                round.waiting = true;
+                break;
+            }
+        }
+        return round;
+    }
+
+    /** One entry to Autark: every file up once (its id kept), then one tasks.addLine with the entry's client id; its answer. */
+    Object deliver(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
+        List<String[]> attachments = new ArrayList<>();
+        for (Item item : entry.files) {
+            if (item.fileId == null) {
+                File file = new File(new File(folder, entry.id), item.stored);
+                String fileId;
+                try (InputStream in = new FileInputStream(file)) { fileId = store(wire, in, file.length(), item.name, item.mime); }
+                if (fileId == null) throw new Refused("Autark did not take “" + item.name + "”.");
+                item.fileId = fileId;
+                synchronized (this) { save(entry); }
+            }
+            attachments.add(new String[] { item.fileId, item.name });
+        }
+        Object result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments));
+        if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");
+        return result;
+    }
+
+    /** One file up in files.uploadChunk pieces of TodoPost.CHUNK (never whole in memory); its file id from the final answer's FileRef, or null. */
+    static String store(Wire wire, InputStream in, long size, String name, String mime) throws Waiting, Refused, IOException, InterruptedException {
+        int count = TodoPost.chunks(size);
+        String uploadId = TodoPost.uploadId();
+        byte[] piece = new byte[(int) Math.max(1, Math.min(TodoPost.CHUNK, size))];
+        Object stored = null;
+        for (int index = 0; index < count; index++) {
+            int length = readFully(in, piece);
+            stored = wire.call("files.uploadChunk", TodoPost.chunk(uploadId, index, piece, length, index == count - 1, name, mime));
+        }
+        return TodoPost.fileId(stored);
+    }
+
+    /** store() for bytes in memory (a screenshot of the call's draft). */
+    static String store(Wire wire, byte[] bytes, String name, String mime) throws Waiting, Refused, InterruptedException {
+        try { return store(wire, new ByteArrayInputStream(bytes), bytes.length, name, mime); }
+        catch (IOException never) { throw new IllegalStateException(never); }
+    }
+
+    // ------------------------------------------------------------------ entry.json
+
+    private void save(Entry entry) throws IOException {
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (Item item : entry.files) {
+            Map<String, Object> one = Json.map("stored", item.stored, "name", item.name, "mime", item.mime);
+            if (item.fileId != null) one.put("fileId", item.fileId);
+            files.add(one);
+        }
+        File dir = new File(folder, entry.id);
+        File temp = new File(dir, ENTRY + ".tmp");
+        write(temp, Json.write(Json.map("clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files)).getBytes(StandardCharsets.UTF_8));
+        Files.move(temp.toPath(), new File(dir, ENTRY).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    private static Entry read(File dir) {
+        try {
+            Map<String, Object> json = Json.object(new String(Files.readAllBytes(new File(dir, ENTRY).toPath()), StandardCharsets.UTF_8));
+            String clientId = Json.str(json, "clientId");
+            if (clientId == null || clientId.isEmpty()) return null;
+            List<Item> files = new ArrayList<>();
+            if (json.get("files") instanceof List) {
+                for (Object value : (List<?>) json.get("files")) {
+                    if (!(value instanceof Map)) return null;
+                    @SuppressWarnings("unchecked") Map<String, Object> one = (Map<String, Object>) value;
+                    String stored = Json.str(one, "stored");
+                    if (stored == null || !stored.matches("[0-9]{1,3}\\.bin") || !new File(dir, stored).isFile()) return null;
+                    files.add(new Item(stored, String.valueOf(Json.str(one, "name")), String.valueOf(Json.str(one, "mime")), Json.str(one, "fileId")));
+                }
+            }
+            String text = Json.str(json, "text");
+            return new Entry(dir.getName(), clientId, text == null ? "" : text, Json.num(json, "at", 0), files);
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    private static void write(File file, byte[] bytes) throws IOException {
+        try (OutputStream out = new FileOutputStream(file)) { out.write(bytes); }
+    }
+
+    private static int readFully(InputStream in, byte[] into) throws IOException {
+        int filled = 0;
+        while (filled < into.length) {
+            int read = in.read(into, filled, into.length - filled);
+            if (read < 0) break;
+            filled += read;
+        }
+        return filled;
+    }
+
+    private static void delete(File dir) {
+        File[] files = dir.listFiles();
+        if (files != null) for (File file : files) file.delete();
+        dir.delete();
+    }
+}

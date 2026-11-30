@@ -2624,9 +2624,15 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
     * Dictation (`phoneuse/Dictation.java`, Einfach-Runde 29.11.2026 – the bubble had said "not connected to your PC"
       and the recording was gone): each piece is heard by the person's plan from the phone first (`PlanHearing`, its
       login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder), else by the
-      PC. A piece neither hears waits in `HeldAudio` (later ones behind it, so the words keep their order); the bubble
-      hears it again by itself (15 s doubling to 2 min) and appends its words, and what still waits at Send goes along
-      as WAV attachments the PC hears. No take is cut short or thrown away for a missing PC.
+      PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
+      what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
+      No take is cut short or thrown away for a missing PC.
+    * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's
+      files (`bubble-outbox/<entry>/entry.json` with a fixed client id, the text, the files beside it) and the dot shows
+      a clock; one send loop uploads each file once (`files.uploadChunk`, the id kept in entry.json) and sends one
+      `tasks.addLine` – again after `Again.againIn(tries, Again.SEND)` and whenever the link stands again; a resend
+      makes nothing twice (the runtime answers a known client id with the first to-dos). No ping before a send: a call
+      without an answer in time drops the socket so it connects anew.
     * The call runs in the bubble with no app (`phoneuse/BubbleCall.java`): SpeechRecognizer → first line via
       `tasks.quickCreate` (routing) → `calls.start` in the agent's direct chat → lines as `messages.send` with speech
       meta → agent rows of `chat:<id>` over `UseLink` read by `PhoneSpeech`.

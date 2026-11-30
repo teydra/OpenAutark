@@ -50,7 +50,7 @@ public final class AgainTest {
         long[] front = { 500, 1_000, 2_000, 2_000, 2_000 };
         for (int tries = 1; tries <= front.length; tries++) check(Again.againIn(tries, Again.FRONT) == front[tries - 1], "FRONT try " + tries);
         check(phone.contains("front ? com.teydralab.autark.android.phoneuse.Again.FRONT : com.teydralab.autark.android.phoneuse.Again.LINK"), "PhoneConnection waits FRONT in front, LINK behind");
-        check(button.contains("Again.againIn(heldTries, Again.SEND)") && !button.contains("HELD_FIRST_MS") && !button.contains("HELD_MAX_MS"), "held audio waits the SEND pace");
+        check(button.contains("Again.againIn(outboxTries, Again.SEND)") && !button.contains("HELD_FIRST_MS") && !button.contains("HELD_MAX_MS"), "the bubble's outbox waits the SEND pace");
         System.out.println(assertions + " waiting-rule assertions passed.");
     }
 

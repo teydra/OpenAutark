@@ -1,6 +1,6 @@
-// Owns: host checks of HeldAudio (Einfach-Runde 29.11.2026): the pieces nobody could hear wait in the order they were
-// spoken, a piece is heard only when none before it waits, heard pieces leave and unheard ones stay, drop is by identity,
-// and two hearings never hear one piece twice. Never: the network or a real hearer (fakes).
+// Owns: host checks of HeldAudio, a take's queue (Einfach-Runde 29.11.2026): the pieces nobody could hear wait in the order
+// they were spoken, a piece is heard only when none before it waits, heard pieces leave and unheard ones stay, and two
+// hearings never hear one piece twice. Never: the network or a real hearer (fakes).
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
@@ -24,8 +24,6 @@ public final class HeldAudioTest {
         order();
         before();
         leaving();
-        dropping();
-        adding();
         concurrent();
         System.out.println("HeldAudioTest: " + assertions + " assertions passed");
     }
@@ -83,33 +81,6 @@ public final class HeldAudioTest {
         kept.add(a);
         try { kept.hear((bytes, before) -> { throw new InterruptedException(); }, ""); check(false, "interrupt passes"); }
         catch (InterruptedException expected) { check(kept.size() == 1, "an interrupted piece stays"); }
-    }
-
-    private static void dropping() {
-        HeldAudio held = new HeldAudio();
-        byte[] a = wav(1), twin = wav(1), b = wav(2);
-        held.add(a); held.add(b);
-        held.drop(List.of(twin));
-        check(held.size() == 2, "an equal but other array is not dropped (identity)");
-        held.drop(List.of(a));
-        List<byte[]> left = held.wavs();
-        check(left.size() == 1 && left.get(0) == b, "the dropped one is gone, the other stays");
-        held.drop(List.of(a));
-        check(held.size() == 1, "dropping twice drops nothing more");
-    }
-
-    private static void adding() throws Exception {
-        HeldAudio first = new HeldAudio(), second = new HeldAudio();
-        byte[] a = wav(1), b = wav(2), c = wav(3);
-        first.add(a);
-        second.add(b); second.add(c);
-        first.addAll(second);
-        List<byte[]> all = first.wavs();
-        check(all.size() == 3 && all.get(0) == a && all.get(1) == b && all.get(2) == c, "the other's pieces follow after this one's");
-        check(second.size() == 2, "the other keeps its pieces too");
-        first.addAll(first);
-        first.addAll(null);
-        check(first.size() == 3, "itself and null add nothing");
     }
 
     private static void concurrent() throws Exception {
