@@ -179,17 +179,6 @@ export class MessageRepo {
     return row ? toMessage(row) : undefined;
   }
 
-  /** B-078: a thread's replies – finished, non-silent lines that are no status line – and the author of the newest. */
-  replies(conversationId: string): { count: number; authorId?: string } {
-    const where = `conversation_id = ? AND silent = 0 AND kind != 'status' AND state != 'streaming'`;
-    const row = this.db.get<{ n: number; last: string | null }>(
-      `SELECT COUNT(*) AS n, (SELECT author_id FROM messages WHERE ${where} ORDER BY seq DESC LIMIT 1) AS last FROM messages WHERE ${where}`,
-      [conversationId, conversationId],
-    );
-    const count = Number(row?.n ?? 0);
-    return row?.last ? { count, authorId: String(row.last) } : { count };
-  }
-
   /** Streaming rows of this PC (no run, or a run in its own journal) – a synced row of another PC's run is that PC's to end (B-075). */
   streaming(): Message[] {
     return this.db.all<Row>(`SELECT * FROM messages WHERE state = 'streaming' AND (run_id IS NULL OR run_id IN (SELECT id FROM runs))`).map(toMessage);

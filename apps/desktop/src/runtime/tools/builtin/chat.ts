@@ -114,7 +114,7 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
 
 const listChats = defineTool<{ search?: string }>({
   name: 'chat.list',
-  description: "Lists the chats I am in with id, title, members and open tasks. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above; thread: it answers one message.",
+  description: "Lists the chats I am in with id, title, members and open tasks. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above.",
   inputSchema: { type: 'object', properties: { search: { type: 'string', description: 'Words of the title.' } }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -123,8 +123,8 @@ const listChats = defineTool<{ search?: string }>({
     const chats = ctx.services.chats.list({ forMember: ctx.agent.id, search: args.search, includeHidden: true });
     return json(chats.slice(0, 100).map((chat) => ({
       id: chat.id, title: viewTitle(ctx, chat, chat.members), lastSeq: chat.lastSeq, openTasks: chat.openTasks,
-      // B-078: the chat tree I build with chat.update parentId and chat.thread.
-      ...(chat.settings.parentId ? { parentId: chat.settings.parentId } : {}), ...(chat.settings.anchorId ? { thread: true } : {}),
+      // B-078: the chat tree I build with chat.update parentId.
+      ...(chat.settings.parentId ? { parentId: chat.settings.parentId } : {}),
       // K1: "direct" only for the agent's own default 1:1 – one others' default it joined is not.
       ...(chat.archivedAt !== undefined ? { archived: true } : {}), ...(directPair(chat.settings, chat.members.filter((member) => !member.leftAt))?.includes(ctx.agent.id) ? { direct: true } : {}),
       members: chat.members.filter((member) => !member.leftAt).map((member) => (member.memberId === HUMAN_ID ? 'human' : `${authorName(ctx, member.memberId)} (${member.memberId})`)),

@@ -76,6 +76,14 @@ export function isId(value: unknown, prefix?: IdPrefix): value is string {
   return Boolean(match && (!prefix || match[1] === prefix));
 }
 
+/**
+ * A task's id written in text (rebuild tasks P6): "I started task_ab12cd34", a wait "after task_…". It finds candidates only –
+ * whether one is a task is the task store's answer (the chat draws a chip only for a task that exists, ui/tasks/task-refs.ts;
+ * a wait checks each). The stamps `u.d.c` of the identity plan join here when tasks get them: one place. Global: use it
+ * with match/matchAll/replace only.
+ */
+export const TASK_REF = /\btask_[0-9a-z]{8,40}\b/g;
+
 /** The fixed member id of the human owner (the CEO). */
 export const HUMAN_ID = 'human';
 /** Author id used for system/status lines. */

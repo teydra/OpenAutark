@@ -17,7 +17,7 @@ import { isPersonId } from '../../../shared/model/people.ts';
 import { UNFINISHED, type Task, type TaskView } from '../../../shared/model/tasks.ts';
 import { findTimes, wallOf } from '../../../shared/text/when.ts';
 import { nameOf } from '../../tasks/give.ts';
-import { LINE_ELSEWHERE, readQuote, threadEvent, threadOf, type KeptQuote } from '../../tasks/thread.ts';
+import { keepLine } from '../../tasks/thread.ts';
 import { personalAssistant } from '../../day/assistant.ts';
 import { dayName, dueText, profileZone } from '../../context/time.ts';
 import { isQuest, ownerOf, personLineOf, personLinesOf } from '../../context/quest-text.ts';
@@ -174,15 +174,6 @@ export function startedBy(ctx: ToolContext): string | undefined {
   return author && isPerson(author) ? author : undefined;
 }
 
-/** Every person of task `taskId`'s room (made now; a part's: its top task's) reads the line `quote` names where it was written (tasks/thread.ts readQuote). */
-function threadReads(ctx: ToolContext, taskId: string, quote: KeptQuote): boolean {
-  const s = ctx.services;
-  try {
-    const room = threadOf(s, taskId).id;
-    return readQuote(s, s.chats.members(room).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId), quote);
-  } catch { return false; }
-}
-
 /**
  * The person's line this turn took, kept as a quoted entry in the new task's thread (a quiet line linked to the
  * original): whole when every person of that thread reads the chat it was written in, else only its link – its words
@@ -191,8 +182,5 @@ function threadReads(ctx: ToolContext, taskId: string, quote: KeptQuote): boolea
  */
 export function keepPersonLine(ctx: ToolContext, taskId: string): void {
   const line = personLineOf(ctx.services, ctx.agent.id, ctx.conversationId);
-  if (!line) return;
-  const quote: KeptQuote = { conversationId: line.conversationId, messageId: line.id, seq: line.seq, authorId: line.authorId, at: line.createdAt };
-  const text = threadReads(ctx, taskId, quote) ? line.body : LINE_ELSEWHERE;
-  threadEvent(ctx.services, taskId, { type: 'note', text, details: { taskId, quote } }, line.authorId);
+  if (line) keepLine(ctx.services, taskId, line); // tasks/thread.ts: whole, or only its link
 }

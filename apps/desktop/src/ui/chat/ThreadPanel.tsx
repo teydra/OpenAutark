@@ -1,10 +1,9 @@
-// A thread in the chat's side panel (B-078): the message it answers as a quote line on top, then the thread's own
-// message list and composer – the same components as the chat column, for the thread's id – centred in the panel
-// like the chat column (it is a chat-column container, chat.css). Loads the thread's newest page when it opens, keeps
-// the thread's event topic subscribed while it shows and marks it read. Quests 20.11.2026: the same panel is a task's
-// own thread in its detail (TaskThread.tsx – no quote there, the slim composer line), with the live bar of whoever works
-// in it above the composer.
-// Owns: the thread panel's content. Never: the panel frame (ChatSidePanel.tsx, TaskThread.tsx) or what a thread is (threads.ts).
+// A task's room as a column (Quests 20.11.2026; B-078 made it for message threads, which rebuild tasks P6 removed): the room's
+// own message list and composer – the same components as the chat column, for the room's id – centred like the chat column
+// (it is a chat-column container, chat.css), with the live bar of whoever works in it above the composer. Loads the room's
+// newest page when it opens, keeps its event topic subscribed while it shows and marks it read. Used by the task's view
+// (TaskThread.tsx, the slim composer line).
+// Owns: the room column's content. Never: the frame around it (TaskThread.tsx) or what a task's room is (threads.ts).
 
 import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
@@ -15,7 +14,6 @@ import { toastError } from '../lib/toasts.ts';
 import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
 import { LiveBar } from './LiveBar.tsx';
-import { ReplyQuote } from './ReplyQuote.tsx';
 
 export function ThreadPanel(props: { threadId: string; slim?: boolean }) {
   const { threadId } = props;
@@ -46,10 +44,8 @@ export function ThreadPanel(props: { threadId: string; slim?: boolean }) {
   }, [threadId, lastSeq, thread?.unread]);
 
   if (!thread) return <div class="chat-missing">{gone.value ? <EmptyState>This thread is no longer available.</EmptyState> : <Spinner />}</div>;
-  const { parentId, anchorId } = thread.settings;
   return (
     <section class="chat-column thread-column" aria-label="Thread">
-      {parentId && anchorId && <div class="thread-anchor"><ReplyQuote conversationId={parentId} messageId={anchorId} /></div>}
       <MessageList conversationId={threadId} loading={loading.value && !list.value.length} />
       <LiveBar chat={thread} />
       <Composer chat={thread} slim={props.slim} />

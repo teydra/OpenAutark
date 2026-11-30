@@ -138,7 +138,7 @@ export class HumanTodos {
     if (task && approval) return this.answerApproval(task, approval, approvalAnswer(input.answer, declineFrom(input, task) !== undefined));
     const messageId = input.messageId ?? task?.messageId;
     const message = messageId ? s.chats.message(messageId) : undefined;
-    const conversationId = task?.conversationId ?? message?.conversationId; // B-054: none for a chat-free to-do
+    const conversationId = message?.conversationId ?? task?.conversationId; // the message's own chat (P6); B-054: none for a chat-free to-do
     if (!task && !message) throw new WorkforceError('not_found', 'Message not found.');
     const block = task?.widget;
     const blockKey = typeof block?.id === 'string' && block.id ? block.id

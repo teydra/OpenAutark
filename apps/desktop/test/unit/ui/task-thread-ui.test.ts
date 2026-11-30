@@ -1,6 +1,7 @@
-// Per-task threads in the window (Quests round 20.11.2026; src/ui/chat/threads.ts, src/ui/lib/router.ts roomOpensTask): a
-// task's own thread (its id is the task's; the runtime marks it 	ask – rebuild tasks P1, never the id's form) is a thread
-// like a message's – one isThread check keeps both out of every list (here: the chat list's nesting and "Share in chat"); a
+// Task rooms in the window (Quests round 20.11.2026; src/ui/chat/threads.ts, src/ui/lib/router.ts roomOpensTask): a task's
+// room (its id is the task's; the runtime marks it `task` – rebuild tasks P1, never the id's form) is in no list – one
+// isTaskRoom check keeps it out (here: the chat list's nesting and "Share in chat"; rebuild tasks P6: message threads are gone,
+// a former one is a sub-chat, a row like any other); a
 // chat route to it (from a search hit or a notification tap) opens the task once the store knows it is one; its unread lines are a dot on the task (hasThreadNews), read from the store's
 // summary once the store holds the thread.
 // Owns: these assertions. Never: renders (TaskThread.tsx is placed and checked with the new Tasks page).
@@ -8,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
-import { hasThreadNews, isThread } from '../../../src/ui/chat/threads.ts';
+import { hasThreadNews, isTaskRoom } from '../../../src/ui/chat/threads.ts';
 import { nestChats } from '../../../src/ui/chat/list-order.ts';
 import { shareChats } from '../../../src/ui/workspace/share-tab.ts';
 import { parseRoute, roomOpensTask } from '../../../src/ui/lib/router.ts';
@@ -24,12 +25,11 @@ function chat(id: string, extra: Partial<ConversationSummary> = {}): Conversatio
   } as ConversationSummary;
 }
 
-test('isThread: a message\'s thread and a task\'s own thread – never a plain chat', () => {
-  assert.equal(isThread(chat(TASK, { task: true })), true);
-  assert.equal(isThread(chat('task_ab12cd34')), false, 'an id that only looks like a task\'s is a chat');
-  assert.equal(isThread(chat('ch_ab12cd34', { settings: { parentId: 'ch_zz12cd34', anchorId: 'msg_1' } })), true);
-  assert.equal(isThread(chat('ch_ab12cd34')), false);
-  assert.equal(isThread(chat('ch_ab12cd34', { settings: { parentId: 'ch_zz12cd34' } })), false, 'a sub-chat is a row');
+test('isTaskRoom: a task\'s room – never a plain chat or a sub-chat', () => {
+  assert.equal(isTaskRoom(chat(TASK, { task: true })), true);
+  assert.equal(isTaskRoom(chat('task_ab12cd34')), false, 'an id that only looks like a task\'s is a chat');
+  assert.equal(isTaskRoom(chat('ch_ab12cd34')), false);
+  assert.equal(isTaskRoom(chat('ch_ab12cd34', { settings: { parentId: 'ch_zz12cd34' } })), false, 'a sub-chat (a former thread too) is a row');
 });
 
 test('a task\'s thread is in no list: not a row of the chat list, nowhere to share a page', () => {

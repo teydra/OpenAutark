@@ -7,8 +7,9 @@
 // the draft's level (a second pick sets it back to normal, the tick shows it).
 // 16.11.2026: "/feedback text" sends the report like the feedback menu's Send – this device writes its own row (ui/feedback/report.ts,
 // Einfach-Runde 29.11.2026) – with one status-line toast (its report number, or that it waits and goes by itself).
-// Quests 20.11.2026: "/todo text" is the Tasks page's input line (tasks.quickCreate – the one intake): the text stands at
-// once as the person's to-do and their assistant sorts it.
+// Quests 20.11.2026: "/todo text" is the Tasks page's input line – rebuild tasks P7: through the one task door itself
+// (tasks.addLine, from this chat: the task's origin), so it stands where the door's own default sends a line; one toast names
+// the task and who got it (message-task.ts receiverName), Open shows it.
 // Owns: the command list, their effects and the level entries. Never: free-text interpretation (agents do).
 
 import type { MethodName } from '../../../shared/api/methods.ts';
@@ -23,6 +24,7 @@ import { submitEntry, textEntry } from '../../feedback/report.ts';
 import { errorText } from '../../lib/rpc.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
+import { receiverName } from '../message-task.ts';
 
 /** What the Send entries do (the Plus menu and the Send button's right-click menu share them). */
 export interface SendActions {
@@ -60,7 +62,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'model', hint: 'Choose model', needs: ['chats.update'] },
   { name: 'important', hint: 'Mark as important', needs: ['messages.send'] },
   { name: 'silent', hint: 'Send without notifying', needs: ['messages.send'] },
-  { name: 'todo', hint: 'Add to your tasks', needs: ['tasks.quickCreate'] },
+  { name: 'todo', hint: 'Add to your tasks', needs: ['tasks.addLine'] },
   { name: 'feedback', hint: 'Report a bug or idea', needs: ['feedback.status'] }, // every device sends its own report
 ];
 
@@ -129,8 +131,9 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
     case 'todo':
       if (!arg) return false;
       try {
-        await rpc.call('tasks.quickCreate', { text: arg, clientId: newId('up') });
-        pushToast({ title: 'Added to your tasks' }, 3000);
+        const result = await rpc.call('tasks.addLine', { text: arg, clientId: newId('up'), from: { chat: chat.id } });
+        const task = result.tasks[0];
+        if (task) pushToast({ title: `✓ Task → ${receiverName(result)}`, body: task.title, taskId: task.id, tone: 'info' });
         return true;
       } catch (error) { toastError(error); return false; }
     case 'feedback':

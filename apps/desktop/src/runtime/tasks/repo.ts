@@ -261,12 +261,14 @@ export class TaskRepo {
 
   /**
    * An open human to-do anchored to a block id in a chat (block "id" replaces earlier ones) – only one the same author
-   * created: another agent's block with that id never replaces it.
+   * created: another agent's block with that id never replaces it. Rebuild tasks P6: the chat is its message's own (a block
+   * to-do is found by its message, never by a chat it carries).
    */
   openByBlockId(conversationId: string, blockId: string, createdBy: string): Task | undefined {
     const row = this.db.get<Row>(
-      `SELECT * FROM tasks WHERE conversation_id = ? AND assignee_kind = 'human' AND ${UNFINISHED_SQL}
-       AND json_extract(widget, '$.id') = ? AND created_by = ? ORDER BY created_at DESC LIMIT 1`,
+      `SELECT t.* FROM tasks t JOIN messages m ON m.id = t.message_id
+       WHERE m.conversation_id = ? AND t.assignee_kind = 'human' AND t.${UNFINISHED_SQL}
+       AND json_extract(t.widget, '$.id') = ? AND t.created_by = ? ORDER BY t.created_at DESC LIMIT 1`,
       [conversationId, blockId, createdBy],
     );
     return row ? toTask(row) : undefined;

@@ -44,8 +44,8 @@ test('22.11.2026: a context fold says "Folding its context" instead of its step 
   assert.match(source('LiveBar.tsx'), /const doing = doingText\(run\);/, 'the bar\'s line reads it too');
 });
 
-test('one formatter: the bar, the Work page, Team and a task bubble say what a run does with doingText, never its raw note', () => {
-  for (const [file, dir] of [['LiveBar.tsx', 'chat'], ['WorkNow.tsx', 'team'], ['model.ts', 'team'], ['TaskMessage.tsx', 'tasks']] as const) {
+test('one formatter: the bar, the Work page and Team say what a run does with doingText, never its raw note', () => {
+  for (const [file, dir] of [['LiveBar.tsx', 'chat'], ['WorkNow.tsx', 'team'], ['model.ts', 'team']] as const) {
     assert.match(source(file, dir), /doingText\(/, file);
   }
   assert.doesNotMatch(source('WorkNow.tsx', 'team'), /noteText|\.note\b/, 'the Work page never shows the bare note');

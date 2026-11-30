@@ -1,19 +1,18 @@
-// B-078 agent tools for sub-chats and threads (chat.update parentId, tools/builtin/chat-tree.ts, chat-rooms.ts chat.create
-// parent): an agent puts a chat it is in under another one and back on top, opens the thread on a #seq or a message id (one per message),
-// gets a first-person refusal it can act on, and chat.create takes a parent; the tool texts speak as the agent.
+// B-078 agent tools for sub-chats (chat.update parentId, chat-rooms.ts chat.create parent): an agent puts a chat it is in under
+// another one and back on top, gets a first-person refusal it can act on, and chat.create takes a parent; the tool texts speak
+// as the agent. Rebuild tasks P6: message threads are gone – no chat.thread tool.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { chatTreeTools } from '../../../src/runtime/tools/builtin/chat-tree.ts';
 import { chatUpdateTools } from '../../../src/runtime/tools/builtin/chat-update.ts';
 import { chatRoomTools } from '../../../src/runtime/tools/builtin/chat-rooms.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 
-const TOOLS: ToolDef[] = [...chatTreeTools, ...chatUpdateTools, ...chatRoomTools];
+const TOOLS: ToolDef[] = [...chatUpdateTools, ...chatRoomTools];
 
 function setup() {
   const h = harness();
@@ -48,16 +47,11 @@ test('chat.update parentId: under a chat I am in and back on top; refusals in my
   assert.equal((await h.run('chat.update', { chatId: main.id, parentId: side.id }, h.ctx('ag_ben'))).failed, true, 'Ben is not in Venue');
 });
 
-test('chat.thread: on a #seq or a message id, one per message; chat.create takes a parent', async () => {
+test('chat.create takes a parent; no chat.thread tool is offered', async () => {
   const h = setup();
   const main = h.chats.create({ title: 'Launch', agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID });
-  const line = h.chats.send({ conversationId: main.id, body: 'Book the venue for Friday', authorId: HUMAN_ID, authorKind: 'human' });
-  const bySeq = await h.run('chat.thread', { seq: line.seq }, h.ctx('ag_ava', main.id));
-  assert.equal(bySeq.failed, false, bySeq.text);
-  assert.equal((await h.run('chat.thread', { messageId: line.id }, h.ctx('ag_ben'))).data.chatId, bySeq.data.chatId, 'one thread per message');
-  assert.equal(bySeq.data.parentId, main.id);
-  assert.match((await h.run('chat.thread', { seq: 99 }, h.ctx('ag_ava', main.id))).text, /No message #99/);
-  assert.match((await h.run('chat.thread', {}, h.ctx('ag_ava', main.id))).text, /Name the message/);
+  const { builtinTools } = await import('../../../src/runtime/tools/builtin/index.ts');
+  assert.equal(builtinTools({} as never).some((tool) => tool.name === 'chat.thread'), false, 'message threads are gone');
 
   const sub = await h.run('chat.create', { title: 'Catering', members: ['ag_ben'], parent: main.id });
   assert.equal(sub.failed, false, sub.text);
@@ -67,7 +61,7 @@ test('chat.thread: on a #seq or a message id, one per message; chat.create takes
 });
 
 test('the tool texts speak as the agent and say what each chat kind is for', () => {
-  for (const name of ['chat.update', 'chat.thread', 'chat.create', 'chat.direct']) {
+  for (const name of ['chat.update', 'chat.create', 'chat.direct']) {
     const description = TOOLS.find((item) => item.name === name)!.description;
     assert.match(description, /\bI\b|\bMy\b/, `${name} speaks as me`);
     assert.doesNotMatch(description, /\b(may|allowed|only if|must)\b/i, `${name}: no permission language`);

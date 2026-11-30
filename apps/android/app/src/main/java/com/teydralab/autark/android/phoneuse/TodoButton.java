@@ -21,8 +21,10 @@
 // "the PC", the company is a set of equal devices). Send, and the dot's hold quick send: every shot goes up (files.upload),
 // so does dictated audio nobody heard yet, every file of the plus menu in pieces (files.uploadChunk), and one
 // tasks.addLine carries the text (with the lock-screen note and the no-screenshot note when they apply), the files
-// {fileId, name} and the post's client id (BubbleChat; the same on every retry); ✓, a toast says "Sent to <assistant>"
-// when Autark names one (assistantId, agents.get), else "Added as a task", then empty and back to the dot; a result with
+// {fileId, name}, the post's client id (BubbleChat; the same on every retry – the task stands under it, so a resend answers
+// that task) and `from: "phone"` (rebuild tasks P7: the task's origin; a PC from before it gets the send once more without
+// it); ✓, a toast names the task and who got it – "✓ Task “…” → Mia": its agent owner, else the assistant that sorts it
+// (BubbleChat.receiverId, agents.get), else "✓ Task “…” added" – then empty and back to the dot; a result with
 // every title in `failed` is a failure the panel says. No chat is looked up for a send. Call (owner 19.11.2026:
 // without the app coming up): the panel folds to the dot and the call runs in the bubble (BubbleCall) – in that same
 // chat with its agent (the draft's shots go there first as a silent line), the dot
@@ -1867,7 +1869,8 @@ final class TodoButton {
      *  nobody heard yet (`voice`: Autark hears it there), then one tasks.addLine with the words, the files and the post's
      *  client id. Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE
      *  (BubbleLock); without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a
-     *  to-do of their own. {assistantId or null, its name or null}; Failed with a line for the person when no task came of it. */
+     *  to-do of their own. {who got it or null, its name or null, the task's title or null}; Failed with a line for the person
+     *  when no task came of it. */
     private String[] deliver(UseLink link, String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice, String choice, boolean wasLocked) throws Failed, InterruptedException {
         if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(german ? "Nicht gesendet – die Blase ist auf dem Sperrbildschirm aus." : "Not sent – the bubble is off on the lock screen.");
         if (link == null) throw new Unreachable(german ? "Gerade nicht mit Autark verbunden." : UseLink.UNLINKED);
@@ -1884,10 +1887,15 @@ final class TodoButton {
         if (currentPage == null && Build.VERSION.SDK_INT < 30) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
         // text '' with files is fine (one to-do named after the file); when no line stands tasks.addLine throws its first error,
         // which answer() turns into Failed/Unreachable like any call; some standing lines come back in `tasks`, the rest in `failed`
-        Object result = answer(link, "tasks.addLine", BubbleChat.addLine(body, from.clientId(), attachments));
+        Object result;
+        try { result = answer(link, "tasks.addLine", BubbleChat.addLine(body, from.clientId(), attachments)); }
+        catch (Failed refused) { // a PC from before rebuild tasks P7 does not know `from`: the same send once more without it
+            if (!BubbleChat.olderPc(refused.getMessage())) throw refused;
+            result = answer(link, "tasks.addLine", BubbleChat.addLineAsBefore(body, from.clientId(), attachments));
+        }
         if (BubbleChat.allFailed(result)) throw new Failed(german ? "Nicht gesendet – Autark konnte keine Aufgabe anlegen." : "Not sent – Autark could not add the task.");
-        String assistant = BubbleChat.assistantId(result);
-        return new String[] { assistant, assistant == null ? null : agentName(link, assistant) };
+        String receiver = BubbleChat.receiverId(result); // the door's own default receiver (rebuild tasks P5/P7): its owner, else the assistant
+        return new String[] { receiver, receiver == null ? null : agentName(link, receiver), BubbleChat.taskTitle(result) };
     }
 
     /** The chat the person used last and its agent {chatId, agentId}, for the call in the bubble only (a send is a task, no
@@ -1970,10 +1978,9 @@ final class TodoButton {
         catch (UseLink.Refused unnamed) { return null; }
     }
 
-    /** Who took it, in one short line (a toast over the app the person is in): ✓ and the assistant's name when Autark gave one. */
+    /** Which task and who took it, in one short line (a toast over the app the person is in): "✓ Aufgabe „…“ → Mia" (BubbleChat.sentLine). */
     private void sentTo(String[] taken) {
-        String name = taken == null ? null : taken[1];
-        String line = name == null ? (german ? "✓ Als Aufgabe angelegt" : "✓ Added as a task") : (german ? "✓ An " + name + " gesendet" : "✓ Sent to " + name);
+        String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1], german);
         Toast.makeText(service, line, Toast.LENGTH_SHORT).show();
     }
 

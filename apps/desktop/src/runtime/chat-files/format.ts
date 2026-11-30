@@ -40,8 +40,8 @@ export interface ChatFile {
   createdBy: string;
   createdAt: number;
   archivedAt?: number;
-  /** B-078: parentId – the chat it sits under, anchorId – the message a thread answers. */
-  settings: { direct?: true; hiddenFromList?: true; parentId?: string; anchorId?: string };
+  /** B-078: parentId – the chat it sits under (a file written before rebuild tasks P6 may still carry a thread's anchorId: read past). */
+  settings: { direct?: true; hiddenFromList?: true; parentId?: string };
   /** Every member, those who left too (`leftAt`). */
   members: ChatFileMember[];
   origin: { deviceId?: string };
@@ -111,7 +111,6 @@ export function chatFile(s: Pick<RuntimeServices, 'chats' | 'db'> & Partial<Pick
       ...(chat.settings.direct ? { direct: true as const } : {}),
       ...(chat.settings.hiddenFromList ? { hiddenFromList: true as const } : {}),
       ...(chat.settings.parentId ? { parentId: chat.settings.parentId } : {}),
-      ...(chat.settings.anchorId ? { anchorId: chat.settings.anchorId } : {}),
     },
     members: all.map((member) => ({
       id: member.memberId, kind: member.kind, name: nameOf(member.memberId), role: member.role, joinedAt: member.joinedAt,

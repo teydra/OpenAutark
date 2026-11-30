@@ -99,7 +99,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "chats.markRead": {"params":"{ id: string; seq: number }"},
   "chats.members": {"params":"{ id: string; add?: string[]; remove?: string[]; lead?: string }"},
   "chats.search": {"params":"{ text: string; conversationId?: string; limit?: number }"},
-  "chats.thread": {"params":"{ messageId: string } | { taskId: string }","note":"the thread on a message – found, or opened now with its chat's members (runtime/chat/children.ts); with `taskId` the task's room, whose id is the task's – a part's is its top task's (one log per task, runtime/tasks/thread.ts)."},
+  "chats.thread": {"params":"{ taskId: string }","note":"Quests 20.11.2026 ('chat'): a task's room, whose id is the task's – a part's is its top task's (one log per task, runtime/tasks/thread.ts); found, or made now. Rebuild tasks P6: no message threads."},
   "chats.threadNews": {"params":"void","note":"Quests 20.11.2026 ('chat'): the tasks whose thread holds lines the caller has not read – the dot on a task."},
   "chats.unarchive": {"params":"{ id: string }","note":"the chat comes back into the list (archiving only hides it; its agents keep working)."},
   "chats.update": {"params":"{ id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }"},
@@ -308,7 +308,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
 };
 
 export const TYPE_DOCS: Record<string, string> = {
-  "AddLineParams": "interface AddLineParams { text: string; clientId: string; attachments?: Array<{ fileId: string; name?: string }>; quest?: string; target?: QuickTaskTarget; private?: boolean; slotAt?: number; picked?: string; dropped?: string[]; }",
+  "AddLineParams": "interface AddLineParams { text: string; clientId: string; attachments?: Array<{ fileId: string; name?: string }>; quest?: string; target?: QuickTaskTarget; private?: boolean; slotAt?: number; picked?: string; dropped?: string[]; from?: LineFrom; }",
   "Agent": "interface Agent { id: string; name: string; role: string; avatar: Avatar; spaceId?: string; managerId?: string; team?: string; mode: string; skills: string[]; modelPolicy: ModelPolicy; deviceId?: string; homes?: string[]; status: AgentStatus; template?: string; voice?: string; createdBy: string; createdAt: number; updatedAt: number; archivedAt?: number; }",
   "AgentStatus": "type AgentStatus = 'idle' | 'paused'",
   "Allow": "type Allow = 'yes' | 'ask'",
@@ -334,7 +334,7 @@ export const TYPE_DOCS: Record<string, string> = {
   "CompanyStart": "type CompanyStart = 'new' | 'join'",
   "CompanyToolCall": "interface CompanyToolCall { name: string; args?: Record<string, unknown>; agentId: string; agentName?: string; runId: string; mode?: string; from?: string; }",
   "ConnectTelegramInput": "interface ConnectTelegramInput { conversationId: string; botToken?: string; secretId?: string; externalChatId: string; }",
-  "ConversationSettings": "interface ConversationSettings { notifications?: NotificationLevel; sound?: boolean; models?: Record<string, string>; efforts?: Record<string, string>; mode?: string; image?: string; hiddenFromList?: boolean; system?: SystemChat; } & interface ConversationSettings { namedBy?: string; replyModes?: Record<string, ReplyMode>; } & interface ConversationSettings { direct?: boolean; directPair?: [string, string]; } & interface ConversationSettings { parentId?: string; anchorId?: string; } & interface ConversationSettings { modelHints?: Record<string, string>; temperatures?: Record<string, number>; suggestedAt?: Record<string, number>; } & interface ConversationSettings { history?: 'join' | 'full'; peopleChat?: boolean; }",
+  "ConversationSettings": "interface ConversationSettings { notifications?: NotificationLevel; sound?: boolean; models?: Record<string, string>; efforts?: Record<string, string>; mode?: string; image?: string; hiddenFromList?: boolean; system?: SystemChat; } & interface ConversationSettings { namedBy?: string; replyModes?: Record<string, ReplyMode>; } & interface ConversationSettings { direct?: boolean; directPair?: [string, string]; } & interface ConversationSettings { parentId?: string; } & interface ConversationSettings { modelHints?: Record<string, string>; temperatures?: Record<string, number>; suggestedAt?: Record<string, number>; } & interface ConversationSettings { history?: 'join' | 'full'; peopleChat?: boolean; }",
   "CreateTaskInput": "interface CreateTaskInput { conversationId?: string; origin?: Origin; spaceId?: string; kind?: TaskKind; title: string; notes?: string; plan?: string[]; checklist?: ChecklistItem[]; item?: { of: string; id: string }; again?: string; waitingOn?: Omit<TaskWait, 'since'>; assignedBy?: string; assigneeKind?: AssigneeKind; assigneeId?: string; at?: number; minutes?: number; priority?: Task['priority']; doneWhen?: string; dependsOn?: string[]; parentId?: string; widget?: UiBlock; clientId?: string; files?: Attachment[]; private?: boolean; }",
   "DaySettings": "interface DaySettings { workStart: string; workEnd: string; bufferMin: number; planAt: string; aiHelps: boolean; }",
   "DeviceSettings": "interface DeviceSettings { peer: 'lan' | 'tailscale' | 'off'; peerPort: number; findable?: boolean; relay?: string; rtc?: boolean; stun?: string[]; wakeHelper?: boolean; }",
@@ -346,6 +346,8 @@ export const TYPE_DOCS: Record<string, string> = {
   "FileScope": "type FileScope = 'all' | 'chosen'",
   "LibrarySettings": "interface LibrarySettings { publish: boolean; }",
   "LifecycleSettings": "interface LifecycleSettings { retention?: Partial<RetentionSettings>; }",
+  "LineDevice": "type LineDevice = (typeof LINE_DEVICES)[number]",
+  "LineFrom": "type LineFrom = LineDevice | { chat: string } | { message: string }",
   "MarkAlt": "interface MarkAlt { t: string; pct: number }",
   "MediaFilter": "interface MediaFilter { conversationId?: string; fileIds?: string[]; kind?: MediaKind; text?: string; limit?: number; }",
   "MediaKind": "type MediaKind = 'image' | 'audio' | 'video' | 'document' | 'other'",

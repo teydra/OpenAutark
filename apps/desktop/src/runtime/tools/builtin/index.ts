@@ -34,7 +34,6 @@ import { splitTools } from './agents-split.ts';
 import { vectorTools } from './vector-search.ts';
 import { contextTools } from './context.ts';
 import { spendTools } from './spend.ts';
-import { chatTreeTools } from './chat-tree.ts';
 import { libraryTools } from './library.ts';
 import { appInstallTools } from './app-install.ts';
 import { callTools } from './call-tool.ts'; // B-081: chat.call
@@ -58,7 +57,6 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...vectorTools, // vector.embed / vector.search, found through tools.find
     ...contextTools, // context.restore, found through tools.find
     ...spendTools, // spend.note, found through tools.find
-    ...chatTreeTools, // B-078: chat.thread
     ...libraryTools, // B-078: library.* (public library), found through tools.find
     ...appInstallTools, // B-080: app.install – a build installed the way an update installs, found through tools.find
     ...callTools, // B-081: chat.call – I ring the person on all their devices, found through tools.find

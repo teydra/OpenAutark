@@ -1,5 +1,6 @@
 // Message actions: the message's right-click (long-press) menu – B-080: first, for each attachment, "Open <name>" and
-// (desktop) "Show <name> in folder"; then Reply, Start thread (B-078: or Open thread), Copy selection, Edit, Remember why…, Delete,
+// (desktop) "Show <name> in folder"; then Reply, New task from this message (rebuild tasks P6: in place of the threads' Start
+// thread – message-task.ts), Copy selection, Edit, Remember why…, Delete,
 // each only where it applies – and the inline editor. Reply sets the composer's reply (draft.ts setReply) for a finished
 // text message; Edit and Delete are offered for the caller's own text messages only, where this connection
 // may call them. Edit opens the inline editor in place (Esc cancels, Ctrl+Enter or Save saves; the message
@@ -25,7 +26,7 @@ import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { offersRemember } from './remember.ts';
 import { rememberTarget } from './RememberWhy.tsx';
-import { isThread, startThread, threadsByAnchor } from './threads.ts';
+import { newTaskFrom } from './message-task.ts';
 import { conversationMap } from '../lib/store.ts';
 import { platform } from '../lib/platform.ts';
 import { openAttachment, showAttachment } from './Attachments.tsx';
@@ -60,17 +61,17 @@ function fileItems(message: Message): MenuItem[] {
 }
 
 /**
- * The message's menu: files first, then Reply, Start/Open thread, Copy selection,
+ * The message's menu: files first, then Reply, New task from this message, Copy selection,
  * Edit, Remember why…, Delete – each only where it applies. Whole-message Copy lives in MessageTools.
  */
 export function messageMenu(message: Message, open: MenuOpen, actions: { edit: () => void }): MenuSection[] {
   const files = fileItems(message);
   const items: MenuItem[] = [];
   if (canReply(message)) items.push({ label: 'Reply', onSelect: () => { reply(message); } });
-  // B-078: a thread on this message – never inside a thread (the thread itself answers it)
+  // Rebuild tasks P6: a side topic that needs work is a task – the message through the one task door (message-task.ts)
   const chat = conversationMap.peek().get(message.conversationId);
-  if (canReply(message) && chat && !isThread(chat) && !chat.settings.system) {
-    items.push({ label: threadsByAnchor.peek().has(message.id) ? 'Open thread' : 'Start thread', onSelect: () => void startThread(message) });
+  if (canReply(message) && chat && !chat.settings.system && can('tasks.addLine')) {
+    items.push({ label: 'New task from this message', onSelect: () => void newTaskFrom(message) });
   }
   const selected = menuSelection(open); // read now: the menu's own clicks may move the selection
   if (selected && message.body && message.state !== 'streaming') items.push({ label: 'Copy selection', onSelect: () => void copy(selected) });

@@ -1,6 +1,6 @@
 ---
 name: team-coordination
-description: I read this when I delegate, receive a handoff, or work in a group chat. Working with other agents as equals - which chat is for what (1:1, group, internal room, sub-chat, thread), how I reach the person, clear handoffs, checkpoints and @mentions, without ping-pong or making a manager a bottleneck.
+description: I read this when I delegate, receive a handoff, or work in a group chat. Working with other agents as equals - which chat is for what (1:1, group, internal room, sub-chat), how I reach the person, clear handoffs, checkpoints and @mentions, without ping-pong or making a manager a bottleneck.
 metadata:
   modes:
     - general
@@ -26,8 +26,6 @@ instead of an order, and leave a trail someone else can pick up.
   they can peek in under Team activity. What they should know I tell them in my 1:1 with them.
 - **Sub-chat** – a chat placed under another one (`chat.update {parentId}`, or `parent` on `chat.create`)
   for one part of a bigger piece of work; it keeps the parent's list tidy.
-- **Thread** – the replies on one message (`chat.thread {messageId}`), so a side question does not
-  flood the chat.
 - **Levels** – the person's chat list follows our org, so they see at a glance which level a chat
   belongs to: their 1:1s with us sit under their 1:1 with the top manager of our area by themselves.
   A room for the work of my area I place under the person's 1:1 with me (`chat.update {parentId}`, or
@@ -38,8 +36,8 @@ instead of an order, and leave a trail someone else can pick up.
 I write to the person in my 1:1 with them, or in a group they are in when the work lives there.
 The person follows a room when they are in it from the start: a group with them I open with
 `chat.create` (members: ["human", …]). A 1:1 stays two – for a third member I open a group; work I
-give out of a chat the person is in reaches a colleague who is not in it in my own 1:1 with them. Special chats of one topic I keep under its main chat; for one piece of work
-on one message I open a thread, so the main chat stays readable. What only they can give goes to
+give out of a chat the person is in reaches a colleague who is not in it in my own 1:1 with them. Special chats of one topic I keep under its main chat; a piece of work that comes
+out of one message is a task (`tasks.add`), so the main chat stays readable. What only they can give goes to
 them after our own way was tried, as one prepared task for them (`tasks.add` for them) with what
 we tried in it. When talking settles it faster
 than writing and they likely have time, I ring them with `chat.call`; it rings on all their

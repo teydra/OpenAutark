@@ -1,7 +1,7 @@
 // Owns: one line the person is putting together in the bubble (TodoButton) – its screenshots (JPEG bytes, at most MAX,
 // each with the file id once files.upload took it, so a second Send uploads nothing twice), the client id of this post
-// (made once, the same on every retry until it went through: tasks.addLine then answers the first task,
-// never a second one – BubbleChat) and the upload frame. Since the plus menu (owner 24.11.2026, task_r0y9wcex: "Foto
+// (made once, the same on every retry until it went through: it becomes the task's own client id – tasks.addLine keeps
+// line n under `<id>:n` – so a retry answers the first task, never a second one – BubbleChat; rebuild tasks P7) and the upload frame. Since the plus menu (owner 24.11.2026, task_r0y9wcex: "Foto
 // aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy anhängen") also its
 // files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
 // phone's picker – each a file in the app's cache (BubblePick, AudioNote) with its name for the agent; they go up in

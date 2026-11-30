@@ -1,7 +1,6 @@
 // List-row projection of conversations (ConversationSummary): members, unread (and how many of them are
 // important – B-041 Home and briefing), the newest non-silent line (`last`, whole: the row messages.list returns; the
-// client puts it into the chat's list and reads every preview from there, so no excerpt is made here), a thread's reply
-// count (B-078), whether it is a task's room (`task`: a task has its id – rebuild tasks P1), open tasks and draft – built
+// client puts it into the chat's list and reads every preview from there, so no excerpt is made here), whether it is a task's room (`task`: a task has its id – rebuild tasks P1), open tasks and draft – built
 // with a few batched queries, no message load. Who works for a chat is no
 // part of it: the running runs say so (chat/live.ts, each run's `chats`, via agent.activity).
 // Owns: the projection rules (unread = human-visible, non-silent messages after the human's
@@ -35,7 +34,6 @@ export function buildSummaries(conversations: Conversation[], repos: { conversat
     };
     if (unread?.important) summary.importantUnread = unread.important;
     if (last) summary.last = last; // whole: the client reads its preview from the chat's list, where it puts this row
-    if (conversation.settings.anchorId) summary.replies = repos.messages.replies(conversation.id); // B-078: the line under its message
     if (rooms.has(conversation.id)) summary.task = true;
     const draft = drafts.get(conversation.id);
     if (draft) summary.draft = draft;
