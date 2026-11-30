@@ -97,4 +97,19 @@ export interface Numbers {
   take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered;
   /** The prompt legend: "Users: 1 Noah (CEO) · 2 … Devices: 1 Noah's PC (this device) · 3 Pixel (phone) …", capped (legend.ts). */
   legend(): string;
+  /**
+   * P6 (the sync's side): stores a user or device entry that arrived from another device and won there by the version order
+   * (the sync keeps its version in its own unit index) – the island keeps its next free number above it and announces it
+   * like its own change. A local change of either list is announced on the bus as 'numbers.changed' (the sync stamps it).
+   * P4 (lists.ts): a local entry that held the number moves to the next free one, an entry known here under another number
+   * takes the arriving one, and the stamps of a moved user or PC are rewritten – one transaction.
+   */
+  put(entry: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void;
+}
+
+declare module '../../shared/api/events.ts' {
+  interface EventMap {
+    /** identity-sync P4/P6: a user or device entry changed on this device (made, renamed, removed …) or arrived by sync. Topic: system. */
+    'numbers.changed': { list: 'users' | 'devices'; n: number };
+  }
 }

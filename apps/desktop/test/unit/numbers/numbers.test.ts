@@ -31,7 +31,7 @@ test('the converter numbers users and devices in the one order, once, and every 
     users: ['1=human', '2=ag_manager1', '3=ag_ida00001', '4=ag_old00001', '5=per_anna0001', '6=per_gone0001'],
     devices: ['1=Tower/u1', '2=Anna PC/u5', '3=Notebook/u1', '4=Galaxy/u1', '5=Pixel/u1', '-=Dead/u-', '-=Employer/u-', '-=Gone/u-'],
   }, 'owner first, then by creation; PCs by the time in their id (the first PC is 1), then phones by pairing; removed ones and the PC of an employer (another company) none');
-  assert.deepEqual(numberMissing(db, clock.now()), { users: 0, devices: 0 }, 'idempotent');
+  assert.deepEqual(numberMissing(db, clock.now()), { users: 0, devices: 0, given: [] }, 'idempotent');
   const other = company({ ...SEED, self: second }); // the notebook's copy of the same company
   assert.deepEqual(numbersOf(other), numbersOf(db), 'the notebook computes the same numbers without talking');
   assert.equal(idTime(first, clock.now()), T - 5_000_000);
@@ -152,6 +152,25 @@ test('take: two devices that numbered apart reach the same lists; the loser re-s
   rmSync(data, { recursive: true, force: true });
   assert.equal(notebook.get<{ value: string }>(`SELECT value FROM kv WHERE ns = 'cli'`)?.value, '{"version":"1.3.5"}', 'a version is no id');
   assert.equal(atNotebook.next(), '1.7.3', 'the counter goes on');
+});
+
+test('put (P6: one entry that won by the version order): the local holder of its number moves to the next free one and is announced; a PC move re-stamps', () => {
+  const db = company(SEED);
+  const heard: string[] = [];
+  const numbers = createNumbers({ db, clock, bus: { emit: (name: string, event: { list: string; n: number }) => { heard.push(`${name} ${event.list} ${event.n}`); } } as never });
+  numbers.put({ list: 'users', entry: { n: 4, ref: 'ag_far00001', kind: 'ai', name: 'Far', role: 'member', status: 'active', addedAt: T + 5 } });
+  assert.deepEqual([numbers.userOf('ag_far00001')?.n, numbers.userOf('ag_old00001')?.n], [4, 7], 'Old held 4 here: it takes the next free number');
+  assert.deepEqual(heard, ['numbers.changed users 7', 'numbers.changed users 4']);
+  // The notebook (3) made a chat while another PC's entry for 3 won elsewhere: the notebook moves and its stamps go with it.
+  const chat = numbers.next(); // device 1's stamp – untouched below
+  db.run(`INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES ('1.3.9', 'From the notebook', 'human', ?, ?)`, [T, T]);
+  numbers.put({ list: 'devices', entry: { n: 3, user: 1, kind: 'pc', name: 'Studio', key: 'key_studio', commOnly: false, addedAt: T - 10_000_000, ref: 'dev_studio' } });
+  assert.deepEqual([numbers.device(3)?.name, numbers.deviceByKey(`key_${second}`)?.n], ['Studio', 6], 'the earlier holder moved to the next free number');
+  assert.equal(db.get<{ id: string }>(`SELECT id FROM conversations WHERE title = 'From the notebook'`)?.id, '1.6.9', "the notebook's stamp moved with it");
+  assert.equal(chat, '1.1.1');
+  assert.deepEqual(heard.slice(2), ['numbers.changed devices 6', 'numbers.changed devices 3']);
+  numbers.put({ list: 'devices', entry: { ...numbers.device(3)!, name: 'Studio 2' } });
+  assert.equal(numbers.device(3)?.name, 'Studio 2', 'a rename that arrives is taken');
 });
 
 test('the legend names active users and present devices, this device marked, capped with where the rest are', () => {

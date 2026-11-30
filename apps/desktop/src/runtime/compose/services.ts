@@ -168,7 +168,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.settings = settings;
   // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
   // stampIds: P6 sets it true where its sync takes the lists (numbers.take) before any other unit; until then new ids keep the old shape.
-  s.numbers = createNumbers({ db, clock, log, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: false });
+  s.numbers = createNumbers({ db, clock, log, bus, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: false });
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });

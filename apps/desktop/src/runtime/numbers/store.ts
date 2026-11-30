@@ -101,6 +101,21 @@ export function numberDevice(db: Db, id: string, fields: { user: number; addedAt
   return deviceRow(db, 'id', id)?.n;
 }
 
+/**
+ * Moves user or device numbers (from → to) in every column that holds one – in two steps (to the negative new number, then
+ * back), so two numbers that swap never meet in a unique index.
+ */
+export function moveNumbers(db: Db, list: 'users' | 'devices', moved: ReadonlyMap<number, number>): void {
+  const columns: Array<[string, string]> = list === 'users'
+    ? [['users', 'n'], ['devices', 'user_n'], ['stamp_counters', 'user']]
+    : [['devices', 'n'], ['devices', 'added_by'], ['users', 'added_by']];
+  if (!moved.size) return;
+  for (const [table, column] of columns) {
+    for (const [from, to] of moved) db.run(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, [-to, from]);
+    db.run(`UPDATE ${table} SET ${column} = -${column} WHERE ${column} < 0`);
+  }
+}
+
 /** This device's numbers: its own row's number and user (undefined until numbered). */
 export function selfNumbers(db: Db): { user: number; device: number } | undefined {
   const row = db.get<{ n: number | null; user_n: number | null }>('SELECT n, user_n FROM devices WHERE self = 1 LIMIT 1');

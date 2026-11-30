@@ -28,17 +28,21 @@ export function idTime(id: string, now: number): number | undefined {
 
 interface Candidate { ref: string; kind: 'human' | 'ai'; at: number }
 
-/** Numbers what has none (see the header); returns how many users and devices got one. */
-export function numberMissing(db: Db, now: number): { users: number; devices: number } {
+/** What numberMissing gave: how many users and devices, and their numbers (announced as 'numbers.changed' by the door). */
+export interface Given { users: number; devices: number; given: Array<{ list: 'users' | 'devices'; n: number }> }
+
+/** Numbers what has none (see the header). */
+export function numberMissing(db: Db, now: number): Given {
   return db.tx(() => {
     let users = 0;
+    const given: Given['given'] = [];
     const owner = db.get<{ created_at: number }>('SELECT created_at FROM people WHERE id = ?', [OWNER_REF]);
-    if (!userByRef(db, OWNER_REF)) { addUser(db, { ref: OWNER_REF, kind: 'human', addedAt: owner ? Number(owner.created_at) : now }); users++; }
+    if (!userByRef(db, OWNER_REF)) { given.push({ list: 'users', n: addUser(db, { ref: OWNER_REF, kind: 'human', addedAt: owner ? Number(owner.created_at) : now }) }); users++; }
     const candidates: Candidate[] = [
       ...db.all<{ id: string; created_at: number }>('SELECT id, created_at FROM people WHERE id <> ?', [OWNER_REF]).map((row) => ({ ref: row.id, kind: 'human' as const, at: Number(row.created_at) })),
       ...db.all<{ id: string; created_at: number }>('SELECT id, created_at FROM agents').map((row) => ({ ref: row.id, kind: 'ai' as const, at: Number(row.created_at) })),
     ].filter((candidate) => !userByRef(db, candidate.ref)).sort((a, b) => a.at - b.at || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
-    for (const candidate of candidates) { addUser(db, { ref: candidate.ref, kind: candidate.kind, addedAt: candidate.at }); users++; }
+    for (const candidate of candidates) { given.push({ list: 'users', n: addUser(db, { ref: candidate.ref, kind: candidate.kind, addedAt: candidate.at }) }); users++; }
 
     const ownerN = userByRef(db, OWNER_REF)!.n;
     const open = deviceRows(db).filter((row) => row.n === undefined && row.removedAt === undefined && !row.employer).map((row) => {
@@ -49,8 +53,9 @@ export function numberMissing(db: Db, now: number): { users: number; devices: nu
     let devices = 0;
     for (const { row, at } of open) {
       const user = (row.personId && userByRef(db, row.personId)?.n) || ownerN;
-      if (numberDevice(db, row.id, { user, addedAt: at }) !== undefined) devices++; // who accepted it then is not known
+      const n = numberDevice(db, row.id, { user, addedAt: at }); // who accepted it then is not known
+      if (n !== undefined) { given.push({ list: 'devices', n }); devices++; }
     }
-    return { users, devices };
+    return { users, devices, given };
   });
 }

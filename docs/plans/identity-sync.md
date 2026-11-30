@@ -329,10 +329,12 @@ the update (with stamps on) is `1.1.1`; a chat Lukas starts on the notebook is `
 3 there moves to the next free number at the two PCs' first link and re-stamps nothing (phones make no stamps before P8).
 
 **Where two devices still differ** (phones known to one PC only, an agent made on one PC while the other still ran the old
-version, a device paired twice while its acceptors were apart), `numbers.take` settles both lists at their first link –
-P6 calls it before any other unit: the same entry keeps one number; of two entries with one number the earlier `addedAt`
-keeps it, the other takes the next free number above both lists; a moved PC or user re-stamps its stamp ids and every
-reference to them, whole or quoted in JSON (`restamp.ts`). Only stamps that are some row's id are rewritten: a CLI
+version, a device paired twice while its acceptors were apart), the lists settle at the devices' first link: `numbers.take`
+merges a whole exchange (the same entry keeps one number; of two entries with one number the earlier `addedAt` keeps it,
+the other takes the next free number above both lists), and `numbers.put` – the way P6 keeps the lists, as units keyed by
+number – stores one entry that won by the version order, the local holder of that number moving to the next free one.
+Every number given or moved is announced as `numbers.changed`, so the sync sends it on; a moved PC or user re-stamps its
+stamp ids and every reference to them, whole or quoted in JSON (`restamp.ts`). Only stamps that are some row's id are rewritten: a CLI
 version "2.1.332" in `managed_paths` and `kv` – found on the owner's data – looks like a stamp and stays.
 
 **Fallback.** The device key is never touched; `db/upgrade.ts` makes its pre-update copy before 120/121 run; while a
