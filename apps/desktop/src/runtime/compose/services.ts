@@ -105,6 +105,8 @@ import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
 import '../contracts/evidence.ts';
 import { createEvidenceChecker } from '../subconscious/verify-evidence.ts'; // B-047 D11: files exist, links answer – before the verifier
+import '../contracts/numbers.ts';
+import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
 
 export interface CoreOptions {
   host: Host;
@@ -164,6 +166,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
   const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
   s.settings = settings;
+  // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
+  // stampIds: P6 sets it true where its sync takes the lists (numbers.take) before any other unit; until then new ids keep the old shape.
+  s.numbers = createNumbers({ db, clock, log, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: false });
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
