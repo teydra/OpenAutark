@@ -1,0 +1,131 @@
+// What proves membership in a company (identity-sync §3.2, P5 30.11.2026), checked the same by the runtime, the iPhone web
+// app and (its own copy) the meeting server:
+// - the certificate: the company key's signature over {device n, user n, device key}. Every device holds the company key
+//   and signs its own; it proves membership to strangers – the meeting server groups presence by company with it, and a
+//   device that types a code checks that the device answering really belongs to that company;
+// - a signed list row: a device's row in the devices list (and its user's row, for a user that came with it), signed by a
+//   device that is in the list – the one that accepted it. Link trust is the devices list: a device I have not heard of
+//   shows its row in the hello, and I take it when its signer is in my list and not removed (runtime/company);
+// - a signed removal: "device key K removed at T", signed by the device that removed it – taken only from a device of a
+//   CEO user, so a removed device's copy of the company key buys it nothing;
+// - the sealed grant: what the accepting device hands a new device (the company key, its certificate and row, the lists),
+//   encrypted under the pairing's session key, so it never travels readable – not over the LAN, not through the server.
+// Owns: these shapes, their signed texts and checks. Never: signing (the runtime holds the keys), storage or trust decisions.
+
+import { stable } from '../text/stable-json.ts';
+import { b64url, fromB64url, fromUtf8, utf8 } from '../bytes.ts';
+import { aesKey, hkdf, open, seal, verify } from '../link/crypto.ts';
+
+const KEY = /^[A-Za-z0-9_-]{43}$/;
+const SIG = /^[A-Za-z0-9_-]{86}$/;
+const isKey = (value: unknown): value is string => typeof value === 'string' && KEY.test(value);
+const isSig = (value: unknown): value is string => typeof value === 'string' && SIG.test(value);
+const isN = (value: unknown, min = 1): value is number => Number.isSafeInteger(value) && (value as number) >= min && (value as number) < 1e9;
+/** A time in ms since 1970 (0 allowed). */
+const isTime = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const plain = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
+
+async function signedBy(key: string, text: string, sig: string): Promise<boolean> {
+  try { return await verify(fromB64url(key), utf8(text), fromB64url(sig)); } catch { return false; }
+}
+
+// ------------------------------------------------------------------ the certificate
+
+export interface Cert { company: string; device: number; user: number; key: string; sig: string }
+export type CertBody = Omit<Cert, 'sig'>;
+
+export const certText = (c: CertBody): string => `wf-cert-v1|${c.company}|${c.device}|${c.user}|${c.key}`;
+
+/** The certificate when it is well-formed and the company key signed it (and, given, it is for `key`); else undefined. */
+export async function certOk(value: unknown, key?: string): Promise<Cert | undefined> {
+  const c = value as Partial<Cert> | null;
+  if (!c || typeof c !== 'object' || !isKey(c.company) || !isKey(c.key) || !isN(c.device) || !isN(c.user) || !isSig(c.sig)) return undefined;
+  if (key !== undefined && c.key !== key) return undefined;
+  const cert: Cert = { company: c.company, device: c.device, user: c.user, key: c.key, sig: c.sig };
+  return (await signedBy(cert.company, certText(cert), cert.sig)) ? cert : undefined;
+}
+
+// ------------------------------------------------------------------ signed list rows
+
+/** A device's row as it travels (runtime/numbers DeviceEntry plus its link id `ref` and – a phone – its token's hash). */
+export interface RowDevice {
+  n: number; user: number; kind: 'pc' | 'phone' | 'web'; name: string; key: string; ref: string; addedAt: number;
+  addedBy?: number; commOnly?: true;
+  /** P5 until P8: the sha256 (hex) of a phone's device token, so every PC that takes the row opens the phone's pages. */
+  token?: string;
+}
+/** A user's row as it travels with the device it came with. */
+export interface RowUser { n: number; kind: 'human' | 'ai'; name: string; role: 'ceo' | 'member'; ref: string; manager?: number; title?: string; addedAt?: number }
+export interface RowBody { device: RowDevice; user?: RowUser }
+/** `by`: the signing device's key (stable across renumbering). */
+export interface SignedRow extends RowBody { by: string; sig: string }
+
+export const rowText = (body: RowBody, by: string): string => `wf-row-v1|${stable({ device: body.device, user: body.user ?? null })}|${by}`;
+
+const DEVICE_REF = /^dev_[0-9a-z]{10,40}$/;
+
+function rowDevice(value: unknown): RowDevice | undefined {
+  const d = value as Partial<RowDevice> | null;
+  if (!d || typeof d !== 'object' || !isN(d.n) || !isN(d.user) || !['pc', 'phone', 'web'].includes(d.kind as string) || !plain(d.name, 60) || !isKey(d.key)) return undefined;
+  if (typeof d.ref !== 'string' || !DEVICE_REF.test(d.ref) || !isTime(d.addedAt)) return undefined;
+  if (d.addedBy !== undefined && !isN(d.addedBy)) return undefined;
+  if (d.token !== undefined && !(typeof d.token === 'string' && /^[0-9a-f]{64}$/.test(d.token))) return undefined;
+  return {
+    n: d.n, user: d.user, kind: d.kind as RowDevice['kind'], name: d.name, key: d.key, ref: d.ref, addedAt: d.addedAt as number,
+    ...(d.addedBy !== undefined ? { addedBy: d.addedBy } : {}), ...(d.commOnly === true ? { commOnly: true as const } : {}), ...(d.token ? { token: d.token } : {}),
+  };
+}
+
+function rowUser(value: unknown): RowUser | undefined {
+  const u = value as Partial<RowUser> | null;
+  if (!u || typeof u !== 'object' || !isN(u.n) || (u.kind !== 'human' && u.kind !== 'ai') || !plain(u.name, 80) || (u.role !== 'ceo' && u.role !== 'member') || !plain(u.ref, 128)) return undefined;
+  if (u.manager !== undefined && !isN(u.manager)) return undefined;
+  if (u.title !== undefined && typeof u.title !== 'string') return undefined;
+  return {
+    n: u.n, kind: u.kind, name: u.name, role: u.role, ref: u.ref, ...(u.manager !== undefined ? { manager: u.manager } : {}),
+    ...(u.title ? { title: u.title.slice(0, 80) } : {}), ...(isTime(u.addedAt) ? { addedAt: u.addedAt } : {}),
+  };
+}
+
+/** The row when it is well-formed and `by` signed exactly it; else undefined (whether `by` is trusted is the caller's). */
+export async function rowOk(value: unknown): Promise<SignedRow | undefined> {
+  const r = value as Partial<SignedRow> | null;
+  if (!r || typeof r !== 'object' || !isKey(r.by) || !isSig(r.sig)) return undefined;
+  const device = rowDevice(r.device);
+  const user = r.user === undefined || r.user === null ? undefined : rowUser(r.user);
+  if (!device || (r.user !== undefined && r.user !== null && !user) || (user && user.n !== device.user)) return undefined;
+  const body: RowBody = { device, ...(user ? { user } : {}) }; // a field this parse drops changes the signed text: refused
+  return (await signedBy(r.by, rowText(body, r.by), r.sig)) ? { ...body, by: r.by, sig: r.sig } : undefined;
+}
+
+// ------------------------------------------------------------------ signed removals
+
+export interface Removal { key: string; at: number; by: string; sig: string }
+export const removalText = (r: Omit<Removal, 'sig'>): string => `wf-removed-v1|${r.key}|${r.at}|${r.by}`;
+
+/** The removal when it is well-formed and `by` signed it; else undefined. */
+export async function removalOk(value: unknown): Promise<Removal | undefined> {
+  const r = value as Partial<Removal> | null;
+  if (!r || typeof r !== 'object' || !isKey(r.key) || !isKey(r.by) || !isTime(r.at) || !isSig(r.sig)) return undefined;
+  const removal: Removal = { key: r.key, at: r.at, by: r.by, sig: r.sig };
+  return (await signedBy(removal.by, removalText(removal), removal.sig)) ? removal : undefined;
+}
+
+// ------------------------------------------------------------------ the sealed grant
+
+const grantKey = async (sessionKey: Uint8Array, t: Uint8Array) => aesKey(await hkdf(sessionKey, t, 'wf-pair-v2 grant', 32));
+
+/** The grant sealed under the pairing's session key (one message per key: counter 0). */
+export async function sealGrant(sessionKey: Uint8Array, t: Uint8Array, grant: unknown): Promise<string> {
+  return b64url(await seal(await grantKey(sessionKey, t), 0n, utf8(JSON.stringify(grant))));
+}
+
+/** The opened grant, or undefined when it does not open with this session. */
+export async function openGrant(sessionKey: Uint8Array, t: Uint8Array, sealed: unknown): Promise<unknown> {
+  if (typeof sealed !== 'string' || sealed.length > 400_000) return undefined;
+  let bytes: Uint8Array;
+  try { bytes = fromB64url(sealed); } catch { return undefined; }
+  const plainBytes = await open(await grantKey(sessionKey, t), 0n, bytes);
+  if (!plainBytes) return undefined;
+  try { return JSON.parse(fromUtf8(plainBytes)); } catch { return undefined; }
+}

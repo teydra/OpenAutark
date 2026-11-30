@@ -1,0 +1,21 @@
+// The shapes the meeting-server client (relay-client.ts) shares with its users: a pinned device, a device found by a code,
+// what protocol 2 registers (identity-sync P5), the connection's status and the events the client raises.
+// Owns: these types. Never: behaviour.
+
+import type { Tunnel } from '../../../shared/link/index.ts';
+import type { Cert } from '../../../shared/company/index.ts';
+
+export interface RelayPeer { fp: string; pub: string }
+/** A device found by a code: its key, box key (signed by it), and – protocol 2 – its certificate and the user `as` whose Personal ID it is. */
+export interface RelayEntry { fp: string; pub: string; box: string; cert?: unknown; as?: number }
+/** P5: what protocol 2 registers besides the pins (runtime/company relay()). */
+export interface RelayCompany { cert?: Cert; users: number[]; removed: string[] }
+export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
+
+export interface RelayEvents {
+  changed(): void;
+  presence(fp: string, online: boolean): void;
+  incoming(tunnel: Tunnel): void;
+  /** A sealed pairing message from the key `from` (opened; the reply is sealed back); `source`: the relay's tag of its network source. */
+  pair(from: string, body: unknown, source: string | undefined): Promise<unknown>;
+}

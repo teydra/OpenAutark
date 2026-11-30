@@ -6,7 +6,8 @@
 // or moved here is announced on the bus as 'numbers.changed' (the sync stamps it). New synced things take a stamp as their
 // id through syncedId once the sync takes the lists first (`stampIds`, below); old ids stay valid for ever. Fallback: while
 // stamps are off or this device has no number (a database before migration 121, a fake), syncedId hands out an old-shape
-// id and nothing waits. Another device's lists come in through take or put (lists.ts).
+// id and nothing waits. Another device's lists come in through take or put (lists.ts), and a company's lists at a pairing
+// through join (P5: this device is device n of user u there); communication only is a device's flag (setCommOnly).
 // Owns: the door and its wiring of the island's files. Never: renumbers an id other than a stamp (restamp.ts), or links.
 
 import type { Bus } from '../bus.ts';
@@ -17,9 +18,9 @@ import { parseStamp, stampOf, type Stamp } from '../../shared/stamp.ts';
 import { deviceEntries, deviceEntry, userEntries } from './entries.ts';
 import { numberMissing, type Given } from './ensure.ts';
 import { legendText } from './legend.ts';
-import { moveFolders, put, take } from './lists.ts';
-import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByRef, type DeviceRow } from './store.ts';
-import type { DeviceEntry, Numbers } from './types.ts';
+import { join, moveFolders, put, take } from './lists.ts';
+import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByRef, writeCommOnly, type DeviceRow } from './store.ts';
+import type { DeviceEntry, Numbers, Renumbered } from './types.ts';
 
 export type { DeviceEntry, Numbers, Renumbered, UserEntry } from './types.ts';
 export { numberMissing } from './ensure.ts';
@@ -49,14 +50,16 @@ export function giveUser(db: Db, ref: string, kind: 'human' | 'ai', at: number):
 
 /**
  * The number of a device row that was just stored (devices/repo.ts upsert): the next free one when it has none and is not
- * removed; its user is the person it belongs to (`personId`), else the owner; this device accepted it.
+ * removed; its user is the person it belongs to (`personId`), else this device's user (a device of my own – P5: on a
+ * member's device that member, not the company's CEO), else the owner; this device accepted it.
  */
 export function giveDevice(db: Db, id: string, fields: { personId?: string; at: number }): number | undefined {
   const before = deviceRow(db, 'id', id)?.n;
   const n = db.tx(() => {
     const owner = addUser(db, { ref: OWNER_REF, kind: 'human', addedAt: fields.at });
-    const user = (fields.personId && userByRef(db, fields.personId)?.n) || owner;
-    const self = selfNumbers(db)?.device;
+    const mine = selfNumbers(db);
+    const user = (fields.personId && userByRef(db, fields.personId)?.n) || mine?.user || owner;
+    const self = mine?.device;
     return numberDevice(db, id, { user, addedAt: fields.at, ...(self !== undefined && self !== before ? { addedBy: self } : {}) });
   });
   if (n !== before) announceIn(db, 'devices', n);
@@ -109,11 +112,19 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     UNION ALL SELECT 1 FROM people p WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.ref = p.id) LIMIT 1`;
   const users = () => {
     try { if (db.get(UNNUMBERED)) fill(); } catch { /* the lists answer as they are */ }
-    return userEntries(db, deps.ownerName?.());
+    return userEntries(db, deps.ownerName?.(), selfNumbers(db)?.user);
   };
   const fromRow = (row: DeviceRow | undefined): DeviceEntry | undefined => (row?.n !== undefined ? deviceEntry(row as DeviceRow & { n: number }, ownerN()) : undefined);
   const self = () => selfNumbers(db);
   const roots = [deps.paths?.data, deps.paths?.workspace].filter((root): root is string => Boolean(root));
+  /** After take or join: an agent's folders follow its moved id, every moved number is announced. */
+  const settled = (result: Renumbered, what: string): Renumbered => {
+    if (result.ids.length) moveFolders(roots, result.ids, deps.log);
+    for (const [, to] of result.users) announce('users', to);
+    for (const [, to] of result.devices) announce('devices', to);
+    if (result.users.length || result.devices.length || result.restamped) deps.log?.info(what, { users: result.users, devices: result.devices, restamped: result.restamped });
+    return result;
+  };
   return {
     self,
     next(user) {
@@ -135,14 +146,13 @@ export function createNumbers(deps: NumbersDeps): Numbers {
       const mine = self();
       if (parts && mine && parts.device === mine.device) raiseCounter(db, parts.user, parts.counter);
     },
-    take(theirs) {
-      const result = take(db, theirs, ownerN());
-      if (result.ids.length) moveFolders(roots, result.ids, deps.log);
-      for (const [, to] of result.users) announce('users', to);
-      for (const [, to] of result.devices) announce('devices', to);
-      if (result.users.length || result.devices.length || result.restamped) deps.log?.info('numbers taken', { users: result.users, devices: result.devices, restamped: result.restamped });
+    take: (theirs) => settled(take(db, theirs, ownerN()), 'numbers taken'),
+    join(theirs, me) {
+      const result = settled(join(db, theirs, me, ownerN()), 'numbers joined');
+      announce('devices', me.device);
       return result;
     },
+    setCommOnly(n, on) { if (writeCommOnly(db, n, on)) announce('devices', n); },
     put(input) {
       const ids = put(db, input, announce);
       if (ids.length) moveFolders(roots, ids, deps.log);

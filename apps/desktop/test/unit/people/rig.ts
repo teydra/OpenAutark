@@ -1,10 +1,10 @@
 // Test rig for people of the organisation (F-52): the RPC fixture (real chats, tasks, settings,
 // journal, blobs; fake dispatcher) with the people module, session.info and a real PeopleService
-// on fake timers, an org with two spaces and agents, and helpers that invite a person, let their
-// device join (the owner allows it on the decision to-do) and connect it as a person client.
+// an org with two spaces and agents, and helpers that make a person, give their device its person token (what accepting a
+// device ends in, remote/accept.ts → pwa.pairPhone: the token and the person marked joined) and connect it as a person client.
 // Owns: fixtures only. Never imported by src/.
 
-import { agent, FakeOrg, FakeTimers } from '../chat/harness.ts';
+import { agent, FakeOrg } from '../chat/harness.ts';
 import { rpcFixture, s1Table, settle, TestClient, OWNER } from '../rpc/s1-helpers.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { register as people } from '../../../src/runtime/rpc/handlers/people.ts';
@@ -50,40 +50,32 @@ export function peopleRig(options: { modules?: HandlerModule[] } = {}) {
   org.add(agent('ag_secret', 'Secretary', { spaceId: 'sp_private' }));
   const services = f.services as RuntimeServices;
   services.org = org as unknown as RuntimeServices['org'];
-  const timers = new FakeTimers();
   const service = new PeopleService({
     db: f.db, clock: f.clock, bus: f.bus, log: services.log, settings: services.settings,
-    services: () => services, timers,
-    address: () => ({ url: 'https://pc.tailnet.ts.net', reachable: true }),
-    qr: async (text) => `data:image/png;base64,${Buffer.from(text).toString('base64').slice(0, 8)}`,
+    services: () => services,
   });
   service.ensureOwner();
   services.people = service;
   f.bus.on('message.created', (message) => service.recordChatChange(message)); // as compose/people.ts wires it
   const owner = new TestClient(f.server, OWNER);
 
-  /** Creates a person (owner) and lets one device of theirs join; returns the person, scope and client. */
+  /** One device of a person that was accepted: its person token, scope and a connected client. */
+  function device(personId: string, name: string) {
+    const issued = service.tokens.issue(personId, name);
+    service.joinedWith(personId, { id: issued.deviceId, name });
+    const scope = service.authenticate(issued.token) as Extract<ClientScope, { kind: 'person' }>;
+    const client = new TestClient(f.server, { ...scope, secure: true });
+    return { person: service.require(personId), scope, client, token: issued.token };
+  }
+
+  /** Creates a person (owner) and gives one device of theirs its token; returns the person, scope and client. */
   async function join(name: string, input: { title?: string; scopes?: Person['scopes'] } = {}) {
     // A new person works with no space's agents by default; the tests give the company space unless they name scopes.
     const person = await owner.call<Person>('people.save', { name, scopes: COMPANY, ...input });
-    const invite = await owner.call<{ url: string; code: string }>('people.invite', { id: person.id });
-    const ticket = invite.url.split('#join=')[1];
-    const request = await f.server.handleHttp({ id: 1, method: 'people.join', params: { ticket, name: `${name}'s phone` } }, { remote: '10.0.0.9' });
-    if (request.error) throw new Error(request.error.message);
-    const asked = request.result as { ticket: string; id: string };
-    const todo = (await owner.call<Array<{ id: string; title: string }>>('todos.list')).find((entry) => entry.title.includes(name));
-    if (!todo) throw new Error('no decision to-do');
-    await owner.call('tasks.finish', { id: todo.id, answer: { choice: 'Allow' } });
-    await settle();
-    const waited = await f.server.handleHttp({ id: 2, method: 'people.awaitJoin', params: { ticket: asked.ticket } }, { remote: '10.0.0.9' });
-    const result = waited.result as { status: string; token: string };
-    if (result.status !== 'accepted') throw new Error(`join not accepted: ${JSON.stringify(waited)}`);
-    const scope = service.authenticate(result.token) as Extract<ClientScope, { kind: 'person' }>;
-    const client = new TestClient(f.server, { ...scope, secure: true });
-    return { person: service.require(person.id), scope, client, token: result.token };
+    return device(person.id, `${name}'s phone`);
   }
 
-  return { ...f, org, timers, service, owner, join };
+  return { ...f, org, service, owner, join, device };
 }
 
 export { settle };

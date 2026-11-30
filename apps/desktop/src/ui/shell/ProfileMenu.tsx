@@ -1,7 +1,8 @@
 // Profile bubble (bottom of the rail) and its menu: name/company, the companies on this PC (B-072, desktop window only:
 // one picked opens its window and this one goes to the tray, its agents keep working) and Settings. B-078: a "+" beside
-// the company name opens the add menu in the same place – New company / Connect with an ID (Eine-ID 22.11.2026: no role
-// to pick, the ID typed decides) – each starts a new company whose first run opens that way (companies.open start). 16.11.2026: the "+" also
+// the company name opens the add menu in the same place – New company / Connect to an existing company (identity-sync P5:
+// the first run's "Enter a code" – a Company ID, or a My ID; no role to pick, the code decides) – each starts a new
+// company whose first run opens that way (companies.open start). 16.11.2026: the "+" also
 // imports an export as a new company (settings/CompaniesGroup.tsx), and two companies of the same name show their
 // folder ("first", "company-2") under the name. 21.11.2026 (owner): under each company a small line names the person's
 // role there – "CEO" in their own, how the firm names them in another ("Designer · Kim"). In the phone layout, where
@@ -57,7 +58,7 @@ function openCompany(params: { id: string | null } | { create: true; start: Comp
 /** The company menu's "+" (B-078): each one starts a new company folder; its first run opens that way (`--start=`). */
 const ADD_ITEMS: MenuItem[] = [
   { label: 'New company', description: 'Your own, with its own first run', onSelect: () => openCompany({ create: true, start: 'new' }) },
-  { label: 'Connect with an ID', description: 'A company’s ID joins it, your own ID adds this PC as yours', onSelect: () => openCompany({ create: true, start: 'join' }) },
+  { label: 'Connect to an existing company', description: 'Enter a code – its Company ID, or your My ID', onSelect: () => openCompany({ create: true, start: 'join' }) },
   { label: 'Import a company', description: 'An export from Autark, as a new company here', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
 

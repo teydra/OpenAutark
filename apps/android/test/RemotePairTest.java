@@ -1,17 +1,37 @@
-// Owns: the phone's connect-request math against vectors the desktop's own link core (shared/link/sas.ts)
-// printed (B-078, 06.11.2026) – stable JSON, commitment, transcript, the 4-digit code and the MACs – so both sides reach
-// the same code. Never: a network test (the interop harness and a real device do that).
+// Owns: the phone's pairing request against the desktop's link core – the SAS math with vectors the desktop's
+// shared/link/sas.ts printed (B-078, 06.11.2026: stable JSON, commitment, transcript, the 4-digit code, the MACs) – and
+// identity-sync P5's request (30.11.2026) against a stand-in for the accepting PC written from runtime/remote/requests.ts
+// and accept.ts, every message through JSON as on the wire: remote1 v 2 with the code and device {id, name, kind:'phone',
+// pub, addresses:[]} (no role, no target), the answer's certificate checked against the code and the device found (a
+// certificate of another company, a code it does not prove, another key: refused), the transcript's role ('company',
+// 'personal:<user>'), the accepted grant opened with the session key into token, device id, certificate, row, company,
+// numbers, the company's private key and the PCs not removed (a grant sealed with another key or for another phone: refused).
+// Never: a network test (the interop harness and a real device do that).
 package com.teydralab.autark.android.relay;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 public final class RemotePairTest {
     private static int assertions;
 
-    public static void main(String[] args) {
+    private static final byte[] COMPANY_SEED = fill(32, 0xc1), PC_SEED = fill(32, 0x22), PHONE_SEED = fill(32, 0x11), OTHER_SEED = fill(32, 0x33);
+    private static final String COMPANY = pub(COMPANY_SEED), PC = pub(PC_SEED), PHONE = pub(PHONE_SEED), OTHER = pub(OTHER_SEED);
+
+    public static void main(String[] args) throws Exception {
+        sasVectors();
+        companyJoin();
+        personalJoin();
+        refusals();
+        System.out.println(assertions + " phone pairing (SAS, P5 request and grant) assertions passed.");
+    }
+
+    private static void sasVectors() {
         List<Object> addresses = new ArrayList<>(Arrays.asList("http://192.168.1.2:47812", "relay:x"));
         Map<String, Object> a = Json.map("id", "dev_pc00000000001", "name", "Büro-PC \"Nord\"\b\f", "role", "home", "pub", repeat('A', 43), "addresses", addresses);
         Map<String, Object> b = Json.map("id", "dev_phone00000001", "name", "Pixel 8 😀", "role", "client", "pub", repeat('B', 43), "addresses", new ArrayList<Object>());
@@ -25,13 +45,175 @@ public final class RemotePairTest {
         equal("30e2N-SIxf7uJVX2uehSOYY4OYeC8rTIEb9xP9Dn_xY", RemotePair.mac(fill(32, 5), "remote-accept", a, Crypto.b64url(t)));
         equal("PTqd7ef_lYKBJOEU4Edkrk2Gi6e3T9SYRT8MwDY96NI", RemotePair.mac(fill(32, 5), "remote-wait", "sess"));
         equal("77662d72656d6f74652d763120427c1db4ffb7d7", Crypto.hex(RemotePair.signed("B", t)).substring(0, 40));
-        String id = RemotePair.newDeviceId();
-        check(id.matches("dev_[0-9a-z]{20}"));
-        System.out.println(assertions + " phone pairing (SAS) assertions passed.");
+        check(RemotePair.newDeviceId().matches("dev_[0-9a-z]{20}"), "a new device id");
+        equal("company", Proofs.role("company", 0));
+        equal("personal:2", Proofs.role("personal", 2));
     }
 
+    /** A Company ID: remote1's shape, the code both sides reach, the grant opened and kept. */
+    private static void companyJoin() throws Exception {
+        StandIn pc = new StandIn(Crypto.companyId(COMPANY), "company", 0);
+        RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8\n");
+        RemotePair.Asked asked = pair.ask(Crypto.companyId(COMPANY), PC, COMPANY);
+        Map<String, Object> first = pc.seen.get(0);
+        equal("remote1", Json.str(first, "kind"));
+        check(Json.num(first, "v", 0) == 2 && Crypto.companyId(COMPANY).equals(first.get("code")), "remote1 v 2 carries the code");
+        check(!first.containsKey("role") && !first.containsKey("target"), "no role, no target");
+        Map<String, Object> device = cast(first.get("device"));
+        equal("[addresses, id, kind, name, pub]", new TreeSet<>(device.keySet()).toString());
+        check("phone".equals(device.get("kind")) && PHONE.equals(device.get("pub")) && ((List<?>) device.get("addresses")).isEmpty() && "Pixel 8".equals(device.get("name")), "the phone's device info");
+        equal(pc.code, asked.code);
+        equal("company", pc.role);
+        equal("Joining Teydra Lab", asked.joining());
+        equal("Büro-PC", asked.pcName);
+        RemotePair.Accepted accepted = pair.await(asked, () -> false);
+        equal("tok_phone", accepted.token);
+        equal("dev_phone0000000000001", accepted.deviceId);
+        Membership company = accepted.company;
+        equal(COMPANY, company.companyPub);
+        equal(Crypto.companyId(COMPANY), company.companyId);
+        equal("Teydra Lab", company.companyName);
+        check(company.user == 2 && company.device == 3, "me: user 2, device 3");
+        equal("MC4CAQAwBQYDK2VwBCIEIMHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHB", company.privateKey);
+        check(Proofs.cert(company.cert, PHONE) != null && PHONE.equals(cast(company.row.get("device")).get("key")), "its certificate and row");
+        check(!company.json().toString().contains("MC4CAQ"), "the stored part never holds the private key");
+        Membership again = Membership.read(Json.parse(Json.write(company.json())), company.privateKey);
+        check(again != null && again.companyId.equals(company.companyId) && again.user == 2 && Json.write(again.row).equals(Json.write(company.row)), "it reads back from storage");
+        equal(2, accepted.pcs.size()); // the removed PC and the phone itself are no pins
+        PhoneConnection.Pc first0 = accepted.pcs.get(0);
+        check(first0.fingerprint.equals(Crypto.fingerprint(Crypto.fromB64url(PC))) && first0.publicKey.equals(PC) && first0.name.equals("Büro-PC")
+                && first0.deviceId.equals("dev_pc0000000001") && first0.addresses.equals(Collections.singletonList("http://192.168.1.2:47812")), "the answering PC with its address");
+        equal("Notebook", accepted.pcs.get(1).name);
+        check(accepted.pcs.get(1).addresses.isEmpty(), "a PC without addresses");
+    }
+
+    /** A My ID: the role 'personal:2', "as Ana's device". */
+    private static void personalJoin() throws Exception {
+        String code = Crypto.personalId(COMPANY, 2);
+        StandIn pc = new StandIn(code, "personal", 2);
+        RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+        equal("personal:2", pc.role);
+        equal(pc.code, asked.code);
+        equal("Joining Teydra Lab as Ana's device", asked.joining());
+        check(pair.await(asked, () -> false).company.user == 2, "the grant opens");
+    }
+
+    private static void refusals() {
+        String id = Crypto.companyId(COMPANY);
+        StandIn foreign = new StandIn(id, "company", 0);
+        foreign.certSeed = OTHER_SEED; // a certificate of another company
+        refused(() -> new RemotePair(foreign, PHONE_SEED, "dev_phone0000000000001", "P").ask(id, PC, COMPANY), "A different device answered");
+        StandIn ownKey = new StandIn(Crypto.companyId(OTHER), "company", 0);
+        ownKey.certSeed = OTHER_SEED; // its own company proves its own Company ID – but it is not the company found under the code
+        refused(() -> new RemotePair(ownKey, PHONE_SEED, "dev_phone0000000000001", "P").ask(Crypto.companyId(OTHER), PC, COMPANY), "A different device answered");
+        StandIn wrongUser = new StandIn(Crypto.personalId(COMPANY, 2), "personal", 1); // says user 1 for user 2's My ID
+        refused(() -> new RemotePair(wrongUser, PHONE_SEED, "dev_phone0000000000001", "P").ask(Crypto.personalId(COMPANY, 2), PC, COMPANY), "A different device answered");
+        StandIn other = new StandIn(id, "company", 0);
+        refused(() -> new RemotePair(other, PHONE_SEED, "dev_phone0000000000001", "P").ask(id, OTHER, COMPANY), "A different device answered"); // found another key
+        StandIn noKind = new StandIn(id, null, 0);
+        refused(() -> new RemotePair(noKind, PHONE_SEED, "dev_phone0000000000001", "P").ask(id, PC, COMPANY), "Update Autark");
+        StandIn badSeal = new StandIn(id, "company", 0);
+        badSeal.sealWrong = true;
+        refused(() -> { RemotePair p = new RemotePair(badSeal, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(id, PC, COMPANY), () -> false); }, "did not open");
+        StandIn notMine = new StandIn(id, "company", 0);
+        notMine.grantFor = OTHER; // a grant whose certificate is for another key
+        refused(() -> { RemotePair p = new RemotePair(notMine, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(id, PC, COMPANY), () -> false); }, "not for this phone");
+    }
+
+    /** The accepting PC as runtime/remote/requests.ts answers – every message goes through JSON, as on the wire. */
+    private static final class StandIn implements RemotePair.Transport {
+        final String typed, kind;
+        final long user;
+        final List<Map<String, Object>> seen = new ArrayList<>();
+        final Map<String, Object> info = Json.map("id", "dev_pc0000000001", "name", "Büro-PC", "kind", "pc", "pub", PC, "addresses", new ArrayList<Object>(Collections.singletonList("http://192.168.1.2:47812")));
+        byte[] certSeed = COMPANY_SEED;
+        boolean sealWrong;
+        String grantFor = PHONE;
+        String role, code;
+        private Map<String, Object> phone;
+        private byte[][] eph;
+        private byte[] na, t, key;
+
+        StandIn(String typed, String kind, long user) { this.typed = typed; this.kind = kind; this.user = user; }
+
+        @Override public Map<String, Object> send(Map<String, Object> sent, long timeoutMs) throws IOException {
+            Map<String, Object> body = Json.object(Json.write(sent));
+            seen.add(body);
+            return Json.object(Json.write(answer(body)));
+        }
+
+        private Map<String, Object> answer(Map<String, Object> body) {
+            switch (String.valueOf(body.get("kind"))) {
+                case "remote1": {
+                    if (Json.num(body, "v", 0) != 2 || !typed.equals(body.get("code"))) return Json.map("ok", false, "error", Json.map("code", "not_found", "message", "Not this company."));
+                    phone = cast(body.get("device"));
+                    eph = Crypto.x25519Pair();
+                    na = Crypto.random(16);
+                    byte[] ephB = Crypto.fromB64url(Json.str(body, "eph"));
+                    String commit = RemotePair.commitment(eph[1], ephB, na);
+                    role = Proofs.role(kind, user);
+                    t = RemotePair.transcript(info, phone, eph[1], ephB, commit, role);
+                    key = Crypto.hkdf(Crypto.x25519(eph[0], ephB), t, "wf-remote-v1 key", 32);
+                    String companyPub = pub(certSeed);
+                    Map<String, Object> reply = Json.map("ok", true, "session", "sess1", "device", info, "eph", Crypto.b64url(eph[1]), "commit", commit,
+                            "kind", kind, "company", "Teydra Lab", "cert", cert(certSeed, companyPub, 1, 1, PC));
+                    if ("personal".equals(kind)) { reply.put("user", user); reply.put("person", "Ana"); }
+                    return reply;
+                }
+                case "remote2": {
+                    byte[] nb = Crypto.fromB64url(Json.str(body, "nb"));
+                    if (!Crypto.verify(Crypto.fromB64url(PHONE), RemotePair.signed("B", t), Crypto.fromB64url(Json.str(body, "sig")))) return Json.map("ok", false, "error", Json.map("code", "forbidden", "message", "B"));
+                    code = RemotePair.code(t, na, nb);
+                    return Json.map("ok", true, "na", Crypto.b64url(na), "sig", Crypto.b64url(Crypto.sign(PC_SEED, RemotePair.signed("A", t))));
+                }
+                case "remote3": {
+                    if (!RemotePair.mac(key, "remote-wait", "sess1").equals(body.get("mac"))) return Json.map("ok", true, "status", "expired");
+                    byte[] sealKey = sealWrong ? fill(32, 9) : key;
+                    return Json.map("ok", true, "status", "accepted", "device", info, "mac", RemotePair.mac(key, "remote-accept", info, Crypto.b64url(t)),
+                            "grant", Proofs.sealGrant(sealKey, t, Json.write(grant())));
+                }
+                default: return Json.map("ok", true);
+            }
+        }
+
+        /** As remote/accept.ts grantFor plus the phone part. */
+        private Map<String, Object> grant() {
+            Map<String, Object> row = Json.map("device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel 8", "key", grantFor, "ref", "dev_phone0000000000001", "addedAt", 1, "addedBy", 1),
+                    "user", Json.map("n", 2, "kind", "human", "name", "Ana", "role", "member", "ref", "per_ana"), "by", PC, "sig", repeat('s', 86));
+            List<Object> devices = new ArrayList<>(Arrays.asList(
+                    Json.map("n", 1, "user", 1, "kind", "pc", "name", "Büro-PC", "key", PC, "ref", "dev_pc0000000001", "addedAt", 1, "addresses", Collections.singletonList("http://192.168.1.2:47812")),
+                    Json.map("n", 2, "user", 1, "kind", "pc", "name", "Notebook", "key", pub(fill(32, 0x44)), "ref", "dev_pc0000000002", "addedAt", 1),
+                    Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel 8", "key", PHONE, "ref", "dev_phone0000000000001", "addedAt", 1),
+                    Json.map("n", 4, "user", 1, "kind", "pc", "name", "Old PC", "key", pub(fill(32, 0x55)), "ref", "dev_pc0000000004", "addedAt", 1)));
+            return Json.map("v", 1, "company", Json.map("key", Json.map("pub", COMPANY, "pkcs8", "MC4CAQAwBQYDK2VwBCIEIMHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHB", "gen", 1, "madeAt", 1), "name", "Teydra Lab"),
+                    "cert", cert(COMPANY_SEED, COMPANY, 3, 2, grantFor), "row", row, "me", Json.map("user", 2, "device", 3),
+                    "users", Collections.emptyList(), "devices", devices,
+                    "removed", Collections.singletonList(Json.map("key", pub(fill(32, 0x55)), "at", 1, "by", PC, "sig", repeat('r', 86))),
+                    "phone", Json.map("token", "tok_phone", "deviceId", "dev_phone0000000000001"));
+        }
+    }
+
+    interface Step { void run() throws Exception; }
+
+    private static void refused(Step step, String words) {
+        assertions++;
+        try { step.run(); } catch (Exception error) {
+            if (error.getMessage() != null && error.getMessage().contains(words)) return;
+            throw new AssertionError("expected \"" + words + "\", got " + error);
+        }
+        throw new AssertionError("accepted, expected \"" + words + "\"");
+    }
+
+    private static Map<String, Object> cert(byte[] companySeed, String company, long device, long user, String key) {
+        return Json.map("company", company, "device", device, "user", user, "key", key, "sig", Crypto.b64url(Crypto.sign(companySeed, Crypto.utf8(Proofs.certText(company, device, user, key)))));
+    }
+
+    private static String pub(byte[] seed) { return Crypto.b64url(Crypto.ed25519Public(seed)); }
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> cast(Object value) { return (Map<String, Object>) value; }
     private static String repeat(char c, int n) { char[] out = new char[n]; Arrays.fill(out, c); return new String(out); }
     private static byte[] fill(int n, int value) { byte[] out = new byte[n]; Arrays.fill(out, (byte) value); return out; }
-    private static void check(boolean value) { assertions++; if (!value) throw new AssertionError("check failed"); }
-    private static void equal(String expected, String actual) { assertions++; if (!expected.equals(actual)) throw new AssertionError("Expected " + expected + ", got " + actual); }
+    private static void check(boolean value, String what) { assertions++; if (!value) throw new AssertionError(what); }
+    private static void equal(Object expected, Object actual) { assertions++; if (!expected.equals(actual)) throw new AssertionError("Expected " + expected + ", got " + actual); }
 }

@@ -32,7 +32,7 @@ import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../schedules/scheduler.ts';
 import { interruptedNote, installReceipt, wakeInstaller } from './recover-notes.ts';
 import { causeOf, type RestartCause } from '../agents/restart-note.ts';
 import { giveTask, pickOwner, tell } from './give.ts';

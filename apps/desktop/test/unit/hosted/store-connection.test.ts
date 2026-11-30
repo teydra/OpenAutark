@@ -1,5 +1,6 @@
 // What the iPhone web app keeps and how it reconnects (src/ui/hosted/store.ts, connection.ts): the non-extractable key
-// survives a store round trip and still signs, broken records read as "not paired", the PC list is checked, the PC
+// survives a store round trip and still signs, broken records read as "not paired", the company record (P5) keeps the
+// company key as a CryptoKey and a broken one reads as none, the PC list is checked, the PC
 // UI's marker decides whether it loads; reconnecting backs off 1 s, 2 s, … with one-shot timers and a resume redials
 // at once; a throwaway key proves the store keeps keys before Connect. Owns: these assertions. Never: a meeting server
 // (pair-flow.test.ts) or IndexedDB itself.
@@ -44,6 +45,34 @@ test('the store keeps the key as a CryptoKey that still signs; broken records re
   assert.match(newDeviceId(), /^dev_[0-9a-z]{20}$/);
   assert.equal(phoneName('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)'), 'iPhone');
   assert.equal(phoneName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), 'iPad');
+});
+
+test('P5: the company record sits next to the device key – the company key a CryptoKey that still signs; a broken record reads as none', async () => {
+  const backend = memoryBackend();
+  const store = new HostedStore(backend);
+  const state = await saved();
+  const companyKey = await newDeviceKey();
+  const pub = b64url(companyKey.pub);
+  const company = {
+    pub, name: 'Dojo', companyId: '123456782', privateKey: companyKey.privateKey,
+    cert: { company: pub, device: 4, user: 1, key: b64url(state.key.pub), sig: 's'.repeat(86) },
+    row: { device: { n: 4, user: 1, kind: 'phone' as const, name: 'iPhone', key: b64url(state.key.pub), ref: state.deviceId, addedAt: 1 }, by: 'b'.repeat(43), sig: 's'.repeat(86) },
+    me: { user: 1, device: 4 },
+  };
+  await store.save({ ...state, company }, 1);
+  const kept = backend.data.get('company') as { privateKey: CryptoKey };
+  assert.equal(kept.privateKey.extractable, false, 'the company key never leaves WebCrypto');
+  const loaded = (await store.load())!;
+  assert.deepEqual(loaded.company?.me, { user: 1, device: 4 });
+  assert.ok(verifyEd25519(companyKey.pub, utf8('x'), await sign(loaded.company!.privateKey, utf8('x'))), 'the stored company key signs');
+  backend.data.set('company', { ...company, cert: { ...company.cert, company: 'another' } });
+  const broken = (await store.load())!;
+  assert.equal(broken.company, undefined, 'a record that does not hold together: no company (the phone re-enrols)');
+  assert.equal(broken.token, 'tok_secret', 'the pairing stays');
+  await store.saveCompany(company, [...state.pcs, { deviceId: 'dev_tower', name: 'Tower', fingerprint: 'a'.repeat(64), publicKey: pub }]);
+  assert.equal((await store.load())!.pcs.length, 2, 'a re-enrolment brings the company\'s PCs');
+  await store.save(state, 2);
+  assert.equal(backend.data.has('company'), false, 'saving a pairing without a company drops an old one');
 });
 
 test('before Connect a throwaway key round-trips through the store; a browser that loses or refuses it is caught', async () => {

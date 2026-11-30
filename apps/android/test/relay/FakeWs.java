@@ -1,5 +1,6 @@
 // Owns: a tiny WebSocket server on 127.0.0.1 for the relay host tests (B-084) – the upgrade, unmasked server frames,
-// reading the phone's masked frames, and a meeting-server stand-in that says challenge/ready and answers pings or not.
+// reading the phone's masked frames, and a meeting-server stand-in that says challenge/ready (both as a test sets them),
+// answers pings or not, answers a find with the entries a test sets and pushes the frames a test hands it.
 // Never: a real meeting server (protocol checks, pins, tunnels) or anything beyond loopback.
 package com.teydralab.autark.android.relay;
 
@@ -26,6 +27,12 @@ final class FakeWs implements AutoCloseable {
     /** The phone's text frames, in order (its hello first). */
     final LinkedBlockingQueue<String> texts = new LinkedBlockingQueue<>();
     volatile Socket last;
+    /** RELAY_ANSWERS: the entries (a JSON array) every {t:'find'} is answered with (identity-sync P5: CompanyVectorsTest). */
+    volatile String foundEntries = "[]";
+    /** The challenge it sends (identity-sync P5: with `max: 2` a phone with a certificate registers with protocol 2). */
+    volatile String challenge = "{\"t\":\"challenge\",\"n\":\"n1\"}";
+    /** The `online` list of its ready (a JSON array). */
+    volatile String readyOnline = "[]";
     private final Mode mode;
 
     FakeWs(Mode mode) throws IOException {
@@ -64,7 +71,7 @@ final class FakeWs implements AutoCloseable {
             out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             out.flush();
             if (mode == Mode.UPGRADE_ONLY) return; // the test drives this socket itself
-            send(socket, 0x1, "{\"t\":\"challenge\",\"n\":\"n1\"}".getBytes(StandardCharsets.UTF_8));
+            send(socket, 0x1, challenge.getBytes(StandardCharsets.UTF_8));
             DataInputStream in = new DataInputStream(socket.getInputStream());
             boolean ready = false;
             for (;;) {
@@ -72,7 +79,11 @@ final class FakeWs implements AutoCloseable {
                 byte[] payload = read(in, op);
                 opcodes.offer(op[0]);
                 if (op[0] == 0x1) texts.offer(new String(payload, StandardCharsets.UTF_8));
-                if (!ready && op[0] == 0x1) { ready = true; send(socket, 0x1, "{\"t\":\"ready\",\"online\":[]}".getBytes(StandardCharsets.UTF_8)); }
+                if (!ready && op[0] == 0x1) { ready = true; send(socket, 0x1, ("{\"t\":\"ready\",\"online\":" + readyOnline + "}").getBytes(StandardCharsets.UTF_8)); }
+                else if (op[0] == 0x1 && mode == Mode.RELAY_ANSWERS) {
+                    java.util.Map<String, Object> frame = Json.object(new String(payload, StandardCharsets.UTF_8));
+                    if ("find".equals(frame.get("t"))) send(socket, 0x1, ("{\"t\":\"found\",\"ref\":" + Json.write(frame.get("ref")) + ",\"entries\":" + foundEntries + "}").getBytes(StandardCharsets.UTF_8));
+                }
                 else if (op[0] == 0x9 && mode == Mode.RELAY_ANSWERS) send(socket, 0xA, payload);
                 else if (op[0] == 0x8) { socket.close(); return; }
             }
@@ -80,6 +91,9 @@ final class FakeWs implements AutoCloseable {
             try { socket.close(); } catch (IOException ignored) { /* closing */ }
         }
     }
+
+    /** A text frame to the phone connected last (a presence frame, say). */
+    void push(String json) throws IOException { send(last, 0x1, json.getBytes(StandardCharsets.UTF_8)); }
 
     /** One unmasked server frame. */
     static synchronized void send(Socket socket, int opcode, byte[] payload) throws IOException {

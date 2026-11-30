@@ -1,6 +1,6 @@
 // How a linked PC is reached: the address list a PC advertises (merge), the first socket of several
 // dials, and one handshake over the routes in order (direct addresses at once, then a tunnel).
-// Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), firstOpen, openChannel, the MeshMeeting shape. Never: stores anything, retries, or knows
+// Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), firstOpen, openChannel, the MeshMeeting and MeshCompany shapes. Never: stores anything, retries, or knows
 // the mesh's links – devices/mesh.ts decides what to do with the channel or the refusal.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -26,6 +26,13 @@ export interface MeshMeeting {
   rtc?(device: DeviceRecord): Promise<SocketLike> | undefined;
   /** A tunnel through the server – the last fallback; undefined when that PC is not there. */
   tunnel(device: DeviceRecord): Promise<SocketLike> | undefined;
+}
+
+/** identity-sync P5: the company's part of a link (runtime/company) – this device's signed rows for the hello, and trust by a row. */
+export interface MeshCompany {
+  rows(): readonly unknown[];
+  /** True when the device with this key and id, unknown here, showed a row of a device in my list (now taken). */
+  admit(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
 }
 
 /** "last seen 5 min ago" for the not-reachable message (agents and the status line read it). */

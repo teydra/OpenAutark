@@ -116,7 +116,7 @@ export function responseParser(method: string, sink: HttpSink, done: () => void)
     },
     end() {
       if (mode === 'until-end') finish();
-      else if (mode !== 'done') fail('Your PC ended the answer early.');
+      else if (mode !== 'done') fail('The device ended the answer early.');
     },
   };
 }
@@ -140,7 +140,7 @@ export function httpFetch(mux: StreamMux, request: HttpRequest): Promise<{ head:
     void httpRequest(mux, request, {
       head: (value) => { head = value; },
       data: (bytes) => { parts.push(bytes); },
-      end: () => (head ? resolve({ head, body: concat(...parts) }) : reject(new Error('No answer from your PC.'))),
+      end: () => (head ? resolve({ head, body: concat(...parts) }) : reject(new Error('No answer from the device.'))),
       fail: reject,
     }).catch(reject);
   });

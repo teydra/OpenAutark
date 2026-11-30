@@ -23,7 +23,6 @@ import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/tabl
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { RemotePaths } from '../../../src/runtime/devices/sync/paths.ts';
 import { onDevice, PATH_OPS } from '../../../src/runtime/rpc/handlers/files-path.ts';
-import { mayAdmit } from '../../../src/runtime/people/join.ts';
 import type { GateRequest } from '../../../src/runtime/security/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -111,12 +110,12 @@ test('REVIEW-2 2: devices.connect is closed in Secure mode with my text; in Trus
   const tool = realTool('devices.connect');
   const ctx = (security: unknown) => ({ agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_1', services: { security, settings: { get: () => ({ profile: { name: 'Mia' } }) }, paths: { data: path.resolve('fx3-data') }, secrets: { list: () => [] } } }) as unknown as ToolContext;
   const secure = fakeSecurity('secure');
-  const refused = await gateToolCall(secure.security as never, tool, { target: '123456789' }, { summary: 'Ask PC 123456789 to link', external: true }, ctx(secure.security));
+  const refused = await gateToolCall(secure.security as never, tool, { code: '123456789' }, { summary: 'Ask to join the company of code 123456789', external: true }, ctx(secure.security));
   assert.equal(refused, connectText('Mia'));
-  assert.match(refused!, /full copy of this company.*Settings › Devices › Connect a PC/);
+  assert.match(refused!, /company's key.*enter the code in Settings › Devices/);
   assert.equal(secure.gated.length, 0, 'no request: no answer opens it');
   const trust = fakeSecurity('trust');
-  assert.equal(await gateToolCall(trust.security as never, tool, { target: '123456789' }, { summary: 'x', external: true }, ctx(trust.security)), undefined);
+  assert.equal(await gateToolCall(trust.security as never, tool, { code: '123456789' }, { summary: 'x', external: true }, ctx(trust.security)), undefined);
   assert.deepEqual(trust.gated.map((one) => one.capability), ['setup']);
 });
 
@@ -130,7 +129,7 @@ test('REVIEW-2 3/6/8/13: file methods keep their path with device; computer.prev
   assert.deepEqual(methodNeed('bridges.connectTelegram', {}), { kind: 'switch', capability: 'accounts' });
 });
 
-test('REVIEW-2 5/11: links that mint a person session are the person\'s in every mode; an approval to-do ends only with the person\'s answer', async () => {
+test('REVIEW-2 5/11: the security setup and its answers are the person\'s in every mode; an approval to-do ends only with the person\'s answer', async () => {
   const ran: string[] = [];
   const services = {
     settings: { get: () => ({ profile: { name: 'Mia' } }) },
@@ -138,25 +137,17 @@ test('REVIEW-2 5/11: links that mint a person session are the person\'s in every
     db: { get: (_sql: string, args: unknown[]) => (args[0] === 'tk_apr' ? { client_id: 'apr:req_1' } : { client_id: null }) },
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
-  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, { agent: declaredNeed(method), secure: true, params: { type: 'object' } }, (() => { ran.push(method); return { ok: true }; }) as never);
+  for (const method of ['security.saveTopic', 'security.answer', 'tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline', 'tasks.get']) table.add(method as never, { agent: declaredNeed(method), secure: true, params: { type: 'object' } }, (() => { ran.push(method); return { ok: true }; }) as never);
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
   }));
-  for (const method of ['pwa.link', 'phone.pairLink', 'people.invite']) await assert.rejects(call(method, {}, AGENT), /Settings › Devices › Add a device/, `${method} in Trust AI mode`);
+  for (const method of ['security.saveTopic', 'security.answer']) await assert.rejects(call(method, {}, AGENT), /Settings › Security|own step/, `${method} in Trust AI mode`);
   for (const method of ['tasks.finish', 'tasks.delete', 'tasks.update', 'todos.decline']) await assert.rejects(call(method, { id: 'tk_apr' }, AGENT), /Mia's answer to a security request/, method);
   await call('tasks.get', { id: 'tk_apr' }, AGENT);
   await call('tasks.finish', { id: 'tk_mine' }, AGENT);
   await call('tasks.finish', { id: 'tk_apr' }, WINDOW);
-  await call('pwa.link', {}, WINDOW);
-  assert.deepEqual(ran, ['tasks.get', 'tasks.finish', 'tasks.finish', 'pwa.link']);
-});
-
-test('REVIEW-2 10: a person\'s join is admitted only by the person (or the runtime itself)', () => {
-  assert.equal(mayAdmit(undefined), true);
-  assert.equal(mayAdmit(WINDOW), true);
-  assert.equal(mayAdmit(AGENT), false, 'an agent\'s wf');
-  assert.equal(mayAdmit({ kind: 'owner' }), false, 'a runtime.json token');
-  assert.equal(mayAdmit({ kind: 'device', deviceId: 'd', secure: true }), false, 'a phone, as before');
+  await call('security.saveTopic', {}, WINDOW);
+  assert.deepEqual(ran, ['tasks.get', 'tasks.finish', 'tasks.finish', 'security.saveTopic']);
 });
 
 test('identity-sync P2: a call for a linked PC is gated there, not here – whatever version it last named (an older PC links only for its update)', async () => {

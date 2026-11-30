@@ -6,7 +6,7 @@
 
 import { Connection } from '../../../src/ui/hosted/connection.ts';
 import { httpFetch } from '../../../src/ui/hosted/http.ts';
-import { pairByRemoteId, Pairing } from '../../../src/ui/hosted/pair.ts';
+import { pairByCode, Pairing } from '../../../src/ui/hosted/pair.ts';
 import type { Saved } from '../../../src/ui/hosted/store.ts';
 import { StreamSocket } from '../../../src/ui/hosted/ws.ts';
 
@@ -17,9 +17,10 @@ const socketLog: string[] = [];
 
 const api = {
   code: '',
-  async pair(relay: string, remoteId: string): Promise<string> {
-    const paired = await pairByRemoteId({ relay, remoteId, name: 'iPhone', pairing: new Pairing(), code: (code) => { api.code = code; } });
-    saved = { key: paired.key, deviceId: paired.deviceId, relay: paired.relay, token: paired.token, pcs: paired.pcs };
+  /** Joins the company `code` names (identity-sync P5: a Company ID or My ID of the PC under test). */
+  async pair(relay: string, code: string): Promise<string> {
+    const paired = await pairByCode({ relay, code, name: 'iPhone', pairing: new Pairing(), shown: (asked) => { api.code = asked.match; } });
+    saved = { key: paired.key, deviceId: paired.deviceId, relay: paired.relay, token: paired.token, pcs: paired.pcs, company: paired.company };
     return paired.deviceId;
   },
   /** A new Connection (a fresh page session: a new plan). */

@@ -2,8 +2,9 @@
 // `put` stores one entry that won by the sync's version order (P6 keeps the lists as units keyed by number). Either way a
 // local entry that held the number moves to the next free number above both, an entry known here under another number
 // takes the arriving one, and every stamp whose user or PC number moved is rewritten (restamp.ts) – one transaction; an
-// agent whose stamp id moved takes its folders along (after the commit).
-// Owns: those two ways in and the folder move. Never: decides which entry wins (merge.ts, the sync's version order).
+// agent whose stamp id moved takes its folders along (after the commit). `join` (P5) is the third way in: a device that
+// joins a company through the pairing flow takes the company's lists as they are and yields its own numbers.
+// Owns: those three ways in and the folder move. Never: decides which entry wins (merge.ts, the sync's version order).
 
 import { createHash } from 'node:crypto';
 import { existsSync, renameSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { deviceEntries } from './entries.ts';
 import { mergeNumbers } from './merge.ts';
 import { restamp } from './restamp.ts';
-import { deviceRow, moveNumbers, nextDeviceNumber, nextUserNumber, userByNumber, userByRef, userRows, type DeviceRow } from './store.ts';
+import { USER_LIST, deviceRow, moveIn, moveNumbers, nextDeviceNumber, nextUserNumber, raiseCounter, selfNumbers, userByNumber, userByRef, userRows, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Renumbered, UserEntry } from './types.ts';
 
 type Announce = (list: 'users' | 'devices', n: number) => void;
@@ -47,6 +48,70 @@ export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
     const pcMoves = new Map([...devices.mine].filter(([from]) => myDevices.find((entry) => entry.n === from)?.kind === 'pc'));
     const restamped = restamp(db, users.mine, pcMoves);
     return { users: [...users.mine], devices: [...devices.mine], added: { users: users.added.length, devices: addedDevices }, restamped: restamped.changed, ids: [...restamped.moved] };
+  });
+}
+
+/**
+ * Numbers.join (P5, types.ts): this device joined a company as device `me.device` of user `me.user`. The company's lists are
+ * taken as they are – every number in them stays – and this device's own numbers yield, in one transaction:
+ * - users: a user of mine the company knows (the same record ref) takes the company's number, one it does not know (an agent
+ *   made here before the join) the next free number above the company's; this device's person – whose devices and counter
+ *   the old self user held – is `me.user` from now on;
+ * - devices: this device is `me.device`, accepted by the device the company's list names; another row of mine the company
+ *   knows (the same key) takes its number, one it does not know the next free number above; the company's devices I lack
+ *   are stored (offline, as `take` does);
+ * - every stamp made here under a moved user or PC number is re-stamped (restamp.ts) – this device's own onto me.user.me.device.
+ */
+export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, ownerN: number): Renumbered {
+  return db.tx(() => {
+    const before = selfNumbers(db);
+    const selfId = db.get<{ id: string }>('SELECT id FROM devices WHERE self = 1 LIMIT 1')?.id;
+    if (!selfId) throw new Error('This device has no row of its own yet.');
+    const selfKey = deviceRow(db, 'id', selfId)?.key ?? '';
+    const isSelf = (entry: Pick<DeviceEntry, 'key' | 'ref'>) => entry.ref === selfId || Boolean(selfKey && entry.key === selfKey);
+    // Users: the list by record ref; whose a device or a counter is follows the same map, this device's person to me.user.
+    const theirUser = new Map(theirs.users.map((user) => [user.ref, user.n]));
+    let freeUser = Math.max(me.user, ...theirs.users.map((user) => user.n)) + 1;
+    const users = new Map<number, number>();
+    for (const row of userRows(db)) { const to = theirUser.get(row.ref) ?? freeUser++; if (to !== row.n) users.set(row.n, to); }
+    const person = new Map(users);
+    if (before && before.user !== me.user) person.set(before.user, me.user);
+    // Devices: by key (a row id where an entry has none), this device's own row to me.device.
+    const theirDevice = new Map(theirs.devices.filter((entry) => entry.key || entry.ref).map((entry) => [deviceIdentity(entry), entry]));
+    const mine = deviceEntries(db, ownerN, true);
+    let freeDevice = Math.max(me.device, ...theirs.devices.map((entry) => entry.n)) + 1;
+    const devices = new Map<number, number>();
+    for (const entry of mine) {
+      const to = isSelf(entry) ? me.device : theirDevice.get(deviceIdentity(entry))?.n ?? freeDevice++;
+      if (to !== entry.n) devices.set(entry.n, to);
+    }
+    moveIn(db, USER_LIST, users);
+    moveNumbers(db, 'devices', devices);
+    moveIn(db, [['devices', 'user_n']], person);
+    // Counters per user on this device: two users of mine that meet in one keep the higher counter.
+    const counters = db.all<{ user: number; counter: number }>('SELECT user, counter FROM stamp_counters');
+    db.run('DELETE FROM stamp_counters');
+    for (const { user, counter } of counters) raiseCounter(db, person.get(Number(user)) ?? Number(user), Number(counter));
+    const mineThere = theirs.devices.find(isSelf);
+    db.run('UPDATE devices SET n = ?, user_n = ?, added_by = ?, added_at = COALESCE(?, added_at) WHERE id = ?',
+      [me.device, me.user, mineThere?.addedBy ?? null, mineThere?.addedAt ?? null, selfId]);
+    const have = new Set(userRows(db).map((row) => row.ref));
+    let addedUsers = 0;
+    for (const entry of theirs.users) {
+      if (have.has(entry.ref)) continue;
+      db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [entry.n, entry.ref, entry.kind, entry.addedAt ?? 0]);
+      have.add(entry.ref);
+      addedUsers++;
+    }
+    const known = new Set(mine.map(deviceIdentity));
+    let addedDevices = 0;
+    for (const entry of theirDevice.values()) {
+      if (isSelf(entry) || known.has(deviceIdentity(entry))) continue;
+      if (addDevice(db, entry, entry.n, { user: (n) => n, device: (n) => n })) addedDevices++;
+    }
+    const pcs = new Map([...devices].filter(([from]) => mine.find((entry) => entry.n === from)?.kind === 'pc'));
+    const restamped = restamp(db, person, pcs);
+    return { users: [...users], devices: [...devices], added: { users: addedUsers, devices: addedDevices }, restamped: restamped.changed, ids: [...restamped.moved] };
   });
 }
 

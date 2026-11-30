@@ -1,34 +1,34 @@
-// Finding the PC a person typed into "Connect": a Remote ID is looked for on this network first
-// (the LAN hello answers, devices/discovery.ts) and then at the meeting server (it knows the PCs
-// that accept requests by Remote ID; one still connecting is waited for – a free host wakes slowly);
-// a typed address is asked directly (/.well-known/workforce).
-// Every answer is only a hint: its key must give the typed Remote ID – or (B-084) one of its chains must prove that key
-// belongs (remote/code.ts belongs; Eine-ID 22.11.2026: its company chain or its `me` chain, for a typed Company ID or
-// My ID – the entry found then carries that proving chain as `chain`) –, and the request itself proves
-// that key (shared/link/sas.ts). Answers naming the same device with different keys stay separate (an
-// impostor never hides the real PC); the first one that matches is asked. Nothing found: not_found
-// says what was searched and what to do, and names a meeting server that is off or not reachable.
-// Owns: candidate search, filtering and the not_found text. Never: trusts a candidate whose key neither gives the typed Remote ID nor proves it belongs to it.
+// Finding a device of the company a person's code names (identity-sync §3.4, P5 30.11.2026): this network first (the LAN
+// hello, devices/discovery.ts), then the meeting server (protocol 2 finds devices under a Company ID and the Personal IDs
+// they answer for; one still connecting is waited for – a free host wakes slowly). Every answer is only a hint: its
+// certificate must be signed by the company key and prove the code – the Company ID of that key, or the Personal ID of a
+// user it answers for – and the pairing request itself then proves the device's key (shared/link/sas.ts); the person
+// compares the 4-digit code. Answers naming the same device with different keys stay separate (an impostor never hides
+// the real one). Nothing found: not_found says what was searched and names a meeting server that is off or not reachable.
+// Owns: the candidate search, the proof check and the not_found text. Never: trusts a candidate whose certificate does not prove the code.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Candidate } from '../devices/discovery.ts';
-import { belongs } from './code.ts';
-import type { RemoteTarget } from './id.ts';
+import { certOk, companyIdOf, personalIdOf, type Cert } from '../../shared/company/index.ts';
+import type { JoinKind } from '../../shared/model/remote.ts';
 
-/**
- * A PC found for a target: where to send the request (http(s) base URLs or the meeting server's `relay:<fp>`); `chain`:
- * its chain to the typed ID (remote/code.ts) when it answered for one; `me`: its my-ID chain from the LAN hello.
- */
-export interface Found { deviceId: string; name: string; fingerprint: string; addresses: string[]; chain?: unknown; me?: unknown }
+/** A device found for a code: where to send the request (http(s) base URLs or the meeting server's `relay:<fp>`) and what it showed. */
+export interface Found {
+  deviceId: string; name: string; fingerprint: string; pub: string; addresses: string[]; cert: unknown;
+  /** The user whose Personal ID the meeting server found it under (absent: the Company ID). */
+  as?: number;
+  /** The users it answers for (a LAN answer). */
+  users?: number[];
+}
+
+/** A found device whose certificate proves the code: what the code means there (`user`: whose Personal ID it is). */
+export interface Proven extends Found { proof: Cert; kind: JoinKind; user?: number }
 
 export interface FindDeps {
   self: string;
   /** LAN hello answers (discovery.ts `discover`). */
-  lan?(): Promise<Candidate[]>;
-  /** The meeting server's PCs with this Remote ID (devices/rendezvous/service.ts); off or not reachable: rejects 'unavailable' with the reason. */
-  meeting?(remoteId: string, signal: AbortSignal): Promise<Found[]>;
-  /** GET <address>/.well-known/workforce (a typed address). */
-  wellKnown?(address: string): Promise<{ deviceId: string; name: string; fingerprint: string } | undefined>;
+  lan?(): Promise<Found[]>;
+  /** The meeting server's devices under this code (devices/rendezvous/service.ts); off or not reachable: rejects 'unavailable' with the reason. */
+  meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
 }
 
 /** How long the meeting server lookup may take, waiting for a server that is still connecting (a free host's cold start). */
@@ -36,37 +36,44 @@ export const MEETING_TIMEOUT_MS = 45_000;
 export const MEETING_OFF = 'Meeting server off (devices.relay)';
 export const MEETING_UNREACHABLE = 'Meeting server not reachable';
 
-/**
- * not_found: what was searched and what to do; `meeting` is why PCs in other networks could not be asked. The cause
- * comes first – the connect row's one line shows only its start (the rest is its tooltip).
- */
-export function notFoundText(target: RemoteTarget, meeting?: string): string {
-  if ('address' in target) return 'No Autark PC answered at that address.';
-  const open = 'Open Autark on that PC – Settings › Devices shows its Remote ID.';
-  return meeting ? `${meeting.replace(/\.$/, '')} – no PC with this Remote ID on this network. ${open}` : `No PC with this Remote ID is online. ${open}`;
+/** not_found: what was searched and what to do; `meeting` is why devices in other networks could not be asked. */
+export function notFoundText(meeting?: string): string {
+  const open = 'Open Autark on a device of that company – its Devices page shows the Company ID and My ID.';
+  return meeting ? `${meeting.replace(/\.$/, '')} – no device with this code on this network. ${open}` : `No device with this code is online. ${open}`;
 }
 
-/** LAN answers with `chain` set to whichever of their chains proves `remoteId` (the `me` chain for a typed My ID). */
-function provenBy(remoteId: string, found: readonly Found[]): Found[] {
-  return found.map((entry) => (entry.me !== undefined && !belongs(remoteId, entry.fingerprint, entry.chain) && belongs(remoteId, entry.fingerprint, entry.me) ? { ...entry, chain: entry.me } : entry));
-}
-
-/** Candidates for the typed target: at the address, else on this network, else at the meeting server; none: not_found. */
-export async function findTarget(deps: FindDeps, target: RemoteTarget): Promise<Found[]> {
-  if ('address' in target) {
-    const known = await deps.wellKnown?.(target.address).catch(() => undefined);
-    if (known && known.deviceId !== deps.self) return [{ ...known, addresses: [target.address] }];
-    throw new WorkforceError('not_found', notFoundText(target));
+/** What `found` proves for `code`, or undefined: its certificate is for its key, signed by its company key, and names the code. */
+export async function proves(found: Found, code: string): Promise<Proven | undefined> {
+  const cert = await certOk(found.cert, found.pub);
+  if (!cert) return undefined;
+  if ((await companyIdOf(cert.company)) === code) return { ...found, proof: cert, kind: 'company' };
+  for (const n of new Set([...(found.as !== undefined ? [found.as] : []), ...(found.users ?? [])].slice(0, 257))) {
+    if ((await personalIdOf(cert.company, n)) === code) return { ...found, proof: cert, kind: 'personal', user: n };
   }
-  const matches = (found: Found) => found.deviceId !== deps.self && belongs(target.remoteId, found.fingerprint, found.chain);
-  const near = provenBy(target.remoteId, await (deps.lan?.().catch((): Candidate[] => []) ?? Promise.resolve([]))).filter(matches);
+  return undefined;
+}
+
+async function provenAll(list: readonly Found[], code: string, self: string): Promise<Proven[]> {
+  const out: Proven[] = [];
+  for (const found of list) {
+    if (found.deviceId === self) continue;
+    const proven = await proves(found, code);
+    if (proven) out.push(proven);
+  }
+  // a Personal ID: that person's own devices before the CEOs' devices that answer for it
+  return out.sort((a, b) => Number(a.kind === 'personal' && a.proof.user !== a.user) - Number(b.kind === 'personal' && b.proof.user !== b.user));
+}
+
+/** The devices of the company `code` names: on this network, else at the meeting server; none: not_found. */
+export async function findCode(deps: FindDeps, code: string): Promise<Proven[]> {
+  const near = await provenAll(await (deps.lan?.().catch((): Found[] => []) ?? Promise.resolve([])), code, deps.self);
   if (near.length) return near;
   let gap: string | undefined;
-  const far = await deps.meeting?.(target.remoteId, AbortSignal.timeout(MEETING_TIMEOUT_MS)).catch((error: unknown): Found[] => {
+  const far = await deps.meeting?.(code, AbortSignal.timeout(MEETING_TIMEOUT_MS)).catch((error: unknown): Found[] => {
     gap = error instanceof WorkforceError && error.code === 'unavailable' ? error.message : MEETING_UNREACHABLE;
     return [];
   }) ?? [];
-  const hits = far.filter(matches);
+  const hits = await provenAll(far, code, deps.self);
   if (hits.length) return hits;
-  throw new WorkforceError('not_found', notFoundText(target, gap));
+  throw new WorkforceError('not_found', notFoundText(gap));
 }

@@ -11,7 +11,7 @@ import type { Logger, RuntimeServices } from '../../../src/runtime/contracts.ts'
 import type { SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { HttpServer } from '../../../src/runtime/http/server.ts';
 import type { HttpServerDeps, McpReply, RpcConnection } from '../../../src/runtime/http/types.ts';
-import type { ClientScope, RpcResponse } from '../../../src/shared/api/protocol.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { PwaApi } from '../../../src/runtime/rpc/extras.ts';
 import { ManualClock, memoryDb, silentLog } from '../devices/fakes.ts';
 
@@ -27,7 +27,6 @@ export const MESSAGE_ID = 'msg_01jab3k9z7mx2c4q';
 export class FakeRpc {
   attached: Array<{ scope: ClientScope; connection: RpcConnection }> = [];
   detached = 0;
-  http: unknown[] = [];
 
   attach(connection: RpcConnection, scope: ClientScope): () => void {
     this.attached.push({ scope, connection });
@@ -36,13 +35,6 @@ export class FakeRpc {
       connection.send({ id: frame.id, result: { method: frame.method, scope: scope.kind } });
     });
     return () => { this.detached++; };
-  }
-
-  async handleHttp(frame: unknown): Promise<RpcResponse> {
-    this.http.push(frame);
-    const request = frame as { id: number; method: string };
-    if (request.method !== 'pwa.exchange') return { id: request.id, error: { code: 'forbidden', message: 'Not allowed without a token.' } };
-    return { id: request.id, result: { token: 'new-device-token', deviceId: 'dev_new' } };
   }
 }
 

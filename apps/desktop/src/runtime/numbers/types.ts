@@ -40,13 +40,13 @@ export interface DeviceEntry {
   addedAt: number;
   removedAt?: number;
   /**
-   * P4: the device's row id on the link today (`dev_…`) – until P5 makes the key and the number the link's identity, the
-   * mesh, homes and runs still name a device by it. Never shown to the AI. Absent in an entry from elsewhere: matched by key.
+   * P4: the device's row id on the link today (`dev_…`) – the mesh, homes and runs still name a device by it. Never shown
+   * to the AI. Absent in an entry from elsewhere: matched by key.
    */
   ref?: string;
 }
 
-/** P4: what `take` changed here – numbers of users and devices that moved (from → to) and the values re-stamped. */
+/** P4: what `take` / `join` changed here – numbers of users and devices that moved (from → to) and the values re-stamped. */
 export interface Renumbered {
   users: Array<[from: number, to: number]>;
   devices: Array<[from: number, to: number]>;
@@ -95,6 +95,14 @@ export interface Numbers {
    * devices of one company.
    */
   take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered;
+  /**
+   * P5: this device joined a company through the pairing flow (runtime/remote) – the accepting device's lists come in and
+   * this device is device `me.device` of user `me.user` there: its own person record (the profile) names that user from now
+   * on (entries.ts), and every stamp it made before is re-stamped onto it. Then as `take`, in the same transaction.
+   */
+  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered;
+  /** P5: communication only on or off for device `n` (runtime/company checks first that no agent has it as a home). */
+  setCommOnly(n: number, on: boolean): void;
   /** The prompt legend: "Users: 1 Noah (CEO) · 2 … Devices: 1 Noah's PC (this device) · 3 Pixel (phone) …", capped (legend.ts). */
   legend(): string;
   /**

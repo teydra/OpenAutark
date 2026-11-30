@@ -9,8 +9,16 @@ import { AppPhones, FIELD_MAX, PHONE_USE_OFF, safeNode } from '../../../src/runt
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { HandTimers } from '../remote/rig.ts';
 import { recordingBus } from '../devices/fakes.ts';
+
+/** One-shot timers fired by hand: `fire(ms)` runs the ones set for at most `ms`. */
+class HandTimers {
+  private next = 1;
+  readonly pending = new Map<number, { fn: () => void; ms: number }>();
+  set(fn: () => void, ms: number): unknown { const id = this.next++; this.pending.set(id, { fn, ms }); return id; }
+  clear(handle: unknown): void { this.pending.delete(handle as number); }
+  fire(ms: number): void { for (const [id, timer] of [...this.pending]) if (timer.ms <= ms) { this.pending.delete(id); timer.fn(); } }
+}
 
 function rig(idleMs?: number) {
   const { bus } = recordingBus();

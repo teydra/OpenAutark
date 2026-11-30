@@ -3,14 +3,14 @@
 // each opening their page; agents with the tiny "AI"), for the owner their devices, and one link to their work
 // (the Tasks page narrowed to them; the caller's own is the page itself) and, for the owner, their next days (PersonCalendar.tsx, B-078,
 // last on the page so its late arrival moves nothing). The NAME in the header is the dropdown with the person
-// menu (menus.ts personMenu: Message · Edit · Invite a device · Devices and chats · Remove access, or Remove for one who
-// never joined – F14: such a person is no report of anyone yet); a right click
+// menu (menus.ts personMenu: Message · Edit · Devices and chats · Remove access, or Remove for one who never joined –
+// F14: such a person is no report of anyone yet); a right click
 // on the page opens the same. On the phone Back is the header's lead (the stack's one top row – shell/views.ts
 // ownsTopRow), the feedback cell ends it (feedback/cell.tsx) and this page mounts the person dialogs the sidebar
 // mounts on a computer. The caller's own page
 // ('human') names them as the profile button does.
-// 17.11.2026: "Invite a device" / "Invite again" shows its card at the top of this page (no modal) – 20.11.2026 the one
-// way a device joins (PersonJoin.tsx: this PC's connect code, their request with Accept, a link for a browser).
+// identity-sync P5 (30.11.2026): no invite card here any more – a device joins the company with a code (Settings ›
+// Devices, "Enter a code"), and Accept names whose device it is.
 // Renders before the people list is loaded (a spinner) and says so when the person is unknown.
 // Team-Call 21.11.2026: under Tasks, "New chat" with them and the chats shared with them (MemberChats.tsx); a company
 // colleague on an employee's PC (Person.fromEmployer) shows only the chats shared with them – no New chat, no manage
@@ -30,8 +30,7 @@ import { managerOf, statusLabel, topPersonId } from './people-model.ts';
 import { ensureSpaces } from './org-state.ts';
 import { AiTag } from './parts.tsx';
 import { personMenu } from './menus.ts';
-import { closeInvite, inviteOpen, PersonDialogs } from './person-dialogs.tsx';
-import { PersonJoin } from './PersonJoin.tsx';
+import { PersonDialogs } from './person-dialogs.tsx';
 import { PersonCalendar } from './PersonCalendar.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
 import { MemberChats } from './MemberChats.tsx';
@@ -86,7 +85,6 @@ export interface PersonViewProps {
 export function PersonView(props: PersonViewProps) {
   const { personId } = props;
   useEffect(() => { ensureSpaces(); }, []);
-  useEffect(() => () => closeInvite(personId), [personId]); // the invite card goes with its page
   const person = people.value.find((entry) => entry.id === personId);
   const admin = can('people.save') && !person?.fromEmployer;
   const menu = useContextMenu(() => (person ? personMenu(person) : []));
@@ -109,7 +107,6 @@ export function PersonView(props: PersonViewProps) {
       <Header zone="main" class="person-header" lead={lead} title={person ? <TitleMenu name={name} sections={() => personMenu(person)} /> : name} cells={phoneFeedbackCells()} />
       <div class="agent-scroll">
         <div class="agent-column" {...menu}>
-          {person && inviteOpen(personId) && <PersonJoin person={person} onClose={() => closeInvite()} />}
           <section class="agent-profile" aria-label="Identity">
             <div class="agent-identity">
               <AgentAvatar agentId={personId} size={64} />

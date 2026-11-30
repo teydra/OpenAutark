@@ -52,13 +52,13 @@ test('the mark is only a name: unreadable values count as no mark, blocked stora
   assert.equal(readPersonMark(null), null);
 });
 
-test('the removed person\'s wording names whom to ask and no owner-PC steps', () => {
+test('the removed person\'s wording names whom to ask and how a device of theirs gets in again (identity-sync P5: no invites)', () => {
   const named = removedPersonText({ owner: 'Mara' });
   assert.equal(named.title, 'Your access to this organisation was removed.');
-  assert.equal(named.detail, 'To work here again, ask Mara, who invited you, for a new invite. Open its link, or enter its code here.');
-  assert.match(removedPersonText({}).detail, /ask the person who invited you for a new invite/);
-  assert.match(removedPersonText({ owner: 'CEO' }).detail, /ask the CEO for a new invite/, 'an owner without a profile name');
+  assert.equal(named.detail, 'To work here again, ask Mara, the CEO, to let a device of yours in again: it enters the Company ID, and they accept it.');
+  assert.match(removedPersonText({}).detail, /^To work here again, ask the CEO to let a device of yours in again/);
+  assert.match(removedPersonText({ owner: 'CEO' }).detail, /^To work here again, ask the CEO to let/, 'an owner without a profile name');
   for (const text of [named, removedPersonText({})]) {
-    assert.doesNotMatch(`${text.title} ${text.detail}`, /phone|Settings|Remote|On your PC/, 'not the owner-phone wording');
+    assert.doesNotMatch(`${text.title} ${text.detail}`, /phone|Settings|Remote|invite|your PC/i, 'not the owner-phone wording, no invite');
   }
 });

@@ -110,35 +110,33 @@ test('foreign Origin is refused for state-changing requests', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
-    const body = JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret: 's' } });
+    const body = JSON.stringify({ id: 1, method: 'chats.list' });
     const foreign = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body });
     assert.equal(foreign.status, 403);
     const same = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json', origin: `http://localhost:${port}` }, body });
-    assert.equal(same.status, 200);
+    assert.equal(same.status, 401, 'the same origin passes the origin check and meets the missing token');
   } finally {
     await f.close();
   }
 });
 
-test('POST /rpc hands one frame to rpc.handleHttp (pairing exchange) and limits the body', async () => {
+test('POST /rpc needs a token (there is no tokenless call) and limits the body', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
-    const reply = await request(port, {
-      method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json', 'x-workforce-protocol': '1' },
-      body: JSON.stringify({ id: 7, method: 'pwa.exchange', params: { secret: 'one-time', name: 'iPhone · Safari' } }),
-    });
-    assert.equal(reply.status, 200);
-    assert.deepEqual(reply.json(), { id: 7, result: { token: 'new-device-token', deviceId: 'dev_new' } });
-    assert.deepEqual(f.rpc.http, [{ id: 7, method: 'pwa.exchange', params: { secret: 'one-time', name: 'iPhone · Safari' } }]);
+    const frame = JSON.stringify({ id: 7, method: 'pwa.exchange', params: { secret: 'one-time', name: 'iPhone · Safari' } });
+    const none = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json', 'x-workforce-protocol': '1' }, body: frame });
+    assert.equal(none.status, 401);
+    assert.equal(none.json().error.code, 'forbidden');
+    assert.equal(f.rpc.attached.length, 0, 'nothing ran');
 
-    const invalid = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json' }, body: '{nope' });
+    const auth = { 'content-type': 'application/json', authorization: `Bearer ${DEVICE_TOKEN}` };
+    const invalid = await request(port, { method: 'POST', path: '/rpc', headers: auth, body: '{nope' });
     assert.equal(invalid.status, 400);
     assert.equal(invalid.json().error.code, 'bad_request');
-
-    const huge = await request(port, { method: 'POST', path: '/rpc', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { pad: 'x'.repeat(70 * 1024) } }) }).catch(() => ({ status: 413 }));
+    const huge = await request(port, { method: 'POST', path: '/rpc', headers: auth, body: JSON.stringify({ id: 1, method: 'chats.list', params: { pad: 'x'.repeat(7 * 1024 * 1024) } }) }).catch(() => ({ status: 413 }));
     assert.equal(huge.status, 413);
-    assert.equal(f.rpc.http.length, 1);
+    assert.equal(f.rpc.attached.length, 0);
     assert.equal((await request(port, { path: '/rpc' })).status, 405);
   } finally {
     await f.close();

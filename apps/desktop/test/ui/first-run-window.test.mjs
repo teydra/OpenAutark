@@ -4,8 +4,8 @@
 //     'tour', no step line; the feedback video also behind its "Watch how it works" link, tour-window.test.mjs covers the
 //     player) – "Set up a new company" plays the video at once (B-090) and leads to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
 //     sidebar and the frame's header row stay where they always are;
-//   * "Connect with an ID" opens the Connect card ("Connect with an ID" of Settings › Devices – Eine-ID: no role, no
-//     ID of its own yet) without writing a step; the frame does not move; Back returns to the choice;
+//   * "Connect to an existing company" opens the Connect card ("Enter a code" of Settings › Devices – identity-sync P5:
+//     no role, no code of its own yet) without writing a step; the frame does not move; Back returns to the choice;
 //   * the AI card is the model setup (settings/ModelSetup.tsx): the rows Claude Code and Codex, the four fixed buttons
 //     Claude plan · Codex plan · API key · Local server, the reserved "Open sign-in page" cell and one status line;
 //     the scan only fills the rows (nothing moves); API key opens its form inline under the buttons (they stay);
@@ -122,17 +122,18 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.ok(await setUpButton.isVisible(), 'the first choice');
   assert.ok(await choice.getByRole('button', { name: 'Watch how it works' }).isVisible(), 'the video link');
 
-  // "Connect with an ID": the Connect card in the cards' column; Back returns to the choice.
-  const connectButton = choice.locator('button.first-run-choice', { hasText: 'Connect with an ID' });
+  // "Connect to an existing company": the Connect card in the cards' column; Back returns to the choice.
+  const connectButton = choice.locator('button.first-run-choice', { hasText: 'Connect to an existing company' });
   assert.ok(await connectButton.isVisible(), 'the second choice');
   const connectCard = page.locator('.first-run-card[data-card="first-run-connect"]');
   await expectStable(page, ['.first-run-view > .frame-header', '.sidebar'], async () => {
     await connectButton.click();
     await connectCard.waitFor({ timeout: 10_000 });
   });
-  // Eine-ID: one field for a company's ID, my ID or an address, no role; no ID of its own – a company not set up yet has none
-  await connectCard.locator('.remote-connect-row').getByRole('textbox', { name: 'ID or address of the other PC' }).waitFor({ timeout: 15_000 });
-  assert.equal((await connectCard.locator('.remote-connect-row .set-row-label').textContent())?.trim(), 'Connect with an ID');
+  // identity-sync P5: one field for a Company ID or a My ID, no role; no code of its own – a company not set up yet has none
+  await connectCard.locator('.remote-enter-row').getByRole('textbox', { name: 'Company ID or My ID' }).waitFor({ timeout: 15_000 });
+  assert.equal((await connectCard.locator('.remote-enter-row .set-row-label').textContent())?.trim(), 'Enter a code');
+  assert.equal(await connectCard.getByRole('button', { name: 'Join' }).isDisabled(), true, 'Join waits for a whole code');
   assert.equal(await connectCard.locator('.remote-id').count(), 0, 'no Company ID or My ID before the company exists');
   assert.equal(await connectCard.getByRole('button', { name: 'Copy' }).count(), 0);
   assert.equal(await connectCard.getByRole('combobox').count(), 0, 'no role to pick');

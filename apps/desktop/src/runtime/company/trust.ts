@@ -1,0 +1,41 @@
+// Link trust for a device I have not heard of yet (identity-sync §3.2, P5 30.11.2026): trust is the devices list – a
+// handshake succeeds when the other key is in my list and not removed. A device that is not in it yet (accepted by another
+// device while I was off, before the sync brought its row) shows its own list row in the hello, signed by the device that
+// accepted it; I take it when that signer is in my list and not removed – the same row would arrive by sync anyway. So
+// devices pair to the company, any device can admit, and a removed device can neither link nor sign a row anyone takes.
+// Owns: that one decision and taking the row. Never: takes a row for a key I know already (a removed one stays removed),
+// a row its own device signed, or a row for another key or device id than the hello's.
+
+import type { Db } from '../db/database.ts';
+import type { Logger } from '../contracts.ts';
+import type { Numbers } from '../numbers/types.ts';
+import { rowOk } from '../../shared/company/index.ts';
+import { DevicesRepo } from '../devices/repo.ts';
+import { deviceEntryOf, settleRows, userEntryOf } from './rows.ts';
+import { liveDevice } from './rules.ts';
+import { MAX_ROWS } from './state.ts';
+
+/**
+ * The device with key `key` and row id `claimedId` (the hello's), of kind `kind`, shows `rows`: true when one of them,
+ * signed by a device of my list, is now taken – the device is in my list.
+ */
+export async function admitByRow(deps: { db: Db; numbers: Numbers; log: Logger }, rows: unknown, key: string, claimedId: string, kind: 'pc' | 'phone'): Promise<boolean> {
+  const { numbers } = deps;
+  if (numbers.deviceByKey(key) || new DevicesRepo(deps.db).get(claimedId)) return false; // known: never through a row
+  for (const value of (Array.isArray(rows) ? rows : []).slice(0, MAX_ROWS)) {
+    const row = await rowOk(value);
+    if (!row || row.device.key !== key || row.device.ref !== claimedId || row.by === key || row.device.kind !== kind) continue;
+    if (!liveDevice(numbers, row.by)) continue;
+    try {
+      numbers.take({ users: row.user ? [userEntryOf(row.user)] : [], devices: [deviceEntryOf(row.device)] });
+    } catch (error) {
+      deps.log.warn('a device row from a hello was not taken', { error: String((error as Error)?.message ?? error) });
+      return false;
+    }
+    settleRows(deps.db, numbers, [{ key, ...(row.device.token ? { token: row.device.token } : {}) }], deps.log);
+    const taken = Boolean(liveDevice(numbers, key));
+    if (taken) deps.log.info('device taken from its signed row', { deviceId: claimedId, by: numbers.deviceByKey(row.by)?.n });
+    return taken;
+  }
+  return false;
+}

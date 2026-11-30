@@ -1,7 +1,6 @@
 // B-078 ("alles vom Handy"): accounts.* for the owner's phone on a secure transport (the app's loopback tunnel) – a
 // sign-in it starts opens its page as a tab in the PC's own pane – and the phone-use handlers (phoneUse.attach /
-// phoneUse.reply only for the device itself, its PCs list, phone.pairLink for the owner and – B-084 – the owner's phone on
-// a secure transport, never plain LAN); phoneUse.request reaches only the device it names (rpc/scopes.ts).
+// phoneUse.reply only for the device itself, its PCs list); phoneUse.request reaches only the device it names (rpc/scopes.ts).
 // B-091: a Codex/Claude Code sign-in the phone starts is "away" (finished on the phone, nothing opens on the PC) and
 // accounts.loginCode hands the Claude page's code on.
 
@@ -13,16 +12,11 @@ import { register as registerProviders } from '../../../src/runtime/rpc/handlers
 import { myPcs, register as registerPhoneUse } from '../../../src/runtime/rpc/handlers/phone-use.ts';
 import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { phonePairLink, remoteIdOfPairText } from '../../../src/shared/api/methods-phone.ts';
-import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { memoryDb, recordingBus } from '../devices/fakes.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
-/** This PC's key fingerprint; its own Remote ID differs from the person code remote.state shows. */
-const PC_FP = 'c'.repeat(64);
-const OWN_ID = remoteIdOf(PC_FP);
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
 const LAN: ClientScope = { ...PHONE, secure: false };
 
@@ -44,8 +38,7 @@ function setup(accounts: Record<string, unknown> = {}) {
       ...accounts,
     },
   } as never;
-  // remote.state's self: my person code (the root PC's ID) and this PC's own key
-  const extras = { remote: { state: () => ({ self: { remoteId: '482913071', fingerprint: PC_FP } }) } } as never;
+  const extras = {} as never;
   const aborts: AbortController[] = [];
   async function call(method: string, params: unknown, scope: ClientScope): Promise<any> {
     const entry = table.get(method);
@@ -181,21 +174,4 @@ test('phoneUse.reply carries the sender; phoneUse.request reaches only the devic
   assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply', {}), false, 'bus only');
   assert.equal(mayReceive(PHONE, 'providers', 'account.upserted', {}), true, 'accounts on the secure phone');
   assert.equal(mayReceive(LAN, 'providers', 'account.upserted', {}), false);
-});
-
-test('phone.pairLink: the QR carries only the Remote ID; typed IDs and scanned links read the same', async () => {
-  const { call } = setup();
-  const link = await call('phone.pairLink', undefined, OWNER);
-  // F17: this PC's own ID (from its key), not my person code – the phone's request comes to the PC showing the QR
-  assert.notEqual(OWN_ID, '482913071');
-  assert.equal(link.remoteId, OWN_ID);
-  assert.equal(link.url, `https://openautark.com/pair/#${OWN_ID}`);
-  assert.match(link.qrDataUrl, /^data:image\/png;base64,/);
-  assert.equal((await call('phone.pairLink', undefined, PHONE)).url, link.url, 'B-084: my phone shows the same QR for another phone');
-  await rejects(call('phone.pairLink', undefined, LAN), 'forbidden');
-  assert.equal(phonePairLink(`${OWN_ID.slice(0, 3)} ${OWN_ID.slice(3, 6)} ${OWN_ID.slice(6)}`), link.url);
-  assert.equal(remoteIdOfPairText(link.url), OWN_ID);
-  assert.equal(remoteIdOfPairText(' 482 913-071 '), '482913071');
-  assert.equal(remoteIdOfPairText('https://metajarvis.teydralab.com/autark/pair#482913071'), '482913071', 'an older QR without the slash');
-  assert.equal(remoteIdOfPairText('12345'), undefined);
 });

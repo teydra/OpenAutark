@@ -20,7 +20,12 @@ import { FRESH, hkdf, sha256, verify, x25519, type Ephemeral, type Fresh } from 
 export { LINK_PROTOCOL };
 export const PEER_PROTOCOL = 1;
 
-export interface HelloMessage { t: 'hello'; v: number; p?: number; app?: string; id: string; pub: string; eph: string; n: string }
+/**
+ * identity-sync P5 (30.11.2026): `rows` – the dialing device's own list rows, each signed by another device of the company
+ * (shared/company/proofs.ts), so a device that has not heard of it yet can take it (runtime/company/trust.ts). Not part of
+ * the transcript: a row names the key that then signs the transcript. A side from before ignores it; none sent: no field.
+ */
+export interface HelloMessage { t: 'hello'; v: number; p?: number; app?: string; id: string; pub: string; eph: string; n: string; rows?: unknown[] }
 export interface WelcomeMessage { t: 'welcome'; p?: number; app?: string; id: string; pub: string; eph: string; sig: string }
 export interface AuthMessage { t: 'auth'; sig: string }
 /** What the other side said of itself: its link protocol (1 when it sent none) and its app version (when it sent one). */
@@ -35,7 +40,12 @@ export interface Signer {
   sign(data: Uint8Array): Uint8Array | Promise<Uint8Array>;
   /** This side's app version, sent as `app` (absent: none sent). */
   app?: string;
+  /** P5: this device's signed list rows for the hello (at most MAX_HELLO_ROWS go; absent or empty: none sent). */
+  rows?: readonly unknown[];
 }
+
+/** Rows a hello carries at most (a hello is one text frame of at most 4 KiB). */
+export const MAX_HELLO_ROWS = 3;
 
 const APP_VERSION = /^v?\d{1,4}\.\d{1,4}\.\d{1,6}[0-9A-Za-z.+-]{0,40}$/;
 /** The `p` and `app` of a hello or welcome (anything else in them is not read). */
@@ -69,8 +79,9 @@ export interface ClientState { eph: Ephemeral; nonce: Bytes }
 export async function clientHello(self: Signer, fresh: Fresh = FRESH): Promise<{ message: HelloMessage; state: ClientState }> {
   const eph = await fresh.x25519();
   const nonce = fresh.bytes(16);
+  const rows = self.rows?.slice(0, MAX_HELLO_ROWS) ?? [];
   return {
-    message: { t: 'hello', v: PEER_PROTOCOL, ...own(self), id: self.deviceId, pub: b64url(self.publicKey), eph: b64url(eph.pub), n: b64url(nonce) },
+    message: { t: 'hello', v: PEER_PROTOCOL, ...own(self), id: self.deviceId, pub: b64url(self.publicKey), eph: b64url(eph.pub), n: b64url(nonce), ...(rows.length ? { rows: [...rows] } : {}) },
     state: { eph, nonce },
   };
 }
@@ -81,6 +92,8 @@ export async function serverWelcome(self: Signer, hello: HelloMessage, fresh: Fr
   peerPub: Bytes;
   peerId: string;
   peer: PeerVersion;
+  /** P5: the rows the hello carried (unchecked – runtime/company/trust.ts checks them). */
+  rows: unknown[];
   verifyAuth(auth: AuthMessage): Promise<SessionKeys | undefined>;
 }> {
   if (hello?.t !== 'hello' || hello.v !== PEER_PROTOCOL || typeof hello.id !== 'string') throw new Error('Handshake: bad hello');
@@ -95,6 +108,7 @@ export async function serverWelcome(self: Signer, hello: HelloMessage, fresh: Fr
     peerPub: pubC,
     peerId: hello.id,
     peer: peerVersionOf(hello),
+    rows: Array.isArray(hello.rows) ? hello.rows.slice(0, MAX_HELLO_ROWS) : [],
     async verifyAuth(auth) {
       if (auth?.t !== 'auth' || typeof auth.sig !== 'string' || auth.sig.length > 200) return undefined;
       let sig: Bytes;

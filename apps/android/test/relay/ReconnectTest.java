@@ -33,7 +33,7 @@ public final class ReconnectTest {
     private static void refusalInWords() {
         for (String code : new String[] { "unavailable", "offline", "not-found" }) {
             String text = RelayLink.refusal(code);
-            check(text.startsWith("This PC is not online right now."), "a PC that is off says so (" + code + ")");
+            check(text.startsWith("This device is not online right now."), "a device that is off says so (" + code + ")");
             check(!text.contains("(" + code + ")"), "no raw code in the sentence (" + code + ")");
         }
         String other = RelayLink.refusal("quota");

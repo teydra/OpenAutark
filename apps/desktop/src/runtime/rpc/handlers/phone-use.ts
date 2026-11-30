@@ -3,24 +3,17 @@
 // never an employer's or an employee's), so the phone tunnels to one that is online; phoneUse.reply answers one
 // phoneUse.request. Both only for the paired phone app itself (secure transport, a phone row with its key); so is
 // phone.pcs – the same list for the iPhone web app, which claims no phone use; phone.forget – the phone app removes its
-// own row (its Forget). phone.pairLink (the owner and – B-084 (D6) – my phone on a secure transport, 'settings' + secure,
-// so another phone scans it off this one): this PC's Remote ID and the QR of its pair link, shown beside My ID in
-// Settings › Devices › Add a device (shared/api/methods-phone.ts PHONE_PAIR_LINK). F17 (16.11.2026): this PC's own ID,
-// from its key – not my person code, which the meeting server answers with one of my PCs that is online (no PC is first) – so the request lands on the PC
-// whose screen shows the QR. Two IDs 24.11.2026 (owner: "nicht drei IDs … ein QR-Code einfach neben My ID"): that ID is
-// only inside the QR, never shown as digits; a phone that types My ID instead asks one of my PCs that is online and is accepted on any of
-// my PCs (remote/mirror.ts) – test/unit/rendezvous/phone-pair.test.ts holds both ways.
+// own row (its Forget).
+// (the QR of a pairing code is remote.qr: shared/company/codes.ts codeLink, the PHONE_PAIR_LINK of shared/api/methods-phone.ts.)
 // F29 stage 1: each PC comes with its peer listener addresses, so the Android app reaches it directly when one answers.
 // Owns: param checks. Never: drives the phone or decides what it does.
 
 import '../../../shared/api/methods-phone.ts';
-import { phonePairLink, type PhonePc } from '../../../shared/api/methods-phone.ts';
+import type { PhonePc } from '../../../shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
-import { qrDataUrl } from '../../pwa/qr.ts';
-import { remoteIdOf } from '../../remote/id.ts';
 import { bad, capJson, input, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -114,17 +107,5 @@ export function register(table: HandlerTable): void {
     const deviceId = deviceOf(ctx);
     await ctx.extras.pwa.revoke(deviceId);
     return { ok: true as const };
-  });
-
-  table.add('phone.pairLink', { agent: 'person', secure: true, params: {
-    type: 'object',
-    description: 'Owner: the phone QR beside My ID (Settings › Devices) – this PC\'s Remote ID and the QR of its pair link.',
-    properties: {},
-  } }, async (_params, ctx) => {
-    const fingerprint = ctx.extras.remote?.state().self.fingerprint;
-    if (!fingerprint) throw new WorkforceError('unavailable', 'Connecting devices is not available on this PC.');
-    const remoteId = remoteIdOf(fingerprint);
-    const url = phonePairLink(remoteId);
-    return { remoteId, url, qrDataUrl: await qrDataUrl(url) };
   });
 }

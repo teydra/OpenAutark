@@ -1,6 +1,7 @@
 // Owns: the native shell – the companies this phone is paired with (Companies; each its own local port and origin) and
-// the switch between them, pairing by the PC's Remote ID through the native screens (pair/PairScreens: scanner, photo
-// strip, code; the same screens for "Add a company", where Back returns), the one live link of the current company
+// the switch between them, pairing by a code (identity-sync P5: a Company ID or My ID) through the native screens
+// (pair/PairScreens: scanner, photo strip, "Enter a code"; the same screens for "Add a company", where Back returns) – a
+// re-enrolment's certificate and company stored like the PC list (CompanyLink.Events) –, the one live link of the current company
 // (CompanyLink; linked to every PC of the company, the page's data on one of them, B-084 M1), the WebView (PhoneWeb)
 // that shows the app's own interface on the company's origin (owner 27.11.2026) and its one page↔app channel (NativePort),
 // the system bar strips (SystemBars), places opened from notifications, shortcuts and a recreation (PhoneRoutes), shares
@@ -65,6 +66,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         @Override public void status(String text, boolean connected) { on(shown -> shown.linkStatus(connected)); }
         @Override public void linked() { on(shown -> shown.port.resume()); }
         @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { on(shown -> { shown.companies.setPcs(company, pcs); shown.sendCompanies(); }); }
+        @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
     };
 
     private WebView web;
@@ -207,11 +209,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** The pairing levels; adding: Back on the first level returns to the current company. */
-    private void showPair(String remoteId, boolean adding) {
+    private void showPair(String code, boolean adding) {
         closeTour();
         leaveWeb();
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
-        PairScreens.show(this, content, remoteId, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
+        PairScreens.show(this, content, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
     }
 
     /** The feedback video over the pairing screens (their "How feedback works" link only); closing it leaves them as they were. */
@@ -224,7 +226,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         tour = null;
     }
 
-    /** An ID from the levels starts the pairing (its success adds the company); null cancels the wait. */
+    /** A code from the levels starts the pairing (its success adds the company); null cancels the wait. */
     private void pairOrCancel(String id) {
         if (pairing != null) { pairing.cancel(); pairing = null; }
         if (id == null) return;
@@ -249,7 +251,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** "Forget this phone" (the profile menu: autark-app:forget or the port's 'forget') – the current company only. */
     @Override public void confirmForget() {
         new AlertDialog.Builder(this)
-                .setMessage("Sign this phone out of this company and remove its pairing here? On the PC, remove it under Settings › Devices too.")
+                .setMessage("Sign this phone out of this company and remove its pairing here? On a device of the company, remove it under Settings › Devices too.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Forget", (dialog, which) -> forgetCurrent()).show();
     }
 

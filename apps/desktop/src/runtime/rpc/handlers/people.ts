@@ -1,9 +1,7 @@
 // RPC handlers: people of the organisation (F-52, runtime/people). The owner manages people
-// (list, add/edit, invite, revoke, remove one who never joined, devices, audit, a person's chats as metadata; the owner's own phones
-// may read the list to name people and – B-084 (D6), on a secure transport ('settings' + secure) – open and close a
-// person's invite (their page's "Invite a device"): the same person-scoped invite as on the PC);
-// a person's device joins with the tokenless people.join / people.awaitJoin (rpc/tokenless.ts) and
-// then reaches only the person variants (runtime/people/rpc-*.ts, table.addPerson). F13: the owner gives a person the
+// (list, add/edit, revoke, remove one who never joined, devices, audit, a person's chats as metadata; the owner's own phones
+// may read the list to name people); a person's device joins through the one pairing flow (runtime/remote, accepted on a
+// device) and then reaches only the person variants (runtime/people/rpc-*.ts, table.addPerson). F13: the owner gives a person the
 // role 'ceo' with people.save; a CEO person manages the members through their own variants (people/rpc-ceo.ts).
 // Owns: param checks, scope rules and the registration of the person variants.
 // Never: business logic (people/service.ts) or any person access the variants do not check.
@@ -23,10 +21,8 @@ import { registerPersonWork } from '../../people/rpc-work.ts'; // their files an
 import { registerPersonPane } from '../../people/rpc-pane.ts'; // the tabs shared with them in their chats' areas
 import { registerPersonCeo, saveInput } from '../../people/rpc-ceo.ts';
 import type { PeopleService } from '../../people/service.ts';
-import { currentCaller } from '../caller.ts';
-import { id, input, onlyKeys, optNum, optText } from '../params.ts';
+import { id, input, optNum } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
-
 
 export function peopleOf(services: RuntimeServices): PeopleService {
   if (!services.people) throw new WorkforceError('unavailable', 'People are not available on this PC.');
@@ -73,20 +69,14 @@ export function register(table: HandlerTable): void {
       role: { type: ['string', 'null'] },
     },
   } }, (params, ctx) => peopleOf(ctx.services).save(saveInput(params))); // F13: with the role
-  table.add('people.invite', { agent: 'person', secure: true, params: {
-    type: 'object',
-    description: 'invite, closeInvite, revoke, remove, removeDevice, audit and chats – a CEO too, for members (runtime/people/rpc-ceo.ts). Owner: a new invite for a person (replaces an open one): link + QR (72 h, one use) and a 6-digit code (10 min).',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => peopleOf(ctx.services).invite(id(input(params))));
-  table.add('people.closeInvite', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner: ends a person\'s open invite.', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => { peopleOf(ctx.services).closeInvite(id(input(params))); return { ok: true }; });
   table.add('people.revoke', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Owner: ends a person\'s access at once – devices cut, chats left, their open work back to the team.',
+    description: 'revoke, remove, removeDevice, audit and chats – a CEO too, for members (runtime/people/rpc-ceo.ts). Owner: ends a person\'s access at once – devices cut, chats left, their open work back to the team.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => peopleOf(ctx.services).revoke(id(input(params))));
   table.add('people.remove', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Owner: a person who never joined leaves for good – reports move up, chats and open work go back, invite and code end.',
+    description: 'Owner: a person who never joined leaves for good – reports move up, chats and open work go back.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => { peopleOf(ctx.services).remove(id(input(params))); return { ok: true }; }); // F14: one who never joined
   table.add('people.removeDevice', { agent: 'setup', secure: true, params: {
@@ -110,29 +100,6 @@ export function register(table: HandlerTable): void {
     description: 'Owner (admin): a person\'s chats as metadata – titles and members, never messages.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => { const personId = id(input(params)); peopleOf(ctx.services).require(personId); return chatsOf(ctx.services, personId); });
-
-  // ---------------------------------------------------------------- tokenless joining (rpc/tokenless.ts serves these)
-  table.add('people.join', { agent: 'setup', secure: true, params: {
-    type: 'object',
-    description: 'Tokenless: a person\'s browser asks to join with the invite\'s ticket (link / QR) or code.',
-    properties: {
-      ticket: { type: ['string', 'null'], maxLength: 200 },
-      code: { type: ['string', 'null'], maxLength: 12 },
-      name: { type: ['string', 'null'], maxLength: 60 },
-    },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const ticket = optText(o, 'ticket', { max: 200 });
-    const code = optText(o, 'code', { max: 12 });
-    if (ticket === undefined && code === undefined) throw new WorkforceError('bad_request', 'Open the invite link, scan its QR code or enter its code.');
-    return peopleOf(ctx.services).join({ ticket, code, name: optText(o, 'name', { max: 60, allowEmpty: true }), remote: currentCaller()?.remote });
-  });
-  table.add('people.awaitJoin', { agent: 'open', secure: true, params: {
-    type: 'object',
-    description: 'Tokenless long request (≤ 55 s): the owner\'s decision on the join request.',
-    properties: { ticket: { type: ['string', 'null'], maxLength: 200 } },
-  } }, (params, ctx) => peopleOf(ctx.services).awaitJoin(optText(input(params), 'ticket', { max: 200 }) ?? '', ctx.signal));
 
   // ---------------------------------------------------------------- what a person's device may call
   registerPersonBase(table);

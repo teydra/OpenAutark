@@ -1,14 +1,12 @@
 // Phone/browser access: the runtime serves the same UI to phones/browsers (HTTP server owned elsewhere).
-// Owns: pwa.* behaviour – state, enable, the one-time pairing link with its QR code (the phone's
-// camera opens it; scanning the PC's screen is the proof) and its 6-digit code (B-075: an installed iPhone app types
-// it, pair-code.ts), exchanging either for a device token, authenticate → scope, revoke, push subscriptions (bound to
-// the caller) and pushConfig. B-075: the addresses put `tailscale serve`'s https address first (read at most every
-// SERVE_CACHE_MS, urls.ts); a link is refused while no phone can reach this PC (only its loopback), and phone access
-// turned on without a choice while only the loopback answers takes the same network (as the QR row's Turn on).
+// Owns: pwa.* behaviour – state, enable, authenticate → scope, revoke, push subscriptions (bound to the caller) and
+// pushConfig. B-075: the addresses put `tailscale serve`'s https address first (read at most every SERVE_CACHE_MS,
+// urls.ts); phone access turned on without a choice while only the loopback answers takes the same network. There is no
+// pairing link or code served here any more: a phone comes in through the one pairing flow (runtime/remote).
 // B-078 (D5): no switch gates phones any more – a phone or browser gets in exactly while its accepted device row and
 // token exist (Remove ends both); pwa.enabled stays a settings.json key that this file only ever writes true, pwa.bind says who
 // reaches the PC's HTTP port (LAN/Tailscale browsers; the phone app comes through the meeting server to the loopback).
-// pairPhone stores a phone paired by Remote ID and code (rendezvous/phone-pair.ts) and issues its token – mine, or with a
+// pairPhone stores a phone accepted through the pairing flow (remote/accept.ts) and issues its token – mine, or with a
 // personId an employee's person token (people/tokens.ts).
 // B-087: a phone's subscription made at another of my PCs and held here through the roster (devices/sync/held-push.ts)
 // counts as on here too – this PC pushes to it – so the iPhone web app, which reaches whichever of my PCs is online, shows
@@ -20,26 +18,22 @@ import type { Bus } from '../bus.ts';
 import type { Clock, Logger, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { HUMAN_ID, newId } from '../../shared/ids.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Person } from '../../shared/model/people.ts';
-import { isPhoneRoute } from '../../shared/api/phone-route.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { PushConfig, PwaState } from '../../shared/model/devices.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { DevicesRepo, publicDevice } from '../devices/repo.ts';
-import { fingerprintOf, fromB64url, sha256 } from '../devices/keys.ts';
+import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { heldSubs } from '../devices/sync/held-push.ts';
 import { PERSON_SUBSCRIPTIONS_PER_DEVICE, isPushServiceEndpoint, parseSubscription, type PushMessage, type PushService } from './push.ts';
 import { PeopleRepo } from '../people/repo.ts';
 import { PersonTokens } from '../people/tokens.ts';
-import { PairCodes } from './pair-code.ts';
-import { TokenService, hashToken } from './tokens.ts';
+import { TokenService } from './tokens.ts';
 import { readServeStatus, reachableUrls, serveUrls, type InterfacesFn } from './urls.ts';
 
 /** How long a read of `tailscale serve status` counts. */
 export const SERVE_CACHE_MS = 30_000;
-/** link()'s refusal while phones reach only this PC's loopback. */
-export const UNREACHABLE = 'Phones can\'t reach this PC yet – choose “The same network” or ask the AI to set up Tailscale.';
 
 /** The address a phone should open: https first, then a LAN/tailnet IP – never this PC's loopback. */
 export function phoneUrl(urls: readonly string[]): string | undefined {
@@ -69,7 +63,6 @@ export class PwaService {
   readonly tokens: TokenService;
   private readonly deps: PwaDeps;
   private readonly devices: DevicesRepo;
-  private readonly codes: PairCodes;
   private serve: { at: number; json?: string } = { at: -Infinity };
   private reading: Promise<void> | undefined;
 
@@ -77,11 +70,10 @@ export class PwaService {
     this.deps = deps;
     this.tokens = new TokenService(deps.db, deps.clock);
     this.devices = new DevicesRepo(deps.db);
-    this.codes = new PairCodes(() => deps.clock.now());
   }
 
   /**
-   * The addresses with the last read of `tailscale serve` (a person's invite asks here without waiting); a read older
+   * The addresses with the last read of `tailscale serve` (people's addresses ask here without waiting); a read older
    * than SERVE_CACHE_MS starts a new one, so the next call has it. freshUrls waits for that read.
    */
   urls(): string[] {
@@ -159,44 +151,6 @@ export class PwaService {
   }
 
   /**
-   * One-time link + QR the phone opens, and its 6-digit code for an installed app (both 10 minutes, one use); the PWA
-   * exchanges either via `exchange` (POST /rpc, method pwa.exchange) and then opens `route` (`&to=`). The address is the
-   * best one a phone can reach; with only this PC's loopback there is none (UNREACHABLE).
-   */
-  async link(input: { name?: string; route?: string } = {}): Promise<{ url: string; qrDataUrl: string; expiresAt: number; code: string }> {
-    const base = phoneUrl(await this.freshUrls());
-    if (!base) throw new WorkforceError('conflict', UNREACHABLE);
-    const { secret, expiresAt } = this.tokens.createLink({ name: input.name });
-    const code = this.codes.issue(hashToken(secret), expiresAt);
-    const to = isPhoneRoute(input.route) ? `&to=${encodeURIComponent(input.route)}` : '';
-    const url = `${base}/#pair=${secret}${to}`;
-    return { url, qrDataUrl: await this.deps.qr(url), expiresAt, code };
-  }
-
-  /** Consumes a pairing secret or its 6-digit code, registers the browser as a client device and returns its token. */
-  exchange(secret: string, input: { name?: string; kind?: 'phone' | 'browser'; publicKey?: string } = {}): { token: string; deviceId: string } {
-    // A phone app over the meeting server pairs with its own device key (rendezvous/phone.ts): it is pinned by that key.
-    const key = input.publicKey === undefined ? undefined : fromB64url(input.publicKey);
-    if (key && key.length !== 32) throw new WorkforceError('bad_request', 'Not a device key.');
-    const digits = secret.replace(/[\s-]/g, '');
-    const typed = /^\d{6}$/.test(digits);
-    const hash = typed ? this.codes.redeem(digits) : hashToken(secret);
-    if (!hash) throw new WorkforceError('forbidden', 'This code is wrong or has expired.');
-    const now = this.deps.clock.now();
-    const deviceId = newId('dev', now);
-    const issued = this.tokens.exchangeHash(hash, deviceId, input.name?.slice(0, 60));
-    if (!issued) throw new WorkforceError('forbidden', typed ? 'This code was already used.' : 'This link has expired or was already used.');
-    const record = this.devices.upsert({
-      id: deviceId, name: issued.name ?? (input.kind === 'browser' ? 'Browser' : 'Phone'), kind: input.kind ?? 'phone', role: 'client',
-      fingerprint: key ? fingerprintOf(key) : sha256(deviceId).toString('hex'), ...(key ? { publicKey: input.publicKey } : {}),
-      addresses: [], caps: {}, status: 'online', self: false, pairedAt: now, lastSeenAt: now,
-    });
-    this.deps.bus.emit('device.upserted', publicDevice(record));
-    void this.emit();
-    return { token: issued.token, deviceId };
-  }
-
-  /**
    * A phone accepted here by Remote ID and code: stored as a phone with its key (pinned at the meeting server), its token.
    * F1: with `personId` (an employee's phone, picked on Accept) it gets that person's token – the one a person's join
    * issues (people/tokens.ts) – under its own device id, and its row carries the person; without one it is my own phone.
@@ -248,6 +202,9 @@ export class PwaService {
     if (scope?.kind !== 'device') return false;
     return Boolean(this.devices.get(scope.deviceId)?.revokedAt);
   }
+
+  /** P5: a QR image (data URL) of a text – the codes' pair links (remote.qr). */
+  qr(text: string): Promise<string> { return this.deps.qr(text); }
 
   /** Transport hook: device token → scope (undefined = reject: unknown, revoked or removed); linked PCs use /peer. */
   authenticate(token: string): ClientScope | undefined {

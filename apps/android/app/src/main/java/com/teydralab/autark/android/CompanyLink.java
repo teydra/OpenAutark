@@ -8,7 +8,8 @@
 // Events go to the activity on screen (MainActivity forwards them); the connection's state shows in the page's status
 // line only (the KeepAlive notice is fixed). stop() ends the sockets on a thread of its own – Android refuses network
 // writes on the main thread (16.11.2026 crash on a company switch). W (19.11.2026): wake() wakes a PC whose app is closed
-// through the connection's own meeting-server link, on a thread of its own. Never: decides a pairing's record (Companies does),
+// through the connection's own meeting-server link, on a thread of its own. identity-sync P5: a re-enrolment's pairing goes
+// to the activity like the PC list (Events.enrolled). Never: decides a pairing's record (Companies does),
 // touches the WebView, or keeps two companies' links at once.
 package com.teydralab.autark.android;
 
@@ -31,6 +32,8 @@ final class CompanyLink {
         void linked();
         /** The company's PCs changed (phoneUse.attach): the caller stores them for `company`. */
         void pcs(String company, List<PhoneConnection.Pc> pcs);
+        /** identity-sync P5: a phone paired before re-enrolled (certificate, row, company, PCs): the caller stores it for `company`. */
+        void enrolled(String company, PhoneConnection.Paired paired);
     }
 
     final String company;
@@ -66,6 +69,7 @@ final class CompanyLink {
         Context app = context.getApplicationContext();
         PhoneConnection connection = new PhoneConnection(paired, events::status, new WebRtc(app)); // F25: WebRTC way
         connection.onLinked(events::linked);
+        connection.onEnrolled(next -> events.enrolled(company, next));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
         UseLink use = new UseLink(app, origin, gate, paired.token, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);

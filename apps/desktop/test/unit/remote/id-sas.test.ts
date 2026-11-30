@@ -1,12 +1,11 @@
 // Remote IDs (remote/id.ts) and the match-code exchange (shared/link/sas.ts): IDs are 9 digits derived
-// from the key with a Luhn check digit (every single-digit typo is caught), the typed target is
-// an ID or a name; an honest exchange gives both sides the same code and key, a changed nonce
-// breaks A's commitment, and a party in the middle (two exchanges) gets equal codes only by chance.
+// from the key with a Luhn check digit (every single-digit typo is caught); an honest exchange gives both sides the same code and key,
+// a changed nonce breaks A's commitment, and a party in the middle (two exchanges) gets equal codes only by chance.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { formatRemoteId, parseTarget, remoteIdOf } from '../../../src/runtime/remote/id.ts';
+import { formatRemoteId, remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { luhnDigit, validRemoteId } from '../../../src/shared/model/remote.ts';
 import { sas } from '../../../src/shared/link/index.ts';
 const { commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } = sas;
@@ -34,20 +33,6 @@ test('Remote ID: 9 digits from the key, stable, Luhn-checked, formatted in group
   const seen = new Set<string>();
   for (let i = 0; i < 2000; i++) seen.add(remoteIdOf(fingerprintOf(randomBytes(32))));
   assert.ok(seen.size >= 1998);
-});
-
-test('typed target: an ID with spaces or dashes, a name, or a clear error', () => {
-  const id = remoteIdOf(fp('laptop'));
-  assert.deepEqual(parseTarget(` ${formatRemoteId(id)} `), { remoteId: id });
-  assert.deepEqual(parseTarget(`${id.slice(0, 3)}-${id.slice(3, 6)}-${id.slice(6)}`), { remoteId: id });
-  assert.throws(() => parseTarget('12345'), /9 digits/);
-  const typo = id.slice(0, 8) + String((Number(id[8]) + 1) % 10);
-  assert.throws(() => parseTarget(typo), /typo/);
-  assert.deepEqual(parseTarget(' 203.0.113.5 '), { address: 'http://203.0.113.5:47812' }, 'an address gets the peer port');
-  assert.deepEqual(parseTarget('pc.example.org:5000'), { address: 'http://pc.example.org:5000' });
-  assert.deepEqual(parseTarget('https://pc.example.org'), { address: 'https://pc.example.org:47812' });
-  assert.throws(() => parseTarget('   '), /Remote ID or the address/);
-  assert.throws(() => parseTarget('http://user:pw@pc.example.org'), /address such as/);
 });
 
 function party(name: string) {

@@ -29,7 +29,7 @@ const PERSON: ClientScope = { kind: 'person', personId: 'per_anna', deviceId: 'd
 function pageAfter(client: string, scope: ClientScope | undefined): { device?: string } | undefined {
   const pages: Array<{ ws: unknown; device?: string }> = [];
   const sockets = new ClientSockets({
-    rpc: { attach: () => () => undefined, handleHttp: async () => ({ id: 0 }) } as unknown as ClientSocketDeps['rpc'],
+    rpc: { attach: () => () => undefined } as unknown as ClientSocketDeps['rpc'],
     authenticate: () => scope,
     keepalive: { add: () => undefined, page: (ws: unknown, device?: string) => { pages.push({ ws, device }); } } as unknown as ClientSocketDeps['keepalive'],
     log: () => LOG,

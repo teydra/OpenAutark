@@ -1,109 +1,110 @@
-// The texts of Settings › Devices (ui/settings/connect-text.ts): grouped Remote IDs, the line under
-// "Connect" for each state of this PC's request (with the code while it waits), the Remote ID hint
-// with the meeting server or "only this network", a device row's hint (an employee's PC names its
-// person), and when the first run's Connect card ends the first run (ui/onboarding/first-run-model.ts); F09 the PCs on
-// this network grouped by PC with their companies, F17 a request waiting on another of my PCs. Eine-ID 22.11.2026: the
-// Company ID / My ID hints, the line by the role the PC asked answered, "Your name" while waiting as a new member, a
-// request's words by its role, a nearby row's Connect by its company's ID.
+// The texts of Settings › Devices (ui/settings/connect-text.ts), identity-sync P5 (one pairing flow, two codes): codes in
+// groups of three; what "Enter a code" holds – typed groups or the QR's link, the ninth digit checked before anything is
+// sent; the ID rows' hint with the meeting server's state; what this device's own request shows in each state (the
+// 4-digit code only while it waits and once there is one, "Your name" only for a Company ID join); the words of a device
+// asking here ("as Anna's device" / "as a device of the company", "waits on Tower"); and a device row's hint (an
+// employee's PC names its person, a PC that said goodbye says what it does). No text names one device "the PC".
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  awayText, connectLine, deviceHint, groupDigits, incomingText, nearbyGroups, nearbyHint, nearbyTarget, remoteIdHint, typedTarget, waitsAsMember,
-  COMPANY_ID_BASE, CONNECT_HINT, MY_ID_HINT, UPDATE_BACK_MS,
+  awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, joinLine, readCode, typedCode,
+  COMPANY_ID_HINT, ENTER_CODE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import type { NearbyPc, RemoteOutgoing } from '../../../src/shared/model/remote.ts';
+import { luhnDigit, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 
-const out = (status: RemoteOutgoing['status'], role: RemoteOutgoing['role'] | null = 'ceo', company?: string): RemoteOutgoing => ({
-  id: 'ro_1', ...(role ? { role } : {}), ...(company ? { company } : {}), deviceId: 'dev_x', name: 'Tower', remoteId: '123456782', fingerprint: 'f'.repeat(64), code: '4821', status, expiresAt: 1,
+const CODE = `48291307${luhnDigit('48291307')}`; // a valid code: eight digits and their check digit
+const typo = CODE.slice(0, 8) + String((Number(CODE[8]) + 1) % 10);
+
+const out = (status: RemoteOutgoing['status'], extra: Partial<RemoteOutgoing> = {}): RemoteOutgoing => ({
+  id: 'ro_1', typed: CODE, deviceId: 'dev_x', name: 'Tower', fingerprint: 'f'.repeat(64), code: '4821', status, expiresAt: 1, ...extra,
 });
 
-test('Remote IDs in groups of three; a typed address stays as typed', () => {
-  assert.equal(groupDigits('482913071'), '482 913 071');
-  assert.equal(typedTarget('4829130'), '482 913 0');
-  assert.equal(typedTarget('203.0.113.5'), '203.0.113.5');
+test('codes in groups of three; the field groups typed digits (at most nine) and keeps a pasted link', () => {
+  assert.equal(groupDigits('482913076'), '482 913 076');
+  assert.equal(typedCode('4829130'), '482 913 0');
+  assert.equal(typedCode('482-913-0761234'), '482 913 076', 'dashes and extra digits');
+  assert.equal(typedCode('https://openautark.com/pair/#482913076'), 'https://openautark.com/pair/#482913076');
+  assert.equal(codeDigits(' 482 913 076 '), '482913076');
+  assert.equal(codeDigits(`https://openautark.com/pair/#${CODE}`), CODE, 'the QR\'s link');
 });
 
-test('Eine-ID: the line under Connect says what the ID typed makes of this PC – a new member, one of my devices, or not yet answered', () => {
-  assert.deepEqual(connectLine(undefined, null), { text: CONNECT_HINT });
-  assert.equal(CONNECT_HINT, 'PCs nearby are listed above; others by ID or address');
-  assert.deepEqual(connectLine(out('waiting', 'employee', 'Dojo'), null), { text: 'Joining Dojo as a new member', code: '4821', action: 'cancel' });
-  assert.deepEqual(connectLine(out('waiting', 'employee'), null).text, 'Joining Tower as a new member', 'no company named (an older PC): the PC asked');
-  assert.deepEqual(connectLine(out('waiting', 'ceo'), null), { text: 'Adding to your devices', code: '4821', action: 'cancel' });
-  assert.deepEqual(connectLine(out('waiting', null), null), { text: 'Asking Tower', code: '4821', action: 'cancel' }, 'the role comes with the answer');
-  assert.deepEqual(connectLine(out('accepted', 'employee', 'Dojo'), null), { text: 'Joined Dojo as a new member', tone: 'ok', action: 'close' });
-  assert.deepEqual(connectLine(out('accepted', 'ceo'), null), { text: 'Tower is one of your devices now', tone: 'ok', action: 'close' });
-  assert.equal(connectLine(out('declined'), null).action, 'close');
-  assert.deepEqual(connectLine(out('waiting'), 'No Autark PC answered at that address.'), { text: 'No Autark PC answered at that address.', tone: 'error' });
+test('"Enter a code": a whole code only with its check digit – a typo is said before anything is sent', () => {
+  assert.deepEqual(readCode(''), {}, 'empty: nothing to say');
+  assert.deepEqual(readCode('482 913'), {}, 'incomplete: nothing to say yet');
+  assert.deepEqual(readCode(groupDigits(CODE)), { digits: CODE });
+  assert.deepEqual(readCode(`https://openautark.com/pair/#${CODE}`), { digits: CODE });
+  assert.equal(readCode(typo).problem, 'A digit is off – check the code');
+  assert.match(readCode('Tower').problem ?? '', /9 digits/, 'no address any more');
+  assert.match(ENTER_CODE_HINT, /Company ID.*My ID/);
 });
 
-test('review H1: one of another person\'s devices only with this side\'s yes – the line asks first, no code before the yes', () => {
-  assert.deepEqual(connectLine({ ...out('confirm', 'ceo'), person: 'Kim' }, null), { text: 'Add this PC to Kim\'s devices? Everything here is shared with them.', action: 'cancel' });
-  assert.equal(connectLine(out('confirm', 'ceo'), null).text, 'Add this PC to Tower\'s devices? Everything here is shared with them.', 'no person named: the PC asked');
-  assert.equal(connectLine(out('confirm', 'ceo'), null).code, undefined);
-  assert.equal(waitsAsMember(out('confirm', 'ceo')), false);
-});
-
-test('Eine-ID: "Your name" shows only while this PC waits as a new member', () => {
-  assert.equal(waitsAsMember(out('waiting', 'employee')), true);
-  assert.equal(waitsAsMember(out('waiting', 'ceo')), false, 'one of my devices needs no name');
-  assert.equal(waitsAsMember(out('waiting', null)), false, 'not answered yet (the name went with the request)');
-  assert.equal(waitsAsMember(out('accepted', 'employee')), false);
-  assert.equal(waitsAsMember(undefined), false);
-});
-
-test('the Remote ID hint: through the meeting server, or only this network', () => {
+test('the ID rows: what the code is for, and how other devices find this one', () => {
   const relay = (status: 'off' | 'connecting' | 'connected' | 'error') => ({ status, peersOnline: 0, relayed: [] });
-  assert.equal(remoteIdHint(undefined, true), 'Type it on another PC to connect', 'not read yet: nothing claimed');
-  assert.equal(remoteIdHint(relay('connected'), true), 'Type it on another PC to connect · meeting server connected');
-  assert.equal(remoteIdHint(relay('off'), true), 'Type it on another PC to connect · only this network (meeting server off)');
-  assert.match(remoteIdHint(relay('connecting'), true), /only this network for now \(meeting server connecting…\)$/);
-  assert.match(remoteIdHint({ ...relay('error'), error: 'The meeting server is not reachable (ECONNREFUSED)' }, true), /only this network for now \(the meeting server is not reachable \(ECONNREFUSED\)\)$/);
-  assert.match(remoteIdHint({ ...relay('error'), error: 'The meeting server refused this PC' }, true), /only this network for now \(the meeting server refused this PC\)$/, 'its own reason, not "not reachable"');
-  assert.match(remoteIdHint(relay('error'), true), /only this network for now \(meeting server not reachable\)$/);
-  assert.match(remoteIdHint(undefined, false), /devices\.findable/);
-  assert.equal(remoteIdHint(relay('connected'), true, COMPANY_ID_BASE), 'New members type it · meeting server connected', 'Eine-ID: the Company ID row');
-  assert.equal(MY_ID_HINT, 'Type it on another PC of yours to add it · phones scan the QR', 'the My ID row');
+  assert.equal(idHint(undefined, true, COMPANY_ID_HINT), COMPANY_ID_HINT, 'not read yet: nothing claimed');
+  assert.equal(idHint(relay('connected'), true, COMPANY_ID_HINT), `${COMPANY_ID_HINT} · meeting server connected`);
+  assert.equal(idHint(relay('off'), true, MY_ID_HINT), `${MY_ID_HINT} · only this network (meeting server off)`);
+  assert.match(idHint(relay('connecting'), true, 'x'), /only this network for now \(meeting server connecting…\)$/);
+  assert.match(idHint({ ...relay('error'), error: 'The meeting server refused this PC' }, true, 'x'), /only this network for now \(the meeting server refused this PC\)$/, 'its own reason');
+  assert.match(idHint(relay('error'), true, 'x'), /\(meeting server not reachable\)$/);
+  assert.match(idHint(undefined, false, 'x'), /^This device takes no join requests \(settings\.json devices\.findable\)$/);
 });
 
-test('F09: PCs on this network grouped by PC – a PC\'s companies under it; same names elsewhere and older answers stay apart', () => {
-  const pc = (name: string, digit: string, addresses: string[], company?: string): NearbyPc => ({
-    deviceId: `dev_${digit.repeat(12)}`, name, remoteId: '123456782', fingerprint: digit.repeat(64), addresses, state: 'new', ...(company ? { company } : {}),
+test('my own request: what it joins, the 4-digit code while it waits, "Your name" only for a Company ID join', () => {
+  assert.deepEqual(joinLine(out('waiting', { kind: 'company', company: 'Dojo' })), {
+    title: 'Joining Dojo', hint: 'Accept on a device of the company when it shows the same code', code: '4821', act: 'cancel', name: true,
   });
-  const first = pc('server', 'a', ['http://192.168.1.5:47812', 'http://100.64.0.5:47812'], 'Teydra Lab');
-  const second = pc('server', 'b', ['http://192.168.1.5:63140'], 'Teydra Lab');
-  const elsewhere = pc('server', 'c', ['http://192.168.1.9:47812'], 'Other firm');
-  const old = pc('server', 'd', ['http://192.168.1.5:50000']);
-  const notebook = pc('notebook', 'e', ['http://192.168.1.7:47812'], 'Teydra Lab');
-  const groups = nearbyGroups([first, second, elsewhere, old, notebook]);
-  assert.deepEqual(groups.map((group) => [group.name, group.pcs.map((entry) => entry.fingerprint[0])]), [
-    ['server', ['a', 'b']], // one PC, two companies: they share an address host
-    ['server', ['c']], // another PC of the same name on the same network never merges
-    ['server', ['d']], // an older PC without a company stays one row
-    ['notebook', ['e']],
-  ]);
-  assert.equal(nearbyHint(notebook, false), 'On this network · Teydra Lab · ID 123 456 782', 'a PC alone: its company in the hint');
-  assert.equal(nearbyHint(old, false), 'On this network · ID 123 456 782');
-  assert.equal(nearbyHint(first, true), 'ID 123 456 782', 'under its PC: the company is the label');
-  const member = { ...notebook, companyId: '482913071' };
-  assert.equal(nearbyHint(member, false), 'On this network · Teydra Lab · Company ID 482 913 071', 'Eine-ID: the company\'s ID, the one Connect asks with');
-  assert.equal(nearbyTarget(member), '482913071', 'Connect on a row: a new member of that company');
-  assert.equal(nearbyTarget(old), '123456782', 'an older PC: its own Remote ID');
-  assert.deepEqual(nearbyGroups([]), []);
+  assert.deepEqual(joinLine(out('waiting', { kind: 'personal', company: 'Dojo', person: 'Anna' })), {
+    title: 'Joining Dojo as a device of Anna', hint: 'Accept on a device of the company when it shows the same code', code: '4821', act: 'cancel',
+  });
+  assert.equal(joinLine(out('waiting', { kind: 'company' })).title, 'Joining the company', 'no company name given');
+  const early = joinLine(out('waiting', { code: '' }));
+  assert.equal(early.title, `Looking for ${groupDigits(CODE)}…`, 'before a device of the company answered');
+  assert.equal(early.code, undefined, 'no code before the exchange made one');
+  assert.equal(early.name, undefined);
+  assert.deepEqual(joinLine(out('accepted', { kind: 'personal', company: 'Dojo', person: 'Anna' })), {
+    title: 'Joined Dojo as a device of Anna', hint: 'This device is part of the company now', tone: 'ok', act: 'close',
+  });
+  assert.equal(joinLine(out('declined', { reason: 'Not now' })).title, 'Not accepted: Not now');
+  assert.equal(joinLine(out('expired')).title, 'Nobody accepted in time');
+  assert.equal(joinLine(out('expired', { reason: 'Nobody said yes in time.' })).title, 'Nobody said yes in time.');
+  assert.equal(joinLine(out('failed', { reason: 'No device of the company answered.' })).title, 'Could not join: No device of the company answered.');
+  for (const status of ['accepted', 'declined', 'expired', 'cancelled', 'failed'] as const) {
+    const line = joinLine(out(status));
+    assert.equal(line.act, 'close', status);
+    assert.equal(line.code, undefined, `${status}: no code once it ended`);
+  }
 });
 
-test('Eine-ID: a request says what the PC becomes – a new member of this company or one of my devices; F17 names the PC it waits on', () => {
-  const via = { deviceId: 'dev_server', name: 'server' };
-  assert.deepEqual(incomingText({ role: 'employee', name: 'Tower', code: '1234' }, 'Dojo'), { label: 'Tower wants to join Dojo as a new member', hint: 'Accept only if Tower shows the code 1234' });
-  assert.equal(incomingText({ role: 'employee', name: 'Tower', code: '1234' }, '  ').label, 'Tower wants to join as a new member', 'no company name yet');
-  assert.equal(incomingText({ role: 'ceo', name: 'Tower', code: '1234' }, 'Dojo').label, 'Tower wants to be one of your devices');
-  assert.deepEqual(incomingText({ role: 'phone', name: 'Galaxy', code: '5359', via }), { label: 'Phone Galaxy asks server to connect', hint: 'Accept only if the phone shows the code 5359' });
-  assert.equal(incomingText({ role: 'ceo', name: 'Tower', code: '1234', via }).label, 'Tower wants to be one of your devices · on server');
-  assert.equal(incomingText({ role: 'employee', name: 'Tower', code: '1234', via }, 'Dojo').label, 'Tower wants to join Dojo as a new member · on server');
+test('an agent\'s request waits for a person\'s yes – Yes / Cancel, no code before it', () => {
+  const line = joinLine(out('confirm', { kind: 'company', company: 'Dojo', code: '' }));
+  assert.equal(line.act, 'confirm');
+  assert.equal(line.title, 'An agent asks to join Dojo with this device');
+  assert.equal(line.code, undefined);
+  assert.equal(line.name, undefined);
 });
 
+test('a device asking here: its kind, whose device it becomes, the device it waits on', () => {
+  const request = (extra: Partial<RemoteIncoming>): RemoteIncoming => ({
+    id: 'ri_1', kind: 'company', deviceKind: 'phone', deviceId: 'dev_p', name: 'Pixel 8', fingerprint: 'f', code: '5359', expiresAt: 1, ...extra,
+  });
+  assert.deepEqual(incomingWords(request({})), { label: 'Pixel 8 asks to join', hint: 'Phone · as a device of the company · accept only if it shows this code' });
+  assert.equal(incomingWords(request({ kind: 'personal', deviceKind: 'pc', user: { n: 2, name: 'Anna' } })).hint, 'PC · as Anna’s device · accept only if it shows this code');
+  assert.equal(incomingWords(request({ deviceKind: 'web', via: { deviceId: 'dev_t', name: 'Tower' } })).hint, 'Browser · as a device of the company · waits on Tower · accept only if it shows this code');
+});
+
+test('no join text names one device "the PC" or "your PC"', () => {
+  const texts = [
+    ENTER_CODE_HINT, COMPANY_ID_HINT, MY_ID_HINT,
+    ...(['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const).flatMap((status) => {
+      const line = joinLine(out(status, { kind: 'company' }));
+      return [line.title, line.hint];
+    }),
+  ];
+  for (const text of texts) assert.doesNotMatch(text, /\b(the|your|this) PC\b/i, text);
+});
 
 test('device hints: this PC, a phone, the CEO\'s PC and an employee\'s PC', () => {
   const base: Device = { id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };

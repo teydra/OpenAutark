@@ -20,8 +20,8 @@ import { ManualClock, memoryDb, recordingBus, silentLog } from './fakes.ts';
 import { record } from './sync-net.ts';
 
 const START = 1_000_000;
-const FULL = ['roster', 'tabs', 'rows', 'ledger', 'secrets', 'logins', 'share', 'wakes', 'files'];
-const AGAIN = ['roster', 'tabs', 'rows', 'secrets', 'logins', 'share', 'wakes', 'files'];
+const FULL = ['tabs', 'rows', 'ledger', 'secrets', 'logins', 'share', 'wakes', 'files'];
+const AGAIN = ['tabs', 'rows', 'secrets', 'logins', 'share', 'wakes', 'files'];
 
 function fixture() {
   const clock = new ManualClock(START);
@@ -47,7 +47,6 @@ function fixture() {
     return fail !== false;
   };
   const parts: LinkUpParts = {
-    roster: { linkUp: async (peer, again) => { flags.push({ step: 'roster', again }); await step('roster')(peer); } },
     tabs: { catchUp: step('tabs') },
     rows: { catchUp: step('rows'), resume: (peer) => { steps.push(`wakes:${peer}`); } },
     ledger: { catchUp: step('ledger') },
@@ -82,7 +81,7 @@ test('B-087: the rows, secrets and every plan\'s login go before the waiting wak
   assert.equal(f.cursors.get('dev_b/rows'), START, 'a complete run moves each part\'s cursor to its start');
   assert.equal(f.cursors.get('dev_b/files'), START);
   assert.deepEqual(f.said('linked PC caught up'), [{ peer: 'dev_b', first: true, complete: true }]);
-  assert.deepEqual(f.flags, [{ step: 'roster', again: false }, { step: 'logins', again: false }, { step: 'share', again: false }, { step: 'files', scan: true }], 'a link-up: everything whole, the files rescanned');
+  assert.deepEqual(f.flags, [{ step: 'logins', again: false }, { step: 'share', again: false }, { step: 'files', scan: true }], 'a link-up: everything whole, the files rescanned');
 });
 
 test('22.11.2026: a link that stays up runs the same catch-up again – without the ledger and the rescan, and quietly when complete', async () => {
@@ -95,7 +94,7 @@ test('22.11.2026: a link that stays up runs the same catch-up again – without 
   f.run('dev_b', true);
   await idle();
   assert.deepEqual(f.of('dev_b'), AGAIN, 'the ledger keeps itself in rhythm (its own tick)');
-  assert.deepEqual(f.flags, [{ step: 'roster', again: true }, { step: 'logins', again: true }, { step: 'share', again: true }, { step: 'files', scan: false }]);
+  assert.deepEqual(f.flags, [{ step: 'logins', again: true }, { step: 'share', again: true }, { step: 'files', scan: false }]);
   assert.deepEqual(f.sinces, [undefined, START], 'from the cursor the link-up moved');
   assert.equal(f.cursors.get('dev_b/rows'), START + 120_000);
   assert.equal(f.said('linked PC caught up').length, 1, 'no log line for a repeat that completed');
@@ -168,7 +167,7 @@ test('22.11.2026: a catch-up in rhythm is skipped while a run of that PC is on i
   f.run('dev_b'); // a swap cut the repeat
   f.release('tabs:dev_b');
   await idle();
-  assert.deepEqual(f.of('dev_b'), [...FULL, 'roster', 'tabs', ...FULL], 'the rerun after a swap is a whole link-up');
+  assert.deepEqual(f.of('dev_b'), [...FULL, 'tabs', ...FULL], 'the rerun after a swap is a whole link-up');
 });
 
 test('B-087: one run per PC at a time; an online during it (a link swap) runs it once more after it, from the moved cursor', async () => {
@@ -204,7 +203,7 @@ test('B-087: a link swap during an earlier step ends that run at its next step; 
   f.run('dev_b'); // the swap cut the side pane in flight
   f.release('tabs:dev_b');
   await idle();
-  assert.deepEqual(f.of('dev_b'), ['roster', 'tabs', ...FULL], 'what the swap cut goes again now, not after the rows, wakes and file rescan');
+  assert.deepEqual(f.of('dev_b'), ['tabs', ...FULL], 'what the swap cut goes again now, not after the rows, wakes and file rescan');
   assert.deepEqual(f.sinces, [undefined], 'the cut run moved no cursor');
   assert.equal(f.cursors.get('dev_b/rows'), START + 5_000);
   assert.deepEqual(f.said('link-up again after a link swap'), [{ peer: 'dev_b' }]);
@@ -235,7 +234,7 @@ test('B-087: a run whose link is gone ends before its next step, the cursor wher
   f.fails.set('rows:dev_b', false);
   f.release('rows:dev_b');
   await idle();
-  assert.deepEqual(f.steps, ['roster:dev_b', 'tabs:dev_b', 'rows:dev_b'], 'no secrets, logins, wakes or files are dialed for');
+  assert.deepEqual(f.steps, ['tabs:dev_b', 'rows:dev_b'], 'no secrets, logins, wakes or files are dialed for');
   assert.equal(f.cursors.get('dev_b/rows'), 100, 'the cursor stays');
   assert.deepEqual(f.said('link-up ended, link gone'), [{ peer: 'dev_b' }]);
   assert.deepEqual(f.said('linked PC caught up'), [], 'and no run follows while the link is gone');
@@ -244,7 +243,7 @@ test('B-087: a run whose link is gone ends before its next step, the cursor wher
   f.linked.add('dev_b');
   f.run('dev_b'); // the link is back
   await idle();
-  assert.deepEqual(f.steps.slice(3).map((entry) => entry.split(':')[0]), FULL);
+  assert.deepEqual(f.steps.slice(2).map((entry) => entry.split(':')[0]), FULL);
   assert.deepEqual(f.sinces, [100, 100], 'everything since the old cursor again');
   assert.equal(f.cursors.get('dev_b/rows'), START);
 });

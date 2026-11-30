@@ -28,7 +28,6 @@ function fixture() {
   const flags: Array<{ step: string; again?: boolean; scan?: boolean }> = [];
   let filesDone: boolean | number = true;
   const parts: LinkUpParts = {
-    roster: { linkUp: async (_peer, again) => { flags.push({ step: 'roster', again }); } },
     tabs: { catchUp: async () => true },
     rows: { catchUp: async () => true, resume: () => undefined },
     ledger: { catchUp: async () => { flags.push({ step: 'ledger' }); return true; } },

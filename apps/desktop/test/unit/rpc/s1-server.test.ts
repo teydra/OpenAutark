@@ -232,18 +232,6 @@ test('revoking a device closes its live connections', async () => {
   assert.equal(server.size, 1);
 });
 
-test('handleHttp only serves pwa.exchange', async () => {
-  const { server } = setup();
-  const denied = await server.handleHttp({ id: 3, method: 'system.info' });
-  assert.deepEqual(denied, { id: 3, error: { code: 'forbidden', message: 'Sign in first.' } });
-  const ok = await server.handleHttp(JSON.stringify({ id: 4, method: 'pwa.exchange', params: { secret: 'good-secret', name: 'Pixel' } }));
-  assert.deepEqual(ok, { id: 4, result: { token: 'device-token', deviceId: 'dev_new' } });
-  const expired = await server.handleHttp({ id: 5, method: 'pwa.exchange', params: { secret: 'old' } });
-  assert.equal(expired.error?.code, 'forbidden');
-  const garbage = await server.handleHttp('{');
-  assert.equal(garbage.error?.code, 'bad_request');
-});
-
 test('call() runs methods in-process with scope checks and WorkforceErrors', async () => {
   const { server } = setup();
   assert.equal(((await server.call('system.info', undefined, OWNER)) as { version: string }).version, '0.2.0');

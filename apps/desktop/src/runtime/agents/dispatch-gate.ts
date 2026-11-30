@@ -21,7 +21,7 @@ import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
 import { companyPlansOnly } from '../routing/company-plans.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../flow/timers.ts';
 
 declare module '../contracts.ts' {
   interface Dispatcher {

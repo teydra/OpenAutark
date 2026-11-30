@@ -106,14 +106,25 @@ export function numberDevice(db: Db, id: string, fields: { user: number; addedAt
  * back), so two numbers that swap never meet in a unique index.
  */
 export function moveNumbers(db: Db, list: 'users' | 'devices', moved: ReadonlyMap<number, number>): void {
-  const columns: Array<[string, string]> = list === 'users'
-    ? [['users', 'n'], ['devices', 'user_n'], ['stamp_counters', 'user']]
-    : [['devices', 'n'], ['devices', 'added_by'], ['users', 'added_by']];
+  moveIn(db, list === 'users' ? [...USER_LIST, ...USER_REFS] : [['devices', 'n'], ['devices', 'added_by'], ['users', 'added_by']], moved);
+}
+
+/** Where a user's number is the list's own key, and where it names whose a device or a counter is. */
+export const USER_LIST: Array<[string, string]> = [['users', 'n']];
+export const USER_REFS: Array<[string, string]> = [['devices', 'user_n'], ['stamp_counters', 'user']];
+
+/** moveNumbers for the given columns only (join.ts moves the users list and the user references by two maps). */
+export function moveIn(db: Db, columns: Array<[string, string]>, moved: ReadonlyMap<number, number>): void {
   if (!moved.size) return;
   for (const [table, column] of columns) {
     for (const [from, to] of moved) db.run(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, [-to, from]);
     db.run(`UPDATE ${table} SET ${column} = -${column} WHERE ${column} < 0`);
   }
+}
+
+/** Communication only on or off for device `n` (identity-sync §3.2); true when the row changed. */
+export function writeCommOnly(db: Db, n: number, on: boolean): boolean {
+  return db.run('UPDATE devices SET comm_only = ? WHERE n = ? AND comm_only <> ?', [on ? 1 : 0, n, on ? 1 : 0]).changes > 0;
 }
 
 /** This device's numbers: its own row's number and user (undefined until numbered). */

@@ -9,21 +9,30 @@ import type { DeviceEntry, UserEntry } from './types.ts';
 interface PersonRow { id: string; name: string; title: string; manager_id: string | null; scopes: string; status: string }
 interface AgentRow { id: string; name: string; role: string; manager_id: string | null; person_manager_id: string | null; archived_at: number | null }
 
-/** Every user with its record's facts; `ownerName`: the CEO's name from the profile (the owner's row keeps none). */
-export function userEntries(db: Db, ownerName?: string): UserEntry[] {
+/**
+ * Every user with its record's facts; `ownerName`: this device's person's name from the profile (the owner's row keeps
+ * none); `self`: this device's user number. P5: a device that joined as a member's (numbers.join) holds the company's list,
+ * in which `human` is the company's CEO, whose record lives on the CEO's devices – that entry reads as the CEO, and this
+ * device's own user, whose record has not arrived, is named by this device's own person record (the profile) as a member.
+ */
+export function userEntries(db: Db, ownerName?: string, self?: number): UserEntry[] {
   const rows = userRows(db);
   if (!rows.length) return [];
   const people = new Map(db.all<PersonRow>('SELECT id, name, title, manager_id, scopes, status FROM people').map((row) => [row.id, row]));
   const agents = new Map(db.all<AgentRow>('SELECT id, name, role, manager_id, person_manager_id, archived_at FROM agents').map((row) => [row.id, row]));
   const numberOf = new Map(rows.map((row) => [row.ref, row.n]));
   const owner = numberOf.get(OWNER_REF);
+  const mine = self ?? owner;
+  const myName = ownerName?.trim() || people.get(OWNER_REF)?.name.trim();
   const managerOf = (ref: string | null | undefined): number | undefined => (ref ? numberOf.get(ref === 'owner' ? OWNER_REF : ref) : owner);
   return rows.map((row): UserEntry => {
     const base = { n: row.n, ref: row.ref, kind: row.kind, addedAt: row.addedAt };
     const person = people.get(row.ref);
     if (row.ref === OWNER_REF) {
-      return { ...base, name: ownerName?.trim() || person?.name.trim() || 'CEO', role: 'ceo', title: person?.title || 'CEO', status: 'active' };
+      if (row.n !== mine) return { ...base, name: 'CEO', role: 'ceo', title: 'CEO', status: 'active' }; // a member's device: the company's CEO
+      return { ...base, name: myName || 'CEO', role: 'ceo', title: person?.title || 'CEO', status: 'active' };
     }
+    if (row.n === mine && !person && !agents.has(row.ref)) return { ...base, name: myName || 'Me', role: 'member', status: 'active' };
     if (person) {
       const ceo = json<{ role?: unknown }>(person.scopes, {}).role === 'ceo';
       const manager = managerOf(person.manager_id);

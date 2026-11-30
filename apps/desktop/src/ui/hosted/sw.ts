@@ -49,7 +49,7 @@ const IMMUTABLE = /^(chunks|icons)\/|-[A-Z0-9]{8}\.(woff2|png|svg)$/;
 const REVALIDATE = new Set(['main.js', 'main.css', 'pcm-worklet.js', 'icon.png', 'icon-maskable.png', 'manifest.webmanifest']);
 const QUICK_MS = 4_000;
 const WAIT_MS = 10_000;
-const OFFLINE = 'Your PCs are not reachable right now. Autark has to be running on at least one of them.';
+const OFFLINE = 'The company’s devices are not reachable right now. Autark has to run on at least one of them.';
 
 sw.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -108,7 +108,7 @@ async function relay(request: Request, path: string, clientId: string, wait: num
         channel.port1.close();
       } else if (message.t === 'error') {
         if (!settled) settle(undefined);
-        else try { controller?.error(new TypeError('Your PC ended the answer.')); } catch { /* closed */ }
+        else try { controller?.error(new TypeError('The device ended the answer.')); } catch { /* closed */ }
         channel.port1.close();
       }
     };
@@ -132,7 +132,7 @@ async function shellFile(request: Request | string, key: string): Promise<Respon
 /** F29: what the page gets instead of a file that is not the PC's own; the shell page shows why. */
 async function refuse(file: string, clientId: string): Promise<Response> {
   (await shellClient(clientId).catch(() => undefined))?.postMessage({ type: 'hosted.refused', file });
-  return new Response(`Autark did not run ${file}: it is not one of your PC’s own files.`, { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  return new Response(`Autark did not run ${file}: it is not one of Autark’s own files.`, { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }
 
 async function pcFile(request: Request, rel: string, clientId: string): Promise<Response> {

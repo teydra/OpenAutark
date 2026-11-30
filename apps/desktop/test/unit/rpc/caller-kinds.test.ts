@@ -27,10 +27,6 @@ const CEO = [
    'agents.archive', 'agents.create', 'agents.instructions', 'agents.restore', 'agents.templates', 'agents.update',
    'people.audit', 'people.chats', 'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
-/** A CEO's invite methods only over a secure transport (the link and code travel in the answer). */
-const CEO_SECURE = [
-   'people.closeInvite', 'people.invite',
-];
 /** An external agent (a connector token): its own chat only. */
 const EXTERNAL = [
    'chats.get', 'events.subscribe', 'events.unsubscribe', 'files.upload', 'messages.list', 'messages.send',
@@ -47,9 +43,11 @@ test('a person of the organisation reaches exactly the member methods, on any tr
   assert.deepEqual(reach(person('member', true)), MEMBER);
 });
 
-test('a CEO reaches the member methods and the CEO ones; the invite methods only over a secure transport', () => {
+// identity-sync P5 (30.11.2026): people.invite and people.closeInvite are gone – a person's device joins with a code through
+// the one pairing flow (runtime/remote), so a CEO has no invite methods left, on any transport.
+test('a CEO reaches the member methods and the CEO ones, on any transport', () => {
   assert.deepEqual(reach(person('ceo', false)), [...MEMBER, ...CEO].sort());
-  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO, ...CEO_SECURE].sort());
+  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO].sort());
 });
 
 test('an external agent reaches exactly its connector methods', () => {

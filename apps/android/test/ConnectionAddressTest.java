@@ -1,4 +1,4 @@
-// Owns: executable checks of the connect screen's input rules (the Remote ID typed or as the QR's pair link, and what a
+// Owns: executable checks of the connect screen's input rules (a Company ID or My ID typed or as the QR's pair link, and what a
 // scanned QR may carry) and the local origin, without an Android device. Never: claims WebView acceptance.
 package com.teydralab.autark.android;
 
@@ -6,25 +6,31 @@ public final class ConnectionAddressTest {
     private static int assertions;
 
     public static void main(String[] args) {
-        equal("482913071", ConnectionAddress.remoteId(" 482 913 071 "));
-        equal("482913071", ConnectionAddress.remoteId("482-913-071"));
-        equal("482913071", ConnectionAddress.remoteId("https://metajarvis.teydralab.com/autark/pair#482913071"));
-        equal("482913071", ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair#482913071"));
-        equal("482913071", ConnectionAddress.remoteId("https://metajarvis.teydralab.com/autark/pair/#482913071"));
-        equal("482913071", ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair/#482913071"));
-        check(ConnectionAddress.fromLink("https://evil.test/autark/pair#482913071") == null);
+        equal("482913076", ConnectionAddress.code(" 482 913 076 "));
+        equal("482913076", ConnectionAddress.code("482-913-076"));
+        // P5: the 9th digit is the Luhn check digit of the first 8 – a typo is caught before anything is sent (codes.ts readCode's words)
+        equal("This code has a typo. Check the digits.", message(() -> ConnectionAddress.code("482 913 071")));
+        equal("A code has 9 digits.", message(() -> ConnectionAddress.code("12345678")));
+        equal("Enter the 9-digit Company ID or My ID.", message(() -> ConnectionAddress.code("abc")));
+        check(ConnectionAddress.scanned("482913071") == null && ConnectionAddress.fromLink("https://openautark.com/pair/#482913071") == null);
+        equal("147902985", ConnectionAddress.code("147 902 985")); // the Company ID of the vectors (test/relay/CompanyVectorsTest)
+        equal("482913076", ConnectionAddress.code("https://metajarvis.teydralab.com/autark/pair#482913076"));
+        equal("482913076", ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair#482913076"));
+        equal("482913076", ConnectionAddress.code("https://metajarvis.teydralab.com/autark/pair/#482913076"));
+        equal("482913076", ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair/#482913076"));
+        check(ConnectionAddress.fromLink("https://evil.test/autark/pair#482913076") == null);
         check(ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair#12") == null);
         check(ConnectionAddress.fromLink(null) == null);
-        equal("482913071", ConnectionAddress.scanned("https://metajarvis.teydralab.com/autark/pair/#482913071\n"));
-        equal("482913071", ConnectionAddress.fromLink("https://openautark.com/pair/#482913071"));
-        equal("482913071", ConnectionAddress.scanned("https://openautark.com/pair/#482 913 071"));
-        check(ConnectionAddress.fromLink("https://openautark.com.evil.example/pair/#482913071") == null);
-        equal("482913071", ConnectionAddress.scanned("https://metajarvis.teydralab.com/autark/pair#482913071"));
-        equal("482913071", ConnectionAddress.scanned(" 482 913 071 "));
-        equal("482913071", ConnectionAddress.scanned("482913071"));
-        for (String foreign : new String[] {"https://evil.test/autark/pair/#482913071", "https://x/pair#482913071", "WIFI:S:home;P:482913071;;",
-                "tel:482913071", "12345678", "1234567890", "", null}) check(ConnectionAddress.scanned(foreign) == null);
-        for (String invalid : new String[] {"", "12345678", "1234567890", "abcdefghi", "48291307x", "https://x/pair#1234"}) rejects(() -> ConnectionAddress.remoteId(invalid));
+        equal("482913076", ConnectionAddress.scanned("https://metajarvis.teydralab.com/autark/pair/#482913076\n"));
+        equal("482913076", ConnectionAddress.fromLink("https://openautark.com/pair/#482913076"));
+        equal("482913076", ConnectionAddress.scanned("https://openautark.com/pair/#482 913 076"));
+        check(ConnectionAddress.fromLink("https://openautark.com.evil.example/pair/#482913076") == null);
+        equal("482913076", ConnectionAddress.scanned("https://metajarvis.teydralab.com/autark/pair#482913076"));
+        equal("482913076", ConnectionAddress.scanned(" 482 913 076 "));
+        equal("482913076", ConnectionAddress.scanned("482913076"));
+        for (String foreign : new String[] {"https://evil.test/autark/pair/#482913076", "https://x/pair#482913076", "WIFI:S:home;P:482913076;;",
+                "tel:482913076", "12345678", "1234567890", "", null}) check(ConnectionAddress.scanned(foreign) == null);
+        for (String invalid : new String[] {"", "12345678", "1234567890", "abcdefghi", "48291307x", "https://x/pair#1234"}) rejects(() -> ConnectionAddress.code(invalid));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/#/chat/x"));
         check(ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47920/ws"));
         check(!ConnectionAddress.sameOrigin("http://127.0.0.1:47920", "http://127.0.0.1:47921/"));
@@ -35,6 +41,10 @@ public final class ConnectionAddressTest {
         check(!ConnectionAddress.sameOrigin("http://127.0.0.1:47920", null));
         check(!ConnectionAddress.sameOrigin(null, "http://127.0.0.1:47920/"));
         System.out.println(assertions + " connection input/origin assertions passed.");
+    }
+
+    private static String message(Runnable action) {
+        try { action.run(); return "accepted"; } catch (IllegalArgumentException expected) { return expected.getMessage(); }
     }
 
     private static void rejects(Runnable action) {

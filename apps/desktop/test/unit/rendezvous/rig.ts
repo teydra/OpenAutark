@@ -81,7 +81,7 @@ export function reset(): void { pcs.clear(); }
 function record(of: Pc): DeviceRecord {
   return {
     id: of.identity.deviceId, name: of.name, kind: 'pc', role: 'home', fingerprint: of.identity.fingerprint, publicKey: b64url(of.identity.publicKey),
-    addresses: [of.address], caps: {}, status: 'offline', self: false, pairedAt: 1,
+    addresses: [of.address], caps: {}, status: 'offline', self: false, pairedAt: 1, lastSeenAt: 1, // seen before: only the smaller id dials on presence
   };
 }
 

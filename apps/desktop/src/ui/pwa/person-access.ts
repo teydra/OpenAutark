@@ -1,11 +1,10 @@
-// A person's browser (F-52) remembers that its token is a person's – and the name of the CEO, who
-// invited them – so the screen of a removed person speaks to them, not to a phone owner: "Your access
-// to this organisation was removed." and to ask the CEO for a new invite (its link or code), without
-// the steps on the owner's PC. The owner's phones keep "This phone was removed." (AccessRequest.tsx).
+// A person's phone or browser (F-52) remembers that its token is a person's – and the CEO's name – so the screen of a
+// removed person speaks to them, not to a phone owner: "Your access to this organisation was removed." and whom to
+// ask to let a device of theirs in again (identity-sync P5: it joins with a code, someone accepts it – no invites any
+// more). The owner's phones keep "This phone was removed." (App.tsx NoAccess shows both).
 // The mark ('wf.person' in localStorage) follows every session answer: a person's session writes it
-// (with the CEO's name from the directory), an owner's or a phone's session removes it; joining as a
-// person writes it before the page reloads (pwa/join.ts). It survives reloads like the revoked marker
-// (lib/refusal.ts), so the right screen shows also when the PC refuses the token on the next start.
+// (with the CEO's name from the directory), an owner's or a phone's session removes it. It survives reloads like the
+// revoked marker (lib/refusal.ts), so the right screen shows also when the token is refused on the next start.
 // Owns: the mark and the removed-person wording. Never: stores the token or anything that can stand in
 // for it, or runs on the desktop.
 
@@ -53,12 +52,12 @@ export function notePersonSession(info: Pick<SessionInfo, 'kind'> | null, ownerN
   if (!before || before.owner !== owner) writePersonMark(owner ? { owner } : {}, storage);
 }
 
-/** The removed person's screen: what happened and what they can do (no owner-PC steps). */
+/** The removed person's screen: what happened and whom to ask (no steps meant for the owner's devices). */
 export function removedPersonText(mark: PersonMark): { title: string; detail: string } {
-  const who = !mark.owner ? 'the person who invited you' : mark.owner === 'CEO' ? 'the CEO' : `${mark.owner}, who invited you,`;
+  const who = !mark.owner || mark.owner === 'CEO' ? 'the CEO' : `${mark.owner}, the CEO,`;
   return {
     title: 'Your access to this organisation was removed.',
-    detail: `To work here again, ask ${who} for a new invite. Open its link, or enter its code here.`,
+    detail: `To work here again, ask ${who} to let a device of yours in again: it enters the Company ID, and they accept it.`,
   };
 }
 

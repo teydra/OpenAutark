@@ -28,7 +28,14 @@ What it does:
   `RELAY_TUNNELS=off` is the emergency stop: only signalling tunnels (`held: "off"`); meeting, presence,
   Connect and direct links go on. `GET /healthz` shows `tunnelBytesToday` and `tunnelsOn`.
 - **Remove is immediate.** When a PC removes another, it unpins it here: presence ends and open
-  tunnels between them close.
+  tunnels between them close. With protocol 2 a device names the fingerprints of removed devices of its company:
+  those get no presence and are found under no ID.
+- **Protocol 2: companies (identity-sync P5).** The challenge says `max: 2`; a device of a company registers with
+  `v: 2` and its certificate (the company key's signature over its device and user number and key, `src/company.ts`),
+  the users whose Personal IDs it answers for and the removed fingerprints. Every device of a company then sees the
+  others online (with their key and certificate) without pins, and a device is found under its Company ID and those
+  Personal IDs (each found entry carries its certificate and `as`, the user) – never under a Remote ID of its own. A
+  client of protocol 1 is served exactly as before (pins, its Remote ID, chains) until the version floor removes it.
 - **A beat keeps a free host awake.** With every keepalive ping (`RELAY_PING_INTERVAL_MS`, 30 s) a registered
   device also gets the text frame `{"t":"beat"}` and echoes it as is – inbound data every 30 s, for a host that
   sleeps after minutes without inbound traffic (Render Free: 15 min; WebSocket pongs may not count there). It is
@@ -69,8 +76,8 @@ Cloudflare address, not the PC's.
 **Inside another server.** `createRelay({ noServer: true, ... })` listens nowhere; the host program
 passes the WebSocket upgrades of one path to `relay.handleUpgrade(request, socket, head)`. The
 TeleCoding relay does this for `/autark` (`wss://telecoding-relay.onrender.com/autark`), with a copy
-of `src/relay.ts`, `src/protocol.ts` and `src/limits.ts` in its `apps/relay/src/autark/`. Every change here goes
-into that copy too (the three files as they are) and is deployed there; `test/*.test.ts` here are the tests of both.
+of `src/relay.ts`, `src/protocol.ts`, `src/company.ts` (new with protocol 2) and `src/limits.ts` in its
+`apps/relay/src/autark/`. Every change here goes into that copy too (the files as they are) and is deployed there; `test/*.test.ts` here are the tests of both.
 
 **On one PC for tests.** `RELAY_PORT=8790 RELAY_HOST=127.0.0.1 node src/main.ts` and
 `"relay": "ws://127.0.0.1:8790"` (the e2e `test/e2e/runtime-remote.test.mjs` in `apps/desktop` does this).

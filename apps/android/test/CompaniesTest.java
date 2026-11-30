@@ -1,10 +1,12 @@
 // Owns: executable checks of the phone's company list (B-084) with a map as the store – the 0.3.x 'pairing' move to c1
 // on port 47920, one never-reused port per company, the replace-by-PC-fingerprint rule, cards, remove and the page list
-// without keys or tokens. Never: claims SharedPreferences or WebView behaviour.
+// without keys or tokens; identity-sync P5: the company record (certificate, row, private key next to the seed), the
+// same-company replace and a re-enrolment's update. Never: claims SharedPreferences or WebView behaviour.
 package com.teydralab.autark.android;
 
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.Membership;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -117,7 +119,46 @@ public final class CompaniesTest {
         check(fresh.current() == null);
         equal("c1", fresh.add(new PhoneConnection.Paired("wss://relay.test", "s", "d", "t", Arrays.asList(a))));
         equal(47920, fresh.port());
+        membership();
         System.out.println(assertions + " company list assertions passed.");
+    }
+
+    /** identity-sync P5: what the grant gives is kept – the private key next to the seed, the rest under "company" – read back,
+     *  named in the page's list without any key; a re-enrolment fills an old record; the same company paired again replaces it. */
+    private static void membership() {
+        byte[] companySeed = Crypto.random(32), phoneSeed = Crypto.random(32);
+        String company = Crypto.b64url(Crypto.ed25519Public(companySeed)), phone = Crypto.b64url(Crypto.ed25519Public(phoneSeed));
+        Membership member = Membership.of(grant(companySeed, company, phone), phone);
+        check(member != null);
+        PhoneConnection.Pc a = pc("PC A"), b = pc("PC B");
+        MapStore store = new MapStore();
+        Companies companies = new Companies(store, new MapStore());
+        String seed = Crypto.b64url(phoneSeed);
+        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", "tok", Arrays.asList(a), member)));
+        String saved = store.get("list");
+        check(saved.contains("\"companyKey\":\"pkcs8-secret\"") && saved.indexOf("pkcs8-secret") == saved.lastIndexOf("pkcs8-secret"), "the private key is kept once, next to the seed");
+        check(companies.listJson(null).contains("\"name\":\"Teydra Lab\"") && !companies.listJson(null).contains("pkcs8") && !companies.listJson(null).contains("cert"), "the list names the company, never a key");
+        PhoneConnection.Paired back = new Companies(store, new MapStore()).current();
+        check(back.company != null && back.company.companyId.equals(Crypto.companyId(company)) && back.company.user == 2 && "pkcs8-secret".equals(back.company.privateKey), "it reads back");
+        // the same company paired again (another PC only): replaces c1
+        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p2", "tok2", Arrays.asList(b), member)));
+        equal(1, companies.size());
+        // a phone paired before: a re-enrolment fills its record and its pins
+        Companies old = new Companies(new MapStore(), new MapStore());
+        String id = old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", "tok", Arrays.asList(a)));
+        check(old.current().company == null);
+        old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", "another seed", "dev_p", "tok", Arrays.asList(b), member));
+        check(old.current().company == null, "another seed's pairing never lands in this record");
+        old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", "tok", Arrays.asList(a, b), member));
+        check(old.current().company != null && old.current().pcs.size() == 2 && "tok".equals(old.current().token), "the record has its company and pins, its token unchanged");
+    }
+
+    private static Map<String, Object> grant(byte[] companySeed, String company, String phone) {
+        String text = com.teydralab.autark.android.relay.Proofs.certText(company, 3, 2, phone);
+        Map<String, Object> cert = Json.map("company", company, "device", 3, "user", 2, "key", phone, "sig", Crypto.b64url(Crypto.sign(companySeed, Crypto.utf8(text))));
+        Map<String, Object> row = Json.map("device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y");
+        return Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "pkcs8-secret"), "name", "Teydra Lab"),
+                "cert", cert, "row", row, "me", Json.map("user", 2, "device", 3)))); // as it arrives: through JSON
     }
 
     private static PhoneConnection.Pc pc(String name) {
@@ -135,5 +176,10 @@ public final class CompaniesTest {
     private static void check(boolean condition) {
         assertions++;
         if (!condition) throw new AssertionError("check failed");
+    }
+
+    private static void check(boolean condition, String what) {
+        assertions++;
+        if (!condition) throw new AssertionError(what);
     }
 }

@@ -1,11 +1,11 @@
-// Access tokens for phone/browser clients: one-time pairing links (the QR code) and long-lived
-// device tokens. Only the sha256 hash of a token is stored (`tokens` table); the plain value is
-// shown once. A paired phone is the owner's: every device token is the same (Einfach-Runde 2, owner 30.11.2026: "the rules
-// simply apply to everyone" – nobody issues a narrower token, the capability lists are gone, and an older row with a
-// narrower list reads like every other; what needs a secure transport is each method's own rule, rpc/table.ts). The stored
-// `scope` column keeps the list every row has carried since B-078 (FULL_SCOPE), which older PCs reading a synced roster
-// expect. A phone paired by Remote ID gets its token directly (issueDevice). People's devices use people/tokens.ts.
-// Owns: issuing, exchanging, authenticating (→ ClientScope), listing and revoking tokens.
+// Access tokens for phone/browser clients: long-lived device tokens. Only the sha256 hash of a token is stored (`tokens`
+// table); the plain value is shown once. A paired phone is the owner's: every device token is the same (Einfach-Runde 2,
+// owner 30.11.2026: "the rules simply apply to everyone" – nobody issues a narrower token, the capability lists are gone,
+// and an older row with a narrower list reads like every other; what needs a secure transport is each method's own rule,
+// rpc/table.ts). The stored `scope` column keeps the list every row has carried since B-078 (FULL_SCOPE), which older PCs
+// reading a synced row expect. A phone accepted through the pairing flow gets its token directly (issueDevice). People's
+// devices use people/tokens.ts.
+// Owns: issuing, authenticating (→ ClientScope), listing and revoking tokens.
 // Never: logs or persists plain tokens, or grants owner scope.
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -16,9 +16,7 @@ import { newId } from '../../shared/ids.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 
 /** The `scope` column of every token row (older PCs that read the column expect this list). */
-const FULL_SCOPE = ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'];
-
-export const LINK_TTL_MS = 10 * 60_000;
+export const FULL_SCOPE = ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'];
 
 interface TokenRow {
   id: string;
@@ -50,43 +48,7 @@ export class TokenService {
     this.clock = clock;
   }
 
-  /** One-time pairing secret for `pwa.link` (exchanged for a device token). */
-  createLink(input: { name?: string } = {}): { secret: string; expiresAt: number } {
-    const secret = newToken();
-    const now = this.clock.now();
-    const expiresAt = now + LINK_TTL_MS;
-    this.db.run(
-      'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at, expires_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)',
-      [newId('tok', now), 'pwa-link', hashToken(secret), toJson(FULL_SCOPE), input.name ?? null, now, expiresAt],
-    );
-    return { secret, expiresAt };
-  }
-
-  /** Consumes a pairing secret; returns the new device token (plain, shown once). */
-  exchange(secret: string, deviceId: string, name?: string): { token: string; name?: string } | undefined {
-    return this.exchangeHash(hashToken(secret), deviceId, name);
-  }
-
-  /** The same by the link's hash (B-075: the 6-digit code beside the QR stands for it, pwa/pair-code.ts). */
-  exchangeHash(hash: string, deviceId: string, name?: string): { token: string; name?: string } | undefined {
-    const now = this.clock.now();
-    return this.db.tx(() => {
-      const row = this.db.get<TokenRow>(`SELECT * FROM tokens WHERE hash = ? AND kind = 'pwa-link'`, [hash]);
-      if (!row || row.revoked_at !== null || (row.expires_at !== null && Number(row.expires_at) <= now)) return undefined;
-      // One-time: burn the link before issuing anything.
-      this.db.run('UPDATE tokens SET revoked_at = ?, last_used_at = ? WHERE id = ?', [now, now, row.id]);
-      const token = newToken();
-      // The name the person gave the link wins; the browser's own guess ("Android · Chrome") is the fallback.
-      const chosen = row.name ?? name;
-      this.db.run(
-        'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [newId('tok', now), deviceId, 'device', hashToken(token), toJson(FULL_SCOPE), chosen ?? null, now],
-      );
-      return { token, name: chosen ?? undefined };
-    });
-  }
-
-  /** A new device token for a device accepted on this PC (a phone paired by Remote ID and code); plain, shown once. */
+  /** A new device token for a device accepted on this device (a phone paired through the pairing flow); plain, shown once. */
   issueDevice(deviceId: string, name?: string): string {
     const now = this.clock.now();
     const token = newToken();

@@ -58,7 +58,7 @@ function toRecord(row: DeviceRow): DeviceRecord {
   if (row.revoked_at !== null) record.revokedAt = Number(row.revoked_at);
   const extra = json<{ personId?: unknown; joinedAs?: unknown; away?: unknown }>(row.allow ?? '{}', {});
   if (record.kind === 'pc' && !record.self && typeof extra.personId === 'string' && extra.personId) record.personId = extra.personId;
-  if (record.kind === 'pc' && !record.self && (extra.joinedAs === 'ceo' || extra.joinedAs === 'employee')) record.joinedAs = extra.joinedAs;
+  if (record.kind === 'pc' && !record.self && (extra.joinedAs === 'ceo' || extra.joinedAs === 'employee' || extra.joinedAs === 'colleague')) record.joinedAs = extra.joinedAs;
   const away = record.kind === 'pc' && !record.self ? storedAway(extra.away) : undefined;
   if (away) record.away = away;
   return record;

@@ -1,33 +1,61 @@
-// Pairing the iPhone web app with a PC by its Remote ID (B-078 follow-up, D5 exactly as Android's relay/RemotePair.java
-// and PhoneConnection.pair): a fresh device key registers at the meeting server, finds the PC under the ID, then the
-// PC's own connect request with role 'phone' – remote1 with this phone's key and an X25519 key, the PC's commitment,
-// remote2 with this phone's nonce and signature, the PC's nonce and signature, the 4-digit code both screens show, and
-// remote3 until the person accepts on the PC; the accepted answer (sealed by the request) carries the device token.
-// The device info has exactly Android's fields: stable(info) is part of the transcript. An iPhone that locks or switches
-// apps while the person walks to the PC loses its socket: the wait registers the same key again and asks remote3 for
-// the same session (Pairing.resume probes on return), and says honestly when the PC no longer knows the request.
-// identity-sync P3 (30.11.2026): the math is the link core's (shared/link/sas.ts), the same code as the PC's.
-// Owns: these steps and the paired result. Never: stores anything (the shell does), trusts a PC whose key is not the one
-// found under the Remote ID, or an acceptance without the session key's MAC.
+// Joining a company from the iPhone web app (identity-sync §3.4, P5 30.11.2026 – the one pairing flow, as a PC's
+// runtime/remote/join.ts and Android's relay/RemotePair.java): "Enter a code" – a Company ID or My ID, typed or the QR's
+// link (shared/company readCode). A fresh device key registers at the meeting server and finds the devices under the code;
+// only an entry whose certificate the company key signed for its key and that proves the code is asked (that person's own
+// devices before the CEOs' devices that answer for the Personal ID; a stale one does not end the search). remote1 v2 with
+// this phone's info, an X25519 key and the code; the answer's certificate must prove the code again for the key that
+// answered ('company': the Company ID of its company key, 'personal': the Personal ID of the user it names). remote2: both
+// keys sign the transcript (role 'company' or 'personal:<n>') and the 4-digit code shows on both screens; remote3 until a
+// person accepts on a device of the company. The accepted answer's MAC proves the session key, the grant opens with it only
+// (shared/company openGrant), and company.ts checks and takes it: the device token (until P8), the certificate, the row,
+// the company key and the company's PCs. An iPhone that locks while the person walks to the other device loses its socket:
+// the wait registers the same key again and asks remote3 for the same session (Pairing.resume probes on return), and says
+// honestly when the other device no longer knows the request.
+// Owns: these steps and the paired result. Never: stores anything (the shell does), asks a device whose certificate does
+// not prove the code, or takes an acceptance without the session key's MAC.
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
-import { b64url, fromB64url, random, type Bytes } from '../../shared/bytes.ts';
-import { validRemoteId } from '../../shared/model/remote.ts';
-import { fingerprint, newDeviceKey, sas, sign, verify, type DeviceKey } from '../../shared/link/index.ts';
+import { b64url, random, type Bytes } from '../../shared/bytes.ts';
+import { certOk, companyIdOf, openGrant, personalIdOf, readCode, roleText, type Cert } from '../../shared/company/index.ts';
+import type { JoinKind } from '../../shared/model/remote.ts';
+import { plainLabel } from '../../shared/text/device-label.ts';
+import { newDeviceKey, sas, sign, type DeviceKey } from '../../shared/link/index.ts';
+import { takeGrant, type Membership } from './company.ts';
 import { RelayLink, type Found, type WsFactory } from './relay.ts';
 
-export const ROLE = 'phone';
+/** The pairing protocol (remote1 `v`), as runtime/remote/requests.ts PAIR_PROTOCOL. */
+export const PAIR_PROTOCOL = 2;
 const STEP_MS = 20_000;
 const WAIT_MS = 70_000;
 
 type Body = Record<string, unknown>;
-/** One sealed request step to the PC and its opened reply. */
+/** One sealed request step to the other device and its opened reply. */
 export type Transport = (body: Body, timeoutMs: number) => Promise<Body>;
 
-/** What the phone shows while the person compares the code on the PC. */
-export interface Asked { code: string; pcName: string; pcDeviceId: string; session: string; key: Bytes; t: Bytes }
+/** What the code means on the device found: the company's ID, or the Personal ID of user `user`. */
+export interface Meaning { kind: JoinKind; user?: number }
 
-/** A device id the PC accepts (dev_ + 20 base-36 characters). */
+/** A device found under the code whose certificate proves it. */
+export interface Proven extends Found { proof: Cert; meaning: Meaning }
+
+/** A request the other device took (remote1); `match` – the code both screens show – is set once remote2 ran. */
+export interface Asked {
+  match: string; kind: JoinKind; company: string; person: string; pcName: string; pcPub: string;
+  session: string; key: Bytes; t: Bytes; ephA: Bytes; ephB: Bytes; commit: string;
+}
+
+export const CANCELLED = 'Cancelled.';
+export const NOT_FOUND = 'No device with this code is online at the meeting server. Open Autark on a device of that company – its Devices page shows the Company ID and My ID.';
+export const IDENTITY_FAILED = 'The other device could not prove its identity – or it runs an older Autark: update it.';
+const NOBODY = 'Nobody accepted it in time.';
+/** Refusals after which the next device found is asked (a stale or wrong entry); a busy device or an open request stops. */
+const NEXT_ON: ReadonlySet<string> = new Set(['unavailable', 'not_found', 'forbidden', 'bad_request']);
+
+const refused = (code: string, message: string) => Object.assign(new Error(message), { code });
+const reasonText = (reason: unknown): string =>
+  (typeof reason === 'string' ? reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : '') || 'The other device declined.';
+
+/** A device id the other device accepts (dev_ + 20 base-36 characters). */
 export function newDeviceId(): string {
   const digits = '0123456789abcdefghijklmnopqrstuvwxyz';
   return `dev_${Array.from(random(20), (b) => digits[b % 36]).join('')}`;
@@ -38,78 +66,101 @@ export function phoneName(agent: string, touchPoints = 0): string {
   return /iPad/.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1) ? 'iPad' : 'iPhone';
 }
 
+/** The entries whose certificate the company key signed for their own key and that prove `code`, that person's own devices first. */
+export async function provenOf(found: readonly Found[], code: string): Promise<Proven[]> {
+  const out: Proven[] = [];
+  for (const entry of found) {
+    const proof = await certOk(entry.cert, b64url(entry.pub));
+    if (!proof) continue; // a device from before (no certificate) answers no code
+    if ((await companyIdOf(proof.company)) === code) out.push({ ...entry, proof, meaning: { kind: 'company' } });
+    else if (entry.as !== undefined && (await personalIdOf(proof.company, entry.as)) === code) out.push({ ...entry, proof, meaning: { kind: 'personal', user: entry.as } });
+  }
+  const answersFor = (entry: Proven) => Number(entry.meaning.user !== undefined && entry.meaning.user !== entry.proof.user);
+  return out.sort((a, b) => answersFor(a) - answersFor(b));
+}
+
 export class RemotePair {
-  readonly info: { id: string; name: string; role: 'client'; pub: string; addresses: string[] };
+  readonly info: { id: string; name: string; kind: 'phone'; pub: string; addresses: string[] };
   private readonly transport: Transport;
   private readonly key: DeviceKey;
 
   constructor(transport: Transport, key: DeviceKey, deviceId: string, name: string) {
     this.transport = transport;
     this.key = key;
-    const label = name.replace(/\p{Cc}/gu, ' ').trim().slice(0, 60).trim();
-    this.info = { id: deviceId, name: label || 'iPhone', role: 'client', pub: b64url(key.pub), addresses: [] };
+    this.info = { id: deviceId, name: plainLabel(name) || 'iPhone', kind: 'phone', pub: b64url(key.pub), addresses: [] };
   }
 
-  /** remote1 and remote2: the code both screens show. `pcFp`: the key found under the Remote ID. */
-  async ask(remoteId: string, pcFp: string): Promise<Asked> {
+  /** remote1 to the device `found` under `code`: its identity, its commitment, what the code means there and its certificate proving it. */
+  async ask(code: string, found: Proven): Promise<Asked> {
     const eph = await sas.newEphemeral();
-    const first = await this.step({ kind: 'remote1', v: 1, role: ROLE, device: this.info, eph: b64url(eph.pub), target: { remoteId } }, STEP_MS);
+    const first = await this.step({ kind: 'remote1', v: PAIR_PROTOCOL, device: this.info, eph: b64url(eph.pub), code }, STEP_MS);
     const pc = first.device as Body | undefined;
-    const session = first.session;
-    const commit = first.commit;
+    const { session, commit } = first;
     const ephA = sas.bytesOf(first.eph, 32);
-    if (!pc || typeof pc !== 'object' || typeof session !== 'string' || typeof commit !== 'string' || !ephA) throw new Error('Update Autark on the PC.');
-    const pcPub = sas.bytesOf(pc.pub, 32);
-    if (!pcPub || (await fingerprint(pcPub)) !== pcFp) throw new Error('A different PC answered than the one with this Remote ID.');
-    const t = await sas.transcript(pc, this.info, ephA, eph.pub, commit, ROLE);
-    const nb = random(16);
-    const second = await this.step({ kind: 'remote2', session, nb: b64url(nb), sig: b64url(await sign(this.key.privateKey, sas.signedBytes('B', t))) }, STEP_MS);
-    const na = sas.bytesOf(second.na, 16);
-    const sig = sas.bytesOf(second.sig, 64);
-    if (!na || !sig || (await sas.commitment(ephA, eph.pub, na)) !== commit || !(await verify(pcPub, sas.signedBytes('A', t), sig))) {
-      throw new Error('The PC could not prove its identity.');
+    const kind = first.kind === 'company' || first.kind === 'personal' ? first.kind : undefined;
+    const user = kind === 'personal' && Number.isSafeInteger(first.user) ? first.user as number : undefined;
+    if (!pc || typeof pc !== 'object' || typeof session !== 'string' || typeof commit !== 'string' || !ephA || !kind || (kind === 'personal' && user === undefined)) {
+      throw refused('bad_request', 'Update Autark on the other device.');
     }
-    const key = await sas.sessionKey(eph.privateKey, ephA, t);
-    return { code: await sas.matchCode(t, na, nb), pcName: typeof pc.name === 'string' ? pc.name : 'PC', pcDeviceId: typeof pc.id === 'string' ? pc.id : '', session, key, t };
+    const pub = b64url(found.pub);
+    const proof = await certOk(first.cert, pub);
+    const proves = proof?.company === found.proof.company && (kind === 'company' ? (await companyIdOf(proof.company)) === code : (await personalIdOf(proof.company, user!)) === code);
+    if (pc.pub !== pub || !proves) throw refused('forbidden', 'A different device answered than the one found under this code.');
+    const t = await sas.transcript(pc, this.info, ephA, eph.pub, commit, roleText({ kind, ...(user !== undefined ? { user } : {}) }));
+    return {
+      match: '', kind, company: plainLabel(first.company, 80), person: kind === 'personal' ? plainLabel(first.person, 80) : '',
+      pcName: plainLabel(pc.name) || 'Device', pcPub: pub, session, key: await sas.sessionKey(eph.privateKey, ephA, t), t, ephA, ephB: eph.pub, commit,
+    };
   }
 
-  /** remote3 until the person decides on the PC (each wait ≤ 55 s there). */
-  async await(asked: Asked, cancelled: () => boolean): Promise<{ token: string; deviceId: string }> {
+  /** remote2: both sides prove their keys and reveal their nonces – the code shows on both screens. */
+  async reveal(asked: Asked): Promise<Asked> {
+    const nb = sas.newNonce();
+    const second = await this.step({ kind: 'remote2', session: asked.session, nb: b64url(nb), sig: b64url(await sign(this.key.privateKey, sas.signedBytes('B', asked.t))) }, STEP_MS);
+    const na = sas.bytesOf(second.na, 16);
+    if (!na || (await sas.commitment(asked.ephA, asked.ephB, na)) !== asked.commit || !(await sas.verifySide(asked.pcPub, 'A', asked.t, second.sig))) throw new Error(IDENTITY_FAILED);
+    return { ...asked, match: await sas.matchCode(asked.t, na, nb) };
+  }
+
+  /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); the opened grant. */
+  async await(asked: Asked, cancelled: () => boolean): Promise<unknown> {
     while (!cancelled()) {
       const reply = await this.step({ kind: 'remote3', session: asked.session, mac: await sas.mac(asked.key, 'remote-wait', asked.session) }, WAIT_MS);
       if (reply.status === 'pending') continue;
-      if (reply.status === 'declined') throw new Error(typeof reply.reason === 'string' ? reply.reason : 'The PC declined.');
-      if (reply.status !== 'accepted') throw new Error('Nobody accepted on the PC in time.');
-      if (!reply.device || typeof reply.device !== 'object' || !sas.macOk(await sas.mac(asked.key, 'remote-accept', reply.device, b64url(asked.t)), reply.mac)) {
-        throw new Error('The PC could not prove its identity.');
+      if (reply.status === 'declined') throw new Error(reasonText(reply.reason));
+      if (reply.status !== 'accepted') throw new Error(NOBODY);
+      const device = reply.device as Body | undefined;
+      if (!device || typeof device !== 'object' || device.pub !== asked.pcPub || !sas.macOk(await sas.mac(asked.key, 'remote-accept', device, b64url(asked.t)), reply.mac)) {
+        throw new Error(IDENTITY_FAILED);
       }
-      if (typeof reply.token !== 'string' || typeof reply.deviceId !== 'string') throw new Error('Update Autark on the PC.');
-      return { token: reply.token, deviceId: reply.deviceId };
+      const grant = await openGrant(asked.key, asked.t, reply.grant);
+      if (grant === undefined) throw new Error('The answer did not open with this request’s key – update Autark on the other device.');
+      return grant;
     }
     await this.cancel(asked);
-    throw new Error('Cancelled.');
+    throw new Error(CANCELLED);
   }
 
-  /** Tells the PC this request ends (≤ 3 s, errors ignored). */
+  /** Tells the other device this request ends (≤ 3 s, errors ignored). */
   async cancel(asked: Asked): Promise<void> {
-    try { await this.transport({ kind: 'remoteCancel', session: asked.session, mac: await sas.mac(asked.key, 'remote-cancel', asked.session) }, 3_000); } catch { /* the PC lets it expire */ }
+    try { await this.transport({ kind: 'remoteCancel', session: asked.session, mac: await sas.mac(asked.key, 'remote-cancel', asked.session) }, 3_000); } catch { /* it lets it expire */ }
   }
 
   private async step(body: Body, timeoutMs: number): Promise<Body> {
     const reply = await this.transport(body, timeoutMs);
     if (reply.ok === true) return reply;
-    const message = (reply.error as { message?: unknown } | undefined)?.message;
-    throw new Error(typeof message === 'string' ? message : 'The PC refused the request.');
+    const error = reply.error as { code?: unknown; message?: unknown } | undefined;
+    throw refused(typeof error?.code === 'string' ? error.code : 'forbidden', typeof error?.message === 'string' ? error.message.slice(0, 300) : 'The other device refused the request.');
   }
 }
 
 /** What pairing gives the phone (the shell keeps it in IndexedDB). */
-export interface Paired { relay: string; key: DeviceKey; deviceId: string; token: string; pcs: PhonePc[] }
+export interface Paired { relay: string; key: DeviceKey; deviceId: string; token: string; pcs: PhonePc[]; company: Membership }
 
-/** A pairing in progress: cancel() ends it (the PC hears it); resume() after the page was hidden checks the connection. */
+/** A pairing in progress: cancel() ends it (the other device hears it); resume() after the page was hidden checks the connection. */
 export class Pairing {
   cancelled = false;
-  /** Set while a step runs: tells the PC (remoteCancel once the code is shown) and closes the connection. */
+  /** Set while a step runs: tells the other device (remoteCancel once the code is shown) and closes the connection. */
   abort: (() => Promise<void>) | undefined;
   /** Set while the code is shown: a dead meeting-server socket closes, so the wait reconnects at once. */
   resume: (() => void) | undefined;
@@ -118,13 +169,25 @@ export class Pairing {
 
 /** How often the wait for Accept reconnects in a row before it gives up (iOS kills the socket of a locked phone). */
 export const WAIT_RECONNECTS = 4;
-export const LOST_TEXT = 'The connection broke while you were accepting. If you accepted on the PC, it may now list an unused iPhone: remove it there (Settings › Devices), then connect again.';
+export const LOST_TEXT = 'The connection broke while you were accepting. If you accepted, the company may now list an unused iPhone: remove it in Settings › Devices, then enter the code again.';
 
-/** Pairs a new key with the PC under `remoteId`: the code shows through `code`, then the person accepts on the PC. */
-export async function pairByRemoteId(input: { relay: string; remoteId: string; name: string; pairing: Pairing; code(code: string, pcName: string): void; socket?: WsFactory }): Promise<Paired> {
-  const id = input.remoteId.replace(/[\s-]/g, '');
-  if (!/^\d{9}$/.test(id)) throw new Error('A Remote ID has nine digits.');
-  if (!validRemoteId(id)) throw new Error('This Remote ID has a typo. Check the digits.');
+/** Asks the devices found in order until one answers remote1 (a refusal in NEXT_ON or no answer: the next one). */
+async function askFirst(exchange: RemotePair, found: readonly Proven[], code: string, use: (pc: Proven) => void): Promise<Asked> {
+  let first: unknown;
+  for (const candidate of found) {
+    use(candidate);
+    try { return await exchange.ask(code, candidate); } catch (error) {
+      const why = (error as { code?: unknown }).code;
+      if (why !== undefined && !NEXT_ON.has(String(why))) throw error;
+      first ??= error;
+    }
+  }
+  throw first;
+}
+
+/** Joins the company `code` names with a new key: the code shows through `shown`, then a person accepts on a device of the company. */
+export async function pairByCode(input: { relay: string; code: string; name: string; pairing: Pairing; shown(asked: Asked): void; socket?: WsFactory }): Promise<Paired> {
+  const code = readCode(input.code);
   const key = await newDeviceKey();
   const newLink = () => new RelayLink({ key, pins: new Map(), events: { presence: () => undefined, down: () => undefined }, socket: input.socket });
   let link = newLink();
@@ -134,14 +197,13 @@ export async function pairByRemoteId(input: { relay: string; remoteId: string; n
   input.pairing.abort = async () => { if (asked && exchange) await exchange.cancel(asked); link.close(); };
   try {
     await link.connect(input.relay);
-    if (input.pairing.cancelled) throw new Error('Cancelled.');
-    const found: Found[] = await link.find(id);
-    const first = found[0];
-    if (!first) throw new Error('No PC with this Remote ID is online at the meeting server. Is Autark running there?');
-    let pc: Found = first;
-    // The wait for Accept survives a lost socket: the same key registers again and asks for the same session (the PC
-    // repeats an accepted answer to a repeated wait).
-    const send = async (body: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> => {
+    if (input.pairing.cancelled) throw new Error(CANCELLED);
+    const found = await provenOf(await link.find(code), code);
+    if (!found.length) throw new Error(NOT_FOUND);
+    let pc: Found = found[0];
+    // The wait for Accept survives a lost socket: the same key registers again and asks for the same session (the other
+    // device repeats an accepted answer to a repeated wait).
+    const send = async (body: Body, timeoutMs: number): Promise<Body> => {
       for (let tries = 0; ; tries++) {
         try { return await link.request(pc, { op: 'pair', body }, timeoutMs); } catch (error) {
           if (body.kind !== 'remote3' || input.pairing.cancelled || tries >= WAIT_RECONNECTS) throw tries ? new Error(LOST_TEXT) : error;
@@ -150,25 +212,30 @@ export async function pairByRemoteId(input: { relay: string; remoteId: string; n
           link = newLink();
           try {
             await link.connect(input.relay);
-            pc = (await link.find(id)).find((row) => row.fp === pc.fp) ?? pc;
+            pc = (await link.find(code)).find((row) => row.fp === pc.fp) ?? pc;
             reconnected = true;
           } catch { if (tries + 1 >= WAIT_RECONNECTS) throw new Error(LOST_TEXT); }
         }
       }
     };
     exchange = new RemotePair(send, key, newDeviceId(), input.name);
-    asked = await exchange.ask(id, pc.fp);
-    if (input.pairing.cancelled) throw new Error('Cancelled.');
-    input.code(asked.code, asked.pcName);
+    asked = await askFirst(exchange, found, code, (next) => { pc = next; });
+    if (input.pairing.cancelled) throw new Error(CANCELLED);
+    asked = await exchange.reveal(asked);
+    if (input.pairing.cancelled) throw new Error(CANCELLED);
+    input.shown(asked);
     input.pairing.resume = () => { const current = link; void current.probe(3_000).then((alive) => { if (!alive) current.close(); }); };
-    let accepted: { token: string; deviceId: string };
-    try { accepted = await exchange.await(asked, () => input.pairing.cancelled); } catch (error) {
-      if (reconnected && error instanceof Error && error.message === 'Nobody accepted on the PC in time.') throw new Error(LOST_TEXT);
+    let grant: unknown;
+    try { grant = await exchange.await(asked, () => input.pairing.cancelled); } catch (error) {
+      if (reconnected && error instanceof Error && error.message === NOBODY) throw new Error(LOST_TEXT);
       throw error;
     }
-    return { relay: input.relay, key, deviceId: accepted.deviceId, token: accepted.token, pcs: [{ fingerprint: pc.fp, publicKey: b64url(pc.pub), name: asked.pcName, deviceId: asked.pcDeviceId }] };
+    const phone = (grant as { phone?: { token?: unknown; deviceId?: unknown } } | null)?.phone;
+    if (typeof phone?.token !== 'string' || typeof phone.deviceId !== 'string') throw new Error('The answer carries no access for this phone – update Autark on the other device.');
+    const taken = await takeGrant(grant, { pub: b64url(key.pub), id: phone.deviceId }, asked.pcPub);
+    return { relay: input.relay, key, deviceId: phone.deviceId, token: phone.token, pcs: taken.pcs, company: taken.company };
   } catch (error) {
-    if (input.pairing.cancelled) throw new Error('Cancelled.');
+    if (input.pairing.cancelled) throw new Error(CANCELLED);
     throw error;
   } finally {
     input.pairing.abort = undefined;

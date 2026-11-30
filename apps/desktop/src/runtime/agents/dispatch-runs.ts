@@ -57,7 +57,7 @@ import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './d
 import type { TurnMemoryGate } from './dispatch-memory.ts';
 import { endUnlessRenewed } from '../wakes/not-done.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
-import type { Timers } from '../people/join.ts';
+import type { Timers } from '../flow/timers.ts';
 
 /**
  * Einfach-Runde 2 point 3: when a failed turn's wakes are due again – the one waiting rule, againIn(attempts, PACE.work):

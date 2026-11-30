@@ -19,9 +19,14 @@
 // it the WebSocket upgrades of its path (e.g. /autark on the TeleCoding relay: one host for both).
 // Keepalive: a ping per interval, and (30.11.2026) the text beat to every registered device, which echoes it – inbound data
 // for a host that sleeps without it (protocol.ts BEAT); a connection that answered neither ping nor anything else ends.
-// Owns: connections, registration, the pin/presence graph with addresses, tunnel and request
+// identity-sync P5 (30.11.2026), protocol 2 (company.ts): a device registers with its company certificate as well; two
+// devices see each other (presence, tunnels) when they pin each other – or belong to the same company and neither is named
+// removed by a device of it. A protocol-2 device is found under its Company ID and the Personal IDs it names, never under a
+// Remote ID of its own; presence of a company device carries its key and certificate. The challenge says `max: 2`; a
+// client of protocol 1 is served exactly as before.
+// Owns: connections, registration, the pin/company presence graph with addresses, tunnel and request
 // forwarding, limits and keepalive pings and beats. Never: stores anything on disk, logs keys/addresses/content,
-// decrypts, or shares anything between devices that did not both pin each other.
+// decrypts, or shares anything between devices that neither pin each other nor share a company.
 
 import { createHmac, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -29,9 +34,10 @@ import type { Duplex } from 'node:stream';
 import type { WebSocket, WebSocketServer } from 'ws';
 import { Bucket, DayCounter, DEFAULT_LIMITS, KeyedBuckets, sourceOf, type Limits } from './limits.ts';
 import {
-  BEAT, DATA_HEADER, MAX_DATA_PAYLOAD, PROTOCOL, b64url, boxText, chainCodes, fingerprintOf, helloText, isFingerprint, isRef, key32,
+  BEAT, DATA_HEADER, MAX_DATA_PAYLOAD, PROTOCOL, PROTOCOL_V2, b64url, boxText, chainCodes, fingerprintOf, helloText, isFingerprint, isRef, key32,
   newChallenge, opaque, parseControl, peerList, remoteIdOf, signed, tunnelOf, type Frame, type Proven,
 } from './protocol.ts';
+import { membershipOf, removedOf, type Membership } from './company.ts';
 
 export interface RelayOptions {
   port?: number;
@@ -79,9 +85,14 @@ interface Conn {
   boxSig?: string;
   peers: Set<string>;
   findable: boolean;
-  /** The IDs it is found under while findable: its own Remote ID and (B-084, Eine-ID) the codes its chains prove. */
+  /** The IDs it is found under while findable: its own Remote ID and (B-084, Eine-ID) the codes its chains prove; P5: a company device its Company ID and Personal IDs. */
   ids: Set<string>;
   codes: Proven[];
+  /** P5 (protocol 2): its company, certificate and the Personal IDs it answers for; the removed fingerprints it names. */
+  member?: Membership;
+  removed: Set<string>;
+  /** The devices it has presence for now (pins or company). */
+  seen: Set<Conn>;
   tunnels: Set<number>;
   control: Bucket;
   bytes: Bucket;
@@ -110,6 +121,8 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const perIp = new Map<string, number>();
   const byFp = new Map<string, Conn>();
   const byRemoteId = new Map<string, Set<Conn>>();
+  /** P5: the registered devices of each company (by company key). */
+  const byCompany = new Map<string, Set<Conn>>();
   /** How often each ID was searched: PCs of the same chain depth take turns at the front of the answer (see find). */
   const searchesOf = new Map<string, number>();
   /** `left`: a signalling tunnel's remaining bytes (absent: a full tunnel within the budgets). */
@@ -133,8 +146,50 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const send = (conn: Conn, frame: Frame) => { try { conn.ws.send(JSON.stringify(frame)); } catch { /* closing */ } };
   const fail = (conn: Conn, code: string, ref?: number) => send(conn, { t: 'error', code, ...(ref !== undefined ? { ref } : {}) });
   const mutual = (a: Conn, b: Conn) => a !== b && Boolean(a.fp && b.fp) && a.peers.has(b.fp!) && b.peers.has(a.fp!);
-  const entry = (conn: Conn) => ({ fp: conn.fp, box: conn.box, boxSig: conn.boxSig, ...(conn.port ? { addrs: [addressOf(conn.ip, conn.port)] } : {}) });
+  /** P5: a device of `company` names `fp` removed. */
+  const removedIn = (company: string, fp: string) => [...(byCompany.get(company) ?? [])].some((other) => other.removed.has(fp));
+  const sameCompany = (a: Conn, b: Conn) => Boolean(a.member && b.member && a.member.company === b.member.company && !removedIn(a.member.company, a.fp!) && !removedIn(a.member.company, b.fp!));
+  /** Two devices that see each other: mutual pins, or (P5) one company and neither named removed there. */
+  const visible = (a: Conn, b: Conn) => a !== b && Boolean(a.fp && b.fp) && (mutual(a, b) || sameCompany(a, b));
+  const entry = (conn: Conn) => ({ fp: conn.fp, box: conn.box, boxSig: conn.boxSig, ...(conn.port ? { addrs: [addressOf(conn.ip, conn.port)] } : {}), ...(conn.member ? { pub: conn.pub, cert: conn.member.cert } : {}) });
   const presence = (to: Conn, about: Conn, online: boolean) => send(to, { t: 'presence', ...(online ? entry(about) : { fp: about.fp }), online });
+
+  /** Presence between `a` and `b` follows `visible` (both hear a change; tunnels between them end when they stop seeing each other). */
+  function refreshPair(a: Conn, b: Conn): void {
+    const is = visible(a, b);
+    if (is === a.seen.has(b)) return;
+    if (is) { a.seen.add(b); b.seen.add(a); } else { a.seen.delete(b); b.seen.delete(a); cutBetween(a, b); }
+    presence(a, b, is);
+    presence(b, a, is);
+  }
+
+  /** The devices whose presence with `conn` may change: those it pins, those that pin it, its company, those it sees. */
+  function around(conn: Conn): Set<Conn> {
+    const out = new Set<Conn>(conn.seen);
+    for (const fp of conn.peers) { const other = byFp.get(fp); if (other) out.add(other); }
+    for (const other of byFp.values()) if (conn.fp && other.peers.has(conn.fp)) out.add(other);
+    for (const other of conn.member ? byCompany.get(conn.member.company) ?? [] : []) out.add(other);
+    out.delete(conn);
+    return out;
+  }
+
+  /** Every pair of a company again (a removed list changed there). */
+  function refreshCompany(company: string | undefined): void {
+    const members = [...(company ? byCompany.get(company) ?? [] : [])];
+    for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) refreshPair(members[i], members[j]);
+  }
+
+  /** P5: a new membership and removed list for `conn` (hello or update); its company's groups and presence follow. */
+  function setMember(conn: Conn, member: Membership | undefined, removed: Set<string>): void {
+    const before = conn.member?.company;
+    if (before && before !== member?.company) { const set = byCompany.get(before); set?.delete(conn); if (set && !set.size) byCompany.delete(before); }
+    conn.member = member;
+    const changedRemoved = [...removed].join() !== [...conn.removed].join();
+    conn.removed = removed;
+    if (member) byCompany.set(member.company, (byCompany.get(member.company) ?? new Set<Conn>()).add(conn));
+    if (before && before !== member?.company) refreshCompany(before);
+    if (changedRemoved || before !== member?.company) refreshCompany(member?.company);
+  }
 
   function closeTunnel(tid: number, notify: Conn | undefined, code = 'closed'): void {
     const tunnel = tunnels.get(tid);
@@ -153,26 +208,19 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     }
   }
 
+  /** The IDs a findable device is found under: protocol 1 its Remote ID and chain codes; P5 a company device its Company ID and Personal IDs. */
   function index(conn: Conn): void {
     for (const id of conn.ids) { const set = byRemoteId.get(id); set?.delete(conn); if (set && !set.size) { byRemoteId.delete(id); searchesOf.delete(id); } }
-    conn.ids = new Set(conn.findable && conn.fp ? [remoteIdOf(conn.fp), ...conn.codes.map((proven) => proven.code)] : []);
+    const ids = conn.member ? [conn.member.companyId, ...conn.member.answers.keys()] : conn.fp ? [remoteIdOf(conn.fp), ...conn.codes.map((proven) => proven.code)] : [];
+    conn.ids = new Set(conn.findable && conn.fp ? ids : []);
     for (const id of conn.ids) byRemoteId.set(id, (byRemoteId.get(id) ?? new Set<Conn>()).add(conn));
   }
 
-  /** New pin list: presence changes (and cut tunnels) for every device whose mutual pin changed. */
+  /** New pin list: presence changes (and cut tunnels) for every device whose visibility changed. */
   function setPeers(conn: Conn, next: Set<string>): void {
-    const before = conn.peers;
+    const before = around(conn);
     conn.peers = next;
-    for (const fp of new Set([...before, ...next])) {
-      const other = byFp.get(fp);
-      if (!other || other === conn || !other.peers.has(conn.fp!)) continue;
-      const was = before.has(fp);
-      const is = next.has(fp);
-      if (was === is) continue;
-      presence(conn, other, is);
-      presence(other, conn, is);
-      if (!is) cutBetween(conn, other);
-    }
+    for (const other of new Set([...before, ...around(conn)])) refreshPair(conn, other);
   }
 
   function register(conn: Conn, frame: Frame): void {
@@ -184,7 +232,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const pub = key32(frame.pub);
     const box = key32(frame.box);
     const peers = peerList(frame.peers ?? []);
-    if (frame.v !== PROTOCOL || !pub || !box || !peers || !signed(pub, helloText(conn.challenge), frame.sig) || !opaque(frame.boxSig, 128)) {
+    if ((frame.v !== PROTOCOL && frame.v !== PROTOCOL_V2) || !pub || !box || !peers || !signed(pub, helloText(conn.challenge), frame.sig) || !opaque(frame.boxSig, 128)) {
       fail(conn, 'bad_request');
       conn.ws.close(4000, 'bad hello');
       return;
@@ -193,13 +241,16 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const fp = fingerprintOf(pub);
     const old = byFp.get(fp);
     if (old) { old.ws.close(4009, 'replaced'); drop(old); }
-    Object.assign(conn, { fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers: new Set<string>(), codes: chainCodes(frame, fp) });
+    const member = frame.v === PROTOCOL_V2 ? membershipOf(frame, pub) : undefined; // P5: a device of a company
+    Object.assign(conn, { fp, pub: b64url(pub), box: b64url(box), boxSig: frame.boxSig as string, findable: frame.findable === true, port: portOf(frame.port), peers, codes: member ? [] : chainCodes(frame, fp), member, removed: member ? removedOf(frame.removed) : new Set<string>() });
     byFp.set(fp, conn);
+    if (member) byCompany.set(member.company, (byCompany.get(member.company) ?? new Set<Conn>()).add(conn));
     index(conn);
-    conn.peers = peers;
-    const online = [...peers].map((peer) => byFp.get(peer)).filter((other): other is Conn => Boolean(other && mutual(conn, other)));
+    const online = [...around(conn)].filter((other) => visible(conn, other));
+    for (const other of online) { conn.seen.add(other); other.seen.add(conn); }
     send(conn, { t: 'ready', fp, online: online.map(entry) });
     for (const other of online) presence(other, conn, true);
+    if (conn.removed.size) refreshCompany(member?.company); // its removed list may hide devices of its company from each other
   }
 
   /** Over today's tunnel budget: this device key, its client source, or all devices together. */
@@ -211,7 +262,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const ref = frame.ref;
     if (!isRef(ref)) return fail(conn, 'bad_request');
     const other = isFingerprint(frame.to) ? byFp.get(frame.to) : undefined;
-    if (!other || !mutual(conn, other)) return fail(conn, 'unavailable', ref);
+    if (!other || !visible(conn, other)) return fail(conn, 'unavailable', ref);
     if (conn.tunnels.size >= limits.maxTunnelsPerConnection || other.tunnels.size >= limits.maxTunnelsPerConnection) return fail(conn, 'limit', ref);
     const held = !tunnelsOn ? 'off' : overBudget(conn) || overBudget(other) ? 'quota' : undefined;
     if (held && !signals.takeAll(keysOf(conn))) return fail(conn, held, ref);
@@ -227,10 +278,22 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     send(other, { t: 'incoming', tid, from: conn.fp, ...(frame.e ? { e: frame.e } : {}), ...(frame.es ? { es: frame.es } : {}) });
   }
 
-  /** Eine-ID 22.11.2026: the chain that proves `id` for a found device (none: found under its own Remote ID). */
-  const proof = (other: Conn, id: string) => { const proven = other.codes.find((entry) => entry.code === id); return proven ? { chain: proven.chain } : {}; };
-  /** How deep a device sits under `id` (0: its own ID or the root) – the shortest first, so the company's own PCs come before members' PCs. */
-  const depth = (other: Conn, id: string) => other.codes.find((entry) => entry.code === id)?.chain.links.length ?? 0;
+  /**
+   * What proves `id` for a found device: Eine-ID 22.11.2026 its chain (none: its own Remote ID); P5 its certificate, and
+   * `as` – the user whose Personal ID it is (none: the Company ID).
+   */
+  const proof = (other: Conn, id: string) => {
+    if (other.member) { const as = other.member.answers.get(id); return { cert: other.member.cert, ...(as !== undefined ? { as } : {}) }; }
+    const proven = other.codes.find((entry) => entry.code === id);
+    return proven ? { chain: proven.chain } : {};
+  };
+  /** How far a device is from `id` (0 first): a chain's length; P5 a Personal ID's own user's devices before the CEOs' devices that answer for it. */
+  const depth = (other: Conn, id: string) => {
+    if (other.member) { const as = other.member.answers.get(id); return as === undefined || as === other.member.cert.user ? 0 : 1; }
+    return other.codes.find((entry) => entry.code === id)?.chain.links.length ?? 0;
+  };
+  /** P5: a company device another device of its company names removed is found under no ID. */
+  const listed = (other: Conn) => !other.member || !removedIn(other.member.company, other.fp!);
 
   function find(conn: Conn, frame: Frame): void {
     if (!isRef(frame.ref)) return fail(conn, 'bad_request');
@@ -240,7 +303,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     // Only PCs that are online and findable are in byRemoteId, so every entry answers now. Shortest chain first (the company's
     // own PCs before members' PCs); PCs of the same depth take turns at the front, so no PC is first merely for having
     // connected first (0.3.20, "no PC outranks another"). The order never changes which PCs are listed within a depth.
-    const online = [...(byRemoteId.get(id) ?? [])].filter((other) => other !== conn).sort((a, b) => depth(a, id) - depth(b, id));
+    const online = [...(byRemoteId.get(id) ?? [])].filter((other) => other !== conn && listed(other)).sort((a, b) => depth(a, id) - depth(b, id));
     const turn = searchesOf.get(id) ?? 0;
     if (online.length) searchesOf.set(id, (turn + 1) % 1_000_000);
     const found: Conn[] = [];
@@ -297,14 +360,19 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
         if (!peers) return fail(conn, 'bad_request');
         setPeers(conn, peers);
         const findable = typeof frame.findable === 'boolean' ? frame.findable : conn.findable;
-        const codes = chainCodes(frame, conn.fp);
-        const moved = findable !== conn.findable || codes.map((proven) => proven.code).join() !== conn.codes.map((proven) => proven.code).join();
-        Object.assign(conn, { findable, codes });
+        // P5: a protocol-2 device's update carries its certificate, users and removed list again (absent: as it was)
+        const member = frame.cert !== undefined ? membershipOf(frame, Buffer.from(conn.pub!, 'base64url')) : conn.member;
+        const codes = member ? [] : chainCodes(frame, conn.fp);
+        const ids = (value: Pick<Conn, 'member' | 'codes'>) => [value.member?.companyId, ...(value.member?.answers.keys() ?? []), ...value.codes.map((proven) => proven.code)].join();
+        const moved = findable !== conn.findable || ids({ member, codes }) !== ids(conn);
+        conn.findable = findable;
+        conn.codes = codes;
+        if (member || conn.member) setMember(conn, member, frame.removed !== undefined ? removedOf(frame.removed) : conn.removed);
         if (moved) index(conn);
         const port = portOf(frame.port);
         if (port !== conn.port) {
-          conn.port = port; // its pinned peers learn the new address
-          for (const fp of conn.peers) { const other = byFp.get(fp); if (other && mutual(conn, other)) presence(other, conn, true); }
+          conn.port = port; // the devices that see it learn the new address
+          for (const other of conn.seen) presence(other, conn, true);
         }
         return;
       }
@@ -401,10 +469,11 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     byFp.delete(conn.fp);
     conn.findable = false;
     index(conn);
-    for (const fp of conn.peers) {
-      const other = byFp.get(fp);
-      if (other && mutual(conn, other)) presence(other, conn, false);
-    }
+    for (const other of conn.seen) { other.seen.delete(conn); presence(other, conn, false); }
+    conn.seen.clear();
+    const company = conn.member?.company;
+    if (company) { const set = byCompany.get(company); set?.delete(conn); if (set && !set.size) byCompany.delete(company); }
+    if (company && conn.removed.size) refreshCompany(company); // a device only it named removed is seen again
   }
 
   const ipHeader = options.ipHeader?.toLowerCase() || 'x-forwarded-for';
@@ -433,7 +502,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     const source = sourceOf(ip);
     if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return; }
     const conn: Conn = {
-      ws, source, ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], tunnels: new Set(), paused: false, waiters: new Set(), alive: true,
+      ws, source, ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), tunnels: new Set(), paused: false, waiters: new Set(), alive: true,
       control: new Bucket(limits.controlPerSecond, limits.controlPerSecond * 3, now),
       bytes: new Bucket(limits.bytesPerSecond, limits.bytesPerSecond * 8, now),
     };
@@ -445,7 +514,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     ws.on('pong', () => { conn.alive = true; });
     ws.on('close', () => drop(conn));
     ws.on('error', () => drop(conn));
-    send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge });
+    send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2 }); // P5: a client of protocol 2 may say v 2
   });
 
   // Keepalive: one ping per interval; a connection that did not answer the last one is ended. A registered device also gets

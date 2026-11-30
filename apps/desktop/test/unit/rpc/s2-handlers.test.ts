@@ -78,8 +78,6 @@ function setup() {
     pwa: {
       state: recordAsync('pwa.state', { enabled: true }),
       enable: recordAsync('pwa.enable', { enabled: true }),
-      link: recordAsync('pwa.link', { url: 'u' }),
-      exchange: record('pwa.exchange', { token: 't', deviceId: 'dev_new' }),
       revoke: recordAsync('pwa.revoke'),
       pushSubscribe: record('pwa.pushSubscribe'),
       pushConfig: recordAsync('pwa.pushConfig', { pushReady: true, vapidPublicKey: 'BKey', subscribed: false }),
@@ -132,8 +130,8 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.import', // 29.10.2026: a password export into the catalog
     'secrets.export', // B-075 (owner 04.11.2026): the chosen entries into one CSV file
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
-    'devices.list', 'devices.rename', 'devices.revoke', 'devices.bye', 'devices.wake', // 19.11.2026: the goodbye (main) and Wake
-    'pwa.state', 'pwa.enable', 'pwa.link', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'pwa.exchange', 'computer.preview',
+    'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.bye', 'devices.wake', // P5: communication only; 19.11.2026: the goodbye (main) and Wake
+    'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
     'feedback.status', 'feedback.context',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
@@ -143,7 +141,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
   assert.deepEqual(table.methods(), [...expected].sort());
   // Einfach-Runde 2 (one statement per method): every paired phone calls all of these; the rest is `secure` – plans, keys
   // and sign-ins, secrets and spend, devices, the voice download, and what was the owner's alone (B-078, B-084).
-  const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'pwa.exchange', 'usage.list', 'models.list', 'models.setPolicy',
+  const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'usage.list', 'models.list', 'models.setPolicy',
     'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'feedback.status', 'feedback.context', 'voice.transcribe',
     'voice.retranscribe', 'voice.localModels', 'voice.speak']);
   for (const method of expected) {
@@ -265,13 +263,8 @@ test('devices: revoke routes phones to PWA revocation, PCs to the mesh; rename g
   assert.deepEqual(named('mesh.rename')[0], ['mesh.rename', 'dev_laptop000001', 'Studio']);
 });
 
-test('pwa: exchange infers the client kind, pushSubscribe binds the caller scope, enable validates', async () => {
+test('pwa: pushSubscribe binds the caller scope, enable validates', async () => {
   const { call, named } = setup();
-  assert.deepEqual(await call('pwa.exchange', { secret: 'one-time-secret', name: 'iPhone · Safari' }, PHONE), { token: 't', deviceId: 'dev_new' });
-  await call('pwa.exchange', { secret: 'one-time-secret', name: 'Windows · Edge' }, PHONE);
-  assert.deepEqual(named('pwa.exchange').map((entry) => entry[2]), [{ name: 'iPhone · Safari', kind: 'phone' }, { name: 'Windows · Edge', kind: 'browser' }]);
-  await rejectsCode(call('pwa.exchange', { name: 'x' }, PHONE), 'bad_request');
-
   const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'k', auth: 'a' } };
   assert.deepEqual(await call('pwa.pushSubscribe', { subscription }, PHONE), { ok: true });
   assert.deepEqual(named('pwa.pushSubscribe')[0], ['pwa.pushSubscribe', subscription, PHONE]);
@@ -288,7 +281,7 @@ test('pwa: exchange infers the client kind, pushSubscribe binds the caller scope
   assert.deepEqual(named('pwa.enable')[0][1], { enabled: true, bind: 'lan' });
   await rejectsCode(call('pwa.enable', { enabled: true, bind: 'internet' }), 'bad_request');
   await rejectsCode(call('pwa.enable', { bind: 'lan' }), 'bad_request');
-  await rejectsCode(call('pwa.link', {}, PHONE), 'forbidden');
+  await rejectsCode(call('pwa.link', {}, PHONE), 'not_found'); // gone: a phone comes in through the one pairing flow
   await call('computer.preview', { display: 1 });
   assert.deepEqual(named('computer.preview')[0][1], { deviceId: undefined, display: 1 });
 });
@@ -373,16 +366,6 @@ test('every phone reads usage and models with a refresh and sets an agent\'s pol
   await rejectsCode(call('pwa.state', undefined, FULL_LAN), 'forbidden');
   await rejectsCode(call('devices.list', undefined, FULL_LAN), 'forbidden'); // B-084: secure phone yes, plain LAN no
   for (const method of ['accounts.list', 'accounts.install']) await rejectsCode(call(method, method === 'accounts.install' ? { provider: 'codex' } : undefined, FULL_LAN), 'forbidden');
-});
-
-test('pwa.link: a name and an app route to open after pairing (validated; a phone over a secure transport only)', async () => {
-  const { call, named } = setup();
-  await call('pwa.link', { name: 'Phone' });
-  await call('pwa.link', { route: '#/home' });
-  assert.deepEqual(named('pwa.link').map((entry) => entry[1]), [{ name: 'Phone' }, { name: undefined, route: '#/home' }]);
-  await rejectsCode(call('pwa.link', { route: 'javascript:alert(1)' }), 'bad_request');
-  await rejectsCode(call('pwa.link', { access: 'todo' }), 'bad_request');
-  await rejectsCode(call('pwa.link', { name: 'x' }, FULL_LAN), 'forbidden');
 });
 
 test('feedback and dictation from every device; the voice download and onboarding over a secure transport', async () => {

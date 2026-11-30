@@ -3,12 +3,12 @@
 // frame, the sidebar and the header row stay where they are. B-085: a new install starts with the choice card
 // (ChoiceCard.tsx, step 'tour', no "Step n of 2"): "Set up a new company" leads to the cards – AI (AiCard.tsx), then
 // About you (AboutCard.tsx), one at a time in a fixed column; About you ends the layer (onboarding.start opens the
-// Manager's chat with the app's start text as the person's line). On the computer "Connect to my other PC" opens the
-// Connect card (ConnectCard.tsx) in the same column; its Back returns to the choice. The feedback video is no step any
-// more (the choice card's "Watch how it works", Settings › Feedback, the palette). B-078: a company started from the
-// company menu's "+ › Connect with an ID" (companies.list current entry's `start` 'join') opens that card at once –
-// Eine-ID 22.11.2026: one card, no role; the ID typed decides. The phone stack draws its own top row (shell/views.ts
-// tabTitle), so the layer draws its header row on the desktop only.
+// Manager's chat with the app's start text as the person's line). On the computer "Connect to an existing company" opens
+// the Connect card (ConnectCard.tsx: "Enter a code", identity-sync P5) in the same column; its Back returns to the
+// choice. The feedback video is no step any more (the choice card's "Watch how it works", Settings › Feedback, the
+// palette). B-078: a company started from the company menu's "+" to join (companies.list current entry's `start`
+// 'join') opens that card at once – one card, no role; the code typed decides. The phone stack draws its own top row
+// (shell/views.ts tabTitle), so the layer draws its header row on the desktop only.
 // Owns: the layer's frame and the card switch. Never: a card's choices (the cards), the step rules
 // (first-run-model.ts) or the tour itself (ui/tour).
 

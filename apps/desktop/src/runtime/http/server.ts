@@ -29,7 +29,7 @@ import { handleMcp } from './mcp.ts';
 import { acceptPeer, MAX_PEERS, PEER_MAX_PAYLOAD, PEER_PATHS, servePair, serveWellKnown } from './peer.ts';
 import { closedSocket, header, rejectUpgrade, requestInfo, safePath } from './request.ts';
 import { withMessageViews } from './message-view.ts';
-import { handleBearerRpc, handleRpcPost } from './rpc.ts';
+import { handleBearerRpc } from './rpc.ts';
 import { EventStreams } from './sse.ts';
 import { SandboxRoute } from './sandbox.ts';
 import { HostGuard, RateLimiter, bindAllows, isLoopback, isSecureTransport, normalizeAddress, tokensEqual } from './security.ts';
@@ -63,7 +63,6 @@ export class HttpServer {
   private readonly peers = new Set<WebSocket>();
   /** TCP remote and local address of every upgraded socket (client + peer). */
   private readonly remotes = new Map<WebSocket, { remote: string; local: string }>();
-  private readonly rpcLimiter = new RateLimiter(30, 60_000);
   private readonly pairLimiter = new RateLimiter(30, 60_000);
   private readonly bearerLimiter = new RateLimiter(600, 60_000);
   private readonly draining = new Set<Server>();
@@ -285,10 +284,7 @@ export class HttpServer {
       return sendError(res, 403, 'forbidden', 'Origin not allowed.');
     }
     const log = () => this.log();
-    if (path === '/rpc') {
-      if (req.headers.authorization) return handleBearerRpc(req, res, info, { rpc: this.deps.rpc, limiter: this.bearerLimiter, log, scope: (token) => this.bearerScope(token, info) });
-      return handleRpcPost(req, res, info, { rpc: this.deps.rpc, limiter: this.rpcLimiter, log });
-    }
+    if (path === '/rpc') return handleBearerRpc(req, res, info, { rpc: this.deps.rpc, limiter: this.bearerLimiter, log, scope: (token) => this.bearerScope(token, info) });
     if (path === '/events') return this.streams.serve(req, res, info, (token) => this.bearerScope(token, info), this.bearerLimiter);
     const mcp = MCP_PATH.exec(path);
     if (mcp) return handleMcp(req, res, info, { mcp: this.deps.mcp, log }, mcp[1]);

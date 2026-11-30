@@ -13,16 +13,24 @@
 // there, the PC UI's WebSocket on A ends and reopens there (the page hears autarkResume); HTTP requests on A run out. A
 // stays open and idle. When B ends (or A ends), the page is back on A at once. A browser without WebRTC stays on A.
 // W (19.11.2026): wake() sends a PC's wake over this same meeting-server link (wake.ts) – it needs no PC online.
+// identity-sync P5 (30.11.2026): the hello carries the phone's signed row (company.ts), so a PC that has not heard of the
+// phone yet takes it (runtime/company/trust.ts); a phone paired before (a token, no certificate) asks once per channel
+// with {t:'enrol'} until it holds one – the {t:'enrolled', …} answer is checked like a grant and kept (`enrolled`), the
+// pins follow its devices list; an error answer is ignored (the next channel asks again). With a certificate the page
+// registers with protocol 2 (relay.ts): the server shows it every device of the company, and when no pinned PC is online
+// it dials one of those – the row in the hello lets the phone in there; one that gives no channel (another phone, say)
+// is skipped for the rest of that meeting-server link.
 // Owns: connecting, reconnecting, the pins and the current mux. Never: stores anything itself (the shell does), polls the
 // PC, or talks to a PC it does not pin.
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { fromB64url, fromUtf8, same, utf8, type Bytes } from '../../shared/bytes.ts';
-import { dial, fingerprint, signerOf, type SecureChannel } from '../../shared/link/index.ts';
+import { b64url, fromB64url, fromUtf8, same, utf8, type Bytes } from '../../shared/bytes.ts';
+import { dial, fingerprint, signerOf, type SecureChannel, type Signer } from '../../shared/link/index.ts';
+import { takeGrant, type Membership } from './company.ts';
 import { headerOf, httpFetch } from './http.ts';
 import { browserRtc, RtcPlan, RtcWay, type RtcEnv } from './rtc.ts';
-import { RelayLink, type WsFactory } from './relay.ts';
+import { RelayLink, type RelayCompany, type WsFactory } from './relay.ts';
 import type { Saved } from './store.ts';
 import { StreamMux } from './streams.ts';
 import { wakeThrough } from './wake.ts';
@@ -39,6 +47,8 @@ export interface ConnectionOptions {
   pcsChanged?(pcs: PhonePc[]): void;
   /** The PC refused this phone's token (403: removed). */
   refused?(): void;
+  /** P5: a phone paired before re-enrolled – its company and the company's PCs (the shell stores both). */
+  enrolled?(company: Membership, pcs: PhonePc[]): void;
   /**
    * true once the meeting server answers but no pinned PC gave a channel for `unansweredMs` (removed there, or every PC
    * off); false when a channel comes up again.
@@ -51,7 +61,8 @@ export interface ConnectionOptions {
 }
 
 export const UNANSWERED_MS = 60_000;
-export const UNANSWERED_TEXT = 'Your PCs don’t answer this phone. It may have been removed there.';
+export const UNANSWERED_TEXT = 'The company’s devices don’t answer this phone. It may have been removed there.';
+export const NONE_ONLINE_TEXT = 'No device of the company is online. Autark has to run on at least one of them.';
 
 export class Connection {
   private readonly options: ConnectionOptions;
@@ -79,6 +90,10 @@ export class Connection {
   /** The channel A the PC has said something on: its rtc listener is attached (a hello sent sooner can sit in the
    * backlog of the PC's channel, which goes to its first listener only, and is never answered). */
   private heard: SecureChannel | undefined;
+  /** An enrolled answer is being checked (one at a time). */
+  private enrolling = false;
+  /** P5: devices of the company (not pinned) that gave no channel on the current meeting-server link. */
+  private readonly skip = new Set<string>();
 
   constructor(options: ConnectionOptions) {
     this.options = options;
@@ -203,40 +218,73 @@ export class Connection {
     this.options.unanswered?.(false);
   }
 
-  private nameOf(fp: string): string { return this.saved.pcs.find((pc) => pc.fingerprint === fp)?.name ?? 'your PC'; }
+  private nameOf(fp: string): string { return this.saved.pcs.find((pc) => pc.fingerprint === fp)?.name ?? 'a device of the company'; }
 
   private pins(): Map<string, Bytes> {
     return new Map(this.saved.pcs.map((pc) => [pc.fingerprint, fromB64url(pc.publicKey)]));
   }
 
+  /** P5: what protocol 2 registers (presence by company), once the phone holds a certificate. */
+  private relayCompany(): RelayCompany | undefined {
+    const company = this.saved.company;
+    return company ? { cert: company.cert, user: company.me.user } : undefined;
+  }
+
+  /** This phone's side of the handshake: its key and id, and (P5) its signed row for a PC that has not heard of it. */
+  private signer(): Signer {
+    const row = this.saved.company?.row;
+    return { ...signerOf(this.saved.key, this.saved.deviceId), ...(row ? { rows: [row] } : {}) };
+  }
+
+  /** P5: the PC's answer to {t:'enrol'} – kept when it holds for this phone (company.ts); an error answer is ignored. */
+  private async enrolled(message: Record<string, unknown>, pc: PhonePc): Promise<void> {
+    if (this.saved.company || this.enrolling || message.error !== undefined) return;
+    this.enrolling = true;
+    try {
+      const taken = await takeGrant(message, { pub: b64url(this.saved.key.pub), id: this.saved.deviceId }, pc.publicKey);
+      if (this.saved.company || this.stopped) return;
+      this.saved = { ...this.saved, company: taken.company, pcs: taken.pcs };
+      this.link?.setPins(this.pins());
+      this.link?.setCompany(this.relayCompany()!);
+      this.options.enrolled?.(taken.company, taken.pcs);
+    } catch { /* not kept: the next channel asks again */ } finally {
+      this.enrolling = false;
+    }
+  }
+
   private async run(): Promise<void> {
     if (this.stopped) return;
     this.running = true;
+    let tried: string | undefined;
     try {
       if (!this.link?.isUp()) {
         this.say('Reaching the meeting server…', false);
         const link = new RelayLink({
-          key: this.saved.key, pins: this.pins(), socket: this.options.socket,
+          key: this.saved.key, pins: this.pins(), socket: this.options.socket, company: this.relayCompany(),
           events: {
             presence: (_fp, online) => { if (online && link === this.link) this.kick(); },
             down: () => { if (link === this.link) { this.link = undefined; this.schedule(); } },
           },
         });
         this.link = link;
+        this.skip.clear();
         await link.connect(this.saved.relay);
       }
       if (this.mux) return;
       const link = this.link;
-      const fp = link?.firstOnline();
+      const fp = link?.firstOnline(this.skip);
+      tried = fp;
       if (!link || !fp) {
-        this.say(this.unansweredSaid ? UNANSWERED_TEXT : 'None of your PCs is online. Autark has to be running on at least one of them.', false);
+        this.say(this.unansweredSaid ? UNANSWERED_TEXT : NONE_ONLINE_TEXT, false);
         this.noAnswer();
         return;
       }
       this.say(`Connecting to ${this.nameOf(fp)}…`, false);
-      const pc = this.saved.pcs.find((row) => row.fingerprint === fp)!;
+      // a pinned PC, else (P5) a device of the company that is not pinned: it takes this phone by the row in the hello
+      const mate = link.mate(fp);
+      const pc = this.saved.pcs.find((row) => row.fingerprint === fp) ?? { deviceId: '', name: this.nameOf(fp), fingerprint: fp, publicKey: b64url(mate!) };
       const tunnel = await link.open(fp);
-      const channel = await dial(tunnel, signerOf(this.saved.key, this.saved.deviceId), { expect: (pub) => same(pub, fromB64url(pc.publicKey)), signal: AbortSignal.timeout(15_000) });
+      const channel = await dial(tunnel, this.signer(), { expect: (pub) => same(pub, fromB64url(pc.publicKey)), signal: AbortSignal.timeout(15_000) });
       const mux = new StreamMux(channel);
       this.channel = channel;
       this.current = mux;
@@ -245,6 +293,7 @@ export class Connection {
       channel.onMessage((value) => {
         const message = value as Record<string, unknown> | null;
         if (message?.t === 'rtc' && this.way?.a === channel) this.way.signal(message);
+        if (message?.t === 'enrolled') void this.enrolled(message, pc);
         if (this.heard !== channel) { this.heard = channel; this.rtcStep(); }
       });
       channel.onClose(() => {
@@ -256,13 +305,15 @@ export class Connection {
         if ((this.options.now ?? Date.now)() - this.openedAt < SHORT_LIVED_MS) this.schedule();
         else { this.attempt = 0; this.kick(); }
       });
-      if (channel.closed) throw new Error('Your PC closed the connection.');
+      if (channel.closed) throw new Error(`${this.nameOf(fp)} closed the connection.`);
+      if (!this.saved.company) channel.send({ t: 'enrol' }); // P5: a phone paired before asks for its certificate
       this.say(`Connected to ${this.nameOf(fp)}.`, true);
       this.answered();
       for (const wake of [...this.waiters]) wake();
       void this.refreshPcs(mux);
     } catch (error) {
       if (this.stopped) return;
+      if (tried && this.link?.mate(tried)) this.skip.add(tried); // a company device that gave no channel (another phone, say): not again on this link
       this.say(error instanceof Error ? error.message : 'The connection failed.', false);
       if (this.link?.isUp()) this.noAnswer(); // a channel the PC refused or never opened
       this.schedule();

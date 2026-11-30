@@ -12,15 +12,13 @@
 .person-list-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .person-list-text > span, .person-list-text > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person-privacy { margin: 10px 0 0; font-size: calc(12px * var(--ui-text, 1)); color: var(--muted); }
-/* F13: Team › Add person (PersonNew.tsx) – the form, then their device's rows (settings.css rows) in the same column */
+/* F13: Team › Add person (PersonNew.tsx) – the person fields (team/person-fields.tsx) and Add */
 .person-new { display: flex; flex-direction: column; gap: 14px; margin: 0 0 28px; }
 .person-new .agent-field .field-label { margin: 0 0 6px; }
+.person-new-actions { display: flex; justify-content: flex-end; }
 /* F13: the role's line keeps two lines' room for either role, so nothing below moves when it changes */
 .person-role-hint { display: block; margin: 4px 0 0; min-height: calc(2 * 1.4em); color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; }
 .person-details .details-heading { margin: 16px 0 4px; }
 .person-details .details-heading:first-child { margin-top: 0; }
 .person-history { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 4px 0; min-width: 0; flex-wrap: wrap; }
 .person-history .details-member-text { font-size: calc(13px * var(--ui-text, 1)); color: var(--secondary); }
-/* 17.11.2026: "Invite a device" as a card at the top of the person's page (PersonJoin.tsx), not a modal; its rows are settings rows */
-.person-join-card { margin: 0 0 20px; }
-.person-join-card:focus { outline: none; } /* focused only so Tab and Escape start inside it */

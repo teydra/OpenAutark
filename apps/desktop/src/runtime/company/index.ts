@@ -1,0 +1,234 @@
+// The company island's door (identity-sync §3.2–3.3, P5 30.11.2026): the company key (keys.ts), this device's certificate
+// – the company key's signature over {device n, user n, device key}, signed here by every key holder for itself –, the two
+// codes (Company ID, this device's user's Personal ID), the rows other devices signed about this device (state.ts), trust
+// for a device I have not heard of (trust.ts: its row signed by a device of my list), removals (a CEO user's device signs
+// them; they reach every linked device and the meeting server), communication only, and what the meeting server is told
+// (relay(): the certificate, the Personal IDs this device answers for, removed fingerprints).
+// The company key is made with the company: on a CEO user's device once its first run is done and none came from another
+// device – which is also the one-time switch of an installation from before (the next link-up hands it on, state.ts).
+// Owns: wiring these parts, the link-up exchange and the cached codes. Never: decides a pairing (runtime/remote does, with
+// the person's Accept), or holds the device key (devices/identity.ts signs).
+
+import type { Bus } from '../bus.ts';
+import type { Clock, Logger } from '../contracts.ts';
+import type { Db } from '../db/database.ts';
+import type { Host } from '../host.ts';
+import type { Numbers } from '../numbers/types.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { certText, personalIdOf, rowText, type Cert, type RowBody, type SignedRow } from '../../shared/company/index.ts';
+import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
+import { DevicesRepo } from '../devices/repo.ts';
+import { CompanyKeys } from './keys.ts';
+import { CompanyState, STATE_METHOD } from './state.ts';
+import { rowDeviceOf, rowUserOf } from './rows.ts';
+import { isCeo, liveDevice, mayLead, mayRemove } from './rules.ts';
+import { removalText } from '../../shared/company/index.ts';
+
+export { STATE_METHOD } from './state.ts';
+export { companyIdOfKey, type KeyGrant } from './keys.ts';
+export { mayAccept, mayRemove, mayRename, mayLead, mayShow, relationOf, isCeo, isCeoDevice, liveDevice, userOfKey, type Relation } from './rules.ts';
+
+/** At most this many Personal IDs a CEO user's device answers for at the meeting server (§3.3). */
+export const MAX_ANSWERED = 256;
+
+export interface CompanyDeps {
+  db: Db;
+  host: Pick<Host, 'encrypt' | 'decrypt'>;
+  clock: Clock;
+  log: Logger;
+  bus: Bus;
+  identity: { publicKey: Uint8Array; sign(data: Uint8Array): Uint8Array };
+  numbers(): Numbers | undefined;
+  /** This folder is a company: its first run is done (devices/connect.ts isSetUp). */
+  setUp(): boolean;
+  /** The linked devices: its peer methods, calls and who is online (devices/mesh.ts). */
+  mesh: {
+    register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly ('ceo' | 'employee' | 'employer')[]): void;
+    call(deviceId: string, method: string, params: unknown): Promise<unknown>;
+    online(deviceId: string): boolean;
+  };
+  /** A removal reached this device: the removed device's links end here, its tokens go (devices/connect.ts). */
+  removeHere(key: string, at: number): void;
+  /** The agents at home on a device (by its row id) – communication only is refused while there are any. */
+  homesOn?(deviceRef: string): string[];
+}
+
+const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+const EVERY: readonly ('ceo' | 'employee' | 'employer')[] = ['ceo', 'employee', 'employer'];
+
+/** An employee's PC from before P5: it keeps a link to its employer's PC (devices/repo.ts joinedAs 'employee'). */
+export const seat = (db: Db): boolean => new DevicesRepo(db).list({ kinds: ['pc'] }).some((record) => !record.self && record.joinedAs === 'employee');
+
+/** What the link to the device with this key carries today (devices/sync/home.ts linkOf, until P6). */
+export function linkKindOf(db: Db, key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined {
+  const record = new DevicesRepo(db).list().find((entry) => entry.publicKey === key && !entry.self);
+  if (!record) return undefined;
+  if (record.personId) return 'employee';
+  return record.joinedAs === 'employee' ? 'employer' : record.joinedAs === 'colleague' ? 'colleague' : 'ceo';
+}
+
+export class Company {
+  readonly keys: CompanyKeys;
+  readonly state: CompanyState;
+  private readonly deps: CompanyDeps;
+  readonly selfKey: string;
+  private myId?: { of: string; code: string };
+  private readonly listeners = new Set<() => void>();
+  private offs: Array<() => void> = [];
+
+  constructor(deps: CompanyDeps) {
+    this.deps = deps;
+    this.selfKey = b64url(deps.identity.publicKey);
+    this.keys = new CompanyKeys({ db: deps.db, host: deps.host, clock: deps.clock, log: deps.log });
+    this.state = new CompanyState({
+      db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
+      removeHere: (key, at) => deps.removeHere(key, at), linkKind: (key) => linkKindOf(deps.db, key),
+    });
+  }
+
+  /** Loads the key, makes it where this is a CEO user's company without one, and hands it on at every link-up. */
+  async start(): Promise<void> {
+    await this.keys.load();
+    this.deps.mesh.register(STATE_METHOD, async (params, from) => {
+      const changed = await this.state.receive(params, this.keyOf(from) ?? '');
+      if (changed.key || changed.rows || changed.removed) this.changed();
+      if (changed.key) this.broadcast(); // a key that won here goes on to my other links
+      return { ok: true };
+    }, EVERY);
+    this.offs.push(
+      this.keys.onChange(() => this.changed()),
+      this.deps.bus.on('device.upserted', (device) => { if (device && !device.self && device.kind === 'pc' && device.status === 'online') void this.linkUp(device.id); }),
+      this.deps.bus.on('settings.updated', () => { void this.ensureKey(); }),
+    );
+    await this.ensureKey();
+    this.changed();
+  }
+
+  stop(): void { for (const off of this.offs.splice(0)) off(); }
+
+  /** Called when the codes, the certificate or the rows change (the meeting server registration and the UI follow). */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  /** This device's user and device number, once it has them. */
+  self(): { user: number; device: number } | undefined { try { return this.deps.numbers()?.self(); } catch { return undefined; } }
+
+  /** The Company ID and this device's user's Personal ID (My ID), once the key and the numbers are here. */
+  ids(): { companyId?: string; myId?: string } {
+    const companyId = this.keys.companyId();
+    const pub = this.keys.pub();
+    const self = this.self();
+    const of = pub && self ? `${pub}|${self.user}` : '';
+    if (of && this.myId?.of !== of) void personalIdOf(pub!, self!.user).then((code) => { this.myId = { of, code }; this.changed(); }).catch(() => undefined);
+    return { ...(companyId ? { companyId } : {}), ...(of && this.myId?.of === of ? { myId: this.myId.code } : {}) };
+  }
+
+  /** The certificate of the device with this key and numbers, signed with the company key now. */
+  certFor(device: number, user: number, key: string): Cert {
+    const body = { company: this.keys.pub()!, device, user, key };
+    return { ...body, sig: this.keys.sign(certText(body)) };
+  }
+
+  /** This device's own certificate (undefined until the key and the numbers are here). */
+  cert(): Cert | undefined {
+    const self = this.self();
+    return this.keys.has() && self ? this.certFor(self.device, self.user, this.selfKey) : undefined;
+  }
+
+  /** A list row signed by this device's key. */
+  sign(body: RowBody): SignedRow {
+    return { ...body, by: this.selfKey, sig: b64url(this.deps.identity.sign(Buffer.from(rowText(body, this.selfKey), 'utf8'))) };
+  }
+
+  /** A row about the listed device with key `key` (with its user's row), signed here; undefined for one I do not know. */
+  rowFor(key: string, token?: string): SignedRow | undefined {
+    const numbers = this.deps.numbers();
+    const device = numbers ? liveDevice(numbers, key) : undefined;
+    const user = device ? numbers!.user(device.user) : undefined;
+    const ref = device?.ref ?? (device ? new DevicesRepo(this.deps.db).list().find((record) => record.publicKey === key)?.id : undefined);
+    if (!device || !ref) return undefined;
+    return this.sign({ device: rowDeviceOf(device, ref, token), ...(user ? { user: rowUserOf(user) } : {}) });
+  }
+
+  /** What the meeting server is told (§3.3): the certificate, the users this device answers for, removed fingerprints. */
+  relay(): { cert?: Cert; users: number[]; removed: string[] } {
+    const numbers = this.deps.numbers();
+    const cert = this.cert();
+    const self = this.self();
+    const me = self && numbers ? numbers.user(self.user) : undefined;
+    const users = !numbers || !self ? [] : isCeo(me) ? numbers.users().filter((user) => user.status !== 'removed').map((user) => user.n).slice(0, MAX_ANSWERED) : [self.user];
+    const removed = new Set(this.state.removals().map((removal) => fingerprintOf(fromB64url(removal.key))));
+    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key) removed.add(fingerprintOf(fromB64url(device.key)));
+    return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
+  }
+
+  /** Removes the device with key `key` everywhere: signed here (a CEO user's device only), applied, passed to every link. */
+  remove(key: string): void {
+    const numbers = this.deps.numbers();
+    const refusal = numbers ? mayRemove(numbers, this.selfKey) : 'This device has no numbers yet.';
+    if (refusal) throw new WorkforceError('forbidden', refusal);
+    if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
+    const body = { key, at: this.deps.clock.now(), by: this.selfKey };
+    this.state.keepRemoval({ ...body, sig: b64url(this.deps.identity.sign(Buffer.from(removalText(body), 'utf8'))) });
+    this.deps.removeHere(key, body.at);
+    this.changed();
+    this.broadcast();
+  }
+
+  /** A new Company ID (owner 30.11.2026, answer 1: for someone who left on bad terms): a new key, handed to every link. */
+  async newCompanyId(): Promise<string> {
+    const numbers = this.deps.numbers();
+    const refusal = numbers ? mayLead(numbers, this.selfKey) : 'This device has no numbers yet.';
+    if (refusal) throw new WorkforceError('forbidden', refusal);
+    await this.keys.make();
+    this.broadcast();
+    return this.keys.companyId()!;
+  }
+
+  /** Communication only for the device with row id `ref` (§3.2): refused while an agent is at home there. */
+  setCommOnly(ref: string, on: boolean): void {
+    const numbers = this.deps.numbers();
+    const device = numbers?.devices().find((entry) => entry.ref === ref);
+    if (!numbers || !device) throw new WorkforceError('not_found', 'This device is not in the devices list.');
+    const homes = on ? this.deps.homesOn?.(ref) ?? [] : [];
+    if (homes.length) throw new WorkforceError('conflict', `${homes.join(', ')} ${homes.length === 1 ? 'is' : 'are'} at home on ${device.name} – give ${homes.length === 1 ? 'that agent' : 'them'} another home first.`);
+    numbers.setCommOnly(device.n, on);
+    this.changed();
+  }
+
+  /** A link came up: the other device hears the key, a row about it signed here, and my removals. */
+  async linkUp(deviceId: string): Promise<void> {
+    const key = this.keyOf(deviceId);
+    if (!key || !this.deps.mesh.online(deviceId)) return;
+    try { await this.deps.mesh.call(deviceId, STATE_METHOD, this.state.message(this.rowFor(key))); } catch (error) {
+      this.deps.log.debug('company state not sent', { deviceId, error: errorText(error) });
+    }
+  }
+
+  /** The key, my rows and removals to every online linked device (after a change here). */
+  broadcast(): void {
+    for (const record of new DevicesRepo(this.deps.db).list({ kinds: ['pc'] })) if (!record.self && this.deps.mesh.online(record.id)) void this.linkUp(record.id);
+  }
+
+  /**
+   * Makes the company key where this is a company of a CEO user without one (made with the company; the one-time switch).
+   * Never on an employee's PC from before (a link to its employer's PC): it takes the company's key at that link-up.
+   */
+  private async ensureKey(): Promise<void> {
+    if (this.keys.has() || !this.deps.setUp() || seat(this.deps.db)) return;
+    const numbers = this.deps.numbers();
+    const self = this.self();
+    if (!numbers || !self || !isCeo(numbers.user(self.user))) return; // a member's device waits for the company's key
+    try { await this.keys.make(0); } catch (error) { this.deps.log.warn('company key not made', { error: errorText(error) }); }
+  }
+
+  private keyOf(deviceId: string): string | undefined { return new DevicesRepo(this.deps.db).get(deviceId)?.publicKey; }
+
+  /** Something changed here: My ID is worked out again when it moved (asynchronous – a second change follows), the listeners hear it. */
+  changed(): void {
+    this.ids();
+    for (const listener of [...this.listeners]) { try { listener(); } catch { /* a listener's failure stays its own */ } }
+  }
+}

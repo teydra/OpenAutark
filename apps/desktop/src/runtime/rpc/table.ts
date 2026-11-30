@@ -19,7 +19,7 @@
 // F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods with a person variant
 // (`addPerson`, which reads what is theirs); everything else is closed to people. F13: a variant marked `ceo` is open only
 // to a person whose scope carries the role 'ceo' (people/service.ts authenticate), over a secure transport where the
-// variant says `secure` (people.invite and people.closeInvite: the link and code travel in the answer).
+// variant says `secure`.
 // Owns: handler/registration types, the call rule and its check (scopeDenial). Never: business logic (handlers delegate to
 // RuntimeServices / RpcExtras), or runs a person's handler for an external agent.
 

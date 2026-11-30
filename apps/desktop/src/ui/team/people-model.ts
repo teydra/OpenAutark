@@ -5,9 +5,9 @@
 // the caller on the owner's PC, the CEO on a person's device) and which side a chat message is drawn
 // on (messageSide: only the caller's own words are the right-hand bubble).
 // F13/F14 (owner 15.11.2026): who is in the org chart and who still sits under "Invited" (splitInvited: a person counts
-// once they joined), the person Team › Add person names for Accept (newPersonOf) and whether a browser elsewhere on the
-// network can open this PC's invite link (browserReachable). F13: the role choice – a member or a second CEO – and its
-// line (ROLE_OPTIONS, roleHint).
+// once they joined), the person the person fields name – Team › Add person, and Accept of a device that entered the
+// Company ID (newPersonOf, team/person-fields.tsx). F13: the role choice – a member or a second CEO – and its line
+// (ROLE_OPTIONS, roleHint).
 // Owns: these derivations. Never: calls the runtime or renders.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -61,22 +61,6 @@ export function roleHint(role: PersonRole): string {
   return role === 'ceo'
     ? 'Like you: every agent, person, task and company chat – not your plans, keys, secrets, Settings or 1:1s'
     : 'Their own chats, with the agents and permissions you give them';
-}
-
-/** F13: Add person's connect code row – how their phone and their PC use it. */
-export const ADD_PERSON_CODE_HINT = 'Their phone: scan this in the Autark app · Autark on their PC: Join a company, these digits';
-
-/** F13: Add person's request slot while no request row shows there: what to do next, or what happens now. */
-export function requestSlotHint(state: { named: boolean; waiting: number; accepted?: string }): string {
-  if (state.accepted) return `Accepted · ${state.accepted} is added as their device connects, then their page opens`;
-  if (state.named) return 'Waiting for their phone or PC to ask';
-  if (!state.waiting) return 'Enter their name above; their device’s request shows here';
-  return `${state.waiting === 1 ? 'A device asks' : `${state.waiting} devices ask`} to connect · enter their name above to accept`;
-}
-
-/** F13: a browser elsewhere on the network can open this PC's link – an https or a non-loopback address (pwa.state urls). */
-export function browserReachable(urls: readonly string[]): boolean {
-  return urls.some((url) => url.startsWith('https://') || !/^http:\/\/(localhost|127\.|\[::1\])/i.test(url));
 }
 
 // ------------------------------------------------------------------ one org chart (B-041 §8)

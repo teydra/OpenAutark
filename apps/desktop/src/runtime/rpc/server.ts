@@ -4,14 +4,11 @@
 // the handler table, replies `{id, result}` / `{id, error}` and pushes bus events to the
 // connections subscribed to the event's topic and allowed to see it, each with the payload its
 // scope may see (scopes.ts).
-// Every handler runs as its caller (rpc/caller.ts: the scope, and the address of a tokenless
-// call) so code further down can narrow what that caller's answer may do (DEV5B).
+// Every handler runs as its caller (rpc/caller.ts: the scope) so code further down can narrow what that caller's answer may do (DEV5B).
 // Owns: dispatch, per-connection state (topics, abort signal, in-flight cap), event fan-out
 // (incl. `run.item` → `runs:<agentId>`, and `agent.activity` as chat/live.ts allActivity: each running run's step and
 // chats, the other PCs' runs added – F10), the KEPT events'
-// last state and closing connections of revoked devices. The
-// tokenless `POST /rpc` route is served by rpc/tokenless.ts on this server's table.
-// Roles: the owner and the owner's paired phones (scope kind 'device', the CEO's) see everything their
+// last state and closing connections of revoked devices.// Roles: the owner and the owner's paired phones (scope kind 'device', the CEO's) see everything their
 // tier allows (scopes.ts); an employee's device (scope kind 'person') gets only what
 // runtime/people/events.ts lets through (the chats they are a member of, their tasks, their colleagues),
 // seen from the person's perspective, and loses its connection when its token or person ends
@@ -42,7 +39,6 @@ import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
 import { mayReceive, visibleData } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
-import { serveTokenless, type HttpCallMeta } from './tokenless.ts';
 import { personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { HandlerContext, HandlerTable } from './table.ts';
@@ -150,17 +146,6 @@ export class RpcServer {
       const data = this.errorData(error, method);
       throw new WorkforceError(data.code, data.message, { details: data.details, retryAfterMs: data.retryAfterMs, cause: error });
     }
-  }
-
-  /**
-   * The unauthenticated `POST /rpc` route: only the TOKENLESS methods – pairing a new
-   * phone/browser by link, or asking this PC for access and waiting for the answer (DEV5B).
-   * `meta` carries the caller's address (per-address limits) and ends a long wait when the page goes.
-   */
-  handleHttp(frame: unknown, meta: HttpCallMeta = {}): Promise<RpcResponse> {
-    return serveTokenless(frame, meta, {
-      table: this.table, context: (scope, signal) => this.context(scope, new Set(), signal), errorData: (error, method) => this.errorData(error, method),
-    });
   }
 
   // ------------------------------------------------------------------ requests

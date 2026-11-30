@@ -1,101 +1,27 @@
-// PWA page-side helpers: pairing (#pair=<secret>[&to=<route>] or the PC's 6-digit code → device token, then the route),
-// the tokenless `POST /rpc` call (pairing, an employee's join: pwa/join.ts),
-// service worker registration (never inside a phone app: its files are the interface), install prompt, Web Push subscription,
-// this device's copy of the last data and chats (device-copy.ts),
-// SW navigation and the socket check on every push ('wf.wake'), and Back layer by layer (back.ts).
-// Inside the iPhone web app (pwa/hosted.ts): the shell's worker instead of /sw.js, /rpc under the shell's base, and the
-// notices of read chats and calls closed while the app is in front (Apple gets no clear pushes).
+// PWA page-side helpers: whether this page holds a device token, service worker registration (never inside a phone app:
+// its files are the interface), install prompt, Web Push subscription, this device's copy of the last data and chats
+// (device-copy.ts), SW navigation and the socket check on every push ('wf.wake'), and Back layer by layer (back.ts).
+// identity-sync P5 (30.11.2026, owner answer 3): no pairing here any more – the `#pair=` link, the 6-digit code and the
+// tokenless exchange went with the browser pairing a device served itself; phones join in their apps with a code.
+// Inside the iPhone web app (pwa/hosted.ts): the shell's worker instead of /sw.js, and the notices of read chats and calls
+// closed while the app is in front (Apple gets no clear pushes).
 // Owns: everything the browser/phone build needs beyond the shared UI.
 // Never: runs inside the Electron window (desktop has the preload bridge), never logs or
 // displays the token; the token is kept only in localStorage 'wf.token' (read by lib/rpc.ts).
 
 import { effect, signal } from '@preact/signals';
-import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
-import { isPhoneRoute } from '../../shared/api/phone-route.ts';
-import { PROTOCOL_VERSION } from '../../shared/api/protocol.ts';
-import type { RpcResponse } from '../../shared/api/protocol.ts';
 import { platform } from '../lib/platform.ts';
-import { RpcError, checkAlive, rpc } from '../lib/rpc.ts';
+import { checkAlive, rpc } from '../lib/rpc.ts';
 import { cachedAt, conversations, loaded } from '../lib/store.ts';
 import { parseRoute, route } from '../lib/router.ts';
 import { keepDeviceCopy } from './device-copy.ts';
 import { watchPersonMark } from './person-access.ts';
 import { startBack } from './back.ts';
-import { hostedPath, hostedShell } from './hosted.ts';
+import { hostedShell } from './hosted.ts';
 import { requestBadgeSync } from './badge.ts';
 import { inNativeApp } from './native.ts';
 
 const TOKEN_KEY = 'wf.token';
-
-/** Result of the last pairing attempt (shown by the shell when it failed). */
-export const pairingError = signal<string | null>(null);
-
-/** One RpcRequest frame without a token via `POST /rpc` (pairing, an employee's join); throws the runtime's error. */
-export async function postRpc<M extends MethodName>(method: M, params: ParamsOf<M>, signal?: AbortSignal): Promise<ResultOf<M>> {
-  const response = await fetch(hostedPath('/rpc'), {
-    method: 'POST',
-    signal,
-    headers: { 'content-type': 'application/json', 'x-workforce-protocol': String(PROTOCOL_VERSION) },
-    body: JSON.stringify({ id: 1, method, params }),
-  });
-  const frame = (await response.json()) as RpcResponse;
-  if (frame.error) throw new RpcError(frame.error);
-  return frame.result as ResultOf<M>;
-}
-
-/** Stores the device token the PC issued (lib/rpc.ts reads it on every connect). */
-export function storeDeviceToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-
-/** The name this browser gives itself ("Android · Chrome"); the person may rename it on the PC. */
-export function deviceName(): string {
-  const ua = navigator.userAgent;
-  const os = /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : 'Browser';
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : '';
-  return browser ? `${os} · ${browser}` : os;
-}
-
-/** The app route a pairing link carries (`&to=#/chat/<id>`, DEV5B); only plain app routes count. */
-export function linkRoute(hash: string): string | undefined {
-  const match = /(?:^#|&)to=([^&]+)/.exec(hash);
-  if (!match) return undefined;
-  try {
-    const value = decodeURIComponent(match[1]);
-    return isPhoneRoute(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Reads `#pair=<secret>` from the URL, exchanges it for a device token and stores it, then opens
- * the link's route (`&to=`). The exchange is a tokenless call (`POST /rpc`). Must run before
- * rpc.start() so the WebSocket Hello carries the new token.
- */
-export async function pairFromFragment(): Promise<boolean> {
-  const match = /(?:^#|&)pair=([^&]+)/.exec(location.hash);
-  if (!match) return false;
-  const secret = decodeURIComponent(match[1]);
-  const target = linkRoute(location.hash);
-  // Never leave the secret in the URL; the route (if any) stays.
-  history.replaceState(null, '', location.pathname + location.search + (target ?? ''));
-  if (target) route.value = parseRoute(target);
-  pairingError.value = await pairWith(secret);
-  return pairingError.value === null;
-}
-
-/** Trades a pairing secret or the PC's 6-digit code (B-075: an installed iPhone app types it) for a stored device token; null, or why not. */
-export async function pairWith(secret: string): Promise<string | null> {
-  try {
-    const { token } = await postRpc('pwa.exchange', { secret, name: deviceName() });
-    if (!token) throw new Error('Pairing failed.');
-    storeDeviceToken(token);
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error.message : 'Pairing failed.';
-  }
-}
 
 export function hasDeviceToken(): boolean {
   try { return Boolean(localStorage.getItem(TOKEN_KEY)); } catch { return false; }
@@ -281,16 +207,14 @@ function watchReadNotices(): void {
 }
 
 /**
- * Entry for the browser/phone build. Call (and await) before rpc.start():
- * pairs from the URL fragment, then registers the service worker and the PWA helpers.
+ * Entry for the browser/phone build. Call (and await) before rpc.start(): registers the service worker and the PWA helpers.
  */
 export async function startPwa(): Promise<void> {
   if (platform === 'desktop') return;
-  await pairFromFragment();
   watchInstallPrompt();
   void registerServiceWorker();
   keepDeviceCopy(); // 19.11.2026: the whole app opens without the PC, with its last data – 29.11.2026: and each chat with its newest lines, one module (device-copy.ts)
-  watchPersonMark(); // F-52: a person's token – a removed person sees their own screen (AccessRequest.tsx)
+  watchPersonMark(); // F-52: a person's token – a removed person sees their own screen (App.tsx NoAccess)
   startBack(); // B-078: one Back layer by layer (the Android app calls window.autarkBack, the iPhone app an edge swipe)
   watchReadNotices();
 }

@@ -1,20 +1,16 @@
-// Texts of Settings › Devices (DevicesGroup.tsx, connect-rows.tsx – also the first run's Connect card): Remote IDs in
-// groups of three, the Remote ID row's hint, what this PC's own connect request shows (the line under "Connect"), the
-// hint of each device row, a phone's dot, the hint of a browser's Notifications row (B-084: inside the Android app the
-// app's own notifications) and "Forget this phone", and – B-078 – the phone QR's hint (two IDs 23.11.2026: the QR beside
-// My ID, scan it or type My ID) and the words of a phone's request (role 'phone'). F09: the PCs on this network grouped
-// by PC (nearbyGroups: a PC's companies under it). F17: a request waiting on another of my PCs names that PC. F29: a phone's
-// connection row (direct or via the meeting server, bytes of each today) and the iPhone web app's line. Sicher-Runde
-// 19.11.2026: a PC that said goodbye (device.bye, Device.away) reads "App closed · 14:02" / "Updating… · since 14:02" /
-// "Signed out or shut down · 14:02" instead of "Not reachable".
-// Eine-ID 22.11.2026 (owner: one ID per company, one per person, no role to pick): the "Company ID" and "My ID" rows'
-// hints, the waiting line by the role the PC asked answered ("Joining Dojo as a new member" / "Adding to your devices"),
-// a request's words by its role ("… wants to join Dojo as a new member" / "… wants to be one of your devices") and the ID
-// a nearby row's Connect asks with (its company's ID). Fest round 22.11.2026 (G): a device row's round trip (linkHint).
+// Texts of Settings › Devices (DevicesGroup.tsx, connect-rows.tsx, connect-incoming.tsx – also the first run's card).
+// identity-sync P5 (30.11.2026, one pairing flow, two codes): codes in groups of three; what the "Enter a code" field
+// holds (typed digits or the QR's link, the ninth digit checked before anything is sent); the Company ID and My ID rows'
+// hints with the meeting server's state; what this device's own request shows while it runs and once it ended (the
+// 4-digit code both screens show, "Joining Dojo as a device of Anna"); the words of a device asking here ("as Anna's
+// device" / "as a device of the company", "waits on Tower"). Texts say "a device", never one device as the main one.
+// Also the hint of each device row (B-084 a phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye, G 22.11.2026 its
+// round trip, 24.11.2026 refused sign-ins), the Notifications row of a phone or browser, "Forget this phone", the phone
+// connection rows (F29) and the Connection group's lines (meeting server, own server, wake helper).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
 import { compareAppVersions, LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
-import type { NearbyPc, RemoteIncoming, RemoteOutgoing } from '../../shared/model/remote.ts';
+import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import type { PhoneLink, RelayState } from '../../shared/model/relay.ts';
 import { fileSize } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
@@ -22,53 +18,44 @@ import type { PushStatus } from '../pwa/install.ts';
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
 export const PHONE_IN_USE_MS = 5 * 60_000;
 
-/** "482 913 071" / "482 913". */
+/** "482 913 076" / "482 913". */
 export function groupDigits(value: string): string {
   return value.replace(/\D/g, '').replace(/(\d{3})(?=\d)/g, '$1 ');
 }
 
-/** A typed Remote ID shows grouped while it is digits; an address stays as typed. */
-export function typedTarget(value: string): string {
-  return /^[\d\s]+$/.test(value) && /\d{4}/.test(value.replace(/\s/g, '')) ? groupDigits(value) : value;
+// ------------------------------------------------------------------ "Enter a code"
+
+/** The 9 digits a field holds: typed in groups (spaces or dashes) or the QR's link (https://openautark.com/pair/#482913076). */
+export function codeDigits(value: string): string {
+  const link = /\/pair\/?#(\d{9})(?!\d)/.exec(value);
+  return link ? link[1] : value.trim().replace(/[\s-]/g, '');
 }
 
-/** The line under "Connect": this PC's own request (with the code both screens show), the last error, or the help. */
-export interface ConnectLine {
-  text: string;
-  tone?: 'ok' | 'error';
-  code?: string;
-  action?: 'cancel' | 'close';
+/** The field as it shows while typing: digits in groups of three (at most nine); a pasted link stays as it is. */
+export function typedCode(value: string): string {
+  return /^[\d\s-]*$/.test(value) ? groupDigits(value.replace(/\D/g, '').slice(0, 9)) : value;
 }
 
-export const CONNECT_HINT = 'PCs nearby are listed above; others by ID or address';
-
-/** The company a request joins as the PC asked named it, else that PC. */
-const companyOf = (out: Pick<RemoteOutgoing, 'company' | 'name'>): string => out.company?.trim() || out.name;
-
-export function connectLine(out: RemoteOutgoing | undefined, error: string | null): ConnectLine {
-  if (error) return { text: error, tone: 'error' };
-  if (!out) return { text: CONNECT_HINT };
-  switch (out.status) {
-    // Review H1: one of another person's devices only with this side's yes (remote.confirm); the code comes after it
-    case 'confirm': return { text: `Add this PC to ${out.person?.trim() || out.name}'s devices? Everything here is shared with them.`, action: 'cancel' };
-    case 'waiting': return {
-      text: out.role === 'employee' ? `Joining ${companyOf(out)} as a new member` : out.role === 'ceo' ? 'Adding to your devices' : `Asking ${out.name}`,
-      code: out.code, action: 'cancel',
-    };
-    case 'accepted': return {
-      text: out.role === 'employee' ? `Joined ${companyOf(out)} as a new member` : out.role === 'ceo' ? `${out.name} is one of your devices now` : `Connected with ${out.name}`,
-      tone: 'ok', action: 'close',
-    };
-    case 'declined': return { text: `${out.name} declined${out.reason ? `: ${out.reason}` : ''}`, tone: 'error', action: 'close' };
-    case 'expired': return { text: `Nobody accepted on ${out.name} in time`, tone: 'error', action: 'close' };
-    case 'cancelled': return { text: 'Cancelled', action: 'close' };
-    default: return { text: `Could not connect to ${out.name}${out.reason ? `: ${out.reason}` : ''}`, tone: 'error', action: 'close' };
-  }
+/** What the field holds: `digits` once it is a whole code; `problem` when it cannot be one (nothing while it is incomplete). */
+export function readCode(value: string): { digits?: string; problem?: string } {
+  const digits = codeDigits(value);
+  if (!/^\d*$/.test(digits)) return { problem: 'A code has 9 digits – or paste the link of its QR' };
+  if (digits.length < 9) return {};
+  if (digits.length > 9) return { problem: 'A code has 9 digits' };
+  return validRemoteId(digits) ? { digits } : { problem: 'A digit is off – check the code' };
 }
 
-/** The Remote ID row's hint: how other PCs find this one – through the meeting server, or only on this network. */
-export function remoteIdHint(relay: RelayState | undefined, findable: boolean | undefined, base = 'Type it on another PC to connect'): string {
-  if (findable === false) return 'This PC does not accept connection requests (settings.json devices.findable)';
+/** The "Enter a code" row's hint while nothing runs. */
+export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
+
+/** The Company ID and My ID rows (each with Copy and its QR on demand). */
+export const COMPANY_ID_HINT = 'A new device enters it to join the company';
+export const MY_ID_HINT = 'Your other devices enter it, or scan its QR, to join as yours';
+export const NEW_COMPANY_ID_HINT = 'Only after someone left on bad terms: the whole company gets a new ID, the old one stops working';
+
+/** An ID row's hint with how other devices find this one: through the meeting server, or only on this network. */
+export function idHint(relay: RelayState | undefined, findable: boolean | undefined, base: string): string {
+  if (findable === false) return 'This device takes no join requests (settings.json devices.findable)';
   if (!relay) return base;
   if (relay.status === 'connected') return `${base} · meeting server connected`;
   if (relay.status === 'off') return `${base} · only this network (meeting server off)`;
@@ -77,75 +64,64 @@ export function remoteIdHint(relay: RelayState | undefined, findable: boolean | 
   return `${base} · only this network for now (${why})`;
 }
 
-/** Eine-ID: the "Company ID" row's start (remoteIdHint adds the meeting server's state) and the "My ID" row's hint. */
-export const COMPANY_ID_BASE = 'New members type it';
-export const MY_ID_HINT = 'Type it on another PC of yours to add it · phones scan the QR';
+/** What this device's own request shows in the place of "Enter a code" – while it runs, and once it ended until Close. */
+export interface JoinLine {
+  title: string;
+  hint: string;
+  tone?: 'ok' | 'error';
+  /** The 4-digit code both screens show (once the exchange made it). */
+  code?: string;
+  /** confirm: Yes / Cancel (an agent asked first); cancel: it runs; close: it ended. */
+  act: 'confirm' | 'cancel' | 'close';
+  /** "Your name" – the name this device proposes for its person (a Company ID join, while it waits). */
+  name?: true;
+}
 
-/** Eine-ID: while this PC's request waits as a new member, the "Your name" field shows (remote.name). */
-export const waitsAsMember = (out: Pick<RemoteOutgoing, 'status' | 'role'> | undefined): boolean => out?.status === 'waiting' && out.role === 'employee';
+/** "Dojo" or "Dojo as a device of Anna" – what the code joins, as the answering device named it. */
+function joins(out: Pick<RemoteOutgoing, 'kind' | 'company' | 'person'>): string {
+  const company = out.company?.trim() || 'the company';
+  return out.kind === 'personal' ? `${company} as a device of ${out.person?.trim() || 'the person whose My ID you entered'}` : company;
+}
 
-/** Eine-ID: a nearby row's Connect asks with its company's ID (a new member there); an older PC's own Remote ID. */
-export const nearbyTarget = (pc: Pick<NearbyPc, 'companyId' | 'remoteId'>): string => pc.companyId ?? pc.remoteId;
+const because = (reason: string | undefined): string => (reason?.trim() ? `: ${reason.trim()}` : '');
+
+export function joinLine(out: RemoteOutgoing): JoinLine {
+  switch (out.status) {
+    case 'confirm': return { title: `An agent asks to join ${joins(out)} with this device`, hint: 'Say yes only if this device should join – the code shows after it', act: 'confirm' };
+    case 'waiting': return {
+      title: out.kind ? `Joining ${joins(out)}` : `Looking for ${groupDigits(out.typed)}…`,
+      hint: out.code ? 'Accept on a device of the company when it shows the same code' : 'Asking a device of the company…',
+      ...(out.code ? { code: out.code } : {}), act: 'cancel', ...(out.kind === 'company' ? { name: true as const } : {}),
+    };
+    case 'accepted': return { title: `Joined ${joins(out)}`, hint: 'This device is part of the company now', tone: 'ok', act: 'close' };
+    case 'declined': return { title: `Not accepted${because(out.reason)}`, hint: 'A device of the company declined this one', tone: 'error', act: 'close' };
+    case 'expired': return { title: out.reason?.trim() || 'Nobody accepted in time', hint: 'Enter the code again and accept within a few minutes', tone: 'error', act: 'close' };
+    case 'cancelled': return { title: 'Cancelled', hint: ENTER_CODE_HINT, act: 'close' };
+    default: return { title: `Could not join${because(out.reason)}`, hint: 'Check the code, and that a device of the company is on', tone: 'error', act: 'close' };
+  }
+}
+
+const DEVICE_WORD: Record<RemoteIncoming['deviceKind'], string> = { pc: 'PC', phone: 'Phone', web: 'Browser' };
+
+/** A device asking here: "Pixel 8 asks to join" · "Phone · as Anna's device · waits on Tower". */
+export function incomingWords(request: Pick<RemoteIncoming, 'kind' | 'deviceKind' | 'name' | 'via' | 'user'>): { label: string; hint: string } {
+  const as = request.kind === 'personal' ? `as ${request.user?.name.trim() || 'a person'}’s device` : 'as a device of the company';
+  const hint = [DEVICE_WORD[request.deviceKind] ?? 'Device', as, request.via ? `waits on ${request.via.name}` : '', 'accept only if it shows this code'];
+  return { label: `${request.name} asks to join`, hint: hint.filter(Boolean).join(' · ') };
+}
+
+// ------------------------------------------------------------------ device rows
 
 /** A paired phone's dot: 'online' while it was used in the last minutes. */
 export function phoneDot(device: { lastSeenAt?: number }, now = Date.now()): 'online' | 'offline' {
   return device.lastSeenAt !== undefined && now - device.lastSeenAt < PHONE_IN_USE_MS ? 'online' : 'offline';
 }
 
-/**
- * The hint on the phone QR beside My ID (the Android app, or the iPhone web app from the website on the Home Screen –
- * chat sweep 16.11.2026: no App Store, no Apple account; F17: the QR carries this PC's own ID, so the phone's
- * request lands here; typing My ID works too). An employee's phone asks the same way; Accept says whose it is.
- */
-export const PHONE_QR_HINT = 'This PC · in the Autark app on Android scan this or type My ID – on an iPhone in the web app from openautark.com, added to the Home Screen from Safari – then accept here when both show the same code';
-
-/** A request is the owner's phone app (B-078; shared/model/remote.ts types the PC roles). */
-export const isPhoneRequest = (request: Pick<RemoteIncoming, 'role'>): boolean => request.role === 'phone';
-
-/**
- * The label and hint of a request: a new member of `company` (this company's name, where it has one), one of my devices,
- * or my phone – waiting here or (F17) on `via`, another of my PCs.
- */
-export function incomingText(request: Pick<RemoteIncoming, 'role' | 'name' | 'code' | 'via'>, company?: string): { label: string; hint: string } {
-  const to = request.via ? ` ${request.via.name}` : '';
-  if (isPhoneRequest(request)) return { label: `Phone ${request.name} asks${to} to connect`, hint: `Accept only if the phone shows the code ${request.code}` };
-  const wants = request.role === 'employee' ? `wants to join${company?.trim() ? ` ${company.trim()}` : ''} as a new member` : 'wants to be one of your devices';
-  return { label: `${request.name} ${wants}${request.via ? ` · on ${request.via.name}` : ''}`, hint: `Accept only if ${request.name} shows the code ${request.code}` };
-}
-
-/** F09: one PC on this network with the companies on it that answered (each its own key and Remote ID). */
-export interface NearbyGroup { key: string; name: string; pcs: NearbyPc[] }
-
-const hostOf = (address: string): string | undefined => {
-  try { return new URL(address).hostname || undefined; } catch { return undefined; }
-};
-
-/**
- * F09: the PCs on this network, one group per PC: answers with the same name that share an address host are one PC's
- * companies (two PCs that happen to share a name never merge); an answer without a company (an older PC) stays alone.
- */
-export function nearbyGroups(list: readonly NearbyPc[]): NearbyGroup[] {
-  const groups: Array<NearbyGroup & { hosts: Set<string> }> = [];
-  for (const pc of list) {
-    const hosts = new Set(pc.addresses.map(hostOf).filter((host): host is string => Boolean(host)));
-    const same = pc.company ? groups.find((group) => group.name === pc.name && group.pcs[0].company && [...hosts].some((host) => group.hosts.has(host))) : undefined;
-    if (same) { same.pcs.push(pc); for (const host of hosts) same.hosts.add(host); continue; }
-    groups.push({ key: `${pc.deviceId}:${pc.fingerprint}`, name: pc.name, pcs: [pc], hosts });
-  }
-  return groups.map(({ key, name, pcs }) => ({ key, name, pcs }));
-}
-
-/** The hint of a nearby row: a PC alone ("On this network · Teydra Lab · Company ID …"), or one company under its PC. */
-export function nearbyHint(pc: Pick<NearbyPc, 'company' | 'companyId' | 'remoteId'>, underPc: boolean): string {
-  const id = `${pc.companyId ? 'Company ID' : 'ID'} ${groupDigits(nearbyTarget(pc))}`;
-  return underPc ? id : ['On this network', pc.company, id].filter(Boolean).join(' · ');
-}
-
 /** B-084: the Notifications row inside the Android app (the app shows them; Android's own settings turn them off). */
 export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · turn them off in Android’s settings for Autark';
 
 /** B-084: the "Forget this phone" row (Settings › Devices › This phone). */
-export const FORGET_HINT = 'Signs this phone out of this company · connecting again needs Accept on the PC';
+export const FORGET_HINT = 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company';
 
 /**
  * The hint under "Notifications" on a phone or browser: what reaches it once on (a person of the organisation: the new
@@ -190,6 +166,10 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   return ['PC', employee, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : ''].filter(Boolean).join(' · ');
 }
 
+/** P5: the word on a device row that is set to communication only (devices.commOnly), and its menu items. */
+export const COMM_ONLY = 'Communication only';
+export const COMM_ONLY_OFF = 'Allow tools and agents';
+
 /**
  * 24.11.2026 (ORENDA find: a PC that refused this PC's sign-ins was asked every few seconds and nobody was told): the line on
  * a PC's row when it takes none of this PC's plan sign-ins (runtime/devices/logins-refused.ts) – why, in plain words, and what
@@ -221,7 +201,9 @@ export function linkHint(device: Pick<Device, 'kind' | 'status' | 'link'>, now =
   return link.slow ? `Slow connection · ${time}` : time;
 }
 
-/** F29: "Direct · 12.4 MB direct, 310 KB via the meeting server today" – a phone's way to this PC now and its bytes. */
+// ------------------------------------------------------------------ the Connection group
+
+/** F29: "Direct · 12.4 MB direct, 310 KB via the meeting server today" – a phone's way here now and its bytes. */
 export function phoneLinkHint(link: PhoneLink, now: number, clock: (at: number) => string): string {
   const way = link.via === 'direct' || link.via === 'rtc' ? 'Direct' : link.via === 'relay' ? 'Via the meeting server' : 'Not connected'; // F25: WebRTC is direct too
   const midnight = new Date(now).setHours(0, 0, 0, 0);
@@ -230,7 +212,7 @@ export function phoneLinkHint(link: PhoneLink, now: number, clock: (at: number) 
 }
 
 /** The iPhone web app's connection row (18.11.2026, F25 P3: the web app goes direct over WebRTC too, ui/hosted/rtc.ts). */
-export const IPHONE_LINK = 'Directly to the PC when the network allows, else via the meeting server – encrypted end to end either way';
+export const IPHONE_LINK = 'Directly to a device of the company when the network allows, else via the meeting server – encrypted end to end either way';
 
 /**
  * 18.11.2026: the one line on how devices connect, over the Connection rows. 28.11.2026 (Mac test of 0.3.22: it said
@@ -268,12 +250,15 @@ export const OWN_SERVER_DOCKER = 'docker build -t autark-meet https://github.com
 
 /** The meeting server's state in a few words (pure). */
 export function relayLine(relay: RelayState | undefined, address: string): string {
-  // 'off' with an address: the runtime keeps it unused (as the Remote ID row says) – never "Connecting…" forever
-  if (!address || relay?.status === 'off') return 'Off · PCs in other networks find each other there by Remote ID';
+  // 'off' with an address: the runtime keeps it unused (as the ID rows say) – never "Connecting…" forever
+  if (!address || relay?.status === 'off') return 'Off · devices in other networks find each other there by their codes';
   if (relay?.status === 'connected') return `Connected · ${relay.peersOnline} linked ${relay.peersOnline === 1 ? 'PC' : 'PCs'} online there${heldLine(relay.held)}`;
   if (relay?.status === 'error') return `Not connected${relay.error ? `: ${relay.error}` : ''}`;
   return 'Connecting…';
 }
 
 /** 0.3.19: Settings › Devices › Connection › "Wake while closed" (devices.wakeHelper). */
-export const WAKE_HELPER_HINT = 'While Autark is closed, a small helper waits so Wake from your phone or another PC and scheduled work start it again';
+export const WAKE_HELPER_HINT = 'While Autark is closed, a small helper waits so Wake from another device and scheduled work start it again';
+
+/** Settings › Devices › Connection › "Accept join requests" (devices.findable). */
+export const FINDABLE_HINT = 'Devices that enter a code may ask here; a person accepts each one';

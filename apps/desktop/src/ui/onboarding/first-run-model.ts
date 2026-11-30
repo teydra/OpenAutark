@@ -1,10 +1,10 @@
 // The first-run layer's pure rules (FirstRun.tsx and its cards, tested in test/unit/ui/first-run.test.ts):
 // when the layer shows (settings.onboarding.step not 'done', on the owner's window, never in a hidden
 // preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up a new company or
-// connect to my other PC; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
+// connect to an existing one; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
 // choice) and About you (AboutCard.tsx) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
-// that "Connect with an ID" (ConnectCard.tsx) ends the layer once the link sets the step 'done' (the runtime does).
+// that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import type { Account, AccountState, ModelInfo } from '../../shared/model/providers.ts';

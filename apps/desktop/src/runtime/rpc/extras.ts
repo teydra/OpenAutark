@@ -19,12 +19,10 @@ import type { FeedbackContext, FeedbackHandled, FeedbackImageType, FeedbackInbox
 export interface PwaApi {
   state(): Promise<PwaState>;
   enable(input: { enabled: boolean; bind?: Settings['pwa']['bind'] }): Promise<PwaState>;
-  /** The phone QR code: a one-time link (10 minutes) the phone camera opens, and its 6-digit `code` for an installed app – one pairing with either, until `expiresAt`; `route` (#/…) opens after pairing. */
-  link(input: { name?: string; route?: string }): Promise<{ url: string; qrDataUrl: string; expiresAt: number; code: string }>;
-  /** Trades a one-time pairing secret or its link's 6-digit code for a device token (unauthenticated `POST /rpc`). */
-  exchange(secret: string, input: { name?: string; kind?: 'phone' | 'browser' }): { token: string; deviceId: string };
   /** Token → device scope (undefined when unknown/revoked). */
   authenticate(token: string): ClientScope | undefined;
+  /** P5: a QR image (data URL) of a text – the codes' pair links (remote.qr). */
+  qr(text: string): Promise<string>;
   /** True for the token of a removed phone/browser (closed with 4403, not 4401). */
   revoked?(token: string): boolean;
   revoke(deviceId: string): Promise<void>;
@@ -38,6 +36,20 @@ export interface PwaApi {
 export interface MeshApi {
   rename(id: string, name: string): Device;
   revoke(id: string): void;
+}
+
+/** identity-sync P5: the company island (runtime/company) – removals everywhere and communication only. */
+export interface CompanyApi {
+  /** The key of a device of the devices list (by its row id), if it has one. */
+  keyOf(deviceId: string): string | undefined;
+  /** Removes the device with this key everywhere (a CEO's device only; throws forbidden otherwise). */
+  remove(key: string): void;
+  setCommOnly(deviceId: string, on: boolean): void;
+}
+
+export interface RpcExtras {
+  /** P5 (merged into RpcExtras): absent until the composition root wires it – devices.revoke then removes here only. */
+  company?: CompanyApi;
 }
 
 /** The runtime's feedback parts: no report is created or kept here (each device writes its own row); status, the window's context, the team's reading tool. */
@@ -133,20 +145,22 @@ export interface RpcExtras {
   catalogRefresh(): Promise<{ models: number; fetchedAt?: number }>;
 }
 
-/** Connecting PCs (Settings › Devices): runtime/remote/service.ts. */
+/** Pairing devices to the company (Settings › Devices): runtime/remote/service.ts and runtime/company (P5). */
 export interface RemoteApi {
   state(): import('../../shared/model/remote.ts').RemoteState;
-  /** Eine-ID: the PC asked decides the role from the ID; `name`: the name I propose as a new member. */
-  connect(input: { target: string; name?: string }): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
-  /** Eine-ID: the name I propose while my request as a new member waits. */
+  /** The Company ID and My ID, once here. */
+  ids(): { companyId?: string; myId?: string };
+  /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
+  connect(input: { code: string; name?: string }): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
+  /** The name I propose while my Company ID request waits. */
   rename(name: string): Promise<void>;
-  /** Review H1: my yes to becoming one of the other person's devices. */
+  /** The person's yes to an agent's request. */
   confirm(): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
   cancel(): void;
-  /** F17: a request waiting on another of my PCs is decided there (the promise); one waiting here at once. */
-  decide(id: string, accept: boolean, personId?: string, newPerson?: import('../../shared/model/remote.ts').NewPerson): void | Promise<void>;
-  /** PCs on this network that accept requests; `refresh` asks the network again. */
-  nearby(refresh: boolean): Promise<import('../../shared/model/remote.ts').NearbyPc[]>;
+  /** A request waiting on another device is decided there (the promise); one waiting here at once. */
+  decide(id: string, accept: boolean, naming: { name?: string; user?: number; personId?: string; newPerson?: import('../../shared/model/remote.ts').NewPerson }): void | Promise<void>;
+  /** A new Company ID (a CEO's device): every device takes the new key. */
+  newCompanyId(): Promise<string>;
 }
 
 export interface RpcExtras {

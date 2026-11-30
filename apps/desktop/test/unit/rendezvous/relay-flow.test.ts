@@ -1,16 +1,13 @@
 // Linked PCs and the meeting server (devices/rendezvous/service.ts against the real services/remote-relay
 // on loopback): the server hands out the address it sees with the peer port and the PCs talk directly;
-// only when no direct path answers does a tunnel carry the link; revoking cuts it; Connect by Remote ID
-// finds the PC there and its request steps travel sealed; a lookup while the server is still connecting
-// waits for it; off or not reachable, the lookup says so. Eine-ID 22.11.2026: a findable PC is found under its My ID with the
-// chain that proves it; a PC that is not findable fixes no My ID (the me tree starts on first use only).
+// only when no direct path answers does a tunnel carry the link; revoking cuts it; a lookup by code while the server is still
+// connecting waits for it; off or not reachable, the lookup says so. (identity-sync P5: finding a device under the Company ID
+// or a Personal ID, and the sealed pairing steps to it, need a registered company certificate – tested against the server in
+// services/remote-relay and in test/unit/company; chains and per-device Remote IDs are gone.)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MEETING_OFF, MEETING_UNREACHABLE } from '../../../src/runtime/remote/find.ts';
-import { meFor } from '../../../src/runtime/remote/code.ts';
-import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
-import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { link, makePc, reset, startRelay, stopAll, until } from './rig.ts';
 
@@ -52,27 +49,6 @@ test('blocked direct addresses: the link runs through a tunnel; revoke cuts it',
   await until(() => relay.stats().tunnels, (n) => n === 0, 'the tunnel closes when unpinned');
 });
 
-test('Connect by Remote ID over the server: found with its key, request steps sealed end to end', async (t) => {
-  reset();
-  const relay = await startRelay();
-  t.after(() => relay.close());
-  const laptop = await makePc('Laptop', relay.url);
-  const tower = await makePc('Tower', relay.url);
-  t.after(() => stopAll([laptop, tower]));
-  laptop.meeting.start();
-  tower.meeting.start();
-  await until(() => [laptop.meeting.state().status, tower.meeting.state().status], (s) => s.every((v) => v === 'connected'), 'both connected');
-  const found = await laptop.meeting.find(remoteIdOf(tower.identity.fingerprint), AbortSignal.timeout(5_000));
-  assert.deepEqual(found.map((entry) => [entry.deviceId, entry.name, entry.addresses[0]]), [[tower.identity.deviceId, 'Tower', `relay:${tower.identity.fingerprint}`]]);
-  const reply = await laptop.meeting.post(found[0].addresses[0], { kind: 'remote2', session: 's' }, { timeoutMs: 5_000 }) as { ok: boolean; echo: unknown };
-  assert.equal(reply.ok, true);
-  assert.deepEqual(tower.handled.map((entry) => entry.body), [{ kind: 'remote2', session: 's' }]);
-  assert.match(String(tower.handled[0].address), /^relay:[0-9a-f]{16}$/, 'counted under the server\'s source tag');
-  tower.findable = false;
-  const refused = await laptop.meeting.post(found[0].addresses[0], { kind: 'remote2', session: 's' }, { timeoutMs: 5_000 }) as { ok: boolean };
-  assert.equal(refused.ok, false, 'a PC that does not accept requests refuses');
-});
-
 test('a lookup while the server is still connecting waits for it; off or not reachable it says so', async (t) => {
   reset();
   const relay = await startRelay();
@@ -86,36 +62,13 @@ test('a lookup while the server is still connecting waits for it; off or not rea
   await until(() => tower.meeting.state().status, (status) => status === 'connected', 'tower connected');
   laptop.meeting.start();
   assert.equal(laptop.meeting.state().status, 'connecting', 'asked right at the start');
-  const found = await laptop.meeting.find(remoteIdOf(tower.identity.fingerprint), AbortSignal.timeout(5_000));
-  assert.deepEqual(found.map((entry) => entry.deviceId), [tower.identity.deviceId], 'found once the connection was up');
+  assert.deepEqual(await laptop.meeting.find('482913071', AbortSignal.timeout(5_000)), [], 'answered once the connection was up (nobody registered that code)');
 
   off.meeting.start();
   const unavailable = (text: string) => (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && error.message === text;
-  await assert.rejects(off.meeting.find(remoteIdOf(tower.identity.fingerprint), AbortSignal.timeout(5_000)), unavailable(MEETING_OFF), 'no server set');
+  await assert.rejects(off.meeting.find('482913071', AbortSignal.timeout(5_000)), unavailable(MEETING_OFF), 'no server set');
   away.meeting.start();
   const started = Date.now();
-  await assert.rejects(away.meeting.find(remoteIdOf(tower.identity.fingerprint), AbortSignal.timeout(400)), unavailable(MEETING_UNREACHABLE), 'not up before the deadline');
+  await assert.rejects(away.meeting.find('482913071', AbortSignal.timeout(400)), unavailable(MEETING_UNREACHABLE), 'not up before the deadline');
   assert.ok(Date.now() - started < 3_000, 'it waits only until its signal ends');
-});
-
-test('Eine-ID: a findable PC is found under its My ID with the proving chain; one not findable yet fixes no My ID', async (t) => {
-  reset();
-  const relay = await startRelay();
-  t.after(() => relay.close());
-  const laptop = await makePc('Laptop', relay.url);
-  const tower = await makePc('Tower', relay.url);
-  const fresh = await makePc('Fresh', relay.url);
-  fresh.findable = false; // its first run is not done yet
-  t.after(() => stopAll([laptop, tower, fresh]));
-  laptop.meeting.start();
-  tower.meeting.start();
-  fresh.meeting.start();
-  await until(() => [laptop, tower, fresh].map((pc) => pc.meeting.state().status), (s) => s.every((v) => v === 'connected'), 'all connected');
-  assert.equal(new KvRepo(fresh.db).get('remote.me', 'tree'), undefined, 'not findable: no My ID made, none sent');
-  const myId = meFor(tower.identity.fingerprint)!.code();
-  const found = await laptop.meeting.find(myId, AbortSignal.timeout(5_000));
-  assert.deepEqual(found.map((entry) => entry.deviceId), [tower.identity.deviceId], 'found under My ID');
-  assert.deepEqual(found[0].chain, meFor(tower.identity.fingerprint)!.chain(), 'with the chain that proves it');
-  const own = await laptop.meeting.find(remoteIdOf(tower.identity.fingerprint), AbortSignal.timeout(5_000));
-  assert.equal(own[0].chain, undefined, 'its own ID needs none');
 });

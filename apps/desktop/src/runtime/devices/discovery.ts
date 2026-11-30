@@ -1,12 +1,11 @@
-// PCs on this network, without anyone typing an address: while this PC accepts connection requests
-// (settings.devices.findable) a UDP socket on port 47813 answers the LAN probe {q:'wf-hello',v:1,n}
-// from the LAN, link-local or loopback (lanSource) with its public identity – device id, name,
-// fingerprint, Remote ID, peer addresses, (B-084) its chain to the company ID, (Eine-ID 22.11.2026) its chain to its
-// own "my ID" (`me`) and (F09) its company's name – each company
-// on a PC answers for itself with its own key, so the asking PC lists them under that PC. The asking PC sends one probe to 255.255.255.255 and
-// each IPv4 interface's directed broadcast and collects answers for at most 1.5 s (Settings ›
-// Devices lists them; "Connect" by Remote ID looks here first). An answer is only a hint where to
-// try: the connect request proves the key (shared/link/sas.ts) and the person compares the code.
+// The LAN hello – the first way "Enter a code" looks for a device of the company (identity-sync P5, 30.11.2026: kept as a
+// transport; the "PCs on this network" list went): while this PC accepts requests (settings.devices.findable) a UDP
+// socket on port 47813 answers the LAN probe {q:'wf-hello',v:1,n} from the LAN, link-local or loopback (lanSource) with
+// its public identity – device id, name, key and fingerprint, peer addresses, its company certificate (`cert`), the users
+// whose Personal IDs it answers for (`users`) and its company's name – each company on a PC answers for itself with its
+// own key. The asking PC sends one probe to 255.255.255.255 and each IPv4 interface's directed broadcast and collects
+// answers for at most 1.5 s. An answer is only a hint where to try: remote/find.ts checks that the certificate proves the
+// code typed, the pairing request proves the key (shared/link/sas.ts) and the person compares the 4-digit code.
 // Test-only override (two runtimes on one machine): WORKFORCE_DISCOVERY_TARGETS – loopback addresses
 // (127.0.0.0/8), comma separated – replaces the broadcast list and binds both sockets to loopback.
 // Owns: the probe/answer format, the sockets and which sources are answered.
@@ -17,8 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { networkInterfaces } from 'node:os';
 import { validAddress } from './pair-proof.ts';
-import { chainEnd } from '../remote/code.ts';
-import { remoteIdOf } from '../remote/id.ts';
+import { fingerprintOf, fromB64url } from './keys.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 export { loopbackOnly } from '../root/test-network.ts';
 
@@ -29,12 +27,10 @@ export const MAX_HELLO_ANSWERS = 32;
 const MAX_MESSAGE = 4096;
 
 /**
- * A PC that answered a hello probe (its own Remote ID checked against its fingerprint); `chain`: its chain to its company
- * ID's root, `me`: its chain to its my-ID root (remote/code.ts; Eine-ID 22.11.2026), each kept only when it ends at that
- * fingerprint; `company`: F09 – the company that answered
- * (≤ 80 characters; older PCs send none).
+ * A device that answered a hello probe: its key (its fingerprint checked), addresses, its company certificate (unchecked
+ * here – remote/find.ts checks it against the code), the users whose Personal IDs it answers for, and the company's name.
  */
-export interface Candidate { deviceId: string; name: string; fingerprint: string; addresses: string[]; remoteId: string; chain?: unknown; me?: unknown; company?: string }
+export interface Candidate { deviceId: string; name: string; fingerprint: string; pub: string; addresses: string[]; cert: unknown; users: number[]; company?: string }
 
 /** The longest company name a hello answer carries (shared/model/companies.ts companyLabel cuts there too). */
 export const MAX_COMPANY = 80;
@@ -97,20 +93,18 @@ function parse(message: Buffer): Record<string, unknown> | undefined {
   } catch { return undefined; }
 }
 
-/** A well-formed answer to probe `nonce`, else undefined (a Remote ID that is not its key's is dropped). */
+/** A well-formed answer to probe `nonce` from a device of a company, else undefined (a key that is not its fingerprint's is dropped). */
 export function parseAnswer(message: Buffer, nonce: string): Candidate | undefined {
   const value = parse(message);
   if (!value || value.a !== 'wf-hello' || value.v !== 1 || value.n !== nonce) return undefined;
-  const { deviceId, name, fingerprint, addresses } = value;
+  const { deviceId, name, fingerprint, addresses, pub, cert } = value;
   if (typeof deviceId !== 'string' || !/^dev_[0-9a-z]{10,40}$/.test(deviceId)) return undefined;
   if (typeof name !== 'string' || !name.trim() || name.length > 60) return undefined;
-  if (typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint)) return undefined;
-  if (value.remoteId !== remoteIdOf(fingerprint)) return undefined;
+  if (typeof pub !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(pub) || fingerprint !== fingerprintOf(fromB64url(pub)) || !cert || typeof cert !== 'object') return undefined;
   const list = Array.isArray(addresses) ? addresses.filter((item): item is string => typeof item === 'string' && validAddress(item)).slice(0, 8) : [];
-  const chain = value.chain !== undefined && chainEnd(value.chain) === fingerprint ? { chain: value.chain } : {};
-  const me = value.me !== undefined && chainEnd(value.me) === fingerprint ? { me: value.me } : {};
+  const users = Array.isArray(value.users) ? value.users.filter((n): n is number => Number.isSafeInteger(n) && (n as number) > 0).slice(0, 256) : [];
   const company = typeof value.company === 'string' && value.company.trim() && value.company.length <= MAX_COMPANY ? { company: value.company.trim() } : {};
-  return { deviceId, name: name.trim(), fingerprint, addresses: list, remoteId: value.remoteId as string, ...chain, ...me, ...company };
+  return { deviceId, name: name.trim(), fingerprint, pub, addresses: list, cert, users, ...company };
 }
 
 /**

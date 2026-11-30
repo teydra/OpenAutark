@@ -1,17 +1,14 @@
-/* Settings › Devices (settings/DevicesGroup.tsx) and the phone app's join screens (ui/pwa/AccessRequest.tsx,
-   JoinRequest.tsx): the Remote ID, the phone QR code in its fixed 112 px box, the "Connect a PC" row with its fixed
-   one-line status, the role / person selects and the people invite card. Rows reuse settings.css (.set-row, .dot);
-   light and dark come through the tokens; everything wraps at phone width.
-   Owns: `remote-*`, `scan-actions` and `access-code-input`. Never: literal colors (tokens only). */
+/* Settings › Devices "Add a device" (settings/connect-rows.tsx, connect-incoming.tsx – also the first run's Connect card)
+   and the phone or browser screen without access (App.tsx): the Company ID and My ID with their QR in a fixed 112 px box,
+   "Enter a code" with its one status line, this device's own request with the 4-digit code big, a device asking here and
+   its Accept form. Rows reuse settings.css (.set-row, .dot), the form fields team.css (.agent-field); light and dark come
+   through the tokens; everything wraps at phone width.
+   Owns: `remote-*` and `scan-actions`. Never: literal colors (tokens only). */
 #settings-devices .set-row-hint, #settings-add-device .set-row-hint { text-wrap: pretty; }
 
-/* the QR box is the last cell of the My ID row (two IDs, 23.11.2026: no own "Connect a phone" row) */
-.remote-phone-row > .set-row-control { flex-wrap: nowrap; }
+/* the codes: digits in groups of three, Copy, QR – the QR opens in its box as the row's last cell */
+.remote-id-row > .set-row-control { flex-wrap: nowrap; }
 .remote-id { display: inline-block; min-width: 11ch; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.remote-phone-row .set-row-hint { display: -webkit-box; height: 36px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.remote-role { width: 140px; flex: none; }
-/* F09: a company under its PC on this network (settings/connect-rows.tsx NearbyRows) – the same row, set in */
-.remote-company-row > .set-row-text { padding-left: 16px; }
 .remote-qr {
   display: grid; place-items: center; box-sizing: border-box; width: 112px; height: 112px; flex: none;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
@@ -21,17 +18,21 @@
 /* the code needs its light quiet zone in both themes; the box keeps its edge in both, so it reads the same */
 .remote-qr:has(> .remote-qr-code) { background: var(--qr-bg); }
 
-/* Connect a PC: one fixed line for the state – this PC's own request with its code, the last error, or the help –
-   and its one action; a long state ends in an ellipsis, so the row never grows. */
-.remote-slot { display: flex; height: 18px; overflow: hidden; }
-.remote-slot-line { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; height: 18px; }
-.remote-slot-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.remote-slot-title.ok { color: var(--success); }
-.remote-slot-title.error { color: var(--danger); }
-.remote-slot-code { flex: none; color: var(--text); font-family: var(--mono); font-weight: 600; letter-spacing: 1px; }
-.remote-slot .text-button { flex: none; padding: 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
-.remote-slot .text-button:hover { color: var(--text); }
+/* "Enter a code": the field holds nine digits in three groups; its line says what to type or what is wrong */
+.remote-code-input { width: 14ch; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+.remote-error { color: var(--danger); }
+.remote-ok { color: var(--success); }
 
-/* the phone app's join screens (boot-note screens, app.css) */
+/* the 4-digit code both screens show – big, so the glance at both is easy */
+.remote-code-big { flex: none; color: var(--text); font: 600 calc(24px * var(--ui-text, 1))/1.2 var(--mono); letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+
+/* a device asking here and, under it, its Accept form */
+.remote-request + .remote-request { border-top: 1px solid var(--line); }
+.remote-accept { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.remote-accept .agent-field .field-label { margin: 0 0 6px; }
+.remote-accept-person { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.remote-accept-person > legend { padding: 0; margin: 0 0 2px; }
+.remote-accept-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* the phone or browser screen without access (boot-note screens, app.css) */
 .scan-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.access-code-input { width: 10ch; max-width: 100%; font: 600 calc(22px * var(--ui-text, 1))/1.3 var(--mono); letter-spacing: 3px; text-align: center; }

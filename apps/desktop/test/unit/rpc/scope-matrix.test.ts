@@ -17,10 +17,10 @@ import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 
 /** What travels must not be read on the way: these stay `secure` (secrets, plans and sign-ins, devices, the PC's paths and screen). */
 const SECURE = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.export', 'secrets.import', 'spend.list', 'accounts.list', 'accounts.add',
-  'accounts.login', 'devices.list', 'devices.revoke', 'remote.connect', 'phone.pairLink', 'people.invite', 'files.readPath', 'files.writePath',
+  'accounts.login', 'devices.list', 'devices.revoke', 'devices.commOnly', 'remote.connect', 'remote.qr', 'files.readPath', 'files.writePath',
   'files.listPath', 'browser.pull', 'browser.input', 'side.open', 'apps.add', 'calendar.addIcs', 'system.backup', 'system.restore',
   // what was the owner's alone until Einfach-Runde 2: the owner's phone too, over a secure transport
-  'files.open', 'chats.delete', 'knowledge.forget', 'pwa.link', 'people.save', 'bridges.connectTelegram', 'computer.preview', 'system.install'];
+  'files.open', 'chats.delete', 'knowledge.forget', 'people.save', 'bridges.connectTelegram', 'computer.preview', 'system.install'];
 /** The team's own work: every phone, over plain LAN http too. */
 const PLAIN = ['chats.list', 'messages.send', 'messages.edit', 'tasks.list', 'tasks.addLine', 'todos.list', 'agents.create', 'agents.update',
   'schedules.update', 'runs.items', 'runs.cancel', 'settings.update', 'models.setPolicy', 'skills.save', 'session.info', 'rpc.methods'];

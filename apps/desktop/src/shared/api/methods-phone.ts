@@ -1,7 +1,6 @@
 // RPC contract part (B-078, D5/D6): the owner's Android phone as a member of the company and as hands for agents.
-// Pairing: the phone opens the QR's link (PHONE_PAIR_LINK + this PC's Remote ID – the only thing it carries) or types
-// My ID (two IDs 24.11.2026: the QR sits beside My ID, its own ID is no longer shown as digits), then the normal connect
-// request runs (runtime/devices/rendezvous/phone-pair.ts). Phone use: the app's own
+// Pairing: the phone opens the QR's link (PHONE_PAIR_LINK + a code of the company, shared/company/codes.ts) or types the
+// code, then the one pairing flow runs (runtime/remote). Phone use: the app's own
 // second socket (apps/android phoneuse/UseLink) calls phoneUse.attach – the answer lists my PCs, so the phone tunnels to
 // another one that is online when this one is off – and then hears `phoneUse.request` (only its own: the event names its
 // deviceId and reaches only that device, runtime/rpc/scopes.ts) and answers each with phoneUse.reply. The app reads
@@ -10,27 +9,14 @@
 // app (ui/hosted, no phone use on iOS) asks phone.pcs for the same list without claiming phone use, and phone.forget
 // removes its own row when the person taps Forget there.
 // Handlers: runtime/rpc/handlers/phone-use.ts. Merged into Methods/EventMap by module augmentation.
-// Owns: these shapes and the pair link's spelling. Never: behaviour.
+// Owns: these shapes and the pair link's prefix. Never: behaviour.
 
 /**
- * The QR on the PC carries only this plus the Remote ID; Android App Links open the app for it, else the site's pair
+ * The QR of a code carries only this plus the code's 9 digits; Android App Links open the app for it, else the site's pair
  * page shows the ID. B-084: the site is openautark.com; the old Meta Jarvis address forwards there (fragment kept) and
  * the Android app still reads QR codes of older PCs.
  */
 export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
-
-/** The pair link of a Remote ID (9 digits). */
-export function phonePairLink(remoteId: string): string {
-  return `${PHONE_PAIR_LINK}${remoteId.replace(/\D/g, '')}`;
-}
-
-/** The Remote ID in a typed text or a scanned pair link ("482 913 071", "…/autark/pair/#482913071", older "…/pair#…"); undefined when none. */
-export function remoteIdOfPairText(text: string): string | undefined {
-  const value = text.trim();
-  const hash = value.lastIndexOf('#');
-  const digits = (hash >= 0 && /\/pair\/?#/.test(value) ? value.slice(hash + 1) : value).replace(/[\s-]/g, '');
-  return /^\d{9}$/.test(digits) ? digits : undefined;
-}
 
 /**
  * What an agent asks the phone to do (the PhoneDriver's steps; coordinates in screen pixels). 'say' (app 0.3.15+):
@@ -106,8 +92,6 @@ declare module '../api/methods.ts' {
     'phone.pcs': { params: void; result: { pcs: PhonePc[] } };
     /** The paired phone itself ("Forget this phone"): its own row, token and push subscriptions end, on every PC of the roster. */
     'phone.forget': { params: void; result: { ok: true } };
-    /** Owner: the phone QR beside My ID (Settings › Devices) – this PC's Remote ID and the QR of its pair link. */
-    'phone.pairLink': { params: void; result: { remoteId: string; url: string; qrDataUrl: string } };
   }
 }
 

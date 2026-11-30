@@ -1,21 +1,19 @@
 // The meeting server (settings.devices.relay; self-hosted services/remote-relay): how linked PCs that
-// cannot reach each other directly find each other, and how "Connect" reaches a PC by Remote ID.
+// cannot reach each other directly find each other, and how "Enter a code" reaches a device of a company.
 // Direct first: the mesh dials the stored addresses together with the address the server saw the
 // other PC on (its public IP and peer port – a fixed IP or a forwarded port answers there); only
-// when none of them answers does a tunnel through the server carry the unchanged pinned-key peer
-// channel. A linked PC coming online at the server is dialed at once (the side with the smaller id;
-// an event, no polling). Connect requests to a PC found by Remote ID travel sealed through the
-// server (`relay:<fingerprint>` routes); the person on that PC still accepts with the code. A lookup
-// while the server is still connecting (a cold start) waits once for it, until its signal ends.
-// Presence is only shared between PCs that pinned each other; revoking unpins at once.
-// Phone apps paired through the server (rendezvous/phone-pair.ts; B-078: also the ones the roster brings from my other
-// PCs) are pinned the same way for as long as their device row exists; their tunnels go to the phone bridge, never into
-// the PC mesh. A phone's connect request (role 'phone') takes the same route as a PC's. F29 stage 1: the Android app's channel goes straight to the peer
+// when none of them answers does a tunnel through the server carry the unchanged peer channel. A linked PC coming
+// online at the server is dialed at once (the side with the smaller id – or either side while the two never linked yet,
+// P5: a device accepted elsewhere knows me before I know it; an event, no polling). Pairing requests to a device found by
+// a code travel sealed through the server (`relay:<fingerprint>` routes); the person there still accepts with the code. A
+// lookup while the server is still connecting (a cold start) waits once for it, until its signal ends.
+// Presence: devices that pin each other, and (identity-sync P5, protocol 2) every device of my company – registered with
+// this device's certificate, the Personal IDs it answers for and the removed fingerprints (runtime/company relay()), so a
+// removed device gets no presence. Phone apps are pinned for as long as their device row exists; their tunnels go to the
+// phone bridge, never into the PC mesh – an unknown device's tunnel goes where its hello's row says (phone or PC), and
+// that side checks the row (company/trust.ts). F29 stage 1: the Android app's channel goes straight to the peer
 // listener whenever one of my addresses answers; the state names each phone's bytes direct and through the server today
 // (phone-traffic.ts), and a removed phone's direct channels end after the same drain as its pin.
-// B-084: it opens my IDs' trees (remote/code.ts – it holds my key and database). Eine-ID 22.11.2026: it sends both chains
-// (company and me) with my pins while this PC is findable, so the server finds me under the Company ID and My ID as well –
-// never before (nothing is fixed before the company exists); a found entry's chain is the one proving the ID searched.
 // Owns: the mesh hook, the request route, the relay client and its state.
 // Never: links a PC, or talks to a server the person did not configure.
 
@@ -29,8 +27,6 @@ import type { RelayState } from '../../../shared/model/relay.ts';
 import { relayAddress } from '../../../shared/model/relay.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { MEETING_OFF, MEETING_UNREACHABLE, type Found } from '../../remote/find.ts';
-import { openCodes, watchCode, type Chain, type CodeTree } from '../../remote/code.ts';
-import { remoteIdOf } from '../../remote/id.ts';
 import type { SocketLike } from '../channel.ts';
 import type { DeviceIdentity } from '../identity.ts';
 import { fingerprintOf, fromB64url } from '../keys.ts';
@@ -38,7 +34,8 @@ import type { DeviceMesh, Timers } from '../mesh.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { relayPhone, type PhoneBridge } from './phone.ts';
 import { PcRtc, pcOffer } from './pc-rtc.ts';
-import { RelayClient, type RelayClientDeps } from './relay-client.ts';
+import { RelayClient, type RelayClientDeps, type RelayCompany } from './relay-client.ts';
+import { HeldSocket, helloKind } from './held-socket.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 
 /** Pins a device may hold at the server (services/remote-relay MAX_PEERS). */
@@ -66,8 +63,10 @@ export interface MeetingDeps {
   port(): number | undefined;
   timers?: Timers;
   socket?: RelayClientDeps['socket'];
-  /** Phone apps over the server: their tunnels (F29: and their traffic, direct and through the server). */
-  phones?: Pick<PhoneBridge, 'accept' | 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune'>>;
+  /** Phone apps over the server: their tunnels (F29: and their traffic, direct and through the server; P5: an unknown one by its row). */
+  phones?: Pick<PhoneBridge, 'accept' | 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune' | 'acceptUnknown'>>;
+  /** identity-sync P5: what protocol 2 registers (runtime/company relay()) and when it changes; absent: pins only. */
+  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void };
   /** 18.11.2026: the STUN servers for PC ↔ PC over WebRTC (settings.devices.stun; undefined while devices.rtc is off).
    * Absent: linked PCs in other networks go through a tunnel only. */
   stun?(): readonly string[] | undefined;
@@ -80,8 +79,9 @@ export class Meeting {
   private readonly deps: MeetingDeps;
   private readonly repo: DevicesRepo;
   readonly relay: RelayClient;
-  /** Box keys of PCs found by Remote ID (sealed requests go to them). */
+  /** Box keys of devices found by a code (sealed requests go to them), and the code each was found under. */
   private readonly boxes = new Map<string, string>();
+  private readonly foundBy = new Map<string, string>();
   private offs: Array<() => void> = [];
   private lastState = '';
   /** Phones pinned at the last sync, and removed ones still pinned for PHONE_DRAIN_MS. */
@@ -89,8 +89,6 @@ export class Meeting {
   private readonly leaving = new Map<string, string>();
   /** Lookups waiting for the server connection (woken by its state changes). */
   private readonly waiters = new Set<() => void>();
-  /** My two IDs (B-084, Eine-ID 22.11.2026): the server also finds me under them while my chains prove them. */
-  private readonly codes: { company: CodeTree; me: CodeTree };
 
   /** 18.11.2026: PC ↔ PC over WebRTC (rendezvous/pc-rtc.ts). */
   private readonly pcRtc?: PcRtc;
@@ -106,7 +104,6 @@ export class Meeting {
       });
     }
     this.repo = new DevicesRepo(deps.db);
-    this.codes = openCodes(deps.db, deps.identity, () => deps.clock.now());
     this.relay = new RelayClient({
       identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket,
       events: {
@@ -126,7 +123,7 @@ export class Meeting {
       tunnel: (record) => (this.relay.online(record.fingerprint) ? this.relay.open(record.fingerprint) : undefined),
     });
     this.offs.push(
-      watchCode(this.deps.identity.fingerprint, () => this.syncPeers()),
+      this.deps.company?.onChange(() => this.syncPeers()) ?? (() => undefined),
       bus.on('settings.updated', () => { this.syncPeers(); this.configure(); }),
       bus.on('device.upserted', () => this.syncPeers()),
       this.deps.phones?.onChange?.(() => this.changed()) ?? (() => undefined),
@@ -165,17 +162,20 @@ export class Meeting {
   }
 
   /**
-   * "Connect" by Remote ID through the server: the PCs accepting requests under it (names are never sent to it).
-   * Off, or not connected before `signal` ends: 'unavailable' with the reason find.ts shows (MEETING_OFF / MEETING_UNREACHABLE).
+   * "Enter a code" through the server: the devices accepting requests under it, each with its certificate (remote/find.ts
+   * checks that it proves the code; names are never sent to the server). Off, or not connected before `signal` ends:
+   * 'unavailable' with the reason find.ts shows (MEETING_OFF / MEETING_UNREACHABLE).
    */
-  async find(remoteId: string, signal: AbortSignal): Promise<Found[]> {
+  async find(code: string, signal: AbortSignal): Promise<Found[]> {
     if (!(await this.connected(signal))) throw new WorkforceError('unavailable', this.relay.state().status === 'off' ? MEETING_OFF : MEETING_UNREACHABLE);
     const out: Found[] = [];
-    for (const entry of await this.relay.find(remoteId, signal)) {
+    for (const entry of await this.relay.find(code, signal)) {
+      if (entry.cert === undefined) continue; // a device of no company (an older one) answers no code
       this.boxes.set(entry.fp, entry.box);
+      this.foundBy.set(entry.fp, code);
       const who = await this.relay.request(entry.fp, entry.box, { op: 'wellKnown' }, { timeoutMs: WHO_TIMEOUT_MS, signal }).catch(() => undefined) as Record<string, unknown> | undefined;
       if (!who || who.ok !== true || who.fingerprint !== entry.fp || typeof who.deviceId !== 'string' || !/^dev_[0-9a-z]{10,40}$/.test(who.deviceId)) continue;
-      out.push({ deviceId: who.deviceId, name: typeof who.name === 'string' ? who.name.slice(0, 60) : '', fingerprint: entry.fp, addresses: [`${RELAY_PREFIX}${entry.fp}`], ...(entry.chain ? { chain: entry.chain } : {}) });
+      out.push({ deviceId: who.deviceId, name: typeof who.name === 'string' ? who.name.slice(0, 60) : '', fingerprint: entry.fp, pub: entry.pub, addresses: [`${RELAY_PREFIX}${entry.fp}`], cert: entry.cert, ...(entry.as !== undefined ? { as: entry.as } : {}) });
     }
     return out;
   }
@@ -217,47 +217,46 @@ export class Meeting {
   }
 
   private async lookup(fp: string, signal?: AbortSignal): Promise<string | undefined> {
-    const entries = await this.relay.find(remoteIdOf(fp), signal).catch(() => []);
+    const code = this.foundBy.get(fp);
+    const entries = code ? await this.relay.find(code, signal).catch(() => []) : [];
     const box = entries.find((entry) => entry.fp === fp)?.box;
     if (box) this.boxes.set(fp, box);
     return box;
   }
 
-  /** A linked PC came online at the server: the side with the smaller id connects now unless a link is up. */
+  /**
+   * A linked PC came online at the server: the side with the smaller id connects now unless a link is up – P5: or either
+   * side while the two never linked (a device accepted elsewhere may know me before I know it, so it must dial).
+   */
   private presence(fp: string, online: boolean): void {
     if (!online) return;
     const record = this.repo.byFingerprint(fp);
-    if (!linkedPc(record) || this.deps.identity.deviceId > record.id || this.deps.mesh.online(record.id)) return;
+    if (!linkedPc(record) || this.deps.mesh.online(record.id) || (this.deps.identity.deviceId > record.id && record.lastSeenAt)) return;
     void this.deps.mesh.connect(record.id).catch(() => undefined);
   }
 
   private incoming(tunnel: Tunnel): void {
     const phone = this.repo.byFingerprint(tunnel.peer);
+    const phones = this.deps.phones;
+    const refused = (what: string) => (error: unknown) => { this.deps.log.debug(`${what} refused`, { error: String((error as Error)?.message ?? error) }); tunnel.close(); };
     if (relayPhone(phone)) {
-      const phones = this.deps.phones;
       if (!phones) { tunnel.close(); return; }
-      void phones.accept(tunnel as SocketLike, phone).catch((error: unknown) => {
-        this.deps.log.debug('phone tunnel refused', { error: String((error as Error)?.message ?? error) });
-        tunnel.close();
-      });
+      void phones.accept(tunnel as SocketLike, phone).catch(refused('phone tunnel'));
       return;
     }
-    const accept = (socket: SocketLike) => void this.deps.mesh.accept(socket).catch((error: unknown) => {
-      this.deps.log.debug('meeting tunnel refused', { error: String((error as Error)?.message ?? error) });
-      tunnel.close();
-    });
-    const rtc = this.pcRtc;
-    if (!rtc) { accept(tunnel); return; }
-    // 18.11.2026: the first frame decides – an offer for a direct path (pc-rtc.ts), else the handshake of a tunnel link
+    const accept = (socket: SocketLike) => void this.deps.mesh.accept(socket).catch(refused('meeting tunnel'));
+    // The first frame decides – 18.11.2026: an offer for a direct path (pc-rtc.ts); P5: a device unknown here goes where
+    // its hello's row says (a phone to the bridge, which checks the row like the mesh does); else the PC handshake.
     const held = new HeldSocket(tunnel);
     let first = true;
     tunnel.onMessage((data, isText) => {
       if (!first) return;
       first = false;
-      const offer = pcOffer(data, isText);
-      if (offer) { rtc.answer(tunnel, tunnel.peer, offer); return; }
+      const offer = this.pcRtc ? pcOffer(data, isText) : undefined;
+      if (offer) { this.pcRtc!.answer(tunnel, tunnel.peer, offer); return; }
       held.start(data, isText);
-      accept(held);
+      if (!phone && phones?.acceptUnknown && helloKind(data, isText) === 'phone') void phones.acceptUnknown(held).catch(refused('unknown phone tunnel'));
+      else accept(held);
     });
   }
 
@@ -278,14 +277,10 @@ export class Meeting {
     }
     let port: number | undefined;
     try { port = this.deps.port(); } catch { port = undefined; }
-    const findable = this.findable();
-    this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, findable ? this.chains() : []);
+    let company: RelayCompany | undefined;
+    try { company = this.deps.company?.relay(); } catch { company = undefined; }
+    this.relay.setPeers(peers.slice(0, MAX_PEERS), this.findable(), port, company?.cert ? company : undefined);
     this.changed();
-  }
-
-  /** My company chain (when I am not its root) and my me chain – read only while findable (the me tree starts on first use). */
-  private chains(): Chain[] {
-    return [this.codes.company.chain(), this.codes.me.chain()].filter((chain) => chain.links.length > 0);
   }
 
   private configure(): void {
@@ -345,36 +340,4 @@ function meet(): { program: string; file: string } | undefined {
     shipped = file && existsSync(file) ? { program: process.execPath, file } : null;
   }
   return shipped ?? undefined;
-}
-
-/** An incoming tunnel whose first frame was read already: it hands that frame and every later one to the handshake. */
-class HeldSocket implements SocketLike {
-  private readonly inner: SocketLike;
-  private readonly listeners: Array<(data: Uint8Array, isText: boolean) => void> = [];
-  private queue: Array<[Uint8Array, boolean]> = [];
-  private started = false;
-
-  constructor(inner: SocketLike) { this.inner = inner; }
-
-  start(data: Uint8Array, isText: boolean): void {
-    this.queue.push([data, isText]);
-    this.started = true;
-    this.inner.onMessage((more, text) => this.deliver(more, text));
-  }
-
-  private deliver(data: Uint8Array, isText: boolean): void {
-    if (!this.listeners.length) { this.queue.push([data, isText]); return; }
-    for (const listener of this.listeners) listener(data, isText);
-  }
-
-  send(data: Uint8Array | string): void { this.inner.send(data); }
-  close(code?: number, reason?: string): void { this.inner.close(code, reason); }
-  onClose(listener: (code?: number) => void): void { this.inner.onClose(listener); }
-  onMessage(listener: (data: Uint8Array, isText: boolean) => void): void {
-    this.listeners.push(listener);
-    if (!this.started) return;
-    const queued = this.queue;
-    this.queue = [];
-    for (const [data, isText] of queued) listener(data, isText);
-  }
 }
