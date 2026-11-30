@@ -4,7 +4,7 @@
 // a skill or rule, a file, a chat message, a task, an agent's instructions, a command line – arrives as its handle
 // `secret://<id>` instead (tools/registry.ts). A value the vault does not know yet is the agent's to save first
 // (secrets.save, browser.save_secret – the agent guidance says so); from then on the redactor knows it.
-// A tool's vault arguments (tools/registry.ts VAULT_ARGS – secrets.save's value) are left as given: they go straight
+// A tool's vault arguments (its own vaultArgs, tools/types.ts – secrets.save's value) are left as given: they go straight
 // into the vault, so a new value that merely contains a stored one is saved as typed, never with a handle inside.
 // Owns: that deep redaction of tool arguments. Never: changes a non-string, drops an argument, or reads a value.
 

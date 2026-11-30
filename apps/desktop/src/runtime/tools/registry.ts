@@ -6,43 +6,44 @@
 // (run, call id): a resend while it runs gets its result, one cut off before its result is told so → run here, on a
 // linked PC or in another company on this PC → cut and redact (outputs.ts) → journal (journal.ts). Each call with an id
 // is reported to the turn's tool boundary (onCall). A call that could not reach a linked PC wakes the agent once that
-// PC is back (devices/back-wake.ts). A call refused before it runs (unknown tool, one that cannot work here, invalid
-// arguments, a placement or tools.call shape that does not fit) is journaled as a failed call with its reason; its
-// arguments go into the journal only for a tool I can name: the keys its schema declares, under its own HIDDEN_ARGS,
-// and none of a tool with HIDDEN_ARGS whose arguments were refused (journalable).
+// PC is back (devices/back-wake.ts). The same path takes a guest's call (callAsGuest, Einfach-Runde 2 point 24): one a
+// linked PC or another company on this PC sends for its agent, run here for that agent in its guest run (tools/guest.ts:
+// who, which run, what it may run, its gate first, what goes back). A call refused before it runs (unknown tool, one
+// that cannot work here, invalid arguments, a placement or tools.call shape that does not fit) is journaled as a failed
+// call with its reason – a guest's is thrown as well, so its caller knows nothing ran; its
+// arguments go into the journal only for a tool I can name: the keys its schema declares, its hidden ones masked
+// (journal.ts hiddenArgs), and none of a tool with hidden arguments whose arguments were refused (journalable).
 // Every tool is reachable in every mode (KI-Runde 17.11.2026: 16 of 17 agents could not reach phone.*): the mode chooses
-// only the core set an engine holds directly (core-sets.ts) and its text. A tool that cannot work here is not listed –
-// phone.* while no app phone is linked (phone/linked.ts) and adb is not installed on this PC (phone/adb.ts installed();
-// with adb, phone.* says itself when no phone is on the cable; a mode that names phone.* keeps it, for setting adb up).
-// The gate follows no cable, so the offer changes only when a phone is paired or unpaired or adb is installed.
-// 21.11.2026: feedback.report exists only in Trust AI mode (feedback/service.ts feedbackOpen) – in Secure mode it is in no offer.
+// only the core set an engine holds directly (core-sets.ts) and its text. A tool that cannot work here is not listed: what
+// it needs here is its own worksWhen (phone.*: a linked phone or adb, phone/linked.ts; feedback.report: Trust AI mode),
+// read once per offer; a mode that names such a tool keeps it where it says so (setting adb up). Every fact the registry
+// reads – needs, hidden and vault arguments, worksWhen – stands on the tool (Einfach-Runde 2, point 12), never in a name list.
 // Sicher-Runde 19.11.2026: before a call runs here or goes to another company of this PC, the security gate
 // (security/tool-gate.ts) – open, my refusal, or an approval request the call waits for (≤ 2 min); a refused call is
 // journaled like any refusal. The receiving PC or company gates the call again with its own settings – a linked PC older
 // than the first version that does (tool-gate.ts peerGates, REVIEW-2 4) does not, so this PC gates it before it goes. A closed tool stays offered.
-// Never: retries external effects, puts secret values or HIDDEN_ARGS into outputs or the journal, or forwards a call
+// Never: retries external effects, puts secret values or hidden arguments into outputs or the journal, or forwards a call
 // to a revoked, unknown or non-PC device.
 
+import { randomUUID } from 'node:crypto';
 import type { RuntimeServices, ToolRegistry } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import type { ActionDescription, ToolContext, ToolDef, ToolOutput, ToolSpec } from './types.ts';
+import type { ActionDescription, Guest, GuestCall, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure } from './types.ts';
+import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { callCompany } from '../root/companies.ts';
 import { coerce, validate } from './validate.ts';
-import { finalizeOutput, preview } from './outputs.ts';
-import { cachedResult, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
+import { finalizeOutput, preview, redactOutput } from './outputs.ts';
+import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
 import { CALL_TOOL, coreNames } from './core-sets.ts';
 import { noteLearned } from './learned.ts';
-import { PHONE_FAMILY, callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
+import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
-import { linkedPhones } from '../phone/linked.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall, peerGates } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
-import { FEEDBACK_TOOL } from './builtin/feedback.ts';
-import { feedbackOpen } from '../feedback/service.ts'; // 21.11.2026: Trust AI mode only
 import '../contracts/vectors.ts';
 
 export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
@@ -72,12 +73,6 @@ export function matchesPatterns(name: string, patterns: string[] | undefined): b
   }
   return allowed;
 }
-
-/** Arguments the journal never shows (a phone's pairing code is a one-time secret; a secret's value). */
-export const HIDDEN_ARGS: ReadonlyMap<string, readonly string[]> = new Map([['phone.pair', ['code']], ['decide', ['context']], ['secrets.save', ['value']]]);
-
-/** Arguments that go straight into the vault: the leak guard (secrets/guard.ts) leaves them as given. */
-export const VAULT_ARGS: ReadonlyMap<string, readonly string[]> = new Map([['secrets.save', ['value']]]);
 
 const WITHHELD_RESULT = 'The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
 const CUT_OFF = 'This call already started earlier, but no result was recorded (it was probably cut off), so whether it had an effect is unknown. I check that before doing it again.';
@@ -109,34 +104,26 @@ export class Registry implements ToolRegistry {
     return [...this.tools.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }
 
-  /** Is `tool` offered in `mode`? (Same rule for the offer and for calls: every tool that can work here.)
-   *  `phoneCanWork`: one answer for a whole offer – the phone gate reads the devices once per specsFor, not per phone tool. */
-  allowed(tool: ToolDef, _agent: Agent, mode: ModeInfo, phoneCanWork: () => boolean = () => this.phoneCanWork()): boolean {
+  /** Is `tool` offered in `mode`? (Same rule for the offer and for calls: every tool that can work here – its worksWhen.)
+   *  `works`: one answer per worksWhen for a whole offer – phone.* reads the devices once per specsFor, not per phone tool. */
+  allowed(tool: ToolDef, _agent: Agent, mode: ModeInfo, works: (when: WorksWhen) => boolean = (when) => this.works(when)): boolean {
     if (tool.modes && !tool.modes.includes(mode.key)) return false;
-    if (tool.name.startsWith(PHONE_FAMILY)) return phoneCanWork() || (mode.tools ?? []).some((pattern) => pattern !== '*' && matchesPatterns(tool.name, [pattern]));
-    if (tool.name === FEEDBACK_TOOL) return this.feedbackOpen();
-    return true;
+    const when = tool.worksWhen;
+    if (!when || works(when)) return true;
+    return when.named === true && (mode.tools ?? []).some((pattern) => pattern !== '*' && matchesPatterns(tool.name, [pattern]));
   }
 
-  /** feedback.report: this company runs in Trust AI mode. */
-  private feedbackOpen(): boolean {
-    try { return feedbackOpen(this.options.services()); } catch { return false; }
-  }
-
-  /** phone.* can work here: an app phone is linked to this company (phone/linked.ts) or adb is installed on this PC. */
-  private phoneCanWork(): boolean {
-    try {
-      const services = this.options.services();
-      return services.phones?.adbInstalled?.() === true || linkedPhones(services).some((phone) => phone.via === 'app');
-    } catch { return false; }
+  /** What a tool needs here holds now (one it cannot read does not). */
+  private works(when: WorksWhen): boolean {
+    try { return when.here(this.options.services()); } catch { return false; }
   }
 
   /** B-080: the same tools for every engine (`_engine` names the caller; its direct offer is offerFor's core set). */
   specsFor(agent: Agent, mode: ModeInfo, _engine?: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
-    let linked: boolean | undefined; // one devices read for the whole offer, however many phone tools are registered
-    const phoneCanWork = () => (linked ??= this.phoneCanWork());
+    const read = new Map<WorksWhen, boolean>(); // one read per condition for the whole offer, however many tools share it
+    const works = (when: WorksWhen) => { let holds = read.get(when); if (holds === undefined) read.set(when, holds = this.works(when)); return holds; };
     return this.all()
-      .filter((tool) => this.allowed(tool, agent, mode, phoneCanWork))
+      .filter((tool) => this.allowed(tool, agent, mode, works))
       .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   }
 
@@ -150,17 +137,46 @@ export class Registry implements ToolRegistry {
   /** `company`: tools.call's own `company` (B-075), apart from the target's arguments. */
   async call(name: string, args: unknown, base: Omit<ToolContext, 'services'>, callId: string, company?: unknown): Promise<ToolOutput> {
     if (name === CALL_TOOL) return this.callThrough(args, base, callId); // B-049 F4
+    return this.pipeline(name, args, base, callId, { company });
+  }
+
+  /**
+   * Einfach-Runde 2, point 24: a call that a linked PC (devices/tools.ts) or another company on this PC
+   * (builtin/companies.ts) sends for one of its agents – the same pipeline as call(), for that agent, in its guest run,
+   * with the guest's admission and gate (tools/guest.ts). A refusal before the tool runs is journaled and thrown.
+   */
+  async callAsGuest(call: GuestCall, guest: Guest, signal: AbortSignal): Promise<ToolOutput> {
+    const services = this.options.services();
+    const base = guestContext(services, call, guest, signal);
+    const callId = call.callId?.trim() || `g${randomUUID()}`; // an older caller sends none: journaled all the same, never a resend match
+    services.log.info('guest tool call', { kind: guest.kind, from: guest.id, tool: call.name, agentId: call.agentId, runId: call.runId, guestRun: base.runId });
+    const admitted = admit(services, this.tools.get(call.name), call, guest);
+    if ('error' in admitted) {
+      this.refuse(services, base, call.name, call.args, callId, admitted.error);
+      throw new WorkforceError('bad_request', admitted.error);
+    }
+    return forGuest(await this.pipeline(call.name, admitted.args, base, callId, { guest }), guest);
+  }
+
+  /** The one call path (see the file header): a call of this runtime's agent, or a guest's (`guest`: never placed elsewhere). */
+  private async pipeline(name: string, args: unknown, base: Omit<ToolContext, 'services'>, callId: string, through: { company?: unknown; guest?: Guest }): Promise<ToolOutput> {
+    const { company, guest } = through;
     const services = this.options.services();
     const ctx: ToolContext = { ...base, services, callId: callId || undefined }; // a nested call never inherits its caller's id
     const tool = this.tools.get(name);
-    const refuse = (reason: string, argsRefused = false) => this.refuse(services, base, name, args, callId, reason, argsRefused);
+    let refusal: 'bad_request' | 'forbidden' = 'bad_request'; // a guest hears a refusal as one: nothing ran (a gate's is 'forbidden')
+    const refuse = (reason: string, argsRefused = false): ToolOutput => {
+      const output = this.refuse(services, base, name, args, callId, reason, argsRefused);
+      if (guest) throw new WorkforceError(refusal, reason);
+      return output;
+    };
     if (!tool) return refuse(`Unknown tool "${name}". tools.find lists what I can use here.`);
 
     let mode: ModeInfo | undefined;
     try { mode = services.modes.get(ctx.mode); } catch { mode = undefined; }
     if (mode && !this.allowed(tool, ctx.agent, mode)) return refuse(cannotWork(name, tool));
 
-    const placedIn = placeCompany(services, tool, args, company); // B-075: `company` – another company of this PC runs it
+    const placedIn = guest ? { input: args } : placeCompany(services, tool, args, company); // B-075: `company` – another company of this PC runs it; a guest's never travels on
     if ('error' in placedIn) return refuse(placedIn.error);
     const given = coerce(placedIn.input, tool.inputSchema); // B-080: "2" where a number fits, an enum value in another case
     const errors = validate(given, tool.inputSchema);
@@ -172,7 +188,7 @@ export class Registry implements ToolRegistry {
     const placed: ReturnType<typeof place> = placedIn.target ? { input: fields } : place(services, tool, fields, ctx); // in another company, that one places it
     if ('error' in placed) return refuse(placed.error);
     const { target } = placed;
-    const input = withoutSecretValues(services.secrets, placed.input, VAULT_ARGS.get(name)); // owner 29.10.2026 (secrets/guard.ts)
+    const input = withoutSecretValues(services.secrets, placed.input, tool.vaultArgs); // owner 29.10.2026 (secrets/guard.ts)
 
     // Idempotency: the same (run, call id) never executes twice (engine retries, reconnects): a
     // resend while it runs gets its result; one whose result was never journaled is told so.
@@ -199,8 +215,11 @@ export class Registry implements ToolRegistry {
     if (placedIn.target) action = inCompany(action, placedIn.target); // judged external there: its effect is that company's
 
     // The turn's tool boundary follows this call under its id from here (a resend above is the same call).
-    const report = (on: boolean) => { if (callId) { try { this.options.onCall?.({ agentId: ctx.agent.id, runId: ctx.runId, callId }, on); } catch { /* bookkeeping only */ } } };
+    const report = (on: boolean) => { if (callId && !guest) { try { this.options.onCall?.({ agentId: ctx.agent.id, runId: ctx.runId, callId }, on); } catch { /* bookkeeping only */ } } }; // a guest's call is no turn here
     report(true);
+    refusal = 'forbidden'; // from here a refusal is a gate's
+    const unwelcome = guest && await guestGate(services, tool, input, asked, ctx, guest); // point 24: what a guest passes first (tools/guest.ts)
+    if (unwelcome) return refuse(unwelcome);
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings), and here when that PC runs a version that does not gate yet; a call into another company of this
     // PC passes this company's gate for its own agent here and that company's gate there (devices/tools.ts, builtin/companies.ts).
@@ -208,7 +227,7 @@ export class Registry implements ToolRegistry {
       const refused = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
       if (refused) { report(false); return refuse(refused); }
     }
-    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target }, callId, idemKey, target?.name);
+    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest }, callId, idemKey, target?.name);
     this.running.set(idemKey, call);
     try { return await call; } finally { this.running.delete(idemKey); report(false); }
   }
@@ -247,42 +266,46 @@ export class Registry implements ToolRegistry {
 
   /**
    * The arguments the journal may show for a refused call: of a registered tool (a tools.call unwrapped to its target
-   * first), the keys its schema declares, under its own HIDDEN_ARGS. Nothing else is written – no tool I cannot name, no
-   * key the schema does not know, nothing of a tool with HIDDEN_ARGS whose arguments were refused: a password on its way
-   * into the vault under a wrong key is not stored yet, so no redactor would know it. The reason line says what happened.
+   * first), the keys its schema declares, its hidden ones masked. Nothing else is written – no tool I cannot name, no
+   * key the schema does not know, nothing of a tool with hidden arguments whose arguments were refused: a password on its
+   * way into the vault under a wrong key is not stored yet, so no redactor would know it. The reason line says what happened.
    */
   private journalable(name: string, args: unknown, argsRefused: boolean): Record<string, unknown> {
     const target = name === CALL_TOOL ? callTarget(args) : { name, args };
     if ('error' in target) return {};
     const tool = this.tools.get(target.name);
     if (!tool || !isRecord(target.args)) return {};
-    const hidden = HIDDEN_ARGS.get(tool.name);
+    const hidden = hiddenArgs(tool);
     if (hidden && argsRefused) return {};
     const declared = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : {};
     return journalArgs(Object.fromEntries(Object.entries(target.args).filter(([key]) => Object.hasOwn(declared, key))), hidden);
   }
 
-  /** run → journal, for a call id that has not started before. */
-  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
-    const { tool, args: input, action, ctx, company } = call;
+  /** run → journal, for a call id that has not started before. A guest's output is redacted, never cut (its caller cuts
+   *  and keeps a long one on its own PC), and a throw goes back to it as it is once journaled here (its caller reads it). */
+  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
+    const { tool, args: input, action, ctx, company, guest } = call;
     const name = tool.name;
     // Summaries are redacted too: a tool may echo a filled value.
-    const callData = { callId, args: preview(services.secrets, journalArgs(input, HIDDEN_ARGS.get(name))), summary: preview(services.secrets, action.summary), category: tool.category, ...(device ? { device } : {}) };
+    const callData = { callId, args: preview(services.secrets, journalArgs(input, hiddenArgs(tool))), summary: preview(services.secrets, action.summary), category: tool.category, ...(device ? { device } : {}) };
     const callItem = safeItem(services, ctx.runId, { kind: 'tool_call', name, data: callData, effectStatus: action.external ? 'pending' : 'none', idemKey });
     const started = Date.now();
     let output: ToolOutput;
+    let thrown: unknown;
     try {
       output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, ctx);
     } catch (error) {
+      thrown = error;
       // A throw after an external call started may still have had an effect: never retry blindly.
-      output = { ...failure(toErrorData(error).message + backLater(ctx, error)), effect: action.external ? { status: 'unknown' } : undefined };
+      output = { ...failure(toErrorData(error).message + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
     }
-    const { output: finalOutput, blobIds } = await finalizeOutput(output, services, name);
+    const { output: finalOutput, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
     if (callItem && action.external) {
       const status = finalOutput.effect?.status ?? (finalOutput.isError ? 'failed' : 'confirmed');
       safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
     }
     journalResult(services, ctx.runId, name, callId, idemKey, finalOutput, blobIds);
+    if (guest && thrown !== undefined) throw thrown;
     return finalOutput;
   }
 
@@ -294,7 +317,7 @@ export class Registry implements ToolRegistry {
     let result: unknown;
     try {
       result = await ctx.services.devices.call(ctx.deviceId!, 'tools.call', {
-        name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId,
+        name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, // point 24: a resend gets its result there
         conversationId: ctx.conversationId, taskId: ctx.taskId, mode: ctx.mode,
       }, ctx.signal);
     } catch (error) {
@@ -331,7 +354,7 @@ async function forward(company: CompanyTarget, tool: ToolDef, input: Record<stri
   let result: unknown;
   try {
     result = await callCompany(company.dir, 'companies.tool', {
-      name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, mode: ctx.mode, from: company.from,
+      name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, mode: ctx.mode, from: company.from,
     }, { signal: ctx.signal });
   } catch (error) {
     if (!nothingRan(error)) throw error;

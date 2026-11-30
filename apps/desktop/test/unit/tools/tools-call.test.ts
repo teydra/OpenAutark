@@ -23,6 +23,7 @@ import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.t
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
 import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
+import { PHONE_LINKED } from '../../../src/runtime/phone/linked.ts';
 
 /** A call that hangs must fail the test, never hang the run (B-050 log). */
 const BOUNDED = { timeout: 10_000 };
@@ -53,7 +54,7 @@ function rig(engine?: { ownTools: boolean; dynamicTools: boolean }) {
   // 'think' like the real chat.read (tools/builtin/chat.ts).
   registry.register(tool('chat.read', 'think', { description: 'Post a message into a chat you are a member of.' }));
   registry.register(tool('computer.click', 'device', { description: 'Click at a point on the screen.', requires: 'device' }));
-  registry.register(tool('phone.say', 'device', { description: 'Asks the person for a moment of their phone.', requires: 'device' }));
+  registry.register(tool('phone.say', 'device', { description: 'Asks the person for a moment of their phone.', requires: 'device', worksWhen: PHONE_LINKED })); // like every phone tool (phone/tools.ts)
   registry.register(tool('files.write', 'write_local', { description: 'Create or overwrite a text file.' }));
   runs.start({ id: 'run_1', agentId: 'ag_tom', conversationId: h.chat.id, trigger: 'message' });
   const base: Omit<ToolContext, 'services'> = { agent: h.org.require('ag_tom'), runId: 'run_1', conversationId: h.chat.id, mode: 'general', signal: new AbortController().signal, status: () => {} };

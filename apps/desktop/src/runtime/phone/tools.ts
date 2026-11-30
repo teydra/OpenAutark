@@ -9,6 +9,8 @@
 // the app and answers with one tap.
 // KI-Runde 17.11.2026: each description opens with what the prompt's one-line list must carry – phone.say the ask,
 // phone.key the app phone's keys with notifications (what just arrived, an SMS code), phone.ui_tree that it reads the screen.
+// Each tool carries its facts: phone.pair hides its code from the journal, and every phone tool works only while a phone
+// is linked or adb is on this PC (phone/linked.ts PHONE_LINKED).
 // Owns: schemas, summaries, output formatting. Never: repeats a pairing code in a summary or an output.
 
 import type { ToolContext, ToolDef } from '../tools/types.ts';
@@ -21,6 +23,7 @@ import { typedText } from '../secrets/handles.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 import { FIELD_MAX } from './app-driver.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
+import { PHONE_LINKED } from './linked.ts';
 
 type Phone = PhoneDriver & PhoneWireless;
 
@@ -69,6 +72,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
     category: 'device', remote: true, requires: 'device',
     needs: { gate: 'phone' },
+    hideArgs: ['code'], // a one-time secret: never in the journal
     // A pairing leaves a lasting trust on the phone that only the phone can undo.
     describe: (args, ctx) => phone(`Pair the Android phone at ${short(args.address)} with ${where(ctx)}`, ctx, false),
     async run(args, ctx) {
@@ -259,5 +263,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  return [devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say];
+  // Every phone tool works only while a phone is linked or adb is here (phone/linked.ts PHONE_LINKED).
+  return [devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED }));
 }

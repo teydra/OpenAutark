@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts';
+import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { CLOSED_GUARD, withGuardConfig, type HelperClient } from '../../../src/runtime/computer/helper.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
@@ -31,7 +32,9 @@ function receiving(mode: 'secure' | 'trust' = 'secure') {
     describe: (args) => ({ summary: `Read ${String((args as { path: string }).path)}`, external: false }),
     run: async () => { ran++; return { content: [{ type: 'text', text: 'the text' }] }; },
   };
-  services.tools = { get: (name: string) => (name === read.name ? read : undefined) } as unknown as RuntimeServices['tools'];
+  const registry = new Registry({ services: () => services }); // point 24: both receivers go through the registry's guest door
+  registry.register(read);
+  services.tools = registry;
   return { ...h, services, ran: () => ran };
 }
 

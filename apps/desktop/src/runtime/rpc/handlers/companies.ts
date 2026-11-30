@@ -93,10 +93,10 @@ export function register(table: HandlerTable): void {
   });
   table.add('companies.tool', 'setup', async (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['name', 'args', 'agentId', 'agentName', 'runId', 'mode', 'from']);
+    onlyKeys(o, ['name', 'args', 'agentId', 'agentName', 'runId', 'callId', 'mode', 'from']);
     const call = {
       name: text(o, 'name', { max: 120 }), args: optObj(o, 'args') ?? {}, agentId: text(o, 'agentId', { max: 200 }), agentName: optText(o, 'agentName', { max: 200 }),
-      runId: text(o, 'runId', { max: 200 }), mode: optText(o, 'mode', { max: 200 }), from: optText(o, 'from', { max: 200 }),
+      runId: text(o, 'runId', { max: 200 }), callId: optText(o, 'callId', { max: 200 }), mode: optText(o, 'mode', { max: 200 }), from: optText(o, 'from', { max: 200 }),
     };
     return runCompanyTool(ctx.services, call, ctx.signal);
   });

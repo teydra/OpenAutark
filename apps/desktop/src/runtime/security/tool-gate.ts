@@ -1,7 +1,7 @@
 // An Autark tool call's pass through the security gate – called where a call runs: tools/registry.ts for this company's
-// agents on this PC (and, for a call into another company of this PC, as this company's gate for its own agent),
-// devices/tools.ts for a linked PC's call and tools/builtin/companies.ts for another company's call (the caller's agent,
-// this company's settings). What a call needs comes from the tool's own declaration (ToolDef.needs, security/needs.ts;
+// agents on this PC (and, for a call into another company of this PC, as this company's gate for its own agent), and the
+// same for a linked PC's or another company's call it runs here as a guest (callAsGuest: the caller's agent, this
+// company's settings). What a call needs comes from the tool's own declaration (ToolDef.needs, security/needs.ts;
 // a tool without one gets its category's default): its switch – with the site a web step reaches or the app a computer
 // step acts on –, the files it names (a declared file argument the switch itself is about is that switch's file: files.read
 // reads its path, a search without one reaches the home folder), and what depends on the call. For every tool alike: a
@@ -159,14 +159,11 @@ function personName(ctx: ToolContext): string {
 }
 
 /**
- * The receiving side of a forwarded call (a linked PC's, devices/tools.ts; another company's, builtin/companies.ts): the
- * gate of this runtime for the calling agent before the tool runs. Throws 'forbidden' with my text – it travels back to
- * the caller as the call's refusal (nothing ran). A forwarded call always names an agent, never the person or the system.
+ * The receiving side of a forwarded call (a linked PC's or another company's: tools/registry.ts callAsGuest, tools/guest.ts):
+ * it always names one of the guest's agents, never the person or the system – throws 'forbidden' with my text, which
+ * travels back as the call's refusal (nothing ran). The registry then gates it like every call, for that agent, with this
+ * runtime's settings (gateToolCall).
  */
-export async function gateForwarded(tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): Promise<void> {
-  if (ctx.agent.id === HUMAN_ID || ctx.agent.id === SYSTEM_ID) throw new WorkforceError('forbidden', 'A call from another PC or company runs for one of its agents, so it names that agent.');
-  let action: ActionDescription = { summary: tool.name, external: false };
-  try { if (tool.describe) action = tool.describe(args, ctx); } catch { /* the tool's name says what it is */ }
-  const refused = await gateToolCall(ctx.services.security, tool, args, action, ctx);
-  if (refused) throw new WorkforceError('forbidden', refused);
+export function gateForwarded(agentId: string): void {
+  if (agentId === HUMAN_ID || agentId === SYSTEM_ID) throw new WorkforceError('forbidden', 'A call from another PC or company runs for one of its agents, so it names that agent.');
 }

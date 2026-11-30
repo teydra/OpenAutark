@@ -846,8 +846,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   from `companies.list`; `tools.call` takes it beside name and args, and a tool's own `company` argument stays its own):
   the registry forwards it runtime to runtime – loopback `POST /rpc` `companies.tool` with the owner token from that
   company's `runtime.json`, main not in the path. The calling run journals "<summary> in <company>" as an external
-  effect, and the result starts with "In <company>:". The target runs it like its own agent's call (`runCompanyTool`: a
-  stand-in "<name> (<company>)", its secret values masked in what goes back, no journal there) and refuses
+  effect, and the result starts with "In <company>:". The target runs it like its own agent's call through the
+  registry's guest door (Einfach-Runde 2, point 24: `runCompanyTool` → `registry.callAsGuest`, `tools/guest.ts` – the same
+  pipeline as a linked PC's `tools.call`: a stand-in "<name> (<company>)", mode, coerced arguments, its secret values
+  masked in what goes back, journaled there in one guest run per caller run, written `done` and never `running`, its
+  idempotency key that run and the caller's call id) and refuses
   where the person is an employee (`forbidden`) and, as a bad request, `tools.find`/`tools.call` and any device but
   this PC. A company that
   does not run is not started for an agent: nothing runs, and the call says so.
@@ -1704,8 +1707,10 @@ or judgment step.
 **Every tool is in reach from every mode** (KI-Runde 17.11.2026, B-092; measured: 16 of 17 agents could not reach
 `phone.*`, `tools.find` answered phone questions with mail tools, 587 chat lines went out through a shell): the mode chooses
 only the core set an engine holds directly (`core-sets.ts`) and its text; `tools.call` reaches every registered tool that can
-work here (`EVERY_MODE` and `ToolDef.anyMode` are gone). A tool that cannot work here is not listed: `phone.*` while no app
-phone is linked (`phone/linked.ts`) and adb is not installed on this PC (`phone/adb.ts installed()`; with adb and no phone on
+work here (`EVERY_MODE` and `ToolDef.anyMode` are gone). A tool that cannot work here is not listed – what it needs here is
+its own `ToolDef.worksWhen` (Einfach-Runde 2, point 12: a tool's facts – needs, `hideArgs`, `vaultArgs`, `worksWhen` – stand
+on the tool, never in a list of names): `phone.*` while no app
+phone is linked (`phone/linked.ts PHONE_LINKED`) and adb is not installed on this PC (`phone/adb.ts installed()`; with adb and no phone on
 the cable the driver says so; a mode that names `phone.*` keeps it, for setting adb up; no tracking process – a change in
 the attached ADB phones seen when adb runs anyway re-announces this PC's caps); the vector tools are offered with or
 without an embedding model (Quests-Runde 20.11.2026, §5.3). "My environment now" names the linked
@@ -1715,7 +1720,7 @@ family's keywords include sms, code, notification, authenticator, 2fa, otp) and 
 More-tools section opens with one line on how a dotted name is called on this engine (Claude Code: `mcp__workforce__` with
 the dots as two underscores, or `tools.call`; Codex, ACP and HTTP: the plain wire form). A call refused before it runs is
 journaled as a failed call with its reason – its arguments only for a tool the registry can name, only the keys its schema
-declares, minus `HIDDEN_ARGS`, and none of a tool with hidden arguments whose arguments were refused. Tool texts changed
+declares, its hidden ones masked (`journal.ts hiddenArgs`: its `hideArgs` and `vaultArgs`), and none of a tool with hidden arguments whose arguments were refused. Tool texts changed
 with it: `phone.say` opens with the ask, `phone.key` names the app phone's keys and that `notifications` shows what just
 arrived, `agents.split_tell` says a note wakes the origin for a whole turn, `computer.wait` and `computer.batch` exist and
 `ui_tree` passes its max through (up to 100) with how to get the rest; `media.speak` logs its error and hands it to the agent,
@@ -1859,7 +1864,7 @@ own mode – Settings › Security heads "This PC – <name>". An agent works un
 moved agent reads the new PC's rules in its prompt. The topic texts below stay company-wide (they travel as files).
 **`security.otherPcs`** (both modes, `yes` | `ask` | `no`, no schema default – absent = yes, so the first start never
 reads it as a disk edit, `keepSecurity`): what agents on other PCs get here. `devices/other-pcs.ts gateOtherPcs` is the
-one check for every way in – a forwarded `tools.call` (`devices/tools.ts`, before `gateForwarded`), incoming files
+one check for every way in – a forwarded `tools.call` (`devices/tools.ts` → `registry.callAsGuest`, `tools/guest.ts`), incoming files
 (`files.put`), remote paths (`devices/sync/paths.ts RemotePaths.gate`); the person never, an agent that runs on this PC
 passes; `no` refuses naming the PC, `ask` is an approval request of capability `otherPcs`; one fact line in the prompt
 only when it is not yes. Gate texts name the PC ("… is closed on Tower"); the approval to-do names it too, and an answer
@@ -3219,7 +3224,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | RPC | contract `shared/api/*`, server `runtime/rpc/server.ts`, scopes `rpc/scopes.ts`, handlers `rpc/handlers/*`, extras `rpc/extras.ts`; client `ui/lib/rpc.ts` |
 | HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts` incl. `/ui-hashes.json`), `runtime/pwa/*` (`pair-code.ts` the 6-digit code, `urls.ts`), `ui/pwa/*`, `ui/hosted/*` (`ui-hashes.ts` the file check), `shared/model/ui-hashes.ts` |
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
-| Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
+| Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool` → `runtime/tools/guest.ts`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
 | Bridges (one-time, named by release) | `runtime/bridge/*` (`secure-web-1125.ts`) |
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |

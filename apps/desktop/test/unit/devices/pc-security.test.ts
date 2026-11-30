@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
+import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
 import { deviceLoad, loadIn } from '../../../src/runtime/devices/load.ts';
 import { syncedSettings, SettingsSync, type SettingsMessage } from '../../../src/runtime/devices/sync/settings.ts';
@@ -68,7 +69,9 @@ function receiving(mode: 'secure' | 'trust', otherPcs?: 'yes' | 'ask' | 'no') {
     describe: (args) => ({ summary: `Read ${String((args as { path: string }).path)}`, external: false }),
     run: async () => { ran++; return { content: [{ type: 'text', text: 'the text' }] }; },
   };
-  services.tools = { get: (name: string) => (name === read.name ? read : undefined) } as unknown as RuntimeServices['tools'];
+  const registry = new Registry({ services: () => services }); // point 24: a linked PC's call goes through the registry's guest door
+  registry.register(read);
+  services.tools = registry;
   const call = (agentId = 'ag_far') => runRemoteTool(services, { name: 'files.read', args: { path: path.join(WORKSPACE, 'notes.md') }, agentId, agentName: 'Lena', runId: 'run_far', mode: 'general' }, 'dev_tower', new AbortController().signal);
   return { ...h, services, call, ran: () => ran };
 }

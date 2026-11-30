@@ -4,12 +4,15 @@
 // refused outside computer mode while a phone hung on the cable). What hangs off this PC comes from the driver itself
 // (services.phones.here, contracts/phones.ts), what hangs off another PC from that PC's caps (devices/tools.ts
 // localCaps) – `pc` names it while it is not this one, and phone.* then runs there with `device: <that PC>`.
-// The registry offers phone.* while an app phone is linked or adb is on this PC (tools/registry.ts), "My environment now" names them
-// (context/environment.ts phonesLine) and devices.list lists them (devices/list-tool.ts).
-// Owns: that list. Never: reaches a phone, names a revoked one, or reads the caps of a PC that is offline (its last caps
-// would keep a phone it no longer holds).
+// phone.* works while an app phone is linked or adb is on this PC (PHONE_LINKED, every phone tool's worksWhen – the registry
+// offers it then, tools/registry.ts; with adb, phone.* says itself when no phone is on the cable; a mode that names phone.*
+// keeps it, for setting adb up; the offer follows no cable, so it changes only when a phone is paired or unpaired or adb is
+// installed), "My environment now" names them (context/environment.ts phonesLine) and devices.list lists them (devices/list-tool.ts).
+// Owns: that list and PHONE_LINKED. Never: reaches a phone, names a revoked one, or reads the caps of a PC that is offline
+// (its last caps would keep a phone it no longer holds).
 
 import type { RuntimeServices } from '../contracts.ts';
+import type { WorksWhen } from '../tools/types.ts';
 import '../contracts/phones.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { relayPhone } from '../devices/rendezvous/phone.ts';
@@ -35,3 +38,10 @@ export function linkedPhones(services: Pick<RuntimeServices, 'db' | 'devices' | 
   ];
   return [...app, ...adb];
 }
+
+/** What every phone.* tool needs here: an app phone linked to this company, or adb installed on this PC (phone/adb.ts installed()). */
+export const PHONE_LINKED: WorksWhen & Required<Pick<WorksWhen, 'why'>> = Object.freeze({
+  here: (services: RuntimeServices) => services.phones?.adbInstalled?.() === true || linkedPhones(services).some((phone) => phone.via === 'app'),
+  why: (name: string) => `${name} needs a linked phone or adb on this PC, and neither is here: the person links theirs with the Autark app (skill phone-access); adb is set up by an agent in computer mode (skill phone-adb).`,
+  named: true as const,
+});

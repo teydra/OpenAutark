@@ -2,7 +2,7 @@
 // A notification channel gets the notification's id, the same on every one of the owner's PCs that pushes it.
 // Owns: interface shapes only. Keep methods few and meaningful; add, never silently change.
 
-import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
+import type { Guest, GuestCall, ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo } from '../../shared/model/security.ts';
@@ -80,6 +80,9 @@ export interface ToolRegistry {
   get(name: string): ToolDef | undefined;
   /** Validates args, executes (locally or on a device), journals the call. */
   call(name: string, args: unknown, ctx: Omit<ToolContext, 'services'>, callId: string): Promise<ToolOutput>;
+  /** Einfach-Runde 2, point 24 (addition; optional so simple fakes stay valid): a call another PC or company sends for one of
+   *  its agents, through the same pipeline as call() with the guest gate (tools/guest.ts); a refusal before it runs throws. */
+  callAsGuest?(call: GuestCall, guest: Guest, signal: AbortSignal): Promise<ToolOutput>;
 }
 
 export interface McpHub {
@@ -142,6 +145,9 @@ export interface NotificationService {
 
 export interface RunJournal {
   start(run: Omit<Run, 'status' | 'startedAt'>): Run;
+  /** Einfach-Runde 2, point 24 (addition; optional so simple fakes stay valid): the run that journals a guest's tool calls
+   *  (tools/guest.ts) – written 'done', never 'running'; its id again returns it. */
+  guestRun?(run: Omit<Run, 'status' | 'startedAt' | 'endedAt'>): Run;
   item(runId: string, item: Omit<RunItem, 'id' | 'runId' | 'seq' | 'createdAt'>): RunItem;
   /** `data` merges into the item's data: fields given again win, fields not named are kept (the registry's settle update keeps `category`/`raised`). */
   updateItem(id: string, patch: Partial<Pick<RunItem, 'data' | 'effectStatus'>>): void;

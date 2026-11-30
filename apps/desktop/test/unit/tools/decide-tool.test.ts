@@ -16,6 +16,7 @@ import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { DECIDE_TIMEOUT_MS, STOPPED, UNSURE_HINT, UNSURE_SOURCE_HINT, decideTools } from '../../../src/runtime/tools/builtin/decide.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { cannotWork } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { PHONE_LINKED } from '../../../src/runtime/phone/linked.ts';
 import type { DecisionRequest, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
@@ -36,7 +37,7 @@ function rig() {
   registry.register(tool('files.write', 'write_local', { run: reads('files.write', 'written') }));
   registry.register(tool('web.broken', 'read', { run: async () => ({ content: [{ type: 'text', text: 'HTTP 500' }], isError: true }) }));
   registry.register(tool('files.find', 'read', { inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false }, run: reads('files.find', 'found') }));
-  registry.register(tool('phone.ui_tree', 'read', { run: reads('phone.ui_tree', 'screen') })); // no phone is linked here: it cannot work
+  registry.register(tool('phone.ui_tree', 'read', { run: reads('phone.ui_tree', 'screen'), worksWhen: PHONE_LINKED })); // no phone is linked here: it cannot work
   const services = h.services as RuntimeServices;
   services.tools = registry;
   const modes = { general: mode('general', ['*']), narrow: mode('narrow', ['chat.*']) } as Record<string, ModeInfo>;
@@ -158,7 +159,7 @@ test('sources: a write tool, an unknown tool, decide itself, one that cannot wor
   // all – a phone tool while no phone is linked – is still refused before anything runs.
   const noPhone = await decide({ ...ask, source: { tool: 'phone.ui_tree' } });
   assert.equal(noPhone.isError, true);
-  assert.equal(textOf(noPhone), `${cannotWork('phone.ui_tree')} So it cannot be a source.`, 'the registry’s own reason');
+  assert.equal(textOf(noPhone), `${cannotWork('phone.ui_tree', { worksWhen: PHONE_LINKED })} So it cannot be a source.`, 'the registry’s own reason');
   assert.deepEqual(ran, [], 'the source never ran');
   assert.match(textOf(await decide({ ...ask, source: { tool: 'files.find', args: {} } })), /^Invalid arguments for the source files\.find:\nquery: required/);
   const broken = await decide({ ...ask, source: { tool: 'web.broken' } });
