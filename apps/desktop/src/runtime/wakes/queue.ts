@@ -17,6 +17,7 @@ import type { Db } from '../db/database.ts';
 import type { Clock, Wake, WakeQueue, WakeRequest } from '../contracts.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { cleanOrigin, mailOriginKey, type Origin } from '../../shared/model/origin.ts';
+import { isRestartNote } from '../agents/restart-note.ts';
 
 type Row = Record<string, unknown>;
 
@@ -177,7 +178,7 @@ export class WakeQueueImpl implements WakeQueue {
     for (const id of ids) this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
   }
 
-  release(ids: string[], dueAt?: number, notRun = false): void {
+  release(ids: string[], dueAt?: number, notRun = false, restart?: string): void {
     const agents = new Set<string>();
     for (const id of ids) {
       const row = this.db.get<Row>('SELECT * FROM wakes WHERE id = ?', [id]);
@@ -185,8 +186,10 @@ export class WakeQueueImpl implements WakeQueue {
       const wake = toWake(row);
       this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
       // Back under its own key, merged with anything that arrived meanwhile. A wake that was claimed but not run (the
-      // dispatcher picked another group) does not spend an attempt (B-054 P9 retry budget).
-      this.requeue(notRun ? { ...wake, attempts: Math.max(0, wake.attempts - 1) } : wake, dueAt ?? wake.dueAt);
+      // dispatcher picked another group) does not spend an attempt (B-054 P9 retry budget). Einfach-Runde 2 point 3: a
+      // failed turn's wake carries one restart line – what went wrong last (an older one goes).
+      const back = restart ? { ...wake, note: withRestart(wake.note, restart) } : wake;
+      this.requeue(notRun ? { ...back, attempts: Math.max(0, back.attempts - 1) } : back, dueAt ?? wake.dueAt);
       agents.add(wake.agentId);
     }
     for (const agent of agents) this.changed(agent, dueAt);
@@ -283,6 +286,12 @@ export class WakeQueueImpl implements WakeQueue {
       try { listener({ agentId, dueAt }); } catch { /* listeners must not break writers */ }
     }
   }
+}
+
+/** `note` with `line` as its one restart line: older restart lines go – each try says only what went wrong last. */
+function withRestart(note: string | undefined, line: string): string {
+  const kept = (note ?? '').split('\n\n').filter((part) => part.trim() && !isRestartNote(part));
+  return [...kept, line].join('\n\n');
 }
 
 function joinNotes(a: string | undefined, b: string | undefined): string | undefined {

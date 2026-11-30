@@ -36,6 +36,7 @@ import type { Task, TaskStatus } from '../../shared/model/tasks.ts';
 import { QUIET_NOTE } from '../chat/quiet-pickup.ts';
 import { GROUP_NOTE } from '../chat/group-wake.ts';
 import { heldBack } from './dispatch-steer.ts';
+import { isRestartNote } from './restart-note.ts';
 
 /** Lower runs first. */
 export const REASON_RANK: Record<WakeReason, number> = {
@@ -90,8 +91,14 @@ function rankOf(reason: WakeReason): number {
 /** What a chat's plain message wakes ride along with (B-050): a colleague's result in that chat. */
 const CARRIERS: ReadonlySet<WakeReason> = new Set<WakeReason>(['child']);
 
-/** A note that keeps a message wake plain: none, or the un-addressed group line's (chat/group-wake.ts GROUP_NOTE). */
-const plainNote = (wake: Wake): boolean => !(wake.note && wake.note.trim()) || wake.note === GROUP_NOTE;
+/**
+ * A note that keeps a message wake plain: none, or the un-addressed group line's (chat/group-wake.ts GROUP_NOTE) – beside a
+ * restart line a failed turn left (Einfach-Runde 2 point 3: its wake went back; once the chat moved on, it is stale too).
+ */
+const plainNote = (wake: Wake): boolean => {
+  const own = (wake.note ?? '').split('\n\n').filter((part) => part.trim() && !isRestartNote(part)).join('\n\n');
+  return !own || own === GROUP_NOTE;
+};
 
 /** A plain message wake: a line to answer, no task and no note but the pick's (the shape isStaleMessageGroup checks). */
 const plainMessage = (wake: Wake): boolean => wake.reason === 'message' && !wake.taskId && plainNote(wake);

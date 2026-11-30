@@ -1,4 +1,4 @@
-// One re-armable timer for "the earliest next step" (agents/redelivery, day/keep-awake) – armed
+// One re-armable timer for "the earliest next step" (agents/dispatch-gate, day/keep-awake) – armed
 // for one moment at a time, never ticking. A moment
 // beyond what setTimeout holds (~24.8 days) fires early and the owner simply arms it again.
 // Owns: the one handle. Never: decides what is due (its owner recomputes on every fire).

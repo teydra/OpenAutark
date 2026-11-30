@@ -13,9 +13,8 @@
 //   → the engine-reported context window is kept with the session. A turn that cannot start
 //   (routing or preparation failed) ends as a failed run; for a task, no model or account to run
 //   on is the ownership outcome 'unavailable' and a limit 'limit' (no stall), anything else
-//   'failed' – an outage of a task leaves one quiet line per outage, no failed bubble (T06); an
-//   outage of a chat turn without a task is noted for one automatic re-delivery (B-044, redelivery.ts) – B-080 wave 3: one
-//   the platform re-delivers by itself leaves one quiet Paused line too (on its first attempt there), no red bubble.
+//   'failed'; Einfach-Runde 2 point 3: an account outage is no failure – the run is cut, no line and no bubble go to the
+//   chat, and the wake goes back (TurnOutcome.wait, dispatch-runs.ts) to run the moment an account can.
 // Einfach-Runde 29.11.2026 (owner: "wenn ein Timeout oder Fehler die KI neu startet, bekommt sie einen kurzen Text als Input"): a
 // session renewal and every failover hand the retry's input one restart line – what went wrong, where it goes on
 // (request.interruption.note, built by restart-note.ts and read by interruption-context.ts).
@@ -55,13 +54,10 @@ import { buildTurn, planTurn, routeRequest, visionUnavailable, withoutImages } f
 import { renewSession } from './session-choice.ts';
 import { canFailover, liveRoute, runAttempt, sendsTemperature } from './turn-attempt.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
-import { errorOutcome, finishTurn, saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
+import { accountOutage, errorOutcome, finishTurn, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
 import { ChatOutbox } from './chat-out.ts';
 import { SessionStore } from './sessions.ts';
 import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
-import { isOutage } from './outages.ts';
-import { outageLine, pausedLine } from './outage-line.ts';
-import { noteChatOutage } from './redelivery.ts';
 import { failoverText } from './switch-line.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
@@ -318,33 +314,29 @@ export class TurnExecutor {
   }
 
   /**
-   * Routing/preparation failed: close the run, tell the chat briefly, let ownership retry later –
-   * no model or account to run on ('unavailable') and limits are no stall of the task. A task's
-   * outage gets one quiet "Paused: … – continues by itself" line per outage instead of a failed
-   * bubble on every retry (T06); B-080 wave 3: so does a chat turn's outage the platform re-delivers by itself (the line
-   * on its first attempt there, by the agent); a setup error or any other failure keeps its bubble.
-   * The subconscious's trace was shown to nobody: it waits for the next turn on the thread.
+   * Routing/preparation failed: close the run, let ownership know – no model or account to run on ('unavailable') and
+   * limits are no stall of the task. Einfach-Runde 2 point 3 (owner 30.11.2026: it never really aborts): such an account
+   * outage is no failure – the run is cut ('interrupted'), nothing goes to the chat, and its wake goes back
+   * (TurnOutcome.wait, dispatch-runs.ts) to run the moment an account can (agents/dispatch-gate.ts). A setup error or any
+   * other failure keeps its bubble. The subconscious's trace was shown to nobody: it waits for the next turn on the thread.
    */
   private failBeforeEngine(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, error: WorkforceErrorData): TurnOutcome {
     const message = error.message;
     if (plan.trace) services.subconscious.putBack?.(plan.agent.id, plan.thread, plan.trace);
-    services.runs.finish(request.runId, { status: 'failed', endedAt: services.clock.now(), error: message });
+    const wait = waitAfter(services, plan, error);
+    const paused = wait !== undefined && accountOutage(error);
+    services.runs.finish(request.runId, { status: paused ? 'interrupted' : 'failed', endedAt: services.clock.now(), error: message });
     let messageId: string | undefined;
-    // B-044: no model or account for a chat turn – delivered again once one becomes usable (redelivery.ts); B-080 wave 3: its attempt number there.
-    const retry = !plan.task && plan.conversationId ? noteChatOutage(services, { agentId: plan.agent.id, conversationId: plan.conversationId, runId: request.runId, cursor: plan.memberCursor, error, toolCalls: 0 }) : 0;
-    const outage = isOutage(errorOutcome(error)) && (Boolean(plan.task) || retry > 0);
     const member = plan.conversationId !== undefined && isMember(services, plan.conversationId, plan.agent.id);
-    if (outage && plan.task) outageLine(services, plan.task, message, request.runId); // meta.fromRun
-    else if (outage) { if (retry === 1 && member) pausedLine(services, plan.conversationId!, message, { runId: request.runId, authorId: plan.agent.id }); } // B-080 wave 3: once per outage
-    else if (plan.conversationId && member) {
+    if (!paused && plan.conversationId && member) {
       messageId = services.chats.postAgentMessage(plan.conversationId, plan.agent.id, request.runId, { body: '', state: 'failed', meta: { error: message } }).id;
     }
     if (plan.task) {
-      try { services.ownership.afterTurn({ agentId: plan.agent.id, taskId: plan.task.id, runId: request.runId, progressed: false, outcome: errorOutcome(error), note: message, ...(error.retryAfterMs ? { retryAfterMs: error.retryAfterMs } : {}) }); } catch (failure) { // B-059 C6: when the route can run again
+      try { services.ownership.afterTurn({ agentId: plan.agent.id, taskId: plan.task.id, runId: request.runId, progressed: false, outcome: errorOutcome(error), note: message }); } catch (failure) {
         services.log.warn('ownership.afterTurn failed', { taskId: plan.task.id, error: String(failure) });
       }
     }
     splitTurnFailed(services, plan, request.runId, error); // B-057: a split's run that never reached its engine
-    return { runId: request.runId, status: 'failed', messageId, error: message };
+    return { runId: request.runId, status: paused ? 'interrupted' : 'failed', messageId, error: message, ...(wait ? { wait } : {}) };
   }
 }

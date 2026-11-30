@@ -25,7 +25,6 @@ import { problemRing, type Problem, type ProblemRing } from '../system/log.ts';
 import { BootJournal } from '../repair/journal.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts';
 import { profileZone } from '../context/time.ts';
-import { KvRepo } from '../store/kv.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { linkQuality } from '../devices/link-quality.ts';
@@ -166,7 +165,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   const out: StatusLine[] = [];
   if (facts.boot) out.push(bootLine(facts.boot));
   if (facts.engines) out.push(...engineLines(facts.engines));
-  if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'chat')} retry interrupted work by themselves`) : line('ok', 'Work waiting to retry', 'none'));
+  if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'wake')} – each runs again by itself`) : line('ok', 'Work waiting to retry', 'none'));
   if (facts.pcs?.length) out.push(...pcLines(facts.pcs));
   if (facts.meeting) out.push(meetingLine(facts.meeting));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
@@ -245,7 +244,9 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
       return { name: cleanLabel(account.label, account.email), state: account.state, ...(hold ? { hold } : {}) };
     });
   });
-  facts.retries = quiet(() => new KvRepo(s.db).list('redelivery').length);
+  // Einfach-Runde 2 point 3: work waiting by itself – a turn's wake that went back (agents/dispatch-runs.ts) and a due wake the
+  // account gate holds while no account can run a turn (agents/dispatch-gate.ts); the engine lines above say until when.
+  facts.retries = quiet(() => Number(s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wakes WHERE claimed_at IS NULL AND (attempts > 0 OR due_at <= ?)', [s.clock.now()])?.n ?? 0));
   facts.pcs = quiet(() => s.devices.list()
     .filter((device) => device.kind === 'pc' && !device.self && !device.revokedAt && device.status !== 'revoked' && device.status !== 'pairing')
     .map((device) => {

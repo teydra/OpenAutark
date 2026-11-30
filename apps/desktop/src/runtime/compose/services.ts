@@ -35,7 +35,6 @@ import { ChatServiceImpl } from '../chat/service.ts';
 import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
 import { TaskWatcher } from '../tasks/watch.ts';
-import { ChatRedelivery } from '../agents/redelivery.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { SchedulerImpl } from '../schedules/scheduler.ts';
 import { NextDueFile } from '../schedules/next-due.ts'; // B-044: the launcher's next-due.json
@@ -334,7 +333,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskWatcher) s.ownership.start();
-  new ChatRedelivery({ services }).watch(); // B-044: a chat turn that met an outage is delivered again once (agents/redelivery.ts)
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });
   s.relogin = relogin;

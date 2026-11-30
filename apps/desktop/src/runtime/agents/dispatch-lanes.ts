@@ -3,7 +3,8 @@
 // every lane in its running map). One capacity rule (07.11.2026, B-080 for splits): a split starts at once, like the
 // agent's own turn – no global limit, whatever runs elsewhere; at most SPLIT_LIMITS.runningPerAgent run per agent;
 // otherwise it is 'busy' and the split service tries again when a lane frees (onLaneFree – the dispatcher fires it
-// after every split lane's end, when turns may start again and when a paused agent is resumed). A split
+// after every split lane's end, when turns may start again, when a paused agent is resumed and – Einfach-Runde 2 point 3 –
+// when an account can run a turn again: while none can, a split is 'busy' too, dispatch-gate.ts). A split
 // whose lane still holds its ended turn (a retry asked for from inside that turn's finish) is 'busy' too. 'refused':
 // under the person's emergency stop, for an archived or missing agent, or a split the split service does not hand out.
 // The lane builds the turn's request from the split service – turnFor (its SplitTurn), inputFor (its brief and its
@@ -52,6 +53,8 @@ export interface LaneHost {
   gate(): 'ok' | 'busy' | 'refused';
   /** A paused agent's split waits: the dispatcher fires the lane-free listeners when the agent is resumed. */
   hold(agentId: string): void;
+  /** Einfach-Runde 2 point 3: may the agent start a turn – could routing take an account? No: the split waits, the gate fires the lanes when one can (dispatch-gate.ts). */
+  accounts?(agentId: string): boolean;
 }
 
 export class SplitLanes {
@@ -79,6 +82,7 @@ export class SplitLanes {
         return 'busy';
       }
       if (this.host.runs.lanes(agent.id).length >= SPLIT_LIMITS.runningPerAgent) return 'busy'; // B-080: the agent's own bound, nothing global
+      if (this.host.accounts && !this.host.accounts(agent.id)) return 'busy'; // no account can run it: it waits for one (dispatch-gate.ts)
       const split = services.splits?.turnFor(input.splitId);
       if (!split || split.splitId !== input.splitId) return 'refused';
       const now = services.clock.now();

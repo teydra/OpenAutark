@@ -9,10 +9,11 @@
 // pressed Stop ('human', the task pauses), urgent = 'urgent', stop() = 'shutdown'. The person's Stop
 // and a shutdown drop a deferred urgent interrupt, and a Stop after an urgent cut makes it a stop
 // (wakes done) – stopped work never comes back through the urgent hand-over.
-// B-054: the turn carries its group's origin (TurnRequest.origin; the activity rows show it). A failed or crashed run
-// with neither chat nor task (a mail, a connector event) has nowhere else to keep its note: its wakes go back to the
-// queue with backoff (retryAt: 2^attempts minutes, attempts counted by WakeQueue.claim; a claim the dispatcher hands
-// back unrun does not count), capped at 30 minutes so a long outage never drops the event.
+// B-054: the turn carries its group's origin (TurnRequest.origin; the activity rows show it). Einfach-Runde 2 point 3 (one
+// way back): a turn that failed in a way that heals itself (TurnOutcome.wait – an account, a limit, the engine; no tool
+// with an unknown effect ran) puts its wakes back with its restart line, due after againIn(attempts, PACE.work) – a chat's,
+// a task's and a chat-free run's alike, they differ only in which wake goes back. A failed or crashed run with neither
+// chat nor task (a mail, a connector event) has nowhere else to keep its note: its wakes go back after any failure.
 // B-057 lanes: the running map is keyed by lane – the agent's main lane is its id (one main turn per agent, as before:
 // has/get name it), a split's lane `<agentId>#<splitId>` (dispatch-lanes.ts starts it through launch()). A split lane counts
 // toward its agent's SPLIT_LIMITS.runningPerAgent (B-080: no global limit), every lane stops with haltAll/stop() and shows in the activity rows (AgentActivity.split and its parent's chat,
@@ -53,16 +54,17 @@ import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
 import type { TurnMemoryGate } from './dispatch-memory.ts';
 import { endUnlessRenewed } from '../wakes/not-done.ts';
-
-const MINUTE_MS = 60_000;
+import { againIn, PACE } from '../../shared/flow/again.ts';
+import type { Timers } from '../people/join.ts';
 
 /**
- * When the wakes of a failed run with neither chat nor task are due again: 2^attempts minutes,
- * at most 30 minutes. A chat or task has its own continuation instead.
+ * Einfach-Runde 2 point 3: when a failed turn's wakes are due again – the one waiting rule, againIn(attempts, PACE.work):
+ * 1 minute, doubling to 30 (attempts counted by WakeQueue.claim; a claim handed back unrun does not count). The provider's
+ * retry hint is not added: it is the account's cooling already, and the dispatcher's gate holds the wakes exactly until the
+ * first account is free (dispatch-gate.ts) – a hint on the wake would keep the work waiting past an earlier free account.
  */
-export function retryAt(entry: Pick<RunEntry, 'conversationId' | 'taskId' | 'attempts'>, now: number): number | undefined {
-  if (entry.conversationId || entry.taskId) return undefined;
-  return now + Math.min(30, 2 ** Math.max(1, Math.min(entry.attempts, 5))) * MINUTE_MS;
+export function againAt(attempts: number, now: number): number {
+  return now + againIn(attempts, PACE.work);
 }
 
 /** What a running turn needs from the composition root. */
@@ -73,6 +75,8 @@ export interface TurnDeps {
   memoryGate?: Pick<TurnMemoryGate, 'wait'>;
   /** B-059 #18: how long an aborted main-lane turn may take to end before it is released (default RELEASE_MS; tests). */
   releaseMs?: number;
+  /** The account gate's one timer (dispatch-gate.ts; tests pass fake timers). */
+  timers?: Timers;
 }
 
 export interface RunEntry {
@@ -102,8 +106,10 @@ export interface RunEntry {
   startedAt: number;
   /** What happens to the claimed wakes afterwards: done, or back to the queue (shutdown/urgent). */
   settle: 'done' | 'release';
-  /** B-054: set when the run failed without chat and task – its wakes are released, due then (retryAt). */
+  /** Set when its wakes go back after a failure (markRetry): due then (againAt). */
   retryAt?: number;
+  /** Einfach-Runde 2 point 3: the restart line the wakes go back with (TurnOutcome.wait). */
+  restart?: string;
   /** B-059 #18: released after it ignored its abort – its bookkeeping is done; the late end of the executor changes nothing. */
   released?: boolean;
   finished: Promise<void>;
@@ -116,11 +122,14 @@ export class RunningTurns {
   private readonly live: LiveStatus;
   private readonly onEnded: (agentId: string, split: boolean, ended: RunEntry) => void;
   private readonly running = new Map<string, RunEntry>(); // by lane (B-057): the agent id = its main lane
+  /** Einfach-Runde 2 point 3: could routing take an account for the agent now (the dispatcher's gate, dispatch-gate.ts)? */
+  private readonly accountsUsable?: (agentId: string) => boolean;
 
-  constructor(deps: TurnDeps, live: LiveStatus, onEnded: (agentId: string, split: boolean, ended: RunEntry) => void) {
+  constructor(deps: TurnDeps, live: LiveStatus, onEnded: (agentId: string, split: boolean, ended: RunEntry) => void, accountsUsable?: (agentId: string) => boolean) {
     this.deps = deps;
     this.live = live;
     this.onEnded = onEnded;
+    this.accountsUsable = accountsUsable;
   }
 
   /** Every running lane (main and split). */
@@ -232,10 +241,8 @@ export class RunningTurns {
       if (!entry.split && (outcome.status === 'done' || entry.control.stopKind === 'human')) endUnlessRenewed(services.wakes, entry.agentId, entry.startedAt, entry.control.stopKind === 'human');
       entry.ridden = outcome.status === 'done'; // a skipped turn showed its riders nothing
       if (outcome.status === 'skipped' && entry.split) turnEndedEarly(services, entry.runId, entry.split, 'skipped'); // B-057: no run, no finish
-      if (outcome.status === 'failed') {
-        services.log.info('turn failed', { agentId: entry.agentId, runId: entry.runId, error: outcome.error });
-        if (!this.mailReplyAttempted(services, entry)) this.markRetry(services, entry);
-      }
+      if (outcome.status === 'failed') services.log.info('turn failed', { agentId: entry.agentId, runId: entry.runId, error: outcome.error });
+      if ((outcome.status === 'failed' || outcome.wait) && !this.mailReplyAttempted(services, entry)) this.markRetry(services, entry, outcome.wait?.note);
     } catch (error) {
       services.log.error('turn crashed', { agentId: entry.agentId, runId: entry.runId, error: String(error) });
       const open = closeRun(services, entry.runId);
@@ -267,7 +274,7 @@ export class RunningTurns {
     if (!entry.split) { // B-057: a split lane has no wakes
       try {
         if (entry.settle === 'release') services.wakes.release(entry.wakeIds);
-        else if (entry.retryAt !== undefined) services.wakes.release(entry.wakeIds, entry.retryAt);
+        else if (entry.retryAt !== undefined) services.wakes.release(entry.wakeIds, entry.retryAt, false, entry.restart);
         else services.wakes.done(entry.wakeIds);
         if (entry.riderWakeIds) { // riders: seen in a done turn, else due again as if never claimed (their own turn follows)
           if (entry.ridden) services.wakes.done(entry.riderWakeIds);
@@ -288,12 +295,22 @@ export class RunningTurns {
     return mailMarker(entry.origin) && services.runs.items(entry.runId).some(item => item.kind === 'note' && item.data.mailReplyAttempted === true);
   }
 
-  private markRetry(services: RuntimeServices, entry: RunEntry): void {
-    if (entry.split || entry.settle === 'release' || entry.control.stopKind) return; // B-057: the split service retries a split
-    const at = retryAt(mailMarker(entry.origin) ? { attempts: entry.attempts } : entry, services.clock.now());
-    if (at === undefined) return;
-    entry.retryAt = at;
-    services.log.info('chat-free run failed; its wake is retried', { agentId: entry.agentId, runId: entry.runId, attempts: entry.attempts, dueAt: at });
+  /**
+   * Einfach-Runde 2 point 3 – one way back: a turn that failed in a way that heals itself (`restart`, TurnOutcome.wait) puts
+   * its wakes back, a chat's, a task's and a chat-free run's alike; a chat-free run's go back after any failure (B-054: they
+   * are the only record of its event). A stop, a shutdown or a split decides itself (the split service holds a part).
+   */
+  private markRetry(services: RuntimeServices, entry: RunEntry, restart?: string): void {
+    if (entry.split || entry.settle === 'release' || entry.control.stopKind) return;
+    const chatFree = mailMarker(entry.origin) || (!entry.conversationId && !entry.taskId);
+    if (restart === undefined && !chatFree) return;
+    // While no account can run the agent its wake is due at once – the gate holds it and hands it back the moment one can
+    // (dispatch-gate.ts: no retry tick); with an account usable after all, the doubling pause keeps a failure from looping.
+    const now = services.clock.now();
+    const held = this.accountsUsable?.(entry.agentId) === false;
+    entry.retryAt = held ? now : againAt(entry.attempts, now);
+    if (restart) entry.restart = restart;
+    services.log.info(held ? 'turn waits for an account; its wake goes back' : restart ? 'turn failed; its wake goes back' : 'chat-free run failed; its wake is retried', { agentId: entry.agentId, runId: entry.runId, attempts: entry.attempts, dueAt: entry.retryAt });
   }
 
   // ------------------------------------------------------------------ live status

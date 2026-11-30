@@ -324,14 +324,18 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   agent tool `agents.log` (`tools/builtin/agents-log.ts`, any mode, found through `tools.find`, named in `agents.list`):
   any agent reads its own or a colleague's turns as lines, splits included. Nothing is written for it.
 * **Outages** (`agents/outages.ts`): a usage limit, a signed-out account or a lost connection is not a failure –
-  the work waits and continues when an account becomes usable (event) or after a doubling pause.
-  `agents/redelivery.ts` keeps chat retries across restarts and long absences; recurring outages, timeouts and
-  transient errors retry after 1, 2, 4 … 30 minutes. One due timer respects the earliest eligible account's cooling
-  and known limit reset; account/model events or a reconnect bring work forward. Chat-free source events keep
-  their wakes with a doubling pause capped at 30 minutes (`agents/dispatch-runs.ts`). When nothing can run, the
-  "Paused:" line names the accounts and why (`routing/unfit.ts` `accountsReason`: "<labels> used up until <time>",
-  "paused until <time>", "signed out", "failing", "switched off"; `agents/outage-line.ts`: "Paused: <reason> – continues
-  by itself on <PC>").
+  the work waits and continues when an account becomes usable. Einfach-Runde 2 point 3: one gate, one wait – before it
+  claims, the dispatcher asks whether routing could take an account now (`agents/dispatch-gate.ts`,
+  `accounts/failure.ts` `turnAccountUsable` with the catalog's models); no: nothing is claimed, the wakes stay due and
+  the agent is held until an account or model event or one timer at the first account's free time hands it back (a
+  split lane waits at the same gate). Owner 30.11.2026 ("the runtime does it when a subscription is used up, not the
+  chats; it never really aborts"): a turn that still meets an account outage mid-way first fails over to another
+  account inside the turn (`agents/turn.ts`); with none left its run ends 'interrupted', nothing goes to the chat (no
+  failed bubble, no Paused line), and its own wake goes back with a restart line (after a tool with an unknown effect:
+  "cut – I check what it already did") – due at once while the gate holds it, else after `againIn(attempts,
+  PACE.work)` (`agents/dispatch-runs.ts`); a chat's, a task's and a chat-free run's alike. A chat-free run's wake goes
+  back after any failure (it is the only record of its event). The wait shows as a status: STATUS.md's engine lines
+  name the plan used up until when, "Work waiting to retry" how many wakes wait (`root/status.ts`).
 * **Restart**: interrupted turns resume; work a cut-off run belonged to hears one "interrupted – check what was
   done, then continue" note (`tasks/recover-notes.ts`). Start order in `runtime/main.ts` (B-075): the device sync
   (`startSync`) attaches its listeners first, then the reconcile ends the rows still streaming – only those of runs in
@@ -643,7 +647,7 @@ a part's note folds into the origin's running turn on the group's thread or wake
 the part's turn runs on, last step, last note, first line of its result) and a working part's last steps through
 `agents.split_results {steps}`. In a git repository a part may get its own worktree (`git/split-worktree.ts`); `shell.exec`
 and `secrets.run` without `cwd` run in the part's folder (`ToolContext.split.cwd`, `tools/builtin/files.ts commandCwd`). A
-part that hits a usage limit waits without using an attempt (`splits/holds.ts`). When all parts ended, the origin gets one
+part that hits a usage limit waits without using an attempt while no account can run it – at the dispatcher's account gate (`splits/holds.ts`). When all parts ended, the origin gets one
 wake (counts) and the "# Split results" block on its next turn on that thread (`splits/gather.ts`); that merge answers
 whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
@@ -1497,7 +1501,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
 
 | Engine | How it runs (`runtime/engines`) |
 |---|---|
-| Codex | One long-lived `codex app-server` per account home (`CODEX_HOME`), persistent threads with our dynamic tools; workspace `.codex` config and the person's own MCP servers are not loaded (`isolation.ts`, `own-mcp.ts`); the finder picks the `codex.exe` that has `codex-code-mode-host.exe` beside it first (`accounts/executables.ts`; without that file no tool call of an agent can run); lean helper threads, cut after 8 model requests (`turn.ts`, `HELPER_REQUESTS`) and, with a structured output, after 90 s without a sign of the model once `turn/start` answered (`HELPER_SILENT_MS`; the app-server's echo of the turn's input is no sign); that cut and a thread – helper or agent, start, resume or fork – the app-server does not open within `THREAD_OPEN_MS` (120 s, `helper-thread.ts`; B-075: a cold app-server on a large `CODEX_HOME` needed ~65 s) end as the turn's own timeout, which cools no account (`accounts/failure.ts`; a chat's redelivery retries it), and the turn's signal (a Stop, a helper call's own limit) ends an open too (`untilStopped`); every new agent thread (`thread/start`, `thread/fork`, the rebuild and its probe) is stored with `threadSource: 'chatgpt_hidden'` (`HIDDEN_THREAD`, never on `thread/resume`), which the Codex desktop app leaves out of its sidebar, search and notifications – the server only stores the label (B-075); code mode (one `exec` tool, `code-mode.ts`); native fork; the app note (`app-note.ts`: one text item in the first turn of a thread, after Codex's own multi-agent note – §5.1); limit reads and banked resets |
+| Codex | One long-lived `codex app-server` per account home (`CODEX_HOME`), persistent threads with our dynamic tools; workspace `.codex` config and the person's own MCP servers are not loaded (`isolation.ts`, `own-mcp.ts`); the finder picks the `codex.exe` that has `codex-code-mode-host.exe` beside it first (`accounts/executables.ts`; without that file no tool call of an agent can run); lean helper threads, cut after 8 model requests (`turn.ts`, `HELPER_REQUESTS`) and, with a structured output, after 90 s without a sign of the model once `turn/start` answered (`HELPER_SILENT_MS`; the app-server's echo of the turn's input is no sign); that cut and a thread – helper or agent, start, resume or fork – the app-server does not open within `THREAD_OPEN_MS` (120 s, `helper-thread.ts`; B-075: a cold app-server on a large `CODEX_HOME` needed ~65 s) end as the turn's own timeout, which cools no account (`accounts/failure.ts`; the turn's wake goes back, `agents/dispatch-runs.ts`), and the turn's signal (a Stop, a helper call's own limit) ends an open too (`untilStopped`); every new agent thread (`thread/start`, `thread/fork`, the rebuild and its probe) is stored with `threadSource: 'chatgpt_hidden'` (`HIDDEN_THREAD`, never on `thread/resume`), which the Codex desktop app leaves out of its sidebar, search and notifications – the server only stores the label (B-075); code mode (one `exec` tool, `code-mode.ts`); native fork; the app note (`app-note.ts`: one text item in the first turn of a thread, after Codex's own multi-agent note – §5.1); limit reads and banked resets |
 | Claude Code | One `claude -p` stream-json process per turn with the MCP hub (`--strict-mcp-config`, a hub call may take up to an hour); lean: our system prompt only and its built-in tools cut to the execution core, a helper turn without any built-in tool (`claude/lean.ts`); session resume; native fork; history purge |
 | ACP plan CLIs | Gemini CLI, Copilot CLI, Kimi Code on the generic ACP engine (`engines/acp`): one agent process per account, a stable MCP proxy per session |
 | HTTP | OpenAI Responses, Anthropic Messages, OpenAI-compatible (Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, …) – `engines/http` |

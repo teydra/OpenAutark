@@ -38,6 +38,9 @@
 // quiet pickup here; its due wakes go there (devices/sync/home.ts homeElsewhere, rows.ts hands them over). Umzug 21.11.2026:
 // leave() ends what an agent runs here once it moved to another PC (agents/move.ts); one that just came here starts no
 // turn while it waits for the hand-over from the PC it came from (isArriving).
+// Einfach-Runde 2 point 3 (30.11.2026): before it claims, the account gate (dispatch-gate.ts) asks whether routing could take
+// an account now – no: nothing is claimed, the wakes stay due and the agent is held until an account or model event or the
+// first account's free time hands it back (pumped, the split lanes fired); a split lane asks the same gate.
 // Owns: when and what runs – pump gates, interrupt/stop, held (paused) agents, the idle moment.
 // Never: runs two main-lane turns for one agent, drops wakes of a paused agent, or polls.
 
@@ -51,6 +54,7 @@ import {
 } from './dispatch-groups.ts';
 import { hasPerson, type SteerResult } from './dispatch-steer.ts';
 import { FoldRetries } from './dispatch-fold.ts'; // B-080
+import { AccountGate } from './dispatch-gate.ts'; // Einfach-Runde 2 point 3
 import { IncomingLines, SETTLE_MS, taskOf } from './dispatch-incoming.ts';
 import { LiveStatus } from './dispatch-live.ts';
 import { abortTurn, RunningTurns, setModelInTurn, type RunEntry, type TurnDeps } from './dispatch-runs.ts';
@@ -78,6 +82,7 @@ export class DispatcherImpl implements Dispatcher {
   private told = 0; // B-083: each note its own fold (a retry re-sends that note only)
   private readonly live: LiveStatus;
   private readonly lines: IncomingLines; // urgent/steer/hear/relay into a running turn (dispatch-incoming.ts)
+  private readonly accounts: AccountGate; // Einfach-Runde 2 point 3: no claim while no account can run a turn (dispatch-gate.ts)
   private readonly unsubscribe: Array<() => void> = [];
   private started = false;
   private paused = false;
@@ -86,11 +91,14 @@ export class DispatcherImpl implements Dispatcher {
   constructor(deps: TurnDeps) {
     this.deps = deps;
     this.live = new LiveStatus(deps.services, () => this.activity());
-    this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split));
+    this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split), (agentId) => this.accounts.usable(agentId));
+    // Einfach-Runde 2 point 3: an agent held for an account runs again the moment one can run it – its wakes and its parts.
+    this.accounts = new AccountGate(deps.services, (agentIds) => { for (const id of agentIds) this.pump(id); this.lanes.fire(); }, deps.timers);
     this.lanes = new SplitLanes({
       services: deps.services, runs: this.runs,
       gate: () => (this.halted ? 'refused' : !this.started || this.paused ? 'busy' : 'ok'),
       hold: (agentId) => { this.held.add(agentId); },
+      accounts: (agentId) => this.accounts.allows(agentId),
     });
     this.lines = new IncomingLines(deps, this.runs, this.folds, this.urgentPick);
   }
@@ -102,6 +110,7 @@ export class DispatcherImpl implements Dispatcher {
     this.started = true;
     const services = this.deps.services();
     this.shutdownRuns(services, []); // running again here: nothing is cut off any more
+    this.accounts.start(); // Einfach-Runde 2 point 3: account and model events hand held agents back
     // Immediate wakes (delivery → wakes.wake, due now) reach us through the scheduler's
     // wakes.onChange subscription in a microtask batch; future ones through its single timer.
     this.unsubscribe.push(services.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.pump(id); }));
@@ -116,6 +125,7 @@ export class DispatcherImpl implements Dispatcher {
   async stop(): Promise<void> {
     this.started = false;
     this.folds.stop(); // B-080
+    this.accounts.stop(); // held agents' wakes stay queued: start() pumps every agent with due wakes
     for (const off of this.unsubscribe.splice(0)) off();
     this.held.clear();
     this.awaiting.clear(); // their wakes stay queued: start() pumps every agent with due wakes
@@ -246,6 +256,9 @@ export class DispatcherImpl implements Dispatcher {
 
   activity(): AgentActivity[] { return this.runs.activity(); }
 
+  /** Einfach-Runde 2 point 3: could routing take an account for this agent now (dispatch-gate.ts)? */
+  accountsUsable(agentId: string): boolean { return this.accounts.usable(agentId); }
+
   /** B-080: how many of its parts an agent runs at once – the one bound on parallel turns (system.resources shows it). */
   capacity(): number { return SPLIT_LIMITS.runningPerAgent; }
 
@@ -296,6 +309,7 @@ export class DispatcherImpl implements Dispatcher {
       this.held.add(agentId); // paused by the human or a manager: wakes wait (onAgentChanged)
       return false;
     }
+    if (!this.accounts.allows(agentId)) return false; // Einfach-Runde 2 point 3: nothing claimed – its wakes wait for an account (dispatch-gate.ts)
 
     const wakes = services.wakes.claim(agentId);
     if (!wakes.length) return false;

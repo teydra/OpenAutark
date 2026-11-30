@@ -1,7 +1,7 @@
 // B-059 #184/#10: a provider's transient failure – overloaded, a 5xx, the connection or the stream lost, a request that
 // timed out – is an outage of the account, not a failure of the model: it is classified 'unavailable', so the existing
 // outage path applies (accounts/failure.ts: a short cooling – B-080: none for our own engine's timeout, details.local – and one failover; tasks/ladder.ts: no stall and no attempt;
-// agents/turn-finish.ts: the model's rating stays; agents/redelivery.ts: a chat turn is delivered again). The one place
+// agents/turn-finish.ts: the model's rating stays and the turn's wake goes back, agents/dispatch-runs.ts). The one place
 // for these signals – structured ones or narrow, anchored texts only: a lasting error read as an outage would be retried
 // quietly instead of escalating.
 //   providerOutage (agents/turn-attempt.ts, every engine's result): an engine 'timeout' (ACP's session/new or

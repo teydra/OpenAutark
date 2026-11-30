@@ -19,17 +19,18 @@
 // opened or started – details.local –, a stall – details.stalled)
 // changes nothing about the account: it still counts as an overload, so the turn fails over once and keeps its outage
 // handling, but no account cools. Only what a provider said (a limit, signed out, overloaded or unreachable) cools one.
-// B-059: whether any account that can run an agent turn is usable now (turnAccountUsable) – the outage holds wait
-// for it (agents/redelivery.ts, tasks/outages.ts holdWakes); a media-only account (B-058) never counts.
+// B-059: whether any account that can run an agent turn is usable now (turnAccountUsable) and when the first is free again
+// (turnAccountFreeAt) – Einfach-Runde 2 point 3: the dispatcher's one gate waits for it (agents/dispatch-gate.ts); a
+// media-only account (B-058) never counts.
 // Owns: this classification and these consequences. Never: failover or routing (the callers decide),
 // a second notification for the same sign-out (markUnavailable says whether the state changed).
 
-import { MEDIA_ONLY_PROVIDERS, type Account } from '../../shared/model/providers.ts';
-import { isPlanProvider } from '../../shared/model/plan-roles.ts';
+import { MEDIA_ONLY_PROVIDERS, type Account, type ModelInfo } from '../../shared/model/providers.ts';
+import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import type { AccountService, Clock, NotificationService } from '../contracts.ts';
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
-import { engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
+import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
 
 export const LIMIT_COOLDOWN_MS = 15 * 60_000;
 export const OVERLOAD_COOLDOWN_MS = 5 * 60_000;
@@ -109,7 +110,38 @@ export function turnAccounts(accounts: readonly Account[]): Account[] {
   return accounts.filter((account) => account.enabled && engineFor(account.provider) !== undefined && !MEDIA_ONLY_PROVIDERS.includes(account.provider));
 }
 
-/** B-059: one of them is usable now – not cooling, used up, signed out or failing (candidates.ts isHealthy). */
-export function turnAccountUsable(accounts: readonly Account[], now: number): boolean {
-  return turnAccounts(accounts).some((account) => isHealthy(account, now));
+/** The accounts of `accounts` that may run catalog model `model` – the pool's rule (routing/pool.ts runnableAccounts): its provider, and its own accounts when the catalog names them. */
+function runsModel(account: Account, model: Pick<ModelInfo, 'provider' | 'accounts'>): boolean {
+  return account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id));
+}
+
+/**
+ * B-059: one of them is usable now – not cooling, used up, signed out or failing (candidates.ts isHealthy).
+ * Einfach-Runde 2 point 3 (30.11.2026, the dispatcher's gate before it claims a wake, agents/dispatch-gate.ts): with the
+ * catalog's `models`, exactly what routing can take – an available model (connected: HTTP keys, local engines and plans
+ * alike) with an account that is healthy for that very model (a model's own used-up window such as weekly-opus counts, as
+ * in accounts/candidates.ts selectCandidates). A start model the agent pins does not narrow it: a pin that cannot run gets a
+ * stand-in (routing/router.ts). Without models (no catalog read): any healthy account counts.
+ */
+export function turnAccountUsable(accounts: readonly Account[], now: number, models?: readonly ModelInfo[]): boolean {
+  const turn = turnAccounts(accounts);
+  if (!models) return turn.some((account) => isHealthy(account, now));
+  return models.some((model) => model.available && turn.some((account) => runsModel(account, model) && isHealthy(account, now, model.model)));
+}
+
+/**
+ * When the first of those pairs is free again by itself (its cooling ends or its used-up window resets); undefined when
+ * none frees by time (signed out, failing, switched off, no model listed) – an account or model event ends that wait.
+ */
+export function turnAccountFreeAt(accounts: readonly Account[], now: number, models: readonly ModelInfo[]): number | undefined {
+  let at: number | undefined;
+  const turn = turnAccounts(accounts).filter((account) => isUsableState(account));
+  for (const model of models) {
+    if (!model.available) continue;
+    for (const account of turn) {
+      const until = runsModel(account, model) ? blockedUntil(account, now, model.model) : undefined;
+      if (until !== undefined && (at === undefined || until < at)) at = until;
+    }
+  }
+  return at;
 }

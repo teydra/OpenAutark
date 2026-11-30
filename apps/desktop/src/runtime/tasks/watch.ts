@@ -3,9 +3,8 @@
 //  - a row without an owner (an older PC's "team" row) gets one now (tasks/give.ts pickOwner);
 //  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
 //  - the follow-up of an owner's turn on its task (afterTurn): the person's Stop pauses it; a cut-off turn goes on now; an
-//    outage (a usage limit, no model or account) gets one retry wake – againIn(its consecutive outage retries, PACE.work,
-//    retry-after): 1 min, doubling to 30 min, counted per task in kv (tasks/outageTries:<id>), reset by a turn that was not
-//    an outage – that comes forward when an account or a model comes back or the host is online again;
+//    outage (a usage limit, no model or account) plans nothing here – Einfach-Runde 2 point 3: the turn's own wake goes
+//    back and the dispatcher's gate holds it until an account can run it (agents/dispatch-runs.ts, agents/dispatch-gate.ts);
 //  - at start (recover): the tasks and chats whose turn was cut off woken, the install receipt;
 //  - the person's ring: a person's to-do whose `at` is reached pushes them once (kv mark: rings sent up to when, from the first start on; a day
 //    without a time at the start of that working day) – on the
@@ -24,13 +23,11 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { OutageTracker, isOutage, onlineDeliveryAt } from '../agents/outages.ts';
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
 import { interruptedNote, installReceipt, wakeInstaller } from './recover-notes.ts';
-import { causeOf, restartNote, type RestartCause } from '../agents/restart-note.ts';
-import { clockText, profileZone } from '../context/time.ts';
+import { causeOf, type RestartCause } from '../agents/restart-note.ts';
 import { giveTask, pickOwner, tell } from './give.ts';
 import { handOver } from './owners.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -39,7 +36,6 @@ import { escalationPass } from './stuck-escalation.ts';
 import { MorningPass } from './morning.ts';
 import { nextWorkStart, ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
-import { againIn, PACE } from '../../shared/flow/again.ts';
 
 const HOUR_MS = 3600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -80,36 +76,13 @@ export class TaskWatcher implements OwnershipService {
   afterTurn(input: TurnInput): void {
     const task = this.t.repo.get(input.taskId);
     if (!task || isFinished(task.status) || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
-    if (!isOutage(input.outcome)) this.outageTries(task.id, 0); // a turn that was not an outage ends the run of retries
     if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }
     if (isPaused(task)) return;
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
     if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, conversationId: task.conversationId, note: interruptedNote('cut', excerpt(task.title, 60)) });
-    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + againIn(this.outageTries(task.id, 1), PACE.work, input.retryAfterMs), input.note);
-  }
-
-  /** The task's consecutive outage retries (kv, so a restart keeps the count): `add` 1 counts one more and returns it, 0 resets. */
-  private outageTries(taskId: string, add: 0 | 1): number {
-    try {
-      const kv = new KvRepo(this.s.db);
-      const key = `outageTries:${taskId}`;
-      const had = kv.get<number>('tasks', key) ?? 0;
-      if (add === 0) { if (had) kv.delete('tasks', key); return 0; }
-      kv.set('tasks', key, had + 1, this.s.clock.now());
-      return had + 1;
-    } catch { return 1; }
-  }
-
-  /** The one retry wake of a task whose turn hit an outage. */
-  private retryLater(task: Task, outcome: string, at: number, message?: string): void {
-    // Einfach-Runde 29.11.2026: the restart line (agents/restart-note.ts) – a limit, the stall, or no model or account reachable.
-    const cause = outcome === 'limit' ? 'limit' : causeOf({ code: 'unavailable', ...(message ? { message } : {}) });
-    const zone = (() => { try { return profileZone(this.s); } catch { return undefined; } })();
-    this.s.wakes.wake({
-      agentId: task.assigneeId!, reason: 'retry', taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), dueAt: at,
-      coalesceKey: `task:${task.id}`, note: restartNote({ cause, on: excerpt(task.title, 60), at: clockText(this.s.clock.now(), zone) }),
-    });
+    // Einfach-Runde 2 point 3: an outage plans nothing here – the turn's own wake went back (agents/dispatch-runs.ts) and the
+    // dispatcher's gate holds it until an account can run it (agents/dispatch-gate.ts).
   }
 
   // ------------------------------------------------------------- start
@@ -149,7 +122,6 @@ export class TaskWatcher implements OwnershipService {
     const { bus } = this.s;
     const hourly = setInterval(() => { this.pass(); this.checkWaits(); this.escalate(); }, HOUR_MS);
     (hourly as { unref?: () => void }).unref?.();
-    const tracker = new OutageTracker(this.accounts(), this.s.catalog?.list() ?? [], this.s.clock.now());
     this.offs = [
       () => clearInterval(hourly),
       bus.on('task.upserted', (task) => { // a row from here or another PC: an owner it lacks, a ring it brings
@@ -158,11 +130,7 @@ export class TaskWatcher implements OwnershipService {
         if (task.assigneeKind === 'team' || (task.assigneeKind === 'agent' && task.assigneeId && !this.active(task.assigneeId))) this.owner(task);
         if (task.assigneeKind === 'human' && task.at !== undefined && task.at > this.s.clock.now()) this.armRings();
       }),
-      bus.on('account.upserted', (account) => { if (tracker.account(account, this.s.clock.now())) this.outagesEnded(); }),
-      bus.on('account.removed', ({ id }) => tracker.removed(id)),
-      bus.on('models.updated', (list) => { if (tracker.models(list)) this.outagesEnded(); }),
     ];
-    try { if (this.s.host) this.offs.push(this.s.host.onPower((event) => { if (event === 'online') this.outagesEnded(onlineDeliveryAt(this.accounts(), this.s.clock.now())); })); } catch { /* a host without power events */ }
     this.ringsFromNow();
     this.armRings();
     this.checkWaits();
@@ -272,17 +240,6 @@ export class TaskWatcher implements OwnershipService {
 
   // ------------------------------------------------------------- helpers
 
-  /** An account or a model came back (or the host is online): the outage retries of agent work go at `at`. */
-  private outagesEnded(at = this.s.clock.now()): void {
-    for (const agent of this.s.org.list()) {
-      if (agent.archivedAt !== undefined) continue;
-      for (const wake of this.s.wakes.list(agent.id)) {
-        if (wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + PACE.work.max) continue;
-        this.s.wakes.wake({ agentId: agent.id, reason: 'retry', taskId: wake.taskId, ...(wake.conversationId ? { conversationId: wake.conversationId } : {}), dueAt: at, coalesceKey: `task:${wake.taskId}`, note: wake.note });
-      }
-    }
-  }
-
   /** Where the task's owner lives: an agent where it runs, a person's work on the CEO PC with the smallest id. */
   private watchesHere(task: Task): boolean {
     if (task.assigneeKind === 'agent' && task.assigneeId) return !homeElsewhere(this.s, task.assigneeId);
@@ -300,9 +257,5 @@ export class TaskWatcher implements OwnershipService {
   private active(agentId: string): boolean {
     const agent = this.s.org.get(agentId);
     return agent !== undefined && agent.archivedAt === undefined;
-  }
-
-  private accounts() {
-    try { return this.s.accounts?.list() ?? []; } catch { return []; }
   }
 }

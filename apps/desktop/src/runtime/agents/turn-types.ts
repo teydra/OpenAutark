@@ -183,4 +183,10 @@ export interface TurnOutcome {
   status: RunStatus | 'skipped';
   messageId?: string;
   error?: string;
+  /**
+   * Einfach-Runde 2 point 3: the turn failed in a way that heals itself (agents/outages.ts healsItself – an account, a limit,
+   * the engine) and nothing ran whose effect is unknown – its wake goes back with this restart line (agents/restart-note.ts),
+   * due after againIn(its attempts, PACE.work) (agents/dispatch-runs.ts). Absent: the failure is the person's to see.
+   */
+  wait?: { note: string };
 }

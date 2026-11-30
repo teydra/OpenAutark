@@ -58,10 +58,10 @@ test('a restarted attempt that never really ran (held for an account, or put bac
   const after = w.restart();
   after.splits.reconcile();
   const [a, b] = after.lanes.started;
+  after.lanes.usable = false; // no account can run the agent (the dispatcher's gate, agents/dispatch-gate.ts)
   after.lanes.end(a, 'failed', { retryable: true, wait: true, error: 'No other model is available right now.' });
   assert.equal(after.splits.get(a)!.split.error, WAIT_TEXT);
-  w.clock.advance(31 * 60_000); // past the recheck time of an outage with no known end (holds.ts)
-  after.splits.pump();
+  after.lanes.free(); // an account can again: the gate fires the lanes
   assert.equal(after.lanes.turns.at(-1)!.turn.splitId, a);
   assert.equal(told(after.lanes.turns.at(-1)!.notes), true, 'held: the cut work was never redone');
   after.lanes.end(b, 'failed', { retryable: true, requeue: true, error: 'The agent paused for its budget before this part started; it waits for a raise.' });

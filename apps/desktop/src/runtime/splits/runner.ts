@@ -8,7 +8,7 @@
 // again). A split is marked running (attempt counted) before
 // startSplit, so a lane that ends at once still finds it running; an answer other than 'started' puts it back.
 // A run's end (onRunEnd): done; put back without counting the attempt when it did not really run (reconcile.ts putBack)
-// or when no account could run it (SplitRunEnd.wait – it waits for one, holds.ts, and pump skips it until it is due);
+// or when no account could run it (SplitRunEnd.wait – it waits for one, holds.ts: the dispatcher's gate starts no lane until one can);
 // queued again once for a retryable failure (SPLIT_LIMITS.attempts – after the ended attempt's lane is gone: turn-finish
 // reports from inside it, its end pumps again); else failed or stopped – and its origin wakes for it at once (gather.ts
 // returned: each part returns on its own). Then the group advances: ready parts are
@@ -58,10 +58,10 @@ export class SplitRunner {
   /** Parts whose current attempt runs after a restart put them back (their input says so – reconcile.ts RESTART_NOTE). */
   private readonly restarts = new Set<string>();
 
-  /** Parts waiting for an account (holds.ts): queued, not started before they are due. */
+  /** Parts that waited for an account (holds.ts): queued; their next attempt says why it runs again. */
   readonly holds: SplitHolds;
 
-  constructor(core: SplitCore) { this.core = core; this.holds = new SplitHolds(() => core.now(), () => this.pump()); }
+  constructor(core: SplitCore) { this.core = core; this.holds = new SplitHolds((agentId) => this.dispatcher()?.accountsUsable?.(agentId) ?? true); }
   /** The worktree folder a part works in (opened in this process), else undefined. */
   folderOf(splitId: string): string | undefined { return this.folders.get(splitId); }
   /** A worktree step of this part is in flight (reconcile leaves it alone). */
@@ -150,7 +150,7 @@ export class SplitRunner {
       let onLane = new Set<string>(); // a retry waits until its ended attempt's lane is gone (see the header)
       try { onLane = new Set((dispatcher.splitLanes?.(agentId) ?? []).map((lane) => lane.splitId)); } catch { /* no lane listing */ }
       for (const split of list) {
-        if (this.opening.has(split.id) || onLane.has(split.id) || this.holds.waiting(split.id)) continue;
+        if (this.opening.has(split.id) || onLane.has(split.id)) continue;
         const group = groupOf(split.groupId);
         if (!group || group.status !== 'running') continue;
         if (running >= SPLIT_LIMITS.runningPerAgent) { this.noteWaiting(split, changed); continue; }
@@ -232,7 +232,7 @@ export class SplitRunner {
     const now = this.core.now();
     const back = putBack(this.core, end) && mayPutBack(this.core, split); // did not really run: its attempt does not count
     // No account could run it (a limit or an outage): it waits for one without using its attempt (holds.ts).
-    const held = !back && end.status === 'failed' && end.wait === true && end.retryable === true && this.holds.hold(splitId, this.accounts());
+    const held = !back && end.status === 'failed' && end.wait === true && end.retryable === true && this.holds.hold(splitId, split.agentId);
     if (back || held || (end.status !== 'done' && end.retryable && split.attempts < SPLIT_LIMITS.attempts)) {
       if (!back && !held) this.restarts.delete(splitId); // an ordinary retry: this attempt ran (a put-back or a hold keeps the restart note)
       this.core.repo.updateSplit(splitId, { status: 'queued', ...(back || held ? { attempts: Math.max(0, split.attempts - 1) } : {}),
@@ -336,8 +336,6 @@ export class SplitRunner {
     this.pump();
     return count;
   }
-
-  private accounts() { try { return this.core.services()?.accounts?.list() ?? []; } catch { return []; } }
 
   private stopOne(split: Split, why: string): void {
     this.holds.clear(split.id);

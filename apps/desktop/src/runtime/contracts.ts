@@ -209,13 +209,13 @@ export interface OwnershipService {
   /**
    * `progressed`: the task moved in the turn, or a call did something (agents/turn-types.ts effectful) – it decides
    * between going on now and the doubling pause. Outcome 'stopped': the person stopped the turn – the task pauses.
-   * 'limit' / 'unavailable': no model or account could run it – retried within 30 min (`retryAfterMs` at the earliest).
+   * 'limit' / 'unavailable': no model or account could run it – no stall; the turn's own wake goes back (Einfach-Runde 2
+   * point 3, agents/dispatch-runs.ts), nothing is planned here.
    */
   afterTurn(input: {
     agentId: string; taskId: string; runId: string; progressed: boolean;
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; plan?: string[];
-    retryAfterMs?: number;
   }): void;
   /** On startup: older rows converted, one pass of the watcher, cut-off chat turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
@@ -261,8 +261,11 @@ export interface WakeQueue {
   claim(agentId: string, now?: number): Wake[];
   /** Removes finished wakes. */
   done(ids: string[]): void;
-  /** Un-claims wakes (e.g. admission refused); optionally postpones them. `notRun`: they were never run (B-054 P9: the claim is not an attempt). */
-  release(ids: string[], dueAt?: number, notRun?: boolean): void;
+  /**
+   * Un-claims wakes (e.g. admission refused); optionally postpones them. `notRun`: they were never run (B-054 P9: the claim
+   * is not an attempt). `restart`: a failed turn puts them back with this restart line (agents/dispatch-runs.ts).
+   */
+  release(ids: string[], dueAt?: number, notRun?: boolean, restart?: string): void;
   /** Agents with due, unclaimed wakes (dispatcher start / resume). */
   dueAgents(now?: number): string[];
   /** Agents whose unclaimed wakes became due in (from, to] (scheduler timer). */
