@@ -10,7 +10,6 @@ import { agent } from '../chat/harness.ts';
 import { newId } from '../../../src/shared/ids.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { ChunkUploads } from '../../../src/runtime/rpc/uploads.ts';
-import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
@@ -113,21 +112,16 @@ test('schedules: list, update and delete for every phone and the owner', async (
 test('runs: items, cancel interrupts only running runs; agents.activity comes from the dispatcher', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const retries = new KvRepo(f.db);
-  const retryKey = `ag_ava:${f.chat.id}`;
-  const pending = { agentId: 'ag_ava', conversationId: f.chat.id, runId: 'older_outage', cursor: 0, at: f.clock.now() };
-  retries.set('redelivery', retryKey, pending, f.clock.now());
+  // Einfach-Runde 2 point 3: no chat keeps a retry record of its own any more (agents/redelivery.ts went) – an outage puts
+  // the turn's own wake back and the dispatcher's account gate holds it (test/unit/dispatcher/account-gate.test.ts).
   const run = f.services.runs.start({ id: newId('run'), agentId: 'ag_ava', conversationId: f.chat.id, trigger: 'message' });
   f.services.runs.item(run.id, { kind: 'tool_call', name: 'shell', data: { cmd: 'ls' } });
   assert.equal((await f.owner.call<unknown[]>('runs.items', { runId: run.id })).length, 1);
   await f.owner.call('runs.cancel', { runId: run.id });
   assert.deepEqual(f.dispatcher.interrupts, [{ agentId: 'ag_ava', conversationId: f.chat.id }]);
-  assert.equal(retries.get('redelivery', retryKey), undefined, 'cancelling this chat also removes its older pending retry');
   f.services.runs.finish(run.id, { status: 'done' });
-  retries.set('redelivery', retryKey, pending, f.clock.now());
   await f.owner.call('runs.cancel', { runId: run.id });
   assert.equal(f.dispatcher.interrupts.length, 1, 'finished runs are not interrupted again');
-  assert.deepEqual(retries.get('redelivery', retryKey), pending, 'cancelling an old finished run cannot clear current pending work');
   assert.equal((await f.owner.request('runs.cancel', { runId: 'run_missing' })).error?.code, 'not_found');
   f.dispatcher.active = [{ agentId: 'ag_ava', runId: run.id, note: 'editing', startedAt: 0 }];
   assert.equal((await f.phone.call<unknown[]>('agents.activity')).length, 1);
@@ -135,7 +129,6 @@ test('runs: items, cancel interrupts only running runs; agents.activity comes fr
   for (const fields of [{ taskId: 'task_other' }, { splitId: 'split_other' }]) {
     const other = f.services.runs.start({ id: newId('run'), agentId: 'ag_ava', conversationId: f.chat.id, trigger: 'task', ...fields });
     await f.owner.call('runs.cancel', { runId: other.id });
-    assert.deepEqual(retries.get('redelivery', retryKey), pending, 'task/split cancellation leaves the main chat retry alone');
   }
 });
 

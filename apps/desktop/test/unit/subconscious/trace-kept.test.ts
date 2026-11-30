@@ -65,7 +65,7 @@ test('routing fails before the engine: the trace goes back for the thread', asyn
   const { h, back } = failing();
   Object.assign(h.services, { router: { route: async () => { throw new WorkforceError('unavailable', 'No model is connected.'); } } });
   const outcome = await new TurnExecutor(() => h.services).execute(h.request());
-  assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.status, 'interrupted', 'no model or account is an outage, not a failure (Einfach-Runde 2 point 3: its wake goes back)');
   assert.deepEqual(back, [{ agentId: h.tom.id, thread: 'main', trace: NOTE }]);
 });
 
@@ -74,7 +74,7 @@ test('preparing the turn fails before the engine: the trace goes back too; a tur
   Object.assign(h.services, { router: { route: async () => h.route } });
   const get = h.services.accounts.get;
   Object.assign(h.services.accounts, { get: () => undefined }); // buildTurn: "The chosen account is not available."
-  assert.equal((await new TurnExecutor(() => h.services).execute(h.request())).status, 'failed');
+  assert.equal((await new TurnExecutor(() => h.services).execute(h.request())).status, 'interrupted', 'an account that is gone is an outage');
   assert.equal(back.length, 1);
   Object.assign(h.services.accounts, { get });
   assert.notEqual((await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_ran' }))).status, 'skipped');
