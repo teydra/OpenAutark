@@ -15,21 +15,18 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { Task, TaskView, TodoRepeat } from '../../shared/model/tasks.ts';
 import { newId } from '../../shared/ids.ts';
-import { onForYouList } from '../../shared/model/todo-later.ts';
 import { calendarWindow, withEvent } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
-import { removeById, tasks, todos, upsertById } from '../lib/store.ts';
+import { dropTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { putTask } from './task-cache.ts';
 import { checkAnswer } from './todo-actions.ts';
 import type { Told } from './page-model.ts';
 
-/** A fresh view from a call: into the cache, and onto (or off) the person's list and the open work. */
+/** A fresh view from a call: into the window's one task map (lib/task-map.ts) – the list, For you and the detail follow. */
 export function applyTask(view: TaskView): void {
   putTask(view);
-  if (onForYouList(view)) upsertById(todos, view); else removeById(todos, view.id); // a quest never (todo-later.ts)
-  if (view.status === 'open' || view.status === 'waiting') upsertById(tasks, view); else removeById(tasks, view.id);
 }
 
 async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | undefined> {
@@ -173,7 +170,7 @@ export async function runAgain(task: Task): Promise<TaskView | undefined> {
 /** "Remove" on a to-do the person added: gone at once. */
 export async function removeOwn(task: Task): Promise<void> {
   const done = await attempt(() => rpc.call('todos.remove', { id: task.id }), 'Could not remove it');
-  if (done) { removeById(todos, task.id); removeById(tasks, task.id); }
+  if (done) dropTask(task.id);
 }
 
 /** Puts a calendar row into the window at once (its event follows). */

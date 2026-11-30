@@ -713,6 +713,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   rows `TodoRow.tsx`), **Done today**, **At work** (agents', colleagues' and team work, one collapsed line, `AtWork.tsx`);
   on the right the calendar, or the open to-do's or quest's detail in its place (the list never moves). One column (a
   phone, the side pane, a narrow window): List | Calendar, quests as chips, the detail as its own view.
+* **Each task once in the window** (Einfach-Runde 2, `ui/lib/task-map.ts`): one map by id holds every task the window knows
+  – the open work, the to-dos, the finished window of today, tasks a view opened, every `task.upserted` – and nothing else is
+  stored: a quest's steps are its rows by `parentId`; `tasks`, `todos`, Done today, the page's index and every detail or chat
+  bubble are computed from it. Of two copies the newer `rev` wins; one handler (`lib/store-events.ts`), one reload
+  (`store.loadAll` asks for the finished window with the snapshot).
 * **The input line** (`TaskInput.tsx`, `input-model.ts`, `LineExtras.tsx`): typed or dictated (`use-dictation.ts`,
   the text field island `ui/lib/field/` – its height, file picker, mic cell and waveform are the composer's, the message
   edit's and the feedback form's too, Einfach-Runde 2); every time phrase is marked blue as it is typed (`findTimes`, below) – one phrase with a clock time is

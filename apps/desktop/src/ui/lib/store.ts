@@ -5,7 +5,8 @@
 // summary's newest line (`last`) is put into it and every preview is read from it (newestLine); a line on its way is a
 // normal Message in it with state 'sending' until the PC's row with the same id replaces it (chat/pending-sends.ts).
 // Einfach-Runde 2 (30.11.2026, point 16): one agent list (`allAgents`; active and archived are filters), and no draft here –
-// a chat's draft lives in chat/composer/draft.ts only, where loadAll puts the PC's saved drafts (seedDrafts).
+// a chat's draft lives in chat/composer/draft.ts only, where loadAll puts the PC's saved drafts (seedDrafts); every task
+// lives once in lib/task-map.ts (point 14), where loadAll puts the open work, the to-dos and the finished window.
 // Owns: the data signals, loaders and small upsert helpers, and the chats' line lists.
 // Never: renders, or polls – freshness comes from events and reconnect reloads only.
 
@@ -13,7 +14,6 @@ import { batch, computed, signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
-import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Account, ModelInfo, UsageSummary } from '../../shared/model/providers.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
@@ -30,6 +30,7 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { byPlace, isSending, newestStoredSeq, withSending } from './chat-order.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { seedDrafts } from '../chat/composer/draft.ts';
+import { finishedWindow, replaceTasks, tasks, todos } from './task-map.ts';
 
 export { route, isMobile };
 
@@ -51,8 +52,8 @@ export const allAgents = signal<Agent[]>([]);
 export const agents = computed(() => allAgents.value.filter((agent) => agent.archivedAt === undefined));
 /** Archived agents, newest first: their old chats (the default 1:1 above all) show a name and a picture, Team lists them – never as someone to work with. */
 export const archivedAgents = computed(() => allAgents.value.filter((agent) => agent.archivedAt !== undefined).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)));
-export const tasks = signal<TaskView[]>([]);
-export const todos = signal<TaskView[]>([]);
+/** The open work and For you: computed from the window's one task map (lib/task-map.ts, Einfach-Runde 2 point 14). */
+export { tasks, todos };
 export const settings = signal<Settings | null>(null);
 export const accounts = signal<Account[]>([]);
 export const usage = signal<UsageSummary[]>([]);
@@ -380,14 +381,13 @@ export async function loadAll(): Promise<void> {
   try {
     await loadSession(rpc.call);
     void loadPeople(); // F-52: people of the organisation (only when this connection may read them)
-    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method) });
+    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method), finishedSince: finishedWindow() });
     batch(() => {
       settings.value = snapshot.settings;
       conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row)); // `last` goes into the chat's list below
       allAgents.value = snapshot.agents;
       activity.value = snapshot.activity;
-      todos.value = snapshot.todos;
-      tasks.value = snapshot.tasks;
+      replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
       if (snapshot.accounts) accounts.value = snapshot.accounts;
       if (snapshot.usage) usage.value = snapshot.usage;
       seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
