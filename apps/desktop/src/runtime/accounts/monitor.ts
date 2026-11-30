@@ -1,7 +1,7 @@
 // Account and quota monitor: provider pushes reach AccountService.updateLimits immediately;
 // one cancellable timer also reads Codex every 15 s and Claude Code every 60 s while an agent turn
 // is queued or running and for WORK_TAIL_MS after the last one ended; with no turn it reads every
-// QUIET_MS, 15 min (usage in other apps still shows; owner 09.11. and 30.11.2026: the app stays light while it does not
+// QUIET_MS, 30 min (usage in other apps still shows; owner 09.11. and 30.11.2026: the app stays light while it does not
 // work – a quiet Claude read is one CLI process of ~120 MB, a Codex read starts no lasting server). A turn that starts, and the
 // window brought to the front (usage.list), read what is older than the working cadence at once. Startup always checks
 // again. All checks share one serial queue; after failed reads the next one waits its cadence plus the link pace
@@ -34,9 +34,10 @@ export const REFRESH_MS = { codex: 15_000, claude: MINUTE } as const;
 /**
  * The cadence while no agent turn is queued or running: usage stays visible while Autark is idle (owner 30.11.2026). A reading
  * makes no process cycle (Einfach-Runde 2, point 2): Codex reads on its running server or on one that ends right after,
- * Claude needs one probe process (its `auth status` once an hour).
+ * Claude needs one probe process (its `auth status` once an hour). Rare on purpose (owner 30.11.2026: "then check that
+ * rarely"): the window brought to the front reads at once (usage.list), so what the person looks at is fresh.
  */
-export const QUIET_MS = 15 * MINUTE;
+export const QUIET_MS = 30 * MINUTE;
 /** After the last turn ended the working cadence holds this long (a person's next message often follows). */
 export const WORK_TAIL_MS = 2 * MINUTE;
 /** Failed reads become visibly stale instead of looking current for half an hour (while quiet: past QUIET_MS plus this). */

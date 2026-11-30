@@ -62,7 +62,7 @@ const PROBE_IDS = ['init', 'usage'];
 export const CHECK_TIMEOUT_MS = 90_000;
 /**
  * A background check reuses a signed-in `auth status` this long, as long as its probe reads the limits through that sign-in.
- * Four quiet readings an hour (monitor.ts QUIET_MS) ask it once: five CLI starts an hour instead of twelve (Einfach-Runde 2).
+ * Two quiet readings an hour (monitor.ts QUIET_MS) ask it once: about two and a half CLI starts an hour instead of twelve (Einfach-Runde 2).
  */
 export const STATUS_REUSE_MS = 60 * 60_000;
 type ClaudeAuthStatus = ReturnType<typeof parseClaudeStatus>;

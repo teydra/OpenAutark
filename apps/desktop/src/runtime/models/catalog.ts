@@ -49,8 +49,10 @@ export interface CatalogStatus {
 
 const NS = 'catalog';
 const REFRESH_INTERVAL_MS = 10 * 60_000;
-/** How often a started catalog lists every account again: a provider's new model shows within this time. */
-const RELIST_EVERY_MS = 30 * 60_000;
+/** How often a started catalog lists every account again: a provider's new model shows within this time. 6 h, not 30 min
+ *  (Einfach-Runde 2, point 2): each CLI listing starts a process, a new model is rare, and an account change, a sign-in and
+ *  the person's own refresh (models.list refresh) list at once. */
+const RELIST_EVERY_MS = 6 * 60 * 60_000;
 const CLI_LIST_TIMEOUT_MS = 45_000; // CLI engines may have to start their server first
 const HTTP_LIST_TIMEOUT_MS = 15_000;
 const MAX_MODELS_PER_ACCOUNT = 500;

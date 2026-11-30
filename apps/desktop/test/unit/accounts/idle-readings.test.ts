@@ -19,7 +19,7 @@ import type { Account } from '../../../src/shared/model/providers.ts';
 const T0 = Date.UTC(2026, 10, 29, 12, 54);
 const HOUR = 3_600_000;
 
-test('two idle hours: a Codex reading every 15 min, each on a short process of its own that ends by itself – no cycle, no warning, no listing', async () => {
+test('two idle hours: a Codex reading every 30 min, each on a short process of its own that ends by itself – no cycle, no warning, no listing', async () => {
   const clock = new ManualClock(T0);
   const { spawn, calls } = fakeSpawn(({ child }) => {
     child.stdin.on('end', () => setImmediate(() => child.exit(0))); // Codex ends with its input
@@ -56,14 +56,14 @@ test('two idle hours: a Codex reading every 15 min, each on a short process of i
   await monitor.idle(); await settle();
   for (let at = clock.now(); at < T0 + 2 * HOUR; at = clock.now()) {
     const next = timer!;
-    assert.ok(next.at - clock.now() <= QUIET_MS, 'the quiet cadence: about every 15 min');
+    assert.ok(next.at - clock.now() <= QUIET_MS, 'the quiet cadence: about every 30 min');
     clock.advance(next.at - clock.now());
     timer = undefined; next.run();
     await monitor.idle(); await settle();
     assert.ok(stored.limits?.windows.length, 'usage stays visible while Autark is idle');
   }
   monitor.stop();
-  assert.equal(calls.length, 9, 'the start-up reading and eight quiet ones: one short process each (before: a server kept alive, restarted every 10 min)');
+  assert.equal(calls.length, 5, 'the start-up reading and four quiet ones: one short process each (before: a server kept alive, restarted every 10 min)');
   assert.ok(calls.every(({ child }) => child.stdin.writableEnded && child.exitCode === 0 && !child.killed), 'each ended by itself after its input closed');
   assert.deepEqual(listings, [], 'no process listing after a reading (before: one per idle stop)');
   assert.deepEqual(lines, [], 'no warning, no kill, no diagnostic line');
