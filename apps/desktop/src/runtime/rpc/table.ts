@@ -43,6 +43,8 @@ export interface MethodSpec {
    * handler – it works through who calls (rpc/actor.ts) instead of a second variant (`addPerson`, `addExternal`).
    */
   person?: 'member' | 'ceo';
+  /** A person reaches it over a secure transport only (F13: a CEO's invite – the link and code travel in the answer). `secure` is the owner's phones' rule. */
+  personSecure?: true;
   external?: true;
 }
 
@@ -100,7 +102,7 @@ export class HandlerTable {
     const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
     const rule: CallRule = {
       ...(spec.secure ? { secure: true as const } : {}), ...(spec.external ? { external: true as const } : {}),
-      ...(spec.person ? { person: spec.person, ...(spec.person === 'ceo' && spec.secure ? { personSecure: true as const } : {}) } : {}),
+      ...(spec.person ? { person: spec.person, ...(spec.personSecure ? { personSecure: true as const } : {}) } : {}),
     };
     this.entries.set(method, { handler: checked, rule, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it

@@ -100,7 +100,7 @@ test("a CEO restores agents, reads a member's audit and removes a member's devic
   const anna = await r.join('Anna Berg');
   const ben = await r.join('Ben Vogt');
   await r.owner.call('people.save', { id: anna.person.id, role: 'ceo' });
-  const ceo = new TestClient(r.server, { ...(r.service.authenticate(anna.token) as ClientScope), secure: true });
+  const ceo = new TestClient(r.server, { ...(r.service.authenticate(anna.token) as Extract<ClientScope, { kind: 'person' }>), secure: true });
   const restored: Array<[string, unknown]> = [];
   Object.assign(r.org, { restore: (id: string, options: unknown) => { restored.push([id, options]); return r.org.require(id); } });
   r.org.update('ag_research', { managerId: anna.person.id } as never);
@@ -129,7 +129,8 @@ test("a connector's page of its own chat: settled lines only (never a run's live
   const made = await new TestClient(f.server, OWNER).call<{ token: string }>('chats.connectExternal', { conversationId: chat.id, name: 'Bot' });
   const client = new TestClient(f.server, authenticateExternal(f.services, made.token)!);
   for (let i = 0; i < 60; i++) f.chats.send({ conversationId: chat.id, body: `line ${i}`, authorId: HUMAN_ID, authorKind: 'human' });
-  const live = f.chats.postAgentMessage(chat.id, 'ag_ada', 'run_ada', { body: 'thinking…', state: 'streaming' });
+  const live = f.chats.postAgentMessage(chat.id, 'ag_ada', 'run_ada', { body: 'thinking…' });
+  f.db.run(`UPDATE messages SET state = 'streaming' WHERE id = ?`, [live.id]); // a run's live row (the service writes it only while a turn streams)
   const page = await client.call<Message[]>('messages.list', { conversationId: chat.id });
   assert.equal(page.length, 50);
   assert.ok(!page.some((message) => message.id === live.id), "a run's live row is not listed");

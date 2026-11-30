@@ -1,5 +1,5 @@
 // B-055 Q8 RPC: the person's named pointer from the UI (pointers.point) and the live pointers of a surface
-// (pointers.list). Registered from rpc/handlers/browser.ts.
+// (pointers.list), one handler each for the owner and people (point 22). Registered from rpc/handlers/browser.ts.
 // Who (decisions): the owner (desktop window, local CLI) on every surface; a person of
 // the organisation (F-52, their device) only on the chat browsers of chats they are an active member of –
 // their pointer is drawn for everyone watching that chat browser. Phones of the owner (device scope) do not
@@ -17,7 +17,7 @@ import { parseSurface, type PointerAction, type PointerActor, type PointerPoint 
 import { bad, input, num, onlyKeys, optObj, optOneOf, text } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { membership } from '../people/access.ts';
-import { caller } from '../people/rpc-base.ts';
+import { personOf } from '../rpc/actor.ts';
 import '../contracts/pointers.ts'; // RuntimeServices.pointers
 
 export const THROTTLE_MS = 100;
@@ -57,8 +57,8 @@ function ownerActor(ctx: HandlerContext): PointerActor {
 /** The caller as a pointer actor, after the access rule for `surface` (see the header). */
 function actorFor(ctx: HandlerContext, surface: string): PointerActor {
   const parsed = parseSurface(surface)!;
-  if (ctx.scope.kind === 'person') {
-    const person = caller(ctx);
+  const person = personOf(ctx);
+  if (person) {
     if (parsed.kind !== 'chat' || !membership(ctx.services.db, person.id, parsed.id)) {
       throw new WorkforceError('forbidden', 'You can point only in the browsers of your chats.');
     }
@@ -108,7 +108,7 @@ function list(params: unknown, ctx: HandlerContext) {
 }
 
 export function registerPointers(table: HandlerTable): void {
-  table.add('pointers.point', { agent: 'open', secure: true, params: {
+  table.add('pointers.point', { agent: 'open', secure: true, person: 'member', params: {
     type: 'object',
     description: 'The calling person\'s pointer on a surface (side:<tab>, agent:<agentId>/<tab>, screen:local): CSS px of the tab\'s viewport (screen: physical px). At most ~10 per second per person are kept (`kept: false` = dropped by the throttle). Everyone…',
     properties: {
@@ -119,9 +119,7 @@ export function registerPointers(table: HandlerTable): void {
       action: { type: ['string', 'null'] },
     },
   } }, point);
-  table.add('pointers.list', { agent: 'open', secure: true, params: { type: 'object', description: 'Every live pointer of one surface.', properties: { surface: { type: ['string', 'null'] } } } }, list);
-  table.addPerson('pointers.point', point);
-  table.addPerson('pointers.list', list);
+  table.add('pointers.list', { agent: 'open', secure: true, person: 'member', params: { type: 'object', description: 'Every live pointer of one surface.', properties: { surface: { type: ['string', 'null'] } } } }, list);
 }
 
 /** Tests: forget the throttle. */

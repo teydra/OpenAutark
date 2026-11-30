@@ -1,16 +1,24 @@
 // Who is calling, as one handler body sees it (Einfach-Runde 2, point 22: one handler per method – a person of the
 // organisation and an external agent are data of the call, not a second handler). The checks that differ by kind of caller
 // live here once: whether the caller still holds (a person's token and access, a connector's token and membership), which
-// topics it may hear, and how many topics one call may name. What a person or a connector may call at all stays the
-// registration's statement (rpc/table.ts: `person`, `external`).
-// Owns: those per-kind checks. Never: decides which methods a kind reaches, or reads a person's data rules itself
-// (people/access.ts, people/events.ts).
+// topics it may hear, how many topics one call may name, and – through `actorOf` – who the call acts as, which chat it may
+// read (the owner every chat, a person theirs from their visible time on, a connector its own), and how it sees what comes
+// back (ids projected for a person, run ids and meta dropped for a connector). What a person or a connector may call at all
+// stays the registration's statement (rpc/table.ts: `person`, `external`).
+// Owns: those per-kind checks and projections. Never: decides which methods a kind reaches, or holds a person's data rules
+// itself (people/access.ts, people/events.ts, people/perspective.ts decide; this file asks them).
 
 import type { Topic } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { Conversation, ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
+import type { Person } from '../../shared/model/people.ts';
+import type { RuntimeServices } from '../contracts.ts';
 import { liveToken } from '../bridges/external-agents.ts';
+import { chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
-import { maySubscribe } from './scopes.ts';
+import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
+import { externalChat, externalMessage, maySubscribe } from './scopes.ts';
 import type { HandlerContext } from './table.ts';
 
 /** Topics one subscribe call may name: a person's app, a connector, everyone else. */
@@ -25,11 +33,8 @@ export function topicLimit(ctx: Pick<HandlerContext, 'scope'>): number {
 /** Throws (forbidden) when a person's token or access, or a connector's token or membership, no longer holds. */
 export function stillHere(ctx: Pick<HandlerContext, 'scope' | 'services'>): void {
   const scope = ctx.scope;
-  if (scope.kind === 'person') {
-    const people = ctx.services.people;
-    if (!people) throw new WorkforceError('forbidden', 'Only people of the organisation use this.');
-    people.caller(scope);
-  } else if (scope.kind === 'external' && !liveToken(ctx.services, scope)) {
+  if (scope.kind === 'person') personOf(ctx);
+  else if (scope.kind === 'external' && !liveToken(ctx.services, scope)) {
     throw new WorkforceError('forbidden', 'This external agent is no longer in the chat.', { details: { reason: 'removed' } });
   }
 }
@@ -37,4 +42,84 @@ export function stillHere(ctx: Pick<HandlerContext, 'scope' | 'services'>): void
 /** May this caller hear `topic`? (A subscription it can never use is dropped.) */
 export function mayHear(ctx: Pick<HandlerContext, 'scope' | 'services'>, topic: Topic): boolean {
   return ctx.scope.kind === 'person' ? personMaySubscribe(ctx.services, ctx.scope, topic) : maySubscribe(ctx.scope, topic);
+}
+
+/** The person of the organisation calling – their token and access checked now –, else undefined (the owner, his phones, the runtime). */
+export function personOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Person | undefined {
+  if (ctx.scope?.kind !== 'person') return undefined;
+  const people = ctx.services.people;
+  if (!people) throw new WorkforceError('forbidden', 'Only people of the organisation use this.');
+  return people.caller(ctx.scope);
+}
+
+/** A chat the caller reads: with a person's membership (none for a CEO reading a company chat) and the first time they see. */
+export interface ReadChat { chat: Conversation; member?: { joinedAt: number; readSeq: number }; from: number }
+
+/** Who a call acts as and what it sees (see the header). */
+export interface Actor {
+  kind: 'owner' | 'person' | 'external';
+  /** The member the call acts as and is stored under: 'human' (the owner, his phones), the person's id, the connector's member id. */
+  id: string;
+  /** The person of the organisation calling (checked), else undefined. */
+  person?: Person;
+  /** The chat `conversationId` – 'not_found' for one a person does not read (no hint that it exists), 'forbidden' for a connector outside its own. */
+  reads(conversationId: string): ReadChat;
+  /** A stored chat line, list row or member as this caller sees it. */
+  message(message: Message): Message;
+  summary(summary: ConversationSummary): ConversationSummary;
+  member(member: Member): Member;
+  /** An id this caller sent → the stored id (a person's 'human' is themselves, their 'owner' the owner). */
+  real(id: string): string;
+  /** A stored id → as this caller sees it. */
+  view(id: string): string;
+}
+
+const same = <T>(value: T): T => value;
+
+/** The caller of this call as an Actor; a person's or a connector's access is checked now (forbidden when it ended). */
+export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor {
+  const s = ctx.services;
+  const scope = ctx.scope;
+  if (scope?.kind === 'person') return personActor(s, personOf(ctx)!);
+  if (scope?.kind === 'external') {
+    stillHere(ctx);
+    return {
+      kind: 'external', id: scope.memberId, real: same, view: same, member: same, message: externalMessage, summary: externalChat,
+      reads: (conversationId) => {
+        if (conversationId !== scope.conversationId) throw new WorkforceError('forbidden', 'External agents can only use their own chat.', { details: { conversationId } });
+        return { chat: s.chats.get(conversationId) ?? chatNotFound(conversationId), from: 0 };
+      },
+    };
+  }
+  return {
+    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same,
+    reads: (conversationId) => ({ chat: s.chats.get(conversationId) ?? chatNotFound(conversationId), from: 0 }),
+  };
+}
+
+function chatNotFound(conversationId: string): never {
+  throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
+}
+
+function personActor(s: RuntimeServices, person: Person): Actor {
+  const self = person.id;
+  const names = (id: string) => s.people?.nameOf(id) ?? s.org.get(id)?.name; // member lines re-worded for them
+  return {
+    kind: 'person', id: self, person,
+    real: (id) => realId(self, id),
+    view: (id) => viewId(self, id),
+    member: (member) => viewMember(self, member),
+    message: (message) => viewMessage(self, message, names),
+    summary: (summary) => {
+      const reads = chatAccess(s.db, self, summary);
+      const from = reads?.from ?? 0;
+      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, names);
+    },
+    reads: (conversationId) => {
+      const chat = s.chats.get(conversationId);
+      const reads = chat ? chatAccess(s.db, self, chat) : undefined;
+      if (!chat || !reads) chatNotFound(conversationId);
+      return { chat, ...(reads.member ? { member: reads.member } : {}), from: reads.from };
+    },
+  };
 }
