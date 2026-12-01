@@ -110,7 +110,8 @@ final class KeyboardContent {
         }
     }
 
-    private static String displayName(ContentResolver resolver, Uri uri) {
+    /** The provider's name for the picture, or null (ClipPicture asks the same). */
+    static String displayName(ContentResolver resolver, Uri uri) {
         try (Cursor cursor = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
             if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getString(0);
         } catch (RuntimeException ignored) { /* a keyboard's provider may not answer queries */ }

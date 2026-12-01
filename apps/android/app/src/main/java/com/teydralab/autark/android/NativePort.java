@@ -29,6 +29,8 @@
 // blocks, after 'mix.started' {id, phone, problem?} ('mix.failed' {id, problem} when the microphone did not open: the
 // page records itself), 'mix.alone' {id, problem} when the phone's sound stops, 'mix.lost' {id} when the microphone does;
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
+// task_zz5dc291 01.12.2026: the page's 'clip' {id} (a tap on "Paste picture from clipboard") – ClipPicture reads the
+// clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -251,7 +253,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("save", true);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("save", true).put("clip", true);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
         } catch (JSONException error) { return; }
@@ -266,6 +268,16 @@ final class NativePort {
     /** FCMWSZNH: a picture the keyboard handed over (KeyboardContent) – the page pastes it into its focused field. Any thread. */
     void paste(String name, String mime, String base64) {
         try { send(new JSONObject().put("t", "paste").put("name", name).put("mime", mime).put("data", base64)); } catch (JSONException ignored) { /* never for strings */ }
+    }
+
+    /** task_zz5dc291: the clipboard's picture for the page's 'clip' {id} (ClipPicture) – the picture or the problem. Any thread. */
+    private void clip(String id, String name, String mime, String base64, String problem) {
+        try {
+            JSONObject out = new JSONObject().put("t", "clip").put("id", id);
+            if (problem != null) out.put("problem", problem);
+            else out.put("name", name).put("mime", mime).put("data", base64);
+            send(out);
+        } catch (JSONException ignored) { /* never for strings */ }
     }
 
     /** W: how the wake of PC `id` went – null: woken, else the sentence why not. Any thread. */
@@ -321,6 +333,7 @@ final class NativePort {
             case "refused": listener.refused(); break;
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }
             case "shot": shot(); break;
+            case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }
             case "usage": if (in.has("on")) UsageCount.set(activity, in.optBoolean("on")); sendUsage(); break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind")); break;

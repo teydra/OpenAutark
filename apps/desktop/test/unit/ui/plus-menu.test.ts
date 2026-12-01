@@ -85,7 +85,8 @@ test('a ticked level reads as ticked: rows with `checked` are menuitemcheckbox, 
 test('F23: Plus offers Photos & videos, Record audio and Record video; Take photo where the camera app takes it (a phone)', () => {
   const plus = read('chat/composer/PlusMenu.tsx');
   const entries = [...plus.matchAll(/label: '([^']+)', onSelect: actions\.(\w+)/g)].map((match) => `${match[1]} → ${match[2]}`);
-  assert.deepEqual(entries, ['Files & folders → pickFiles', 'Photos & videos → pickImages', 'Take photo → takePhoto', 'Record audio → recordAudio',
+  assert.deepEqual(entries, ['Files & folders → pickFiles', 'Photos & videos → pickImages', 'Take photo → takePhoto',
+    'Paste picture from clipboard → pastePicture', 'Record audio → recordAudio',
     'Record video → recordVideo', 'Secret → secret', 'Task → makeTask']);
   assert.match(plus, /\.\.\.\(actions\.takePhoto \? \[\{ label: 'Take photo'/, 'Take photo only where it is given');
   const bar = read('chat/composer/RecordBar.tsx');
