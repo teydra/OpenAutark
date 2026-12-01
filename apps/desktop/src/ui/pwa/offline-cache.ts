@@ -29,7 +29,8 @@ import {
   systemInfo, tasks, todos,
 } from '../lib/store.ts';
 import { idbGet, idbSet } from './idb.ts';
-import { checkedPhoneSession, forgetMemory, wipeLocalData } from './local-wipe.ts';
+import { WIPE_KEY } from './wipe-marker.ts';
+import { checkedPhoneSession, canRestoreLocal, forgetMemory, removedWipeConfirmed, serializeWipe, wipeLocalData } from './local-wipe.ts';
 
 /** The copy's IndexedDB key (the store also holds the record widget's unsent takes). */
 export const OFFLINE_KEY = 'offline';
@@ -153,11 +154,12 @@ export async function restoreOfflineCopy(
   read: () => Promise<unknown> = () => idbGet<unknown>(OFFLINE_KEY),
   write: (copy: OfflineCopy) => Promise<void> = (copy) => idbSet(OFFLINE_KEY, copy),
 ): Promise<boolean> {
+  if (!canRestoreLocal()) return false;
   const stored = await read().catch(() => undefined);
   const copy = readCopy(stored);
   if (!copy) return false;
   if (isObject(stored) && list(stored.conversations).some(holdsChatText)) await write(copy).catch(() => undefined);
-  return applyCopy(copy);
+  return canRestoreLocal() && applyCopy(copy);
 }
 
 export interface WatchOptions {
@@ -165,6 +167,7 @@ export interface WatchOptions {
   forget?: () => Promise<void>;
   gapMs?: number;
   now?: () => number;
+  retryMs?: number;
 }
 
 /**
@@ -178,7 +181,9 @@ export function watchOfflineCopy(options: WatchOptions = {}): () => void {
   const now = options.now ?? Date.now;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let removed = false;
-  const live = () => !removed && loaded.peek() && cachedAt.peek() === null && rpc.status.peek() === 'open' && rpc.refused.peek() !== 4403;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const live = () => !removed && checkedPhoneSession.value && loaded.peek() && cachedAt.peek() === null && rpc.status.peek() === 'open' && rpc.refused.peek() !== 4403;
   const flush = () => {
     if (timer) { clearTimeout(timer); timer = null; }
     if (live()) void write(currentCopy(now())).catch(() => undefined);
@@ -187,22 +192,34 @@ export function watchOfflineCopy(options: WatchOptions = {}): () => void {
     void [session.value, settings.value, systemInfo.value, conversations.value, agents.value, archivedAgents.value, todos.value,
       tasks.value, activity.value, accounts.value, drafts.value, secretDrafts.value, draftFiles.value, calendarWindow.value,
       loaded.value, cachedAt.value, rpc.status.value];
-    if (!live() || timer) return;
+    if (!live()) { if (timer) clearTimeout(timer); timer = null; return; }
+    if (timer) return;
     timer = setTimeout(flush, options.gapMs ?? WRITE_GAP_MS);
   });
   const remove = () => {
     if (removed) return;
     removed = true;
+    removedWipeConfirmed.value = false;
+    try { localStorage.setItem(WIPE_KEY, 'removed'); } catch { /* do not reopen this page if storage fails */ }
     checkedPhoneSession.value = false;
     forgetMemory();
-    void forget().catch(() => undefined);
+    const attempt = () => {
+      const job = options.forget ? forget() : serializeWipe(forget);
+      void job.then(() => { if (!stopped) removedWipeConfirmed.value = true; }, () => {
+        if (!stopped) retry = setTimeout(attempt, options.retryMs ?? 5000);
+      });
+    };
+    attempt();
   };
+  try { if (localStorage.getItem(WIPE_KEY) === 'removed') remove(); } catch { /* storage unavailable */ }
   const stopRemoved = effect(() => { if (rpc.refused.value === 4403) remove(); });
   const stopInvalidation = rpc.on('phone.offlineInvalidated', (event) => { if (event.removed) remove(); });
   const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
   const page = typeof document !== 'undefined' && typeof window !== 'undefined';
   if (page) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', flush); }
   return () => {
+    stopped = true;
+    clearTimeout(retry);
     stopData();
     stopRemoved();
     stopInvalidation();

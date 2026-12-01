@@ -18,7 +18,7 @@ import { joining } from './join.ts';
 import { forgetThisPhone, isAndroidApp } from './native.ts';
 import { phoneCompanies, switchCompany } from './phone-companies.ts';
 import { readPersonMark, removedPersonText } from './person-access.ts';
-import { REMOVED_WIPED_TEXT } from './local-wipe.ts';
+import { REMOVED_WIPED_TEXT, removedWipeConfirmed } from './local-wipe.ts';
 
 export function AccessRequest(props: { removed?: boolean }) {
   const hosted = hostedShell();
@@ -28,7 +28,7 @@ export function AccessRequest(props: { removed?: boolean }) {
       <div class="boot boot-note access-request" role="alert">
         <p>This phone was removed.</p>
         <p class="muted">Your PC no longer knows this iPhone. Connect it again with the PC's Remote ID (Settings › Devices).</p>
-        <p class="muted">{REMOVED_WIPED_TEXT}</p>
+        <p class="muted">{removedWipeConfirmed.value ? REMOVED_WIPED_TEXT : 'The phone is still trying to delete its saved data.'}</p>
         <div class="scan-actions">
           <Button variant="primary" onClick={() => void hosted.forget()}>Connect again</Button>
         </div>
@@ -42,7 +42,7 @@ export function AccessRequest(props: { removed?: boolean }) {
       <div class="boot boot-note access-request" role="alert">
         <p>{text.title}</p>
         <p class="muted">{text.detail}</p>
-        <p class="muted">{REMOVED_WIPED_TEXT}</p>
+        <p class="muted">{removedWipeConfirmed.value ? REMOVED_WIPED_TEXT : 'The phone is still trying to delete its saved data.'}</p>
         <div class="scan-actions">
           <Button variant="primary" onClick={() => { joining.value = true; }}>Enter invite code</Button>
         </div>
@@ -90,7 +90,7 @@ function ConnectPhone(props: { removed?: boolean }) {
       <input class="set-input access-code-input" aria-label="Code from the PC" inputMode="numeric" autoComplete="one-time-code" placeholder="Code" maxLength={7} value={code}
         onInput={(event) => setCode((event.currentTarget as HTMLInputElement).value)}
         onKeyDown={(event) => { if (event.key === 'Enter') void send(); }} />
-      {props.removed && <p class="muted">{REMOVED_WIPED_TEXT}</p>}
+      {props.removed && <p class="muted">{removedWipeConfirmed.value ? REMOVED_WIPED_TEXT : 'The phone is still trying to delete its saved data.'}</p>}
       <div class="scan-actions">
         <Button variant="primary" busy={busy} disabled={digits.length !== 6} onClick={() => void send()}>Connect</Button>
         <Button variant="ghost" onClick={() => { joining.value = true; }}>I was invited to an organisation</Button>

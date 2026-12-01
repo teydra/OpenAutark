@@ -5,6 +5,7 @@ import type { OfflineLine } from '../../shared/model/offline-line.ts';
 import { activeConversationId } from '../lib/store.ts';
 import { can, secure, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
+import { pageStoreReady } from './idb.ts';
 import { accountOf, checkedPhoneSession } from './local-wipe.ts';
 import { onNative, sendNative } from './native-port.ts';
 import { isAndroidApp } from './native.ts';
@@ -67,13 +68,13 @@ function disable(): void {
 }
 
 export function setOfflineOptIn(on: boolean): void {
-  if (on && (!offlineAllowed() || rpc.status.peek() !== 'open' || !checkedAccount || !offlineOptIn.peek()?.secure)) return;
+  if (on && (!checkedPhoneSession.peek() || !offlineAllowed() || rpc.status.peek() !== 'open' || !checkedAccount || !offlineOptIn.peek()?.secure)) return;
   if (!on) { disable(); if (rpc.status.peek() === 'open') confirmOfflineSession(); }
   else sendNative({ t: 'offline', on: true });
 }
 
 function keepOnly(): void {
-  if (checkedAccount && offlineOptIn.peek()?.on)
+  if (checkedPhoneSession.peek() && checkedAccount && offlineOptIn.peek()?.on)
     sendNative({ t: 'offline.put', account: checkedAccount, keep: recent, chats: [] });
 }
 
@@ -91,14 +92,14 @@ export function forgetOfflineChat(chat: string): void {
 
 async function refreshChat(chat: string): Promise<void> {
   const account = checkedAccount;
-  if (!account || !offlineOptIn.peek()?.on || !offlineAllowed() || rpc.status.peek() !== 'open' || !recent.includes(chat) || denied.has(chat)) return;
+  if (!checkedPhoneSession.peek() || !account || !offlineOptIn.peek()?.on || !offlineAllowed() || rpc.status.peek() !== 'open' || !recent.includes(chat) || denied.has(chat)) return;
   const epoch = generation;
   const version = (versions.get(chat) ?? 0) + 1;
   versions.set(chat, version);
   const current = () => epoch === generation && versions.get(chat) === version && !denied.has(chat) && recent.includes(chat);
   try {
     const page = await rpc.call('messages.offlineList', { conversationId: chat });
-    if (!current() || !offlineAllowed() || !offlineOptIn.peek()?.on || rpc.status.peek() !== 'open') return;
+    if (!checkedPhoneSession.peek() || !current() || !offlineAllowed() || !offlineOptIn.peek()?.on || rpc.status.peek() !== 'open') return;
     sendNative({ t: 'offline.put', account, keep: recent, chats: [{
       id: chat, openedAt: recent.length - recent.indexOf(chat), loadedAt: Date.now(), lines: page,
     }] });
@@ -137,7 +138,7 @@ export function confirmOfflineSession(): void {
 }
 
 function mayRead(): boolean {
-  return offlineAllowed() && !!offlineOptIn.peek()?.on && !!offlineOptIn.peek()?.secure &&
+  return pageStoreReady() && offlineAllowed() && !!offlineOptIn.peek()?.on && !!offlineOptIn.peek()?.secure &&
     rpc.status.peek() !== 'open' && rpc.refused.peek() === null && document.visibilityState === 'visible';
 }
 
@@ -175,14 +176,14 @@ export function startOfflineMessages(): void {
   });
   effect(() => { const chat = activeConversationId.value; remember(chat); });
   effect(() => {
-    void [rpc.status.value, rpc.refused.value, session.value];
+    void [rpc.status.value, rpc.refused.value, session.value, checkedPhoneSession.value];
     clearRead();
     if (rpc.refused.peek() === 4403) { disable(); return; }
-    if (rpc.status.peek() !== 'open') {
+    if (!checkedPhoneSession.peek()) {
       checkedAccount = null;
       generation++;
       versions.clear();
-      restore();
+      if (rpc.status.peek() !== 'open') restore();
     }
   });
   rpc.on('phone.offlineInvalidated', ({ removed }) => {

@@ -28,7 +28,8 @@ import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import { changedOfflineChat, confirmOfflineSession, forgetOfflineChat } from '../pwa/offline-messages.ts';
-import { checkedPhoneSession, checkAccount } from '../pwa/local-wipe.ts';
+import { phoneContentEpoch } from '../pwa/phone-session-gate.ts';
+import { checkedPhoneSession, checkAccount, serializeWipe } from '../pwa/local-wipe.ts';
 
 export { route, isMobile };
 
@@ -288,20 +289,27 @@ export async function loadModels(refresh = false): Promise<ModelInfo[]> {
  * waiting: the calendar window, the open chat's messages, the held chats' catch-up (catchUp), system.info and – where this
  * connection may – the model catalog. A failed load asks again after LOAD_RETRY_MS while the socket stays open.
  */
+let loadGeneration = 0;
 export async function loadAll(): Promise<void> {
+  const generation = ++loadGeneration;
   clearTimeout(retryLoad);
   retryLoad = undefined;
+  if (platform !== 'desktop') checkedPhoneSession.value = false;
   try {
-    await loadSession(rpc.call);
+    const current = await loadSession(rpc.call);
+    if (generation !== loadGeneration) return;
     // FCMX0UP4 C: another account on this origin (a new pairing with the same PC) – the old one's data goes first
     if (platform !== 'desktop') {
-      const current = session.peek();
-      await checkAccount(current);
-      if (current === session.peek() && rpc.status.peek() === 'open') {
-        checkedPhoneSession.value = current !== null;
-        confirmOfflineSession();
-      }
+      const before = phoneContentEpoch();
+      const verified = await serializeWipe(async () => {
+        if (generation !== loadGeneration || phoneContentEpoch() !== before || rpc.status.peek() !== 'open' || rpc.refused.peek() === 4403) return false;
+        await checkAccount(current);
+        return true;
+      });
+      if (!verified) return;
+      if (generation !== loadGeneration || current !== session.peek() || rpc.status.peek() !== 'open' || rpc.refused.peek() === 4403) return;
     }
+    const epoch = phoneContentEpoch();
     const asked = new Set<string>();
     const askStartChats = (list: readonly ConversationSummary[]): void => {
       if (platform === 'desktop' || !can('messages.list')) return;
@@ -314,6 +322,7 @@ export async function loadAll(): Promise<void> {
     askStartChats(conversations.peek());
     void loadPeople(); // F-52: people of the organisation (only when this connection may read them)
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method), chatsListed: askStartChats });
+    if (generation !== loadGeneration || (platform !== 'desktop' && (phoneContentEpoch() !== epoch || rpc.status.peek() !== 'open' || rpc.refused.peek() === 4403))) return;
     // Drafts: what this page holds wins (unsaved edits) – but not the device's old copy (pwa/offline-cache.ts): the PC's are newer.
     const fromCopy = cachedAt.peek() !== null;
     const merge = <T>(pc: Record<string, T> | undefined, here: Record<string, T>): Record<string, T> => (fromCopy ? { ...here, ...pc } : { ...pc, ...here });
@@ -334,16 +343,18 @@ export async function loadAll(): Promise<void> {
       loaded.value = true;
       cachedAt.value = null;
     });
+    if (platform !== 'desktop') { checkedPhoneSession.value = true; confirmOfflineSession(); }
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
     void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
     // Refresh the open chat (events may have been missed while disconnected) and catch up the chats this page holds lines of.
     const open = activeConversationId.value;
     if (open && messages.has(open)) void loadMessages(open).catch(() => undefined);
     for (const chat of conversations.peek()) if (messages.has(chat.id)) catchUp(chat);
-    void rpc.call('system.info').then((info) => { systemInfo.value = info; }).catch(() => undefined);
+    void rpc.call('system.info').then((info) => { if (phoneContentEpoch() === epoch) systemInfo.value = info; }).catch(() => undefined);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels().catch(() => undefined);
   } catch (error) {
+    if (generation !== loadGeneration) return;
     loadError.value = error instanceof Error ? error.message : 'Could not load data.';
     // the page asks again by itself while the socket stays open (owner 27.11.2026: no Try now); a new socket loads anyway
     if (rpc.status.peek() === 'open') retryLoad = setTimeout(() => { retryLoad = undefined; if (rpc.status.peek() === 'open') void loadAll(); }, LOAD_RETRY_MS);

@@ -17,6 +17,9 @@ import type { Signal } from '@preact/signals';
 import type { Attachment, MessageLevel } from '../../../shared/model/chat.ts';
 import { findKeys } from '../../../shared/secrets/token-patterns.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
+import { effect } from '@preact/signals';
+import { platform } from '../../lib/platform.ts';
+import { checkedPhoneSession, onPhoneContentInvalidated, phoneContentEpoch } from '../../pwa/phone-session-gate.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import * as store from '../../lib/store.ts';
 import { shiftMarks } from './draft-marks.ts';
@@ -45,6 +48,15 @@ const lost = new Set<string>(); // chats whose last save went down with the conn
 const SAVE_DELAY = 600;
 const LOCAL_PREFIX = 'local:';
 
+onPhoneContentInvalidated(() => {
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  lost.clear();
+  beforeLoad.clear();
+  for (const entry of map.values()) entry.value = { text: '', attachments: [], level: 'normal' };
+  map.clear();
+});
+
 export function draftFor(conversationId: string): Signal<Draft> {
   const ready = loaded.value;
   let entry = map.get(conversationId);
@@ -70,19 +82,26 @@ function persist(conversationId: string): void {
   if (!draft.text) { const next = { ...drafts.value }; delete next[conversationId]; drafts.value = next; }
   secretDrafts.value = { ...secretDrafts.value, [conversationId]: draft.secrets ?? [] };
   if (conversationId.startsWith(LOCAL_PREFIX)) return; // no chat: the drafts table would refuse it
+  if (platform !== 'desktop' && (!checkedPhoneSession.peek() || rpc.status.peek() !== 'open')) {
+    lost.add(conversationId);
+    return;
+  }
+  const epoch = phoneContentEpoch();
   void rpc.call('ui.saveDraft', { conversationId, text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) }).then(
-    () => { lost.delete(conversationId); },
-    (error) => { if (error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open') lost.add(conversationId); },
+    () => { if (epoch === phoneContentEpoch()) lost.delete(conversationId); },
+    (error) => { if (epoch === phoneContentEpoch() && error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open') lost.add(conversationId); },
   );
 }
 
-// A call made while offline waits in rpc's queue; one already sent is rejected when the connection drops.
-rpc.onOpen(() => {
+// Phone drafts are held locally until account verification, never in the transport queue.
+const flushLost = () => {
   for (const conversationId of [...lost]) {
     lost.delete(conversationId);
     if (!timers.has(conversationId)) persist(conversationId); // a pending change saves it anyway
   }
-});
+};
+if (platform === 'desktop') rpc.onOpen(flushLost);
+else effect(() => { if (checkedPhoneSession.value && rpc.status.value === 'open') flushLost(); });
 
 export function updateDraft(conversationId: string, patch: Partial<Draft>): void {
   const entry = draftFor(conversationId);

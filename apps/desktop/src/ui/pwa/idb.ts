@@ -5,6 +5,17 @@
 // Never: stores tokens or secrets (the device token lives in localStorage 'wf.token' only), or
 // keeps a take after it was sent, retaken or discarded.
 
+import { platform } from '../lib/platform.ts';
+import { offlineStorageReady } from './wipe-marker.ts';
+
+let wiping = false;
+let epoch = 0;
+export function setPageWipe(active: boolean): void { wiping = active; if (active) epoch++; }
+export function pageStoreReady(): boolean {
+  if (platform === 'desktop') return true;
+  try { return !wiping && !/(?:^#|&)(?:token|pair)=/.test(typeof location === 'undefined' ? '' : location.hash) && offlineStorageReady(localStorage); } catch { return false; }
+}
+
 const DB_NAME = 'workforce-pwa';
 const STORE = 'kv';
 
@@ -18,22 +29,29 @@ function open(): Promise<IDBDatabase> {
 }
 
 export async function idbGet<T>(key: string): Promise<T | undefined> {
+  if (!pageStoreReady()) return undefined;
+  const before = epoch;
   const db = await open();
   try {
-    return await new Promise<T | undefined>((resolve, reject) => {
+    if (epoch !== before || !pageStoreReady()) return undefined;
+    const value = await new Promise<T | undefined>((resolve, reject) => {
       const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
       req.onsuccess = () => resolve(req.result as T | undefined);
       req.onerror = () => reject(req.error);
     });
+    return epoch === before && pageStoreReady() ? value : undefined;
   } finally {
     db.close();
   }
 }
 
 /** One readwrite transaction; resolves when it committed. */
-async function write(change: (store: IDBObjectStore) => void): Promise<void> {
+async function write(change: (store: IDBObjectStore) => void, clearing = false): Promise<void> {
+  if (!clearing && !pageStoreReady()) return;
+  const before = epoch;
   const db = await open();
   try {
+    if (!clearing && (epoch !== before || !pageStoreReady())) return;
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
       change(tx.objectStore(STORE));
@@ -56,7 +74,7 @@ export function idbDelete(key: string): Promise<void> {
 
 /** FCMX0UP4 C: every entry of the store – the copy, the outbox ('chat-out:*'), unsent takes, the For-you snapshot. */
 export function idbClear(): Promise<void> {
-  return write((store) => { store.clear(); });
+  return write((store) => { store.clear(); }, true);
 }
 
 /** Deletes the entries under `prefix` that `drop` picks (one cursor pass). */

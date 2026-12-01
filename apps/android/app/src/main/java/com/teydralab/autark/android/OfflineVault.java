@@ -49,19 +49,20 @@ final class OfflineVault {
     private static final String DIR = "offline";
     private static final byte[] MAGIC = { 'A', 'O', 'V', '1' };
     private static final int TAG_BITS = 128;
+    private static final String DROP_ALL = "drop.every-company";
 
 
     /** The person's switch for this company (default off). */
     static synchronized boolean on(Context context, String company) {
-        return company != null && prefs(context).getBoolean("on." + company, false);
+        return company != null && !prefs(context).getBoolean(DROP_ALL, false) && !resetPending(context, company) && !pending(context, company) && prefs(context).getBoolean("on." + company, false);
     }
 
     /** Sets the switch; off deletes this company's copy and key at once . */
     static synchronized void set(Context context, String company, boolean on) {
         if (company == null) return;
-        if (on) prefs(context).edit().putBoolean("on." + company, true).commit();
-        else prefs(context).edit().remove("on." + company).commit();
-        if (!on) drop(context, company);
+        if (on && (!resetPending(context, company) || clear(context, company)) && (!pending(context, company) || finishDrop(context, company))) {
+            prefs(context).edit().putBoolean("on." + company, true).commit();
+        } else if (!on) clear(context, company);
     }
 
     /** V4: the phone has a screen lock (PIN, pattern, password or biometrics with one). */
@@ -76,7 +77,7 @@ final class OfflineVault {
         if (!ready(context, company, now)) return;
         Map<String, Object> stored = read(context, company);
         Map<String, Object> next = OfflineCopy.fresh(OfflineCopy.put(stored, company, account, chats, keep, now), now);
-        if (stored != null && !OfflineCopy.owns(stored, company, account)) drop(context, company); // another account's copy goes first
+        if (stored != null && !OfflineCopy.owns(stored, company, account) && !drop(context, company)) return; // another account's copy goes first
         write(context, company, next);
     }
 
@@ -91,43 +92,125 @@ final class OfflineVault {
     }
 
     /** One chat leaves the copy (deleted or refused on the PC, gone from the list). */
-    static synchronized void dropChat(Context context, String company, String chatId) {
+    static synchronized boolean dropChat(Context context, String company, String chatId) {
         long now = System.currentTimeMillis();
-        if (!ready(context, company, now)) { drop(context, company); return; }
+        if (!ready(context, company, now)) return drop(context, company);
         Map<String, Object> stored = read(context, company);
-        if (stored == null) { drop(context, company); return; }
-        write(context, company, OfflineCopy.fresh(OfflineCopy.without(stored, chatId), now));
+        if (stored == null) return drop(context, company);
+        if (!beginDrop(context, company)) { finishDrop(context, company); return false; }
+        Map<String, Object> next = OfflineCopy.fresh(OfflineCopy.without(stored, chatId), now);
+        // AtomicFile.finishWrite() reports some failures only to the log. Read the actual committed version back.
+        if (write(context, company, next) && Json.write(next).equals(Json.write(read(context, company)))) return forgetDrop(context, company);
+        return finishDrop(context, company); // an old copy may still include the forbidden row
     }
 
     /** A pairing or account ended; its choice to opt in cannot carry to the next one. */
-    static synchronized void clear(Context context, String company) {
-        set(context, company, false);
-        prefs(context).edit().remove("seen." + company).commit();
+    static synchronized boolean clear(Context context, String company) {
+        if (company == null) return false;
+        boolean saved = oweClear(context, company);
+        boolean deleted = finishDrop(context, company);
+        return saved && deleted && finishReset(context, company);
     }
 
-    /** This company's copy and key go (Forget, 4403, a new pairing, the switch off, an unreadable file). */
-    static synchronized void drop(Context context, String company) {
-        if (company == null) return;
+    /** Called before scheduling the worker; a process death must not lose the native part of Forget. */
+    static boolean oweClear(Context context, String company) {
+        return prefs(context).edit().putBoolean("reset." + company, true)
+                .remove("on." + company).remove("seen." + company).commit();
+    }
+
+    private static boolean resetPending(Context context, String company) {
+        return prefs(context).getBoolean("reset." + company, false);
+    }
+
+    private static boolean finishReset(Context context, String company) {
+        if (prefs(context).edit().remove("reset." + company).commit()) return true;
+        oweClear(context, company);
+        return false;
+    }
+
+    /** Journal per company; a crash between file, key, and preference deletion cannot reopen the stale copy. */
+    private static boolean pending(Context context, String company) {
+        return prefs(context).getBoolean("drop." + company, false);
+    }
+
+    private static boolean beginDrop(Context context, String company) {
+        return prefs(context).edit().putBoolean("drop." + company, true).commit();
+    }
+
+    private static boolean forgetDrop(Context context, String company) {
+        if (prefs(context).edit().remove("drop." + company).commit()) return true;
+        prefs(context).edit().putBoolean("drop." + company, true).commit();
+        return false;
+    }
+
+    static synchronized boolean drop(Context context, String company) {
+        if (company == null) return false;
+        boolean saved = beginDrop(context, company);
+        boolean deleted = finishDrop(context, company);
+        return saved && deleted;
+    }
+
+    private static boolean finishDrop(Context context, String company) {
         File file = file(context, company);
-        if (file.exists() && !file.delete()) Log.w(TAG, "the copy could not be deleted");
         new AtomicFile(file).delete();
-        try { KeyStore keys = keyStore(); if (keys.containsAlias(ALIAS + company)) keys.deleteEntry(ALIAS + company); }
-        catch (GeneralSecurityException | IOException error) { Log.w(TAG, "the key could not be deleted: " + error.getClass().getSimpleName()); }
-    }
-
-    /** Every company's copy and key (V4: the screen lock was removed). */
-    static synchronized void dropAll(Context context) {
-        File[] files = dir(context).listFiles();
-        if (files != null) for (File file : files) if (!file.delete()) Log.w(TAG, "a copy could not be deleted");
+        boolean fileGone = removeFile(file) & removeFile(new File(file.getPath() + ".bak"))
+                & removeFile(new File(file.getPath() + ".new"));
+        boolean keyGone = false;
         try {
             KeyStore keys = keyStore();
-            for (Enumeration<String> aliases = keys.aliases(); aliases.hasMoreElements(); ) { String alias = aliases.nextElement(); if (alias.startsWith(ALIAS)) keys.deleteEntry(alias); }
-        } catch (GeneralSecurityException | IOException error) { Log.w(TAG, "the keys could not be deleted: " + error.getClass().getSimpleName()); }
+            if (keys.containsAlias(ALIAS + company)) keys.deleteEntry(ALIAS + company);
+            keyGone = !keys.containsAlias(ALIAS + company);
+        } catch (GeneralSecurityException | IOException error) {
+            Log.w(TAG, "the key could not be deleted: " + error.getClass().getSimpleName());
+        }
+        if (!fileGone || !keyGone) return false;
+        return forgetDrop(context, company);
+    }
+
+    private static boolean removeFile(File file) {
+        try { java.nio.file.Files.deleteIfExists(file.toPath()); return true; }
+        catch (IOException | SecurityException error) {
+            Log.w(TAG, "an offline copy file could not be deleted", error);
+            return false;
+        }
+    }
+
+    /** Only the device-wide loss of screen lock clears every vault. Forget clears one company through clear(). */
+    static synchronized boolean dropAll(Context context) {
+        SharedPreferences prefs = prefs(context);
+        boolean marked = prefs.edit().putBoolean(DROP_ALL, true).commit();
+        File[] files = dir(context).listFiles();
+        boolean filesGone = files != null;
+        if (files != null) for (File file : files) filesGone &= removeFile(file);
+        boolean keysGone = false;
+        try {
+            KeyStore keys = keyStore();
+            for (Enumeration<String> aliases = keys.aliases(); aliases.hasMoreElements(); ) {
+                String alias = aliases.nextElement();
+                if (alias.startsWith(ALIAS)) keys.deleteEntry(alias);
+            }
+            keysGone = true;
+            for (Enumeration<String> aliases = keys.aliases(); aliases.hasMoreElements(); ) {
+                if (aliases.nextElement().startsWith(ALIAS)) keysGone = false;
+            }
+        } catch (GeneralSecurityException | IOException error) {
+            keysGone = false;
+            Log.w(TAG, "the keys could not be deleted: " + error.getClass().getSimpleName());
+        }
+        if (!marked || !filesGone || !keysGone) return false;
+        if (prefs.edit().remove(DROP_ALL).commit()) return true;
+        prefs.edit().putBoolean(DROP_ALL, true).commit();
+        return false;
     }
 
     /** At every start (MainActivity): without a screen lock all goes; else each company's expired chats leave the phone (V6). */
     static synchronized void sweepAll(Context context) {
+        for (String key : prefs(context).getAll().keySet()) {
+            if (key.matches("reset[.]c[0-9]{1,6}")) clear(context, key.substring(6));
+            else if (key.matches("drop[.]c[0-9]{1,6}")) finishDrop(context, key.substring(5));
+        }
         if (!secure(context)) { dropAll(context); return; }
+        if (prefs(context).getBoolean(DROP_ALL, false) && !dropAll(context)) return;
         long now = System.currentTimeMillis();
         File[] files = dir(context).listFiles();
         if (files == null) return;
@@ -144,7 +227,10 @@ final class OfflineVault {
     /** The switch is on, the phone has a screen lock and its clock did not run back (V6); else what is kept goes. */
     private static boolean ready(Context context, String company, long now) {
         if (company == null) return false;
+        if (resetPending(context, company) && !clear(context, company)) return false;
+        if (pending(context, company) && !finishDrop(context, company)) return false;
         if (!secure(context)) { dropAll(context); return false; }
+        if (prefs(context).getBoolean(DROP_ALL, false) && !dropAll(context)) return false;
         if (!on(context, company)) { drop(context, company); return false; }
         SharedPreferences prefs = prefs(context);
         long seen = prefs.getLong("seen." + company, 0);
@@ -186,7 +272,7 @@ final class OfflineVault {
         }
     }
 
-    private static void write(Context context, String company, Map<String, Object> copy) {
+    private static boolean write(Context context, String company, Map<String, Object> copy) {
         AtomicFile file = new AtomicFile(file(context, company));
         FileOutputStream out = null;
         try {
@@ -201,9 +287,11 @@ final class OfflineVault {
             out.write(iv);
             out.write(sealed);
             file.finishWrite(out);
+            return true;
         } catch (GeneralSecurityException | IOException error) {
             if (out != null) file.failWrite(out); // the last copy stays as it was (a locked phone writes at the next chance)
             Log.w(TAG, "the copy could not be written: " + error.getClass().getSimpleName());
+            return false;
         }
     }
 

@@ -21,6 +21,12 @@ const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/dr
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { parseSlash, runSlash } = await import('../../../src/ui/chat/composer/slash.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
+// The stubbed transport represents a live, verified phone connection.
+const gate = await import('../../../src/ui/pwa/phone-session-gate.ts');
+const liveRpc = (await import('../../../src/ui/lib/rpc.ts')).rpc;
+liveRpc.status.value = 'open';
+gate.checkedPhoneSession.value = true;
+
 
 const FILE: Attachment = { fileId: 'b'.repeat(64), name: 'report.pdf', mime: 'application/pdf', size: 12 };
 const send = (conversationId: string, body: string, level: MessageLevel) => sendDraft({ conversationId, body, level, mentions: () => [] });

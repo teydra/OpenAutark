@@ -24,6 +24,7 @@ import { hostedPath, hostedShell } from './hosted.ts';
 import { requestBadgeSync } from './badge.ts';
 import { inNativeApp } from './native.ts';
 
+import { storePairedToken } from './wipe-marker.ts';
 const TOKEN_KEY = 'wf.token';
 
 /** Result of the last pairing attempt (shown by the shell when it failed). */
@@ -44,7 +45,7 @@ export async function postRpc<M extends MethodName>(method: M, params: ParamsOf<
 
 /** Stores the device token the PC issued (lib/rpc.ts reads it on every connect). */
 export function storeDeviceToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+  storePairedToken(localStorage, token);
 }
 
 /** The name this browser gives itself ("Android · Chrome"); the person may rename it on the PC. */

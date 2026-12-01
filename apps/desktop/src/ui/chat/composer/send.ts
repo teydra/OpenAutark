@@ -5,8 +5,8 @@
 // The field empties at once and the draft is fresh for the next message (level back to normal); a failed
 // send keeps its retry payload and gives back the draft if the field was untouched. Owner 24.11.2026 (task_ec8e4ztn): the sent line stands in the chat
 // from the tap on (pending-sends.ts) until its stored message takes its place; a failed one stays marked, with Send again.
-// Mika 29.11.2026 (task_9nehrs6z, "like WhatsApp"): a send that met no connection – it waited in rpc's queue and nothing
-// went out, or the connection broke under it – is no failure: the line keeps its clock in the outbox (pending-sends.ts
+// Mika 29.11.2026 (task_9nehrs6z, "like WhatsApp"): a send that met no connection – nothing went out,
+// or the connection broke under it – is no failure: the line keeps its clock in the outbox (pending-sends.ts
 // holdPending, kept on the device by outbox-store.ts) and flushHeld sends it again by itself, oldest first, with the same
 // clientId as soon as the connection is open again (rpc.onOpen; also right after a start restored kept lines). The PC
 // keeps one message per clientId (runtime/chat/service.ts send), so it arrives exactly once. Send again is for what the
@@ -18,7 +18,8 @@
 
 import { effect } from '@preact/signals';
 import { platform } from '../../lib/platform.ts';
-import { checkedPhoneSession } from '../../pwa/local-wipe.ts';
+import { checkedPhoneSession, phoneContentEpoch } from '../../pwa/phone-session-gate.ts';
+import { pageStoreReady } from '../../pwa/idb.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { MessageLevel } from '../../../shared/model/chat.ts';
 import { connectionFailure, rpc } from '../../lib/rpc.ts';
@@ -62,6 +63,8 @@ class NoConnection extends Error {}
 class OtherPC extends Error {}
 
 /** The send only waits for its PC (held, goes by itself) – a lost or unsent call, or no connection; an automatic try also waits out another PC. */
+const readyToSend = () => rpc.status.peek() === 'open' && (platform === 'desktop' || checkedPhoneSession.peek());
+const sameContent = (epoch: number) => platform === 'desktop' || epoch === phoneContentEpoch();
 const waitsForPC = (error: unknown, auto: boolean): boolean =>
   connectionFailure(error) !== null || error instanceof NoConnection || (auto && error instanceof OtherPC);
 
@@ -69,6 +72,12 @@ const waitsForPC = (error: unknown, auto: boolean): boolean =>
 export async function sendDraft(send: DraftSend & { clientId?: string }): Promise<boolean> {
   const { conversationId, level } = send;
   const clientId = send.clientId ?? newId('req');
+  if (platform !== 'desktop' && typeof window !== 'undefined' && !pageStoreReady()) {
+    removePending(clientId);
+    toastError(new Error('Verify this phone’s account before sending.'), 'Not sent yet');
+    return false;
+  }
+  const epoch = phoneContentEpoch();
   if (heldWaiting(conversationId)) { removePending(clientId); return false; }
   const draft = draftFor(conversationId);
   const saved = draft.peek();
@@ -96,14 +105,17 @@ export async function sendDraft(send: DraftSend & { clientId?: string }): Promis
     ...(marks ? { marks } : {}),
   };
   const retry: Retry = { params, deviceId, remote, staged: empty };
-  if (rpc.status.peek() !== 'open') keepPending(clientId, retry); // it waits in rpc's queue: kept on the device from now on
+  if (platform !== 'desktop' && !readyToSend()) { holdPending(clientId, retry); return false; }
+  if (platform === 'desktop' && rpc.status.peek() !== 'open') keepPending(clientId, retry);
   try {
     const sent = await rpc.call('messages.send', params);
+    if (!sameContent(epoch)) return false;
     resolvePending(clientId, sent);
     if (draft.peek() === empty) clearDraft(conversationId);
     noteSavedKeys(body, sent?.body ?? body);
     return true;
   } catch (error) {
+    if (!sameContent(epoch)) return false;
     const sent = confirmedSend(messagesFor(conversationId).peek(), clientId, conversationId);
     if (sent) {
       resolvePending(clientId, sent);
@@ -128,8 +140,10 @@ export async function sendDraft(send: DraftSend & { clientId?: string }): Promis
  * (flushHeld) – a line that meets another PC keeps waiting for its own instead of failing.
  */
 export async function resendPending(clientId: string, auto = false): Promise<boolean> {
+  const epoch = phoneContentEpoch();
   const retry = beginRetry(clientId);
   if (!retry) return false; // also guards against a second tap during the await
+  if (platform !== 'desktop' && !readyToSend()) { holdPending(clientId, retry); return false; }
   const { params, deviceId, remote } = retry;
   const { conversationId, body } = params;
   const draft = draftFor(conversationId);
@@ -145,17 +159,21 @@ export async function resendPending(clientId: string, auto = false): Promise<boo
     if (!sent && deviceId) {
       if (rpc.status.peek() !== 'open') throw new NoConnection('Reconnect to the original PC and try again.');
       const pc = await rpc.call('system.info');
+      if (!sameContent(epoch)) return false;
+      if (platform !== 'desktop' && !readyToSend()) throw new NoConnection();
       if (pc.deviceId !== deviceId || rpc.status.peek() !== 'open') {
         throw new OtherPC('This send was started on another PC. Reconnect to that PC before retrying.');
       }
       sent = confirmed();
     }
     sent ??= await rpc.call('messages.send', params);
+    if (!sameContent(epoch)) return false;
     resolvePending(clientId, sent);
     clearRestored();
     noteSavedKeys(body, sent?.body ?? body);
     return true;
   } catch (error) {
+    if (!sameContent(epoch)) return false;
     const sent = confirmed();
     if (sent) {
       resolvePending(clientId, sent);

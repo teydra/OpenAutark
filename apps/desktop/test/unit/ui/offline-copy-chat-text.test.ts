@@ -65,3 +65,8 @@ test('B: a stored copy reads without that text, and an old copy is cleaned at th
     assert.equal(written.length, 1, 'a clean copy is not written again');
   } finally { reset(); }
 });
+
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (key: string) => key === 'wf.account' ? 'owner' : null,
+  setItem: () => undefined,
+} });

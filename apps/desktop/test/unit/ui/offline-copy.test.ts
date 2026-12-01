@@ -28,7 +28,10 @@ function stored(extra: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
+const { checkedPhoneSession } = await import('../../../src/ui/pwa/phone-session-gate.ts');
+
 function reset(): void {
+  checkedPhoneSession.value = false;
   loaded.value = false;
   cachedAt.value = null;
   session.value = null;
@@ -93,6 +96,7 @@ test('written only from live data, at most once per gap with what is there then;
     t.mock.timers.tick(10_000);
     assert.equal(written.length, 0, 'the copy itself is never written back');
 
+    checkedPhoneSession.value = true;
     cachedAt.value = null; // the live load replaced it
     todos.value = [task('ta_live')];
     todos.value = [task('ta_live'), task('ta_second')];
@@ -125,3 +129,8 @@ test('currentCopy holds what the signals hold', () => {
     assert.deepEqual(readCopy(structuredClone(copy)), copy, 'it reads back as itself');
   } finally { reset(); }
 });
+
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (key: string) => key === 'wf.account' ? 'owner' : null,
+  setItem: () => undefined,
+} });

@@ -96,12 +96,12 @@ final class PhoneWeb {
                 + "function settle(p){jobs.push(Promise.resolve(p).then(function(){},function(){bad=true;}));}"
                 + "try{Storage.prototype.setItem=function(){};}catch(e){}"
                 + "try{var f=indexedDB;"
-                + "var del=function(d){return new Promise(function(ok,no){var r=f.deleteDatabase(d);r.onsuccess=r.onblocked=function(){ok();};r.onerror=function(){no();};});};"
+                + "var del=function(d){return new Promise(function(ok,no){var r=f.deleteDatabase(d);r.onsuccess=function(){ok();};r.onblocked=r.onerror=function(){no();};});};"
                 + "settle(Promise.all(['workforce-pwa','autark-hosted'].map(del)));"
                 + "if(f.databases)settle(f.databases().then(function(l){return Promise.all(l.map(function(d){return d.name?del(d.name):0;}));}));"
-                + "IDBFactory.prototype.open=function(){throw new DOMException('This company was forgotten.','InvalidStateError');};}catch(e){}"
-                + "try{settle(caches.keys().then(function(k){return Promise.all(k.map(function(c){return caches.delete(c);}));}));}catch(e){}"
-                + "try{settle(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister();}));}));}catch(e){}"
+                + "IDBFactory.prototype.open=function(){throw new DOMException('This company was forgotten.','InvalidStateError');};}catch(e){bad=true;}"
+                + "try{settle(caches.keys().then(function(k){return Promise.all(k.map(function(c){return caches.delete(c);}));}));}catch(e){bad=true;}"
+                + "try{settle(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister();}));}));}catch(e){bad=true;}"
                 + "Promise.all(jobs).then(function(){w.__autarkWipe=bad?'failed':true;});"
                 + "return 'ok';})(" + Json.write(origin) + "," + Json.write(FORGET_PATH) + ")";
     }

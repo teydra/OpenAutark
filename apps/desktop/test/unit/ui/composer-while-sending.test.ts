@@ -22,6 +22,12 @@ const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/dr
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { pendingSends } = await import('../../../src/ui/chat/pending-sends.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
+// The stubbed transport represents a live, verified phone connection.
+const gate = await import('../../../src/ui/pwa/phone-session-gate.ts');
+const liveRpc = (await import('../../../src/ui/lib/rpc.ts')).rpc;
+liveRpc.status.value = 'open';
+gate.checkedPhoneSession.value = true;
+
 
 const send = (id: string) => sendDraft({ conversationId: id, body: draftFor(id).peek().text, level: 'normal', mentions: () => [] });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));

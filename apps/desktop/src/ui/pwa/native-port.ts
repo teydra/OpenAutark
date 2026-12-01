@@ -31,7 +31,7 @@
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface
  *  only when its own number, Android relay/UiUpdate.SHELL, is at least this; scripts/ui-list.mjs writes it into
  *  ui.json). Raised in the change that makes the page need a message or ability of the app that older apps lack. */
-export const SHELL = 1;
+export const SHELL = 2;
 
 type NativeMessage = Record<string, unknown>;
 type Handler = (msg: NativeMessage) => void;

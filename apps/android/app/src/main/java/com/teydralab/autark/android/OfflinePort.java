@@ -24,6 +24,7 @@ final class OfflinePort {
     static void clear(Context context, String company) {
         if (company == null) return;
         Context app = context.getApplicationContext();
+        OfflineVault.oweClear(app, company);
         OFFLINE.execute(() -> OfflineVault.clear(app, company));
     }
 
@@ -66,9 +67,16 @@ final class OfflinePort {
                 String chat = Json.str(in, "chat");
                 boolean reset = in.containsKey("reason");
                 OFFLINE.execute(() -> {
-                    if (chat != null) OfflineVault.dropChat(app, company, chat);
-                    else if (reset) OfflineVault.clear(app, company);
-                    else OfflineVault.drop(app, company);
+                    boolean ok = false;
+                    try {
+                        if (chat != null) ok = OfflineVault.dropChat(app, company, chat);
+                        else if (reset) ok = OfflineVault.clear(app, company);
+                        else ok = OfflineVault.drop(app, company);
+                    } catch (RuntimeException error) {
+                        android.util.Log.w("AutarkOffline", "offline deletion failed", error);
+                    }
+                    long request = Json.num(in, "request", 0);
+                    if (request > 0) reply.accept(Json.map("t", "offline.dropped", "request", (double) request, "ok", ok));
                 });
             }
         }

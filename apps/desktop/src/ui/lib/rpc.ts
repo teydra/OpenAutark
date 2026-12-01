@@ -49,6 +49,7 @@ import { RefusalMemory } from './refusal.ts';
 import type { Refusal } from './refusal.ts';
 import { CallQueue } from './rpc-queue.ts';
 import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from './rpc-error.ts';
+import { checkedPhoneSession } from '../pwa/phone-session-gate.ts';
 import { readToken } from './rpc-token.ts';
 import { RuntimeEpochs, requestPort } from './runtime-port.ts';
 
@@ -136,12 +137,23 @@ function handleFrame(raw: unknown): void {
   }
 }
 
+const accountBoundWrite = (method: string): boolean => method === 'messages.send' || method === 'ui.saveDraft';
+
 function onOpen(next: Transport): void {
+  if (platform !== 'desktop') checkedPhoneSession.value = false;
   transport = next;
   status.value = 'open';
   everOpen = true;
   if (topics.size) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: [...topics] } });
-  for (const request of queue.take()) { next.send(request); watchAnswer(request.id); }
+  for (const request of queue.take()) {
+    if (platform !== 'desktop' && accountBoundWrite(request.method)) {
+      pending.get(request.id)?.reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
+      pending.delete(request.id);
+      continue;
+    }
+    next.send(request);
+    watchAnswer(request.id);
+  }
   emitLocal('rpc.open');
 }
 
@@ -155,6 +167,7 @@ function watchAnswer(id: number): void {
 function onClosed(): void {
   if (!transport && status.value === 'closed') return;
   transport = null;
+  if (platform !== 'desktop') checkedPhoneSession.value = false;
   status.value = 'closed';
   const error = new RpcError({ code: 'unavailable', message: LOST_TEXT });
   for (const [id, entry] of pending) { pending.delete(id); entry.reject(error); }
@@ -341,6 +354,10 @@ function emitLocal(name: string): void {
 
 function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<ResultOf<M>> {
   start();
+  if (platform !== 'desktop' && accountBoundWrite(method) &&
+      (!checkedPhoneSession.peek() || !transport || status.peek() !== 'open')) {
+    return Promise.reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
+  }
   const id = nextId++;
   const request: RpcRequest = params === undefined ? { id, method } : { id, method, params };
   return new Promise<ResultOf<M>>((resolve, reject) => {

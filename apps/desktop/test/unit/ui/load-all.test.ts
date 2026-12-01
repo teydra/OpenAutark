@@ -25,6 +25,7 @@ function forbidden(): RpcError {
 /** What a paired phone's runtime answers: data for device methods, 'forbidden' for the optional ones. */
 function deviceAnswers(overrides: Record<string, (params: unknown) => unknown> = {}): Record<string, (params: unknown) => unknown> {
   return {
+    'session.info': () => ({ kind: 'device', capabilities: [], secure: true, allowedMethods: ['todos.list', 'chats.list', 'tasks.list', 'agents.activity'] }),
     'settings.get': () => ({ profile: { name: 'Alex' } }),
     'chats.list': () => [{ id: 'ch_main', title: 'Manager', members: [], settings: {}, createdAt: 1, unread: 0, working: [] }],
     'agents.list': () => [{ id: 'ag_manager', name: 'Manager' }],
@@ -41,7 +42,7 @@ function deviceAnswers(overrides: Record<string, (params: unknown) => unknown> =
 
 /** A 'To-do only' link (capabilities ['todo']): chats and activity need 'chat', tasks need 'tasks'. */
 function todoOnlyAnswers(): Record<string, (params: unknown) => unknown> {
-  return deviceAnswers(Object.fromEntries(SCOPED_SNAPSHOTS.map((method) => [method, () => { throw forbidden(); }])));
+  return deviceAnswers({ ...Object.fromEntries(SCOPED_SNAPSHOTS.map((method) => [method, () => { throw forbidden(); }])), 'session.info': () => ({ kind: 'device', capabilities: ['todo'], secure: true, allowedMethods: ['todos.list'] }) });
 }
 
 function fakeCall(answers: Record<string, (params: unknown) => unknown>): { call: LoadCall; calls: Array<{ method: string; params: unknown }> } {
@@ -58,6 +59,7 @@ function fakeCall(answers: Record<string, (params: unknown) => unknown>): { call
 /** Points the app's rpc.call (used by store.loadAll) at a fake; returns the calls it receives. */
 function stubRpc(answers: Record<string, (params: unknown) => unknown>): Array<{ method: string; params: unknown }> {
   const { call, calls } = fakeCall(answers);
+  rpc.status.value = 'open';
   (rpc as unknown as { call: unknown }).call = call;
   return calls;
 }
@@ -205,4 +207,9 @@ test('store.loadAll: a failed session.info (the socket died after opening) keeps
   assert.deepEqual(todos.value.map((task) => task.id), ['ta_todo'], 'the shown data stays');
   assert.equal(loadError.value, 'Connection to the runtime was lost.');
   session.value = null;
+  rpc.status.value = 'closed';
 });
+
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (key: string) => key === 'wf.account' ? 'owner' : null,
+} });

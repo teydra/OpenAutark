@@ -10,6 +10,8 @@
 // Owns: close code → refusal and the revoked marker. Never: stores the token or anything that
 // can stand in for it (the marker is a 32-bit fingerprint), touches the socket or app state.
 
+import { WIPE_KEY } from '../pwa/wipe-marker.ts';
+
 export type Refusal = 4401 | 4403 | 4404;
 
 export const REVOKED_KEY = 'wf.revoked';
@@ -47,6 +49,7 @@ export class RefusalMemory {
   /** The refusal a close with `code` means for the socket that sent `token`; null for any other close. */
   closed(code: number, token: string): Refusal | null {
     if (code === 4403) {
+      try { this.storage()?.setItem(WIPE_KEY, 'removed'); } catch { /* the running page still blocks restoration */ }
       if (token) this.write(tokenMark(token));
       return 4403;
     }

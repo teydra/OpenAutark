@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { projectOfflinePage } from '../../../src/shared/model/offline-line.ts';
+import { checkedPhoneSession } from '../../../src/ui/pwa/phone-session-gate.ts';
 import { confirmOfflineSession, changedOfflineChat, forgetOfflineChat, recentChats, restoredChats, setOfflineOptIn, startOfflineMessages } from '../../../src/ui/pwa/offline-messages.ts';
 import { adoptPort } from '../../../src/ui/pwa/native-port.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -72,6 +73,8 @@ test('native vault only receives a scoped page after opt-in; edits replace it, a
   route.value = { view: 'chat', id: 'c1' };
   startOfflineMessages();
   adoptPort(port as unknown as MessagePort);
+  storage.setItem('wf.account', 'owner');
+  checkedPhoneSession.value = true;
   confirmOfflineSession();
   answer({ t: 'offline', on: false, secure: true });
   await tick();
@@ -90,6 +93,7 @@ test('native vault only receives a scoped page after opt-in; edits replace it, a
   await tick();
   assert.deepEqual(last('offline.put')?.chats, [{ id: 'c1', loadedAt: now, openedAt: 1, lines: live }]);
 
+  checkedPhoneSession.value = false;
   rpc.status.value = 'closed';
   const restored = [{ id: 'c1', loadedAt: now, lines: live }];
   const request = last('offline.get')?.request;

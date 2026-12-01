@@ -74,7 +74,7 @@ public final class ForgetWipeTest {
         check(script.contains("if(localStorage.length!==0||sessionStorage.length!==0)return 'refused';}catch(e){return 'refused';}"), "storage that did not empty is refused, never claimed");
         check(script.contains("Storage.prototype.setItem=function(){}"), "and writes nothing more there");
         check(script.contains("deleteDatabase") && script.contains("'workforce-pwa'") && script.contains("'autark-hosted'") && script.contains("f.databases()"), "the page deletes its IndexedDB databases, the known ones and every listed one");
-        check(script.contains("r.onsuccess=r.onblocked=") && script.contains("r.onerror=function(){no();}"), "a blocked deletion settles, a failed one counts as failed");
+        check(script.contains("r.onsuccess=function(){ok();}") && script.contains("r.onblocked=r.onerror=function(){no();}"), "blocked and failed deletions do not acknowledge success");
         check(script.contains("IDBFactory.prototype.open="), "and opens none again");
         check(script.contains("caches.delete") && script.contains("unregister()"), "Cache Storage and service workers go");
         check(script.contains("w.__autarkWipe=false") && script.contains("w.__autarkWipe=bad?'failed':true;"), "the page marks the end of its asynchronous wipe, or its failure");

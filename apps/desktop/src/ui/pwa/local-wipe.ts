@@ -15,15 +15,20 @@ import type { SessionInfo } from '../../shared/api/methods.ts';
 import { invalidateHeldRestore, pendingSends, removePending } from '../chat/pending-sends.ts';
 import { takeStore } from '../lib/take-store.ts';
 import { pushToast } from '../lib/toasts.ts';
-import { draftFiles, drafts, historyComplete, messages, secretDrafts } from '../lib/store.ts';
+import { accounts, activity, agents, archivedAgents, cachedAt, conversations, loaded, settings, systemInfo, tasks, todos, usage, draftFiles, drafts, historyComplete, messages, secretDrafts } from '../lib/store.ts';
+import { calendarWindow } from '../lib/day-store.ts';
 import { idbClear } from './idb.ts';
-import { sendNative } from './native-port.ts';
+import { wipeNativeCopy } from './native-wipe.ts';
+import { ACCOUNT_KEY, WIPE_KEY, offlineStorageReady } from './wipe-marker.ts';
+import { setPageWipe } from './idb.ts';
+export { ACCOUNT_KEY } from './wipe-marker.ts';
 
 export type WipeReason = 'forget' | 'removed' | 'account';
 
-export const checkedPhoneSession = signal(false);
+export { checkedPhoneSession } from './phone-session-gate.ts';
+import { invalidatePhoneContent } from './phone-session-gate.ts';
 
-export const ACCOUNT_KEY = 'wf.account';
+export const removedWipeConfirmed = signal(false);
 
 /** The removed screen's line (AccessRequest.tsx): what went with the removal, so nothing unsent goes unsaid. */
 export const REMOVED_WIPED_TEXT = 'Messages not sent yet, drafts and the saved copy were deleted from this phone.';
@@ -40,36 +45,45 @@ export interface WipeStorage {
 export interface WipeDeps {
   clear: () => Promise<void>;
   storage: () => WipeStorage | null;
-  native: (msg: { t: string } & Record<string, unknown>) => boolean;
+  native: (reason: WipeReason) => Promise<void>;
 }
 
 function pageStorage(): WipeStorage | null {
   try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
 }
 
-const DEFAULTS: WipeDeps = { clear: idbClear, storage: pageStorage, native: sendNative };
+const DEFAULTS: WipeDeps = { clear: idbClear, storage: pageStorage, native: wipeNativeCopy };
 
 /** The localStorage keys a wipe for `reason` keeps: none on Forget; the removed screen's token and mark; the new pairing. */
 export function keptKeys(reason: WipeReason): readonly string[] {
   if (reason === 'forget') return [];
   if (reason === 'removed') return ['wf.token', 'wf.revoked', 'wf.person']; // person-access.ts: a removed person's own screen
-  return ['wf.token', 'wf.person', 'wf.join', ACCOUNT_KEY];
+  return ['wf.token', 'wf.person', 'wf.join'];
 }
 
 /** Deletes everything this page keeps on the device for `reason`; account switches require a successful IndexedDB clear. */
 export async function wipeLocalData(reason: WipeReason, deps: WipeDeps = DEFAULTS): Promise<void> {
-  deps.native({ t: 'offline.drop', reason }); // the Android app's encrypted copy of this company (no port: nothing there)
+  // Keep the intent until both stores and localStorage acknowledged the wipe. // the Android app's encrypted copy of this company (no port: nothing there)
+  setPageWipe(true);
   try {
-    const storage = deps.storage();
-    if (storage) {
-      const keep = new Set(keptKeys(reason));
+    let storage: WipeStorage | null = null;
+    let storageError: unknown = null;
+    try {
+      storage = deps.storage();
+      if (!storage) throw new Error('Account storage unavailable');
+      storage.setItem(WIPE_KEY, reason);
+      const keep = new Set([...keptKeys(reason), WIPE_KEY]);
       const keys: string[] = [];
       for (let i = 0; i < storage.length; i++) { const key = storage.key(i); if (key !== null && !keep.has(key)) keys.push(key); }
       for (const key of keys) storage.removeItem(key);
-    }
-  } catch { /* storage blocked: nothing kept there */ }
-  if (reason === 'account') await deps.clear();
-  else await deps.clear().catch(() => undefined);
+    } catch (error) { storageError = error; }
+    // A broken localStorage must not prevent us from trying to erase the two other stores.
+    const results = await Promise.allSettled([deps.clear(), deps.native(reason)]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+    if (storageError || !storage) throw storageError ?? new Error('Account storage unavailable');
+    if (storage.getItem(WIPE_KEY) !== reason) throw new Error('Another local wipe is pending');
+    storage.removeItem(WIPE_KEY);
+  } finally { setPageWipe(false); }
 }
 
 /** The account a session's data belongs to: a person by id, else the owner (the owner's PC window or paired phone). */
@@ -89,27 +103,49 @@ export function forgetMemory(): boolean {
     drafts.value = {};
     secretDrafts.value = {};
     draftFiles.value = {};
+    for (const lines of messages.values()) lines.value = [];
     messages.clear();
+    conversations.value = [];
+    agents.value = [];
+    archivedAgents.value = [];
+    tasks.value = [];
+    todos.value = [];
+    activity.value = [];
+    accounts.value = [];
+    usage.value = [];
+    settings.value = null;
+    systemInfo.value = null;
+    calendarWindow.value = null;
+    cachedAt.value = null;
+    loaded.value = false;
     historyComplete.clear();
+    invalidatePhoneContent();
   });
   return unsent.length > 0;
 }
 
-/**
- * After session.info: the account this page's data was kept for. Another one than before wipes it all first (true);
- * the first answer only notes it. A session that names no account changes nothing.
- */
+let wipeQueue: Promise<void> = Promise.resolve();
+export function serializeWipe<T>(job: () => Promise<T>): Promise<T> {
+  const next = wipeQueue.then(job);
+  wipeQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+/** Missing/unknown identity is not proof of an empty origin. Clean it before a first adoption. */
 export async function checkAccount(info: Pick<SessionInfo, 'kind' | 'person'> | null, deps: WipeDeps = DEFAULTS, memory: () => boolean = forgetMemory): Promise<boolean> {
   const account = accountOf(info);
-  if (!account) return false;
-  let before: string | null = null;
-  try { before = deps.storage()?.getItem(ACCOUNT_KEY) ?? null; } catch { /* blocked */ }
-  if (before === account) return false;
-  if (before !== null) {
-    const hadUnsent = memory();
-    await wipeLocalData('account', deps);
-    if (hadUnsent) pushToast({ title: 'Unsent messages deleted', body: 'This phone now belongs to another account; what the previous one had not sent yet was deleted here.', tone: 'info' }, 8000);
-  }
-  try { deps.storage()?.setItem(ACCOUNT_KEY, account); } catch { /* blocked: asked again next time */ }
-  return before !== null;
+  if (!account) throw new Error('Account could not be verified');
+  const storage = deps.storage();
+  if (!storage) throw new Error('Account storage unavailable');
+  const before = storage.getItem(ACCOUNT_KEY);
+  const pending = storage.getItem(WIPE_KEY);
+  if (before === account && pending === null && storage.getItem('wf.revoked') === null) return false;
+  const hadUnsent = memory();
+  // Preserve a fresh pairing token while settling an older removal debt.
+  await wipeLocalData('account', deps);
+  storage.setItem(ACCOUNT_KEY, account);
+  if (hadUnsent) pushToast({ title: 'Unsent messages deleted', body: 'This phone now belongs to another account; what the previous one had not sent yet was deleted here.', tone: 'info' }, 8000);
+  return before !== null || pending !== null;
 }
+
+export function canRestoreLocal(): boolean { return offlineStorageReady(pageStorage()); }

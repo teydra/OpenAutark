@@ -19,6 +19,7 @@ import { startRepairWatch } from './repair/repair-state.ts';
 import { rememberLastChat } from './shell/navigation.ts';
 import { theme, watchTheme } from './blocks/host.ts';
 import { startPwa } from './pwa/install.ts';
+import { readToken } from './lib/rpc-token.ts';
 import { restoreOfflineCopy } from './pwa/offline-cache.ts';
 import { startNativePort } from './pwa/native-port.ts';
 import { startOfflineMessages } from './pwa/offline-messages.ts';
@@ -60,8 +61,9 @@ async function boot(): Promise<void> {
   startOfflineMessages();
   watchLayout();
   if (platform === 'pwa') {
-    void restoreOfflineCopy(); // 19.11.2026: the whole app with its last data until the PC answers (pwa/offline-cache.ts)
-    await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
+    await startPwa();
+    readToken(); // Consume a native handoff before accepting any storage from this origin.
+    void restoreOfflineCopy(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
   }
   // The first paint is the frame (19.11.2026, D1) – after pairing, since a mounted view may call the PC (rpc.call starts
   // the connection, whose Hello must carry the new token); its effects run after the wiring below.

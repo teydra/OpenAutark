@@ -209,3 +209,24 @@ test('a socket opening must not send held lines before the account check; a diff
   assert.equal(storedFor('ch_old_account'), 0, 'nothing can be sent by the new account');
   assert.deepEqual(shown('ch_old_account'), []);
 });
+
+test('a late send rejection after account erasure cannot revive the old draft or outbox line', async () => {
+  const ch = 'ch_previous';
+  rpc.status.value = 'open';
+  checkedPhoneSession.value = true;
+  updateDraft(ch, { text: 'do not keep this on the next account' });
+  let fail!: (error: Error) => void;
+  const previous = rpc.call;
+  rpc.call = ((method: string, params: unknown) => method === 'messages.send' ?
+    new Promise((_, reject) => { fail = reject; }) : (previous as Function)(method, params)) as typeof rpc.call;
+  try {
+    const sending = sendDraft({ conversationId: ch, body: draftFor(ch).peek().text, level: 'normal', mentions: () => [] });
+    assert.equal(typeof fail, 'function');
+    forgetMemory();
+    fail(new RpcError({ code: 'forbidden', message: 'late failure from the old PC' }));
+    assert.equal(await sending, false);
+    assert.equal(draftFor(ch).peek().text, '');
+    assert.equal(pendingSends.peek().some((line) => line.conversationId === ch), false);
+    assert.equal([...memory.values()].some((value) => (value as { conversationId?: string }).conversationId === ch), false);
+  } finally { rpc.call = previous; }
+});
