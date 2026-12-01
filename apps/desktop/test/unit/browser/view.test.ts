@@ -146,6 +146,7 @@ test('Show window brings the off-screen window onto the screen and takes the bro
   const hidden = await view.steer('ag_1', { window: 'hide' });
   assert.deepEqual(contexts[0].cdps[1].sent.at(-1)?.params, { windowId: 7, bounds: { ...OFF_SCREEN } });
   assert.equal(hidden.shown, undefined);
+  assert.equal(hidden.takeover, undefined, 'hiding the real window releases its hold');
   contexts[0].list[0].failCdp = true;
   await assert.rejects(view.steer('ag_1', { window: 'show' }), /could not be moved/);
 });
@@ -196,7 +197,8 @@ test('tab addresses and titles pass the vault redaction', async () => {
   assert.ok(!JSON.stringify(recorded.events).includes(VAULT_VALUE), 'the value is in no state or event');
 });
 
-test('the person\'s input turns the takeover on and goes to the shown tab; hand back ends it', async () => {
+test('first live input reaches the tab, then a pending agent step runs after four quiet seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
   const { browser, contexts, view, lastState } = rig();
   await browser.open('ag_1', { url: 'https://example.com' });
   view.watch('ag_1');
@@ -204,15 +206,40 @@ test('the person\'s input turns the takeover on and goes to the shown tab; hand 
   const cdp = contexts[0].cdps[0];
   cdp.frame(1);
   await assert.rejects(view.input('ag_1', 't9', { kind: 'text', text: 'hi' }), /another tab/);
-  await view.input('ag_1', 't1', { kind: 'mouse', type: 'down', x: 64, y: 36, width: 128, height: 72 });
+  const pointer = { x: 64, y: 36, width: 128, height: 72 };
+  await view.input('ag_1', 't1', { kind: 'mouse', type: 'move', ...pointer });
+  assert.equal((await view.current('ag_1')).state.takeover, undefined, 'hovering does not take control');
+  await view.input('ag_1', 't1', { kind: 'mouse', type: 'down', ...pointer });
   assert.deepEqual(cdp.sent.at(-1), { method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', x: 640, y: 360, button: 'left', buttons: 1, clickCount: 1, modifiers: 0 } });
+  assert.equal((await view.current('ag_1')).state.takeover?.operator?.id, 'human');
+  const batch = browser.batch('ag_1', { steps: [click] });
+  t.mock.timers.tick(3999);
+  await tick();
+  assert.equal(contexts[0].list[0].actions.length, 0, 'the agent has not started the step');
+  t.mock.timers.tick(1);
+  assert.equal((await batch).done, 1);
   await view.current('ag_1');
-  assert.equal(lastState().takeover?.waiting, false);
-  await assert.rejects(browser.snapshot('ag_1'), /The person has taken over my browser/);
-  assert.equal(browser.takeovers.state('ag_1')?.waiting, true, 'the agent waits now');
-  const back = await view.takeover('ag_1', { on: false });
-  assert.equal(back.takeover, undefined);
-  await browser.snapshot('ag_1');
+  assert.equal(lastState().takeover, undefined, 'view tells observers that control is back');
+});
+
+test('a live click during a batch holds only the next step', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const { browser, contexts, view } = rig();
+  await browser.open('ag_1', { url: 'https://example.com' });
+  view.watch('ag_1');
+  await view.current('ag_1');
+  const page = contexts[0].list[0];
+  const inFlight = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  page.onAction = async () => { if (page.actions.length === 1) { started.resolve(); await inFlight.promise; } };
+  const batch = browser.batch('ag_1', { steps: [click, click] });
+  await started.promise;
+  await view.input('ag_1', 't1', { kind: 'key', type: 'down', key: 'a', code: 'KeyA' });
+  inFlight.resolve();
+  await tick();
+  assert.equal(page.actions.length, 1);
+  t.mock.timers.tick(4000);
+  assert.equal((await batch).done, 2);
 });
 
 test('Take over opens a closed browser at its address; Show window holds off the idle close until Hide', async () => {

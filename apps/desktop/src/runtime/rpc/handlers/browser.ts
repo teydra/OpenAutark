@@ -16,6 +16,8 @@
 // (browser/view.ts).
 
 import type { Topic } from '../../../shared/api/protocol.ts';
+import { HUMAN_ID } from '../../../shared/ids.ts';
+import { browserOperator, operatorForPull } from '../../browser/operator.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { browserViewOf } from '../../browser/view.ts';
 import { browserTarget, inputOf, pullOf, steerOf, tabOf, takeoverOf } from '../../browser/input-wire.ts';
@@ -50,6 +52,8 @@ const topic = (agentId: string): Topic => `browser:${agentId}`;
 /** The pull caller: the owner, or the device's own id (an owner's phone or a person's device). */
 const callerOf = (ctx: HandlerContext): string => (ctx.scope.kind === 'device' || ctx.scope.kind === 'person' ? ctx.scope.deviceId : OWNER_CALLER);
 
+const operatorOf = (ctx: HandlerContext) => browserOperator(ctx.services, ctx.scope.kind === 'person' ? ctx.scope.personId : HUMAN_ID);
+
 type BrowserHandler = (params: unknown, ctx: HandlerContext) => Promise<unknown> | unknown;
 
 /** Sends the call to the PC the agent runs on, when that is another of the person's PCs; undefined: it runs here. */
@@ -66,7 +70,8 @@ export const browserHandlers: Record<BrowserMethod, BrowserHandler> = {
     const request = pullOf(params);
     const away = await elsewhere('browser.pull', request.agentId, { ...request }, ctx);
     if (away) return pullReply(away.reply);
-    return pullsOf(ctx.services).pull(callerOf(ctx), browserViewOf(ctx.services), request, ctx.signal);
+    const pull = await pullsOf(ctx.services).pull(callerOf(ctx), browserViewOf(ctx.services), request, ctx.signal);
+    return operatorForPull(pull, operatorOf(ctx).id);
   },
   'browser.pullPart': async (params, ctx) => {
     const { agentId, o } = browserTarget(params, ['at', 'index']);
@@ -84,20 +89,20 @@ export const browserHandlers: Record<BrowserMethod, BrowserHandler> = {
     if (ctx.scope.kind !== 'owner' && o.window !== undefined) throw new WorkforceError('bad_request', 'The window can only be shown on the PC.');
     const steer = steerOf(o);
     const away = await elsewhere('browser.navigate', agentId, { agentId, ...steer }, ctx);
-    return away ? away.reply : browserViewOf(ctx.services).steer(agentId, steer);
+    return away ? away.reply : browserViewOf(ctx.services).steer(agentId, steer, operatorOf(ctx));
   },
   'browser.input': async (params, ctx) => {
     const { agentId, o } = browserTarget(params, ['tab', 'input']);
     const tab = tabOf(o.tab);
     const event = inputOf(o.input);
-    if (!(await elsewhere('browser.input', agentId, { agentId, tab, input: event }, ctx))) await browserViewOf(ctx.services).input(agentId, tab, event);
+    if (!(await elsewhere('browser.input', agentId, { agentId, tab, input: event }, ctx))) await browserViewOf(ctx.services).input(agentId, tab, event, operatorOf(ctx));
     return { ok: true as const };
   },
   'browser.takeover': async (params, ctx) => {
     const { agentId, o } = browserTarget(params, ['on', 'url', 'wake']);
     const request = takeoverOf(o);
     const away = await elsewhere('browser.takeover', agentId, { agentId, ...request }, ctx);
-    return away ? away.reply : browserViewOf(ctx.services).takeover(agentId, request);
+    return away ? away.reply : browserViewOf(ctx.services).takeover(agentId, request, operatorOf(ctx));
   },
 };
 

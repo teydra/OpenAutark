@@ -16,7 +16,7 @@ declare module '../api/methods.ts' {
     'browser.unsubscribe': { params: { agentId: string }; result: { ok: true } };
     /** The person steers the agent's browser: switch tab, open a URL, back/forward/reload, show or hide its window. */
     'browser.navigate': { params: BrowserSteer & { agentId: string }; result: BrowserViewState };
-    /** The person's mouse, wheel, key or text input on the shown tab `tab` (turns the takeover on; typed text is never stored or shown to the agent). */
+    /** The person's mouse, wheel, key or text input on the shown tab `tab` (holds control until four seconds without live input; typed text is not logged or returned). */
     'browser.input': { params: { agentId: string; tab: string; input: BrowserInput }; result: { ok: true } };
     /** Take the agent's browser over (its browser steps answer that; `url` opens it when closed) or hand it back (wakes the agent). */
     'browser.takeover': { params: BrowserTakeoverRequest & { agentId: string }; result: BrowserViewState };

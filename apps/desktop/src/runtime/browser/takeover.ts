@@ -1,27 +1,36 @@
-// The person's takeover of an agent's own browser: one flag per agent. While it is on (Take over, the person's input
-// in the live view, Show window) every browser step of the agent answers PERSON_USING. Hand back – or the browser
-// closing while the agent waited – ends it, and the agent is woken in the chat and task of its last browser call
-// (wired in view.ts). Owner 29.10.2026 ("immer, wenn möglich, auch das Passwort noch zwischenspeichern"): password field
-// values the person sent a form with meanwhile are kept in memory and go to the vault when the takeover ends
-// (keepPasswords) – a value already in the vault is skipped.
-// Owns: the flags, the last use per agent and those passwords. Never: logs or returns a value, or wakes by itself.
+// Browser co-control: live input gives the latest operator a four-second quiet window. Explicit holds
+// (browser to-dos, legacy clients and the real window) keep their hand-back and wake behavior.
+// Only the explicit owner flow can keep a submitted password for the vault; automatic input never reads it.
+// Owns: browser control and wait deadlines. Never: logs or returns values, or wakes by itself.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { BrowserTakeover } from '../../shared/model/browser.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { BrowserOperator, BrowserTakeover } from '../../shared/model/browser.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { registrableDomain } from '../secrets/service.ts';
 
 export const PERSON_USING = 'The person has taken over my browser. I do other work meanwhile; I am woken when they hand it back.';
+export const LIVE_QUIET_MS = 4000;
+const LIVE_RETRY = 'A person is still using my browser. Retry the remaining browser steps after four seconds without their input.';
+export const OWNER_OPERATOR: BrowserOperator = { id: HUMAN_ID };
+type Hold = 'live' | 'manual' | 'window';
+interface Entry {
+  state: BrowserTakeover;
+  hold: Hold;
+  until?: number;
+  timer?: ReturnType<typeof setTimeout>;
+  keepPasswords: boolean;
+}
 const MAX_KEPT = 5;
 
 /** The chat and task of the agent's last browser call (a wake goes there). */
 export interface UseContext { conversationId?: string; taskId?: string }
 export interface SeenPassword { host: string; value: string }
 /** `wake`: a hand back that wakes the agent, or a close while the agent was refused. */
-export interface TakeoverEnded { agentId: string; reason: 'hand_back' | 'closed'; wake: boolean; context?: UseContext; passwords: SeenPassword[] }
+export interface TakeoverEnded { agentId: string; reason: 'hand_back' | 'closed' | 'quiet'; wake: boolean; context?: UseContext; passwords: SeenPassword[] }
 
 export class Takeovers {
-  private readonly taken = new Map<string, BrowserTakeover>();
+  private readonly taken = new Map<string, Entry>();
   private readonly uses = new Map<string, UseContext>();
   private readonly seen = new Map<string, SeenPassword[]>();
   private readonly listeners = new Set<(event: TakeoverEnded) => void>();
@@ -32,54 +41,128 @@ export class Takeovers {
   }
 
   state(agentId: string): BrowserTakeover | undefined {
-    const on = this.taken.get(agentId);
-    return on ? { ...on } : undefined;
+    const on = this.current(agentId);
+    return on ? { ...on.state } : undefined;
   }
 
   active(agentId: string): boolean {
-    return this.taken.has(agentId);
+    return Boolean(this.current(agentId));
   }
 
-  /** True when this started it (it was off). */
-  start(agentId: string): boolean {
-    if (this.taken.has(agentId)) return false;
-    this.taken.set(agentId, { since: this.now(), waiting: false });
+  /** Only existing explicit owner holds exempt the person's navigation from the agent's site policy. */
+  explicitOwner(agentId: string): boolean {
+    const on = this.current(agentId);
+    return Boolean(on?.keepPasswords && on.state.operator?.id === HUMAN_ID);
+  }
+
+  start(agentId: string, operator?: BrowserOperator, hold: Exclude<Hold, 'live'> = 'manual'): boolean {
+    const on = this.current(agentId);
+    if (on && on.hold !== 'live') return false;
+    clearTimeout(on?.timer);
+    this.taken.set(agentId, { state: { since: this.now(), waiting: false, ...(operator ? { operator } : {}) },
+      hold, keepPasswords: !operator || operator.id === HUMAN_ID });
     return true;
   }
 
-  /** The agent's browser call: remembers where it came from; refused while the person has the browser. */
-  guard(agentId: string, use?: UseContext): void {
-    if (use && (use.conversationId || use.taskId)) this.uses.set(agentId, use);
+  hideWindow(agentId: string): void {
+    if (this.current(agentId)?.hold === 'window') this.end(agentId);
+  }
+
+  /** Returns true when the visible operator changed. Only real input (not hovering over the picture) calls this. */
+  input(agentId: string, operator: BrowserOperator): boolean {
+    const on: Entry = this.current(agentId) ?? { state: { since: this.now(), waiting: false }, hold: 'live', keepPasswords: false };
+    const changed = on.state.operator?.id !== operator.id || on.state.operator?.name !== operator.name;
+    on.state.operator = operator;
+    if (operator.id !== HUMAN_ID) on.keepPasswords = false;
+    if (on.hold === 'live') {
+      clearTimeout(on.timer);
+      on.until = this.now() + LIVE_QUIET_MS;
+      on.timer = setTimeout(() => { if (this.taken.get(agentId) === on) this.finish(agentId, on, 'quiet', false); }, LIVE_QUIET_MS);
+      on.timer.unref?.();
+    }
+    this.taken.set(agentId, on);
+    return changed;
+  }
+
+  private current(agentId: string): Entry | undefined {
     const on = this.taken.get(agentId);
+    if (on?.until !== undefined && on.until <= this.now()) {
+      this.finish(agentId, on, 'quiet', false);
+      return undefined;
+    }
+    return on;
+  }
+
+  private use(agentId: string, use?: UseContext): void {
+    if (use && (use.conversationId || use.taskId)) this.uses.set(agentId, use);
+  }
+
+  /** An explicit hold keeps its existing refuse-and-wake contract. */
+  guard(agentId: string, use?: UseContext): void {
+    this.use(agentId, use);
+    const on = this.current(agentId);
     if (!on) return;
-    on.waiting = true;
-    throw new WorkforceError('conflict', PERSON_USING, { details: { takeover: true } });
+    if (on.hold !== 'live') on.state.waiting = true;
+    throw new WorkforceError('conflict', on.hold === 'live' ? LIVE_RETRY : PERSON_USING, { details: { takeover: true } });
+  }
+
+  /** Returns no promise when free. Otherwise resume on hand-back/quiet, within this step's wait budget. */
+  pause(agentId: string, use: UseContext | undefined, maxMs: number): Promise<void> | undefined {
+    this.use(agentId, use);
+    const on = this.current(agentId);
+    if (!on) return undefined;
+    if (on.hold !== 'live') this.guard(agentId);
+    return this.wait(agentId, this.now() + maxMs);
+  }
+
+  private async wait(agentId: string, deadline: number): Promise<void> {
+    while (this.active(agentId)) {
+      if (this.taken.get(agentId)?.hold !== 'live' || this.now() >= deadline) this.guard(agentId);
+      await new Promise<void>((resolve) => {
+        const done = () => { off(); clearTimeout(timer); resolve(); };
+        const timer = setTimeout(done, Math.max(0, deadline - this.now()));
+        const off = this.onEnd((event) => { if (event.agentId === agentId) done(); });
+      });
+    }
+  }
+
+  /** A token for one explicit password handoff, invalidated on hand-back or another person's input. */
+  passwordHandoff(agentId: string): object | undefined {
+    const on = this.current(agentId);
+    return on?.keepPasswords ? on : undefined;
   }
 
   /** Password field values the person sends a form with during the takeover (see the header). */
   keep(agentId: string, host: string, values: readonly string[]): void {
-    if (!this.taken.has(agentId) || !host || !values.length) return;
+    if (!this.passwordHandoff(agentId) || !host || !values.length) return;
     const kept = (this.seen.get(agentId) ?? []).filter((entry) => !values.includes(entry.value));
     this.seen.set(agentId, [...kept, ...values.map((value) => ({ host, value }))].slice(-MAX_KEPT));
   }
 
   /** Hand back (`wake` false: a to-do's answer wakes the agent already); false when it was not on. */
   end(agentId: string, wake = true): boolean {
-    const on = this.taken.get(agentId);
+    const on = this.current(agentId);
     if (!on) return false;
-    this.taken.delete(agentId);
-    this.emit({ agentId, reason: 'hand_back', wake, context: this.uses.get(agentId), passwords: this.take(agentId) });
+    this.finish(agentId, on, 'hand_back', wake && on.hold !== 'live');
     return true;
+  }
+
+  private finish(agentId: string, on: Entry, reason: TakeoverEnded['reason'], wake: boolean): void {
+    clearTimeout(on.timer);
+    this.taken.delete(agentId);
+    this.emit({ agentId, reason, wake, context: this.uses.get(agentId), passwords: this.take(agentId) });
   }
 
   /** The browser closed: a waiting agent is woken; at shutdown nothing happens. */
   forget(agentId: string, reason: 'closed' | 'shutdown'): void {
     const on = this.taken.get(agentId);
-    this.taken.delete(agentId);
-    const passwords = this.take(agentId);
-    const context = this.uses.get(agentId);
+    if (on && reason === 'closed') this.finish(agentId, on, reason, on.state.waiting);
+    else {
+      clearTimeout(on?.timer);
+      this.taken.delete(agentId);
+      this.take(agentId);
+    }
     this.uses.delete(agentId);
-    if (on && reason === 'closed') this.emit({ agentId, reason, wake: on.waiting, context, passwords });
   }
 
   onEnd(listener: (event: TakeoverEnded) => void): () => void {

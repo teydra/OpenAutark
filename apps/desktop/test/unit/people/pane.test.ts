@@ -8,11 +8,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PaneTabs } from '../../../src/shared/api/methods-tabs.ts';
+import type { BrowserPull } from '../../../src/shared/model/browser.ts';
 import type { HostOps } from '../../../src/shared/api/host-bridge.ts';
 import { writeSideTabs, sideTabsFile } from '../../../src/runtime/root/side-tabs.ts';
 import { announcePane } from '../../../src/runtime/devices/sync/tabs.ts';
 import { addShare } from '../../../src/runtime/pane/shares.ts';
 import { peopleRig, settle } from './rig.ts';
+
+import { startBrowserView } from '../../../src/runtime/browser/view.ts';
+import { cleanup as cleanupBrowser, fakeBrowser } from '../browser/view-fakes.ts';
 
 const code = (error: unknown) => (error as { code?: string }).code;
 
@@ -111,4 +115,30 @@ test("21.11.2026: a person's own space is their global pane, and what this PC sh
   await assert.rejects(anna.client.call('browser.takeover', { agentId: 'ag_research', on: true }), /not shared with you/);
   addShare({ db: r.db, clock: r.clock }, 'agent:ag_research', [anna.person.id]);
   await assert.rejects(anna.client.call('browser.takeover', { agentId: 'ag_research', on: true }), (error: unknown) => !/not shared/.test(String(error)), 'shared: it reaches the browser');
+});
+
+test('only colleagues with access to the agent browser can operate it; the server names the latest caller', async (t) => {
+  const r = peopleRig();
+  t.after(() => { r.cleanup(); cleanupBrowser(); });
+  const ada = await r.join('Ada');
+  const eli = await r.join('Eli');
+  const unauthorised = await r.join('Bea');
+  const { browser, contexts } = fakeBrowser();
+  r.services.secrets = { ...r.services.secrets, redact: (text: string) => text };
+  const view = startBrowserView(() => r.services, browser);
+  await browser.open('ag_research', { url: 'https://shared.example/' });
+  view.watch('ag_research');
+  await view.current('ag_research');
+  addShare(r.services, 'agent:ag_research', [ada.person.id, eli.person.id]);
+  const params = { agentId: 'ag_research', tab: 't1', input: { kind: 'text', text: 'test input' } };
+  await ada.client.call('browser.input', params);
+  assert.deepEqual((await view.current('ag_research')).state.takeover?.operator, { id: ada.person.id, name: 'Ada' });
+  await assert.rejects(unauthorised.client.call('browser.input', params), /not shared with you/);
+  assert.equal((await view.current('ag_research')).state.takeover?.operator?.id, ada.person.id);
+  await eli.client.call('browser.input', params);
+  assert.deepEqual((await view.current('ag_research')).state.takeover?.operator, { id: eli.person.id, name: 'Eli' });
+  const pull = { agentId: 'ag_research' };
+  assert.equal((await eli.client.call<BrowserPull>('browser.pull', pull)).state.takeover?.operator?.you, true);
+  assert.equal((await ada.client.call<BrowserPull>('browser.pull', pull)).state.takeover?.operator?.you, false);
+  assert.equal(contexts[0].cdps[0].methods().filter((method) => method === 'Input.insertText').length, 2);
 });

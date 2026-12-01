@@ -8,7 +8,8 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { BrowserInput } from '../../shared/model/browser.ts';
-import type { CdpSessionLike } from './page.ts';
+import { hostOf, passwordValues, type CdpSessionLike, type PageLike } from './page.ts';
+import { OWNER_OPERATOR, type Takeovers } from './takeover.ts';
 
 /** The page viewport a frame shows: DIP size, top offset (DIP) and page scale (pinch zoom). */
 export interface FrameMeta { width: number; height: number; offsetTop: number; scale: number }
@@ -130,4 +131,14 @@ export async function sendInput(cdp: CdpSessionLike, input: BrowserInput, meta: 
   } catch {
     throw new WorkforceError('unavailable', 'The browser did not take that input. Try again.');
   }
+}
+
+/** Only an explicit owner hold may hand submitted passwords to the vault (before a form clears its fields). */
+export async function keepBeforeSubmit(takeovers: Takeovers, agentId: string, page: PageLike, input: BrowserInput, operatorId: string): Promise<void> {
+  const submits = (input.kind === 'mouse' && input.type === 'down') || (input.kind === 'key' && input.type === 'down' && input.key === 'Enter');
+  const handoff = operatorId === OWNER_OPERATOR.id && submits && takeovers.passwordHandoff(agentId);
+  if (!handoff) return;
+  const host = hostOf(page.url());
+  const values = await passwordValues(page);
+  if (handoff === takeovers.passwordHandoff(agentId)) takeovers.keep(agentId, host, values);
 }

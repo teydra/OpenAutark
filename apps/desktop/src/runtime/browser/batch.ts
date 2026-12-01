@@ -1,6 +1,6 @@
 // browser.batch in an agent's own browser: the steps of one batch on one tab, one after another with Playwright's own
-// waiting, no fixed pause between them; stops at the first failing step or when `stop` says why (the person took the
-// browser over). A step with `secretId` gets the stored value at fill time. service.ts takes the one snapshot afterwards.
+// waiting. Between steps it waits out a person’s live input; stops at the first failing step, including an exhausted
+// wait budget. A step with `secretId` gets the stored value at fill time. service.ts takes the one snapshot afterwards.
 // Owns: the step loop. Never: takes snapshots or opens pages.
 
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
@@ -48,8 +48,8 @@ export interface StepOptions {
   file(path: string): string;
   /** A stored secret's value for the page's host. */
   secret?(id: string, host: string): Promise<string>;
-  /** A reason to stop before the next step, if any. */
-  stop(): string | undefined;
+  /** Hold the next step until live input goes quiet; throws if it cannot resume in time. */
+  pause(): Promise<void> | undefined;
 }
 
 export async function runSteps(page: PageLike, steps: readonly BatchStep[], options: StepOptions): Promise<StepRun> {
@@ -57,14 +57,21 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
   let done = 0;
   for (const step of steps) {
     try {
-      const reason = options.stop();
-      if (reason) throw new WorkforceError('conflict', reason);
+      const url = page.url();
+      const pause = options.pause();
+      if (pause) {
+        await pause;
+        if (page.url() !== url) throw new WorkforceError('conflict', 'The person changed the page. Take a new browser.snapshot before retrying.');
+      }
       if (page.isClosed()) throw new WorkforceError('not_found', 'The tab closed.');
       let value = step.value;
       if (step.secretId) {
         if (!options.secret) throw new WorkforceError('unavailable', 'Stored secrets cannot be filled here.');
         if (step.action !== 'fill' && step.action !== 'type') throw new WorkforceError('bad_request', 'A stored secret is used with fill or type.');
         value = await options.secret(step.secretId, hostOf(page.url()));
+        const beforeFill = options.pause();
+        if (beforeFill) await beforeFill;
+        if (page.url() !== url) throw new WorkforceError('conflict', 'The page changed before filling. Take a new browser.snapshot before retrying.');
       }
       if (step.offset && AT_POINT.has(step.action)) {
         await atPoint(page, step, options.timeoutMs);

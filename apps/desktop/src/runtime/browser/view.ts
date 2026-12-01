@@ -1,21 +1,15 @@
-// The person's live view of agents' own browsers (Team › agent, a browser to-do): a CDP screencast (JPEG, at most
-// 1280 px on either side, every frame acknowledged at once) runs only while someone watches and follows the agent's
-// active tab; at most one frame per 500 ms is passed on, the newest. The person steers (view-steer.ts), types and
-// clicks into the shown tab (view-input.ts) and takes the browser over – any input or Show window turns the
-// takeover flag on (takeover.ts); Hand back ends it and wakes the agent. A click or Enter first keeps the password
-// fields' values for the vault (the owner's 29.10.2026 wish). Addresses and titles pass the vault's redaction.
-// startBrowserView binds this runtime's view to its services (rpc/handlers/browser.ts finds it with browserViewOf).
-// Owns: per-agent watches, the screencast, throttling, the input path, the view state and the takeover's end.
-// Never: keeps a screencast without a watcher, logs or keeps typed input, or lets watching count as use.
+// Agents' browser live view: starts a CDP screencast only while watched, follows the active tab and passes at most
+// two JPEG frames per second. It applies the person's input to the tab they saw and updates the operator indicator.
+// Owns: watches, the screencast, input order and view state. Never: logs or keeps typed input, or treats watching as use.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { BrowserFrame, BrowserInput, BrowserSessionInfo, BrowserSteer, BrowserTakeoverRequest, BrowserViewState } from '../../shared/model/browser.ts';
 import type { BrowserChange, BrowserService, ViewSession } from './service.ts';
-import { hostOf, passwordValues, titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
+import { titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
 import { NO_LIVE, steerBrowser } from './view-steer.ts';
-import { frameMeta, sendInput, type FrameMeta } from './view-input.ts';
-import { keepPasswords, wakeAfterTakeover } from './takeover.ts';
+import { frameMeta, keepBeforeSubmit, sendInput, type FrameMeta } from './view-input.ts';
+import { keepPasswords, OWNER_OPERATOR, wakeAfterTakeover } from './takeover.ts';
 
 /** At most one frame per this many ms reaches the watchers (2 per second). */
 export const FRAME_GAP_MS = 500;
@@ -55,9 +49,6 @@ interface Watch {
   inputs?: Promise<void>; // the person's input, one at a time
 }
 
-/** Is this input of the person likely to send a form (a click, Enter)? */
-const sendsForm = (input: BrowserInput) => (input.kind === 'mouse' && input.type === 'down') || (input.kind === 'key' && input.type === 'down' && input.key === 'Enter');
-
 export class BrowserView {
   private readonly deps: BrowserViewDeps;
   private readonly watches = new Map<string, Watch>();
@@ -65,6 +56,10 @@ export class BrowserView {
   constructor(deps: BrowserViewDeps) {
     this.deps = deps;
     deps.browser.onChange((agentId, why) => this.changed(agentId, why));
+    deps.browser.takeovers.onEnd(({ agentId }) => {
+      const watch = this.watches.get(agentId);
+      if (watch) this.sync(watch);
+    });
   }
 
   /** The open agent browsers here (the active tab's address and title, redacted). */
@@ -103,12 +98,13 @@ export class BrowserView {
   }
 
   /** The person steers the agent's browser (one of tab, url, action, window); returns the new state. */
-  async steer(agentId: string, input: BrowserSteer): Promise<BrowserViewState> {
+  async steer(agentId: string, input: BrowserSteer, operator = OWNER_OPERATOR): Promise<BrowserViewState> {
     const view = this.deps.browser.viewOf(agentId);
     if (!view) throw new WorkforceError('not_found', 'No browser is open for this agent.');
     try {
       await steerBrowser(agentId, view, input, this.log());
-      if (input.window === 'show') this.deps.browser.takeovers.start(agentId); // the real window is the person's now
+      if (input.window === 'show') this.deps.browser.takeovers.start(agentId, operator, 'window');
+      else if (input.window === 'hide') this.deps.browser.takeovers.hideWindow(agentId);
     } finally {
       const watch = this.watches.get(agentId);
       if (watch) this.sync(watch);
@@ -116,8 +112,8 @@ export class BrowserView {
     return (await this.current(agentId)).state;
   }
 
-  /** The person's input on the shown tab `tab`: turns the takeover on and goes to the page through the screencast's session. */
-  async input(agentId: string, tab: string, input: BrowserInput): Promise<void> {
+  /** The person's input on the shown tab `tab`: starts/refreshes co-control and goes to the page through the screencast's session. */
+  async input(agentId: string, tab: string, input: BrowserInput, operator = OWNER_OPERATOR): Promise<void> {
     const watch = this.watches.get(agentId);
     if (watch) await watch.chain;
     const view = this.deps.browser.viewOf(agentId);
@@ -126,24 +122,32 @@ export class BrowserView {
     if (!watch || !cdp || !page) throw new WorkforceError('unavailable', 'The live view of this browser is not running. Open it again.');
     if (watch.tab !== tab || page !== view.active) throw new WorkforceError('conflict', 'The browser shows another tab now. Look again, then click or type.');
     const takeovers = this.deps.browser.takeovers;
-    if (takeovers.start(agentId)) this.sync(watch);
-    if (sendsForm(input)) takeovers.keep(agentId, hostOf(page.url()), await passwordValues(page)); // before the field empties
+    if ((input.kind === 'mouse' || input.kind === 'wheel') && !watch.meta) {
+      throw new WorkforceError('conflict', 'There is no picture of this tab yet. Wait a moment, then click again.');
+    }
+    const drives = input.kind !== 'mouse' || input.type !== 'move' || Boolean(input.buttons);
+    if (!drives && takeovers.state(agentId)?.operator?.id !== operator.id) return;
+    if (drives && takeovers.input(agentId, operator)) this.sync(watch);
     view.steer(page);
     const meta = watch.meta;
-    const next = (watch.inputs ?? Promise.resolve()).catch(() => undefined).then(() => sendInput(cdp, input, meta));
+    const next = (watch.inputs ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      if (watch.cdp !== cdp || this.deps.browser.viewOf(agentId)?.active !== page) throw new WorkforceError('conflict', 'The browser shows another tab now. Look again, then click or type.');
+      await keepBeforeSubmit(takeovers, agentId, page, input, operator.id);
+      await sendInput(cdp, input, meta);
+    });
     watch.inputs = next;
     await next;
   }
 
   /** Take over (`url` opens a closed browser there) or hand back (the agent is woken unless `wake` is false). */
-  async takeover(agentId: string, request: BrowserTakeoverRequest): Promise<BrowserViewState> {
+  async takeover(agentId: string, request: BrowserTakeoverRequest, operator = OWNER_OPERATOR): Promise<BrowserViewState> {
     const { browser } = this.deps;
     if (request.on) {
       if (!browser.isOpen(agentId)) {
         if (!request.url) throw new WorkforceError('not_found', 'No browser is open for this agent.');
         await browser.openForPerson(agentId, request.url);
       }
-      browser.takeovers.start(agentId);
+      browser.takeovers.start(agentId, operator);
     } else {
       browser.takeovers.end(agentId, request.wake !== false);
     }
@@ -151,8 +155,6 @@ export class BrowserView {
     if (watch) this.sync(watch);
     return (await this.current(agentId)).state;
   }
-
-  // ------------------------------------------------------------------ internals
 
   private changed(agentId: string, why: BrowserChange): void {
     if (why === 'open' || why === 'close') this.deps.services().bus.emit('browser.sessions', { open: this.deps.browser.agents() });
@@ -181,6 +183,7 @@ export class BrowserView {
     }
     const state = await this.build(watch.agentId, view, watch);
     if (watch.state.at !== 0 && JSON.stringify({ ...state, at: 0 }) === JSON.stringify({ ...watch.state, at: 0 })) return;
+    state.at = Math.max(state.at, watch.state.at + 1); // a pull can observe two operator changes in the same millisecond
     watch.state = state;
     this.deps.services().bus.emit('browser.view', state);
   }

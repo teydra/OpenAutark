@@ -73,6 +73,12 @@ test('the live view wires the end: hand back wakes the agent where it browsed, q
   contexts[0].cdps[0].frame(1);
   await view.input('ag_1', 't1', { kind: 'key', type: 'down', key: 'Enter', code: 'Enter' });
   await view.takeover('ag_1', { on: false });
+  await tick();
+  assert.equal(saved.length, 0, 'implicit live input must not hand submitted values to the vault');
+  assert.equal(woken.length, 0, 'ending live control is silent');
+  await view.takeover('ag_1', { on: true });
+  await view.input('ag_1', 't1', { kind: 'key', type: 'down', key: 'Enter', code: 'Enter' });
+  await view.takeover('ag_1', { on: false });
   await tick(); await tick();
   assert.deepEqual(saved.map((entry) => entry.value), ['typed-by-person']);
   assert.equal(woken.length, 1);
@@ -83,4 +89,43 @@ test('the live view wires the end: hand back wakes the agent where it browsed, q
   await tick(); await tick();
   assert.equal(woken.length, 1, 'a quiet hand back wakes nobody');
   await browser.close();
+});
+
+test('live input expires after four quiet seconds, wakes the waiting call itself, and shows the latest person', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const control = new Takeovers();
+  const ends: TakeoverEnded[] = [];
+  control.onEnd((event) => ends.push(event));
+  control.input('ag_1', { id: 'per_ada', name: 'Ada' });
+  assert.equal(control.state('ag_1')?.operator?.name, 'Ada');
+  let resumed = false;
+  const waiting = control.pause('ag_1', undefined, 9000)?.then(() => { resumed = true; });
+  assert.ok(waiting, 'the next agent step is held');
+  t.mock.timers.tick(3000);
+  control.input('ag_1', { id: 'per_eli', name: 'Eli' });
+  assert.equal(control.state('ag_1')?.operator?.name, 'Eli');
+  t.mock.timers.tick(3999);
+  await Promise.resolve();
+  assert.equal(resumed, false);
+  assert.equal(ends.length, 0);
+  t.mock.timers.tick(1);
+  await waiting;
+  assert.equal(resumed, true);
+  assert.equal(control.state('ag_1'), undefined);
+  assert.equal(ends[0]?.wake, false, 'a pending call resumes; no new agent turn is needed');
+});
+
+test('continued human input hits the wait budget and returns a retry hint', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const control = new Takeovers();
+  control.input('ag_1', { id: 'per_ada' });
+  const pause = control.pause('ag_1', undefined, 9000);
+  assert.ok(pause);
+  const retry = assert.rejects(pause, /Retry the remaining browser steps/);
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(3000);
+    control.input('ag_1', { id: 'per_ada' });
+  }
+  await retry;
+  assert.equal(control.active('ag_1'), true, 'retrying must not snatch control away');
 });

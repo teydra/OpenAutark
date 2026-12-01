@@ -1,7 +1,7 @@
 // Agents' own browsers: one persistent Chrome/Edge profile per agent (<data>/browser-profiles/<agentId>) driven by
 // playwright-core, imported lazily on first use. Logins and cookies stay in the profile. The window is real but
 // off-screen (launch.ts); the person watches it live (view.ts), can show the real window and take it over
-// (takeover.ts: while that flag is on, every agent step answers that the person has it).
+// (takeover.ts: agent steps wait for the person’s live input to go quiet).
 // Owns: through sessions.ts the browsers' lifetime; act-and-verify (steps answer with a change list against the
 // agent's last snapshot of the tab, diff.ts), screenshots, page text, tabs, and the runtime-only reads for the vault
 // (one field's value, the 2FA setup keys a page shows). Password field values never show in a snapshot. A batch
@@ -17,7 +17,7 @@ import type { Launcher } from './launch.ts';
 import { hiddenBoxes, hiddenValues, hostOf, locate, maskPasswords, normaliseUrl, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
 import { workspaceFile } from './downloads.ts';
 import { activePage, BrowserSessions, openPages, type BrowserChange, type Session, type ViewSession } from './sessions.ts';
-import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
+import { Takeovers, type UseContext } from './takeover.ts';
 import { snapshotChanges } from './diff.ts';
 import { isChallengeAnswer, isHumanCheck } from './human-check.ts';
 import { runSteps, type BatchStep } from './batch.ts';
@@ -47,19 +47,20 @@ export interface BrowserDeps {
 export class BrowserService {
   private readonly deps: BrowserDeps;
   private readonly pool: BrowserSessions;
-  /** The person's takeover flags; every agent step checks them first. */
+  /** Browser control, checked before each agent step. */
   readonly takeovers = new Takeovers();
 
   constructor(deps: BrowserDeps) {
     this.deps = deps;
-    this.pool = new BrowserSessions({ ...deps, personHas: (agentId) => this.takeovers.active(agentId), closed: (agentId, reason) => this.takeovers.forget(agentId, reason) });
+    this.pool = new BrowserSessions({ ...deps, personHas: (agentId) => this.takeovers.explicitOwner(agentId), closed: (agentId, reason) => this.takeovers.forget(agentId, reason) });
   }
 
   // ------------------------------------------------------------------ the agent's steps
 
   async open(agentId: string, input: { url: string; newTab?: boolean; tab?: string; use?: UseContext }): Promise<PageState> {
-    this.takeovers.guard(agentId, input.use);
-    return this.navigate(agentId, input);
+    const pause = this.takeovers.pause(agentId, input.use, this.timeout());
+    if (pause) await pause;
+    return this.navigate(agentId, input, true);
   }
 
   /** The person opens the agent's closed browser at `url` (Take over). */
@@ -67,9 +68,11 @@ export class BrowserService {
     await this.navigate(agentId, { url });
   }
 
-  private async navigate(agentId: string, input: { url: string; newTab?: boolean; tab?: string }): Promise<PageState> {
+  private async navigate(agentId: string, input: { url: string; newTab?: boolean; tab?: string }, agent = false): Promise<PageState> {
     const url = normaliseUrl(input.url);
     const session = await this.pool.session(agentId);
+    const pause = agent && this.takeovers.pause(agentId, undefined, this.timeout());
+    if (pause) await pause;
     const page = input.newTab ? await session.context.newPage()
       : input.tab ? this.pool.page(session, input.tab) : activePage(session) ?? await session.context.newPage();
     this.pool.track(session, page);
@@ -99,7 +102,7 @@ export class BrowserService {
 
   /**
    * Up to BATCH_MAX steps on one tab (browser.act is one step), stopping at the first failing one or when the person
-   * takes the browser over; answers with one change list (the whole snapshot for a new tab or `full`).
+   * holds it beyond the next step’s timeout; answers with one change list (the whole snapshot for a new tab or `full`).
    */
   async batch(agentId: string, input: {
     tab?: string; steps: BatchStep[]; motion?: MotionStyle; pace?: number; full?: boolean; use?: UseContext;
@@ -112,7 +115,7 @@ export class BrowserService {
     takeHeld(session);
     const run = await runSteps(page, input.steps, {
       tab, motion: input.motion ?? DEFAULT_MOTION, pace: input.pace, timeoutMs: this.timeout(), file: (file) => workspaceFile(this.deps.paths.workspace, file), secret: input.secret,
-      stop: () => (this.takeovers.active(agentId) ? PERSON_USING : undefined),
+      pause: () => this.takeovers.pause(agentId, input.use, this.timeout()),
     });
     const reviewed = await this.review(session, page, before, input.full);
     const held = takeHeld(session); // 25.11.2026: a click or form that would have moved the tab to a site not open yet
@@ -155,10 +158,13 @@ export class BrowserService {
     return { ...state, changed: !same || state.url !== before.url || state.snapshot !== before.text, urlChanged: state.url !== before.url, changes, ...(same ? {} : { newTab: true as const }) };
   }
 
-  /** The session and tab of an agent's call (refused while the person has the browser; counts as use). */
+  /** The session and tab of an agent's call (waits out live input; counts as use). */
   async tabOf(agentId: string, tab?: string, use?: UseContext): Promise<{ session: Session; page: PageLike; tab: string }> {
-    this.takeovers.guard(agentId, use);
+    const pause = this.takeovers.pause(agentId, use, this.timeout());
+    if (pause) await pause;
     const session = await this.pool.session(agentId);
+    const afterSession = this.takeovers.pause(agentId, use, this.timeout());
+    if (afterSession) await afterSession;
     const page = this.pool.current(session, tab);
     return { session, page, tab: this.pool.idOf(session, page) };
   }
@@ -189,8 +195,11 @@ export class BrowserService {
   }
 
   async tabs(agentId: string, input: { close?: string; activate?: string; use?: UseContext } = {}): Promise<{ tabs: TabInfo[]; downloads: string[] }> {
-    this.takeovers.guard(agentId, input.use);
+    const pause = this.takeovers.pause(agentId, input.use, this.timeout());
+    if (pause) await pause;
     const session = await this.pool.session(agentId);
+    const afterSession = this.takeovers.pause(agentId, input.use, this.timeout());
+    if (afterSession) await afterSession;
     if (input.close) {
       const page = this.pool.page(session, input.close);
       await page.close().catch(() => undefined);

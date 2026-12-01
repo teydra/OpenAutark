@@ -54,7 +54,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "bridges.linkOwner": {"params":"{ id: string }","note":"\"Link my Telegram\": a one-time code (8 characters, 10 minutes, memory only) for /link in the bridged chat; replaces an unused one."},
   "bridges.list": {"params":"{ conversationId?: string } | void"},
   "bridges.unlinkOwner": {"params":"{ id: string }","note":"The linked Telegram account posts as an external contact again; an unused code is withdrawn."},
-  "browser.input": {"params":"{ agentId: string; tab: string; input: BrowserInput }","note":"The person's mouse, wheel, key or text input on the shown tab `tab` (turns the takeover on; typed text is never stored or shown to the agent)."},
+  "browser.input": {"params":"{ agentId: string; tab: string; input: BrowserInput }","note":"The person's mouse, wheel, key or text input on the shown tab `tab` (holds control until four seconds without live input; typed text is not logged or returned)."},
   "browser.list": {"params":"void","note":"The open agent browsers."},
   "browser.navigate": {"params":"BrowserSteer & { agentId: string }","note":"The person steers the agent's browser: switch tab, open a URL, back/forward/reload, show or hide its window."},
   "browser.pull": {"params":"BrowserPullRequest","note":"One state or frame at a time for a phone."},

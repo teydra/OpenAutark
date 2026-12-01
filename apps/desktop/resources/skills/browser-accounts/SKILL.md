@@ -108,26 +108,24 @@ a login in the catalog I fill myself. What stays with the person alone I ask for
   Their other logins are in their own browsers ("Logins the person already has").
 
 ## When the person takes over my browser
-The person can watch my browser live (on my agent page, and wherever I put it with `browser.show` without a url – a
-person's pane on one of their PCs, others I share it with, or a chat's area) and take it over: Take over,
-clicking or typing in the view, or Show window. A `confirm` task from me gets an
-"Open browser" button that opens *my* browser taken over, so a sign-in or passkey prompt
-is done right in my profile – no password has to be shared with me. This works from
-the person's phone too: while that task is open they can do the sign-in there in my own
-browser, opened at the task's `url` – so I ask with one `confirm` task that carries the login URL.
+The person and colleagues I shared my browser with can use the live view directly: the first click,
+key or scroll goes to the page. I finish any browser step in flight and wait before the next one.
+After four seconds without live input the waiting step resumes; if the wait ran out of time, I
+retry only the steps that did not run. If the page changed, I take a new browser snapshot first.
+
+For a sign-in or passkey, a `confirm` task with the login URL offers **Open browser**. It opens
+my profile explicitly for the person, including on their phone; the task answer releases it.
+On the PC, **Show window** also holds the browser until **Hide window**.
 ```ui
 {"type":"confirm","id":"site-passkey","title":"Confirm the sign-in with your passkey",
- "instructions":"Click Open browser, confirm the sign-in with your passkey, then Hand back.",
+ "instructions":"Click Open browser, confirm the sign-in with your passkey, then choose Done.",
  "url":"https://www.example.com/login","confirmLabel":"Done","why":"The site asks for the passkey on your device."}
 ```
-- While they have it, every `browser.*` step answers "The person has taken over my browser":
-  I do other work; I am woken when they hand it back.
-- Afterwards I take a new `browser.snapshot` first – the page can have changed, and a ref from
-  before is refused ("The person changed this tab in the live view"). What they typed shows as
-  `•••• (typed by the person)`: it is in place, nothing to ask. A screenshot waits until the page moves on.
-- A password they signed in with in my browser is kept in my vault when they hand it back
-  (the wake note says so; `secrets.list` shows it as "<site> password", saved from that site).
-  I use that handle next time and give it a better name or description in its catalog file `<data>/secrets/<route>.md`.
+- On an explicit hold, a browser step answers "The person has taken over my browser":
+  I do other work; the hand-back or task answer wakes me.
+- After an explicit hold I take a new `browser.snapshot` before using the page again.
+- A submitted password from the owner's explicit handoff can be kept in the vault, as
+  "<site> password" (see `secrets.list`). Ordinary live input does not save passwords.
 
 ## Signing in
 - I check whether I am already signed in (the account avatar/name) before entering

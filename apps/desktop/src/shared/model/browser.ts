@@ -63,10 +63,19 @@ export interface BrowserSteer {
   window?: 'show' | 'hide';
 }
 
-/** The person uses the agent's browser (Take over, input in the view, Show window) – until Hand back. */
+/** The authenticated person currently operating the agent's browser. */
+export interface BrowserOperator {
+  id: string;
+  name?: string;
+  /** Pull only: compared on the browser's host, where local and forwarded caller ids have the same meaning. */
+  you?: boolean;
+}
+
+/** A person's live input (ends after quiet) or an explicit hold (to-do or real window). */
 export interface BrowserTakeover {
   since: number;
-  /** The agent tried to use its browser meanwhile and waits for the hand back. */
+  operator?: BrowserOperator;
+  /** An agent step was refused during an explicit hold. */
   waiting: boolean;
 }
 

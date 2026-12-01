@@ -12,6 +12,7 @@
 // callPc, so an employee's PC reaches a colleague's PC through the company's PC.
 // Owns: these five handlers, their share check and the forwarding call. Never: forwards further, or logs what is typed.
 
+import { browserOperator, operatorForPull } from '../browser/operator.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SIDE_PART_BYTES } from '../../shared/model/side-view.ts';
 import { PULL_DEFAULT_BYTES, type BrowserPull } from '../../shared/model/browser.ts';
@@ -66,23 +67,24 @@ export function registerBrowserView(mesh: PaneMesh, services: () => RuntimeServi
     onlyKeys(o, ['agentId', 'via', 'for', ...keys]);
     const agentId = id(o, 'agentId');
     const person = reach(s, from, `agent:${agentId}`, o.for);
-    return { s, o, agentId, slot: forwardedCaller(slotOf(from, person), o) };
+    return { s, o, agentId, person, slot: forwardedCaller(slotOf(from, person), o) };
   };
   mesh.register('browser.pull', async (params, from, signal) => {
-    const { s, o, slot } = checked(params, from, ['after', 'maxBytes', 'waitMs']);
+    const { s, o, slot, person } = checked(params, from, ['after', 'maxBytes', 'waitMs']);
     const request = pullOf(o, ['via', 'for']);
     request.maxBytes = Math.min(request.maxBytes ?? SIDE_PART_BYTES, SIDE_PART_BYTES); // parts stay small on the link
-    return pullsOf(s).pull(slot, browserViewOf(s), request, signal);
+    const pull = await pullsOf(s).pull(slot, browserViewOf(s), request, signal);
+    return operatorForPull(pull, person);
   }, PANE_LINKS);
   mesh.register('browser.pullPart', async (params, from) => {
     const { s, o, agentId, slot } = checked(params, from, ['at', 'index']);
     return pullsOf(s).part(slot, { agentId, at: num(o, 'at', { min: 0, max: Number.MAX_SAFE_INTEGER }), index: num(o, 'index', { min: 0, max: 1000 }) });
   }, PANE_LINKS);
   mesh.register('browser.input', async (params, from) => {
-    const { s, o, agentId } = checked(params, from, ['tab', 'input']);
+    const { s, o, agentId, person } = checked(params, from, ['tab', 'input']);
     const tab = tabOf(o.tab);
     const event = inputOf(o.input);
-    await browserViewOf(s).input(agentId, tab, event);
+    await browserViewOf(s).input(agentId, tab, event, browserOperator(s, person));
     return { ok: true };
   }, PANE_LINKS);
   mesh.register('browser.navigate', async (params, from) => {
@@ -91,8 +93,8 @@ export function registerBrowserView(mesh: PaneMesh, services: () => RuntimeServi
     return browserViewOf(s).steer(agentId, steer);
   }, PANE_LINKS);
   mesh.register('browser.takeover', async (params, from) => {
-    const { s, o, agentId } = checked(params, from, ['on', 'url', 'wake']);
+    const { s, o, agentId, person } = checked(params, from, ['on', 'url', 'wake']);
     const request = takeoverOf(o);
-    return browserViewOf(s).takeover(agentId, request);
+    return browserViewOf(s).takeover(agentId, request, browserOperator(s, person));
   }, PANE_LINKS);
 }

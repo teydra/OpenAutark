@@ -1,7 +1,5 @@
-// The frame of the browser live view and – while the person has taken the browser over (MP9) –
-// the surface that sends their clicks, drags, wheel turns, keys and pastes to the agent's tab
-// (browser.input through browser-input.ts). Not taken over, it is a plain picture: watching
-// never steers. Focus follows a click on the picture; Esc returns the keyboard to the app.
+// The frame of the browser live view and, when input is allowed, its interactive surface.
+// With no input permission it is a plain picture. Watching alone never steers. Focus follows a click on the picture; Esc returns the keyboard to the app.
 // X02 touch: a tap clicks, one finger scrolls the page (browser-touch.ts; touch-action none – every
 // gesture is ours); the handled touchend cancels the browser's synthetic mouse events. The hidden key
 // field for the on-screen keyboard (BrowserKeys.tsx, `keys`) sits here too. Mouse and keyboard paths are as before.
@@ -163,7 +161,7 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
 
   return (
     <div ref={surface} tabIndex={0} role="application" class="browser-touch" data-app-keys={props.appKeys ? '' : undefined}
-      aria-label={`${props.alt}. You are using this browser: clicks and keys go to the page. Esc returns the keyboard to the app.`}
+      aria-label={`${props.alt}. Clicks and keys go to the page. Esc returns the keyboard to the app.`}
       style={{ alignSelf: 'stretch', justifySelf: 'stretch', minWidth: 0, minHeight: 0, outline: `2px solid ${props.ring ?? 'var(--focus)'}`, outlineOffset: '-2px', borderRadius: 'var(--r-lg)' }}
       onTouchStart={(event) => gestures.start(event)}
       onTouchMove={(event) => gestures.move(event)}

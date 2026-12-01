@@ -7,7 +7,8 @@
 // - to the site of the browser.open (or the person's own open) running right now – for that call only: "Allow once" is
 //   one call, not the session (Konrad 25.11.2026, c); a later browser.open of that site goes through the gate again,
 // - within the site the tab already shows (or a subdomain of it) – like a step in an open tab (policy.ts 'tab'),
-// - while the person has taken the browser over or steers it from the live view (their own steps, not an agent's).
+// - while the owner explicitly holds the browser or a toolbar navigation runs; ordinary live input does not
+//   bypass the guard because an agent action may already be in flight.
 // Any other is held back (net::ERR_BLOCKED_BY_CLIENT) and the step's answer says which site, so the agent opens it with
 // browser.open and the app asks the person.
 // Two hooks see the navigations: Playwright's context route sees the first request of each (also of a new tab), and a
@@ -41,7 +42,7 @@ export interface GuardState {
   passes?: Map<string, number>;
   held?: string;
   guarded?: boolean;
-  /** True while the person has taken this browser over (takeover.ts). */
+  /** True during the owner's explicit hold (takeover.ts). */
   person?: () => boolean;
   /** The person's own steps from the live view running now (back, forward, reload – view-steer.ts). */
   personSteps?: number;
