@@ -42,7 +42,7 @@ test('a call take without speech reaches no recognizer and is no words: silence,
     'a quiet room in which something rustles': stirs(5000),
     'muffled bumps': stirs(4200, { dull: true }),
     'louder rustling, still no voice': stirs(5500, { room: 0.004, burst: 0.04 }),
-    'several taps': take(join(tap(), silence(300), tap(), silence(300), tap(), silence(300), tap())),
+    'several clatters': take(join(white(80, 0.15, 21), silence(300), white(80, 0.15, 22), silence(300), white(80, 0.15, 23), silence(300), white(80, 0.15, 24))),
   };
   for (const [name, samples] of Object.entries(cases)) assert.deepEqual(await hear(samples), { text: '', asked: 0 }, name);
 });
@@ -51,6 +51,7 @@ test('spoken lines of a call are heard as before: a sentence, a single short wor
   const cases: Record<string, Float32Array> = {
     'a sentence': take(speech(2500, 0.1)),
     'a single short word': take(speech(300, 0.05)),
+    'a clipped word, consonants around one short vowel': take(join(white(110, 0.03, 31), speech(60, 0.1), white(110, 0.03, 32))),
     'quiet speech over room noise': take(mix(speech(2500, 0.012), white(2500, 0.004))),
     'a low voice': take(speech(1500, 0.05, 90)),
     'a high voice': take(speech(1500, 0.05, 280)),

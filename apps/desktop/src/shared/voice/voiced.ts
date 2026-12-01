@@ -12,9 +12,11 @@
 // (0.008 over 0.004, the take-pieces.ts case) rises by more than the ratio and stays voice.
 // 01.12.2026 (a call test on a phone: twice a sentence stood in the chat as the person's words while nobody spoke):
 // that rule asks only whether the sound rose, and a rustle, a bump or keys rise too. A line of a call is sent as it
-// is – nobody reads it first – so it must also hold speech: CALL_MIN_PITCHED_MS of voiced frames with a pitch (the
-// period of a voice's vowels, found by the YIN difference function between PITCH_MIN_HZ and PITCH_MAX_HZ), which
-// broadband noise has not. CALL_LOUD_MS of loud audio goes through without one (a whisper close to the microphone).
+// is – nobody reads it first – so it must also hold speech: a voiced frame with a pitch (the period of a voice's
+// vowels, found by the YIN difference function between PITCH_MIN_HZ and PITCH_MAX_HZ), which broadband noise has not.
+// CALL_LOUD_MS of loud audio goes through without one (a whisper close to the microphone). One frame is enough on
+// purpose: a short word may be mostly consonants ("six", "stop"), and a word dropped is worse than a ringing knock
+// heard (asking for three frames at a dip of 0.3 lost one short word in six of this PC's voices).
 // The call's rule holds in the page (ui/chat/composer/conversation-audio.ts) and the runtime (voice/transcribe.ts).
 // Owns: these rules. Never: decides what was said, or touches audio a person keeps (attachments keep every piece).
 
@@ -36,11 +38,9 @@ export const VOICE_MIN_MS = 160;
 /** The pitch of a speaking voice lies between these (a deep voice, a child's). */
 export const PITCH_MIN_HZ = 70;
 export const PITCH_MAX_HZ = 400;
-/** A frame has a pitch when YIN's normalized difference falls below this at one period (a voice 0.01–0.3, broadband noise above 0.6). */
-export const PITCH_MAX_DIP = 0.3;
-/** A call line holds speech from this much pitched audio on (three frames; a short "yes" has more). */
-export const CALL_MIN_PITCHED_MS = 96;
-/** … or from this much loud audio, pitched or not. */
+/** A frame has a pitch when YIN's normalized difference falls below this at one period (a vowel mostly under 0.3, broadband noise above 0.5). */
+export const PITCH_MAX_DIP = 0.4;
+/** A call line without a pitched frame holds speech only from this much loud audio on. */
 export const CALL_LOUD_MS = 480;
 /** A frame of speech spoken at the microphone is at least this loud (RMS, about −38 dBFS); a far voice is not. */
 export const CLEAR_LEVEL = 0.012;
@@ -79,15 +79,14 @@ export function voicedMs(samples: ArrayLike<number>, rate: number): number {
   return list.filter((frame) => frame.voiced).length * size * 1000 / rate;
 }
 
-/** Whether a line of a call holds speech: voice, and of it enough with a pitch – or enough that is loud (see the header). */
+/** Whether a line of a call holds speech: voice, and in it a pitch – or enough that is loud (see the header). */
 export function holdsCallSpeech(samples: ArrayLike<number>, rate: number): boolean {
   const { size, filtered, list } = framesOf(samples, rate);
   const frameMs = size * 1000 / rate;
   const voiced = list.filter((frame) => frame.voiced);
   if (voiced.length * frameMs < VOICE_MIN_MS) return false;
   if (voiced.filter((frame) => frame.raw >= VOICE_LOUD).length * frameMs >= CALL_LOUD_MS) return true;
-  let pitched = 0;
-  return voiced.some((frame) => hasPitch(filtered, frame.start, size, rate) && ++pitched * frameMs >= CALL_MIN_PITCHED_MS);
+  return voiced.some((frame) => hasPitch(filtered, frame.start, size, rate));
 }
 
 /** The milliseconds of speech spoken at the microphone: voiced frames with a pitch that reach CLEAR_LEVEL. */
