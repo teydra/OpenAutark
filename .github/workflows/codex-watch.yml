@@ -13,6 +13,8 @@ on:
     paths:
       - .github/workflows/codex-watch.yml
       - apps/desktop/scripts/codex-watch.mjs
+      - apps/desktop/scripts/codex-watch.d.mts
+      - apps/desktop/test/unit/scripts/codex-watch.test.ts
       - apps/desktop/src/runtime/engines/managed-path.ts
 
 permissions:
@@ -20,7 +22,8 @@ permissions:
 
 jobs:
   watch:
-    if: github.event_name != 'pull_request'
+    # Writes only from main: a dispatch on another branch or tag would run that ref's script with issues: write.
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -2,8 +2,8 @@
 // of .github/workflows/codex-watch.yml. npm's `latest` is what Autark's CLI update installs; while it is not on the
 // list, its sessions start cold after a restart.
 // Owns: reading the list from that source file, reading npm's `latest` tag of @openai/codex, and one GitHub issue
-// labelled `codex-watch` per unlisted version (open or closed, it is never opened again) that says what the live check
-// has to show. Every failure ends the run red.
+// labelled `codex-watch` per unlisted version (open or closed, it is never opened again; found by title or marker even
+// without the label) that says what the live check has to show. Every failure ends the run red.
 // Never: edits CODEX_VERIFIED or any other file, installs or starts Codex, prints the token, or writes anything with
 // --dry-run.
 //
@@ -19,14 +19,20 @@ export const LABEL = 'codex-watch';
 const VERSION = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 /** npm also publishes one version per platform ("0.171.0-win32-x64"): a package of a release, never a release itself. */
 const PLATFORM = /-(?:win32|linux|darwin)-(?:x64|arm64)$/;
-const MAX_PAGES = 20;
+const MAX_PAGES = 100; // issues and pull requests share the list
+const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 /** Whether `value` is an exact Codex release version, a pre-release included. */
 export function isRelease(value) {
   return typeof value === 'string' && value.length <= 64 && VERSION.test(value) && !PLATFORM.test(value);
 }
 
-/** The entries of `const CODEX_VERIFIED … = [ … ];`: plain string literals and comments, anything else throws. */
+/**
+ * The entries of CODEX_VERIFIED as managed-path.ts has to write it, or this watch goes red:
+ * one declaration starting its line, `const CODEX_VERIFIED` (or `export const`), any type annotation on that same line,
+ * then `= [`, entries as '…' or "…" release versions separated by commas (trailing comma and comments allowed), `];`.
+ * No spread, variable, template literal or call; a type annotation with `=` or over several lines is not read either.
+ */
 export function verifiedList(source) {
   const starts = [...String(source).matchAll(/^(?:export )?const CODEX_VERIFIED\b[^=\n]*=\s*\[/gm)];
   if (starts.length !== 1) throw new Error(`CODEX_VERIFIED is declared ${starts.length} times in ${SOURCE}, expected once`);
@@ -118,27 +124,48 @@ function github({ fetcher, repository, token, api }) {
   };
   const call = (what, path, init = {}) => request(fetcher, what, `${api}/repos/${repository}${path}`, { ...init, headers, redirect: 'error' });
   const post = (what, path, data) => call(what, path, { method: 'POST', body: JSON.stringify(data) });
+  const labelled = (issue) => Boolean(issue.labels?.some((one) => one?.name === LABEL));
+  // The repository is public: without the label (only collaborators set it) an issue counts only when this workflow or
+  // someone of the repository wrote it, so that nobody else can silence the watch with a look-alike.
+  const ours = (issue) => labelled(issue) || issue.user?.login === 'github-actions[bot]' || TRUSTED.includes(issue.author_association);
+  /** The label is there afterwards, or this throws. A 422 alone proves nothing: GitHub uses it for other refusals too. */
+  async function ensureLabel() {
+    const what = 'GitHub label';
+    const read = () => call(what, `/labels/${LABEL}`);
+    const there = await read();
+    if (there.ok) return;
+    if (there.status !== 404) throw new Error(`${what} answered ${there.status}`);
+    const made = await post(what, '/labels', { name: LABEL, color: '0e8a16', description: 'A Codex release waiting for its live check' });
+    if (made.ok || (made.status === 422 && (await read()).ok)) return;
+    throw new Error(`${what} answered ${made.status}`);
+  }
   return {
-    /** The issue of this version among all `codex-watch` issues, open and closed. */
+    /** The issue of this version, found by its title or marker among all issues, open and closed, labelled or not. */
     async find(version) {
       for (let page = 1; page <= MAX_PAGES; page++) {
         const what = 'GitHub issue list';
-        const issues = await body(what, await call(what, `/issues?labels=${LABEL}&state=all&per_page=100&page=${page}`));
+        const issues = await body(what, await call(what, `/issues?state=all&per_page=100&page=${page}`));
         if (!Array.isArray(issues)) throw new Error(`${what} is not a list`);
-        const found = issues.find((issue) => !issue.pull_request && (issue.title === issueTitle(version) || String(issue.body ?? '').includes(marker(version))));
+        const found = issues.find((issue) => !issue.pull_request && (issue.title === issueTitle(version) || String(issue.body ?? '').includes(marker(version))) && ours(issue));
         if (found) return found;
         if (issues.length < 100) return undefined;
       }
-      throw new Error(`more than ${MAX_PAGES * 100} ${LABEL} issues: the list was not read to its end`);
+      throw new Error(`more than ${MAX_PAGES * 100} issues and pull requests: the list was not read to its end`);
+    },
+    /** Puts the label back on a found issue that lacks it. */
+    async relabel(issue) {
+      if (labelled(issue)) return;
+      await ensureLabel();
+      const what = 'GitHub issue label';
+      await body(what, await post(what, `/issues/${issue.number}/labels`, { labels: [LABEL] }));
     },
     async open(version, verified) {
-      const label = await post('GitHub label', '/labels', { name: LABEL, color: '0e8a16', description: 'A Codex release waiting for its live check' });
-      if (!label.ok && label.status !== 422) throw new Error(`GitHub label answered ${label.status}`); // 422: it exists
+      await ensureLabel();
       const what = 'GitHub issue creation';
       const issue = await body(what, await post(what, '/issues', { title: issueTitle(version), body: issueBody(version, verified), labels: [LABEL] }));
       if (!Number.isInteger(issue?.number)) throw new Error(`${what} returned no issue number`);
-      // Without its label tomorrow's run would not find it and would open another one.
-      if (!issue.labels?.some((one) => one?.name === LABEL)) throw new Error(`issue #${issue.number} was created without the ${LABEL} label`);
+      // Red, so someone looks; the next run finds the issue by its marker and puts the label back.
+      if (!labelled(issue)) throw new Error(`issue #${issue.number} was created without the ${LABEL} label`);
       return issue;
     },
   };
@@ -155,7 +182,11 @@ export async function watch({ source, repository, token, dryRun = false, api = '
   const hub = github({ fetcher, repository, token, api });
   const issue = await hub.find(version);
   if (listed) { log(`${version} is verified. Nothing to do.`); return { version, listed, action: 'none' }; }
-  if (issue) { log(`${version} is not verified; issue #${issue.number} (${issue.state}) covers it.`); return { version, listed, action: 'exists', number: issue.number }; }
+  if (issue) {
+    if (!dryRun) await hub.relabel(issue);
+    log(`${version} is not verified; issue #${issue.number} (${issue.state}) covers it.`);
+    return { version, listed, action: 'exists', number: issue.number };
+  }
   if (dryRun) {
     log(`${version} is not verified. Dry run: would open "${issueTitle(version)}":\n\n${issueBody(version, verified)}`);
     return { version, listed, action: 'would-open' };

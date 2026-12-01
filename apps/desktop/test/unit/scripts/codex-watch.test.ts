@@ -17,14 +17,15 @@ const CODEX_VERIFIED: readonly string[] = [
 `;
 const TOKEN = 'ghs_fixture-token-never-printed';
 
-interface Issue { number: number; title: string; body: string; state: string; labels: { name: string }[]; pull_request?: object }
+interface Issue { number: number; title: string; body: string; state: string; labels: { name: string }[]; pull_request?: object; user?: { login: string }; author_association?: string }
 interface Call { method: string; url: string; authorization?: string; data?: any }
 type Answer = Response | Error | undefined;
 
-/** npm and the two GitHub routes in memory; `fail` replaces an answer. */
+/** npm and the GitHub routes in memory, the label missing at first; `fail` replaces an answer. */
 function world(latest: unknown, issues: Issue[] = [], fail: (call: Call) => Answer = () => undefined) {
   const calls: Call[] = [];
   const lines: string[] = [];
+  let label = false;
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
   const fetcher = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const headers = (init.headers ?? {}) as Record<string, string>;
@@ -35,7 +36,13 @@ function world(latest: unknown, issues: Issue[] = [], fail: (call: Call) => Answ
     if (failed) return failed;
     const url = new URL(call.url);
     if (url.host === 'registry.npmjs.org') return json({ latest, alpha: '9.0.0-alpha.1' });
-    if (url.pathname.endsWith('/labels')) return json({}, 201);
+    if (url.pathname.endsWith('/labels/codex-watch')) return json({}, label ? 200 : 404);
+    const relabel = /\/issues\/(\d+)\/labels$/.exec(url.pathname);
+    if (relabel) {
+      issues.find((issue) => issue.number === Number(relabel[1]))!.labels.push(...call.data.labels.map((name: string) => ({ name })));
+      return json([]);
+    }
+    if (url.pathname.endsWith('/labels')) { label = true; return json({}, 201); }
     if (call.method === 'GET') {
       const page = Number(url.searchParams.get('page'));
       return json(issues.slice((page - 1) * 100, page * 100));
@@ -108,7 +115,7 @@ test('an open or closed issue covers its version, also on a later page and with 
     const w = world('0.173.0', [{ ...issueFor('0.173.0', state), title: 'renamed by hand' }]);
     assert.deepEqual(await w.run(), { version: '0.173.0', listed: false, action: 'exists', number: 7 });
     assert.equal(w.writes().length, 0);
-    assert.match(w.calls.find((call) => call.url.includes('/issues?'))!.url, /labels=codex-watch&state=all/);
+    assert.match(w.calls.find((call) => call.url.includes('/issues?'))!.url, /\/issues\?state=all&/); // no label filter
   }
   const older = Array.from({ length: 100 }, (_, i) => issueFor(`0.1.${i}`, 'closed', i + 1));
   const w = world('0.173.0', [...older, issueFor('0.173.0', 'closed', 101)]);
@@ -168,6 +175,7 @@ test('GitHub failures are red and never name the token', async () => {
   for (const [fail, message] of [
     [on('GET', '/issues', status(500)), /issue list answered 500/],
     [on('GET', '/issues', () => new Response('{}')), /not a list/],
+    [on('GET', '/labels/codex-watch', status(500)), /label answered 500/],
     [on('POST', '/labels', status(403)), /label answered 403/],
     [on('POST', '/issues', status(403)), /creation answered 403/],
     [on('POST', '/issues', () => new Response('{}', { status: 201 })), /no issue number/],
@@ -179,8 +187,47 @@ test('GitHub failures are red and never name the token', async () => {
   }
   // A failing issue list is red even when today's version is verified.
   await assert.rejects(world('0.172.0', [], on('GET', '/issues', status(401))).run(), /401/);
-  // An existing label (422) is fine.
-  assert.equal((await world('0.173.0', [], on('POST', '/labels', status(422))).run()).action, 'opened');
+});
+
+test('a 422 on the label counts only when the label is there afterwards', async () => {
+  const refused = world('0.173.0', [], (call) => (call.method === 'POST' && call.url.endsWith('/labels') ? new Response('{}', { status: 422 }) : undefined));
+  await assert.rejects(refused.run(), /label answered 422/);
+  assert.equal(refused.created().length, 0);
+  // Someone else created it between the read and the write.
+  let reads = 0;
+  const raced = world('0.173.0', [], (call) => {
+    if (call.url.endsWith('/labels/codex-watch')) return new Response('{}', { status: reads++ ? 200 : 404 });
+    return call.method === 'POST' && call.url.endsWith('/labels') ? new Response('{}', { status: 422 }) : undefined;
+  });
+  assert.equal((await raced.run()).action, 'opened');
+});
+
+test('an issue created without its label is found again, relabelled, and never posted twice', async () => {
+  const issues: Issue[] = [];
+  const w = world('0.173.0', issues, (call) => {
+    if (call.method !== 'POST' || !call.url.endsWith('/repos/o/r/issues')) return undefined;
+    const made = { number: 1, state: 'open', title: call.data.title, body: call.data.body, labels: [], user: { login: 'github-actions[bot]' } };
+    issues.push(made);
+    return new Response(JSON.stringify(made), { status: 201 });
+  });
+  await assert.rejects(w.run(), /#1 was created without/);
+  assert.equal((await w.run({ dryRun: true })).action, 'exists');
+  assert.deepEqual(issues[0].labels, []);
+  assert.equal((await w.run()).action, 'exists');
+  assert.deepEqual(issues[0].labels, [{ name: 'codex-watch' }]);
+  assert.equal(w.created().length, 1);
+});
+
+test('without the label only the workflow and the repository cover a version, never a stranger', async () => {
+  const bare = { ...issueFor('0.173.0', 'closed'), labels: [] };
+  for (const by of [{ user: { login: 'github-actions[bot]' } }, { author_association: 'OWNER' }, { author_association: 'COLLABORATOR' }]) {
+    for (const found of [{ ...bare, ...by }, { ...bare, ...by, title: 'renamed by hand' }, { ...bare, ...by, body: '' }]) {
+      assert.equal((await world('0.173.0', [{ ...found, labels: [] }]).run()).action, 'exists');
+    }
+  }
+  const stranger = world('0.173.0', [{ ...bare, user: { login: 'someone' }, author_association: 'NONE' }]);
+  assert.equal((await stranger.run()).action, 'opened');
+  assert.equal(stranger.created().length, 1);
 });
 
 test('the token goes to GitHub only', async () => {
@@ -208,7 +255,9 @@ test('the workflow runs daily and by hand; only that job may write issues', { sk
   assert.doesNotMatch(text, /pull_request_target|secrets\.|: write-all/);
   assert.equal(text.match(/: write$/gm)?.length, 1);
   const [, watching, dry] = text.split(/^ {2}(?:watch|dry-run):$/m);
-  assert.match(watching, /if: github\.event_name != 'pull_request'[\s\S]*issues: write[\s\S]*run: node scripts\/codex-watch\.mjs\n/);
+  // The write job: only the schedule or a dispatch, and only on main.
+  assert.match(watching, /^ {4}if: \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(watching, /issues: write[\s\S]*run: node scripts\/codex-watch\.mjs\n/);
   assert.match(dry, /if: github\.event_name == 'pull_request'[\s\S]*issues: read[\s\S]*run: node scripts\/codex-watch\.mjs --dry-run\n/);
   for (const use of text.matchAll(/uses: (\S+)/g)) assert.match(use[1], /@[0-9a-f]{40}$/);
 });
