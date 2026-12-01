@@ -41,3 +41,6 @@ export default {
     "bytes": 447
   }
 };
+
+// The Mac DMG of this release in R2, or null. It has no /get/ id of its own: only "mac" above can serve it.
+export const MAC_DMG = null;

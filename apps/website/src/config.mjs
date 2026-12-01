@@ -42,7 +42,8 @@ const NAMES = RENAMED ? {
   files: { windows: 'workforce-windows-x64.exe', macDmg: 'workforce-mac-universal.dmg', macZip: 'workforce-mac-universal.zip', linux: 'workforce-linux-x64.AppImage', android: 'autark-android.apk' },
 };
 
-// What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS;
+// What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
+// Whether the DMG is stored is a separate fact (MAC_DMG in worker/release-map.mjs), so switching needs no upload;
 // /get/mac-zip is always the ZIP. Button, install steps, hash command and llms.txt follow this one value, and
 // release-check.mjs stops the build when worker/release-map.mjs does not match it.
 export const MAC_DOWNLOAD = 'zip';
