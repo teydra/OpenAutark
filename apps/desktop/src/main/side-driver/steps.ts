@@ -148,17 +148,24 @@ async function click(ctx: StepContext, point: Point, button: 'left' | 'right', c
   }
 }
 
+/** The page reports the person's moves at most this far apart (page-script.ts): a drag rests this long before it lets go. */
+const DRAG_SETTLE_MS = 100;
+
 /**
- * drag: travel to the start unpressed, press, move along the held path at its times with the button's bit set, let go at
- * the end (hold-human.ts planDrag: its clock starts at the press and holds the pause before it moves). The button is let
- * go on every way out – a page that vanishes or a step that fails never leaves it down.
+ * drag: travel to the start unpressed (a ref with x/y: that point inside the element), press, move along the held path at
+ * its times with the button's bit set, let go at the end (hold-human.ts planDrag: its clock starts at the press and holds
+ * the pause before it moves). The person goes first here too (review #69): their input on the way presses nothing, their
+ * input while the button is held lets go where the pointer is. The button is let go on every way out, and a drag that
+ * broke off while held says where it let go.
  */
 async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
+  const began = ctx.now();
+  const personCame = () => ctx.tab.personAt >= began;
   const view = await viewport(ctx);
   const place = async (ref: string | undefined, x: number | undefined, y: number | undefined, what: string): Promise<{ point: Point; size: number }> => {
     if (ref) {
       const node = await resolve(ctx, ref);
-      const box = await center(ctx, node);
+      const box = x !== undefined && y !== undefined ? await inside(ctx, node, ref, x, y) : await center(ctx, node);
       if (!box) throw new SideError(`The element ${ref} is not visible on the page (it has no size there).`);
       return { point: { x: box.x, y: box.y }, size: box.size };
     }
@@ -167,31 +174,52 @@ async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
   };
   const from = await place(step.ref, step.x, step.y, 'start');
   const to = await place(step.toRef, step.toX, step.toY, 'end');
-  await moveTo(ctx, from.point, from.size, 'drag', step.ref);
-  const pace = resolvePace('side-browser', ctx.pace);
-  const held = ctx.style === 'human'
-    ? planDrag(from.point, to.point, { seed: freshSeed(from.point, to.point), pace, targetSize: Math.max(4, to.size) })
-    : planMotion(from.point, to.point, { style: 'glide', correct: false });
-  const dwell = dwellMs(ctx.style, Math.round(from.point.x + from.point.y));
-  if (dwell) await ctx.sleep(dwell);
   let at: Point = from.point;
   let down = false;
+  let arrived = false;
+  const letGo = async () => {
+    await mouse(ctx, { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', buttons: 0, clickCount: 1 });
+    down = false;
+  };
+  ctx.tab.agentDrag(true);
   try {
+    await moveTo(ctx, from.point, from.size, 'drag', step.ref);
+    const pace = resolvePace('side-browser', ctx.pace);
+    const held = ctx.style === 'human'
+      ? planDrag(from.point, to.point, { seed: freshSeed(from.point, to.point), pace, targetSize: Math.max(4, to.size) })
+      : planMotion(from.point, to.point, { style: 'glide', correct: false });
+    const dwell = dwellMs(ctx.style, freshSeed(from.point, to.point));
+    if (dwell) await ctx.sleep(dwell);
+    if (personCame()) throw new SideError('The person used this tab on the way to the drag start, so nothing was pressed – wait a moment, then try again.', { personActive: true });
     await mouse(ctx, { type: 'mousePressed', x: from.point.x, y: from.point.y, button: 'left', buttons: 1, clickCount: 1 });
     down = true;
     ctx.moved(held, 'drag', step.ref);
     const start = ctx.now();
     for (const move of held) {
-      const wait = start + move.t - ctx.now();
-      if (wait > 0) await ctx.sleep(wait);
+      await ctx.sleep(Math.max(0, start + move.t - ctx.now())); // also when late: the page's report of the person gets in
+      if (personCame()) break;
       at = { x: move.x, y: move.y };
       void mouse(ctx, { type: 'mouseMoved', x: at.x, y: at.y, button: 'left', buttons: 1 }).catch(() => {}); // in order, like moveTo: the release below is processed after them
     }
+    if (!personCame()) await ctx.sleep(DRAG_SETTLE_MS); // the hand rests on the target; a last report of the person arrives
+    arrived = at.x === to.point.x && at.y === to.point.y;
+    if (personCame()) throw new SideError('The person used this tab', { personActive: true });
     at = to.point;
-    await mouse(ctx, { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', buttons: 0, clickCount: 1 });
-    down = false;
+    arrived = true;
+    await letGo();
+  } catch (error) {
+    if (!down) throw error;
+    // Broken off with the button held: let go here and say so – the page may have taken it as a drop.
+    const released = await letGo().then(() => true, () => false);
+    const person = error instanceof SideError && error.personActive === true;
+    const why = person ? 'The person used this tab during the drag' : 'The drag broke off';
+    const where = `${Math.round(at.x)},${Math.round(at.y)}`;
+    const text = released
+      ? `${why}, so it was let go ${arrived ? '' : 'early '}at ${where} – something may have been dropped there. Take a snapshot first.`
+      : `${why} and letting go at ${where} failed – the button may still be down. Take a snapshot first.`;
+    throw new SideError(person ? text : `${text} (${(error instanceof Error ? error.message : String(error)).slice(0, 60)})`, person ? { personActive: true } : {});
   } finally {
-    if (down) await mouse(ctx, { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', buttons: 0, clickCount: 1 }).catch(() => {});
+    ctx.tab.agentDrag(false);
     ctx.tab.cursors.set(ctx.agentId, { x: at.x, y: at.y });
   }
 }
