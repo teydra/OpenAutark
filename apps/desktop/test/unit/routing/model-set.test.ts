@@ -64,7 +64,7 @@ async function rt2Setup() {
   Object.assign(h.org, { update: (id: string, patch: Partial<ReturnType<typeof agent>>) => h.org.add({ ...h.org.require(id), ...patch }) });
   const chat = h.chats.create({ agentIds: [AGENT], createdBy: 'human' });
   const defaults = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-  const settings = { ...defaults, routing: { ...defaults.routing, work: 'gemini-cli' } }; // without B-044's Claude Code work plan default (a plan never connected here)
+  const settings = { ...defaults, routing: { ...defaults.routing, work: 'gemini-cli', allowPaidFallback: true /* fake accounts: model-set behavior, not cost policy */ } }; // without B-044's Claude Code work plan default (a plan never connected here)
   const engines = new Map<EngineId, FakeEngine>([['codex', new FakeEngine('codex')], ['claude', new FakeEngine('claude')]]);
   engines.get('codex')!.lists.set('codex', [
     { model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ALL },

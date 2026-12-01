@@ -50,7 +50,7 @@ async function needToolSetup() {
   h.org.add(agent(AGENT, 'Ada', { mode: 'coding' }));
   const chat = h.chats.create({ agentIds: [AGENT], createdBy: 'human' });
   const defaults = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-  const settings = { ...defaults, routing: { ...defaults.routing, work: 'gemini-cli' } }; // a Work plan never connected here: no plan bonus
+  const settings = { ...defaults, routing: { ...defaults.routing, work: 'gemini-cli', allowPaidFallback: true /* fake accounts: model-set behavior, not cost policy */ } }; // a Work plan never connected here: no plan bonus
   const engines = new Map<EngineId, FakeEngine>([['codex', new FakeEngine('codex')], ['claude', new FakeEngine('claude')]]);
   engines.get('codex')!.lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ALL }, { model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['none', 'low', 'medium', 'high'] }]);
   engines.get('claude')!.lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ALL }]);

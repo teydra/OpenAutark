@@ -51,7 +51,7 @@ function setup(transcriptionMs = 0) {
   const chat = h.chats.create({ title: 'Brand', agentIds: ['ag_ada'], createdBy: 'human' });
   const stt = {
     ...h.services,
-    settings: { get: () => ({ voice: { vocabulary: [] }, routing: { functions: {} } }) },
+    settings: { get: () => ({ voice: { vocabulary: [] }, routing: { functions: {}, allowPaidFallback: true /* fake paid transcription service */ } }) },
     catalog: { list: () => [MODEL] },
     accounts: { get: () => ACCOUNT, candidates: () => [ACCOUNT], apiKey: async () => undefined },
   } as unknown as RuntimeServices;
