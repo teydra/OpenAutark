@@ -78,7 +78,13 @@ test('media.listen: a paid listen stopped mid-call is unknown, and booked when t
       const running = new Promise<void>((resolve) => { started = resolve; });
       const stop = new AbortController();
       const pending = call({ fileId: song.id, ...QUESTION }, t.ctx('ag_ada', stop.signal));
-      await running;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([running, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Fake paid engine did not start')), 5000); })]);
+      } catch (error) {
+        stop.abort();
+        throw error;
+      } finally { if (timer) clearTimeout(timer); }
       stop.abort();
       const { out } = await pending;
       const bookedBefore = t.spends.length;
