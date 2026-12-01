@@ -22,9 +22,9 @@
   flex: none; height: var(--header-h); min-width: 0; padding: 0 12px 0 calc(12px + var(--caption-start-space, 0px)); background: var(--header-bg);
   -webkit-app-region: drag; app-region: drag;
 }
-.frame-header.has-lead { grid-template-columns: 36px minmax(0, 1fr) auto var(--caption-space, 0px); }
+.frame-header.has-lead { grid-template-columns: var(--lead-w, 36px) minmax(0, 1fr) auto var(--caption-space, 0px); }
 .frame-header.has-segments { grid-template-columns: 0 minmax(0, var(--title-track, 320px)) auto minmax(0, 1fr) auto var(--caption-space, 0px); }
-.frame-header.has-segments.has-lead { grid-template-columns: 36px minmax(0, var(--title-track, 320px)) auto minmax(0, 1fr) auto var(--caption-space, 0px); }
+.frame-header.has-segments.has-lead { grid-template-columns: var(--lead-w, 36px) minmax(0, var(--title-track, 320px)) auto minmax(0, 1fr) auto var(--caption-space, 0px); }
 /* where the global pane's tab strip lies in this row above the pane's place (shell.css `strip-in-row`), a main view's
    title and cells end before that place – open or closed alike, so opening the pane moves no cell and a long title ends
    in an ellipsis before the strip: a segmented row's title track gives way, another row's caption track takes the
@@ -53,6 +53,11 @@
 .frame-header-cell > .icon-button { width: 32px; height: 32px; border-radius: var(--r-sm); }
 .frame-header-cell.frame-header-lead { grid-column: 1; width: 36px; height: 36px; }
 .frame-header-cell.frame-header-lead > .icon-button { width: 36px; height: 36px; border-radius: var(--r-md); }
+/* the PC sidebar's lead pair (shell/Sidebar.tsx, owner 01.12.2026): the bubble icon and right beside it the sidebar
+   toggle, both left of the title – the lead track grows to hold them, the toggle keeps its 32 px cell */
+.frame-header.has-lead-pair { --lead-w: 80px; }
+.frame-header.has-lead-pair .frame-header-cell.frame-header-lead { width: var(--lead-w); }
+.sidebar-lead-pair { display: grid; grid-template-columns: 44px 32px; column-gap: 4px; align-items: center; justify-items: center; }
 .desktop-bubble-handle {
   width: 44px; height: 44px; border: 0; border-radius: 50%; padding: 0; /* as big as the floating dot (float-bar-place DOT): pulled out it does not grow */
   display: grid; place-items: center; background: var(--bubble-handle-bg); color: var(--bubble-handle-fg);

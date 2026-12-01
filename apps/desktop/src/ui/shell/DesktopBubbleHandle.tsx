@@ -1,6 +1,7 @@
 // Owns: the desktop sidebar's bubble handle, pointer capture and visibility state from main.
 // Never: places the native floating window or decides which PC owns it.
 
+import type { ComponentChildren } from 'preact';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { BubbleHandleState } from '../../shared/api/desktop.ts';
@@ -18,9 +19,12 @@ if (desktop?.bubbleState && desktop.onBubbleState) {
   void desktop.bubbleState().then((state) => { if (!newer) desktopBubble.value = state; }).catch(() => {});
 }
 
-export const desktopBubbleLead: HeaderCell = { id: 'bubble', slot: <DesktopBubbleHandle /> };
+/** The sidebar's lead (shell/Sidebar.tsx): the bubble icon, then `beside` (the sidebar toggle) – both left of the title. */
+export function desktopBubbleLead(beside: ComponentChildren): HeaderCell {
+  return { id: 'bubble', slot: <span class="sidebar-lead-pair"><DesktopBubbleHandle /><span class="frame-header-cell" data-cell="sidebar-toggle">{beside}</span></span> };
+}
 
-function DesktopBubbleHandle() {
+export function DesktopBubbleHandle() {
   const { out } = desktopBubble.value;
   const drag = useRef<{ id: number; x: number; y: number; pulling: boolean } | undefined>(undefined);
   const swept = useRef(false);
