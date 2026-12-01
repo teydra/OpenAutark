@@ -65,7 +65,7 @@ public final class StepDeadlineTest {
         // the wiring: every phone-use step runs through the deadline, and phone.open checks its app came to the front
         String java = "app/src/main/java/com/teydralab/autark/android/phoneuse/";
         String link = source(java + "UseLink.java"), service = source(java + "UseService.java");
-        check(link.contains("deadline.run(() -> service.run(op, params") && link.contains("catch (StepDeadline.Late late)") && link.contains("deadline.stop();"), "UseLink runs each step within its limit");
+        check(link.contains("deadline.run(() -> runStep(source, service, op, params") && link.contains("catch (StepDeadline.Late late)") && link.contains("deadline.stop();"), "UseLink runs each step within its limit");
         check(service.contains("if (watchingFront) awaitFront(pkg, app);") && service.contains("AppNames.notInFront(") && service.contains("OPEN_WAIT_MS, Build.VERSION.SDK_INT >= 30)") &&!service.contains("return \"opened\""), "phone.open waits for its app in front");
         check(service.indexOf("notLate();") > 0 && service.indexOf("notLate();", service.indexOf("notLate();") + 1) > 0, "a late step does no tap, text or app start afterwards");
         System.out.println("StepDeadlineTest: " + assertions + " assertions passed");

@@ -15,10 +15,9 @@ final class EndSignal {
     private EndSignal() {}
 
     /** Idle expiry only hides; without the PC's end event we cannot tell completion from a silent partition. */
-    static Outcome on(String forJob, String job, boolean asking, boolean visible, boolean lost, boolean confirmed) {
-        if (forJob != null && job != null && !forJob.equals(job)) return Outcome.IGNORE;
+    static Outcome on(boolean asking, boolean visible, boolean confirmed) {
         if (asking) return Outcome.IGNORE;
-        return visible && confirmed && !lost ? Outcome.DONE : Outcome.GONE;
+        return visible && confirmed ? Outcome.DONE : Outcome.GONE;
     }
 
     /** task_fcse84jh (S9: the app said "Offline" while the bubble still said "is using this phone"): the line while the link

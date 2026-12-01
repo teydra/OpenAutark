@@ -569,12 +569,13 @@ public final class TodoTest {
 
     /** phone.key wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */
     private static void wakeWiring(String service, String manifest) {
-        String wake = service.substring(service.indexOf("private String wake()"), service.indexOf("private static void waitInteractive("));
+        String wake = service.substring(service.indexOf("private String wake(UseState.Run step)"), service.indexOf("private static void waitInteractive("));
         int activity = wake.indexOf("new Intent(this, WakeActivity.class)");
         int lock = wake.indexOf("wakeByLock(power)");
         int error = wake.indexOf("Android did not turn the screen on.");
         check(activity >= 0 && lock > activity && error > lock);
         check(wake.contains("!power.isInteractive() && Build.VERSION.SDK_INT < 34"));
+        check(wake.contains("state.presenting(step)) hold.keepLit();"));
         String byLock = service.substring(service.indexOf("private static void wakeByLock("), service.indexOf("private static final long WAKE_ON_MS = 3_000;"));
         check(byLock.contains("SCREEN_BRIGHT_WAKE_LOCK") && byLock.contains("ACQUIRE_CAUSES_WAKEUP") && byLock.contains("ON_AFTER_RELEASE")
                 && byLock.contains("on.acquire(WAKE_ON_MS)") && !byLock.contains("on.acquire()"));
