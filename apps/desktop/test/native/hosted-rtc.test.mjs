@@ -94,7 +94,8 @@ async function desk(relayUrl, uiPort) {
   const lines = [];
   const keep = (message, data) => { if (message.startsWith('phone rtc')) lines.push({ message, ...data }); };
   const log = { debug() {}, info: keep, warn: keep, error: keep };
-  const state = { mode: 'on' };
+  const state = { mode: 'on', started: Date.now() };
+  const probe = []; // diagnosis: when the data channel opens, speaks and closes at the PC (never an address or a key)
   const repo = new DevicesRepo(db);
   const mesh = new DeviceMesh({ db, identity, clock: systemClock, log: silentLog, bus, timers: realTimers, dial: async () => { throw new Error('no direct path'); } });
   const settings = { get: () => ({ pwa: { enabled: false, bind: 'localhost' } }), update: () => undefined };
@@ -106,6 +107,13 @@ async function desk(relayUrl, uiPort) {
   });
   class TestBridge extends PhoneBridge {
     acceptRtc(socket, pub) {
+      const mode = state.mode;
+      const from = state.started;
+      const seen = (what) => probe.push(`${mode}: ${what} +${Date.now() - from}`);
+      seen('dc open');
+      let first = true;
+      socket.onMessage((_data, isText) => { if (first) { first = false; seen(isText ? 'first text' : 'first binary'); } });
+      socket.onClose((code) => seen(`socket closed ${code}`));
       if (state.mode === 'otherPc') return acceptSecure(socket, other, () => 'dev_x'); // another PC's key on B
       if (state.mode === 'refuseKey') return acceptSecure(socket, identity, () => undefined); // 4003 for the phone's key
       return super.acceptRtc(socket, pub);
@@ -118,7 +126,7 @@ async function desk(relayUrl, uiPort) {
     relayUrl: () => relayUrl, findable: () => true, port: () => undefined,
   });
   meeting.start();
-  return { identity, remote, meeting, phones, lines, state, stop: () => { meeting.stop(); phones.closeAll(); mesh.close(); } };
+  return { identity, remote, meeting, phones, lines, probe, state, stop: () => { meeting.stop(); phones.closeAll(); mesh.close(); } };
 }
 
 /** Wraps the page's RTCPeerConnection: every one kept (window.__peers); with window.__block no candidate gets through. */
@@ -128,14 +136,47 @@ const INIT = `(() => {
   window.__peers = [];
   window.__configs = [];
   window.__block = false;
+  // Diagnosis: __probe keeps kinds and times only (no address); __fault forces one delay, 'hello' (D1) or 'mdns' (D2).
+  window.__fault = '';
+  window.__probe = [];
+  const note = (what) => { window.__probe.push({ what, at: Date.now() }); };
+  const kind = (line) => { const p = line.split(' '); return p[2] + ' ' + (/\\.local$/i.test(p[4]) ? 'mdns' : p[4].includes(':') ? 'ip6' : 'ip4') + ' ' + p[7]; };
+  const dead = (line) => { const p = line.split(' '); p[4] = 'deadbeef-0000.local'; return p.join(' '); };
   class Peer extends Real {
-    constructor(config) { super(config); this.__blocked = window.__block; window.__peers.push(this); window.__configs.push(JSON.parse(JSON.stringify(config || {}))); }
+    constructor(config) {
+      super(config); this.__blocked = window.__block; this.__fault = window.__fault; window.__peers.push(this); window.__configs.push(JSON.parse(JSON.stringify(config || {})));
+      note('peer');
+      this.addEventListener('iceconnectionstatechange', () => note('ice ' + this.iceConnectionState));
+      this.addEventListener('connectionstatechange', () => note('conn ' + this.connectionState));
+      this.addEventListener('datachannel', (event) => note('dc ' + event.channel.readyState));
+    }
     addIceCandidate(candidate) { return this.__blocked ? Promise.resolve() : super.addIceCandidate(candidate); }
-    get localDescription() { const d = super.localDescription; return d && this.__blocked ? { type: d.type, sdp: d.sdp.replace(/a=candidate:[^\\r\\n]*\\r\\n/g, '') } : d; }
+    get localDescription() {
+      const d = super.localDescription;
+      if (!d) return d;
+      for (const line of d.sdp.match(/a=candidate:[^\\r\\n]*/g) || []) note('sdp cand ' + kind(line));
+      if (this.__blocked) return { type: d.type, sdp: d.sdp.replace(/a=candidate:[^\\r\\n]*\\r\\n/g, '') };
+      return this.__fault === 'mdns' ? { type: d.type, sdp: d.sdp.replace(/a=candidate:[^\\r\\n]*/g, dead) } : d;
+    }
     get onicecandidate() { return super.onicecandidate; }
-    set onicecandidate(handler) { super.onicecandidate = this.__blocked && handler ? (event) => { if (!event.candidate) handler(event); } : handler; }
+    set onicecandidate(handler) {
+      super.onicecandidate = handler && ((event) => {
+        const line = event.candidate && event.candidate.candidate;
+        note(line ? 'cand ' + kind(line) : 'cand end');
+        if (this.__blocked) { if (!event.candidate) handler(event); return; }
+        handler(line && this.__fault === 'mdns' ? { candidate: { candidate: dead(line) } } : event);
+      });
+    }
   }
   window.RTCPeerConnection = Peer;
+  const send = RTCDataChannel.prototype.send;
+  RTCDataChannel.prototype.send = function (data) {
+    if (typeof data !== 'string') return send.call(this, data);
+    note('send text ' + this.readyState);
+    if (window.__fault !== 'hello' || this.__held) return send.call(this, data);
+    this.__held = true;
+    setTimeout(() => { try { send.call(this, data); note('held text sent'); } catch (error) { note('held text: ' + error.name); } }, 11000);
+  };
 })();`;
 
 async function pairStats(page) {
@@ -148,7 +189,8 @@ async function pairStats(page) {
   });
 }
 
-async function run(t, type, executablePath) {
+/** `diagnose` (never merged): stops after refuseKey and reports what happened instead of asserting it. */
+async function run(t, type, executablePath, diagnose) {
   const relay = await startRelay();
   t.after(() => relay.close());
   const uiPort = await pcUi(t);
@@ -242,15 +284,25 @@ async function run(t, type, executablePath) {
   await until(async () => (await state()).sockets.at(-1) === 'open relay', 'the WebSocket reopened on A');
 
   // ── the fallbacks: each a fresh session, each stays silently on the tunnel
-  const fallback = async (mode, block, outcome, ms) => {
+  const evidence = async () => ({
+    atPc: [...pc.probe],
+    ...(await page.evaluate((from) => {
+      const peer = window.__peers.at(-1);
+      const steps = window.__probe.map(({ what, at }) => `${what} +${at - from}`);
+      return { ice: peer?.iceConnectionState, conn: peer?.connectionState, mdnsCandidates: steps.filter((s) => s.startsWith('cand ') && s.includes(' mdns ')).length, steps: steps.slice(0, 80) };
+    }, pc.state.started)),
+  });
+  const fallback = async (mode, block, outcome, ms, fault = '') => {
     // Stop the old session before switching fixture behaviour. Wait for its
     // relay channel to close on the PC, not just for the browser to request it.
     await page.evaluate(() => window.rtcTest.stop());
     await until(() => !counts().via, 'the previous phone channel closed at the PC', 10_000);
     pc.state.mode = mode;
-    await page.evaluate((b) => { window.__block = b; window.rtcTest.start(); }, block);
+    pc.probe.length = 0;
+    pc.state.started = Date.now();
+    await page.evaluate(([b, f]) => { window.__block = b; window.__fault = f; window.__probe.length = 0; window.rtcTest.start(); }, [block, fault]);
     const s = await until(async () => { const now = await state(); return [outcome].flat().includes(now.last) && now; }, `${mode}: ${outcome}`, ms)
-      .catch(async (error) => { throw new Error(`${error.message}: ${JSON.stringify({ page: await state(), pc: pc.lines.slice(-3) })}`); });
+      .catch(async (error) => { throw new Error(`${error.message}: ${JSON.stringify({ page: await state(), pc: pc.lines.slice(-3), evidence: await evidence() })}`); });
     const fetched = await get();
     assert.deepEqual([fetched.length, fetched.via], [BIG, 'relay'], `${mode}: the tunnel carries`);
     assert.ok(!s.statuses.some((line) => /directly/.test(line)), `${mode}: never said direct`);
@@ -258,7 +310,14 @@ async function run(t, type, executablePath) {
   };
   await fallback('off', false, 'off', 10_000);
   await fallback('otherPc', false, 'failed', 20_000);
+  if (diagnose) {
+    const result = await fallback('refuseKey', false, 'refused', 20_000, diagnose.fault)
+      .then((s) => `last ${s.last}`, (error) => `RED ${error.message.slice(0, 60)}`);
+    t.diagnostic(`DIAG ${JSON.stringify({ name: diagnose.name, result, pc: pc.lines.slice(-2).map(({ outcome, ms, dropped }) => ({ outcome, ms, dropped })), ...(await evidence()) })}`);
+    return;
+  }
   await fallback('refuseKey', false, 'refused', 20_000);
+  t.diagnostic(`DIAG ${JSON.stringify({ name: `${type.name()} full`, ...(await evidence()) })}`);
   const peersBefore = await page.evaluate(() => window.__peers.length);
   await page.evaluate(() => window.rtcTest.nudge());
   await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -287,3 +346,17 @@ test('WebKit: the same', { timeout: 240_000 }, async (t) => {
   if (file === null) { t.skip('WebKit is not installed for Playwright here (npx playwright install webkit)'); return; }
   await run(t, webkit, file);
 });
+
+// Diagnosis only, never merged (task_56298dt0): each DIAG line says what refuseKey did. D1 holds the page's first text
+// for 11 s, D2 gives the PC only .local names nobody answers, and the natural runs change nothing.
+for (const diagnose of [
+  { name: 'D1 hello held', fault: 'hello' },
+  { name: 'D2 dead .local', fault: 'mdns' },
+  ...Array.from({ length: 8 }, (_, i) => ({ name: `natural ${i + 1}`, fault: '' })),
+]) {
+  test(`Diagnosis, Chromium: ${diagnose.name}`, { timeout: 240_000 }, async (t) => {
+    const file = executable(chromium);
+    if (file === null) { t.skip('Chromium is not installed for Playwright here'); return; }
+    await run(t, chromium, file, diagnose);
+  });
+}
