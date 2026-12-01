@@ -64,6 +64,8 @@ function coldStart(copy: ConversationSummary[] = []): void {
   loaded.value = false;
   loadError.value = null;
   kept.clear();
+  // A page that holds a saved copy was started for this account (FCMX0UP4 C: no mark = unknown origin, its memory is wiped first).
+  if (copy.length > 0) kept.set('wf.account', 'owner');
 }
 
 const asks = (sent: Sent[]): string[] => sent.filter((entry) => entry.method === 'messages.list').map((entry) => String(entry.params.conversationId));

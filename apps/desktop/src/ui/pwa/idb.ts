@@ -97,6 +97,8 @@ export function idbDelete(key: string): Promise<void> {
 
 /** FCMX0UP4 C: every entry of the store – the copy, the outbox ('chat-out:*'), unsent takes, the For-you snapshot. */
 export function idbClear(): Promise<void> {
+  // A page without IndexedDB holds nothing here: clearing is done. Present but failing (blocked, timed out) still rejects.
+  if (typeof indexedDB === 'undefined') return Promise.resolve();
   return write((store) => { store.clear(); }, true);
 }
 
