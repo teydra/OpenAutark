@@ -590,6 +590,8 @@ async function cFlow(pc) {
 async function forgetFlow(pcA, pcB) {
   await pairFirst(pcA, 47920);
   await plantCompany(pcA, 47920);
+  await sh('input keyevent KEYCODE_BACK');
+  await sleep(1200);
   await pairSecond(47920, pcB, 47921);
   await plantCompany(pcB, 47921);
   await takeNeedles(pcA, pcB);
