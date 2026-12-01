@@ -33,7 +33,17 @@ export interface RebuildNeed {
   saves: number;
 }
 
+export interface TrimReplay {
+  view: LedgerView;
+  lines: LedgerItem[];
+  need?: RebuildNeed;
+  /** Check again before using this view if the caller has yielded to other runtime work. */
+  current(): boolean;
+}
+
 export interface ContextLedger {
+  /** Warm trim: use a fenced asynchronous snapshot when supported. Null defers the optional trim. */
+  prepareTrim?(agentId: string, conversationId: string): Promise<TrimReplay | null> | undefined;
   /** Capture: a new item, or – same ref, or an m item's seq again – the existing row (title, tokens and bytes refreshed). */
   record(agentId: string, conversationId: string, item: NewLedgerItem): LedgerItem;
   /** In order; `since`: items whose order is ≥ since (inclusive); `kinds`: only these. */

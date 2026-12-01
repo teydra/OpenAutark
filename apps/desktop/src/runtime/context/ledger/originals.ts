@@ -64,6 +64,39 @@ interface JournalReader {
   call(runId: string, callId: string): JournalRow | undefined;
 }
 
+export type RawJournalCall = RawJournalRow & { call_id: string };
+export const JOURNAL_SQL = {
+  items: 'SELECT ri.id, ri.run_id, ri.kind, ri.name, ri.seq, ri.data FROM json_each(?) j CROSS JOIN run_items ri ON ri.id = j.value',
+  calls: `WITH wanted(run_id, call_id) AS MATERIALIZED (
+         SELECT DISTINCT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)
+       ), runs AS (SELECT DISTINCT run_id FROM wanted)
+       SELECT ri.id, ri.run_id, ri.kind, ri.name, ri.seq, ri.data, wanted.call_id
+       FROM runs CROSS JOIN run_items ri INDEXED BY run_items_run ON ri.run_id = runs.run_id
+       CROSS JOIN wanted ON wanted.run_id = ri.run_id
+          AND wanted.call_id = CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END
+       WHERE ri.kind = 'tool_call'
+       ORDER BY ri.seq DESC, ri.rowid DESC`,
+};
+
+export interface JournalRows { items: RawJournalRow[]; calls: RawJournalCall[] }
+
+export function journalFromRows(rows: JournalRows): JournalReader {
+  return journalFromParsed(rows.items.map(parsed), rows.calls);
+}
+
+function journalFromParsed(originals: JournalRow[], calls: RawJournalCall[]): JournalReader {
+  const items = new Map(originals.map((row) => [row.id, row]));
+  const pairs = new Map<string, JournalRow>();
+  for (const { call_id, ...row } of calls) {
+    const key = JSON.stringify([row.run_id, call_id]);
+    if (!pairs.has(key)) pairs.set(key, parsed(row));
+  }
+  return {
+    item: (id) => items.get(id),
+    call: (runId, callId) => pairs.get(JSON.stringify([runId, callId])),
+  };
+}
+
 /** Bulk originals and their call pairs, for the rows the view/notice actually consults. Each relevant run is scanned
  * once, and only the matched calls' payloads are returned to JavaScript. No snapshot survives the synchronous read. */
 export function readJournal(db: Db, rows: ReadonlyArray<Pick<LedgerRow, 'ref' | 'kind'>>): JournalReader {
@@ -75,42 +108,14 @@ export function readJournal(db: Db, rows: ReadonlyArray<Pick<LedgerRow, 'ref' | 
     ids.add(id);
     if (kind === 'tool' || kind === 'file' || kind === 'skill') toolIds.add(id);
   }
-  const items = new Map<string, JournalRow>();
-  const pairs = new Map<string, JournalRow>();
+  const items = ids.size ? db.all<RawJournalRow>(JOURNAL_SQL.items, [JSON.stringify([...ids])]).map(parsed) : [];
   const wanted: Array<[string, string]> = [];
-  if (ids.size) {
-    const originals = db.all<RawJournalRow>(
-      'SELECT ri.id, ri.run_id, ri.kind, ri.name, ri.seq, ri.data FROM json_each(?) j CROSS JOIN run_items ri ON ri.id = j.value',
-      [JSON.stringify([...ids])],
-    );
-    for (const raw of originals) {
-      const row = parsed(raw);
-      items.set(row.id, row);
-      const callId = row.data?.callId;
-      if (toolIds.has(row.id) && typeof callId === 'string' && callId) wanted.push([row.run_id, callId]);
-    }
+  for (const row of items) {
+    if (!toolIds.has(row.id)) continue;
+    const callId = row.data?.callId;
+    if (typeof callId === 'string' && callId) wanted.push([row.run_id, callId]);
   }
-  if (wanted.length) {
-    const calls = db.all<RawJournalRow & { call_id: string }>(
-      `WITH wanted(run_id, call_id) AS MATERIALIZED (
-         SELECT DISTINCT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)
-       ), runs AS (SELECT DISTINCT run_id FROM wanted)
-       SELECT ri.id, ri.run_id, ri.kind, ri.name, ri.seq, ri.data, wanted.call_id
-       FROM runs CROSS JOIN run_items ri INDEXED BY run_items_run ON ri.run_id = runs.run_id
-       CROSS JOIN wanted ON wanted.run_id = ri.run_id
-          AND wanted.call_id = CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END
-       WHERE ri.kind = 'tool_call'
-       ORDER BY ri.seq DESC, ri.rowid DESC`, [JSON.stringify(wanted)],
-    );
-    for (const { call_id, ...row } of calls) {
-      const key = JSON.stringify([row.run_id, call_id]);
-      if (!pairs.has(key)) pairs.set(key, parsed(row));
-    }
-  }
-  return {
-    item: (id) => items.get(id),
-    call: (runId, callId) => pairs.get(JSON.stringify([runId, callId])),
-  };
+  return journalFromParsed(items, wanted.length ? db.all<RawJournalCall>(JOURNAL_SQL.calls, [JSON.stringify(wanted)]) : []);
 }
 
 export function readItem(deps: Pick<OriginalDeps, 'db' | 'journal'>, id: string): JournalRow | undefined {

@@ -53,7 +53,7 @@ import type { Engine, RebuildItem, RebuildProbe } from '../engines/types.ts';
 import { engineUnit, type LedgerItem, type LedgerViewItem } from '../../shared/model/context-ledger.ts';
 import { historyTokens, rebuildItems } from './rebuild-items.ts'; // B-049 F9: the view → items mapping (nested calls) lives there
 import { marksCall, marksOf } from '../context/ledger/marks.ts';
-import '../contracts/ledger.ts';
+import type { TrimReplay } from '../contracts/ledger.ts';
 import { KvRepo } from '../store/kv.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { CACHE_COLD_MS, TRIM_AT, UNIT_DRIFT, fitLimit } from './compaction-policy.ts';
@@ -237,25 +237,38 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     try { new SessionStore(services.db).unfolded(agentId, conversationId, engine.id); } catch { /* the mark stays */ }
   };
   if ((blocked.get(key) ?? 0) > services.clock.now()) { unfold(); return undefined; }
-  let need: ReturnType<typeof ledger.needsRebuild>;
-  try { need = ledger.needsRebuild(agentId, conversationId, 0); } catch { need = undefined; }
   // A 'fold' rebuild that cannot run (a failed probe, too large, the engine refused) blocks the thread's rebuilds as a refusal
   // does: rebuildBlocked then stops the next fold, which nothing would replay either; a rebuild that only timed out blocks nothing.
   const fallback = (reason: string, block = why === 'fold') => {
     if (block) remember(blocked, key, services.clock.now() + BLOCK_MS);
     note(services, request.runId, { rebuild: 'fallback', why, reason }); unfold(); return undefined;
   };
+  let prepared: TrimReplay | undefined;
+  if (why === 'trim') {
+    try {
+      const reading = ledger.prepareTrim?.(agentId, conversationId);
+      if (reading) {
+        const snapshot = await reading;
+        if (!snapshot?.current()) return undefined;
+        prepared = snapshot;
+      }
+    } catch (error) { return fallback(`ledger trim: ${String(error).slice(0, 100)}`); }
+  }
+  let need = prepared?.need;
+  if (!prepared) {
+    try { need = ledger.needsRebuild(agentId, conversationId, 0); } catch { /* no change known */ }
+  }
   const overhead = overheadTokens(input);
 
   let split: ReturnType<typeof rebuildItems> = { items: [] };
   let entries: LedgerViewItem[] = [];
-  const read = () => { entries = ledger.view(agentId, conversationId).map(leanCall); split = rebuildItems(entries); }; // condensed calls with their long arguments cut (window.ts)
+  const read = () => { entries = (prepared?.view ?? ledger.view(agentId, conversationId)).map(leanCall); split = rebuildItems(entries); }; // condensed calls with their long arguments cut (window.ts)
   try { read(); } catch (error) { return fallback(`ledger: ${String(error).slice(0, 120)}`); }
   if (!split.items.length) { unfold(); return undefined; } // nothing of the agent's own work to replay: today's path
   let since = need?.since ?? 0;
   // The lean history – only the tool work of unfinished work stays in full (window.ts leanMarks); sized here, written below
   const fitKeep = keptByFit(ledger, agentId, conversationId, entries, request.runId);
-  const lean: LeanMark[] = [...leanMarks(entries, leanKeep(entries, fitKeep, request.runId)), ...chatReach(ledger, agentId, conversationId, entries, fitKeep.pinned)];
+  const lean: LeanMark[] = [...leanMarks(entries, leanKeep(entries, fitKeep, request.runId)), ...chatReach(ledger, agentId, conversationId, entries, fitKeep.pinned, prepared?.lines)];
   // A cold session that holds the record as the ledger has it, with nothing to set aside: starting it anew would change nothing
   if (why === 'cold' && !need && !lean.length) return undefined;
   const leanSaves = lean.reduce((sum, mark) => sum + mark.saves, 0);
@@ -289,6 +302,8 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     if (leaned > room && !fitHides(entries.filter((entry) => !leanIds.has(entry.itemId)), leaned - room, fitKeep).length) return fallback('too_large');
     probe = await probeOf(services, input);
     if (!probe.ok) return fallback(`probe ${probe.version}: ${probe.reason ?? 'failed'}`);
+    if (prepared && !prepared.current()) return undefined;
+    prepared = undefined;
     try {
       ledger.mark(agentId, conversationId, lean.map((mark) => (mark.state === 'condensed'
         ? { itemId: mark.itemId, state: 'condensed' as const, by: 'window' as const, condensed: mark.text ?? LEAN_TEXT, reason: LEAN_REASON }
@@ -306,6 +321,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   if (excess > 0) { // the oldest tool work goes first, as much as needed – the chat lines, the newest turn and pins stay
     const hidden = fitHides(entries, excess, keptByFit(ledger, agentId, conversationId, entries, request.runId));
     if (!hidden.length) return fallback('too_large');
+    prepared = undefined;
     try {
       ledger.mark(agentId, conversationId, hidden.map((itemId) => ({ itemId, state: 'hidden' as const, by: 'window' as const, reason: FIT_REASON })));
       const first = entries.find((entry) => entry.itemId === hidden[0])?.order;
@@ -322,6 +338,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
 
   const cwd = turnCwd(services, plan.task, agentId);
   probe ??= await probeOf(services, input);
+  if (prepared && !prepared.current()) return undefined;
   if (!probe.ok) return fallback(`probe ${probe.version}: ${probe.reason ?? 'failed'}`);
 
   // The session starts anew for certain now: it takes the turn's offer and prompt as they stand then (learned tools promoted).
@@ -375,9 +392,9 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
 }
 
 /** The view's chat lines past their reach (window.ts oldChatLines over ledger.lines – the others' lines and my own posted words), sized as the rebuilt history counts them. */
-function chatReach(ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, thread: string, entries: readonly LedgerViewItem[], pinned: ReadonlySet<string>): LeanMark[] {
+function chatReach(ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, thread: string, entries: readonly LedgerViewItem[], pinned: ReadonlySet<string>, prepared?: LedgerItem[]): LeanMark[] {
   let rows: LedgerItem[] = [];
-  try { rows = ledger.lines?.(agentId, thread, { visibleOnly: true }) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
+  try { rows = prepared ?? ledger.lines?.(agentId, thread, { visibleOnly: true }) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
   const shown = new Map(entries.map((entry) => [entry.itemId, entry]));
   return oldChatLines(rows, pinned).filter((mark) => shown.has(mark.itemId)).map((mark) => ({ ...mark, saves: tokensOf(shown.get(mark.itemId)!.text.length) }));
 }
