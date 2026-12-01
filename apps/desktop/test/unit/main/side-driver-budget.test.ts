@@ -4,18 +4,22 @@
 // with the steps done; the agent's text says how many ran and that only the rest is to be sent again.
 // Owns: these checks. Never: the motion model's own timings (pointer-human tests) or a real page (fakes, injected clock).
 
-import { after, test } from 'node:test';
+import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SideDriver } from '../../../src/main/side-driver/driver.ts';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
 import { SIDE_ACT_BUDGET_MS, SIDE_CALL_MAX_MS, SIDE_WAIT_MAX_MS, type SideBrowserCall, type SideBrowserResult } from '../../../src/shared/model/side-browser.ts';
+import { seededRandom } from '../../../src/shared/model/pointer-motion.ts';
 import { FakeContents, checkoutTree, fakeBrowser, pageHandlers } from './side-driver-fakes.ts';
 import { cleanupB055, scriptBrowser, textOf, toolCtx } from '../browser/b055-fakes.ts';
 
 after(cleanupB055);
+// every move takes another seed (freshSeed uses Math.random): a fixed stream here, so the counts and times repeat
+beforeEach(() => { mock.method(Math, 'random', seededRandom(1)); });
+afterEach(() => mock.restoreAll());
 
 const agent = { id: 'ag_ada', name: 'Ada' };
-// two buttons in opposite corners of a 1000×800 page: every click travels ~850 px (seeds come from the points: deterministic)
+// two buttons in opposite corners of a 1000×800 page: every click travels ~850 px
 const quads = { 20: [100, 100, 180, 100, 180, 132, 100, 132], 24: [820, 640, 900, 640, 900, 672, 820, 672] };
 const twenty = Array.from({ length: 20 }, (_, i) => ({ action: 'click' as const, ref: i % 2 ? 's20' : 's24' }));
 /** What the runtime waited for one side call before B1 (host-electron.ts: SIDE_WAIT_MAX_MS + 15 s). */

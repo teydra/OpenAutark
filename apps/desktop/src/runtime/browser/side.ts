@@ -95,6 +95,8 @@ export async function sideCall(ctx: ToolContext, call: Omit<SideBrowserCall, 'ag
     result = await host.sideBrowser({ ...call, agent: { id: ctx.agent.id, name: ctx.agent.name }, ...(ctx.conversationId ? { chat: ctx.conversationId } : {}), ...(web ? { web } : {}) });
   } catch (error) {
     if (error instanceof WorkforceError && error.code === 'unavailable') throw new WorkforceError('unavailable', SIDE_MISSING);
+    // The app gave no answer to an act: what it had already done is unknown.
+    if (error instanceof WorkforceError && error.code === 'timeout' && call.action === 'act') throw new WorkforceError('timeout', `${error.message} Some of the steps may have run – I take a snapshot before I send any of them again.`);
     throw error;
   }
   if (!result || typeof result !== 'object') throw new WorkforceError('internal', "The person's browser gave no answer.");

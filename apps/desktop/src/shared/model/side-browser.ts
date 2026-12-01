@@ -22,6 +22,8 @@ export const SIDE_ACT_BUDGET_MS = 35_000;
  * with room for a slow page; a browser.wait (SIDE_WAIT_MAX_MS) fits too.
  */
 export const SIDE_CALL_MAX_MS = 120_000;
+/** An act ends its input this long before the runtime gives up on it (`SideBrowserCall.until`): its answer must get back. */
+export const SIDE_ANSWER_MARGIN_MS = 5_000;
 
 export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act' | 'screenshot' | 'text' | 'console' | 'network' | 'eval' | 'wait';
 
@@ -82,6 +84,11 @@ export interface SideBrowserCall {
   motion?: MotionStyle;
   /** The person's `pointer.pace` setting for a human move (pointer-pace.ts; undefined: the side browser's default). */
   pace?: number;
+  /**
+   * act: when the runtime stops waiting, less SIDE_ANSWER_MARGIN_MS (epoch ms of this PC, host-electron.ts). Nothing is
+   * pressed, turned or typed after it – a call given up must not go on in main.
+   */
+  until?: number;
   /**
    * 25.11.2026 (Secure mode with the web not open everywhere): the sites open without asking. With it, the tab this call
    * drives (open, act, eval) holds back every top-level move – a click, a form, the page's script, a redirect hop, a
