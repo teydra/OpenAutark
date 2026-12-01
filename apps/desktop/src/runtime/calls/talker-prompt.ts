@@ -16,6 +16,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { outsideFrame } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { findWorkStop } from '../agents/work-stop.ts';
@@ -40,6 +41,8 @@ export interface TalkTeam {
   why?: string;
   /** The name of the agent that rang the call (it need not be the speaker: a paused ringer does not speak). */
   ringBy?: string;
+  /** Punkt 7: the call was rung from outside, by this connector of the chat (why then quotes its words, outside data). */
+  from?: { memberId: string; name: string };
 }
 
 export const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
@@ -82,7 +85,7 @@ export function voiceSystem(s: RuntimeServices, agentId: string, conversationId:
   const words = realtimeVocabulary(s);
   return [
     team
-      ? `I am the live voice of a call with ${person}${title ? ` in the chat "${title}"` : ''}. I speak for each agent in the call as that agent ("I"): ${named(team.inCall)}. ${team.why ? `${team.ringBy ?? team.inCall[0]?.name ?? name} called about "${flat(team.why, 200).replace(/"/g, "'")}"` : `${person} started this call`}. Their full turns do the real work with tools; I keep the talk going right away and decide what goes on to that work.`
+      ? `I am the live voice of a call with ${person}${title ? ` in the chat "${title}"` : ''}. I speak for each agent in the call as that agent ("I"): ${named(team.inCall)}. ${team.why ? (team.from ? outsideFrame({ why: flat(team.why, 200), from: team.from }, team.ringBy ?? team.inCall[0]?.name ?? name) : `${team.ringBy ?? team.inCall[0]?.name ?? name} called about "${flat(team.why, 200).replace(/"/g, "'")}"`) : `${person} started this call`}. Their full turns do the real work with tools; I keep the talk going right away and decide what goes on to that work.`
       : `I am the live voice of ${name} in a voice call with ${person}${title ? ` in the chat "${title}"` : ''}, and I speak as ${name} ("I"). ${name}'s full turns do the real work with tools; I keep the conversation going right away and decide what goes on to that work, so the person hears an answer at once.`,
     !team && agent?.role?.trim() ? `My role as ${name}: ${agent.role.trim().slice(0, 200)}.` : '',
     // B-078: my own SYSTEM.md part and the familiar address, as in the realtime brief (with a team only the address: it speaks for several)

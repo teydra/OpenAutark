@@ -1,6 +1,6 @@
 // C8 external agents (src/runtime/bridges/external-agents.ts) over the real chat services, RPC
 // server and handler table: chats.connectExternal makes the member `ext:api:<key>:<label>` and a
-// token stored only as its hash; the token's scope reaches exactly six methods, only for its
+// token stored only as its hash; the token's scope reaches exactly seven methods (Punkt 7: calls.ring), only for its
 // chat, and sends as the external member (never the person, rate limited, not while archived);
 // uploads are rate limited and reclaimed unless used; @mentions post external.mention and start no
 // agent turn, agents and external agents cannot ping-pong; removing the member revokes the token
@@ -72,13 +72,14 @@ test('connect: an ext:api member, a one-time token stored as its hash, only for 
   assert.equal((await s.owner.request('chats.connectExternal', { conversationId: todo.id, name: 'X' })).error?.code, 'forbidden');
 });
 
-test('the external scope reaches exactly six methods, and those only for its own chat', async (t) => {
+test('the external scope reaches exactly seven methods, and those only for its own chat', async (t) => {
   const s = setup();
   t.after(s.f.cleanup);
   const { client, memberId, scope } = await s.connect();
   const table = createHandlerTable();
   const reachable = table.methods().filter((method) => allowedScope(table.get(method)!.scope, scope));
-  assert.deepEqual(reachable, ['chats.get', 'events.subscribe', 'events.unsubscribe', 'files.upload', 'messages.list', 'messages.send']);
+  // Punkt 7: calls.ring rings only after the person allowed it (test/unit/bridges/external-calls.test.ts)
+  assert.deepEqual(reachable, ['calls.ring', 'chats.get', 'events.subscribe', 'events.unsubscribe', 'files.upload', 'messages.list', 'messages.send']);
   assert.equal(scopeDenial('any', scope), 'scope', 'not even session.info');
   assert.throws(() => new HandlerTable().add('chats.list', () => [], { capability: 'chat', external: true }), /Only addExternal/);
   for (const method of ['chats.list', 'chats.members', 'messages.edit', 'blocks.answer', 'files.read', 'ui.state', 'tasks.list']) {

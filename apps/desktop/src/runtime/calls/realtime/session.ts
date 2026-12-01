@@ -19,7 +19,7 @@
 
 import { HUMAN_ID, newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { REALTIME_MAX_CHUNK, TAKEN_OVER, callHolder, callRecord } from '../../../shared/model/call.ts';
+import { REALTIME_MAX_CHUNK, TAKEN_OVER, callHolder, callRecord, outsideFrame, ringOpening } from '../../../shared/model/call.ts';
 import type { CallDevice, RealtimeOut, RealtimePull } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
@@ -131,7 +131,11 @@ export class RealtimeCalls {
     const taken = take ? this.taken(session, take, signal) : undefined;
     if (running && take) this.end(running, TAKEN_OVER); // B-081: the call moved to this device
     const ring = taken?.answered ? taken.record.ring : undefined; // B-081: I rang them – I open with my line
-    if (ring) session.engine.addText('user', `[I called them about: "${ring.why.replace(/"/g, "'")}". They picked up; I open with: "${(ring.say || ring.why).replace(/"/g, "'")}"]`, { respond: true });
+    if (ring) {
+      const opening = ringOpening(ring).replace(/"/g, "'");
+      const about = ring.from ? `${outsideFrame(ring, 'me')}.` : `I called them about: "${ring.why.replace(/"/g, "'")}".`; // Punkt 7: outside words stay data
+      session.engine.addText('user', `[${about} They picked up; I open with: "${opening}"]`, { respond: true });
+    }
     session.off.push(this.s.bus.on('message.created', (message) => this.chatLine(session, message)));
     session.off.push(this.s.bus.on('message.updated', (message) => this.chatLine(session, message)));
     this.idle(session); // the device's first pull follows at once

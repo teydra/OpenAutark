@@ -29,6 +29,7 @@ export const PERSON_ONLY: ReadonlySet<string> = new Set([
   'remote.name', // Eine-ID: the name I give myself as a new member of another company
   'remote.confirm', // review H1: yes to this PC becoming one of another person's devices (a full mirror)
   'bridges.linkOwner', // a chat account that speaks as the person
+  'chats.allowExternalCalls', // Punkt 7: an outside system may ring the person (bridges/external-calls.ts)
 ]);
 
 /** Method names (the part after the family) that only read or show. */

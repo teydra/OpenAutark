@@ -18,6 +18,8 @@
 //  * files.upload: ≤ 2 MB a file, ≤ 10 a minute and ≤ 20 MB an hour per token (rate_limited with
 //    retryAfterMs); a new file is queued for the blob clean-up after a 30-minute hold, so one that
 //    no message uses goes again (files/cleanup.ts keeps every file something uses).
+//  * calls.ring (Punkt 7, bridges/external-calls.ts): rings the person in its chat – only after the person allowed this
+//    connector to (chats.allowExternalCalls), limited per connector.
 // Every call checks again that the token is unrevoked and the member still in the chat.
 // Owns: those variants and their limits. Never: runs a person's handler for an external agent,
 // reads files, drafts or chat settings for it, or trusts sizes and types it sends.
@@ -34,6 +36,7 @@ import { externalChat, externalMessage, isTopic, maySubscribe } from '../rpc/sco
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { base64Length, decodeBase64 } from '../rpc/uploads.ts';
 import { connectExternalAgent, connectorPrefix, externalLabel, liveToken, tokenTrusted } from './external-agents.ts';
+import { registerExternalCalls } from './external-calls.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -228,4 +231,5 @@ export function registerExternalAgents(table: HandlerTable): void {
     return { ok: true };
   });
   table.addExternal('files.upload', (params, ctx) => upload(params, ctx));
+  registerExternalCalls(table); // Punkt 7: the person's call switch per connector (calls.ring: rpc/handlers/calls.ts)
 }

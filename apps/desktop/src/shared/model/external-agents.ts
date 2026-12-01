@@ -4,7 +4,8 @@
 // this PC always; from another machine over the tailnet or the
 // https address – http/ws.ts and bridges/external-agents.ts enforce it) and the RPC shape of
 // chats.connectExternal, merged into Methods by module augmentation because api/methods.ts is at
-// its size limit (it can move there unchanged). B-050 K8 (e): a sender behind a connector
+// its size limit (it can move there unchanged). Punkt 7 (Konrad 28.11.2026): the call switch per connector
+// (chats.allowExternalCalls, chats.externalCallers) and the connector's calls.ring, merged the same way. B-050 K8 (e): a sender behind a connector
 // ('ext:api:<key>:<sender hash>:<label>', five segments) is an outside contact, not an external agent.
 // Owns: those shapes and rules. Never: behaviour (runtime/bridges/external-agents.ts connects,
 // authenticates and revokes; ui/chat/details/Members.tsx shows them).
@@ -71,5 +72,19 @@ declare module '../api/methods.ts' {
      * B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only).
      */
     'chats.connectExternal': { params: { conversationId: string; name: string; trusted?: boolean }; result: ExternalAgentToken };
+    /**
+     * Punkt 7 ('manage' on a secure transport; the person's own step in every mode, never an agent's wf): lets this external
+     * agent ring the person from outside (calls.ring), or takes that back. Off until the person switches it on.
+     */
+    'chats.allowExternalCalls': { params: { conversationId: string; memberId: string; allow: boolean }; result: { memberId: string; allowed: boolean } };
+    /** Punkt 7: the external agents of the chat the person allowed to ring them. */
+    'chats.externalCallers': { params: { conversationId: string }; result: { allowed: string[] } };
+    /**
+     * Punkt 7, for a chat's connector (its token over POST /rpc or /ws): rings the person in its own chat in the voice of the
+     * chat's agent – only after chats.allowExternalCalls; at most one call every 5 minutes, 3 an hour, 10 a day, none for an
+     * hour after a decline (rate_limited with retryAfterMs). `why` (≤ 200 characters) shows with its name and is outside data
+     * to agents. A call already ringing or running in the chat comes back as `already`.
+     */
+    'calls.ring': { params: { conversationId: string; why: string }; result: { ok: true; callId: string; until?: string; already?: 'ringing' | 'running' } };
   }
 }

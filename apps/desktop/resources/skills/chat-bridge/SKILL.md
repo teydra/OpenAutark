@@ -38,5 +38,10 @@ the fields and limits.
 - A picture or voice note can start as a short marker (`[photo]`); I upload it with `files.upload` once it matters.
 - When the channel can reach many people, I think about how the chat should answer before it goes live: who gets what, and
   which chat it lands in. One chat per channel is a good start, and a lead agent there keeps it answering.
+- A system that should ring the person – an alarm, a monitor, a doorbell – rings with the same token:
+  `calls.ring {conversationId, why}` over `POST /rpc`. It rings once the person switched calls on for that connector in
+  Chat details › Members (their own step, so I tell them what it is for); until then it answers `not_allowed`. It rings
+  in the chat agent's voice, at most every 5 minutes, 3 times an hour and 10 a day, and rests an hour after a decline
+  (`rate_limited` with `retryAfterMs`).
 - When it works, I save what I learned as a skill of its own (`signal-bridge`, with the script beside it), so the next
   setup takes minutes. The WhatsApp skill shows the form.

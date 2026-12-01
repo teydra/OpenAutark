@@ -18,11 +18,14 @@
 // (shared/model/call.ts ringBody); the Android app's notice says it in its header (CallVoiceNote).
 // An employee's seat PC ('employer' link) does not ring for the owner's agents; Team-Call 21.11.2026: it lists the running
 // calls of the chats it shares, and a call another person's PC holds is listed with `others` (Join, never Take over).
+// Punkt 7 (Konrad 28.11.2026): a ring from outside (bridges/external-calls.ts, a connector the person allowed) is rung here
+// too, with RingRequest.from: its why names the outside system, it brings no `say`, and wherever its words reach an agent
+// (the opening line, the wake after a decline or a missed ring) they are framed as outside data (shared/model/call.ts).
 // Owns: rings, the live list, the ring alerts and the decline. Never: holds a device's call (call-log.ts) or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
-import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallState, type LiveCall } from '../../shared/model/call.ts';
+import { RING_MS, outsideFrame, ringBody, ringOpening, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallState, type LiveCall } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
@@ -46,7 +49,8 @@ const LAST_TEXT = 140;
 const WHY_MAX = 200;
 const SAY_MAX = 600;
 
-export interface RingRequest { conversationId: string; agentId: string; why: string; say?: string; agents?: string[] }
+/** `from`: Punkt 7 – rung by the chat's connector (bridges/external-calls.ts); `why` is then its words, `say` none. */
+export interface RingRequest { conversationId: string; agentId: string; why: string; say?: string; agents?: string[]; from?: { memberId: string; name: string } }
 /** What a ring gave: the call, until when it rings, and how many of the person's PCs and phones it reaches now. */
 export interface Rung { callId: string; rowId: string; until: number; online: { pcs: number; phones: number } }
 
@@ -89,14 +93,16 @@ export class Rings {
     const now = s.clock.now();
     const id = newId('call', now);
     const name = this.nameOf(request.agentId);
-    const why = flat(request.why, WHY_MAX);
-    const say = request.say ? flat(request.say, SAY_MAX) : '';
+    const from = request.from;
+    // Punkt 7: a ring from outside shows whose words it carries everywhere why goes (row, notices, push, live list)
+    const why = flat(from ? `${from.name}: ${request.why}` : request.why, WHY_MAX);
+    const say = request.say && !from ? flat(request.say, SAY_MAX) : '';
     const until = now + RING_MS;
     const pc = thisPc(s);
-    const text = `${name} calls: ${why}`;
+    const text = from ? `${name} calls for ${from.name} (outside system): ${flat(request.why, WHY_MAX)}` : `${name} calls: ${why}`;
     const record: CallRecord = {
       id, participant: `agent:${request.agentId}`, name, ...(pc ? { pc } : {}), startedAt: now, lines: [],
-      ring: { by: request.agentId, why, ...(say ? { say } : {}), until },
+      ring: { by: request.agentId, why, ...(say ? { say } : {}), until, ...(from ? { from: { memberId: from.memberId, name: from.name } } : {}) },
       agents: [request.agentId, ...(request.agents ?? []).filter((agentId) => agentId !== request.agentId)],
     };
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
@@ -141,7 +147,7 @@ export class Rings {
     const s = this.s;
     const ring = this.deps.log.record(conversationId, callId)?.ring;
     if (!ring) return undefined;
-    const say = ring.say || ring.why;
+    const say = ringOpening(ring); // Punkt 7: a ring from outside opens with who asked for it, its words quoted
     try {
       s.chats.send({
         conversationId, body: quiet(() => s.secrets.redact(say), say), authorId: ring.by, authorKind: 'agent', mentions: [],
@@ -243,9 +249,14 @@ export class Rings {
       .catch((error: unknown) => s.log.debug('ring notices not cleared', { error: String(error) }));
     if (state === 'running' || state === 'ended') return; // answered
     const about = ring.why.replace(/"/g, "'");
-    const note = state === 'declined'
-      ? `The person declined my call about "${about}" on ${ring.declined?.name ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`
-      : `Nobody picked up my call about "${about}". I write what I wanted in this chat, or call again later when it still matters.`;
+    const outside = ring.from ? `${outsideFrame(ring, 'me')}.` : ''; // Punkt 7: its words stay outside data in my wake
+    const note = ring.from
+      ? (state === 'declined'
+        ? `The person declined that call on ${ring.declined?.name ?? 'a device'}. ${outside} When it matters for my work, I write about it in this chat.`
+        : `Nobody picked up that call. ${outside} When it matters for my work, I write about it in this chat.`)
+      : state === 'declined'
+        ? `The person declined my call about "${about}" on ${ring.declined?.name ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`
+        : `Nobody picked up my call about "${about}". I write what I wanted in this chat, or call again later when it still matters.`;
     quiet(() => s.wakes.wake({ agentId: ring.by, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId), note }), undefined);
   }
 
