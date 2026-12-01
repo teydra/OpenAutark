@@ -71,6 +71,12 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
     const count = events.length;
     assert.equal(refreshed.current(), false);
     assert.equal(events.length, count, 'a stale snapshot is counted once');
+    const location = db.raw.location.bind(db.raw);
+    Object.defineProperty(db.raw, 'location', { configurable: true, value: () => path.join(temp.dir, 'missing.db') });
+    const failed = ledger.prepareTrim('ag', 'main');
+    Object.defineProperty(db.raw, 'location', { configurable: true, value: location });
+    await assert.rejects(failed!);
+    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'reader_error', consecutive: 3 });
   } finally { db.close(); temp.cleanup(); }
 });
 
