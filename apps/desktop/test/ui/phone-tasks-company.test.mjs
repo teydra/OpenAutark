@@ -20,8 +20,6 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
       import { MobileShell } from './src/ui/shell/MobileShell.tsx';
       import { route } from './src/ui/lib/router.ts';
       import { phoneCompanies } from './src/ui/pwa/phone-companies.ts';
-      import { dayClock } from './src/ui/lib/day-store.ts';
-      dayClock.value = Date.parse('2026-12-01T12:00:00Z');
       route.value = { view: 'tasks' };
       const rows = [
         { id: 'lab', name: 'Teydra Lab', current: true },
@@ -51,6 +49,7 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
     await page.route('**/*', (route) => route.request().isNavigationRequest()
       ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body></body>' })
       : route.abort());
+    await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'));
     await page.goto('http://127.0.0.1/');
     await page.addStyleTag({ content: outputFiles.find(({ path }) => path.endsWith('.css')).text });
     await page.addScriptTag({ content: outputFiles.find(({ path }) => path.endsWith('.js')).text });
