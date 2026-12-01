@@ -531,7 +531,7 @@ public final class TodoTest {
                 && button.contains("unregisterReceiver(lockChanged)") && button.contains("unregisterOnSharedPreferenceChangeListener(lockChoice)"));
         // the note: decided when the person sends (panel and hold), put into the body only through BubbleLock
         String deliver = button.substring(button.indexOf("private void deliver("), button.indexOf("private void requireTaskLink("));
-        check(deliver.contains("if (!BubbleLock.shows(choice, wasLocked, epoch)") && deliver.contains("BubbleLock.noted(choice, wasLocked, epoch)")
+        check(deliver.contains("if (!BubbleLock.shows(choice, wasLocked)") && deliver.contains("BubbleLock.noted(choice, wasLocked)")
                 && deliver.indexOf("BubbleLock.shows(") < deliver.indexOf("BubbleTask.PREPARE"));
         check(button.contains("FLAG_KEEP_SCREEN_ON") && button.contains("MotionEvent.ACTION_CANCEL")
                 && button.contains("dictation != null && !transcribing"));
