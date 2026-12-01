@@ -86,6 +86,8 @@ export interface Reading { chat: TalkingChat; text: string; name?: string }
 export const MAX_VOICE_SESSIONS = 3;
 export const SESSIONS_FULL = `At most ${MAX_VOICE_SESSIONS} voice conversations run at once. End one to start another.`;
 export const REPEAT_HINT = 'I did not catch that. Please say it again.';
+/** Why a call ended that this device did not end: its connection dropped, and with it the call at the PC. */
+export const CALL_LOST = 'The connection dropped and the call ended. Tap Talk to call again.';
 export const REPLY_TIMEOUT_MS = 120_000;
 export const TRANSCRIBE_TIMEOUT_MS = 130_000;
 /** What voice.transcribe accepts as `language`. */

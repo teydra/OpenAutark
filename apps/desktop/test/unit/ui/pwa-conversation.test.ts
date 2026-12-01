@@ -12,7 +12,8 @@ import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
-import { spokenMeta } from '../../../src/shared/voice/conversation.ts';
+import { CALL_LOST, spokenMeta } from '../../../src/shared/voice/conversation.ts';
+import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
 import { ECHO_TAIL_MS } from '../../../src/ui/chat/composer/conversation-audio.ts';
 import { browserSpeech } from '../../../src/ui/chat/composer/device-speech.ts';
 import { PageConversation } from '../../../src/ui/chat/composer/pwa-conversation.ts';
@@ -26,10 +27,11 @@ const loud = Float32Array.from({ length: 512 }, (_, i) => { let v = 0; for (let 
 const silent = new Float32Array(512);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string } = {}) {
+function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string } = {}) {
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const observers: Array<(message: Message) => void> = [];
+  const opened: Array<() => void> = [];
   const views: Array<VoiceSessionView | null> = [];
   const chats: VoiceSessionEntry[][] = [];
   const errors: Array<string | undefined> = [];
@@ -50,10 +52,13 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, title: `Chat ${String(params?.id)}` }; }
         if (method === 'voice.transcribe') return { text: 'Call Teydra tomorrow' };
         if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}` };
-        if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId };
+        if (method === 'messages.send' && options.sendError) throw new Error(options.sendError);
+        if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: {} };
+        if (method === 'calls.live') return { calls: [] };
         return { ok: true };
       }) as PageConversationDeps['rpc']['call'],
       on: ((_event: string, listener: (message: Message) => void) => { observers.push(listener); return () => {}; }) as PageConversationDeps['rpc']['on'],
+      onOpen: (listener) => { opened.push(listener); return () => {}; },
     },
     holdTopic: (topic) => { log.push(`hold ${topic}`); return () => log.push(`release ${topic}`); },
     capture: {
@@ -88,7 +93,8 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   };
   const sends = () => calls.filter((call) => call.method === 'messages.send').map((call) => call.params);
   const release = (held: Array<() => void>) => () => { for (const resolve of held.splice(0)) resolve(); };
-  return { conversation, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
+  const reconnect = () => { for (const listener of opened) listener(); };
+  return { conversation, reconnect, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
 }
 
 test('one utterance: microphone first, then record → upload → voice.transcribe (profile language) → messages.send marked spoken live', async () => {
@@ -210,6 +216,28 @@ test('a failed upload ends the conversation with its error; stopping while the m
   await assert.rejects(started, { name: 'ConversationCancelled' }, 'ended by the person: no error to show');
   assert.ok(early.log.includes('microphone closed'));
   assert.equal(early.calls.length, 0, 'no chat was asked for');
+});
+
+// S9 finding 1.12.2026: the call ended at the PC with the dropped connection, the phone kept showing it.
+test('the connection comes back and the call no longer runs: the conversation ends, releases the microphone and says to call again', async () => {
+  const f = setup();
+  await f.conversation.start('ch_1');
+  await tick();
+  f.reconnect();
+  await tick();
+  assert.equal(f.conversation.active, false);
+  assert.equal(f.errors.at(-1), CALL_LOST);
+  assert.ok(f.log.includes('microphone closed'));
+});
+
+test('a line that breaks with the connection ends the call in its own words, not in the connection error no toast shows', async () => {
+  const f = setup({ sendError: LOST_TEXT });
+  await f.conversation.start('ch_1');
+  f.samples(loud, 1100);
+  f.samples(silent, 2400);
+  await tick();
+  assert.equal(f.conversation.active, false);
+  assert.equal(f.errors.at(-1), CALL_LOST);
 });
 
 test('ending while the chat is looked up starts nothing: no session, held topic or listening view is left behind', async () => {
