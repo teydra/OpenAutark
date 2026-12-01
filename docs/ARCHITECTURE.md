@@ -178,8 +178,7 @@ is not JSON at all (copied to
 written again from the current values (write `{}` to reset). A valid edit applies within a second. Consequences:
 a default changed in a later version does not reach existing installs for keys already in the file; a script reading
 the file must strip the comments (`parseText(text).data`, never plain `JSON.parse`); editors need `allowComments`
-(the schema sets it; a strict ajv needs `strict: false`). There is no spending, monthly or budget key anywhere (a test
-asserts it). The skill `app-settings` is one short paragraph (open the file, every key has its options above it, change
+(the schema sets it; a strict ajv needs `strict: false`). The cost journal has `spend` settings including monthly reporting keys; there is no enforced monthly budget. The skill `app-settings` is one short paragraph (open the file, every key has its options above it, change
 the value, save) plus pointers to what is not in the file. The old `settings` table is no longer read (its move into
 the file ran up to 0.3.3; Quests-Runde 20.11.2026). Without a data folder (tests) settings live in memory.
 
@@ -1490,7 +1489,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   (Claude Max/Ultra, ChatGPT Pro/Business) carries `Account.credits` (migration 095; the account row's "Plan credits"
   toggle, `accounts.update credits`): it counts as a plan (`shared/model/charge.ts`), candidates put paying accounts
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
-  (`engines/http/common.ts`) – a new billing month refills it. No balance call exists.
+  (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists; the paid lock treats these keys as potentially spending beyond credits.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -1589,10 +1588,10 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
   3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
   pay-per-use key, no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
-  Codex past a used-up window), no account of unknown billing; a plan's API credits count as the plan. The accounts are
+  Codex past a used-up or unverified window), no account of unknown billing; API keys marked as plan credits can still spend paid credit and are blocked. The accounts are
   filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime, embeddings,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a
-  running turn is cut when the setting is switched off or the provider reports extra usage. With no allowed account the
+  supported local running turns are cancelled when the setting is switched off or the provider reports extra usage; a provider may already have billed a dispatched call. Helper runOnce does not subscribe to setting changes. With no allowed account the
   work waits with `paid_fallback_off` on the existing retries (chat redelivery, task retry wake, split hold of at most a
   day) and goes on at the reset or when the setting turns true; one paid account test needs the person's `allowPaid`
   (`accounts.try`). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts

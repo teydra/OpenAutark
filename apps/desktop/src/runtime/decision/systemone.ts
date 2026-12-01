@@ -158,7 +158,11 @@ export async function tryDecisionConnection(s: Services, account: Account, fetch
   const started = Date.now();
   const question: DecisionRequest = { purpose: 'other', type: 'predicate', question: 'Is one plus one two?' };
   try {
-    const answer = await askConnection(account, model, await s.accounts.apiKey(account.id), question, AbortSignal.timeout(CALL_MS), fetchFn);
+    const key = await s.accounts.apiKey(account.id);
+    if (consent.allowPaid !== true && paidCause(s.accounts.get(account.id) ?? account, Date.now())) {
+      return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}. For this one test call accounts.try with allowPaid: true.` };
+    }
+    const answer = await askConnection(account, model, key, question, AbortSignal.timeout(CALL_MS), fetchFn);
     if (typeof answer.value !== 'boolean') return { ok: false, reason: 'error', message: `${account.label} answered, but not with what the decision protocol describes.` };
     return { ok: true, ms: Date.now() - started, model: `${account.id}:${model}` };
   } catch (error) {

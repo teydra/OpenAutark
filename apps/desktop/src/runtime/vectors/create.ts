@@ -76,11 +76,8 @@ export function createVectors(s: RuntimeServices): VectorService {
         key,
         embedder: new HttpEmbedder({
           provider: choice.provider, baseUrl: choice.baseUrl, model: choice.model, remote: !choice.local, sendDimensions: !choice.local,
-          // 30.11.2026 (feedback 3EF84743): read right before each request, so the cost lock stands here too
-          apiKey: async () => {
-            assertChargeAllowed(s.settings, s.accounts.get(choice.accountId), 'embedding call', { now: s.clock.now() });
-            return s.accounts.apiKey(choice.accountId);
-          },
+          apiKey: () => s.accounts.apiKey(choice.accountId),
+          beforeDispatch: () => assertChargeAllowed(s.settings, s.accounts.get(choice.accountId), 'embedding call', { now: s.clock.now() }),
           onUsage: (use) => spend.add(choice, use),
         }),
       };
