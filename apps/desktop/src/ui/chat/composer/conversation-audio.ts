@@ -3,8 +3,7 @@
 // WAV with a PRE_ROLL_MS pre-roll in front (the first word is never cut), uploaded at once and handed to the sink in the
 // order it was said, while the microphone's view is 'listening' or 'transcribing' (words said while the last line is
 // still heard are the next line, KI-Runde 17.11.) and not right after a reply was spoken (echo guard: its tail may still
-// reach the microphone). A take without speech (shared/voice/voiced.ts, 01.12.2026) is dropped here, before any
-// upload. The sink also hears when each take's speech ended (`spoke`, for the call turn's log line,
+// reach the microphone). The sink also hears when each take's speech ended (`spoke`, for the call turn's log line,
 // ui/chat/call/turn-meter.ts). Replies are read through the page's one speech output (device-speech.ts);
 // while anything is read (and its tail) the capture takes nothing. Self barge-in (`bargeIn`): with the browser's
 // echo cancellation on, a voice clearly above the reading's echo stops the reading and is taken at once
@@ -19,7 +18,6 @@ import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { PCM_RATE, Pcm16Encoder, rms, wavFile } from '../../lib/pcm.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
-import { pcmHoldsCallSpeech } from '../../../shared/voice/voiced.ts';
 import { createTurnDetector, type TurnModels } from '../../lib/turn-detect.ts';
 import { BargeInDetector, echoCancelled } from '../../lib/barge-in.ts';
 import { deviceSpeech, prepareLocalVoice } from './device-speech.ts';
@@ -164,7 +162,7 @@ export class ConversationCapture {
     const take = this.take;
     this.take = null;
     this.barged = false;
-    if (take && pcmHoldsCallSpeech(take)) this.send(new Blob([wavFile(take).buffer as ArrayBuffer], { type: 'audio/wav' })); // 01.12.2026: noise the detector took for a line goes nowhere (voiced.ts)
+    if (take) this.send(new Blob([wavFile(take).buffer as ArrayBuffer], { type: 'audio/wav' }));
   }
 
   /** Drops a running take. */

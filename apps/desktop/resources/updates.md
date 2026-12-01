@@ -41,15 +41,6 @@ the runtime at a turn's start; any write meanwhile drops that read and the trim 
 "ledger trim deferred"). Cold turns after an hour's rest, a window overflow and an engine switch still read
 synchronously. No schema change, nothing to repair.
 
-Calls and dictation: a WAV call line, dictation piece or sent voice recording in which Autark finds no speech is not
-sent to a recognizer, so silence and most short noise such as rustling or knocks no longer become the person's words.
-A text that is only the name from a connected account's address is dropped unless the WAV holds enough clear speech.
-Tonal or long loud noise can still get through. In a call a quiet whisper can be left out whatever its length, in
-dictation one with less than about 1.5 seconds of sound. Not covered: compressed audio in the runtime, WAV files over
-32 MB, agents hearing an attachment and tasks made only from a recording. Android's own dictation keeps its earlier
-check; pieces the PC hears get the new one too. The Android bubble needs the new app for its call lines. Nothing to
-repair.
-
 ## 0.3.26
 
 Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held

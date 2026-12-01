@@ -16,15 +16,11 @@ import { DICTATED } from '../../../src/runtime/context/attachments.ts';
 import { Dictation, dictated, RETRY_MS } from '../../../src/runtime/media/dictation.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { sttSetup, transcriptResponse } from './stt-fixture.ts';
-import { encodeWav } from '../../../src/shared/voice/wav.ts';
-import { RATE, speech } from '../../helpers/voice-signals.ts';
+import { wav } from './fixtures.ts';
 
 type Setup = ReturnType<typeof sttSetup>;
 const asAttachment = (file: FileRef): Attachment => ({ fileId: file.id, name: file.name, mime: file.mime, size: file.size });
 const voice = (t: Setup, file: FileRef, body = '') => t.h.chats.send({ conversationId: t.chat.id, body, authorId: 'human', attachments: [asAttachment(file)] });
-
-/** A recording in which someone speaks (made up): a silent one reaches no recognizer (shared/voice/voiced.ts). */
-const wav = (durationMs: number) => encodeWav(speech(durationMs, 0.1), RATE);
 
 async function until(check: () => boolean, label: string): Promise<void> {
   for (let i = 0; i < 200; i++) {

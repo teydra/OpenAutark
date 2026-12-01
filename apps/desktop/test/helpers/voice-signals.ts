@@ -40,26 +40,12 @@ export function tap(level = 0.25, seed = 5): Float32Array {
   return Float32Array.from({ length: length(100) }, (_, i) => level * Math.exp(-i / 200) * (next() + Math.sin(i / 3)));
 }
 
-/**
- * A quiet room in which something moves: faint noise with a short broadband burst about once a second (a rustle, keys,
- * a chair) – loud enough to rise over the room, and no voice in it. `dull`: the bursts are muffled (low-passed noise).
- */
-export function stirs(ms: number, options: { room?: number; burst?: number; dull?: boolean } = {}, seed = 6): Float32Array {
-  const out = white(ms, options.room ?? 0.003, seed);
-  for (let from = 700; from + 150 <= ms; from += 900) {
-    const burst = white(150, options.burst ?? 0.02, seed + from);
-    if (options.dull) for (let i = 1; i < burst.length; i++) burst[i] = 0.8 * burst[i - 1] + 0.45 * burst[i];
-    out.set(burst, length(from));
-  }
-  return out;
-}
-
-/** Speech-like sound of RMS about `level`: a voice at `pitch` Hz (140) with harmonics in syllables of ~250 ms (4 per second). */
-export function speech(ms: number, level: number, pitch = 140): Float32Array {
+/** Speech-like sound of RMS about `level`: a 140 Hz voice with harmonics in syllables of ~250 ms (4 per second). */
+export function speech(ms: number, level: number): Float32Array {
   return Float32Array.from({ length: length(ms) }, (_, i) => {
     const t = i / RATE;
     const syllable = Math.max(0, Math.sin(2 * Math.PI * 4 * t)) ** 2;
-    const voice = Math.sin(2 * Math.PI * pitch * t) + 0.6 * Math.sin(2 * Math.PI * 2 * pitch * t) + 0.4 * Math.sin(2 * Math.PI * 3 * pitch * t) + 0.25 * Math.sin(2 * Math.PI * 1100 * t);
+    const voice = Math.sin(2 * Math.PI * 140 * t) + 0.6 * Math.sin(2 * Math.PI * 280 * t) + 0.4 * Math.sin(2 * Math.PI * 420 * t) + 0.25 * Math.sin(2 * Math.PI * 1100 * t);
     return level * 1.9 * syllable * voice / 1.3;
   });
 }

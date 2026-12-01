@@ -7,13 +7,12 @@
 //      at its OpenAI-compatible /audio/transcriptions (transcribe-endpoint.ts), with the learned words as prompt;
 //   3. else a listening model on a free or plan account (listen-transcribe.ts);
 //   4. else the local model's reason, or "not set up" (the composer keeps the recording).
-// A dictation the recognizer heard no words in is empty text ({ text: '' }), not a failure (SM9); so is, before any
-// recognizer hears it, a WAV take without speech (a dictation piece, a call line `live`, a sent voice recording;
-// shared/voice/voiced.ts, 24.11. and 01.12.2026), and a text that is only an account address's name for a WAV with no
-// clear speech. Agent hearing keeps the "no usable text" error. A service or a listener gets no English hint on a PC
-// whose OS speaks another language (local/service.ts serviceLanguage: it detects). A decode hears a recording's first
-// 20 minutes: such a result is `partial`, and an agent transcript then starts with partialNote's line. A heard dictation
-// take (the caller's fresh upload only) goes to the blob clean-up, due after a hold (files/cleanup.ts).
+// A dictation the recognizer heard no words in is empty text ({ text: '' }), not a failure (SM9); a WAV dictation piece
+// without voice (shared/voice/voiced.ts, 24.11.2026) is that text before any recognizer hears it; agent hearing
+// keeps the "no usable text" error. A service or a listener gets no English hint on a PC whose OS speaks another
+// language (local/service.ts serviceLanguage: it detects). A decode hears a recording's first 20 minutes: such a
+// result is `partial`, and an agent transcript then starts with partialNote's line. A heard dictation take (the
+// caller's fresh upload only) goes to the blob clean-up, due after a hold (files/cleanup.ts).
 // A dictation (owner 07.11.2026) shows what was not understood: this PC's model marks its weakest words, a listening
 // model marks unsure places itself with alternatives and the sounds heard (shared/voice/marks.ts).
 // B-080 (owner: "ohne dass der User ein extra KI-Modell einrichten muss", "nicht zehn Wege"): one way, no setting.
@@ -43,8 +42,8 @@ import type { VoiceApi } from '../rpc/extras.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { vocabularyPrompt } from '../../shared/voice/vocabulary.ts';
-import { wavClearSpeechMs, wavHasVoice } from '../../shared/voice/voiced.ts';
-import { accountNameLetters, accountTerms, withoutAccounts } from '../../shared/voice/hint.ts';
+import { wavHasVoice } from '../../shared/voice/voiced.ts';
+import { accountTerms, withoutAccounts } from '../../shared/voice/hint.ts';
 import { markUncertainWords, spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
@@ -72,8 +71,6 @@ const NO_TRANSCRIPTION = new Set(['codex', 'claude', 'anthropic', 'gemini-cli', 
 const NOT_SET_UP = 'Speech to text is not set up yet: this PC downloads its speech model by itself (Settings › Models › Speech to text), or connect an OpenAI or OpenAI-compatible account with a transcription model.';
 /** A WAV up to this size is checked for voice before it is heard (a minute of 16 kHz PCM16 is 1.9 MB). */
 export const VOICE_CHECK_MAX_BYTES = 32 * 1024 * 1024;
-/** Saying a name takes at least this much clear speech per letter (a fast speaker needs about twice as much). */
-export const CLEAR_MS_PER_LETTER = 25;
 /** A dictation transcribes the take it uploaded just before (the run itself takes ≤ 120 s) … */
 export const FRESH_TAKE_MS = 5 * 60_000;
 /** … and its heard take waits this long for the clean-up (a client whose connection dropped attaches it meanwhile). */
@@ -130,55 +127,32 @@ export class Transcriber implements VoiceApi, SpeechToText {
    * clean-up keeps what a draft or a message uses; a failed take stays: the composer may attach it.
    */
   async transcribe(input: TranscribeInput): Promise<Heard & { marks?: SpanMark[]; by?: HeardBy; planMissed?: true }> {
-    const take = await this.wavTake(input.fileId);
-    if (take && this.voiceless(take, input.live === true)) { // heard by nobody: no `by`
+    if (await this.voiceless(input.fileId)) { // heard by nobody: no `by`
       try { this.release(input.fileId); } catch { /* the clean-up logs its own failures */ }
       return { text: '' };
     }
     const heard = await this.run(input, true);
     try { this.release(input.fileId); } catch { /* the clean-up logs its own failures */ }
     const { text, marks } = spansFromInline(heard.text); // B-082: plain text, the unsure places beside it
-    if (take && this.writtenForNobody(text, take)) return { text: '' };
     return { ...heard, text, ...(marks?.uncertain && !input.live ? { marks: marks.uncertain } : {}) };
   }
 
-  /** The take's bytes when it is a WAV small enough to be checked; undefined for any other (a compressed piece: the page checked it before encoding) or an unreadable one. */
-  private async wavTake(fileId: string): Promise<Uint8Array | undefined> {
+  /**
+   * 24.11.2026: a WAV take without voice (shared/voice/voiced.ts – the pause before Stop, a tap, room noise) goes to no
+   * recognizer: one wrote the ChatGPT login's name ("Colearning Salzburg") for such a piece. False when it holds voice,
+   * is no WAV (a compressed piece: the page checked it before encoding) or cannot be read – then it is heard as before.
+   */
+  private async voiceless(fileId: string): Promise<boolean> {
     try {
       const s = this.deps.services();
       const ref = s.files.get(fileId);
-      if (!ref?.size || ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return undefined;
-      return await s.files.read(ref.id);
+      if (!ref?.size || ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return false;
+      const quiet = wavHasVoice(await s.files.read(ref.id)) === false;
+      if (quiet) s.log?.info('dictation piece without voice', { bytes: ref.size }); // never the audio
+      return quiet;
     } catch {
-      return undefined;
+      return false;
     }
-  }
-
-  /**
-   * 24.11.2026: a WAV take without speech (shared/voice/voiced.ts – the pause before Stop, a tap, room noise) goes to
-   * no recognizer: one wrote the ChatGPT login's name for such a piece. 01.12.2026: a sound that only rose (a rustle,
-   * a bump) is no speech either; a line of a call, which goes out unread, is held stricter. False when the take holds
-   * speech, or cannot be read.
-   */
-  private voiceless(take: Uint8Array, call: boolean): boolean {
-    const quiet = wavHasVoice(take, call) === false;
-    if (quiet) this.deps.services().log?.info(call ? 'call line without speech' : 'dictation piece without speech', { bytes: take.byteLength }); // never the audio
-    return quiet;
-  }
-
-  /**
-   * 01.12.2026: a text that is only the name of a login's address is the person's word only with clear speech enough
-   * to say it.
-   */
-  private writtenForNobody(text: string, take: Uint8Array): boolean {
-    const s = this.deps.services();
-    let name = 0;
-    try { name = accountNameLetters(text, s.accounts.list()); } catch { return false; }
-    if (!name) return false;
-    const clear = wavClearSpeechMs(take);
-    if (clear === undefined || clear >= name * CLEAR_MS_PER_LETTER) return false;
-    s.log?.info('take dropped: only an account name, no clear speech', { clearMs: Math.round(clear), bytes: take.byteLength }); // never the words
-    return true;
   }
 
   /** Queues the caller's fresh take for the blob clean-up, due after HEARD_TAKE_HOLD_MS (see transcribe). */
@@ -208,10 +182,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const known = this.cached(fileId); // an earlier caller in the queue may have heard it already
     if (known) return known;
     const s = this.deps.services();
-    const take = dictation ? await this.wavTake(fileId) : undefined; // a sent voice recording lands in the chat unread
-    if (take && this.voiceless(take, false)) return '';
     const heard = await this.run({ fileId, ...(dictation?.chatId ? { chatId: dictation.chatId } : {}) }, Boolean(dictation));
-    if (take && this.writtenForNobody(spansFromInline(heard.text).text, take)) return '';
     const text = heard.partial ? `${partialNote(heard.partial)}\n${heard.text}` : heard.text;
     let clean = text;
     try { clean = s.secrets.redact(text); } catch { /* vault locked: the context redacts again before any engine sees it */ }
