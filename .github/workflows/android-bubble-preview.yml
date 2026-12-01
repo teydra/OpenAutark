@@ -1,0 +1,38 @@
+name: Android bubble debug acceptance
+on:
+  push:
+    branches: ['anton/blase-aufgabe']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - shell: pwsh
+        working-directory: apps/desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-fund --no-audit
+      - shell: pwsh
+        run: |
+          "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
+          "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+      - shell: pwsh
+        run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteDebugJavaWithJavac --no-daemon --max-workers=1
+      - name: Run host tests and build debug APK
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-bubble-debug
+          path: apps/android/app/build/outputs/apk/site/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
