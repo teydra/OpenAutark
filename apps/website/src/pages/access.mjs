@@ -88,7 +88,7 @@ ${pageHero({
         <ul>
           <li>read, change and delete any file your user account can, private ones included;</li>
           <li>run any command and install programs;</li>
-          <li>use a browser, and your mouse and keyboard (on Linux with X11 only, on macOS after the Accessibility permission);</li>
+          <li>use a browser, and your mouse and keyboard (on Linux with X11 only);</li>
           <li>on Windows, with ${site.name}’s desktop service, unlock the screen and answer Windows prompts with a password from the catalog;</li>
           <li>use every secret in the catalog on any site, including a saved card, so it can spend money;</li>
           <li>send mail and messages through what you connected, and publish;</li>
@@ -226,7 +226,7 @@ ${pageHero({
           <li><strong>Browser per chat</strong>${st('browser-spaces')}: tested in real windows with a scripted test engine, not with a real model, and not on macOS.</li>
           <li><strong>Providers through a file</strong>${st('providers-file')}: tested with fakes, not against a real provider. API keys and local models have no recorded live run; Gemini CLI, Copilot CLI and Kimi Code have never been seen live.</li>
           <li><strong>Devices and accounts.</strong> Google Calendar has not been tested against a real Google account, email not against a real mailbox, voice not with a real microphone or phone, phone access and linked PCs not on physical devices.</li>
-          <li><strong>macOS.</strong> Agents can use mouse and keyboard only after you allow ${site.name} under System Settings › Privacy &amp; Security › Accessibility. Until ${site.name} has an Apple Developer ID, macOS asks for this permission again after every update. The install steps above are written from what macOS shows for apps that are not notarized, and have not been re-checked on every version.</li>
+          <li><strong>macOS.</strong> Mouse and keyboard control has not been seen running on a real Mac. macOS would let ${site.name} do it only after you allow it under System Settings › Privacy &amp; Security › Accessibility, and until ${site.name} has an Apple Developer ID it asks for this permission again after every update. The install steps above are written from what macOS shows for apps that are not notarized, and have not been re-checked on every version.</li>
           ${release.renamed ? '' : `<li><strong>The rename</strong> ${statusPill('next')}: moving the data folder and replacing the old app is tested in code, and has not yet run through a real update.</li>`}
           <li><strong>Source code.</strong> It is public under Apache-2.0 on <a href="${release.repoUrl}" rel="noopener">GitHub</a>, so you can audit it yourself; nobody outside Teydra Lab has audited it yet.</li>
         </ul>

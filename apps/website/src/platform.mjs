@@ -24,7 +24,7 @@ const facts = {
     title: `Download ${site.name} for macOS`,
     h1: `${site.name} for <em>macOS.</em>`,
     lead: 'One universal app for Apple silicon and Intel. Free, no account. macOS wants a few extra clicks the first time, because the app has no Apple Developer ID yet.',
-    needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Agents can also use mouse and keyboard once you allow Autark under System Settings › Privacy & Security › Accessibility. Until Autark has an Apple Developer ID, macOS asks for this permission again after every update.'],
+    needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.'],
     // Shown only on this page, not in install.mjs: /access shares that file and stays unchanged.
     after: 'After setup, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, they still connect through the meeting server, only slower.',
     check: `shasum -a 256 ${files.macZip}`,

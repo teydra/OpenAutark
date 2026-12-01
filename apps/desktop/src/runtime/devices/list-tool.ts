@@ -26,6 +26,7 @@ import { forwardedHome } from '../tools/placement.ts';
 import { deviceLoad, loadIn, type DeviceLoad } from './load.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { linkQuality, pingLink } from './link-quality.ts';
+import { wakeSafeCaps } from './wake.ts';
 
 /** A connection as the list says it: round trip, slow, a PC's clock offset (its clock minus mine) – the time of the sample left out. */
 function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'> } {
@@ -80,7 +81,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
           const online = thisPc || answered.has(device.id);
           const { security, otherPcs, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
           return {
-            id: device.id, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: device.caps,
+            id: device.id, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: wakeSafeCaps(device.caps),
             ...('runs' in load ? { load } : {}), ...(security ? { security, ...(otherPcs ? { otherPcs } : {}) } : {}),
             ...(device.personId ? { employeeOf: device.personId } : {}),
             ...(thisPc || !online ? {} : linkOf(linkQuality(device.id))),

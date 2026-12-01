@@ -5,6 +5,27 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.27
+
+Masking: the agent's device list shows whether a PC can be woken, not its wake helper's key. Named agent sessions use
+the tool instead of the device-list RPC; an unbound CLI gets the list without the wake key. The person's desktop and
+paired devices can still wake PCs. The runtime also masks its private wake key from the database, before a wake file
+exists.
+
+The own browser keeps a slow payment frame from lifting the masks of other frames. Both browsers mask password and
+payment values they observe, also when a page repeats them in extracted text, console messages or network output.
+The side browser paints over sensitive fields before handing out a screenshot and covers frames it cannot inspect.
+Ambiguous short PIN or CVC matches near a label are masked without naming a secret. Clearly assigned values are still
+masked under their name.
+
+Limits: these masks protect against accidental disclosure, not arbitrary page scripts. Browser eval is not a sandbox;
+values that never reach a recognised field, values not observed before the field goes away, and transformed copies
+may still show. Engine-native file tools that do not pass through Autark's output redactor are not covered. The update
+does not rewrite old transcripts.
+Agent tools: a tool call no longer ends in "ECONNRESET: The socket connection was closed unexpectedly" when Autark is
+busy for a few seconds – such a call never ran. The tool connection on this PC now closes after every reply
+(`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
+
 ## 0.3.26
 
 Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held

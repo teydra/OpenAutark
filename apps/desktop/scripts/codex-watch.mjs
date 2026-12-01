@@ -78,15 +78,15 @@ Until it is listed, sessions run with this version are not resumed natively afte
 It has to show
 
 - [ ] no native shell offered at start, resume, fork and after a restart, with the shell features of \`engines/codex/helper-thread.ts\` off;
-- [ ] code mode as the CLI ships it: no native shell name anywhere in the offered tools;
+- [ ] on every model the CLI lists, direct tools or code mode as it ships: no native shell offered or named in an offer (but for the \`exec\` description's one generic example sentence), none reachable from a code-mode script, and a call of one leaves nothing behind;
 - [ ] the managed tool's output reaches the model and the reply masked;
 - [ ] a native session reference without a mark is refused (resume and fork) before any provider request;
 - [ ] every own write is sealed with the CLI version the app-server names, and the seal still matches after the app-server exited;
 - [ ] resume appends to the same rollout, and after a restart the sealed reference resumes natively with the same guarantees.
 
-The harness of the earlier runs (\`codex-managed-path.yml\`, \`managed-path-readback.mjs\`) is not in this repository: it is
-kept offline on branch \`archived-codex\` (aab5ce98), bound to its old repository and to commit 57eee74, and has to be
-brought up to the current source first.
+The check is the workflow **Codex live check** (\`.github/workflows/codex-live-check.yml\`, \`apps/desktop/scripts/codex-live/\`):
+run it on \`main\` from the Actions tab with \`codex_version\` = \`${version}\`. It takes the head of \`main\` (or the commit
+given as \`product_ref\`) and, after the check, runs its counter-proofs, which must all turn it red.
 
 Then a pull request adds \`'${version}'\` to \`CODEX_VERIFIED\` with the run ID and commit in its comment. A red or missing
 check leaves the list as it is.

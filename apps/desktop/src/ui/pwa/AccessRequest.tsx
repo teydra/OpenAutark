@@ -6,7 +6,8 @@
 // (the page's token was a person's – pwa/person-access.ts) sees their own screen: their access was removed, ask the
 // CEO for a new invite. App.tsx shows it instead of the shell. Its last line keeps two lines' height, empty or holding
 // the reason a code failed, so the centred screen never moves. Inside the iPhone web app (pwa/hosted.ts) it says the
-// phone was removed and "Connect again" forgets the pairing, so the shell's Remote ID screen comes back.
+// phone was removed and "Connect again" forgets the pairing, so the shell's Remote ID screen comes back. On Android,
+// the same revoked-phone screen can switch to another pairing or forget this one through the existing native port.
 // Owns: this screen. Never: the token.
 
 import { useState } from 'preact/hooks';
@@ -14,6 +15,8 @@ import { Button } from '../lib/ui.tsx';
 import { hostedShell } from './hosted.ts';
 import { pairWith } from './install.ts';
 import { joining } from './join.ts';
+import { forgetThisPhone, isAndroidApp } from './native.ts';
+import { phoneCompanies, switchCompany } from './phone-companies.ts';
 import { readPersonMark, removedPersonText } from './person-access.ts';
 
 export function AccessRequest(props: { removed?: boolean }) {
@@ -52,6 +55,8 @@ function ConnectPhone(props: { removed?: boolean }) {
   const [busy, setBusy] = useState(false);
   const digits = code.replace(/\D/g, '');
   const title = props.removed ? 'This phone was removed.' : 'Connect this phone';
+  const recoverCompany = props.removed && isAndroidApp();
+  const alternatives = recoverCompany ? phoneCompanies.value.filter((company) => !company.current) : [];
   const send = async () => {
     if (digits.length !== 6 || busy) return;
     setBusy(true);
@@ -65,8 +70,19 @@ function ConnectPhone(props: { removed?: boolean }) {
     setBusy(false);
   };
   return (
-    <div class="boot boot-note access-request" role="dialog" aria-label={title}>
+    <div class={`boot boot-note access-request${recoverCompany ? ' recover-company' : ''}`} role="dialog" aria-label={title}>
       <p>{title}</p>
+      {alternatives.length > 0 && (
+        <>
+          <p class="muted" id="switch-company-label">Switch to another company</p>
+          <div class="scan-actions" role="group" aria-labelledby="switch-company-label">
+            {alternatives.map((company) => (
+              <Button key={company.id} onClick={() => switchCompany(company.id)}>{company.name}</Button>
+            ))}
+          </div>
+        </>
+      )}
+      {recoverCompany && <Button variant="ghost" onClick={forgetThisPhone}>Forget this company</Button>}
       <p class="muted">The usual way: the Autark app on Android, or the iPhone web app, with My ID from your PC (Settings › Devices). Got a 6-digit code from your PC? Type it here.</p>
       <input class="set-input access-code-input" aria-label="Code from the PC" inputMode="numeric" autoComplete="one-time-code" placeholder="Code" maxLength={7} value={code}
         onInput={(event) => setCode((event.currentTarget as HTMLInputElement).value)}

@@ -24,6 +24,8 @@ import { runSteps, type BatchStep } from './batch.ts';
 import type { BatchOutcome, Mark, PageState, Reviewed, TabInfo } from './states.ts';
 import { takeHeld, withPass, type NavGuard } from './nav-guard.ts';
 
+import { readHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
+
 export type { BatchStep } from './batch.ts';
 export type { BatchOutcome, Mark, PageState, Reviewed, TabInfo } from './states.ts';
 export type { LaunchOptions, Launcher } from './launch.ts';
@@ -175,17 +177,32 @@ export class BrowserService {
     }
   }
 
+  /** Update in-memory field values in all live frames, supplementing input capture. */
+  async refreshHidden(session: Session, page: PageLike): Promise<void> {
+    const frames = page.frames?.() ?? [page];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, 1500); timer.unref?.(); });
+    try {
+      await Promise.race([Promise.all(frames.map(async (frame) => {
+        try { session.hidden.learn(await frame.evaluate?.(readHiddenFieldsScript)); } catch { /* navigated or detached */ }
+      })), late]);
+    } finally { clearTimeout(timer); }
+  }
+
   async extract(agentId: string, input: { tab?: string; css?: string; maxChars?: number; use?: UseContext } = {}): Promise<{ text: string; truncated: boolean; tab: string; url: string; title: string }> {
-    const { page, tab } = await this.tabOf(agentId, input.tab, input.use);
+    const { session, page, tab } = await this.tabOf(agentId, input.tab, input.use);
+    await this.refreshHidden(session, page);
     const max = Math.max(500, Math.min(input.maxChars ?? 30_000, 100_000));
     let raw: string;
     try {
       raw = await page.locator(input.css ?? 'body').first().innerText({ timeout: this.timeout() });
     } catch (error) {
-      throw translateError(error, input.css ? { css: input.css } : undefined);
+      const clean = new Error(session.hidden.redact(error instanceof Error ? error.message : String(error)));
+      throw translateError(clean, input.css ? { css: session.hidden.redact(input.css) } : undefined);
     }
-    const text = raw.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    return { text: text.slice(0, max), truncated: text.length > max, tab, url: page.url(), title: await safeTitle(page) };
+    const text = session.hidden.redact(raw).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    const title = await page.title().catch(() => '');
+    return { text: text.slice(0, max), truncated: text.length > max, tab, url: session.hidden.redact(page.url()), title: session.hidden.redact(title).slice(0, 300) };
   }
 
   async tabs(agentId: string, input: { close?: string; activate?: string; use?: UseContext } = {}): Promise<{ tabs: TabInfo[]; downloads: string[] }> {
@@ -242,7 +259,9 @@ export class BrowserService {
   private async state(session: Session, page: PageLike): Promise<PageState> {
     let snapshot: { text: string; truncated: boolean };
     try { snapshot = await snapshotText(page); } catch (error) { throw translateError(error, undefined); }
-    const text = maskPasswords(snapshot.text, await hiddenValues(page)); // BEFUND §6: card, code and password fields in every frame
+    const values = await hiddenValues(page);
+    session.hidden.learn(values);
+    const text = maskPasswords(snapshot.text, values); // BEFUND §6: card, code and password fields in every frame
     const url = page.url();
     const title = await safeTitle(page);
     session.texts.set(page, text);

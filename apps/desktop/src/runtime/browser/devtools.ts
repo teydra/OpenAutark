@@ -8,6 +8,7 @@
 // Owns: the buffers, the event wiring and those cuts. Never: request interception, header values
 // outside SAFE_HEADERS, or bodies of binary responses.
 
+import { boundedLogRecord, identity, type Scrub } from '../../shared/secrets/hidden-fields.ts';
 import type { PageLike } from './page.ts';
 
 export const CONSOLE_MAX = 200;
@@ -34,21 +35,21 @@ interface ConsoleLike { type(): string; text(): string; location?(): { url?: str
 type Listen = (event: string, listener: (payload: unknown) => void) => unknown;
 
 /** An address without the values of query parameters that look like credentials. */
-export function safeUrl(raw: string): string {
+export function safeUrl(raw: string, max = URL_MAX, scrub: Scrub = identity): string {
   let url: URL;
-  try { url = new URL(raw); } catch { return raw.slice(0, URL_MAX); }
+  try { url = new URL(raw); } catch { return scrub(raw).slice(0, max); }
   for (const key of [...url.searchParams.keys()]) if (SECRET_PARAM.test(key)) url.searchParams.set(key, '…');
   url.hash = '';
   url.username = '';
   url.password = '';
-  return url.href.slice(0, URL_MAX);
+  return scrub(url.href).slice(0, max);
 }
 
-export function safeHeaders(headers: Record<string, string> | undefined): Record<string, string> {
+export function safeHeaders(headers: Record<string, string> | undefined, scrub: Scrub = identity): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers ?? {})) {
     const key = name.toLowerCase();
-    if (SAFE_HEADERS.has(key) && typeof value === 'string') out[key] = key === 'location' ? safeUrl(value) : value.slice(0, 200);
+    if (SAFE_HEADERS.has(key) && typeof value === 'string') out[key] = key === 'location' ? safeUrl(value, URL_MAX, scrub) : scrub(value).slice(0, 200);
   }
   return out;
 }
@@ -73,15 +74,15 @@ export class PageLog {
     on('console', safely((message: ConsoleLike) => {
       if (typeof message?.type !== 'function' || typeof message.text !== 'function') return;
       const where = message.location?.();
-      this.push(this.console, { type: message.type(), text: message.text().slice(0, TEXT_MAX), ...(where?.url ? { source: `${safeUrl(where.url)}${where.lineNumber ? `:${where.lineNumber}` : ''}` } : {}), at: this.now() }, CONSOLE_MAX);
+      this.push(this.console, { type: message.type(), text: boundedLogRecord(message.text()), ...(where?.url ? { source: `${boundedLogRecord(safeUrl(where.url, Infinity))}${where.lineNumber ? `:${where.lineNumber}` : ''}` } : {}), at: this.now() }, CONSOLE_MAX);
     }));
     on('pageerror', safely((error: Error) => {
       if (!error || typeof (error as { message?: unknown }).message !== 'string') return;
-      this.push(this.console, { type: 'error', text: `Uncaught ${error.name || 'Error'}: ${error.message}`.slice(0, TEXT_MAX), at: this.now() }, CONSOLE_MAX);
+      this.push(this.console, { type: 'error', text: boundedLogRecord(`Uncaught ${error.name || 'Error'}: ${error.message}`), at: this.now() }, CONSOLE_MAX);
     }));
     on('request', safely((request: RequestLike) => {
       if (typeof request?.url !== 'function' || typeof request.method !== 'function') return;
-      const entry: NetworkEntry = { id: `r${this.next++}`, method: request.method(), url: safeUrl(request.url()), type: request.resourceType?.() ?? 'other', at: this.now() };
+      const entry: NetworkEntry = { id: `r${this.next++}`, method: request.method(), url: boundedLogRecord(safeUrl(request.url(), Infinity)), type: request.resourceType?.() ?? 'other', at: this.now() };
       this.requests.set(request, entry);
       this.push(this.network, entry, NETWORK_MAX);
     }));
@@ -95,20 +96,22 @@ export class PageLog {
     on('requestfailed', safely((request: RequestLike) => {
       const entry = this.requests.get(request as object);
       if (!entry) return;
-      entry.failure = (request.failure?.()?.errorText ?? 'failed').slice(0, 200);
+      entry.failure = boundedLogRecord(request.failure?.()?.errorText ?? 'failed');
       entry.ms = this.now() - entry.at;
     }));
   }
 
   /** The request's details: method, address, status, harmless headers and (text types) its body, capped. */
-  async details(id: string): Promise<{ entry: NetworkEntry; headers: Record<string, string>; body?: string; bodyCut?: boolean } | undefined> {
-    const entry = this.network.find((candidate) => candidate.id === id);
-    if (!entry) return undefined;
+  async details(id: string, scrub: Scrub = identity): Promise<{ entry: NetworkEntry; headers: Record<string, string>; body?: string; bodyCut?: boolean } | undefined> {
+    const raw = this.network.find((candidate) => candidate.id === id);
+    if (!raw) return undefined;
+    const entry = readableRequest(raw, scrub);
     const response = this.responses.get(id);
-    const headers = safeHeaders(response?.headers?.());
-    if (!response?.text || !TEXTUAL.test(headers['content-type'] ?? '')) return { entry, headers };
+    const rawHeaders = response?.headers?.();
+    const headers = safeHeaders(rawHeaders, scrub);
+    if (!response?.text || !TEXTUAL.test(rawHeaders?.['content-type'] ?? '')) return { entry, headers };
     try {
-      const body = await response.text();
+      const body = scrub(await response.text());
       return { entry, headers, body: body.slice(0, BODY_MAX), bodyCut: body.length > BODY_MAX };
     } catch {
       return { entry, headers, body: '(the body is no longer available)' };
@@ -125,18 +128,22 @@ export class PageLog {
 }
 
 /** Console lines as the agent reads them: newest last, filtered. */
-export function consoleLines(entries: readonly ConsoleEntry[], input: { pattern?: string; errorsOnly?: boolean; limit?: number }): string[] {
+export function consoleLines(entries: readonly ConsoleEntry[], input: { pattern?: string; errorsOnly?: boolean; limit?: number }, scrub: Scrub = identity): string[] {
   const pattern = input.pattern?.trim().toLowerCase();
-  const picked = entries.filter((entry) => (!input.errorsOnly || entry.type === 'error' || entry.type === 'assert')
+  const picked = entries.map((entry) => ({ ...entry, text: scrub(entry.text).slice(0, TEXT_MAX), ...(entry.source ? { source: scrub(entry.source).slice(0, URL_MAX) } : {}) })).filter((entry) => (!input.errorsOnly || entry.type === 'error' || entry.type === 'assert')
     && (!pattern || entry.text.toLowerCase().includes(pattern) || entry.source?.toLowerCase().includes(pattern)));
   return picked.slice(-(input.limit ?? 50)).map((entry) => `[${entry.type}] ${entry.text}${entry.source ? ` (${entry.source})` : ''}`);
 }
 
+function readableRequest(raw: NetworkEntry, scrub: Scrub): NetworkEntry {
+  return { ...raw, url: scrub(raw.url).slice(0, URL_MAX), ...(raw.failure ? { failure: scrub(raw.failure).slice(0, 200) } : {}) };
+}
+
 /** Request lines: "r12 GET 200 https://… (fetch, 120 ms)", newest last, filtered. */
-export function networkLines(entries: readonly NetworkEntry[], input: { urlPattern?: string; failedOnly?: boolean; limit?: number }): string[] {
+export function networkLines(entries: readonly NetworkEntry[], input: { urlPattern?: string; failedOnly?: boolean; limit?: number }, scrub: Scrub = identity): string[] {
   const pattern = input.urlPattern?.trim().toLowerCase();
   const failed = (entry: NetworkEntry) => entry.failure !== undefined || (entry.status ?? 0) >= 400;
-  const picked = entries.filter((entry) => (!input.failedOnly || failed(entry)) && (!pattern || entry.url.toLowerCase().includes(pattern)));
+  const picked = entries.map((entry) => readableRequest(entry, scrub)).filter((entry) => (!input.failedOnly || failed(entry)) && (!pattern || entry.url.toLowerCase().includes(pattern)));
   return picked.slice(-(input.limit ?? 50)).map((entry) => {
     const status = entry.failure ? `failed: ${entry.failure}` : entry.status !== undefined ? String(entry.status) : 'pending';
     return `${entry.id} ${entry.method} ${status} ${entry.url} (${entry.type}${entry.ms !== undefined ? `, ${entry.ms} ms` : ''})`;

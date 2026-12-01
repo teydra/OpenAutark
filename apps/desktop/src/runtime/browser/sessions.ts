@@ -18,6 +18,7 @@ import type { ContextLike, PageLike } from './page.ts';
 import { defaultLauncher, launchError, launchOptions, type Launcher } from './launch.ts';
 import { saveDownload } from './downloads.ts';
 import { PageLog } from './devtools.ts';
+import { HiddenFields, observeHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
 import { asPerson, installGuard, withPass, type GuardState, type NavGuard, type RoutableContext } from './nav-guard.ts';
 
 export interface Session extends GuardState {
@@ -32,6 +33,7 @@ export interface Session extends GuardState {
   texts: WeakMap<PageLike, string>;
   looks: WeakMap<PageLike, { url: string; title: string }>;
   logs: WeakMap<PageLike, PageLog>;
+  hidden: HiddenFields;
   /** The person brought the window onto the screen (Show window): no idle close then. */
   shown?: boolean;
   /** When the browser was last used (touch). */
@@ -242,7 +244,20 @@ export class BrowserSessions {
       throw launchError(message, channel);
     }
     context.setDefaultTimeout(this.deps.actionTimeoutMs ?? 10_000);
-    const session: Session = { agentId, context, ids: new WeakMap(), nextTab: 1, downloads: [], texts: new WeakMap(), looks: new WeakMap(), logs: new WeakMap(), usedAt: Date.now() };
+    const session: Session = { agentId, context, ids: new WeakMap(), nextTab: 1, downloads: [], texts: new WeakMap(), looks: new WeakMap(), logs: new WeakMap(), hidden: new HiddenFields(), usedAt: Date.now() };
+    if (context.exposeBinding && context.addInitScript) {
+      const binding = '__wfObserveHiddenFields';
+      try {
+        await context.exposeBinding(binding, (_source, values) => session.hidden.learn(values));
+        const script = observeHiddenFieldsScript('(values) => { void globalThis.' + binding + '(values).catch(() => {}); }');
+        await context.addInitScript(script);
+        // Persistent contexts may already have a document open.
+        for (const page of context.pages()) {
+          const frames = page.frames?.() ?? [page];
+          for (const frame of frames) void frame.evaluate?.(script).catch(() => {});
+        }
+      } catch { /* reads still sample current fields */ }
+    }
     await profileHooks.get(this.deps.paths)?.opened(session).catch(() => undefined);
     context.on('close', () => this.drop(session, 'closed'));
     context.on('page', (page) => { this.track(session, page); this.changed(agentId); });

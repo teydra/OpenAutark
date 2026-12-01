@@ -208,7 +208,7 @@ await out('facts.json', JSON.stringify({
   price: { app: 'free', account: 'none', aiUsage: 'billed by your own AI providers' },
   platforms: {
     windows: { ...rel.windows, page: `${site.url}/download/windows/`, status: 'current', signed: 'Authenticode, Open Source Developer Meral Anna Hees', arch: 'x64' },
-    macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'ad hoc, not notarized', arch: 'universal', computerControl: true, selfUpdate: 'built, never run on a real Mac' },
+    macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'ad hoc, not notarized', arch: 'universal', selfUpdate: 'built, never run on a real Mac' },
     linux: { ...rel.linux, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
     android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'by the PC Remote ID through the meeting server, end-to-end encrypted' },
     iphone: { page: `${site.url}/download/iphone/`, app: `${appUrl}/`, status: 'web app on the Home Screen, shows the user\'s PC interface', minIos: 17, appStore: false, phoneControl: false, connects: 'by the PC Remote ID through the meeting server, end-to-end encrypted' },

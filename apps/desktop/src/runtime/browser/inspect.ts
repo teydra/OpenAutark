@@ -30,16 +30,20 @@ export async function find(browser: BrowserService, key: string, input: { tab?: 
 
 export async function consoleOf(browser: BrowserService, key: string, input: { tab?: string; pattern?: string; errorsOnly?: boolean; limit?: number; use?: UseContext }) {
   const { session, page, tab } = await browser.tabOf(key, input.tab, input.use);
-  const lines = consoleLines(session.logs.get(page)?.console ?? [], input);
-  return { tab, url: page.url(), lines };
+  await browser.refreshHidden(session, page);
+  return { tab, url: session.hidden.redact(page.url()), lines: consoleLines(session.logs.get(page)?.console ?? [], input, session.hidden.redact) };
 }
 
 export async function networkOf(browser: BrowserService, key: string, input: { tab?: string; urlPattern?: string; failedOnly?: boolean; limit?: number; requestId?: string; use?: UseContext }) {
   const { session, page, tab } = await browser.tabOf(key, input.tab, input.use);
   const log = session.logs.get(page);
-  if (!input.requestId) return { tab, url: page.url(), lines: networkLines(log?.network ?? [], input) };
-  const details = await log?.details(input.requestId);
-  if (!details) throw new WorkforceError('not_found', `No request ${input.requestId} in this tab's log. List requests with browser.network.`);
+  await browser.refreshHidden(session, page);
+  const redact = session.hidden.redact;
+  if (!input.requestId) {
+    return { tab, url: redact(page.url()), lines: networkLines(log?.network ?? [], input, redact) };
+  }
+  const details = await log?.details(input.requestId, redact);
+  if (!details) throw new WorkforceError('not_found', `No request ${redact(input.requestId)} in this tab's log. List requests with browser.network.`);
   const { entry, headers, body, bodyCut } = details;
   const lines = [
     `${entry.id} ${entry.method} ${entry.failure ? `failed: ${entry.failure}` : entry.status ?? 'pending'} ${entry.url} (${entry.type})`,
@@ -47,7 +51,7 @@ export async function networkOf(browser: BrowserService, key: string, input: { t
     '(other headers are not shown)',
     ...(body !== undefined ? ['---', body, ...(bodyCut ? ['… (body cut)'] : [])] : []),
   ];
-  return { tab, url: page.url(), lines };
+  return { tab, url: redact(page.url()), lines };
 }
 
 export async function evaluate(browser: BrowserService, key: string, input: { tab?: string; expression: string; use?: UseContext }) {

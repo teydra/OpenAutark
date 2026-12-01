@@ -93,6 +93,7 @@ import { createApps } from '../apps/index.ts'; // connectors: MCP servers and ma
 import { DeviceIdentity } from '../devices/identity.ts';
 import { DeviceMesh } from '../devices/mesh.ts';
 import { deviceLoad } from '../devices/load.ts';
+import { readWakePrivateKey } from '../devices/wake.ts';
 import { MediaService } from '../media/service.ts';
 import { withMediaHook } from '../media/hook.ts';
 import { createDecisionHub } from './decisions.ts';
@@ -176,7 +177,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
   await secrets.init();
   // 28.11.2026: this runtime's owner token, every company's runtime.json token and wake key on this PC are masked like stored values (secrets/runtime-values.ts)
-  secrets.maskRuntimeValues({ dataDir: paths.data, companies: host.app.companies, launchToken: options.launchToken });
+  secrets.maskRuntimeValues({ dataDir: paths.data, companies: host.app.companies, launchToken: options.launchToken, readWakePrivateKey: () => readWakePrivateKey(db) });
   s.secrets = secrets;
   // B-044: the vault's metadata files (secrets/files.ts): missing ones written, disk edits of name/purpose taken over. Stop step 'secret files'.
   s.secretFiles = new SecretFiles({ dataDir: paths.data, vault: secrets, clock, log, bus, root: s.rootWatcher });
