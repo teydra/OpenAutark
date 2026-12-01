@@ -64,6 +64,13 @@ export interface LedgerOptions {
 }
 
 export class ContextLedgerService implements ContextLedger {
+  private readonly trimDeferrals = new Map<string, number>();
+
+  private deferTrim(agentId: string, reason: string): void {
+    const consecutive = (this.trimDeferrals.get(agentId) ?? 0) + 1;
+    this.trimDeferrals.set(agentId, consecutive);
+    this.s.log.info('ledger trim deferred', { agentId, reason, consecutive });
+  }
   private readonly options: LedgerOptions;
   private storeCache: LedgerStore | undefined;
   private captureCache: LedgerCapture | undefined;
@@ -246,14 +253,25 @@ export class ContextLedgerService implements ContextLedger {
     if (!path) return undefined;
     const current = trimFence(db);
     return readTrimRows(db, path, agentId, conversationId).then((rows) => {
-      if (!rows || !current()) return null;
+      if (!rows) { this.deferTrim(agentId, 'reader_busy'); return null; }
+      if (!current()) { this.deferTrim(agentId, 'fence_changed'); return null; }
+      let reported = false;
+      const checked = (accept = false) => {
+        const valid = current();
+        if (!valid && !reported) { reported = true; this.deferTrim(agentId, 'fence_changed'); }
+        if (valid && accept) this.trimDeferrals.delete(agentId);
+        return valid;
+      };
       const turns = this.turns(agentId, conversationId);
       return {
-        current,
+        current: checked,
         need: this.rebuildNeed(rows.changed),
         view: this.renderView(agentId, conversationId, rows.view, rows.journal),
         lines: rows.lines.map((row) => this.item(row, turns)),
       };
+    }).catch((error: unknown) => {
+      this.deferTrim(agentId, 'reader_error');
+      throw error;
     });
   }
 

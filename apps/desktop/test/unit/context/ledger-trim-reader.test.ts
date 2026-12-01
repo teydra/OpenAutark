@@ -24,9 +24,10 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
              ('ag', 'main', 'm1', 'message', NULL, 3, 0, 8, 'message', 'keep', 'keep', NULL),
              ('ag', 'main', 'a3', 'assistant', 'run', 4, 0, 9, 'old', 'hidden', 'keep', NULL);
     `);
+    const events: Array<{ agentId: string; reason: string; consecutive: number }> = [];
     const services = {
       db, chats: { message: () => undefined }, secrets: { redact: (text: string) => text.replace(/sk-testsecret/g, 'secret://test') },
-      log: { warn: () => assert.fail('view rendering should not fail') },
+      log: { warn: () => assert.fail('view rendering should not fail'), info: (_event: string, data: typeof events[number]) => events.push(data) },
     } as unknown as RuntimeServices;
     const ledger = new ContextLedgerService({ services: () => services });
 
@@ -35,10 +36,15 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
     const read = ledger.prepareTrim('ag', 'main');
     assert.ok(read);
     assert.equal(await ledger.prepareTrim('ag', 'main'), null, 'do not start a parallel wide read');
+    assert.equal(await ledger.prepareTrim('ag', 'main'), null);
+    assert.deepEqual(events.slice(0, 2), [
+      { agentId: 'ag', reason: 'reader_busy', consecutive: 1 },
+      { agentId: 'ag', reason: 'reader_busy', consecutive: 2 },
+    ]);
     const snapshot = await read;
     assert.ok(yielded);
     assert.ok(snapshot);
-    assert.ok(snapshot.current());
+    assert.ok(snapshot.current(true));
     assert.deepEqual(snapshot.view, ledger.view('ag', 'main'));
     assert.deepEqual(snapshot.lines, ledger.lines('ag', 'main', { visibleOnly: true }));
     assert.deepEqual(snapshot.need, ledger.needsRebuild('ag', 'main'));
@@ -49,14 +55,23 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
     const stale = ledger.prepareTrim('ag', 'main');
     db.run("UPDATE context_items SET state = 'hidden' WHERE item_id = 't1'");
     assert.equal(await stale, null, 'no pre-Forget snapshot can be used after the runtime writes');
+    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'fence_changed', consecutive: 1 });
     assert.equal(snapshot.current(), false);
 
     const refreshed = await ledger.prepareTrim('ag', 'main');
     assert.ok(refreshed);
-    assert.ok(refreshed.current());
+    assert.ok(refreshed.current(true));
+    const competing = ledger.prepareTrim('ag', 'main');
+    assert.equal(await ledger.prepareTrim('ag', 'main'), null);
+    await competing;
     const peer = new Db(file);
     try { peer.run("DELETE FROM context_items WHERE item_id = 'a2'"); } finally { peer.close(); }
     assert.equal(refreshed.current(), false, 'also reject a snapshot after a different connection commits');
+    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'fence_changed', consecutive: 2 });
+    const count = events.length;
+    assert.equal(refreshed.current(), false);
+    assert.equal(events.length, count, 'a stale snapshot is counted once');
   } finally { db.close(); temp.cleanup(); }
 });
+
 

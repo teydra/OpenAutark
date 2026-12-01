@@ -38,7 +38,7 @@ export interface TrimReplay {
   lines: LedgerItem[];
   need?: RebuildNeed;
   /** Check again before using this view if the caller has yielded to other runtime work. */
-  current(): boolean;
+  current(accept?: boolean): boolean;
 }
 
 export interface ContextLedger {
