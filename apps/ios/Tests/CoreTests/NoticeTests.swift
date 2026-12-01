@@ -84,7 +84,7 @@ final class NoticePlanTests: XCTestCase {
         let one = shown(steps1)
         XCTAssertEqual(one.tag, "due")
         XCTAssertEqual(one.title, "Due: Call the tax office", "one to-do keeps its own text")
-        XCTAssertEqual(one.url, "/#/day")
+        XCTAssertEqual(one.url, "/#/tasks", "My day is gone; a Due notice opens Tasks as on the PC")
         XCTAssertEqual(one.due, DueData(items: ["Call the tax office"], stamp: 100))
         XCTAssertEqual(steps1.last, .closeLater(tag: "due", stamp: 100, afterMs: 6_000))
         let two = shown(NoticePlan.plan(PushPayload(title: "Due: Recording", tag: "todo:t2", kind: "todo"), open: [open(one)], now: 200))
@@ -114,7 +114,7 @@ final class NoticePlanTests: XCTestCase {
         XCTAssertEqual(back.tag, "due")
         XCTAssertEqual(back.due, DueData(items: ["Call"], stamp: 42))
         XCTAssertEqual(back.id, "d1")
-        XCTAssertEqual(back.url, "/#/day")
+        XCTAssertEqual(back.url, "/#/tasks")
         XCTAssertEqual(content.userInfo["buttons"] as? [String], ["Now", "Later"])
         let chat = shown(NoticePlan.plan(PushPayload(title: "A", tag: "chat:c1", id: "m2"), open: [OpenNotice(tag: "chat:c1", title: "A", body: "", id: "m1", count: 3)], now: 1))
         let chatBack = OpenNotice(tag: "chat:c1", title: "A", body: "", userInfo: chat.userInfo)
@@ -141,7 +141,9 @@ final class NoticePlanTests: XCTestCase {
 
     func testARouteIsOnlyEverAHashRouteOfThePage() {
         XCTAssertEqual(NoticeRoute.hash(of: "/#/chat/c1"), "#/chat/c1")
-        XCTAssertEqual(NoticeRoute.hash(of: "/#/day"), "#/day")
+        XCTAssertEqual(NoticeRoute.hash(of: "/#/tasks"), "#/tasks")
+        XCTAssertEqual(NoticeRoute.hash(of: "/#/day"), "#/tasks", "a notice an older version left on screen opens Tasks")
+        XCTAssertEqual(NoticeRoute.hash(of: "/#/daytime"), "#/daytime", "only the exact old route moves")
         XCTAssertNil(NoticeRoute.hash(of: "/"))
         XCTAssertNil(NoticeRoute.hash(of: nil))
         XCTAssertNil(NoticeRoute.hash(of: "https://evil.example/#javascript:alert(1)"))

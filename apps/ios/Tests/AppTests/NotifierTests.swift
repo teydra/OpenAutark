@@ -66,7 +66,7 @@ final class NotifierTests: XCTestCase {
     func testADueNoticeClosesWhenItsOwnTimerEndsAndNotWhenAnOlderOneDoes() {
         let center = FakeCenter()
         let notifier = Notifier(center: center)
-        let due = NoticeContent(title: "Due: Call", body: "", tag: "due", url: "/#/day", id: nil, count: nil, ids: [], silent: false, ring: false,
+        let due = NoticeContent(title: "Due: Call", body: "", tag: "due", url: "/#/tasks", id: nil, count: nil, ids: [], silent: false, ring: false,
                                 due: DueData(items: ["Call"], stamp: 5), buttons: [], ask: false, badge: 1)
         notifier.apply([.show(due), .closeLater(tag: "due", stamp: 4, afterMs: 50)]) // the timer of an older Due notice
         Thread.sleep(forTimeInterval: 0.4)
