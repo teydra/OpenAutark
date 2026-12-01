@@ -139,7 +139,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
 
   /**
    * 24.11.2026: a WAV take without voice (shared/voice/voiced.ts – the pause before Stop, a tap, room noise) goes to no
-   * recognizer: one wrote the ChatGPT login's name ("Colearning Salzburg") for such a piece. False when it holds voice,
+   * recognizer: one wrote the ChatGPT login's name ("Muster Werkstatt") for such a piece. False when it holds voice,
    * is no WAV (a compressed piece: the page checked it before encoding) or cannot be read – then it is heard as before.
    */
   private async voiceless(fileId: string): Promise<boolean> {
