@@ -21,8 +21,7 @@
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
-// quietly, without calls.end. A call that ended at the PC without this device ending it (its connection dropped: told by
-// the row, or asked with calls.live once the connection is back, resync) ends the chat and says to call again.
+// quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
 // add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
 // Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
 // holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
@@ -37,7 +36,7 @@
 import { HUMAN_ID } from '../ids.ts';
 import { callMember, callRecord, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, sentencesDone, speakable, spokenMeta } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lostCalls, noLineOut, sentencesDone, speakable, spokenMeta } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -120,22 +119,10 @@ export class VoiceSessions {
     if (chat) this.end(chat);
   }
 
-  /**
-   * The connection to the PC is back. A call that ended while it was away never told this page (the row's update went
-   * by), so the page would keep showing it with its timer (S9 finding 1.12.2026): every chat whose call no longer runs
-   * ends here and says why. A chat with words still on their way stays – its line names the call it lands in.
-   */
+  /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
   async resync(): Promise<void> {
-    const quiet = (chat: Chat) => this.noLineOut(chat) && !(this.transcribing && chat === this.chats[0]);
-    const asked = this.chats.filter((chat) => chat.callId !== undefined && quiet(chat)).map((chat) => ({ chat, callId: chat.callId }));
-    if (!asked.length) return;
-    const live = await this.deps.rpc.call('calls.live').catch(() => undefined);
-    if (!live) return; // not known: nothing ends on a guess
-    for (const { chat, callId } of asked) {
-      if (!this.chats.includes(chat) || chat.callId !== callId || !quiet(chat) || live.calls.some((call) => call.callId === callId)) continue;
-      chat.callId = undefined;
-      this.end(chat, CALL_LOST);
-    }
+    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]);
+    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet)) { chat.callId = undefined; this.end(chat, CALL_LOST); }
   }
 
   /** Ends every chat (the page hid, the microphone failed, a dictation takes the microphone). */
@@ -284,9 +271,8 @@ export class VoiceSessions {
     const record = chat?.callId ? callRecord(message) : undefined;
     if (chat && record && record.id === chat.callId && chat.holder) {
       if (this.outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
-      // The call this device holds ended at the PC without this device ending it (its connection dropped, the PC
-      // restarted). With a line on its way the chat stays: the runtime answers that line with the device's new call.
-      if (record.endedAt !== undefined && this.noLineOut(chat)) { chat.callId = undefined; this.end(chat, CALL_LOST); return; }
+      // Ended at the PC, not by this device. With a line on its way the chat stays: the runtime answers it with a new call.
+      if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, CALL_LOST); return; }
     }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.authorId === HUMAN_ID && message.kind !== 'status' && message.meta.call?.id === chat.callId) { this.personSaid(chat, message); return; }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) this.remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)
@@ -310,8 +296,6 @@ export class VoiceSessions {
   private outOf(chat: Chat, record: CallRecord): boolean {
     return chat.joined ? record.endedAt !== undefined : !callMember(record, chat.holder!);
   }
-
-  private noLineOut(chat: Chat): boolean { return !chat.out && !chat.pending; }
 
   /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
   private otherReads(chat: Chat): boolean {
