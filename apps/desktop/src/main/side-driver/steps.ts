@@ -15,6 +15,7 @@ import type { PointerAction } from '../../shared/model/pointers.ts';
 import { SideError } from './cdp.ts';
 import { dialogAnswer, keyEvents, parseKey } from './keys.ts';
 import type { SideTab } from './tab.ts';
+import { CHECK, EDITABLE, FOCUSED_EDITABLE, SELECT, SELECT_ALL, SET_VALUE } from './field-scripts.ts';
 
 export interface StepContext {
   tab: SideTab;
@@ -66,8 +67,11 @@ async function viewport(ctx: StepContext): Promise<{ width: number; height: numb
 /** The node's visible center (scrolled into view first), with its smaller side for the motion; null when it has no box. */
 async function center(ctx: StepContext, node: Node): Promise<{ x: number; y: number; size: number } | null> {
   const cdp = ctx.tab.cdp;
-  await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backendNodeId }).catch(() =>
-    cdp.callOn(node.objectId, 'function () { const el = this.nodeType === 1 ? this : this.parentElement; if (el) el.scrollIntoView({ block: "center", inline: "center" }); }').catch(() => {}));
+  inTime(ctx);
+  await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backendNodeId }).catch(() => {
+    inTime(ctx);
+    return cdp.callOn(node.objectId, 'function () { const el = this.nodeType === 1 ? this : this.parentElement; if (el) el.scrollIntoView({ block: "center", inline: "center" }); }').catch(() => {});
+  });
   const out = await cdp.send('DOM.getContentQuads', { backendNodeId: node.backendNodeId }).catch(() => ({ quads: [] })) as { quads?: number[][] };
   const view = await viewport(ctx);
   let best: { x: number; y: number; size: number } | null = null;
@@ -91,7 +95,7 @@ async function mouse(ctx: StepContext, params: Record<string, unknown>): Promise
 }
 
 /** The pointer glides (or jumps) from the agent's last position to `to`, as real mouse moves at their times. */
-async function moveTo(ctx: StepContext, to: Point, size: number, action: PointerAction, ref?: string): Promise<void> {
+async function moveTo(ctx: StepContext, to: Point, size: number, action: PointerAction, ref?: string, beforeMove?: () => void): Promise<void> {
   let from: Point | undefined = ctx.tab.cursors.get(ctx.agentId);
   if (!from) { const view = await viewport(ctx); from = { x: view.width * 0.62, y: view.height * 0.58 }; } // a first move comes from inside the page
   const path = planMotion(from, to, { style: ctx.style, targetSize: Math.max(4, size), seed: freshSeed(from, to), ...(ctx.style === 'human' ? { pace: resolvePace('side-browser', ctx.pace) } : {}) });
@@ -105,9 +109,10 @@ async function moveTo(ctx: StepContext, to: Point, size: number, action: Pointer
     const wait = start + step.t - ctx.now();
     if (wait > 0) await ctx.sleep(wait);
     inTime(ctx);
+    beforeMove?.();
     void mouse(ctx, { type: 'mouseMoved', x: step.x, y: step.y, button: 'none', buttons: 0 }).catch(() => {});
+    ctx.tab.cursors.set(ctx.agentId, { x: step.x, y: step.y });
   }
-  ctx.tab.cursors.set(ctx.agentId, { x: to.x, y: to.y });
 }
 
 /** fb_1m7mtty0aszywt5y0 (17.11.2026): a point inside the node, `x`/`y` CSS px from its top-left (an image CAPTCHA's tile, a
@@ -190,17 +195,21 @@ async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
   };
   ctx.tab.agentDrag(true);
   try {
-    await moveTo(ctx, from.point, from.size, 'drag', step.ref);
+    const noPerson = () => {
+      if (personCame()) throw new SideError('The person used this tab on the way to the drag start, so nothing was pressed – wait a moment, then try again.', { personActive: true });
+    };
+    await moveTo(ctx, from.point, from.size, 'drag', step.ref, noPerson);
     const pace = resolvePace('side-browser', ctx.pace);
     const held = ctx.style === 'human'
       ? planDrag(from.point, to.point, { seed: freshSeed(from.point, to.point), pace, targetSize: Math.max(4, to.size) })
       : planMotion(from.point, to.point, { style: 'glide', correct: false });
     const dwell = dwellMs(ctx.style, freshSeed(from.point, to.point));
     if (dwell) await ctx.sleep(dwell);
-    if (personCame()) throw new SideError('The person used this tab on the way to the drag start, so nothing was pressed – wait a moment, then try again.', { personActive: true });
+    noPerson();
     inTime(ctx);
     await mouse(ctx, { type: 'mousePressed', x: from.point.x, y: from.point.y, button: 'left', buttons: 1, clickCount: 1 });
     down = true;
+    ctx.tab.cursors.set(ctx.agentId, at);
     ctx.moved(held, 'drag', step.ref);
     const start = ctx.now();
     for (const move of held) {
@@ -208,6 +217,7 @@ async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
       if (personCame()) break;
       inTime(ctx);
       at = { x: move.x, y: move.y };
+      ctx.tab.cursors.set(ctx.agentId, at);
       void mouse(ctx, { type: 'mouseMoved', x: at.x, y: at.y, button: 'left', buttons: 1 }).catch(() => {}); // in order, like moveTo: the release below is processed after them
     }
     if (!personCame()) await ctx.sleep(DRAG_SETTLE_MS); // the hand rests on the target; a last report of the person arrives
@@ -229,48 +239,8 @@ async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
     throw new SideError(person ? text : `${text} (${(error instanceof Error ? error.message : String(error)).slice(0, 60)})`, person ? { personActive: true } : {});
   } finally {
     ctx.tab.agentDrag(false);
-    ctx.tab.cursors.set(ctx.agentId, { x: at.x, y: at.y });
   }
 }
-
-const EDITABLE = `function () {
-  const t = this, tag = t.tagName;
-  const editable = (tag === 'INPUT' && !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden)$/i.test(t.type)) || tag === 'TEXTAREA' || t.isContentEditable === true;
-  return { editable, disabled: Boolean(t.disabled), readonly: Boolean(t.readOnly), direct: tag === 'INPUT' && /^(date|time|datetime-local|month|week)$/i.test(t.type) };
-}`;
-const SELECT_ALL = `function () {
-  if (this.isContentEditable) { const r = document.createRange(); r.selectNodeContents(this); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; }
-  try { this.select(); } catch { try { this.setSelectionRange(0, String(this.value || '').length); } catch {} }
-}`;
-const SET_VALUE = `function (v) { this.value = v; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return this.value === v; }`;
-const SELECT = `function (wanted) {
-  if (!(this instanceof HTMLSelectElement)) return { error: 'not-select' };
-  if (this.disabled) return { error: 'disabled' };
-  const low = wanted.map((w) => w.trim().toLowerCase());
-  const hit = (o) => wanted.includes(o.value) || low.includes(o.label.trim().toLowerCase()) || low.includes((o.textContent || '').trim().toLowerCase());
-  const picked = [];
-  for (const o of this.options) {
-    const yes = hit(o) && !o.disabled && (this.multiple || picked.length === 0);
-    if (this.multiple || yes) o.selected = yes;
-    if (yes) picked.push(o.label || o.value);
-  }
-  if (!picked.length) return { error: 'no-option', options: [...this.options].slice(0, 15).map((o) => o.label || o.value) };
-  this.dispatchEvent(new Event('input', { bubbles: true }));
-  this.dispatchEvent(new Event('change', { bubbles: true }));
-  return { picked };
-}`;
-const CHECK = `function (want) {
-  const el = this, native = el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio');
-  const role = el.getAttribute && el.getAttribute('role');
-  if (!native && !['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio'].includes(role)) return { error: 'not-checkbox' };
-  const state = () => (native ? el.checked : el.getAttribute('aria-checked') === 'true');
-  if (native ? el.disabled : el.getAttribute('aria-disabled') === 'true') return { error: 'disabled' };
-  if (state() === want) return { ok: true };
-  if (native && el.type === 'radio' && !want) return { error: 'radio' };
-  if (!native) return { click: true };
-  el.click();
-  return { ok: state() === want };
-}`;
 
 /** fb_1m7mtty0aszywt5y0: `type` into an element that is no text field (a custom combobox, a date picker's parts, a
  *  canvas editor) clicks it like a person and types real key presses into whatever took the focus. True: a text field. */
@@ -286,26 +256,21 @@ async function focusForTyping(ctx: StepContext, ref: string): Promise<boolean> {
   return false;
 }
 
-/** Whether the page's focused element takes inserted text (an input, a textarea, an editable region). */
-const FOCUSED_EDITABLE = `(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
-  if (!el) return false; const tag = el.tagName;
-  return (tag === 'INPUT' && !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden|date|time|datetime-local|month|week)$/i.test(el.type)) || tag === 'TEXTAREA' || el.isContentEditable === true; })()`;
-
 /**
  * Types `text` as real key presses, one character after the other (a character no key names goes as its text). A long
  * text (up to 20,000 characters, each at least two round trips to the page) can outlast the call: it stops in time and
- * says how many characters stay typed – never the text itself, which may be a secret.
+ * says how many characters were sent – never the text itself, which may be a secret.
  */
 async function typeKeys(ctx: StepContext, text: string): Promise<void> {
   let typed = 0;
   for (const ch of text) {
-    if (ctx.now() >= ctx.until) throw new SideError(`The time for one call was up after ${typed} of ${[...text].length} characters; those stay typed. Send only the rest, from character ${typed + 1} on.`);
-    typed += 1;
+    if (ctx.now() >= ctx.until) throw new SideError(`The time for one call was up after sending ${typed} of ${[...text].length} characters. Verify what the page took before sending any more; the next unsent character is ${typed + 1}.`);
     ctx.tab.agentKey();
     const plan = ch === ' ' ? parseKey('Space') : ch === '\n' ? parseKey('Enter') : parseKey(ch);
-    if (plan) { for (const event of keyEvents(plan)) await ctx.tab.cdp.send('Input.dispatchKeyEvent', event); continue; }
+    if (plan) { for (const event of keyEvents(plan)) await ctx.tab.cdp.send('Input.dispatchKeyEvent', event); typed += 1; continue; }
     await ctx.tab.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch, unmodifiedText: ch });
     await ctx.tab.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
+    typed += 1;
     if (ctx.style !== 'instant') await ctx.sleep(12);
   }
 }
@@ -318,6 +283,7 @@ async function focus(ctx: StepContext, ref: string): Promise<{ node: Node; direc
   if (info.disabled || info.readonly) throw new SideError(`The text field ${ref} is ${info.disabled ? 'disabled' : 'read-only'}.`);
   const box = await center(ctx, node);
   if (box) await moveTo(ctx, box, box.size, 'type', ref);
+  inTime(ctx);
   await ctx.tab.cdp.send('DOM.focus', { backendNodeId: node.backendNodeId });
   return { node, direct: info.direct };
 }
@@ -334,7 +300,21 @@ async function press(ctx: StepContext, key: string): Promise<void> {
     tab.dialog = undefined;
     return;
   }
-  for (const event of keyEvents(plan)) { tab.agentKey(); await tab.cdp.send('Input.dispatchKeyEvent', event); }
+  const held = new Map<unknown, number>();
+  let expired = false;
+  for (const event of keyEvents(plan)) {
+    const count = held.get(event.key) ?? 0;
+    if (event.type === 'keyUp') {
+      if (!count) continue;
+      held.set(event.key, count - 1);
+    } else {
+      if (ctx.now() >= ctx.until) { expired = true; continue; }
+      held.set(event.key, count + 1);
+    }
+    tab.agentKey();
+    await tab.cdp.send('Input.dispatchKeyEvent', event);
+  }
+  if (expired) throw new SideError(LATE);
 }
 
 async function history(ctx: StepContext, delta: -1 | 1): Promise<void> {
@@ -347,6 +327,7 @@ async function history(ctx: StepContext, delta: -1 | 1): Promise<void> {
 
 /** Runs one step; throws SideError with the sentence when it cannot. */
 export async function runStep(ctx: StepContext, step: SideActStep): Promise<void> {
+  inTime(ctx);
   const tab = ctx.tab;
   if (tab.dialog && step.action !== 'press') throw new SideError(`A ${tab.dialog.type} dialog is open (${JSON.stringify(tab.dialog.message).slice(0, 120)}) – press Enter to accept or Escape to dismiss it.`);
   const cdp = tab.cdp;
@@ -383,7 +364,11 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
       return;
     }
     case 'press':
-      if (step.ref && !tab.dialog) { const node = await resolve(ctx, step.ref); await cdp.send('DOM.focus', { backendNodeId: node.backendNodeId }).catch(() => {}); }
+      if (step.ref && !tab.dialog) {
+        const node = await resolve(ctx, step.ref);
+        inTime(ctx);
+        await cdp.send('DOM.focus', { backendNodeId: node.backendNodeId }).catch(() => {});
+      }
       await press(ctx, step.key!);
       return;
     case 'select': {

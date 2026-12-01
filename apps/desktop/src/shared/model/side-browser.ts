@@ -117,6 +117,8 @@ export interface SideBrowserResult {
   changes?: string;
   /** How many steps of an act ran (all on success). */
   done?: number;
+  /** The next step did not finish, but already began and may have had effects. */
+  partial?: boolean;
   /** act: stopped before step `done + 1` because its time was up (SIDE_ACT_BUDGET_MS); the steps after `done` never started. */
   timeUp?: boolean;
   image?: { data: string; mime: string; width: number; height: number };

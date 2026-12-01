@@ -122,7 +122,7 @@ async function runSteps(browser: BrowserService, places: Places, ctx: ToolContex
     return {
       ...text(pageText(ctx, place, page, result.changes ?? result.text ?? '', head)),
       ...(done === 0 && !result.ok ? { isError: true } : {}),
-      effect: outside ? { status: done === steps.length || sent(done) ? 'unknown' : 'failed' } : undefined, structured: { url: page.url, tab: page.tab, done, total: steps.length, ...(result.timeUp ? { timeUp: true } : {}) },
+      effect: outside ? { status: done === steps.length || sent(done + (result.partial ? 1 : 0)) ? 'unknown' : 'failed' } : undefined, structured: { url: page.url, tab: page.tab, done, total: steps.length, ...(result.timeUp ? { timeUp: true } : {}) },
     };
   }
   const outcome: BatchOutcome = await browser.batch(ctx.agent.id, {
