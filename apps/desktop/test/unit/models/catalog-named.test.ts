@@ -85,7 +85,7 @@ test('embeddings: the value names the connection, listed or not', () => {
   const accounts = [account('acc_1', 'compatible'), account('deepinfra', 'compatible')];
   const services = (value: string) => ({
     catalog: { list: () => [] }, accounts: { list: () => accounts },
-    settings: { get: () => ({ routing: routing({ embeddings: value }) }) },
+    settings: { get: () => ({ routing: routing({ embeddings: value, allowPaidFallback: true }) }) },
   }) as never;
   assert.equal((embeddingChoice(services('deepinfra:unknown-vectors'), false) as { accountId: string }).accountId, 'deepinfra');
   assert.equal((embeddingChoice(services('compatible:unknown-vectors'), false) as { accountId: string }).accountId, 'acc_1', 'an older value: the first of that provider');

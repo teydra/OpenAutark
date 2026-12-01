@@ -212,6 +212,7 @@ test('a brain on an engine runner reports what each attempt used', async () => {
   const used: unknown[] = [];
   const engine = { async run() { return { text: 'x', stop: 'done', usage: { inputTokens: 3, outputTokens: 1 } }; } } as unknown as Engine;
   const runner = createEngineRunner({
+    settings: { get: () => ({ routing: { allowPaidFallback: true } }) } as never, // scripted fake engine
     engines: { get: () => engine } as never,
     router: { route: async () => ({ modelId: 'p:m', engine: 'compatible', accountId: 'acc', effort: 'low', category: 'cheap-chat', reason: 't', by: 'rules', alternatives: [] }) } as never,
     accounts: { get: () => ({ id: 'acc', provider: 'p', auth: 'api_key' }), markLimited() {}, markUnavailable() {}, updateLimits() {} } as never,

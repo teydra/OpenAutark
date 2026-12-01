@@ -167,7 +167,7 @@ test('through the runner, on the only account: the timed-out call fails alone an
     await h.catalog.refresh({ force: true });
     let calls = 0;
     const engines = { get: () => ({ run: async () => (++calls === 1 ? first : { text: '{"ok":true}', stop: 'done', structured: { ok: true } }) }) } as unknown as EngineRegistry;
-    const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
+    const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, settings: h.settings, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
     return { h, runner, calls: () => calls };
   };
   const timedOut = await world({ text: '', stop: 'error', error: { code: 'timeout', message: 'Codex did not open the session in time.' } });

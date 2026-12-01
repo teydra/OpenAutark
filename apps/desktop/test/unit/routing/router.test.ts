@@ -175,10 +175,8 @@ test('policy bounds and mode tiers are never exceeded silently', async () => {
   const h = await standardSetup();
   const capped = await h.router.route(request({ agent: agent('ag_1', { modelPolicy: { ceilingTier: 'small' } }), mode: mode('video-animation') }));
   assert.equal(h.catalog.get(capped.modelId)!.tier, 'small');
-  await assert.rejects(
-    h.router.route(request({ agent: agent('ag_1', { name: 'Editor', modelPolicy: { ceilingTier: 'small' } }), mode: video })),
-    (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /model policy of Editor/.test(error.message),
-  );
+  const belowPreference = await h.router.route(request({ agent: agent('ag_1', { name: 'Editor', modelPolicy: { ceilingTier: 'small' } }), mode: video }));
+  assert.equal(h.catalog.get(belowPreference.modelId)!.tier, 'small', 'the policy ceiling holds; mode minimum is a preference');
   // "−1" priors mean never: Haiku is not a harness model even when it is the only small one allowed.
   const harness = await h.router.route(request({ mode: mode('harness-self-modification', { minTier: 'frontier' }) }));
   assert.equal(h.catalog.get(harness.modelId)!.tier, 'frontier');

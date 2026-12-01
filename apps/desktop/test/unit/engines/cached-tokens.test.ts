@@ -139,6 +139,7 @@ test('the structured runner hands the engine\'s cached figure to its answer and 
   const engine = { run: async (_input: EngineTurnInput) => ({ text: '', structured: { tool: 'done', args: '{}' }, stop: 'done' as const, usage: { inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 } }) } as unknown as Engine;
   const booked: unknown[] = [];
   const runner = createEngineRunner({
+    settings: { get: () => ({ routing: { allowPaidFallback: true } }) } as never, // scripted fake engine
     engines: { get: () => engine } as never, clock: f.services.clock, paths: { temp: tmpdir() } as never,
     router: { route: async (_request: RouteRequest) => ({ modelId: 'p:m', engine: 'compatible', accountId: 'acc', effort: 'low', category: 'cheap-chat', reason: '', by: 'rules', alternatives: [] }) } as never,
     accounts: { get: () => ({ id: 'acc' }), updateLimits: () => {}, markLimited: () => {}, markUnavailable: () => false } as never,

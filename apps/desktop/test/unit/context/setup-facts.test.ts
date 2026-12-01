@@ -117,7 +117,7 @@ test('the manager sees which models answer decisions and search by meaning, by n
   assert.ok(!status(f).split('\n').find((line) => line.startsWith('- Decisions:'))!.includes('auto'), status(f));
 
   const typed = setup({ accounts: [account('acc_ts', { provider: 'decision-api', label: 'TypeSafe', auth: 'api_key' })] });
-  typed.settings.routing = { ...typed.settings.routing, decision: 'acc_ts:jev-1', embeddings: 'off' };
+  typed.settings.routing = { ...typed.settings.routing, decision: 'acc_ts:jev-1', embeddings: 'off', allowPaidFallback: true };
   assert.ok(status(typed).includes('- Decisions: jev-1 on TypeSafe (a decision model) · Search by meaning: off'), status(typed));
 
   // A long case (labels up to 40 characters, a gone pin, a hosted search model) keeps the pointer to settings.json.

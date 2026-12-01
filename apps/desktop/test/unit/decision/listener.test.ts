@@ -107,6 +107,7 @@ test('createListener: without allowPaid no pay-per-use account listens – one t
 
 test('listenOptions: paid accounts only when Settings allow the spill-over or nothing free listens; no listener → NO_LISTENER', async () => {
   const mixed = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash'], ollama: ['voxtral-mini-3b'] } });
+  mixed.h.settings.update({ routing: { allowPaidFallback: false } });
   const options = listenOptions({ accounts: mixed.h.accounts, catalog: mixed.h.catalog, settings: mixed.h.settings });
   assert.deepEqual(options.models.map((model) => model.id).sort(), ['ollama:voxtral-mini-3b', 'openrouter:google/gemini-3.8-flash']);
   assert.deepEqual(options.paid.map((entry) => entry.id), ['acc_openrouter']);
@@ -116,6 +117,7 @@ test('listenOptions: paid accounts only when Settings allow the spill-over or no
   assert.equal(listenOptions({ accounts: mixed.h.accounts, catalog: mixed.h.catalog, settings: mixed.h.settings }).mayPay, true);
 
   const paidOnly = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash'] } });
+  paidOnly.h.settings.update({ routing: { allowPaidFallback: false } });
   const only = listenOptions({ accounts: paidOnly.h.accounts, catalog: paidOnly.h.catalog, settings: paidOnly.h.settings });
   assert.equal(only.free, false);
   assert.equal(only.mayPay, false);
