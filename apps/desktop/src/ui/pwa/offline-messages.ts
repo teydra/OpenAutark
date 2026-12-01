@@ -21,7 +21,9 @@ export function recentChats(previous: readonly string[], chat: string): string[]
 export const offlineOptIn = signal<{ on: boolean; secure: boolean } | null>(null);
 export const offlineTopics = signal<readonly string[]>([]);
 export const restoredChats = signal<ReadonlyMap<string, Copy>>(new Map());
-export const offlineAllowed = () => session.value?.offlineMessages === 'yes' && secure.value && can('messages.offlineList');
+export const offlineAllowed = () => session.value?.offlineMessages === 'yes' && secure.value && can('messages.offlineList') && accountOf(session.value) !== null;
+/** This PC was asked and names no account (an older one): the chat works, the offline copy stays off. */
+export const offlineNeedsNewerPC = () => checkedPhoneSession.value && accountOf(session.value) === null;
 
 let checkedAccount: string | null = null;
 let generation = 0;

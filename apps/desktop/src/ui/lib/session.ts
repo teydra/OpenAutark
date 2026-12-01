@@ -35,14 +35,16 @@ function isSessionInfo(value: unknown): value is SessionInfo {
 /**
  * Asks the runtime who this connection is. An answer that is not a session – an error answer too – sets the conservative
  * default (null); a call the connection lost ('unavailable') keeps the last answer and rejects (store.loadAll then records
- * the error and keeps its data).
+ * the error and keeps its data). On a phone or browser "no session" wipes what this device keeps (pwa/local-wipe.ts
+ * checkAccount), so there only a PC that refuses the question or does not know it says so; any other fault rejects too.
  */
+const NO_SESSION = new Set<string>(['not_found', 'forbidden', 'bad_request']);
 export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>): Promise<SessionInfo | null> {
   let info: unknown;
   try {
     info = await call('session.info');
   } catch (error) {
-    if (!(error instanceof RpcError) || error.code === 'unavailable') throw error;
+    if (!(error instanceof RpcError) || error.code === 'unavailable' || (platform !== 'desktop' && !NO_SESSION.has(error.code))) throw error;
     info = null;
   }
   session.value = isSessionInfo(info) ? info : null;

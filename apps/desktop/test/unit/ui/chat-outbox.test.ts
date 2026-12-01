@@ -230,3 +230,35 @@ test('a late send rejection after account erasure cannot revive the old draft or
     assert.equal([...memory.values()].some((value) => (value as { conversationId?: string }).conversationId === ch), false);
   } finally { rpc.call = previous; }
 });
+
+for (const again of [false, true]) {
+  test(`a late connection failure after a wipe puts nothing into the outbox (${again ? 'Send again' : 'first send'})`, async () => {
+    const ch = again ? 'ch_late_again' : 'ch_late_first';
+    const inOutbox = () => [...memory.values()].some((value) => (value as { conversationId?: string }).conversationId === ch);
+    rpc.status.value = 'open';
+    checkedPhoneSession.value = true;
+    systemInfo.value = { deviceId: 'pc_home' } as NonNullable<typeof systemInfo.value>; // the wipe of the test before emptied it
+    if (again) {
+      mode = 'refused';
+      await sendDraft({ conversationId: ch, body: 'wiped', level: 'normal', mentions: () => [] });
+    }
+    let fail!: (error: Error) => void;
+    const previous = rpc.call;
+    rpc.call = ((method: string, params: unknown) => method === 'messages.send' ?
+      new Promise((_, reject) => { fail = reject; }) : (previous as Function)(method, params)) as typeof rpc.call;
+    try {
+      const line = pendingSends.peek().find((item) => item.conversationId === ch);
+      const sending = again ? resendPending(line!.clientId) : sendDraft({ conversationId: ch, body: 'wiped', level: 'normal', mentions: () => [] });
+      await new Promise((resolve) => setImmediate(resolve)); // Send again first asks which PC this is
+      forgetMemory();
+      fail(new RpcError({ code: 'unavailable', message: LOST_TEXT })); // the kind of failure that holds a line
+      assert.equal(await sending, false);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(inOutbox(), false);
+      assert.equal(pendingSends.peek().some((item) => item.conversationId === ch), false);
+      mode = 'store';
+    } finally { rpc.call = previous; }
+    await reconnect();
+    assert.equal(storedFor(ch), 0, 'the next connection has nothing to send');
+  });
+}

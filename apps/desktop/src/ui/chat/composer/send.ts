@@ -19,7 +19,7 @@
 import { effect } from '@preact/signals';
 import { platform } from '../../lib/platform.ts';
 import { checkedPhoneSession, phoneContentEpoch } from '../../pwa/phone-session-gate.ts';
-import { pageStoreReady } from '../../pwa/idb.ts';
+import { pageSendReady } from '../../pwa/idb.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { MessageLevel } from '../../../shared/model/chat.ts';
 import { connectionFailure, rpc } from '../../lib/rpc.ts';
@@ -72,7 +72,7 @@ const waitsForPC = (error: unknown, auto: boolean): boolean =>
 export async function sendDraft(send: DraftSend & { clientId?: string }): Promise<boolean> {
   const { conversationId, level } = send;
   const clientId = send.clientId ?? newId('req');
-  if (platform !== 'desktop' && typeof window !== 'undefined' && !pageStoreReady()) {
+  if (platform !== 'desktop' && typeof window !== 'undefined' && !pageSendReady()) {
     removePending(clientId);
     toastError(new Error('Verify this phone’s account before sending.'), 'Not sent yet');
     return false;

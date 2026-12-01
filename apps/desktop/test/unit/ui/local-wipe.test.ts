@@ -6,9 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ACCOUNT_KEY, checkedPhoneSession, REMOVED_WIPED_TEXT, accountOf, checkAccount, keptKeys, wipeLocalData } from '../../../src/ui/pwa/local-wipe.ts';
+import { readDraft, writeDraft } from '../../../src/ui/blocks/host.ts';
+import { ACCOUNT_KEY, checkedPhoneSession, REMOVED_WIPED_TEXT, accountOf, checkAccount, forgetMemory, keptKeys, wipeLocalData } from '../../../src/ui/pwa/local-wipe.ts';
 import type { WipeDeps, WipeStorage } from '../../../src/ui/pwa/local-wipe.ts';
-import { WIPE_KEY, offlineStorageReady, storePairedToken } from '../../../src/ui/pwa/wipe-marker.ts';
+import { WIPE_KEY, memoryOnly, offlineStorageReady, storePairedToken } from '../../../src/ui/pwa/wipe-marker.ts';
 import { loaded, cachedAt } from '../../../src/ui/lib/store.ts';
 import { watchOfflineCopy } from '../../../src/ui/pwa/offline-cache.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
@@ -188,6 +189,144 @@ test('pagehide and a pending timer cannot write with account verification suspen
     Reflect.deleteProperty(globalThis, 'document');
   }
 });
+
+test('a PC that names no account wipes once, binds to the token and never opens the storage', async () => {
+  const unnamed = [null, { kind: 'person' as const }, { kind: 'person' as const, person: { id: '', name: 'A', title: '', scopes: {} as never } }];
+  for (const info of unnamed) {
+    const { deps, storage, idb, sent } = fake();
+    storage.removeItem('wf.revoked');
+    storage.setItem(ACCOUNT_KEY, 'owner');
+    storage.setItem('wf.draft.msg_1', '"half an answer"');
+    let memory = 0;
+    const forget = () => { memory++; return false; };
+    assert.equal(accountOf(info), null);
+    assert.equal(await checkAccount(info, deps, forget, 'mark-a'), true);
+    assert.equal(idb.size, 0);
+    assert.deepEqual(sent, [{ t: 'offline.drop', reason: 'account' }]);
+    assert.equal(storage.getItem('wf.draft.msg_1'), null);
+    assert.equal(storage.getItem('wf.token'), 'v', 'the pairing stays');
+    assert.equal(offlineStorageReady(storage), false);
+    assert.equal(memoryOnly(storage), true);
+    assert.equal(await checkAccount(info, deps, forget, 'mark-a'), false, 'the same token: memory and settings stay');
+    assert.deepEqual([memory, sent.length], [1, 1]);
+    assert.equal(await checkAccount(info, deps, forget, 'mark-b'), true, 'another token is another account');
+    assert.deepEqual([memory, sent.length], [2, 2]);
+    assert.equal(await checkAccount({ kind: 'device' }, deps, forget, 'mark-b'), true, 'an updated PC: adopted only after a wipe');
+    assert.deepEqual([memory, sent.length], [3, 3]);
+    assert.equal(offlineStorageReady(storage), true);
+    assert.equal(memoryOnly(storage), false);
+  }
+});
+
+test('no account and no token, or a wipe that fails: neither opens the connection', async () => {
+  const { deps, storage, idb } = fake();
+  storage.removeItem('wf.revoked');
+  storage.setItem(ACCOUNT_KEY, 'owner');
+  await assert.rejects(checkAccount(null, deps, () => false, ''), /could not be verified/);
+  assert.equal(idb.size, 4);
+  deps.clear = async () => { throw new Error('transaction aborted'); };
+  await assert.rejects(checkAccount(null, deps, () => false, 'mark-a'), /transaction aborted/);
+  assert.equal(memoryOnly(storage), false);
+  assert.equal(offlineStorageReady(storage), false);
+});
+
+test('another tab switched the stored account: this page still empties its own memory', async () => {
+  const { deps, storage, idb } = fake();
+  let memory = 0;
+  const forget = () => { memory++; return false; };
+  await checkAccount({ kind: 'device' }, deps, forget);
+  const before = memory;
+  storage.setItem(ACCOUNT_KEY, 'person:per_b'); // the other tab wiped, adopted and already keeps the new account's data
+  idb.set('chat-out:new', {});
+  await checkAccount({ kind: 'person', person: { id: 'per_b', name: 'B', title: '', scopes: {} as never } }, deps, forget);
+  assert.equal(memory, before + 1);
+  assert.equal(idb.has('chat-out:new'), true, 'the new account keeps its own data');
+});
+
+test('a widget\'s input stays in this page while the PC names no account, and goes with a wipe', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const { storage } = fake();
+  storage.removeItem('wf.revoked');
+  storage.setItem(ACCOUNT_KEY, 'unnamed:mark-a');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  try {
+    writeDraft('msg_1', 'half an answer');
+    assert.equal(readDraft('msg_1'), 'half an answer');
+    assert.equal(storage.getItem('wf.draft.msg_1'), null);
+    forgetMemory();
+    assert.equal(readDraft('msg_1'), undefined);
+    storage.setItem(ACCOUNT_KEY, 'owner');
+    writeDraft('msg_1', 'kept');
+    assert.equal(storage.getItem('wf.draft.msg_1'), '"kept"');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+for (const reason of ['removed', 'account'] as const) {
+  test(`Android wipe (${reason}): no offline.dropped in time keeps the debt, the retry asks anew and only its own receipt settles it`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const flush = async () => { for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+    const agent = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'AutarkAndroid/test' } });
+    const drops: Array<{ request: number; reason: string }> = [];
+    const port = { onmessage: (_event: { data: unknown }) => {}, postMessage: (json: string) => { const msg = JSON.parse(json); if (msg.t === 'offline.drop') drops.push(msg); }, close() {}, start() {} };
+    const receipt = (request: number) => port.onmessage({ data: { t: 'offline.dropped', request, ok: true } });
+    adoptPort(port as unknown as MessagePort);
+    const { deps, storage, idb } = fake();
+    storage.setItem(ACCOUNT_KEY, 'person:per_old');
+    deps.native = wipeNativeCopy;
+    let done = false;
+    let stop = () => {};
+    rpc.refused.value = null;
+    // a removal retries by itself (watchOfflineCopy); an account switch when loadAll asks again
+    const account = () => checkAccount({ kind: 'device' }, deps, () => false).then(() => { done = true; }, () => undefined);
+    try {
+      if (reason === 'removed') {
+        stop = watchOfflineCopy({ retryMs: 5000, forget: () => wipeLocalData('removed', deps).then(() => { done = true; }) });
+        rpc.refused.value = 4403;
+      } else void account();
+      await flush();
+      assert.equal(drops.length, 1);
+      t.mock.timers.tick(3499);
+      await flush();
+      receipt(drops[0].request + 100);
+      t.mock.timers.tick(1);
+      await flush();
+      assert.equal(done, false);
+      assert.equal(storage.getItem(WIPE_KEY), reason, 'the wipe is still owed');
+      assert.equal(offlineStorageReady(storage), false);
+      assert.equal(idb.size, 0, 'the page\'s own store went at once');
+      receipt(drops[0].request); // too late: its request was given up
+      await flush();
+      assert.equal(storage.getItem(WIPE_KEY), reason);
+
+      if (reason === 'removed') t.mock.timers.tick(5000);
+      else void account();
+      await flush();
+      assert.equal(drops.length, 2, 'asked again');
+      assert.notEqual(drops[1].request, drops[0].request);
+      assert.equal(drops[1].reason, reason);
+      receipt(drops[0].request);
+      await flush();
+      assert.equal(done, false, 'the first request\'s receipt does not settle the second');
+      receipt(drops[1].request);
+      await flush();
+      assert.equal(done, true);
+      assert.equal(storage.getItem(WIPE_KEY), null);
+      t.mock.timers.tick(60_000);
+      await flush();
+      assert.equal(drops.length, 2, 'settled: never asked a third time');
+    } finally {
+      stop();
+      rpc.refused.value = null;
+      resetNativePort();
+      if (agent) Object.defineProperty(globalThis, 'navigator', agent);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+    }
+  });
+}
 
 test('a native post is not an acknowledgement; ignore another request and reject native errors', async () => {
   const agent = Object.getOwnPropertyDescriptor(globalThis, 'navigator');

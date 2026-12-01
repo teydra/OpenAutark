@@ -7,7 +7,8 @@
 // Android app's encrypted copy of recent messages ({t:'offline.drop'}). The account switch also empties what memory
 // still holds of the old account: drafts, loaded lines and lines waiting to be sent – with a notice when there were any.
 // Unsent text goes only here: the Forget dialog says it before (MainActivity.confirmForget), the removed screen after.
-// Owns: the wipe and the account mark ('wf.account': 'owner' or 'person:<id>', never a token). Never: decides when the
+// Owns: the wipe and the account mark ('wf.account': 'owner', 'person:<id>' or, where the PC names no account,
+// 'unnamed:<fingerprint of the token>', never a token). Never: decides when the
 // phone was removed or forgotten, or wipes another company's origin.
 
 import { batch, signal } from '@preact/signals';
@@ -19,7 +20,8 @@ import { accounts, activity, agents, archivedAgents, cachedAt, conversations, lo
 import { calendarWindow } from '../lib/day-store.ts';
 import { idbClear } from './idb.ts';
 import { wipeNativeCopy } from './native-wipe.ts';
-import { ACCOUNT_KEY, WIPE_KEY, offlineStorageReady } from './wipe-marker.ts';
+import { connectionMark } from '../lib/rpc-token.ts';
+import { ACCOUNT_KEY, UNNAMED_ACCOUNT, WIPE_KEY, offlineStorageReady } from './wipe-marker.ts';
 import { setPageWipe } from './idb.ts';
 export { ACCOUNT_KEY } from './wipe-marker.ts';
 
@@ -32,6 +34,9 @@ export const removedWipeConfirmed = signal(false);
 
 /** The removed screen's line (AccessRequest.tsx): what went with the removal, so nothing unsent goes unsaid. */
 export const REMOVED_WIPED_TEXT = 'Messages not sent yet, drafts and the saved copy were deleted from this phone.';
+
+/** The notice when unsent text could not be matched to this connection's account (another one, or none to compare). */
+const UNSENT_DELETED = 'What was not sent yet could not be matched to the account this phone is connected with, so it was deleted here.';
 
 /** The few Storage members used (localStorage in the app, a fake in tests). */
 export interface WipeStorage {
@@ -89,7 +94,7 @@ export async function wipeLocalData(reason: WipeReason, deps: WipeDeps = DEFAULT
 /** The account a session's data belongs to: a person by id, else the owner (the owner's PC window or paired phone). */
 export function accountOf(info: Pick<SessionInfo, 'kind' | 'person'> | null): string | null {
   if (!info) return null;
-  if (info.kind === 'person') return info.person?.id ? `person:${info.person.id}` : null;
+  if (info.kind === 'person') return typeof info.person?.id === 'string' && info.person.id ? `person:${info.person.id}` : null;
   return 'owner';
 }
 
@@ -131,20 +136,34 @@ export function serializeWipe<T>(job: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** Missing/unknown identity is not proof of an empty origin. Clean it before a first adoption. */
-export async function checkAccount(info: Pick<SessionInfo, 'kind' | 'person'> | null, deps: WipeDeps = DEFAULTS, memory: () => boolean = forgetMemory): Promise<boolean> {
-  const account = accountOf(info);
-  if (!account) throw new Error('Account could not be verified');
+/** The account this page's memory was last checked for – another tab may have switched the stored mark since. */
+let memoryAccount: string | null = null;
+
+/**
+ * Missing/unknown identity is not proof of an empty origin. Clean it before a first adoption. A PC that names no account
+ * (an older one) still chats: once everything kept here is wiped, the mark is this connection's token (`device`), which
+ * keeps the storage closed (wipe-marker.ts memoryOnly). Without a token nothing tells two accounts apart: refused.
+ */
+export async function checkAccount(
+  info: Pick<SessionInfo, 'kind' | 'person'> | null, deps: WipeDeps = DEFAULTS, memory: () => boolean = forgetMemory, device: string = connectionMark(),
+): Promise<boolean> {
+  const named = accountOf(info);
+  if (!named && !device) throw new Error('Account could not be verified');
+  const account = named ?? UNNAMED_ACCOUNT + device;
   const storage = deps.storage();
   if (!storage) throw new Error('Account storage unavailable');
   const before = storage.getItem(ACCOUNT_KEY);
   const pending = storage.getItem(WIPE_KEY);
-  if (before === account && pending === null && storage.getItem('wf.revoked') === null) return false;
+  const kept = before === account && pending === null && storage.getItem('wf.revoked') === null;
+  if (kept && (memoryAccount ?? account) === account) { memoryAccount = account; return false; }
   const hadUnsent = memory();
-  // Preserve a fresh pairing token while settling an older removal debt.
-  await wipeLocalData('account', deps);
-  storage.setItem(ACCOUNT_KEY, account);
-  if (hadUnsent) pushToast({ title: 'Unsent messages deleted', body: 'This phone now belongs to another account; what the previous one had not sent yet was deleted here.', tone: 'info' }, 8000);
+  if (!kept) {
+    // Preserve a fresh pairing token while settling an older removal debt.
+    await wipeLocalData('account', deps);
+    storage.setItem(ACCOUNT_KEY, account);
+  }
+  memoryAccount = account;
+  if (hadUnsent) pushToast({ title: 'Unsent messages deleted', body: UNSENT_DELETED, tone: 'info' }, 8000);
   return before !== null || pending !== null;
 }
 

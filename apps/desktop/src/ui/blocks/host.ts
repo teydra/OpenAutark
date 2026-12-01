@@ -6,6 +6,8 @@
 import { signal } from '@preact/signals';
 import { rpc } from '../lib/rpc.ts';
 import { openExternal, platform } from '../lib/platform.ts';
+import { onPhoneContentInvalidated } from '../pwa/phone-session-gate.ts';
+import { memoryOnly } from '../pwa/wipe-marker.ts';
 
 export { platform };
 
@@ -76,16 +78,21 @@ export function wfTokens(): Record<string, string> {
 
 // ------------------------------------------------------------------ local drafts ("never lose input")
 
+/** Where the PC names no account nothing is kept on the device (pwa/wipe-marker.ts memoryOnly): input stays in this page. */
+const pageDrafts = new Map<string, string>();
+onPhoneContentInvalidated(() => pageDrafts.clear());
+
 export function readDraft<T>(key: string): T | undefined {
   try {
-    const raw = localStorage.getItem(`wf.draft.${key}`);
+    const raw = memoryOnly(localStorage) ? pageDrafts.get(key) : localStorage.getItem(`wf.draft.${key}`);
     return raw ? (JSON.parse(raw) as T) : undefined;
   } catch { return undefined; }
 }
 
 export function writeDraft(key: string, value: unknown): void {
   try {
-    if (value === undefined) localStorage.removeItem(`wf.draft.${key}`);
+    if (value === undefined) { pageDrafts.delete(key); localStorage.removeItem(`wf.draft.${key}`); }
+    else if (memoryOnly(localStorage)) pageDrafts.set(key, JSON.stringify(value));
     else localStorage.setItem(`wf.draft.${key}`, JSON.stringify(value));
   } catch { /* storage may be full or blocked; drafts are a convenience */ }
 }

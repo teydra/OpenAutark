@@ -6,14 +6,20 @@
 // keeps a take after it was sent, retaken or discarded.
 
 import { platform } from '../lib/platform.ts';
-import { offlineStorageReady } from './wipe-marker.ts';
+import { memoryOnly, offlineStorageReady } from './wipe-marker.ts';
 
 let wiping = false;
 let epoch = 0;
 export function setPageWipe(active: boolean): void { wiping = active; if (active) epoch++; }
+const steady = (): boolean => !wiping && !/(?:^#|&)(?:token|pair)=/.test(typeof location === 'undefined' ? '' : location.hash);
 export function pageStoreReady(): boolean {
   if (platform === 'desktop') return true;
-  try { return !wiping && !/(?:^#|&)(?:token|pair)=/.test(typeof location === 'undefined' ? '' : location.hash) && offlineStorageReady(localStorage); } catch { return false; }
+  try { return steady() && offlineStorageReady(localStorage); } catch { return false; }
+}
+/** A line may go or wait here: kept on this device – or, where the PC names no account, in this page's memory only. */
+export function pageSendReady(): boolean {
+  if (pageStoreReady()) return true;
+  try { return steady() && memoryOnly(localStorage); } catch { return false; }
 }
 
 const DB_NAME = 'workforce-pwa';
