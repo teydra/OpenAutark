@@ -15,6 +15,7 @@ import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { UNTRUSTED } from '../../../src/runtime/calendar/agent-view.ts';
+import { MICROSOFT_PERSON_WAY } from '../../../src/runtime/calendar/sources/microsoft/index.ts';
 import { at, DAY, MIN, world } from './fixture.ts';
 
 const MS: CalendarSource = { id: 'cal_ms', ownerId: HUMAN_ID, kind: 'microsoft', label: 'Outlook', visible: true, writable: true, status: 'ok' };
@@ -211,18 +212,17 @@ test('calendar.list who by e-mail address: busy from the person\'s calendar (nev
   assert.match((await w.call('calendar.list', { who: 'bob' })).text, /bob is no person or room/);
 });
 
-test('calendar.connect microsoft: not configured says the ICS way; configured gives the sign-in link; list shows microsoft and writable', async () => {
+test('calendar.connect microsoft: an agent starts no sign-in – the person connects and agrees in the app; list shows microsoft and writable', async () => {
   const w = setup();
   const list = await w.call('calendar.connect', { action: 'list' });
   assert.deepEqual(list.data!.microsoft, { configured: true, connected: true, sourceId: 'cal_ms' });
   assert.deepEqual((list.data!.sources as Array<{ id: string; writable: boolean }>).map((source) => [source.id, source.writable]), [['cal_ms', true], ['cal_ics', false]]);
-  const link = await w.call('calendar.connect', { action: 'microsoft' });
-  assert.deepEqual(link.data, { ok: true, link: 'https://login.microsoftonline.com/x', note: 'I send this link to the person; the calendar appears once they confirm.' });
-  (w.s as { calendarSources: CalendarSources }).calendarSources.microsoft = () => ({ configured: false, connected: false });
-  const off = await w.call('calendar.connect', { action: 'microsoft' });
-  assert.equal(off.error, true);
-  assert.match(off.text, /published ICS address.* add_ics takes it\.$/);
-  assert.equal(w.log.signIns, 1);
+  const way = await w.call('calendar.connect', { action: 'microsoft' });
+  assert.equal(way.error, true);
+  assert.ok(way.text.includes(MICROSOFT_PERSON_WAY), way.text);
+  assert.match(MICROSOFT_PERSON_WAY, /Settings › Calendar › Connect Outlook \/ Microsoft 365.*agree/);
+  assert.match(MICROSOFT_PERSON_WAY, /add_ics/);
+  assert.equal(w.log.signIns, 0);
 });
 
 test('calendar.connect caldav: the app password only as a secret:// handle, resolved for the agent and never shown', async () => {

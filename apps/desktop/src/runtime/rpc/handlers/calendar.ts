@@ -173,7 +173,9 @@ export function register(table: HandlerTable): void {
 
   table.add('calendar.connectMicrosoft', (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['clientId']);
+    onlyKeys(o, ['agreed', 'clientId']);
+    // No Outlook sign-in without the person's agreement in the app (what Autark and its agents may do with it).
+    if (o.agreed !== true) bad('agreed', 'true, after the person agreed in the Outlook dialog');
     const clientId = optText(o, 'clientId', { max: 80 })?.trim();
     if (clientId !== undefined && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(clientId)) bad('clientId', 'a Microsoft app (client) id, a GUID');
     return sourcesOf(ctx).connectMicrosoft(clientId || undefined);

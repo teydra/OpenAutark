@@ -1,9 +1,10 @@
 // Builds the app into ./app with esbuild (one bundle per process).
 //   node scripts/build.mjs            all targets
-//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui, hosted)
+//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, calendaruninstall, ui, hosted)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs
+//   app/calendar-uninstall.mjs  app/ui/**
 
 import { build } from 'esbuild';
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -60,6 +61,8 @@ const targets = {
   }),
   // 19.11.2026: the wake helper – Autark.exe run as Node (ELECTRON_RUN_AS_NODE) while the app is closed (main/sleeper.ts).
   sleeper: () => build({ ...common, entryPoints: ['src/runtime/devices/sleeper-main.ts'], outfile: 'app/sleeper.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
+  // 01.12.2026: the uninstaller's removal of connected calendars – Autark.exe run as Node (assets/installer.nsh).
+  calendaruninstall: () => build({ ...common, entryPoints: ['src/runtime/calendar/uninstall-main.ts'], outfile: 'app/calendar-uninstall.mjs', platform: 'node', format: 'esm', target: 'node24' }),
   ui: async () => {
     const app = await build({
       ...common,

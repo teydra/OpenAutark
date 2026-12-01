@@ -7,7 +7,8 @@
 // into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud and other CalDAV): creates an appointment or
 // meeting (the calendar sends the invitations and makes the Teams/Meet link), changes or cancels one the person
 // organizes, answers an invitation. The person's own work block stays a to-do with a time (tasks.add), moved or removed
-// with tasks.update. calendar.connect lists, adds, syncs or removes connected calendars (ICS, Google, Microsoft, CalDAV).
+// with tasks.update. calendar.connect lists, adds, syncs or removes connected calendars (ICS, Google, CalDAV; Outlook
+// the person connects in the app, where they agree first).
 // Times in the person's zone (tools/builtin/util.ts parseWhen).
 // Owns: these tool definitions. Never: touches the calendar's rows or an outside calendar itself (the sources service does),
 // shows a password or an address of a calendar.
@@ -24,7 +25,7 @@ import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '.
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
-import { MICROSOFT_ICS_WAY } from '../../calendar/sources/microsoft/index.ts';
+import { MICROSOFT_PERSON_WAY } from '../../calendar/sources/microsoft/index.ts';
 import { authorName, clip, defineTool, internal, parseWhen, readChat } from './util.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -120,19 +121,19 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
 
 /**
  * The person's connected calendars (ICS addresses, Google, Microsoft, CalDAV), set up by the agent: list them, add an ICS
- * address (Google's "secret address in iCal format" works too), remove one, sync now, start the Google or Microsoft
- * sign-in – its link goes to the person, who confirms in the browser –, or connect a CalDAV account with an app password
- * that comes as a secret:// handle (resolved here, never shown, never in a result or the action's summary). Never shows an
- * address or token. 'google' / 'microsoft' without a client of their own answer with the ICS way (GOOGLE_ICS_WAY,
- * MICROSOFT_ICS_WAY).
+ * address (Google's "secret address in iCal format" works too), remove one, sync now, start the Google sign-in – its
+ * link goes to the person, who confirms in the browser –, or connect a CalDAV account with an app password that comes as
+ * a secret:// handle (resolved here, never shown, never in a result or the action's summary). Never shows an address or
+ * token. 'google' without a client of the person's own answers with the ICS way (GOOGLE_ICS_WAY); 'microsoft' starts no
+ * sign-in: the person agrees in the app first (MICROSOFT_PERSON_WAY).
  */
 const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav'; url?: string; label?: string; sourceId?: string; room?: string; address?: string; password?: string; server?: string; user?: string }>({
   name: 'calendar.connect',
-  description: "Lists, adds, syncs or removes the person's and the rooms' connected calendars; once added, a calendar shows on the Tasks page and calendar.list reads it (calendar.meeting writes into the ones that can). Which way: Outlook.com / Microsoft 365 / Teams – 'microsoft' (a sign-in link for the person), else the calendar's published ICS address; iCloud (an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org – 'caldav'; Google – 'google' (a sign-in link) when this app has the person's own Google client, else the secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in – the person's pane or their Chrome; anything else – add_ics with its https ICS address (read only).",
+  description: "Lists, adds, syncs or removes the person's and the rooms' connected calendars; once added, a calendar shows on the Tasks page and calendar.list reads it (calendar.meeting writes into the ones that can). Which way: Outlook.com / Microsoft 365 / Teams – the person connects it in Settings › Calendar and agrees there ('microsoft' says the way), or add_ics with its published ICS address (read only); iCloud (an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org – 'caldav'; Google – 'google' (a sign-in link) when this app has the person's own Google client, else the secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in – the person's pane or their Chrome; anything else – add_ics with its https ICS address (read only).",
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav'], description: "list (also room ids; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
+      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav'], description: "list (also room ids; microsoft/google: configured, connected), add_ics, remove, sync, google: a sign-in link for the person when this app can sign in there (list shows configured), microsoft: how the person connects Outlook, or caldav: connect an account by address and app password." },
       url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address and Outlook's published one work." },
       label: { type: 'string', maxLength: 80 }, sourceId: { type: 'string', maxLength: 100, description: 'For remove or sync; sync without it: all.' },
       room: { type: 'string', minLength: 1, maxLength: 80, description: 'The room it belongs to.' },
@@ -172,9 +173,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         case 'google':
           if (!sources.google().configured) return failure(`${GOOGLE_ICS_WAY} add_ics takes it.`);
           return json({ ok: true, link: (await sources.connectGoogle()).authUrl, note: SIGN_IN_NOTE });
-        case 'microsoft':
-          if (!sources.microsoft().configured) return failure(`${MICROSOFT_ICS_WAY} add_ics takes it.`);
-          return json({ ok: true, link: (await sources.connectMicrosoft()).authUrl, note: SIGN_IN_NOTE });
+        case 'microsoft': return failure(MICROSOFT_PERSON_WAY);
         case 'caldav': {
           const address = args.address?.trim();
           if (!address) return failure("Give address: the account's e-mail address (or its login name with server).");

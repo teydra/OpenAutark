@@ -8,6 +8,7 @@
 import type { CalendarSource } from '../../shared/model/calendar.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { listTime } from '../lib/format.ts';
+import { OUTLOOK_CONSENT } from './calendar-consent.ts';
 
 /** calendar.google / calendar.microsoft as the section reads them. */
 export interface GoogleView { configured: boolean; connected: boolean; sourceId?: string; waiting: boolean; error?: string }
@@ -48,10 +49,10 @@ export function googleHint(view: GoogleView): string {
 
 /** The hint of "Connect Outlook / Microsoft 365 (Teams)". */
 export function microsoftHint(view: GoogleView): string {
-  if (!view.configured) return "Needs a Microsoft app for Autark (not in this build) or your own below – or add Outlook's published ICS link above.";
+  if (!view.configured) return "Needs a Microsoft app – add one under “Use your own Microsoft app”, or add Outlook's published ICS link above";
   if (view.waiting) return 'Finish signing in in your browser';
   if (view.error) return view.error;
-  return 'Reads your calendar; meetings Autark makes get a Teams link';
+  return OUTLOOK_CONSENT.hint;
 }
 
 /** What removing a source leaves alone, per kind (the confirm text). */

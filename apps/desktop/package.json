@@ -90,6 +90,7 @@
       "app/wf.mjs",
       "app/meet.mjs",
       "app/sleeper.mjs",
+      "app/calendar-uninstall.mjs",
       "node_modules/sherpa-onnx-*/**",
       "node_modules/onnxruntime-web/**",
       "node_modules/onnxruntime-common/**"

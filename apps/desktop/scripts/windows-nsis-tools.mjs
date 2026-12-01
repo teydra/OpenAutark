@@ -42,7 +42,10 @@ export async function prepareNsisTools({ config, projectDir, reportDir = path.re
     includeHash = createHash('sha256').update(await readFile(reviewedInclude)).digest('hex');
     // 30.11.2026 (Felix): f61b26a1 = e4d34131 (wake helper taskkill via nsExec, no plugin/include/File added), reviewed
     // 28.11.2026 against the 0.3.15 bytes and shipped in 0.3.22/0.3.23 through the release script's guard patch.
-    if (includeHash !== 'f61b26a1cd6627ad18428bbeb6da55705da2449ded047f5325e23d14d8a58312') throw new Error('Installer include bytes need explicit coverage review.');
+    // 01.12.2026 (Felix): 3fc62a50 = f61b26a1 plus the macro calendarDataRemove in the real uninstall – nsExec runs the
+    // installed app executable as Node with app\calendar-uninstall.mjs; two System::Call lines set and clear
+    // ELECTRON_RUN_AS_NODE (System.dll of the default plugin directory, signed with the others). No include or File added.
+    if (includeHash !== '3fc62a50886829632a281a1e044a51d916ff42e866928cbbb2d5c10505f2720c') throw new Error('Installer include bytes need explicit coverage review.');
     // Reviewed exact bytes (19.11.2026, 0.3.15) use nsExec only; no nested includes or plugin directories. Two File
     // sources from the project: resources/broker/install.ps1 (a script) and resources/broker/AutarkDesktopBroker.exe,
     // which the installer unpacks and starts – that PE is signed (or a valid own signature verified) here.

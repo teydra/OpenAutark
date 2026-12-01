@@ -26,7 +26,7 @@ const VALID: Record<string, unknown> = {
   'calendar.move': { id: 'cev_1', startAt: 1_000, endAt: 2_000, rev: 0 }, 'calendar.remove': { id: 'cev_1' }, 'calendar.sources': undefined,
   'calendar.addIcs': { url: 'https://calendar.example.com/basic.ics' }, 'calendar.updateSource': { id: 'cal_1', visible: false },
   'calendar.removeSource': { id: 'cal_1' }, 'calendar.sync': {}, 'calendar.google': undefined, 'calendar.connectGoogle': {},
-  'calendar.microsoft': undefined, 'calendar.connectMicrosoft': {}, 'calendar.addCaldav': { address: 'me@icloud.com', password: 'abcd-efgh-ijkl-mnop' },
+  'calendar.microsoft': undefined, 'calendar.connectMicrosoft': { agreed: true }, 'calendar.addCaldav': { address: 'me@icloud.com', password: 'abcd-efgh-ijkl-mnop' },
   'calendar.person': { id: 'per_anna00000000', from: 1_000, to: 2_000 },
 };
 
@@ -78,7 +78,7 @@ test('parameters are checked: windows, times, days, minutes, addresses, unknown 
     ['calendar.addIcs', { url: 'ftp://example.com/a.ics' }], ['calendar.addIcs', { url: 'https://me:secret@example.com/a.ics' }],
     ['calendar.addIcs', { url: 'https://example.com/a.ics', room: '***' }],
     ['calendar.updateSource', { id: 'cal_1', color: 'red; background: url(x)' }], ['calendar.connectGoogle', { clientId: 'not a client id' }],
-    ['calendar.connectMicrosoft', { clientId: 'not-a-guid' }], ['calendar.connectMicrosoft', { secret: 'x' }],
+    ['calendar.connectMicrosoft', { agreed: true, clientId: 'not-a-guid' }], ['calendar.connectMicrosoft', { agreed: true, secret: 'x' }],
     ['calendar.addCaldav', { address: 'ab', password: 'x' }], ['calendar.addCaldav', { address: 'a'.repeat(255), password: 'x' }],
     ['calendar.addCaldav', { address: 'me@icloud.com', password: '' }], ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x'.repeat(501) }],
     ['calendar.addCaldav', { address: 'me@icloud.com' }], ['calendar.addCaldav', { address: 'me@icloud.com', password: 'x', server: 'http://cloud.example.com' }],
@@ -120,8 +120,13 @@ test('Microsoft and CalDAV: the checked values reach the service; a secure setti
   };
   const owner = new TestClient(f.server, OWNER);
   assert.deepEqual(await owner.call('calendar.microsoft'), { configured: true, connected: false });
-  await owner.call('calendar.connectMicrosoft', {});
-  await owner.call('calendar.connectMicrosoft', { clientId: ` ${ID} ` });
+  // the consent gate: no Outlook sign-in unless the person agreed in the dialog
+  for (const params of [undefined, {}, { agreed: false }, { agreed: 'true' }, { agreed: 1 }, { clientId: ID }]) {
+    assert.equal((await owner.request('calendar.connectMicrosoft', params)).error?.code, 'bad_request', `without agreement: ${JSON.stringify(params)}`);
+  }
+  assert.deepEqual(got, [], 'nothing was started');
+  await owner.call('calendar.connectMicrosoft', { agreed: true });
+  await owner.call('calendar.connectMicrosoft', { agreed: true, clientId: ` ${ID} ` });
   await owner.call('calendar.addCaldav', { address: ' me@icloud.com ', password: ' p w ', server: '', label: 'Home' });
   await owner.call('calendar.addCaldav', { address: 'mee', password: 'x', server: ' https://cloud.example.com/dav ', user: 'nc-me' });
   assert.deepEqual(got, [
@@ -134,7 +139,7 @@ test('Microsoft and CalDAV: the checked values reach the service; a secure setti
   const secure = new TestClient(f.server, device(FULL));
   const insecure = new TestClient(f.server, { ...device(FULL), secure: false } as ClientScope);
   const todo = new TestClient(f.server, device(['todo']));
-  for (const [method, params] of [['calendar.microsoft', undefined], ['calendar.connectMicrosoft', {}], ['calendar.addCaldav', VALID['calendar.addCaldav']]] as const) {
+  for (const [method, params] of [['calendar.microsoft', undefined], ['calendar.connectMicrosoft', { agreed: true }], ['calendar.addCaldav', VALID['calendar.addCaldav']]] as const) {
     assert.equal((await secure.request(method, params)).error, undefined, `${method}: the owner's secure phone`);
     assert.equal((await insecure.request(method, params)).error?.code, 'forbidden', `${method}: not on an insecure transport`);
     assert.equal((await todo.request(method, params)).error?.code, 'forbidden', `${method}: not for a To-do phone`);

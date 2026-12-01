@@ -37,8 +37,9 @@ declare module '../api/methods.ts' {
     'calendar.connectGoogle': { params: { clientId?: string }; result: { authUrl: string } };
     /** Owner: Outlook.com / Microsoft 365 (Teams meetings) configured / connected, like calendar.google. */
     'calendar.microsoft': { params: void; result: CalendarAccountState };
-    /** Owner: starts the Microsoft sign-in in the system browser (loopback + PKCE); clientId = the person's own Microsoft app (a public client, no secret). */
-    'calendar.connectMicrosoft': { params: { clientId?: string }; result: { authUrl: string } };
+    /** Owner: starts the Microsoft sign-in in the system browser (loopback + PKCE), only after the person agreed in the
+     *  Outlook dialog (agreed); clientId = the person's own Microsoft app (a public client, no secret). */
+    'calendar.connectMicrosoft': { params: { agreed: true; clientId?: string }; result: { authUrl: string } };
     /** Owner: a CalDAV calendar (iCloud, Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org …) by address and app password (the password goes into the vault and never comes back); server when the address does not tell it. */
     'calendar.addCaldav': { params: CaldavInput; result: CalendarSource };
   }

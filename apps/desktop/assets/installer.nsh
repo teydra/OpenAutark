@@ -226,6 +226,25 @@
   FunctionEnd
 !macroend
 
+; 01.12.2026: connected calendars go with the app (Microsoft APIs Terms of Use, 5c). Autark.exe runs as Node (as for
+; the wake helper) app\calendar-uninstall.mjs while the app's files are still here: it takes the calendars' sign-ins,
+; links, rows and events out of every company's databases in %APPDATA% (src/runtime/calendar/uninstall.ts); the data
+; folders and everything else in them stay. When that fails, a window offers to keep the app (Cancel), so the calendars
+; can be removed in it first; a silent uninstall goes on.
+!macro calendarDataRemove
+  ; Set for this one start only (the installer's environment passes it to the program it starts).
+  System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", t "1")'
+  ExpandEnvStrings $0 "%APPDATA%\${PRODUCT_NAME}"
+  nsExec::Exec /TIMEOUT=120000 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "$INSTDIR\resources\app.asar.unpacked\app\calendar-uninstall.mjs" "$0"'
+  Pop $1
+  System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", i 0)'
+  ${If} $1 != 0
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "${PRODUCT_NAME} could not delete all saved data of your connected calendars. Click OK to uninstall anyway (the data stays in your ${PRODUCT_NAME} data folder), or Cancel to keep the app and remove the calendars in Settings > Calendar first." /SD IDOK IDOK +3
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+!macroend
+
 ; B-072: every other company (a folder in "<product> Companies" beside the first one's data, always the user's own
 ; %APPDATA%, also for an install for all users) has its own task "<product> <id> Launcher (<user>)".
 !macro customUnInstall
@@ -251,6 +270,7 @@
       SetErrorLevel 2
       Quit
     ${EndIf}
+    !insertmacro calendarDataRemove
     ExpandEnvStrings $0 "%USERNAME%"
     nsExec::Exec 'schtasks /Delete /TN "${PRODUCT_NAME} Launcher ($0)" /F'
     Pop $1

@@ -1,5 +1,5 @@
-// 29.11.2026: the Microsoft provider (Outlook.com, Microsoft 365, Teams) against a fake Graph – the preset, the refused
-// connect without a client (the ICS way), the browser consent through the shared island ending in a source with the
+// 29.11.2026: the Microsoft provider (Outlook.com, Microsoft 365, Teams) against a fake Graph – the preset, the built-in
+// client id and what comes before it, the redirect on 127.0.0.1 with a random port (real listener), the browser consent through the shared island ending in a source with the
 // account's address and meeting kind, a full read with paging (all-day, declined, cancelled, Teams link, the person's
 // answer), writing (create with attendees and a Teams link, change, remove, accept / decline), free/busy with an
 // unshared calendar, a stale access token refreshed once and a sign-in that is gone.
@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
-import { MICROSOFT_ICS_WAY, MICROSOFT_PRESET } from '../../../src/runtime/calendar/sources/microsoft/index.ts';
+import { BUILT_IN_MICROSOFT_CLIENT_ID, MICROSOFT_PRESET, MicrosoftCalendar } from '../../../src/runtime/calendar/sources/microsoft/index.ts';
 import { ReconnectNeeded } from '../../../src/runtime/calendar/sources/oauth-account.ts';
 import { CLIENT, FULL_SCOPE, microsoftWorld, timed } from './microsoft-fake.ts';
 
@@ -32,16 +32,40 @@ test('the preset asks for read/write on Graph; enough accepts either calendar sc
   assert.equal(MICROSOFT_PRESET.enough([]), false);
 });
 
-test('without a client id connecting is refused with the ICS way; settings, a given id and the environment provide one', async () => {
-  const none = microsoftWorld({ clientId: null });
-  assert.equal(none.provider.clientId(), undefined);
-  await assert.rejects(none.provider.connect('human'), (error: Error) => error.message === MICROSOFT_ICS_WAY);
-  assert.equal(none.loopback.isOpen(), false);
+test('Autark\'s own client id is built in; settings, a given id and the environment come before it', async () => {
+  const built = microsoftWorld({ clientId: null });
+  assert.equal(BUILT_IN_MICROSOFT_CLIENT_ID, '6d269147-081c-4edb-89f3-1a02daf575ba');
+  assert.equal(built.provider.clientId(), BUILT_IN_MICROSOFT_CLIENT_ID);
+  const own = await built.provider.connect('human');
+  assert.equal(new URL(own.authUrl).searchParams.get('client_id'), BUILT_IN_MICROSOFT_CLIENT_ID);
+  built.provider.stop();
   assert.equal(microsoftWorld({ clientId: null, env: { WORKFORCE_MICROSOFT_CLIENT_ID: ' env-id ' } }).provider.clientId(), 'env-id');
   assert.equal(microsoftWorld({ env: { WORKFORCE_MICROSOFT_CLIENT_ID: 'env-id' } }).provider.clientId(), CLIENT, 'settings come first');
-  const given = await none.provider.connect('human', 'given-id');
-  assert.equal(new URL(given.authUrl).searchParams.get('client_id'), 'given-id');
-  none.provider.stop();
+  const given = microsoftWorld({ clientId: null });
+  const { authUrl } = await given.provider.connect('human', 'given-id');
+  assert.equal(new URL(authUrl).searchParams.get('client_id'), 'given-id');
+  given.provider.stop();
+});
+
+test('the sign-in comes back to 127.0.0.1 on a port the system picks, with a real listener and no secret', async () => {
+  const w = microsoftWorld({ clientId: null });
+  const provider = new MicrosoftCalendar({ ...w.deps, loopback: undefined });
+  try {
+    const url = new URL((await provider.connect('human')).authUrl);
+    const redirect = url.searchParams.get('redirect_uri')!;
+    assert.match(redirect, /^http:\/\/127\.0\.0\.1:\d+$/, 'the registered address: the bare origin');
+    assert.ok(Number(new URL(redirect).port) > 0);
+    const page = await fetch(`${redirect}/?state=${encodeURIComponent(url.searchParams.get('state')!)}&code=code-1`);
+    assert.equal(page.status, 200);
+    for (let i = 0; i < 300 && w.connected.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(w.connected.length, 1);
+    const exchange = w.fake.tokenForms[0]!;
+    assert.deepEqual([exchange.get('redirect_uri'), exchange.get('client_id'), exchange.get('client_secret')], [redirect, BUILT_IN_MICROSOFT_CLIENT_ID, null]);
+    assert.ok(w.verifierMatches(exchange, url.searchParams.get('code_challenge')!));
+    await assert.rejects(fetch(redirect), 'the listener closed after the answer');
+  } finally {
+    provider.stop();
+  }
 });
 
 test('the consent creates the source with the account address and Teams as its meeting kind; no secret is stored in the open', async () => {

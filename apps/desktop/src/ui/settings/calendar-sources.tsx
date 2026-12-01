@@ -1,9 +1,11 @@
 // Settings › Calendar › Calendars: every connected calendar with what it is, its sync state (syncing, last sync, the
 // runtime's error sentence, an expired Google or Microsoft sign-in with "Connect again"), Show on the Tasks page and Remove;
 // Sync now; "Add calendar by link (ICS)"; "Add CalDAV account" (address, app password, optional server); "Connect Google
-// Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – disabled with one honest line while no client ID is set – and "Use
-// your own Google app" (a row whose Set up opens a dialog: the client ID into settings.calendar, the client secret into the
-// vault; settings keep its id only) and "Use your own Microsoft app" (the client ID alone: a public client). Reloaded by 'calendar.sources' and settings events and on reconnect (no polling).
+// Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – disabled with one honest line while no client ID is set; Outlook
+// signs in only after the agreement dialog (calendar-consent-dialog.tsx) – and "Use your own Google app" (a row whose Set
+// up opens a dialog: the client ID into settings.calendar, the client secret into the vault; settings keep its id only) and
+// "Use your own Microsoft app" (the client ID alone: a public client); privacy and terms links. Reloaded by
+// 'calendar.sources' and settings events and on reconnect (no polling).
 // Every control is gated with can(): 16.11.2026 the owner's phone has them all (the runtime lets its secure session do
 // them); Google's consent returns to the PC's own address, so from the phone it opens in the PC's pane, which the phone's
 // sheet shows (side.open, workspace/phone-tabs.ts).
@@ -19,6 +21,8 @@ import { can, canEditOwnerSettings } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
+import { CONNECT_METHOD, connectStep, type Account, type ConnectStep } from './calendar-consent.ts';
+import { CalendarLinks, OutlookConsent } from './calendar-consent-dialog.tsx';
 import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, removeNote, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
 import { act, CLEAR, Group, Note, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 
@@ -27,15 +31,9 @@ const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
 /** The consent page where the person sees it: the PC's pane from the phone, else the system browser. */
 const showConsent = (url: string): void => { if (opensInPcPane()) void openInPcPane(url); else openExternal(url); };
 
-type Account = 'google' | 'microsoft';
-const ACCOUNTS = {
-  google: { connect: 'calendar.connectGoogle', failed: 'Could not connect Google Calendar' },
-  microsoft: { connect: 'calendar.connectMicrosoft', failed: 'Could not connect Outlook / Microsoft 365' },
-} as const;
-
 /** Starts the Google or Microsoft consent; the browser opens on the PC (the link is kept in case it did not) – from the phone in the PC's pane. */
-async function startConnect(kind: Account, setLink: (url: string) => void): Promise<void> {
-  const result = await act(() => rpc.call(ACCOUNTS[kind].connect, {}), ACCOUNTS[kind].failed);
+async function startConnect(step: ConnectStep, setLink: (url: string) => void): Promise<void> {
+  const result = await act(() => rpc.call(step.method, step.params), step.failed);
   if (!result?.authUrl) return;
   setLink(result.authUrl);
   if (opensInPcPane()) void openInPcPane(result.authUrl);
@@ -55,7 +53,7 @@ function SourceRow(props: { source: CalendarSource; onChanged: () => void; onCon
   return (
     <Row label={source.label} hint={<>{room ? 'Room calendar' : sourceKind(source)} · <span class={line.problem ? 'calendar-settings-problem' : undefined}>{line.text}</span></>} reserve>
       <div class="set-inline">
-        {source.status === 'reconnect' && account && can(ACCOUNTS[account].connect) && <button type="button" class="button small" onClick={() => props.onConnect(account)}>Connect again</button>}
+        {source.status === 'reconnect' && account && can(CONNECT_METHOD[account]) && <button type="button" class="button small" onClick={() => props.onConnect(account)}>Connect again</button>}
         {can('calendar.updateSource') && !room && (
           <Toggle label={`Show ${source.label} on the Tasks page`} checked={source.visible} disabled={busy}
             onChange={(visible) => void run(async () => { await rpc.call('calendar.updateSource', { id: source.id, visible }); props.onChanged(); })} />
@@ -237,6 +235,7 @@ export function CalendarsGroup() {
   const google = useAsync(async () => googleView(can('calendar.google') ? await rpc.call('calendar.google') : undefined), []);
   const microsoft = useAsync(async () => googleView(can('calendar.microsoft') ? await rpc.call('calendar.microsoft') : undefined), []);
   const [links, setLinks] = useState<Partial<Record<Account, string>>>({});
+  const [asking, setAsking] = useState(false); // the Outlook agreement is open
   const [busy, run] = useBusy();
   useEffect(() => {
     const reload = () => { void list.reload(); void google.reload(); void microsoft.reload(); };
@@ -246,9 +245,14 @@ export function CalendarsGroup() {
   const sources = list.data ?? [];
   const views = { google: google.data ?? googleView(undefined), microsoft: microsoft.data ?? googleView(undefined) };
   const reloads = { google: google.reload, microsoft: microsoft.reload };
-  const connect = (kind: Account) => void startConnect(kind, (url) => setLinks((now) => ({ ...now, [kind]: url }))).then(() => reloads[kind]());
+  // "Connect" and "Connect again": Outlook asks for the agreement first, and only "Agree and connect" starts its sign-in
+  const connect = (kind: Account, agreed = false) => {
+    const step = connectStep(kind, agreed);
+    if (!step) { setAsking(true); return; }
+    void startConnect(step, (url) => setLinks((now) => ({ ...now, [kind]: url }))).then(() => reloads[kind]());
+  };
   const syncing = sources.some((source) => source.status === 'syncing');
-  const showConnect = (kind: Account) => can(ACCOUNTS[kind].connect) && (!sources.some((source) => source.kind === kind) || views[kind].waiting || Boolean(views[kind].error));
+  const showConnect = (kind: Account) => can(CONNECT_METHOD[kind]) && (!sources.some((source) => source.kind === kind) || views[kind].waiting || Boolean(views[kind].error));
   return (
     <Group title="Calendars"
       actions={can('calendar.sync') && sources.length > 0 && (
@@ -267,6 +271,8 @@ export function CalendarsGroup() {
       {showConnect('microsoft') && <ConnectAccount kind="microsoft" view={views.microsoft} link={links.microsoft ?? null} onConnect={() => connect('microsoft')} />}
       {can('calendar.connectGoogle') && can('secrets.save') && canEditOwnerSettings() && <OwnGoogleApp />}
       {can('calendar.connectMicrosoft') && canEditOwnerSettings() && <OwnMicrosoftApp />}
+      <Row label="Calendar data" hint={<CalendarLinks />} />
+      <OutlookConsent open={asking} onCancel={() => setAsking(false)} onAgree={() => { setAsking(false); connect('microsoft', true); }} />
     </Group>
   );
 }

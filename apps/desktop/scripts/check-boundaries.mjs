@@ -50,6 +50,7 @@ export const ENTRIES = [
   'src/ui/hosted/shell.ts', // the iPhone web app's shell (apps/website/src/app/shell.js, scripts/hosted-bundle.mjs)
   'src/ui/hosted/sw.ts', // its service worker (apps/website/src/app/sw.js)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
+  'src/runtime/calendar/uninstall-main.ts', // 01.12.2026: the uninstaller's removal of connected calendars (app/calendar-uninstall.mjs, assets/installer.nsh)
   'src/ui/tour/phone-page.tsx', // the Android app's feedback video page (assets/tour.html, scripts/tour-page.mjs)
   'src/ui/tour/phone-page.css', // its stylesheet, bundled into the same page
 ];
