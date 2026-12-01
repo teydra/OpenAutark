@@ -147,7 +147,8 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
     }
     turn.onEvent?.(event);
   };
-  assertChargeAllowed(deps.settings, asNow(deps, target.account), 'helper call', { now: deps.clock.now(), model: target.model });
+  const beforeDispatch = () => assertChargeAllowed(deps.settings, asNow(deps, target.account), 'helper call', { now: deps.clock.now(), model: target.model });
+  beforeDispatch();
   const result = await deps.engines.get(engine).run({
     runId: newId('run', deps.clock.now()),
     agentId: SYSTEM_ID,
@@ -159,7 +160,7 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
     cwd,
     outputSchema: turn.schema,
     readOnly: true,
-    onEvent,
+    onEvent, beforeDispatch,
     signal: AbortSignal.any([turn.signal, held.signal]),
     ...(turn.session ? { session: turn.session } : {}),
     ...(turn.keep ? { keep: turn.keep } : {}),

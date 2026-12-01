@@ -12,7 +12,7 @@
 // account, reads a key, or changes the setting.
 
 import type { Account, AccountLimits } from '../../shared/model/providers.ts';
-import { accountCharge } from '../../shared/model/charge.ts';
+import { accountCharge, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
 import { windowApplies } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { cleanLabel } from './plan-hold.ts';
@@ -91,7 +91,7 @@ export function lockedWhy(causes: readonly PaidCause[]): string {
 /** The words every refusal of the lock starts with (the error id stands in them for logs, runs and split results). */
 export const paidOffText = (what: string): string => `Paid use is off (${PAID_FALLBACK_OFF}): ${what}`;
 /** How it goes on – the end of every refusal. */
-export const PAID_HINT = `It goes on when a plan has quota again, or when ${PAID_SETTING} is true.`;
+export const PAID_HINT = `It goes on when a plan has quota again, or when ${PAID_SETTING} is true. ${PROVIDER_EXTRA_USAGE_GUIDE}`;
 
 /** What the refusal carries besides its reason; `fallback`: nothing was sent, so a free route may serve (media/generate-http.ts mayFallBack). */
 export interface PaidDetails { purpose?: string; cause?: PaidCause; accountId?: string; fallback?: true }

@@ -113,6 +113,10 @@ export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid
   // extra usage cuts it.
   const now = () => deps.accounts.get(account.id) ?? account;
   const costs = () => consent.allowPaid !== true && paidCause(now(), deps.clock.now(), target.model) !== undefined;
+  const beforeDispatch = () => {
+    const cause = consent.allowPaid === true ? undefined : paidCause(now(), deps.clock.now(), target.model);
+    if (cause) throw accountPaidError(now(), cause, 'test turn', { now: deps.clock.now(), model: target.model });
+  };
   const cut = new AbortController();
   let overPaid: PaidCause | undefined;
   const signal = AbortSignal.any([timeout, cut.signal]);
@@ -132,13 +136,14 @@ export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid
       runId: newId('run', deps.clock.now()), agentId: SYSTEM_ID, account, model: target.model, effort: target.effort,
       system: { stable: TRY_SYSTEM, volatile: '' }, input: [{ type: 'text', text: TRY_INPUT }],
       tools: [], callTool: async () => ({ content: [{ type: 'text', text: 'No tools in this call.' }], isError: true }),
-      cwd, readOnly: true, onEvent, signal,
+      cwd, readOnly: true, onEvent, beforeDispatch, signal,
     });
   } catch (error) {
     // An engine that throws instead of answering: its own words when they are user-safe.
     const data = error instanceof WorkforceError ? error.toData() : undefined;
     result = { text: '', stop: 'error', error: data ?? { code: 'internal', message: 'The test turn could not start.' } };
   }
+  if (result.error?.details?.reason === 'paid_fallback_off') return freeCheck(deps, account, label, target.engine);
   const ms = Math.max(0, deps.clock.now() - started);
   if (overPaid) return fail('paid', accountPaidError(now(), overPaid, 'test turn', { now: deps.clock.now(), model: target.model }).message);
   if (result.stop === 'done' && result.text.trim()) return { ok: true, ms, model: target.id };

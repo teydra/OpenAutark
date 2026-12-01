@@ -174,6 +174,8 @@ export interface EngineTurnInput {
   cwd: string; // agent workspace directory
   outputSchema?: Record<string, unknown>; // structured output (decisions)
   onEvent: (event: EngineEvent) => void;
+  /** Rechecks live dispatch policy after engine preparation, immediately before sending inference. */
+  beforeDispatch?: () => void;
   signal: AbortSignal;
   /** A turn that changes nothing (helpers): Codex opens a read-only sandbox, ACP rejects permission requests. */
   readOnly?: boolean;

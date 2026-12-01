@@ -166,7 +166,7 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
       input.onEvent(value);
     };
     let result: EngineTurnResult;
-    try { options.before?.(); result = await engine.run({ ...next, onEvent: event, signal }); }
+    try { options.before?.(); result = await engine.run({ ...next, onEvent: event, signal, beforeDispatch: options.before }); }
     finally {
       ended = true;
       for (const call of calls.values()) clear(call);

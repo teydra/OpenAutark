@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import { CodexEngine, threadGone } from '../../../src/runtime/engines/codex/engine.ts';
 import { RpcError } from '../../../src/runtime/engines/codex/rpc.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
@@ -372,4 +373,19 @@ test('B-080: Codex\'s "no rollout found" for thread/delete means the thread is g
   };
   assert.equal(await e.deleteSession(account(), 'thr_gone'), 'missing');
   await e.dispose();
+});
+
+test('paid lock at Codex dispatch refuses on a resumed session without another turn/start', async (t) => {
+  const app = appServer({ onTurn: (child, request) => child.send({
+    method: 'turn/completed', params: { threadId: request.params.threadId, turn: { id: 'turn_1', status: 'completed' } },
+  }) });
+  const codex = engine(app.spawn);
+  t.after(() => codex.dispose());
+  const first = await codex.run(turnInput({ model: 'gpt-x' }).input);
+  assert.equal(first.stop, 'done');
+  assert.ok(first.session);
+  const beforeDispatch = () => { throw paidOffError('The test settings changed'); };
+  const next = turnInput({ model: 'gpt-x', session: first.session, beforeDispatch }).input;
+  await assert.rejects(codex.run(next), /paid_fallback_off/);
+  assert.equal(app.state.requests.filter((r: { method: string }) => r.method === 'turn/start').length, 1);
 });

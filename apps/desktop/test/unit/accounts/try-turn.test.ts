@@ -224,3 +224,20 @@ test('lightEffort: low when offered, else the lightest offered, else the model d
   assert.equal(lightEffort([], 'high'), 'high');
   assert.equal(lightEffort([]), 'low');
 });
+
+test('paid account check without consent only reads models; consent buys exactly one test and is not retained', async () => {
+  const account = acct('acc_key', { provider: 'openai', auth: 'api_key' });
+  const r = rig({
+    accounts: [account],
+    models: [model('openai:gpt-mini', { accounts: ['acc_key'] })],
+    listed: [{ model: 'gpt-mini', name: 'Mini', efforts: [] }],
+  });
+  const refused = await tryAccount(r.deps, account.id);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.message, /Checked for free: 1 models listed/);
+  assert.equal(r.runs.length, 0);
+  assert.equal((await tryAccount(r.deps, account.id, { allowPaid: true })).ok, true);
+  assert.equal(r.runs.length, 1);
+  assert.equal((await tryAccount(r.deps, account.id)).ok, false);
+  assert.equal(r.runs.length, 1);
+});

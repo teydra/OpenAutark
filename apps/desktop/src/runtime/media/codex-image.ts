@@ -142,7 +142,8 @@ export async function codexImage(s: CodexImageServices, account: Account, reques
     } else if (event.type === 'tool_end' && event.ok && images.has(event.callId)) imageMade = true;
   };
   try {
-    assertChargeAllowed(s.settings, current(), WHAT_PAID, { now: clockNow() });
+    const beforeDispatch = () => assertChargeAllowed(s.settings, current(), WHAT_PAID, { now: clockNow() });
+    beforeDispatch();
     const result = await engine.run({
       runId: `img_${randomUUID()}`, agentId: options.agentId ?? 'runtime', account, model: model.model, effort: 'low',
       system: { stable: INSTRUCTIONS, volatile: '' },
@@ -153,7 +154,7 @@ export async function codexImage(s: CodexImageServices, account: Account, reques
         unable = typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim().slice(0, 300) : 'no reason given';
         return { content: [{ type: 'text', text: 'Noted. I end my turn now.' }] };
       },
-      cwd, readOnly: true, onEvent, signal: controller.signal,
+      cwd, readOnly: true, onEvent, beforeDispatch, signal: controller.signal,
       nativeTools: 'image', // B-058 i1: image_generation is the thread's one native tool (no shell, view_image …)
     });
     ref = result.session?.ref;

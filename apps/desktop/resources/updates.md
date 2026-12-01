@@ -31,6 +31,7 @@ It tries an eligible included plan or local model instead, or explains why work 
 can incur a fee requires approval for that test alone. A stored key or pinned model is not approval. A plan starts only when its latest quota reading
 shows included quota left; a key that can also spend paid credits stays locked. Provider-native requests already in
 progress may cross onto extra usage before Autark receives new quota data; this release cannot prevent that.
+To avoid all paid extra usage, turn off Usage credits at claude.ai → Settings → Usage (web only). For ChatGPT/Codex, turn off auto-reload and buy no credits in Settings → Usage (Usage & Billing in Codex); existing credits are used automatically after the plan allowance. Business/Enterprise admins can set the overage limit to 0 in Admin Console → Billing.
 
 ## 0.3.26
 

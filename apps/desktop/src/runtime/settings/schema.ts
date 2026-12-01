@@ -166,7 +166,7 @@ export const SECTIONS: readonly SectionDef[] = [
     ...MODEL_USES.map((use) => useKey(use)),
     choice('costMode', 'How models are chosen: economy saves, best takes the strongest', ['economy', 'balanced', 'best'], 'balanced'),
     // 30.11.2026 (feedback 3EF84743): a hard lock, until then "an API key runs only when no plan or local model can" (runtime/accounts/paid-lock.ts)
-    flag('allowPaidFallback', 'Paid use: false = nothing billed beyond your plans runs (no pay-per-use API key, no CLI signed in with an API key, no paid extra usage), work waits while no plan or local model can run it; true = paid accounts compete with plans', false),
+    flag('allowPaidFallback', 'Paid fallback: false blocks pay-per-use keys (including mixed credits) and starts plans only when reported quota is left. For absolute protection, turn off extra usage at the provider. True lets paid accounts compete with plans.', false),
   ] },
   { key: 'providers', title: 'Providers – the API connections', optional: true, free: true, keys: [], notes: providerNotes() },
   { key: 'day', title: 'Your day – working hours and the Tasks line', keys: [

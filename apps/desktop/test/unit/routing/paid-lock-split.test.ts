@@ -17,12 +17,12 @@ import type { SplitGroupView, SplitTurn, SplitView } from '../../../src/shared/m
 const HOUR = 3_600_000;
 const OPUS = 'claude:claude-opus-5-5';
 
-async function world(allowPaidFallback: boolean) {
+async function world(allowPaidFallback: boolean, creditKey = false) {
   const f = fixture();
   const s = f.services;
   const m = models();
   m.accounts.upsert(account('acc_claude', 'claude', { plan: 'max' }), false);
-  m.accounts.upsert(account('acc_key', 'openai'), false); // a stored pay-per-use key
+  m.accounts.upsert(account('acc_key', 'openai', { credits: creditKey }), false); // a stored pay-per-use key
   m.engine('claude').lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high'] }]);
   m.engine('openai').lists.set('openai', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high'] }]);
   await m.catalog.refresh({ force: true });
@@ -91,4 +91,28 @@ test('allowPaidFallback true keeps today\'s behaviour: the key takes the part ov
   const outcome = await h.run('run_split');
   assert.equal(outcome.status, 'done');
   assert.deepEqual(h.started, ['acc_key']);
+});
+
+test('mixed plan/API credits are not permission to spend paid credits on a split', async () => {
+  const h = await world(false, true);
+  await h.run('run_mixed');
+  assert.deepEqual(h.started, []);
+  assert.match(h.ends[0]?.error ?? '', /paid_fallback_off/);
+});
+
+test('a split selected while paid use was on cannot dispatch after paid use is switched off', async () => {
+  const h = await world(true);
+  const old = h.s.engines.get.bind(h.s.engines);
+  let picked = false;
+  h.s.engines.get = (id) => {
+    if (id === 'openai') {
+      picked = true;
+      h.m.settings.update({ routing: { allowPaidFallback: false } as never });
+    }
+    return old(id);
+  };
+  await h.run('run_cost_changed');
+  assert.ok(picked);
+  assert.deepEqual(h.started, []);
+  assert.match(h.ends[0]?.error ?? '', /paid_fallback_off/);
 });
