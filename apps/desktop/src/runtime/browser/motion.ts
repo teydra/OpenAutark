@@ -63,7 +63,8 @@ export async function moveTo(page: PageLike, element: LocatorLike, style: Motion
 /**
  * Plays one move at a time (no browser input backlog). When a slow reply or timer overshoots a sample's
  * successor, use the newer sample instead of replaying the past. Always send the exact destination.
- * The reported path records dispatch times, not the frame times inside Chromium.
+ * Report only the steps sent, on the planned timeline: the viewer replays the path after the move,
+ * so it must not replay the stall or hide the destination until the pointer expires.
  */
 export async function playMovePath(
   path: readonly MotionStep[], move: (x: number, y: number) => Promise<void>,
@@ -78,7 +79,7 @@ export async function playMovePath(
     const elapsed = now() - start;
     if (i + 1 < path.length && elapsed >= path[i + 1]!.t) continue;
     await move(step.x, step.y);
-    sent.push({ x: step.x, y: step.y, t: Math.round(elapsed) });
+    sent.push(step);
   }
   return sent;
 }
