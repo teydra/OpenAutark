@@ -49,7 +49,7 @@ import { nestChats, orderChats, type ChatNode } from './list-order.ts';
 import { hitSnippet } from './search-snippet.ts';
 import { isThread } from './threads.ts';
 
-const order = (list: ConversationSummary[]): ConversationSummary[] => orderChats(list, chatTitle);
+const order = (list: ConversationSummary[]): ConversationSummary[] => orderChats(list, chatTitle, agentMap.value);
 
 type Hit = { message: Message; conversationTitle: string; snippet: string };
 

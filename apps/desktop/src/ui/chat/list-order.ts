@@ -31,11 +31,35 @@ export function byActivity(a: Active, b: Active): number {
     || (b.lastMessageAt ?? b.createdAt) - (a.lastMessageAt ?? a.createdAt);
 }
 
-/** The list in its order; `nameOf` (the name the row shows) settles chats made at the same moment. */
-export function orderChats<C extends Ordered>(list: readonly C[], nameOf: (chat: C) => string = () => ''): C[] {
-  return list.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned)
-    || byActivity(a, b)
-    || nameOf(a).localeCompare(nameOf(b)));
+/**
+ * The list in its order; `nameOf` (the name the row shows) settles chats made at the same moment. A parent ranks by the
+ * newest line of itself or of any sub-chat below it (liftedActivity), so a sub-chat's new line lifts its group's row.
+ */
+export function orderChats<C extends Ordered & Placed>(list: readonly C[], nameOf: (chat: C) => string = () => '', agents?: ReadonlyMap<string, OrgAgent>): C[] {
+  const lifted = liftedActivity(list, agents);
+  const keyed = list.map((chat) => ({ chat, key: { ...chat, lastMessageAt: lifted.get(chat.id) } }));
+  keyed.sort((a, b) => Number(b.chat.pinned) - Number(a.chat.pinned)
+    || byActivity(a.key, b.key)
+    || nameOf(a.chat).localeCompare(nameOf(b.chat)));
+  return keyed.map((entry) => entry.chat);
+}
+
+/** Each chat's newest line counted with its sub-chats' (transitively, as nestChats places them); undefined: no line at all. */
+function liftedActivity<C extends Placed & Pick<Active, 'lastMessageAt'>>(list: readonly C[], agents?: ReadonlyMap<string, OrgAgent>): Map<string, number | undefined> {
+  const rows = list.filter((chat) => !isThread(chat));
+  const parentOf = parentsIn(rows, agents);
+  const byId = new Map(rows.map((chat) => [chat.id, chat]));
+  const lifted = new Map(rows.map((chat) => [chat.id, chat.lastMessageAt]));
+  for (const chat of rows) {
+    if (chat.lastMessageAt === undefined) continue;
+    const seen = new Set([chat.id]);
+    for (let parent = parentOf(chat); parent !== undefined && !seen.has(parent); parent = parentOf(byId.get(parent)!)) {
+      seen.add(parent);
+      const above = lifted.get(parent);
+      if (above === undefined || above < chat.lastMessageAt) lifted.set(parent, chat.lastMessageAt);
+    }
+  }
+  return lifted;
 }
 
 /** B-078: one top row of a list section and the sub-chats listed under it (in the section's order). */
@@ -77,8 +101,8 @@ export function orgParent(chat: Placed, agents: ReadonlyMap<string, OrgAgent>, d
  * agents (active ones), the person's 1:1s with sub-agents go under their top manager's 1:1 too (orgParent), and a
  * chat placed under such a 1:1 goes where that 1:1 went (one level: into its top manager's group).
  */
-export function nestChats<C extends Placed>(ordered: readonly C[], agents?: ReadonlyMap<string, OrgAgent>): ChatNode<C>[] {
-  const rows = ordered.filter((chat) => !isThread(chat));
+/** Where each chat of `rows` is placed: the id of its parent within `rows` (as nestChats nests it), undefined for a top row. */
+function parentsIn<C extends Placed>(rows: readonly C[], agents?: ReadonlyMap<string, OrgAgent>): (chat: C) => string | undefined {
   const ids = new Set(rows.map((chat) => chat.id));
   const directs = new Map<string, string>();
   if (agents) for (const chat of rows) { const agentId = directAgent(chat, agents); if (agentId && !directs.has(agentId)) directs.set(agentId, chat.id); }
@@ -89,7 +113,13 @@ export function nestChats<C extends Placed>(ordered: readonly C[], agents?: Read
     const above = parent !== undefined ? byId.get(parent) : undefined;
     return above && above.settings.parentId === undefined ? placed(above) ?? parent : parent; // under a 1:1 the org nested
   };
-  const under = (chat: C) => { const parent = parentOf(chat); return parent !== undefined && parent !== chat.id && ids.has(parent); };
+  return (chat) => { const parent = parentOf(chat); return parent !== undefined && parent !== chat.id && ids.has(parent) ? parent : undefined; };
+}
+
+export function nestChats<C extends Placed>(ordered: readonly C[], agents?: ReadonlyMap<string, OrgAgent>): ChatNode<C>[] {
+  const rows = ordered.filter((chat) => !isThread(chat));
+  const parentOf = parentsIn(rows, agents);
+  const under = (chat: C) => parentOf(chat) !== undefined;
   const tops = new Set(rows.filter((chat) => !under(chat)).map((chat) => chat.id));
   const nodes = new Map<string, ChatNode<C>>();
   const out: ChatNode<C>[] = [];

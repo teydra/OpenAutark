@@ -116,3 +116,29 @@ test('F24 in the list: the org goes in, a parent starts closed until its caret o
   assert.match(list, /children\.filter\(\(child\) => child\.unread > 0 \|\| child\.id === activeId \|\| keptChildren\.has\(child\.id\) \|\| lately\(child\.id\)\)/);
   assert.match(list, /const RECENT_MS = 3 \* 24 \* 60 \* 60 \* 1000;/);
 });
+
+test('a parent sorts by its newest sub-chat (its own line or that of a sub-chat, transitively through the org); pinned stays first', async () => {
+  const org = new Map([
+    ['ag_konrad', { id: 'ag_konrad' }], ['ag_nora', { id: 'ag_nora', managerId: 'ag_konrad' }], ['ag_ida', { id: 'ag_ida', managerId: 'ag_nora' }],
+  ]);
+  const names = (chat: Row) => chat.title;
+  // A parent with an old own line and a newer sub-chat sorts above a chat of medium activity.
+  const boss = row('boss', { lastMessageAt: NOW - 30 * HOUR });
+  const sub = row('sub', { settings: { parentId: 'boss' }, lastMessageAt: NOW - HOUR });
+  const medium = row('medium', { lastMessageAt: NOW - 5 * HOUR });
+  assert.deepEqual(orderChats([medium, boss, sub], names).map((chat) => chat.id), ['boss', 'sub', 'medium']);
+  assert.equal(boss.lastMessageAt, NOW - 30 * HOUR, 'the input is not changed');
+
+  // Transitive through the org: Ida (newest) sits under Nora's 1:1, which sits under Konrad's; both parents rise.
+  const konrad = direct('konrad', NOW - 50 * HOUR, NOW - 40 * HOUR);
+  const nora = direct('nora', NOW - 50 * HOUR, NOW - 40 * HOUR);
+  const ida = direct('ida', NOW - 50 * HOUR, NOW - HOUR);
+  assert.deepEqual(orderChats([konrad, nora, ida, medium], names, org).map((chat) => chat.id), ['ida', 'konrad', 'medium', 'nora']);
+  // Without the org a 1:1 is no sub-chat: nothing is lifted (orgParent is what places it).
+  assert.deepEqual(orderChats([konrad, nora, ida, medium], names).map((chat) => chat.id), ['ida', 'medium', 'konrad', 'nora']);
+
+  // Pinned stays on top, with or without a newer sub-chat.
+  const pinned = row('pin', { pinned: true, lastMessageAt: NOW - 90 * HOUR });
+  const pinnedSub = row('pin-sub', { settings: { parentId: 'pin' }, lastMessageAt: NOW - HOUR });
+  assert.deepEqual(orderChats([medium, pinnedSub, pinned], names).map((chat) => chat.id), ['pin', 'pin-sub', 'medium']);
+});
