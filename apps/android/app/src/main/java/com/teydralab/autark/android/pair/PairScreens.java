@@ -139,12 +139,12 @@ public final class PairScreens {
         page.addView(look.topRow(cancelable ? look.back(look.ink, PairScreens::back) : null), PairLook.row(look.dp(48)));
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(96));
-        page.addView(look.text("Connect to your PC", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text("On your PC: Settings › Devices › My ID", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text(cancelable ? "Add a company" : "Connect to your PC", 26, look.ink, true), look.spaced(24, 0));
+        page.addView(look.text(cancelable ? "On a PC in the company you want to add, open Settings › Devices › My ID." : "On your PC: Settings › Devices › My ID", 15, look.muted, false), look.spaced(8, 0));
         Runnable play = tour;
-        if (play != null) page.addView(look.quiet("How feedback works", look.link, play), look.spaced(8, 0));
+        if (!cancelable && play != null) page.addView(look.quiet("How feedback works", look.link, play), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
-        if (usageOn != null && usageSet != null) page.addView(look.check("Anonymous usage count", UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
+        if (!cancelable && usageOn != null && usageSet != null) page.addView(look.check("Anonymous usage count", UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         page.addView(slot(), PairLook.row(look.dp(64)));
         page.addView(look.primary("Scan QR code", PairScreens::scan), PairLook.row(look.dp(56)));
         page.addView(look.quiet("Enter the code instead", look.link, PairScreens::code), look.spaced(8, 0));
@@ -196,12 +196,11 @@ public final class PairScreens {
         TextView connect = look.primary("Connect", () -> typedId(field[0]));
         field[0] = CodeField.create(look, typed, connect, () -> typedId(field[0]), () -> { if (message != null) message.setText(""); });
         page.addView(field[0], look.spaced(24, 72));
+        page.addView(connect, look.spaced(8, 56));
         TextView status = slot();
         status.setMinHeight(look.dp(64)); // grows with the text: a fixed 64 dp cut the refusal after "accepting" on the S9 at density 640 (29.11.2026)
         page.addView(status, PairLook.row(-2));
-        page.addView(new View(activity), PairLook.fill());
-        page.addView(connect, PairLook.row(look.dp(56)));
-        put(page, look.bg, look.bg);
+        put(scrolling(page), look.bg, look.bg);
         // With a refusal to read the field takes no focus: a focused field got the keyboard back after Home and return,
         // over the refusal from line 4 on (emulator, density 640, font 2.0, 30.11.2026) – the page holds the focus.
         View holder = keyboardUp ? field[0] : page;

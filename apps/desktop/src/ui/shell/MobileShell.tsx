@@ -52,6 +52,7 @@ import { refresh, rpc } from '../lib/rpc.ts';
 import { isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
 import { phonePane } from '../workspace/phone-tabs.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
+import { phoneCompanies } from '../pwa/phone-companies.ts';
 import { ProfileButton } from './ProfileMenu.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
@@ -90,7 +91,10 @@ function TopRow(props: { view: PhoneView }) {
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
   const desktop = platform === 'desktop';
   const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), PROFILE]; // pushed screens draw their own row (views.ts)
-  return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
+  const companies = phoneCompanies.value;
+  const company = companies.length > 1 ? companies.find((item) => item.current)?.name : undefined;
+  return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells}
+    twoLine={!!company} sub={company ? <span title={company}>{company}</span> : undefined} />;
 }
 
 /** A sideways swipe in a chat (workspace/phone-swipe.ts): F30 towards the right on a message, the area closed, replies to it with
