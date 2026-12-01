@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearSpeechMs, holdsCallSpeech, pcmHasVoice, pcmHoldsCallSpeech, VOICE_MIN_MS, voicedMs, wavClearSpeechMs, wavHasVoice } from '../../../src/shared/voice/voiced.ts';
 import { accountNameLetters } from '../../../src/shared/voice/hint.ts';
-import { encodeWav } from '../../../src/shared/voice/wav.ts';
+import { encodeWav, WAV_MAX_CHUNKS, wavLengthFits } from '../../../src/shared/voice/wav.ts';
 import { hum, join, mix, pcm16, RATE, rumble, silence, speech, stirs, tap, white } from '../../helpers/voice-signals.ts';
 
 const voiced = (samples: Float32Array) => voicedMs(samples, RATE) >= VOICE_MIN_MS;
@@ -72,6 +72,37 @@ test('PCM16 chunks and WAV files read the same; a file the rule cannot read is u
   assert.equal(wavClearSpeechMs(short), undefined);
 });
 
+/** A WAV of these samples with this many chunks in all (fmt, data, then empty ones). */
+function wavOfChunks(samples: Float32Array, chunks: number): Uint8Array {
+  const wav = encodeWav(samples, RATE);
+  const out = new Uint8Array(wav.byteLength + (chunks - 2) * 8);
+  out.set(wav);
+  for (let at = wav.byteLength; at < out.byteLength; at += 8) out.set([0x4a, 0x55, 0x4e, 0x4b], at); // "JUNK", length 0
+  return out;
+}
+
+test('01.12.2026: a WAV of too many chunks is not read to its end, and is heard', () => {
+  const quiet = join(rumble(2000, 0.0056), tap());
+  const most = wavOfChunks(quiet, WAV_MAX_CHUNKS);
+  assert.equal(wavLengthFits(most), true);
+  assert.equal(wavHasVoice(most), false, 'the most chunks: still judged');
+  for (const samples of [quiet, speech(1500, 0.1)]) {
+    const more = wavOfChunks(samples, WAV_MAX_CHUNKS + 1);
+    assert.equal(wavLengthFits(more), false);
+    assert.equal(wavHasVoice(more), undefined, 'one more: nobody knows');
+    assert.equal(wavHasVoice(more, true), undefined);
+    assert.equal(wavClearSpeechMs(more), undefined);
+  }
+  let reads = 0;
+  class Counted extends Uint8Array {
+    override subarray(begin?: number, end?: number): Uint8Array<ArrayBuffer> {
+      reads++;
+      return new Uint8Array(this.buffer as ArrayBuffer, this.byteOffset + (begin ?? 0), (end ?? this.length) - (begin ?? 0));
+    }
+  }
+  assert.equal(wavLengthFits(new Counted(wavOfChunks(quiet, 100_000))), false);
+  assert.ok(reads <= WAV_MAX_CHUNKS, `${reads} chunks read`);
+});
 test('01.12.2026: a call line needs speech, not only a sound that rose – pitched voice or long loud audio', () => {
   const quiet = join(white(500, 0.002), silence(100));
   for (const pitch of [80, 110, 180, 250, 350]) assert.equal(holdsCallSpeech(join(quiet, speech(600, 0.03, pitch), quiet), RATE), true, `a voice at ${pitch} Hz`);
