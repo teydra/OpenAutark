@@ -1,0 +1,116 @@
+# Evidence run, not for main: does the website APK of v0.3.26 update itself silently on Android 14 (API 34)?
+# Takes the unsigned full APK the Android release run built for exactly this source, signs it and a copy with
+# versionCode+1 with a throwaway key made here, answers the update feed locally and drives an emulator.
+# Never: uses a secret, writes to the repository or a release, reaches the real update feed from the app.
+name: Evidence self-update 0.3.26
+
+on:
+  push:
+    branches: [anton/beleg-selfupdate-0326]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: beleg-selfupdate-0326
+  cancel-in-progress: true
+
+env:
+  ARTIFACT_ID: '15470311925' # android-unsigned of run 46615402830 (PR #72 head 37ee5796, same apps/android and apps/desktop as v0.3.26)
+  ARTIFACT_SHA256: 440c307b0b03de888b9247326a448a6c5d8f1a2361d3d614a2a8a7eba0824b4b
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [u1u2, u3, u4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/beleg
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sleep 2; ls -l /dev/kvm
+      - name: Fetch the unsigned APK and check its digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/unsigned" out
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/dl/a.zip"
+          echo "$ARTIFACT_SHA256  $RUNNER_TEMP/dl/a.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/dl/a.zip" -d "$RUNNER_TEMP/unsigned"
+      - name: Sign versionCode N and N+1 with a throwaway key, make the feed and a throwaway CA
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          w="$RUNNER_TEMP/work"; mkdir -p "$w"
+          src="$RUNNER_TEMP/unsigned/autark-android-unsigned.apk"
+          old=$("$tools/aapt2" dump badging "$src" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")
+          name=$("$tools/aapt2" dump badging "$src" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")
+          new=$((old + 1))
+          python3 -I .github/beleg/bumpcode.py "$src" "$w/bumped.apk" "$new"
+          "$tools/zipalign" -f -P 16 4 "$w/bumped.apk" "$w/new-aligned.apk"
+          export PASS=$(openssl rand -hex 16)
+          keytool -genkeypair -storetype PKCS12 -keystore "$w/key.p12" -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Fixture, O=CI' -storepass:env PASS -keypass:env PASS
+          sign() { "$tools/apksigner" sign --ks "$w/key.p12" --ks-key-alias fixture --ks-pass env:PASS --key-pass env:PASS --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out "$2" "$1"; }
+          sign "$src" "$w/old.apk"
+          sign "$w/new-aligned.apk" "$w/new.apk"
+          rm "$w/key.p12"
+          signer=$("$tools/apksigner" verify --print-certs "$w/new.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          sha=$(sha256sum "$w/new.apk" | cut -d' ' -f1); bytes=$(stat -c %s "$w/new.apk")
+          printf '{"versionCode":%d,"versionName":"%s","url":"https://github.com/teydra/OpenAutark/releases/download/v%s/autark-android.apk","sha256":"%s","bytes":%d,"signer":"%s"}\n' "$new" "$name" "$name" "$sha" "$bytes" "$signer" > "$w/feed.json"
+          {
+            echo "versionName $name, installed versionCode $old, offered versionCode $new"
+            sha256sum "$src" "$w/old.apk" "$w/new.apk" | sed "s#$RUNNER_TEMP/##"
+            echo "throwaway signer certificate $signer"
+            "$tools/aapt2" dump permissions "$w/old.apk"
+          } | tee out/apks.txt
+          cp "$w/feed.json" out/feed.json
+          c="$w/cert"; mkdir -p "$c"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Evidence throwaway CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$c/ca.key" -out "$c/ca.pem" 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -subj '/CN=github.com' -keyout "$c/server.key" -out "$c/server.csr" 2>/dev/null
+          printf 'subjectAltName=DNS:github.com\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$c/ext"
+          openssl x509 -req -in "$c/server.csr" -CA "$c/ca.pem" -CAkey "$c/ca.key" -CAcreateserial -days 2 -extfile "$c/ext" -out "$c/server.crt" 2>/dev/null
+          cp "$c/ca.pem" "$c/$(openssl x509 -subject_hash_old -noout -in "$c/ca.pem").0"
+      - name: Start the local feed and the emulator (API 34, google_apis)
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/work"
+          nohup python3 -I .github/beleg/serve.py "$w" "$PWD/out/server.log" > out/server.out 2>&1 &
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$sdk/sdkmanager" --licenses > /dev/null
+          "$sdk/sdkmanager" platform-tools emulator 'system-images;android-34;google_apis;x86_64' > /dev/null
+          echo no | "$sdk/avdmanager" create avd --force -n evidence -k 'system-images;android-34;google_apis;x86_64' -d pixel_5 > /dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd evidence -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > out/emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 240 "$adb" wait-for-device
+          for i in $(seq 1 120); do [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
+          [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+          "$adb" root; sleep 4; timeout 60 "$adb" wait-for-device
+          h=$(basename "$w"/cert/*.0)
+          "$adb" push "$w/cert/$h" "/data/local/tmp/$h"
+          "$adb" push .github/beleg/emu-net.sh /data/local/tmp/emu-net.sh
+          "$adb" shell sh /data/local/tmp/emu-net.sh "$h" | tee out/emu-net.txt
+          grep -q NETZ-OK out/emu-net.txt
+          for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global $k 0; done
+          "$adb" shell svc power stayon true; "$adb" shell input keyevent 82
+          { echo "Android $("$adb" shell getprop ro.build.version.release) API $("$adb" shell getprop ro.build.version.sdk) $("$adb" shell getprop ro.build.fingerprint)"; echo "Play Store packages: $("$adb" shell pm list packages com.android.vending | wc -l)"; } | tr -d '\r' | tee out/device.txt
+          sleep 20
+      - name: Run the cases
+        run: PATH="$ANDROID_HOME/platform-tools:$PATH" python3 -I .github/beleg/drive.py "${{ matrix.case }}" "$RUNNER_TEMP/work/old.apk" out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.case }}
+          path: out/
+          retention-days: 7
