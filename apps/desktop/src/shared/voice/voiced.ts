@@ -1,4 +1,4 @@
-// 24.11.2026 (owner: "Colearning Salzburg" stood at the end of a dictated message he never said – the name of the
+// 24.11.2026 (owner: "Muster Werkstatt" stood at the end of a dictated message he never said – the name of the
 // ChatGPT login that heard it): a recognizer given a piece with no speech in it – the pause before Stop, the tap on the
 // button, room noise – may write words of its own, and a model with the account behind it writes the account's name.
 // The request carried only the file and the language (plan-transcribe.ts, the app's PlanHearing.java), so the cure is
