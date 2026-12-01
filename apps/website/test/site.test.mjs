@@ -231,7 +231,7 @@ test('after a version switch the built site names the previous release only in i
   assert.ok(page('').includes(`>v${current.version} · `), 'version beside the home button');
   assert.ok(page('compare').includes(`data-rel="windows-v">${current.version}<`), 'version on /compare/');
   const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
-  assert.equal(facts.platforms.macos.computerControl, true, 'agrees with the capability text about mouse and keyboard on macOS');
+  assert.ok(!('computerControl' in facts.platforms.macos), 'no macOS computer use claim until it has run on a real Mac');
   assert.deepEqual(Object.keys(facts.statusLabels), ['available', 'planned']);
   assert.ok(facts.capabilities.every((c) => facts.statusLabels[c.status]), 'every status in use is explained');
 });
@@ -309,14 +309,13 @@ test('platform download buttons point to the site worker, not a GitHub file', ()
   assert.match(pages['download/mac'], /The button downloads <code>autark-mac-universal\.zip<\/code>/);
 });
 
-test('macOS: agents use mouse and keyboard after the Accessibility permission, asked again after every update until there is a Developer ID', async () => {
+test('macOS: no computer use claim until it has run on a real Mac; /access keeps its warning', async () => {
   const { readdirSync } = await import('node:fs');
-  const files = [join(root, 'build.mjs'), join(root, 'src/platform.mjs')];
-  for (const d of ['src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs')) files.push(join(root, d, f));
-  for (const f of files) assert.ok(!/cannot control the computer|not available on macOS/.test(readFileSync(f, 'utf8')), `${f}: macOS computer control exists since 0.3.21`);
-  const mac = platformPages(rel).find((p) => p.slug === 'download/mac').html;
-  assert.ok(mac.includes('Privacy &amp; Security › Accessibility') || mac.includes('Privacy & Security › Accessibility'));
-  assert.ok(mac.includes('macOS asks for this permission again after every update'));
+  const files = [join(root, 'build.mjs'), join(root, 'src/platform.mjs'), join(root, 'src/layout.mjs')];
+  for (const d of ['src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs') && f !== 'access.mjs') files.push(join(root, d, f));
+  const claim = /computer use on Windows, macOS|[Oo]n macOS agents|Agents can also use mouse and keyboard|cannot control the computer|not available on macOS/;
+  for (const f of files) assert.ok(!claim.test(readFileSync(f, 'utf8')), `${f}: macOS computer use has not been seen on a real Mac`);
+  assert.match(readFileSync(join(root, 'src/pages/access.mjs'), 'utf8'), /on macOS after the Accessibility permission/);
 });
 
 test('macOS page names the local-network prompt and its Allow button; /access (install.mjs) does not', () => {
