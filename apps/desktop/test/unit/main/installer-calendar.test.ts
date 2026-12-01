@@ -9,6 +9,7 @@ import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -51,6 +52,9 @@ function findMakensis(): string | null {
   return null;
 }
 
+/** CI's Windows job: the stub has to run there, and the builder's makensis is fetched into its cache first. */
+const required = process.env.AUTARK_NSIS_REQUIRED === '1';
+if (required) await createRequire(import.meta.url)('app-builder-lib/out/toolsets/windows.js').getMakeNsisPath();
 const makensis = process.platform === 'win32' ? findMakensis() : null;
 const root = mkdtempSync(path.join(os.tmpdir(), 'wf nsh calendar '));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
@@ -105,9 +109,6 @@ function runMacro(image: string, instdir: string, appData: string): string | nul
   assert.equal(run.status, 0, 'a silent uninstall goes on');
   return readFileSync(result, 'utf8');
 }
-
-/** CI's Windows job: the stub has to run there. */
-const required = process.env.AUTARK_NSIS_REQUIRED === '1';
 
 /** A new compile is a new file, which Windows may start; after three refusals only the compile was checked. */
 function started(t: TestContext, image: string, instdir: string, appData: string): string | null {
