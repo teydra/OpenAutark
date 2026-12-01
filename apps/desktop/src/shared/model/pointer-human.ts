@@ -2,7 +2,7 @@
 // hand, normalised to distance 1), not from a formula. A move is drawn from two recorded moves of similar
 // distance and target size, mixed, stretched to the duration the fitted Fitts law gives for this distance and
 // target, and mirrored at random. What it keeps from the recordings: a fast opening and a slow homing tail,
-// pauses between sub-movements, arcs and overshoots as often and as large as the hand makes them.
+// pauses between sub-movements, arcs and overshoots from the hand, with limits on exceptional excursions when scaling to another distance.
 // Owns: choosing and blending the shapes, the duration, the sample times. Never: timers, input, DOM or I/O,
 // and nothing tuned to pass bot checks (B-055 Q12). The data (pointer-human-data.ts) comes from the fit
 // script; no recording is in it, only the normalised shapes.
@@ -92,13 +92,30 @@ export function humanPath(model: HumanModel, from: Pt, to: Pt, options: HumanOpt
   const total = clamp(humanDuration(model, D, W) * k * clamp(options.pace, 0.25, 4), 60, 8000);
   const times = sampleTimes(total, options.stepMs, random);
   const nx = -dy / D, ny = dx / D;
-  const steps: Step[] = [];
+  const shape: { t: number; u: number; w: number }[] = [];
+  let cross = 0, before = 0, past = 0;
   for (const t of times) {
     const s = Math.sqrt(clamp(t / total, 0, 1));
     const u = mix * curve(a.u, s) + (1 - mix) * curve(b.u, s);
     const w = (mix * curve(a.w, s) + (1 - mix) * curve(b.w, s)) * flip * arc;
-    steps.push({ x: from.x + dx * u + nx * w * D, y: from.y + dy * u + ny * w * D, t });
+    shape.push({ t, u, w });
+    cross = Math.max(cross, Math.abs(w));
+    before = Math.max(before, -u);
+    past = Math.max(past, u - 1);
   }
+  // Scaling a template to a longer distance can turn a small correction into a detour of hundreds of pixels.
+  // Leave ordinary arcs alone. For outliers scale the lateral curve and the portions outside [0,1] rather than
+  // clipping individual samples to a flat edge. The timing, side of the arc, and arrival point do not change.
+  const point = options.kind !== 'drag';
+  const crossLimit = Math.min(0.30, 96 / D);
+  const endLimit = Math.min(0.20, 64 / D);
+  const crossScale = point && cross > crossLimit ? crossLimit / cross : 1;
+  const beforeScale = point && before > endLimit ? endLimit / before : 1;
+  const pastScale = point && past > endLimit ? endLimit / past : 1;
+  const steps = shape.map(({ t, u, w }) => {
+    const along = u < 0 ? u * beforeScale : u > 1 ? 1 + (u - 1) * pastScale : u;
+    return { x: from.x + dx * along + nx * w * crossScale * D, y: from.y + dy * along + ny * w * crossScale * D, t };
+  });
   steps[steps.length - 1] = { x: to.x, y: to.y, t: steps[steps.length - 1]!.t };
   return steps;
 }
