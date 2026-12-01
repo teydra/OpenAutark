@@ -65,6 +65,13 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
     // The resize measurement must settle before inspecting the clipped date slots.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     if (evidence) {
+      // CSS-mask icon requests can finish after the first paint.
+      await page.evaluate(async () => {
+        await Promise.all([...document.querySelectorAll('[style*="--icon:"]')].map(async (node) => {
+          const url = node.style.getPropertyValue('--icon').match(/url\("([^"]+)"\)/)?.[1];
+          if (url) { const image = new Image(); image.src = url; await image.decode(); }
+        }));
+      });
       await fs.mkdir(evidence, { recursive: true });
       await page.screenshot({ path: path.join(evidence, `${before ? 'vorher' : 'nachher'}-${width}.png`) });
     }
