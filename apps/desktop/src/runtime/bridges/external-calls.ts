@@ -14,10 +14,10 @@
 //    else its lead, else its first agent). The row carries ring.from; `why` (≤ 200 characters, one line, control characters,
 //    quotes, brackets and angle brackets made plain) is display-only, marked as external text. A call that already rings
 //    or runs in the chat is answered with it (`already`), not rung again and not counted. Limits apply across all connectors
-//    of the chat, read from its external call rows (they hold across a
-//    restart): RING_LIMITS – 5 minutes between rings, 3 an hour, 10 a day, and none for an hour after the person declined
-//    one; past a limit it answers rate_limited with retryAfterMs. The answer names the call and until when it rings – not
-//    how many devices the person has.
+//    of the chat: 5 minutes between rings, 3 an hour, 10 a day, and none for an hour after a decline (RING_LIMITS).
+//    They survive a restart because the check reads retained external call history; deleted call rows no longer count.
+//    Past a limit the answer is rate_limited with retryAfterMs. A successful answer names the call and its deadline,
+//    not how many devices the person has.
 //  * The ring gives the connector nothing else: it still reads and writes only its chat (external-rpc.ts), the call's
 //    devices, transcript meta and the agent's tools stay out of its reach, and its words never count as an answer, consent
 //    or instruction. Nothing here logs a token or the words of a ring.

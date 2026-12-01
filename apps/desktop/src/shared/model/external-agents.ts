@@ -80,10 +80,9 @@ declare module '../api/methods.ts' {
     /** Punkt 7: the external agents of the chat the person allowed to ring them. */
     'chats.externalCallers': { params: { conversationId: string }; result: { allowed: string[] } };
     /**
-     * Punkt 7, for a chat's connector (its token over POST /rpc or /ws): rings the person in its own chat in the voice of the
-     * chat's agent after chats.allowExternalCalls. Limits shared across the chat's connectors: 5 min apart, 3/h, 10/day,
-     * none for an hour after a decline (rate_limited with retryAfterMs). `why` is display-only, marked as external.
-     * A call already ringing or running in the chat comes back as `already` and does not count.
+     * Rings after chats.allowExternalCalls. Shared chat limits count retained call rows: 5 min apart, 3/h, 10/day,
+     * 1h after a decline (rate_limited with retryAfterMs). `why` is display-only; `already` does not count.
+     * Use the connector token over POST /rpc or /ws. Deleted call rows no longer contribute to the limits.
      */
     'calls.ring': { params: { conversationId: string; why: string }; result: { ok: true; callId: string; until?: string; already?: 'ringing' | 'running' } };
   }
