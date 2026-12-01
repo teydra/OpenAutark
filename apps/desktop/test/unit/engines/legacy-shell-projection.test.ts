@@ -72,6 +72,7 @@ async function originalsFixture(fn: (f: Fixture) => unknown): Promise<void> {
   const sqlite = new DatabaseSync(':memory:');
   try {
     sqlite.exec('CREATE TABLE run_items (id TEXT, run_id TEXT, kind TEXT, name TEXT, seq INTEGER, data TEXT)');
+    sqlite.exec('CREATE INDEX run_items_run ON run_items(run_id, seq)'); // Matches the baseline schema used by the bulk journal query.
     const journal = sqlite.prepare('INSERT INTO run_items VALUES (?, ?, ?, ?, ?, ?)');
     const rows: Array<Record<string, unknown>> = [];
     const insert = (id: string, resultName: string | null, callName: string | null, { origin = 'codex' as string | null, pruned = false, missing = false, blob = false, state = 'keep' } = {}) => {
