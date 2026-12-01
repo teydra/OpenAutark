@@ -24,6 +24,8 @@
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
+import { phoneOfflineOf } from '../../shared/model/security-settings.ts';
+import type { Settings } from '../../shared/model/system.ts';
 import { topicOf } from '../../shared/api/events.ts';
 import type { EventName } from '../../shared/api/events.ts';
 import { isRequest } from '../../shared/api/protocol.ts';
@@ -254,6 +256,7 @@ export class RpcServer {
   }
 
   private forward(event: EventName, data: unknown): void {
+    if (event === 'settings.updated') this.forward('phone.offlineRule', { allowed: phoneOfflineOf((data as Settings).security) === 'yes' });
     if (event === 'run.upserted') this.rememberRun(data as Run);
     if (event === 'device.upserted' || event === 'device.removed') this.dropRevoked(event, data);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
@@ -309,8 +312,8 @@ export class RpcServer {
     try { people = this.deps.services().people; } catch { return; }
     for (const client of [...this.clients]) {
       if (client.scope.kind !== 'person') continue;
-      if (!people?.isLive(client.scope)) this.drop(client);
-      else if (changed?.id === client.scope.personId && personRights(changed) !== client.rights) this.drop(client);
+      const removed = !people?.isLive(client.scope);
+      if (removed || (changed?.id === client.scope.personId && personRights(changed) !== client.rights)) this.invalidatePhone(client, removed);
     }
   }
 
@@ -359,7 +362,12 @@ export class RpcServer {
   private dropRevoked(event: EventName, data: unknown): void {
     const device = data as Partial<Device> | undefined;
     if (!device?.id || (event === 'device.upserted' && device.status !== 'revoked' && !device.revokedAt)) return;
-    for (const client of [...this.clients]) if (client.scope.kind === 'device' && client.scope.deviceId === device.id) this.drop(client);
+    for (const client of [...this.clients]) if (client.scope.kind === 'device' && client.scope.deviceId === device.id) this.invalidatePhone(client, true);
+  }
+
+  private invalidatePhone(client: Client, removed: boolean): void {
+    this.send(client, { event: 'phone.offlineInvalidated', data: { removed } });
+    this.drop(client);
   }
 
   private log(): Logger | undefined {

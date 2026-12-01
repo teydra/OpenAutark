@@ -17,6 +17,8 @@
 // chats.threadNews names their tasks whose thread has lines they have not read.
 // Owns: these person variants. Never: the owner's handlers, drafts, chat settings or files a person may not read.
 
+import { projectOfflinePage } from '../../shared/model/offline-line.ts';
+import { phoneOfflineOf } from '../../shared/model/security-settings.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSummary, Message, SendMessageInput } from '../../shared/model/chat.ts';
@@ -193,6 +195,15 @@ export function registerPersonChats(table: HandlerTable): void {
     return ctx.services.chats.messages(chat.id, { beforeSeq: optNum(o, 'beforeSeq', { min: 0 }), limit: optNum(o, 'limit', { min: 1, max: 200 }) ?? 60 })
       .filter((message) => message.createdAt >= from)
       .map((message) => viewMessage(person.id, message, names(ctx)));
+  });
+  table.addPerson('messages.offlineList', (params, ctx) => {
+    const person = caller(ctx);
+    const { chat, from } = ownChat(ctx.services, person, id(input(params), 'conversationId'));
+    if (ctx.scope.kind !== 'person' || !ctx.scope.secure || phoneOfflineOf(ctx.services.settings.get().security) !== 'yes')
+      throw new WorkforceError('forbidden', 'Offline reading is not allowed.');
+    const page = ctx.services.chats.messages(chat.id, { limit: 20 }).filter((line) => line.createdAt >= from);
+    return projectOfflinePage(chat.id, page.map((line) => viewMessage(person.id, line, names(ctx))),
+      (body) => ctx.services.secrets.redact(body));
   });
   table.addPerson('messages.send', (params, ctx) => {
     const person = caller(ctx);

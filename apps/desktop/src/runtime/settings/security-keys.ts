@@ -6,7 +6,7 @@
 // equals the file's (settings/service.ts keepSecurity) and no upgrade reads as a disk edit.
 // Owns: these key definitions. Never: reads files, decides a call (runtime/security/policy.ts).
 
-import { MAX_SCOPE_ITEMS, OTHER_PCS, SECURITY_MODES, securityDefaults, siteOf, type SecuritySettings } from '../../shared/model/security-settings.ts';
+import { MAX_SCOPE_ITEMS, OTHER_PCS, PHONE_OFFLINE, SECURITY_MODES, securityDefaults, siteOf, type SecuritySettings } from '../../shared/model/security-settings.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
 /** Longest folder path or app name in a list. */
@@ -50,6 +50,8 @@ export const SECURITY_SECTION: SectionDef = {
     allow('team', 'Hiring, changing and archiving agents'),
     allow('money', 'Spending money (closed in Secure mode whatever this says)', true),
     { key: 'otherPcs', about: 'Calls from agents on other PCs: yes = they run here like this PC\'s own agents\' calls, ask = the app asks you before each one, no = this PC refuses them (both modes)', type: 'string', options: OTHER_PCS, allowed: 'yes | ask | no, or null (yes)' },
+    // FCMX0UP4 V2: no default – absent (null in the file) reads as no, so a section kept before this key existed still equals the file's
+    { key: 'phoneOfflineMessages', about: 'Phones connected to this PC may keep recent messages, encrypted, for offline reading once their person switches it on (Android): yes = allowed, no = never', type: 'string', options: PHONE_OFFLINE, allowed: 'yes | no, or null (no)' },
   ],
 };
 

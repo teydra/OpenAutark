@@ -27,6 +27,7 @@ import { LiveBar } from './LiveBar.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
+import { restoredChats } from '../pwa/offline-messages.ts';
 import { useSignal } from '@preact/signals';
 
 export function ChatView(props: { conversationId: string }) {
@@ -76,6 +77,7 @@ export function ChatView(props: { conversationId: string }) {
     return () => document.removeEventListener('visibilitychange', shown);
   }, [conversationId, lastSeq, chat?.unread]);
 
+  const saved = restoredChats.value.get(conversationId);
   if (!chat) {
     return (
       <div class="chat-view">
@@ -91,7 +93,12 @@ export function ChatView(props: { conversationId: string }) {
       <div class="chat-body">
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
-          <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
+          {saved?.lines.length ? (
+            <section aria-label="Saved messages" class="message-list" onContextMenu={(event) => event.preventDefault()} style={{ userSelect: 'none', overflowY: 'auto', padding: '12px 16px' }}>
+              <p>Saved messages · Offline</p>
+              {saved.lines.map((line) => <p key={line.id} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{line.body}</p>)}
+            </section>
+          ) : <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />}
           <AskStrip conversationId={conversationId} />
           <LiveBar chat={chat} />
           <Composer chat={chat} />

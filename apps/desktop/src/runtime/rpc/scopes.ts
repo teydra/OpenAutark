@@ -45,7 +45,7 @@ import { scopeHas } from './table.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
 /** Events from the 'system' topic every phone/browser may receive ('notify' is filtered by kind). */
-const DEVICE_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['update.state', 'theme.updated']);
+const DEVICE_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['update.state', 'theme.updated', 'phone.offlineRule']);
 /** Events from the 'system' topic for chat-capable devices (feedback/knowledge lists and modes.list are 'chat'). */
 const CHAT_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['feedback.upserted', 'knowledge.upserted', 'knowledge.removed', 'modes.changed']);
 /** Notification kinds a device without 'chat' may receive (the My-day list's own kinds). */

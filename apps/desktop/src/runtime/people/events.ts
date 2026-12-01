@@ -85,7 +85,7 @@ export function personMayReceive(s: Services, scope: PersonScope, topic: Topic, 
     if (event !== 'task.upserted') return false;
     return readsTask(s.db, self, data as TaskView);
   }
-  if (topic === 'system') return event === 'tabs.changed';
+  if (topic === 'system') return event === 'tabs.changed' || event === 'phone.offlineRule';
   if (topic === 'org') {
     if (!ORG_EVENTS.has(event)) return false;
     if (event !== 'agent.upserted' && event !== 'space.upserted') return true; // ids only, the directory, activity (filtered in personView)

@@ -15,6 +15,8 @@
 // handle (secrets/text-capture.ts addKeysSaved).
 // Never: business logic – it delegates to the chat service, dispatcher, wake queue and scheduler.
 
+import { projectOfflinePage } from '../../../shared/model/offline-line.ts';
+import { phoneOfflineOf } from '../../../shared/model/security-settings.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
@@ -264,6 +266,14 @@ export function register(table: HandlerTable): void {
     return ctx.services.chats.messages(conversationId, {
       beforeSeq: optNum(o, 'beforeSeq', { min: 0 }), limit: optNum(o, 'limit', { min: 1, max: 200 }) ?? 60,
     });
+  }, CHAT);
+  table.add('messages.offlineList', (params, ctx) => {
+    const conversationId = id(input(params), 'conversationId');
+    chatOrThrow(ctx.services, conversationId);
+    if (ctx.scope.kind !== 'device' || !ctx.scope.secure || phoneOfflineOf(ctx.services.settings.get().security) !== 'yes')
+      throw new WorkforceError('forbidden', 'Offline reading is not allowed.');
+    return projectOfflinePage(conversationId, ctx.services.chats.messages(conversationId, { limit: 20 }),
+      (body) => ctx.services.secrets.redact(body));
   }, CHAT);
   addKeysSaved(table, 'messages.send', (params, ctx) => {
     const o = input(params);

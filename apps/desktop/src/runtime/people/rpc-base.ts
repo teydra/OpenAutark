@@ -17,6 +17,7 @@ import type { MethodName, SessionInfo } from '../../shared/api/methods.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
+import { phoneOfflineOf } from '../../shared/model/security-settings.ts';
 import { bad, id, input, onlyKeys, optBool, optText } from '../rpc/params.ts';
 import { isTopic } from '../rpc/scopes.ts';
 import { allowedScope, type HandlerContext, type HandlerTable } from '../rpc/table.ts';
@@ -58,6 +59,7 @@ export function registerPersonBase(table: HandlerTable): void {
     const info: SessionInfo = {
       kind: 'person', capabilities: ['todo', 'chat', 'tasks'], secure: ctx.scope.kind === 'person' && ctx.scope.secure === true, allowedMethods,
       person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
+      offlineMessages: phoneOfflineOf(ctx.services.settings?.get().security), // FCMX0UP4 V2: this PC's rule, absent = no
     };
     return info;
   });

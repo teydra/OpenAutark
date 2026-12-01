@@ -22,6 +22,7 @@ import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, HTTPS_NOTE, PC_NOTE, session } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
+import { OfflineMessagesOption } from './OfflineMessagesOption.tsx';
 import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
@@ -101,6 +102,7 @@ export function GeneralPage() {
       </Group>
 
       <Group title="Behavior">
+        <OfflineMessagesOption />
         {(bridge || remote) && (
           <Row label={start} hint={onPc(installed ? START_HINT : `${START_HINT} – in the installed app`)} disabled={!installed}>
             <Toggle label={start} checked={prefs.openAtLogin} disabled={!installed} onChange={(openAtLogin) => void setPrefs({ openAtLogin })} />
@@ -119,7 +121,7 @@ export function GeneralPage() {
             <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />
           </Row>
         )}
-        {bridge && ( // 26.11.2026, Stanislaus: no "Enter sends" on the phone – it is a keyboard setting of the PC
+        {bridge && ( // 26.11.2026, ExampleUser: no "Enter sends" on the phone – it is a keyboard setting of the PC
           <Row label="Enter sends" hint={prefs.enterSends ? 'Shift+Enter for a new line' : 'Ctrl+Enter sends'}>
             <Toggle label="Enter sends" checked={prefs.enterSends} onChange={(enterSends) => void setPrefs({ enterSends })} />
           </Row>

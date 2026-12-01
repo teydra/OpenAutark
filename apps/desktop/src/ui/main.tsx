@@ -21,6 +21,7 @@ import { theme, watchTheme } from './blocks/host.ts';
 import { startPwa } from './pwa/install.ts';
 import { restoreOfflineCopy } from './pwa/offline-cache.ts';
 import { startNativePort } from './pwa/native-port.ts';
+import { startOfflineMessages } from './pwa/offline-messages.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
 import { App } from './App.tsx';
@@ -56,6 +57,7 @@ async function boot(): Promise<void> {
   syncThemeColor();
   startRouter();
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
+  startOfflineMessages();
   watchLayout();
   if (platform === 'pwa') {
     void restoreOfflineCopy(); // 19.11.2026: the whole app with its last data until the PC answers (pwa/offline-cache.ts)

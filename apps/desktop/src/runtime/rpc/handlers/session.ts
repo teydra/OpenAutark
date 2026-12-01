@@ -6,18 +6,23 @@
 
 import type { MethodName, SessionInfo } from '../../../shared/api/methods.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { phoneOfflineOf } from '../../../shared/model/security-settings.ts';
+import type { Settings } from '../../../shared/model/system.ts';
 import { allowedScope, capabilitiesOf, secureScope } from '../table.ts';
 import type { HandlerTable } from '../table.ts';
 
-/** The session as `scope` sees it on this table. */
-export function sessionInfo(table: HandlerTable, scope: ClientScope): SessionInfo {
+/** The session as `scope` sees it on this table; `settings`: this PC's, for the phones' offline rule (FCMX0UP4 V2). */
+export function sessionInfo(table: HandlerTable, scope: ClientScope, settings?: Pick<Settings, 'security'>): SessionInfo {
   const allowedMethods = table.methods().filter((method) => {
     const entry = table.get(method);
     return entry !== undefined && allowedScope(entry.scope, scope);
   }) as MethodName[];
-  return { kind: scope.kind === 'owner' ? 'owner' : 'device', capabilities: capabilitiesOf(scope), secure: secureScope(scope), allowedMethods };
+  return {
+    kind: scope.kind === 'owner' ? 'owner' : 'device', capabilities: capabilitiesOf(scope), secure: secureScope(scope), allowedMethods,
+    offlineMessages: phoneOfflineOf(settings?.security),
+  };
 }
 
 export function register(table: HandlerTable): void {
-  table.add('session.info', (_params, ctx) => sessionInfo(table, ctx.scope), 'any');
+  table.add('session.info', (_params, ctx) => sessionInfo(table, ctx.scope, ctx.services.settings?.get()), 'any');
 }

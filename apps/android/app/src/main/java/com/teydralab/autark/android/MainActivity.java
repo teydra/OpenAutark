@@ -108,6 +108,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         companies = CompanyLink.companies(this, preferences);
         port = new NativePort(this, () -> origin, this);
+        OfflinePort.sweep(this);
         content = new FrameLayout(this);
         updates = new UpdateBar(this);
         LinearLayout root = new LinearLayout(this);
@@ -249,7 +250,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         running[0] = pairing = PairRun.start(this, id, (paired) -> {
             if (pairing != running[0]) return;
             pairing = null;
-            if (paired != null) { PairScreens.stop(); switchTo(companies.add(paired)); }
+            if (paired == null) return;
+            PairScreens.stop();
+            String added = companies.add(paired);
+            OfflinePort.clear(this, added);
+            switchTo(added);
         });
     }
 
@@ -318,6 +323,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         forgetting = company;
         forgettingOrigin = gone;
         journal(this).begin(company, gone);
+        OfflinePort.clear(this, company);
         android.content.Context app = getApplicationContext();
         CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
         if (leaving == null) { pcAnswered(app, company, gone, false); return; }
@@ -407,6 +413,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      * unless `wiped`; the next start wipes it (wipeLeft) before any company opens.
      */
     private static void forgetNative(android.content.Context app, Companies list, String company, String gone, boolean revoked, boolean wiped) {
+        OfflinePort.clear(app, company);
         if (link != null && company.equals(link.company)) { link.stop(app); link = null; }
         forgetKept(app);
         SharedPreferences pairing = app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE);
@@ -526,6 +533,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void addCompany() { showPair(null, true); }
 
     @Override public void forget() { confirmForget(); }
+
+    @Override public String company() { return forgetting == null && companies != null ? companies.currentId() : null; }
 
     @Override public void refused() { if (link != null) link.refused(); }
 

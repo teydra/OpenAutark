@@ -16,6 +16,9 @@
 // message comes back with its handle, and one notice in the status line says so (message-keys.ts noteSavedKeys).
 // Owns: that one send path, Send again and the outbox's flush. Never: parses commands (slash.ts), or renders.
 
+import { effect } from '@preact/signals';
+import { platform } from '../../lib/platform.ts';
+import { checkedPhoneSession } from '../../pwa/local-wipe.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { MessageLevel } from '../../../shared/model/chat.ts';
 import { connectionFailure, rpc } from '../../lib/rpc.ts';
@@ -174,7 +177,7 @@ async function flushRounds(): Promise<void> {
   do {
     again = false;
     for (const clientId of heldIds()) {
-      if (rpc.status.peek() !== 'open') return; // gone again: the next open flushes
+      if (rpc.status.peek() !== 'open' || (platform !== 'desktop' && !checkedPhoneSession.peek())) return; // gone again: the next open flushes
       await resendPending(clientId, true);
     }
   } while (again);
@@ -190,5 +193,8 @@ export function flushHeld(): Promise<void> {
 const errorText = (error: unknown): string => (error instanceof Error && error.message ? error.message : 'Not confirmed');
 
 // Every (re)connect sends what waits; a start first brings back what the device kept (outbox-store.ts).
-rpc.onOpen(() => { void flushHeld(); });
+effect(() => {
+  const accountReady = checkedPhoneSession.value;
+  if (rpc.status.value === 'open' && (platform === 'desktop' || accountReady)) void flushHeld();
+});
 if (typeof indexedDB !== 'undefined') void restoreHeld().then(() => flushHeld(), () => undefined);

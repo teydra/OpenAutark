@@ -21,6 +21,7 @@ import { errorText } from '../lib/rpc.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { appendDraftText } from './draft.ts';
+import { restoredChats } from '../pwa/offline-messages.ts';
 import { hasNativePort, requestNativeShot } from '../pwa/native-port.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { HOLD_MS } from './press.ts';
@@ -32,6 +33,7 @@ export function nativeShotHere(userAgent: string = typeof navigator === 'undefin
 
 /** Takes a screenshot of the app window if the host can; null otherwise. */
 export async function captureWindow(): Promise<string | null> {
+  if (restoredChats.peek().size) return null;
   if (!bridge && nativeShotHere()) return requestNativeShot();
   try {
     return (await bridge?.capture.window()) || null;

@@ -65,6 +65,8 @@ export interface EventMap {
   'models.updated': ModelInfo[];
   // system
   'settings.updated': Settings;
+  'phone.offlineRule': { allowed: boolean };
+  'phone.offlineInvalidated': { removed: boolean };
   /** B-044: the quiet notice of <data>/settings.json – a section was not used (text), or it went (no text); topic system, owner only. */
   'settings.notice': { text?: string };
   'device.upserted': Device;

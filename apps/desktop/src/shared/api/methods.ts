@@ -9,6 +9,7 @@
 // Handlers live in src/runtime/rpc/handlers/*, the typed client in src/ui/lib/rpc.ts.
 // Naming: `<domain>.<verb>`, params are one object, results are plain data. Never: behaviour.
 
+import type { OfflineLine } from '../model/offline-line.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
 import type { CreateTaskInput, Schedule, ScheduleSpec, Task, TaskFilter, TaskStatus, TaskView, TodoRepeat } from '../model/tasks.ts';
@@ -101,6 +102,7 @@ export interface Methods {
   'chats.search': { params: { text: string; conversationId?: string; limit?: number }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
   'chats.direct': { params: { memberId: string }; result: ConversationSummary }; // B-050 K1: the caller's default 1:1 with memberId (agent, person or the owner), created on first open
   'chats.export': { params: { conversationIds: string[]; dir?: string }; result: { dir: string; chats: number; messages: number; files: number } }; // B-050 K8 (b): chat folders and their files
+  'messages.offlineList': { params: { conversationId: string }; result: OfflineLine[] };
   'messages.list': { params: { conversationId: string; beforeSeq?: number; limit?: number }; result: Message[] };
   'messages.send': { params: SendMessageInput; result: Message };
   'messages.edit': { params: { id: string; body: string }; result: Message };

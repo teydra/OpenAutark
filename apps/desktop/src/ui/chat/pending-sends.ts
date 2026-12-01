@@ -95,8 +95,13 @@ export function beginRetry(clientId: string): Retry | undefined {
 }
 
 /** At a start: the lines kept on the device stand in their chats again with their clock, held for the next connection. */
+let restoreEpoch = 0;
+export function invalidateHeldRestore(): void { restoreEpoch++; }
+
 export async function restoreHeld(): Promise<void> {
+  const epoch = restoreEpoch;
   for (const line of await keptLines()) {
+    if (epoch !== restoreEpoch) return;
     if (pendingSends.peek().some((item) => item.clientId === line.clientId)) continue;
     pendingSends.value = [...pendingSends.peek(), {
       clientId: line.clientId, conversationId: line.conversationId, body: line.body,

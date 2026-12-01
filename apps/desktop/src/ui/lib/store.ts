@@ -27,6 +27,8 @@ import { loadDay } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
+import { changedOfflineChat, confirmOfflineSession, forgetOfflineChat } from '../pwa/offline-messages.ts';
+import { checkedPhoneSession, checkAccount } from '../pwa/local-wipe.ts';
 
 export { route, isMobile };
 
@@ -131,7 +133,7 @@ export function putMessage(message: Message): void {
 
 export function agentName(id: string): string {
   if (id === 'human') return selfIdentity(settings.value?.profile).name; // the caller, as the profile button names it
-  if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (Stanislaus 23.11.2026)
+  if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (ExampleUser 23.11.2026)
   return knownAgentMap.value.get(id)?.name ?? personName(id) ?? 'Former member'; // F-52: people of the organisation (lib/people.ts)
 }
 
@@ -189,6 +191,7 @@ function keepOpenChat(list: ConversationSummary[]): ConversationSummary[] {
  * page shorter than `limit` reaches the chat's first line.
  */
 export function takeNewest(conversationId: string, page: readonly Message[], limit: number): void {
+  changedOfflineChat(conversationId, true);
   const sorted = page.slice().sort((a, b) => a.seq - b.seq);
   const list = messagesFor(conversationId);
   const held = list.peek();
@@ -209,7 +212,15 @@ export function takeNewest(conversationId: string, page: readonly Message[], lim
 }
 
 export async function loadMessages(conversationId: string): Promise<void> {
-  takeNewest(conversationId, await rpc.call('messages.list', { conversationId, limit: PAGE }), PAGE);
+  try { takeNewest(conversationId, await rpc.call('messages.list', { conversationId, limit: PAGE }), PAGE); }
+  catch (error) {
+    if (error instanceof RpcError && (error.code === 'forbidden' || error.code === 'not_found')) {
+      forgetOfflineChat(conversationId);
+      const list = messages.get(conversationId);
+      if (list) list.value = [];
+    }
+    throw error;
+  }
 }
 
 /** How many of a chat's newest lines a catch-up asks for – at a phone's start too (loadAll). */
@@ -282,6 +293,15 @@ export async function loadAll(): Promise<void> {
   retryLoad = undefined;
   try {
     await loadSession(rpc.call);
+    // FCMX0UP4 C: another account on this origin (a new pairing with the same PC) – the old one's data goes first
+    if (platform !== 'desktop') {
+      const current = session.peek();
+      await checkAccount(current);
+      if (current === session.peek() && rpc.status.peek() === 'open') {
+        checkedPhoneSession.value = current !== null;
+        confirmOfflineSession();
+      }
+    }
     const asked = new Set<string>();
     const askStartChats = (list: readonly ConversationSummary[]): void => {
       if (platform === 'desktop' || !can('messages.list')) return;

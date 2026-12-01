@@ -36,6 +36,10 @@
 package com.teydralab.autark.android;
 
 import android.app.Activity;
+import android.view.WindowManager;
+import com.teydralab.autark.android.relay.Json;
+import java.util.Map;
+import java.util.List;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Handler;
@@ -82,6 +86,7 @@ final class NativePort {
         /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null. */
         void voiceLive(boolean on, String kind);
         void updateIdle(long request, boolean ready);
+        String company();
     }
 
     private static final String TAG = "AutarkPort";
@@ -237,7 +242,16 @@ final class NativePort {
         WebMessagePort target = port;
         if (target == null || message == null) return false;
         String text = message.toString();
-        main.post(() -> { if (port == target) target.postMessage(new WebMessage(text)); });
+        main.post(() -> {
+            if (port != target) return;
+            if ("offline.copy".equals(message.get("t")) && message.get("chats") instanceof List && !((List<?>) message.get("chats")).isEmpty()) {
+                // A decrypted page may not be captured by feedback, the task switcher or media projection.
+                // Keep protection until navigation disposes this page; a compositor frame can outlast a JS clear.
+                protectsOffline = true;
+                activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            target.postMessage(new WebMessage(text));
+        });
         return true;
     }
 
@@ -293,13 +307,32 @@ final class NativePort {
         try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
     }
 
+    /** App → page with a relay.Json value (the offline copy's lists); false while the page has no port. Any thread. */
+    private boolean sendJson(WebMessagePort target, Map<String, Object> message) {
+        if (target == null) return false;
+        String text = Json.write(message);
+        main.post(() -> {
+            if (port != target) return;
+            if ("offline.copy".equals(message.get("t")) && message.get("chats") instanceof List && !((List<?>) message.get("chats")).isEmpty()) {
+                // A decrypted page may not be captured by feedback, the task switcher or media projection.
+                // Keep protection until navigation disposes this page; a compositor frame can outlast a JS clear.
+                protectsOffline = true;
+                activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            target.postMessage(new WebMessage(text));
+        });
+        return true;
+    }
+
     /** The voice notice's End: the page ends its call or recording (and answers 'voice.live' off); false without a page. */
     boolean voiceStop() { return send(message("voice.stop")); }
 
     PhoneDownloads downloads() { return downloads; }
 
     /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
+    private boolean protectsOffline;
     void dispose() {
+        if (protectsOffline) { protectsOffline = false; activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); }
         BubblePull.unlisten(bubble);
         close();
         speech.shutdown();
@@ -331,6 +364,11 @@ final class NativePort {
             case "add": listener.addCompany(); break;
             case "forget": listener.forget(); break;
             case "refused": listener.refused(); break;
+            case "offline": case "offline.put": case "offline.get": case "offline.drop": {
+                WebMessagePort target = port;
+                OfflinePort.receive(activity.getApplicationContext(), listener.company(), in.optString("t"), data, (reply) -> sendJson(target, reply));
+                break;
+            }
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }
             case "shot": shot(); break;
             case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }
@@ -381,6 +419,7 @@ final class NativePort {
 
     /** A picture of the app's own window (main thread): PixelCopy, then scaled and encoded off the main thread. */
     private void shot() {
+        if (protectsOffline) { send(message("shot")); return; }
         Window window = activity.getWindow();
         View decor = window == null ? null : window.peekDecorView();
         if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) { send(message("shot", "error", "The app's window is not drawn yet.")); return; }

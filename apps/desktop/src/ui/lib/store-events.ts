@@ -7,6 +7,8 @@
 // (F10: with the runs of the person's other PCs, each with its deviceId). F25: a start notice saying an update did not install stays until Dismiss.
 // Never: fetches big snapshots on every event (only on reconnect, see store.loadAll).
 
+import { checkedPhoneSession } from '../pwa/local-wipe.ts';
+import { changedOfflineChat, forgetOfflineChat, offlineTopics } from '../pwa/offline-messages.ts';
 import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -92,14 +94,16 @@ function wireTodoClock(): void {
 
 export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
+  effect(() => { if (rpc.status.value !== 'open') checkedPhoneSession.value = false; });
   rpc.onOpen(() => { void loadAll(); });
 
   // chats / messages
   rpc.on('conversation.upserted', (chat) => { upsertById(conversations, chat); catchUp(chat); }); // its new line, before it is opened
-  rpc.on('conversation.removed', ({ id }) => { removeById(conversations, id); messages.delete(id); });
-  rpc.on('message.created', putMessage);
-  rpc.on('message.updated', putMessage);
+  rpc.on('conversation.removed', ({ id }) => { removeById(conversations, id); messages.delete(id); forgetOfflineChat(id); });
+  rpc.on('message.created', (line) => { putMessage(line); if (line.state === 'final') changedOfflineChat(line.conversationId, false); });
+  rpc.on('message.updated', (line) => { putMessage(line); if (line.state !== 'streaming') changedOfflineChat(line.conversationId, true); });
   rpc.on('message.removed', ({ id, conversationId }) => {
+    changedOfflineChat(conversationId, true);
     const list = messages.get(conversationId);
     if (list) list.value = list.value.filter((message) => message.id !== id);
   });
@@ -154,14 +158,14 @@ export function wireEvents(): void {
     toastStartNotice(notice);
   });
 
-  // Keep exactly the open chat's topic subscribed.
-  let current: Topic | null = null;
+  // The open chat and the small set of vaulted chats hear edits and deletions at once.
+  let current = new Set<Topic>();
   effect(() => {
     const id = activeConversationId.value;
-    const next: Topic | null = id ? `chat:${id}` : null;
-    if (next === current) return;
-    if (current) rpc.unsubscribe([current]);
-    if (next) rpc.subscribe([next]);
+    const next = new Set<Topic>(offlineTopics.value.map((chat) => `chat:${chat}` as const));
+    if (id) next.add(`chat:${id}`);
+    rpc.unsubscribe([...current].filter((topic) => !next.has(topic)));
+    rpc.subscribe([...next].filter((topic) => !current.has(topic)));
     current = next;
   });
 

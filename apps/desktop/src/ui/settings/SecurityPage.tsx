@@ -29,6 +29,7 @@ import { settings } from '../lib/store.ts';
 import { Group } from './controls.tsx';
 import { ChangesGroup, LibraryGroup, UsageGroup } from './security-changes.tsx';
 import { ModeRow, TopicField } from './security-fields.tsx';
+import { PhoneOfflineRow } from './phone-offline-rule.tsx';
 import { plainNote } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
 import { ScopeList, SwitchRow } from './security-switches.tsx';
@@ -138,6 +139,7 @@ function SecurityBody(props: { settings: Settings }) {
       <Group title={pc ? `This PC – ${pc}` : 'This PC'} hint="Each of your PCs keeps its own security mode and switches; these count for everything agents do on this PC">
         <ModeRow mode={security.mode} editable={editable} lockNote={note} />
         <SwitchRow mode={security.mode} name="otherPcs" settings={security} editable={editable} />
+        <PhoneOfflineRow settings={security} editable={editable} />
       </Group>
       {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
       <LibraryGroup share={share} locked={!editable} lockNote={note} />

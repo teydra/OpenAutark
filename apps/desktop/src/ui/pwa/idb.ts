@@ -54,6 +54,11 @@ export function idbDelete(key: string): Promise<void> {
   return write((store) => { store.delete(key); });
 }
 
+/** FCMX0UP4 C: every entry of the store – the copy, the outbox ('chat-out:*'), unsent takes, the For-you snapshot. */
+export function idbClear(): Promise<void> {
+  return write((store) => { store.clear(); });
+}
+
 /** Deletes the entries under `prefix` that `drop` picks (one cursor pass). */
 export function idbSweep(prefix: string, drop: (value: unknown) => boolean): Promise<void> {
   return write((store) => {

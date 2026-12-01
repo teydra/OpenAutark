@@ -6,7 +6,8 @@
 // data; `cachedAt` (lib/store.ts) marks it and the status line says "as of 14:02" (shell/connection-line.ts) until a
 // live load replaces it. Written only from live data (loaded, not from the copy, the connection open), at most every
 // WRITE_GAP_MS and at once when the page goes to the background (Android may end the process there). A phone the PC
-// removed (4403) drops its copy.
+// removed (4403) drops its copy. FCMX0UP4 B : the chats are kept without lastPreview.text and draft
+// (copyChat), also with the opt-in copy of recent messages, and an older copy holding them is cleaned at the next start.
 // Owns: the copy's shape, its check on reading, applying it to the signals and keeping it current. Never: holds tokens or
 // secret values (settings and accounts carry secret ids only), messages or files, writes while the shown data is the
 // copy itself, or runs in the desktop window (its runtime is local).
@@ -27,7 +28,8 @@ import {
   accounts, activity, agents, archivedAgents, cachedAt, conversations, draftFiles, drafts, loaded, secretDrafts, settings,
   systemInfo, tasks, todos,
 } from '../lib/store.ts';
-import { idbDelete, idbGet, idbSet } from './idb.ts';
+import { idbGet, idbSet } from './idb.ts';
+import { checkedPhoneSession, forgetMemory, wipeLocalData } from './local-wipe.ts';
 
 /** The copy's IndexedDB key (the store also holds the record widget's unsent takes). */
 export const OFFLINE_KEY = 'offline';
@@ -57,12 +59,30 @@ export interface OfflineCopy {
   calendarWindow: CalendarWindow | null;
 }
 
+/**
+ * FCMX0UP4 (B): a chat as the copy keeps it – without the text of its last line (lastPreview.text) and
+ * without the PC's draft (draft), with or without the opt-in copy of recent messages (pwa/offline-messages.ts); the
+ * preview keeps who wrote and when, so the list keeps its order.
+ */
+export function copyChat(chat: ConversationSummary): ConversationSummary {
+  if (chat.lastPreview === undefined && chat.draft === undefined) return chat;
+  const { draft: _draft, lastPreview, ...rest } = chat;
+  return lastPreview ? { ...rest, lastPreview: { authorId: lastPreview.authorId, text: '', at: lastPreview.at } } : rest;
+}
+
+/** True when a stored chat still holds received text the copy no longer keeps (a copy written before 0.3.25). */
+export function holdsChatText(chat: unknown): boolean {
+  if (!isObject(chat)) return false;
+  const preview = chat.lastPreview;
+  return chat.draft !== undefined || (isObject(preview) && typeof preview.text === 'string' && preview.text !== '');
+}
+
 /** What the signals hold now, as a copy written at `at`. */
 export function currentCopy(at: number): OfflineCopy {
   return {
     v: OFFLINE_VERSION, at,
     session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
-    conversations: conversations.peek(), agents: agents.peek(), archivedAgents: archivedAgents.peek(),
+    conversations: conversations.peek().map(copyChat), agents: agents.peek(), archivedAgents: archivedAgents.peek(),
     todos: todos.peek(), tasks: tasks.peek(), activity: activity.peek(), accounts: accounts.peek(),
     drafts: drafts.peek(), secretDrafts: secretDrafts.peek(), draftFiles: draftFiles.peek(),
     calendarWindow: calendarWindow.peek(),
@@ -93,7 +113,7 @@ export function readCopy(value: unknown): OfflineCopy | null {
     session: readSession(value.session),
     settings: isObject(value.settings) ? value.settings as unknown as Settings : null,
     systemInfo: isObject(value.systemInfo) ? value.systemInfo as unknown as SystemInfo : null,
-    conversations: list(value.conversations), agents: list(value.agents), archivedAgents: list(value.archivedAgents),
+    conversations: list<ConversationSummary>(value.conversations).filter(isObject).map(copyChat), agents: list(value.agents), archivedAgents: list(value.archivedAgents),
     todos: list(value.todos), tasks: list(value.tasks), activity: list(value.activity), accounts: list(value.accounts),
     drafts: record(value.drafts), secretDrafts: record(value.secretDrafts), draftFiles: record(value.draftFiles),
     calendarWindow: readWindow(value.calendarWindow),
@@ -102,9 +122,9 @@ export function readCopy(value: unknown): OfflineCopy | null {
 
 /** Shows the copy – only while nothing live is loaded (a live load that came first wins). True when applied. */
 export function applyCopy(copy: OfflineCopy): boolean {
-  if (loaded.peek()) return false;
+  if (loaded.peek() || rpc.refused.peek() === 4403) return false;
   batch(() => {
-    session.value = copy.session;
+    if (!session.peek() && rpc.status.peek() !== 'open' && rpc.refused.peek() !== 4403) session.value = copy.session;
     settings.value = copy.settings;
     systemInfo.value = copy.systemInfo;
     conversations.value = copy.conversations;
@@ -124,10 +144,20 @@ export function applyCopy(copy: OfflineCopy): boolean {
   return true;
 }
 
-/** At start (main.tsx, before the PC answers): the stored copy, when there is one. True when it is shown. */
-export async function restoreOfflineCopy(read: () => Promise<unknown> = () => idbGet<unknown>(OFFLINE_KEY)): Promise<boolean> {
-  const copy = readCopy(await read().catch(() => undefined));
-  return copy ? applyCopy(copy) : false;
+/**
+ * At start (main.tsx, before the PC answers): the stored copy, when there is one. True when it is shown. FCMX0UP4 B: a
+ * copy that still holds chat text (written before 0.3.25) is written back without it at once – also offline, also when
+ * a live load came first – so the text leaves the phone at the first start after the update.
+ */
+export async function restoreOfflineCopy(
+  read: () => Promise<unknown> = () => idbGet<unknown>(OFFLINE_KEY),
+  write: (copy: OfflineCopy) => Promise<void> = (copy) => idbSet(OFFLINE_KEY, copy),
+): Promise<boolean> {
+  const stored = await read().catch(() => undefined);
+  const copy = readCopy(stored);
+  if (!copy) return false;
+  if (isObject(stored) && list(stored.conversations).some(holdsChatText)) await write(copy).catch(() => undefined);
+  return applyCopy(copy);
 }
 
 export interface WatchOptions {
@@ -143,10 +173,12 @@ export interface WatchOptions {
  */
 export function watchOfflineCopy(options: WatchOptions = {}): () => void {
   const write = options.write ?? ((copy) => idbSet(OFFLINE_KEY, copy));
-  const forget = options.forget ?? (() => idbDelete(OFFLINE_KEY));
+  // FCMX0UP4 C: a removed phone keeps nothing of this origin – the copy, the outbox and the rest (pwa/local-wipe.ts)
+  const forget = options.forget ?? (() => wipeLocalData('removed'));
   const now = options.now ?? Date.now;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const live = () => loaded.peek() && cachedAt.peek() === null && rpc.status.peek() === 'open';
+  let removed = false;
+  const live = () => !removed && loaded.peek() && cachedAt.peek() === null && rpc.status.peek() === 'open' && rpc.refused.peek() !== 4403;
   const flush = () => {
     if (timer) { clearTimeout(timer); timer = null; }
     if (live()) void write(currentCopy(now())).catch(() => undefined);
@@ -158,13 +190,22 @@ export function watchOfflineCopy(options: WatchOptions = {}): () => void {
     if (!live() || timer) return;
     timer = setTimeout(flush, options.gapMs ?? WRITE_GAP_MS);
   });
-  const stopRemoved = effect(() => { if (rpc.refused.value === 4403) void forget().catch(() => undefined); });
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    checkedPhoneSession.value = false;
+    forgetMemory();
+    void forget().catch(() => undefined);
+  };
+  const stopRemoved = effect(() => { if (rpc.refused.value === 4403) remove(); });
+  const stopInvalidation = rpc.on('phone.offlineInvalidated', (event) => { if (event.removed) remove(); });
   const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
   const page = typeof document !== 'undefined' && typeof window !== 'undefined';
   if (page) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', flush); }
   return () => {
     stopData();
     stopRemoved();
+    stopInvalidation();
     if (timer) clearTimeout(timer);
     timer = null;
     if (page) { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', flush); }

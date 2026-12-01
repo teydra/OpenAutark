@@ -70,6 +70,22 @@ export interface SecuritySettings {
   money: Allow;
   /** Calls from agents on other PCs, in both modes (absent = 'yes'; read it with otherPcsOf). */
   otherPcs?: OtherPcs;
+  /**
+   * FCMX0UP4 (V2): whether a phone connected to this PC may keep recent messages for offline
+   * reading once its person switches it on (Android only, pwa/offline-messages.ts). Only the owner changes it (the
+   * section is the person's: rpc-map.ts, devices may not, a disk edit is refused); absent = 'no' – also on an older PC,
+   * whose session.info does not name it. Read it with phoneOfflineOf.
+   */
+  phoneOfflineMessages?: PhoneOffline;
+}
+
+/** The company rule for the phones' offline copy of recent messages. */
+export type PhoneOffline = 'yes' | 'no';
+export const PHONE_OFFLINE: readonly PhoneOffline[] = ['yes', 'no'];
+
+/** The rule in force: 'yes' only when the owner set it; anything else (absent, an older file) is 'no'. */
+export function phoneOfflineOf(settings: Pick<SecuritySettings, 'phoneOfflineMessages'> | undefined): PhoneOffline {
+  return settings?.phoneOfflineMessages === 'yes' ? 'yes' : 'no';
 }
 
 /** The switches of a mode in the order Settings › Security shows them (each has its topic text). */

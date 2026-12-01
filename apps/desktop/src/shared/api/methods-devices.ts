@@ -65,6 +65,8 @@ export interface SessionInfo {
   /** Loopback, local https proxy or tailnet. */
   secure: boolean;
   allowedMethods: MethodName[];
+  /** FCMX0UP4 V2: this PC's rule for a phone's offline copy of recent messages (security.phoneOfflineMessages); absent – an older PC – is 'no'. */
+  offlineMessages?: 'yes' | 'no';
 }
 
 /** A device asking to join (people.join – an employee's phone): `ticket` is the page's secret for the wait, `code` the match code. */

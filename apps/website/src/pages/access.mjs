@@ -147,6 +147,7 @@ ${pageHero({
         <p>You sign in to ChatGPT and Claude through the providers’ official tools, Codex and Claude Code${st('plans')}, each added account in its own folder under <code>accounts/</code>. ${site.name} does not read, copy or forward the tokens those tools keep, and there is nothing to sign in to on our side. An agent in Trust AI mode could still open those folders like any other, so this describes what the app does, not what an agent can reach. In Secure mode they are outside the folders agents read freely.</p>
 
         ${h2('data')}
+        <p>Your phone keeps what the app last showed (such as the chat list, to-dos, tasks, calendar and settings) and text you have not sent yet. If your company allows it and you switch it on, an Android phone also keeps recent messages, encrypted, for offline reading.</p>
         <dl class="kv">
           <dt>Data folder</dt><dd>Windows <code>${app.dataFolder.windows}</code>, macOS <code>${app.dataFolder.mac}</code>, Linux <code>${app.dataFolder.linux}</code>. Settings › ${app.settingsHome} opens it, and its <code>README.md</code> lists every entry and what editing it does.</dd>
           <dt>Database</dt><dd><code>workforce.db</code>: chats, tasks, runs and accounts, with secret values encrypted. Stored files are in <code>blobs/</code>.</dd>
