@@ -86,6 +86,7 @@ export class RpcServer {
   /** The last payload of each KEPT event. */
   private readonly kept = new Map<EventName, unknown>();
   private readonly offKept: Array<() => void> = [];
+  private offlineAllowed = false;
   private offBus: (() => void) | undefined;
 
   constructor(deps: RpcServerDeps) {
@@ -243,6 +244,8 @@ export class RpcServer {
 
   private ensureBus(): void {
     if (this.offBus) return;
+    try { this.offlineAllowed = phoneOfflineOf(this.deps.services().settings?.get().security) === 'yes'; }
+    catch { this.offlineAllowed = false; }
     this.offBus = this.deps.services().bus.onAny((event, data) => {
       try { this.forward(event, data); } catch (error) {
         this.log()?.warn('rpc event forwarding failed', { event, error: error instanceof Error ? error.message : String(error) });
@@ -256,7 +259,13 @@ export class RpcServer {
   }
 
   private forward(event: EventName, data: unknown): void {
-    if (event === 'settings.updated') this.forward('phone.offlineRule', { allowed: phoneOfflineOf((data as Settings).security) === 'yes' });
+    if (event === 'settings.updated') {
+      const allowed = phoneOfflineOf((data as Settings).security) === 'yes';
+      if (allowed !== this.offlineAllowed) {
+        this.offlineAllowed = allowed;
+        this.forward('phone.offlineRule', { allowed });
+      }
+    }
     if (event === 'run.upserted') this.rememberRun(data as Run);
     if (event === 'device.upserted' || event === 'device.removed') this.dropRevoked(event, data);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed

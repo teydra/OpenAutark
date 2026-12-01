@@ -134,6 +134,20 @@ test('events reach only subscribed connections whose scope may see them', async 
   assert.equal(owner.events('message.created').length, 1);
 });
 
+test('the offline policy reports only changed decisions to subscribed chat-capable phones', async () => {
+  const { server, bus } = setup();
+  const phone = new TestClient(server, PHONE);
+  const todo = new TestClient(server, TODO_ONLY);
+  await phone.call('events.subscribe', { topics: ['system'] });
+  await todo.call('events.subscribe', { topics: ['system'] });
+  bus.emit('settings.updated', { security: { phoneOfflineMessages: 'yes' } } as never);
+  bus.emit('settings.updated', { security: { phoneOfflineMessages: 'yes' } } as never);
+  bus.emit('settings.updated', {} as never); // omitted is a deliberate no
+  await settle();
+  assert.deepEqual(phone.events('phone.offlineRule').map((frame) => frame.data), [{ allowed: true }, { allowed: false }]);
+  assert.equal(todo.events('phone.offlineRule').length, 0);
+});
+
 test('events.subscribe validates topics', async () => {
   const { server } = setup();
   const owner = new TestClient(server, OWNER);

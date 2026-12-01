@@ -45,7 +45,7 @@ import { scopeHas } from './table.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
 /** Events from the 'system' topic every phone/browser may receive ('notify' is filtered by kind). */
-const DEVICE_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['update.state', 'theme.updated', 'phone.offlineRule']);
+const DEVICE_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['update.state', 'theme.updated']);
 /** Events from the 'system' topic for chat-capable devices (feedback/knowledge lists and modes.list are 'chat'). */
 const CHAT_SYSTEM_EVENTS: ReadonlySet<string> = new Set(['feedback.upserted', 'knowledge.upserted', 'knowledge.removed', 'modes.changed']);
 /** Notification kinds a device without 'chat' may receive (the My-day list's own kinds). */
@@ -88,6 +88,7 @@ function deviceEvent(scope: DeviceScope, topic: Topic, event: EventName, data: u
   if (topic === 'tasks' && DAY_EVENTS.has(event)) return scope.capabilities.includes('todo');
   if (topic !== 'system') return true;
   if (event === 'notify') return scope.capabilities.includes('chat') || FOR_YOU_NOTIFY.has(String((data as { kind?: unknown } | undefined)?.kind));
+  if (event === 'phone.offlineRule') return scope.capabilities.includes('chat');
   if (DEVICE_SYSTEM_EVENTS.has(event)) return true;
   if (CHAT_SYSTEM_EVENTS.has(event)) return scope.capabilities.includes('chat');
   if (BRAKE_EVENTS.has(event)) return scope.capabilities.includes('todo');

@@ -242,16 +242,7 @@ final class NativePort {
         WebMessagePort target = port;
         if (target == null || message == null) return false;
         String text = message.toString();
-        main.post(() -> {
-            if (port != target) return;
-            if ("offline.copy".equals(message.get("t")) && message.get("chats") instanceof List && !((List<?>) message.get("chats")).isEmpty()) {
-                // A decrypted page may not be captured by feedback, the task switcher or media projection.
-                // Keep protection until navigation disposes this page; a compositor frame can outlast a JS clear.
-                protectsOffline = true;
-                activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            }
-            target.postMessage(new WebMessage(text));
-        });
+        main.post(() -> { if (port == target) target.postMessage(new WebMessage(text)); });
         return true;
     }
 
@@ -329,8 +320,9 @@ final class NativePort {
 
     PhoneDownloads downloads() { return downloads; }
 
-    /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     private boolean protectsOffline;
+
+    /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     void dispose() {
         if (protectsOffline) { protectsOffline = false; activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); }
         BubblePull.unlisten(bubble);
