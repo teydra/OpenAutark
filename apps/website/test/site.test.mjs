@@ -315,7 +315,9 @@ test('macOS: no computer use claim until it has run on a real Mac; /access keeps
   for (const d of ['src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs') && f !== 'access.mjs') files.push(join(root, d, f));
   const claim = /computer use on Windows, macOS|[Oo]n macOS agents|Agents can also use mouse and keyboard|cannot control the computer|not available on macOS/;
   for (const f of files) assert.ok(!claim.test(readFileSync(f, 'utf8')), `${f}: macOS computer use has not been seen on a real Mac`);
-  assert.match(readFileSync(join(root, 'src/pages/access.mjs'), 'utf8'), /on macOS after the Accessibility permission/);
+  const access = readFileSync(join(root, 'src/pages/access.mjs'), 'utf8');
+  assert.ok(!claim.test(access) && !/on macOS after the Accessibility permission/.test(access));
+  assert.match(access, /Mouse and keyboard control has not been seen running on a real Mac\..{0,300}Accessibility/);
 });
 
 test('macOS page names the local-network prompt and its Allow button; /access (install.mjs) does not', () => {
