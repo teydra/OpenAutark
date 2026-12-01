@@ -44,7 +44,7 @@ const facts = {
     lead: `Your company in your pocket. The app joins your whole company, not one PC: the same chats, tasks and notifications as every PC you linked. Agents and data stay on your PCs.`,
     needs: ['Android 8 or newer.', `${site.name} running on at least one of your PCs. The phone finds it by its Remote ID, in any network.`],
     check: `sha256sum ${files.android}`,
-    update: 'When a new version exists, a line at the top of the app says so. Update downloads it in the app with its progress, checks it against the published SHA-256, and Android installs it over the old one after you confirm. From 0.3.26 on, a later update may also install by itself, without a dialog, while the app is idle (Android 12 or newer, once installs from Autark are allowed; Android can still ask). Most changes need no new APK at all, because the interface comes from your PC.',
+    update: 'When a new version exists, a line at the top of the app says so. Update downloads it in the app with its progress, checks it against the published SHA-256, and Android installs it over the old one after you confirm. A later update may also install by itself, without a dialog, while the app is idle (Android 12 or newer, once installs from Autark are allowed; Android can still ask). Most changes need no new APK at all, because the interface comes from your PC.',
     note: 'This is a preview, signed with our own key and installed from outside the Play Store. The big button is the Lite version, without phone control by agents. Tell us what breaks on your phone.',
   },
   iphone: {
