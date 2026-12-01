@@ -129,6 +129,19 @@ test('human wheel: whole-notch impulses that sum to dy, on time, within the help
   assert.ok(!long || long.at(-3)! <= MAX_WHEEL_MS);
 });
 
+test('a seed in the options gives the same click, wheel and drag request again, another seed another one – no Math.random mock', () => {
+  const from = { x: 20, y: 30 }, at = { x: 600, y: 420 }, to = { x: 900, y: 200 };
+  const plans = (seed: number) => [
+    clickPath(from, at, 'human', { seed }).args,
+    wheelPath(from, at, 'human', 0, 12, undefined, { seed }).args,
+    dragPath(from, at, to, 'human', { seed }).args,
+    dragPath(from, at, to, 'glide', { seed }).args,
+  ];
+  assert.deepEqual(plans(11), plans(11));
+  const [a, b] = [plans(11), plans(12)];
+  for (const i of [0, 1, 2]) assert.notDeepEqual(a[i], b[i], `plan ${i}`);
+});
+
 test('drags: to the start, pressed, along a path that never overshoots, as long as asked', () => {
   const from = { x: 100, y: 500 }, to = { x: 1500, y: 520 };
   for (let pointer = 0; pointer < 5; pointer += 1) {
