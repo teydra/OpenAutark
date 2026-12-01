@@ -7,6 +7,8 @@
 // B-080: `wf call` reads its params as JSON or in the shapes Windows shells deliver (parseParams).
 // B-085: run by an agent (discover.ts agentOf), `send` writes as that agent – the runtime's messages.send does that;
 // its --wait then skips that agent's own later lines (withoutAuthor).
+// wf sender (01.12.2026): without an agent's shell, `send` (and `call messages.send`) posts as the person only from their
+// terminal or with --as-me; a script sends with --sender <file> as its own automatic member (sender.ts).
 // Owns: what each command calls and prints. Never: marks chats as read, retries a call, or
 // prints params (they may hold keys the person typed) – B-080: params that are no JSON in any shape show their first
 // 80 characters in the error, so the caller sees what its shell delivered (run.ts redacts the owner token there too).
@@ -24,7 +26,9 @@ import { feedbackCommand } from './feedback.ts'; // B-055: wf feedback setup | r
 import { CliError } from './errors.ts';
 import { chatTitle, formatAgents, formatChats, formatMessage, formatMessages, formatTasks, formatTodos, namesOf } from './format.ts';
 import { loadAgents, resolveChat } from './resolve.ts';
+import { checkPersonSend, checkSenderSend, senderCommand } from './sender.ts'; // wf sender (01.12.2026)
 import { events, replyWaiter, watch } from './stream.ts';
+import { externalAgentName } from '../../shared/model/external-agents.ts';
 
 export interface Out {
   line(text: string): void;
@@ -47,6 +51,12 @@ export interface Ctx {
   now(): number;
   /** The data dir of the runtime reached (its runtime.json lies there): wf feedback show names the inbox's files in it. */
   dataDir: string;
+  /** wf sender (01.12.2026): the agent whose shell runs this wf (discover.ts agentOf) – its lines are its own. */
+  agent?: string;
+  /** wf send --sender: the automatic sender the connection authenticated as (sender.ts). */
+  sender?: { memberId: string; conversationId: string };
+  /** A person at a terminal (run.ts CliIo.interactive); otherwise nothing posts as the person without --as-me. */
+  interactive?: boolean;
 }
 
 export interface Command {
@@ -120,16 +130,24 @@ export function parseParams(raw: string, method: string): unknown {
   throw new CliError('bad_request', `The params arrived as ${shown} – no JSON. In Windows PowerShell they go on stdin: '<json>' | wf call ${method} -`);
 }
 
+/** wf sender: the methods that write a line as the person for a plain owner session (messages.send, a new chat's first message). */
+function personLine(method: string, params: unknown): boolean {
+  if (method === 'messages.send') return true;
+  const first = method === 'chats.create' && params && typeof params === 'object' ? (params as { firstMessage?: unknown }).firstMessage : undefined;
+  return typeof first === 'string' && first.trim() !== '';
+}
+
 const call: Command = {
-  usage: 'call <method> [<json> | -]',
-  summary: 'Call any runtime method with JSON params; prints the JSON result. wf call rpc.methods lists them with their params (\'{"match":"chat"}\' narrows it).',
-  options: ['timeout'],
+  usage: 'call <method> [<json> | -] [--as-me]',
+  summary: 'Call any runtime method with JSON params; prints the JSON result. wf call rpc.methods lists them with their params (\'{"match":"chat"}\' narrows it). From a script, a call that writes a line as you (messages.send) needs --as-me.',
+  options: ['timeout', 'as-me'],
   arity: [1, 2],
   check: (parsed) => checkMethod(parsed.args[0]),
   async run(ctx) {
     const [method, raw] = ctx.parsed.args;
     checkMethod(method);
     const params = raw === undefined ? undefined : parseParams(raw === '-' ? await ctx.stdin() : raw, method);
+    if (personLine(method, params)) checkPersonSend(ctx, `wf call ${method}`);
     ctx.out.json(await ctx.rpc.call(method, params), !ctx.json);
   },
 };
@@ -165,10 +183,19 @@ const read: Command = {
   },
 };
 
+/** wf send --sender: one messages.send as the automatic sender (its token's scope allows nothing else – no chat lookup). */
+async function sendAsSender(ctx: Ctx, conversationId: string, body: string, sender: NonNullable<Ctx['sender']>): Promise<void> {
+  const message = await ctx.rpc.call('messages.send', {
+    conversationId, body, priority: flag(ctx.parsed, 'important') ? 'important' : undefined, silent: flag(ctx.parsed, 'silent') || undefined, clientId: `wf-${randomUUID()}`,
+  }) as Message; // important: only a sender made with --important (the runtime checks its token)
+  if (ctx.json) ctx.out.json(message);
+  else ctx.out.line(`Sent to ${conversationId} as ${externalAgentName(sender.memberId)} (automatic) (#${message.seq}, ${message.id}).`);
+}
+
 const send: Command = {
-  usage: 'send <chat> <text… | -> [--file <path>]… [--important | --silent] [--wait [--timeout s]]',
-  summary: 'Send a message as the agent running it (from an agent\'s own shell or script), otherwise as the person who owns this PC (@Name in the text mentions an agent). --file attaches a file on this PC (repeat it for more; a missing one sends nothing). --silent posts it quietly: it wakes only the members it @mentions. --wait prints the first agent reply (default timeout 300 s). From Python on Windows call wf.cmd.',
-  options: ['important', 'silent', 'wait', 'timeout', 'file'],
+  usage: 'send <chat> <text… | -> [--file <path>]… [--important | --silent] [--wait [--timeout s]] [--sender <file> | --as-me]',
+  summary: 'Send a message as the agent running it (from an agent\'s own shell or script), otherwise as the person who owns this PC (@Name in the text mentions an agent) – that only from their own terminal, or with --as-me. A script or scheduled task sends with --sender <file> (wf sender create): as its own automatic member, text only, the chat given by id. --file attaches a file on this PC (repeat it for more; a missing one sends nothing). --silent posts it quietly: it wakes only the members it @mentions. --wait prints the first agent reply (default timeout 300 s). From Python on Windows call wf.cmd.',
+  options: ['important', 'silent', 'wait', 'timeout', 'file', 'sender', 'as-me'],
   arity: [2, Number.POSITIVE_INFINITY],
   defaultTimeoutMs: (parsed) => (flag(parsed, 'wait') ? SEND_WAIT_MS : undefined),
   timeoutMessage: (parsed) => (flag(parsed, 'wait') ? NO_REPLY : undefined),
@@ -176,11 +203,14 @@ const send: Command = {
     const words = parsed.args.slice(1);
     if (!(words.length === 1 && words[0] === '-') && !words.join(' ').trim()) throw new CliError('bad_request', 'Nothing to send.');
     if (flag(parsed, 'important') && flag(parsed, 'silent')) throw new CliError('bad_request', 'Use either --important or --silent.');
+    checkSenderSend(parsed);
   },
   async run(ctx) {
     const [ref, ...words] = ctx.parsed.args;
+    checkPersonSend(ctx, 'wf send'); // before stdin is read: a refused script sends nothing at all
     const body = words.length === 1 && words[0] === '-' ? await ctx.stdin() : words.join(' ');
     if (!body.trim()) throw new CliError('bad_request', 'Nothing to send.');
+    if (ctx.sender) { await sendAsSender(ctx, ref, body, ctx.sender); return; }
     const { chat, name } = await resolveChat(ctx.rpc, ref);
     const title = chatTitle(chat, name);
     // 17.11.2026 (BEFUND-RUNTIME-JAN §4): --file – every file is checked first and stored (files.uploadPath), then the one
@@ -261,4 +291,4 @@ const agents: Command = {
   },
 };
 
-export const COMMANDS: Readonly<Record<string, Command>> = { call, chats, read, send, watch, todos, tasks, agents, events, export: exportCommand, feedback: feedbackCommand };
+export const COMMANDS: Readonly<Record<string, Command>> = { call, chats, read, send, sender: senderCommand, watch, todos, tasks, agents, events, export: exportCommand, feedback: feedbackCommand };

@@ -26,7 +26,7 @@ import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
 import { isTaskThread, messageLevel, type Message } from '../../shared/model/chat.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
-import { isExternalAgent } from '../../shared/model/external-agents.ts';
+import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { agentName } from '../lib/store.ts';
@@ -161,7 +161,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
           {open
             ? <button type="button" class="author-name" onClick={open}>{agentName(message.authorId)}</button>
             : <span class="author-name">{message.authorKind === 'external' ? message.authorId.split(':').pop() : agentName(message.authorId)}</span>}
-          {isExternalAgent(message.authorId) && <span class="author-tag">External agent</span>}
+          {isExternalAgent(message.authorId) && <span class="author-tag">{isAutomaticSender(message.authorId) ? 'Automatic' : 'External agent'}</span>}
         </div>
       )}
       <div class={`message-content${editing ? ' editing' : ''}`}>

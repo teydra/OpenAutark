@@ -89,7 +89,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "catalog.refresh": {"params":"void"},
   "catalog.status": {"params":"void"},
   "chats.archive": {"params":"{ id: string }"},
-  "chats.connectExternal": {"params":"{ conversationId: string; name: string; trusted?: boolean }","note":"an external agent joins the chat as a member; its token is shown once. B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only)."},
+  "chats.connectExternal": {"params":"{ conversationId: string; name: string; trusted?: boolean; sendOnly?: boolean }","note":"an external agent joins the chat as a member; its token is shown once. B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only). wf sender (01.12.2026): `sendOnly` – an automatic send…"},
   "chats.create": {"params":"{ title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[] }","note":"people (F-52): person ids"},
   "chats.delete": {"params":"{ id: string }"},
   "chats.direct": {"params":"{ memberId: string }","note":"the caller's default 1:1 with memberId (agent, person or the owner), created on first open"},
