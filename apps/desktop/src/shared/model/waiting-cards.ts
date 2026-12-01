@@ -125,6 +125,13 @@ export function waitingCards(tasks: Iterable<Task>, now: number, person: string 
   return cards.sort((a, b) => Number(a.later) - Number(b.later) || b.taskIds.length - a.taskIds.length || a.since - b.since);
 }
 
+export const WAITING_ON_YOU = 'Waiting on you';
+
+/** Resting cards stay in Tasks for reference but do not count as needing attention. */
+export function awakeWaitingCards(cards: readonly WaitingCard[]): WaitingCard[] {
+  return cards.filter((card) => !card.later);
+}
+
 /** The ids of the person's to-dos a card stands for (For you leaves them to the card). */
 export function cardAsks(cards: readonly WaitingCard[]): Set<string> {
   return new Set(cards.flatMap((card) => (card.askId && !card.later ? [card.askId] : [])));

@@ -6,6 +6,7 @@
    (blocks.css, widgets.css), task bubbles (tasks.css), colors outside tokens.css. */
 
 /* ---------------------------------------------------------------- chat list (sidebar) */
+.chat-list { container: chat-list / inline-size; }
 .chat-rows { display: flex; flex-direction: column; }
 /* flat, full-width 56 px rows – no inset pills */
 .chat-row {
@@ -31,6 +32,15 @@
 .row-preview { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
 .row-preview.draft { color: var(--secondary); font-style: italic; }
 .chat-row.active .row-preview { color: var(--secondary); }
+.row-waiting {
+  display: inline-flex; flex: none; align-items: center; gap: 3px; white-space: nowrap;
+  padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; color: var(--secondary);
+  font-size: calc(11px * var(--ui-text, 1)); line-height: 1.15;
+}
+@container chat-list (max-width: 260px) {
+  .row-waiting { padding-inline: 2px; }
+  .row-waiting-text { display: none; }
+}
 .row-pin { flex: none; opacity: .5; }
 /* the unread badge in a slot every (unmuted) row reserves, two digits wide: a badge arriving, growing from
    '9' to '10' or going away never re-cuts the preview; unread is colour only (badge, time), never weight */

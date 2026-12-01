@@ -7,7 +7,7 @@
 // (F10: with the runs of the person's other PCs, each with its deviceId). F25: a start notice saying an update did not install stays until Dismiss.
 // Never: fetches big snapshots on every event (only on reconnect, see store.loadAll).
 
-import { effect } from '@preact/signals';
+import { batch, effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { rpc } from './rpc.ts';
@@ -16,6 +16,8 @@ import {
   removeById, route, settings, systemInfo, tasks, todoClock, todos, updateState, upsertById, usage,
 } from './store.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
+import { wireWaitingCards } from '../tasks/waiting-state.ts';
+import { syncStepCopies } from '../tasks/step-copies.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import type { Route } from './router.ts';
@@ -105,15 +107,21 @@ export function wireEvents(): void {
   });
 
   // tasks
-  rpc.on('task.upserted', (task) => {
+  rpc.on('task.upserted', (task) => batch(() => {
     if (task.status === 'done' || task.status === 'dropped') {
       removeById(tasks, task.id);
+      syncStepCopies(tasks, task.id, task);
       dismissToastsWhere((toast) => toast.taskId === task.id); // answered elsewhere (phone, an agent): its toast goes
     } else upsertById(tasks, task);
     if (isOpenTodo(task)) upsertById(todos, task);
     else removeById(todos, task.id);
-  });
-  rpc.on('task.removed', ({ id }) => { removeById(tasks, id); removeById(todos, id); dismissToastsWhere((toast) => toast.taskId === id); });
+  }));
+  rpc.on('task.removed', ({ id }) => batch(() => {
+    removeById(tasks, id);
+    removeById(todos, id);
+    syncStepCopies(tasks, id);
+    dismissToastsWhere((toast) => toast.taskId === id);
+  }));
   wireDay(); // B-041: calendar.upserted/removed and the day clock
 
   // org
@@ -170,4 +178,5 @@ export function wireEvents(): void {
   window.addEventListener('focus', () => dismissToastsWhere(atToastTarget));
 
   wireTodoClock();
+  wireWaitingCards();
 }

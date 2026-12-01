@@ -24,7 +24,8 @@ import { DayLine } from './DayLine.tsx';
 import { busyDays, dayAgenda, nextUp } from './day-preview.ts';
 import { DayList, NextUp } from './DayPreview.tsx';
 import { lineDays, windowSpan } from './day-strip.ts';
-import { cardAsks, waitingCards } from '../../shared/model/waiting-cards.ts';
+import { cardAsks } from '../../shared/model/waiting-cards.ts';
+import { personWaitingCards } from './waiting-state.ts';
 import { ForYou } from './ForYou.tsx';
 import { WaitingOnYou } from './WaitingOnYou.tsx';
 import { finished, runningTasks, taskIndex, watchFinished } from './page-data.ts';
@@ -131,7 +132,7 @@ export function TasksPage(props: { scope?: PageScope }) {
 
   const index = taskIndex.value;
   const children = useMemo(() => childrenOf(index), [index]);
-  const cards = useMemo(() => waitingCards(new Map([...todos.value, ...index.values()].map((task) => [task.id, task])).values(), now), [index, todos.value, Math.floor(now / 60_000)]);
+  const cards = personWaitingCards.value;
   const open = selected(scope);
   const fetched = useTask(open ?? undefined);
   const openTask = open ? index.get(open) ?? fetched : undefined;

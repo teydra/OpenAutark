@@ -27,7 +27,7 @@
 // (shared/text/chat-sections.ts, archive.ts).
 
 import { useEffect, useState } from 'preact/hooks';
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
@@ -48,6 +48,11 @@ import { ChatRow, previewText } from './ChatRow.tsx';
 import { nestChats, orderChats, type ChatNode } from './list-order.ts';
 import { hitSnippet } from './search-snippet.ts';
 import { isThread } from './threads.ts';
+import { personWaitingCards } from '../tasks/waiting-state.ts';
+import { taskIndex } from '../tasks/page-data.ts';
+import { rowWaitsOnYou, waitingChatIds } from './waiting-marker.ts';
+
+const waitingIds = computed(() => waitingChatIds(personWaitingCards.value, taskIndex.value, conversationMap.value));
 
 const order = (list: ConversationSummary[]): ConversationSummary[] => orderChats(list, chatTitle);
 
@@ -118,6 +123,7 @@ function setTree(id: string, open: boolean, children: readonly { id: string }[] 
 /** Rows of one section: each top chat, then its sub-chats while they show (see the header). */
 function Rows(props: { nodes: ChatNode<ConversationSummary>[]; activeId: string | null; muted?: boolean; mark?: string }) {
   const { activeId, muted, mark } = props;
+  const waiting = waitingIds.value;
   return (
     <>
       {props.nodes.map(({ chat, children }) => {
@@ -126,10 +132,11 @@ function Rows(props: { nodes: ChatNode<ConversationSummary>[]; activeId: string 
         if (activeId && children.some((child) => child.id === activeId)) noteOpened(activeId);
         const shown = open ? children : children.filter((child) => child.unread > 0 || child.id === activeId || keptChildren.has(child.id) || lately(child.id));
         if (!open) for (const child of shown) keptChildren.add(child.id);
+        const hidden = open ? [] : children.filter((child) => !shown.includes(child));
         const tree = children.length ? { open, count: children.length, onToggle: () => setTree(chat.id, !open, children) } : undefined;
         return [
-          <ChatRow key={chat.id} chat={chat} active={chat.id === activeId} muted={muted} mark={mark} tree={tree} />,
-          ...shown.map((child) => <ChatRow key={child.id} chat={child} active={child.id === activeId} muted={muted} mark={mark} child />),
+          <ChatRow key={chat.id} chat={chat} active={chat.id === activeId} muted={muted} mark={mark} tree={tree} waiting={rowWaitsOnYou(waiting, chat, hidden)} />,
+          ...shown.map((child) => <ChatRow key={child.id} chat={child} active={child.id === activeId} muted={muted} mark={mark} waiting={waiting.has(child.id)} child />),
         ];
       })}
     </>
@@ -179,7 +186,7 @@ export function ChatList() {
   const matches = (chat: ConversationSummary) => !q || chatTitle(chat).toLowerCase().includes(q) || previewText(chat).toLowerCase().includes(q);
   const section = (name: ListSection) => order(all.filter((chat) => listSection(chat) === name && !isThread(chat) && matches(chat)));
   // Entwurf 2a: only what is being worked with stays on top; the rest waits in "Older" (recent.ts)
-  const { recent: main, older } = splitRecent(section('main'), Date.now(), agentMap.value);
+  const { recent: main, older } = splitRecent(section('main'), Date.now(), agentMap.value, waitingIds.value);
   const people = findAgents(agents.value, q);
 
   return (

@@ -15,6 +15,7 @@
 // B-075: who works and what comes from the summary's live runs (the chat's streaming rows), as in the header.
 // Owns: the row markup. Never: list ordering (ChatList does).
 
+import { WAITING_ON_YOU } from '../../shared/model/waiting-cards.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatTitle, partnerPage } from '../lib/chat-face.tsx';
@@ -62,7 +63,7 @@ function openDetails(chatId: string): void {
   navigate({ view: 'chat', id: chatId });
 }
 
-export function ChatRow(props: { chat: ConversationSummary; active: boolean; muted?: boolean; mark?: string; tree?: RowTree; child?: boolean }) {
+export function ChatRow(props: { chat: ConversationSummary; active: boolean; muted?: boolean; mark?: string; tree?: RowTree; child?: boolean; waiting?: boolean }) {
   const { chat, active } = props;
   const preview = previewText(chat);
   const title = chatTitle(chat);
@@ -95,6 +96,12 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
         <span class="chat-row-line">
           <span class={`row-preview${chat.draft ? ' draft' : ''}`}>{!preview ? <>&nbsp;</> : props.mark ? <Marked text={matchWindow(preview, props.mark)} query={props.mark} /> : preview}</span>
           {chat.pinned && <Icon name="push-pin" size={12} class="row-pin" title="Pinned" />}
+          {props.waiting && (
+            <span class="row-waiting" role="img" aria-label={WAITING_ON_YOU}>
+              <Icon name="hourglass-simple" size={13} />
+              <span class="row-waiting-text" aria-hidden="true">{WAITING_ON_YOU}</span>
+            </span>
+          )}
           {!props.muted && (
             <span class="unread-slot">
               {chat.unread > 0 && <span class={`unread-badge tabular${important ? ' important' : ''}`} aria-label={`${chat.unread} unread${important ? ', important' : ''}`}>{chat.unread > 99 ? '99+' : chat.unread}</span>}

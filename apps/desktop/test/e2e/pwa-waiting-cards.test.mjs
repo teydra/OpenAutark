@@ -32,6 +32,19 @@ test('Waiting on you and checklist controls fit and work at 390 px', { timeout: 
 
   await page.goto(`http://localhost:${new URL(link.url).port}/${new URL(link.url).hash}`);
   await page.locator('.mobile-shell').waitFor();
+  await page.evaluate(() => { location.hash = '#/chats'; });
+  const row = page.locator('.mobile-shell .chat-row', { hasText: chat.title });
+  const marker = row.getByRole('img', { name: 'Waiting on you' });
+  await marker.waitFor();
+  assert.ok(await marker.locator('.row-waiting-text').isVisible());
+  assert.equal(await row.evaluate((el) => el.scrollWidth - el.clientWidth), 0);
+  if (process.env.WORKFORCE_WAITING_SCREENSHOT) await page.screenshot({ path: process.env.WORKFORCE_WAITING_SCREENSHOT });
+  const list = page.locator('.mobile-shell .chat-list');
+  await list.evaluate((el) => { el.style.width = '240px'; });
+  await marker.locator('.row-waiting-text').waitFor({ state: 'hidden' });
+  assert.ok(await marker.isVisible(), 'the labelled hourglass survives a narrower list');
+  assert.equal(await row.evaluate((el) => el.scrollWidth - el.clientWidth), 0);
+  await list.evaluate((el) => { el.style.removeProperty('width'); });
   await page.evaluate(() => { location.hash = '#/tasks'; });
   const view = page.locator('.mobile-shell .tasks-page');
   const waiting = view.getByRole('region', { name: 'Waiting on you' });
@@ -48,8 +61,20 @@ test('Waiting on you and checklist controls fit and work at 390 px', { timeout: 
   const signed = waiting.locator('.wcard', { hasText: questions[0] });
   await signed.getByRole('button', { name: 'Later' }).click();
   await signed.getByText(/Follow up on/).waitFor();
+  assert.equal(await waiting.locator('h3 .tabular').textContent(), '3');
   await signed.getByRole('button', { name: 'Yes, ready' }).click();
   await signed.waitFor({ state: 'detached' });
+  for (const question of questions.slice(1)) {
+    const card = waiting.locator('.wcard', { hasText: question });
+    await card.getByRole('button', { name: 'Yes, ready' }).click();
+    await card.waitFor({ state: 'detached' });
+  }
+  await waiting.waitFor({ state: 'detached' });
+  await page.evaluate(() => { location.hash = '#/chats'; });
+  await row.waitFor();
+  await marker.waitFor({ state: 'detached' });
+  await page.evaluate(() => { location.hash = '#/tasks'; });
+  await view.waitFor();
 
   const holder = await rpc.call('tasks.create', { title: 'Package the release', plan: ['Upload the installers'] });
   await view.locator('.todo-row', { hasText: holder.title }).locator('.todo-open').click();

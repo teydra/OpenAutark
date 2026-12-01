@@ -52,7 +52,9 @@ export function watchFinished(since: number): void {
 export const taskIndex = computed(() => {
   const index = new Map<string, Task>();
   const gone = removed.value;
-  const put = (task: Task) => { if (!gone.has(task.id)) index.set(task.id, task); };
+  const put = (task: Task) => {
+    if (!gone.has(task.id) && (index.get(task.id)?.rev ?? -1) <= task.rev) index.set(task.id, task);
+  };
   for (const task of tasks.value) for (const step of task.steps ?? []) put(step);
   for (const task of finished.value) for (const step of task.steps ?? []) put(step);
   for (const task of finished.value) put(task);

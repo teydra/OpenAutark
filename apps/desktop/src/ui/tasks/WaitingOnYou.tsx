@@ -6,7 +6,7 @@
 // Owns: the cards' markup. Never: the bundling (waiting-cards.ts) or the answer itself (runtime/tasks/cards.ts).
 
 import { useState } from 'preact/hooks';
-import { CARDS_SHOWN, type WaitingCard } from '../../shared/model/waiting-cards.ts';
+import { awakeWaitingCards, CARDS_SHOWN, WAITING_ON_YOU, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { answerCard, laterCard } from './page-actions.ts';
@@ -74,12 +74,12 @@ export function WaitingOnYou(props: { scope: PageScope; cards: readonly WaitingC
   const [all, setAll] = useState(false);
   const { cards } = props;
   if (!cards.length) return null;
-  const awake = cards.filter((card) => !card.later).length;
+  const awake = awakeWaitingCards(cards).length;
   const shown = all ? cards : cards.slice(0, CARDS_SHOWN);
   const rest = cards.length - shown.length;
   return (
-    <section class="wcards" aria-label="Waiting on you">
-      <h3 class="tasks-sec">Waiting on you <span class="tabular">{awake}</span></h3>
+    <section class="wcards" aria-label={WAITING_ON_YOU}>
+      <h3 class="tasks-sec">{WAITING_ON_YOU} <span class="tabular">{awake}</span></h3>
       <ul class="wcard-list">
         {shown.map((card) => <Card key={card.key} scope={props.scope} card={card} now={props.now} />)}
       </ul>
