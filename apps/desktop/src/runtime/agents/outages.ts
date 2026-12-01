@@ -6,6 +6,8 @@
 // Owns: these pure helpers. Never: plans wakes, reads services, or polls.
 
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { paidCause } from '../accounts/paid-lock.ts';
+import { accountCharge } from '../../shared/model/charge.ts';
 import { isHealthy } from '../accounts/candidates.ts';
 import { OVERLOAD_COOLDOWN_MS } from '../accounts/failure.ts';
 
@@ -16,9 +18,10 @@ export const isOutage = (outcome: string): boolean => outcome === 'limit' || out
 export class OutageTracker {
   private readonly usable = new Map<string, boolean>();
   private available: Set<string>;
+  private readonly quota = new Map<string, boolean>();
 
   constructor(accounts: Account[], models: ModelInfo[], now: number) {
-    for (const account of accounts) this.usable.set(account.id, isHealthy(account, now));
+    for (const account of accounts) { this.usable.set(account.id, isHealthy(account, now)); this.quota.set(account.id, quotaReady(account, now)); }
     this.available = availableIds(models);
   }
 
@@ -30,8 +33,17 @@ export class OutageTracker {
     return is && was !== true;
   }
 
+  /** A known plan transitions from quota held/unknown to an included-quota reading. */
+  quotaAvailable(account: Account, now: number): boolean {
+    const was = this.quota.get(account.id);
+    const ready = quotaReady(account, now);
+    this.quota.set(account.id, ready);
+    return was === false && ready;
+  }
+
   removed(accountId: string): void {
     this.usable.delete(accountId);
+    this.quota.delete(accountId);
   }
 
   /** True when a model became available. */
@@ -42,6 +54,8 @@ export class OutageTracker {
     return added;
   }
 }
+
+const quotaReady = (account: Account, now: number) => accountCharge(account) === 'plan' && isHealthy(account, now) && paidCause(account, now) === undefined;
 
 const availableIds = (models: ModelInfo[]) => new Set(models.filter((model) => model.available).map((model) => model.id));
 
