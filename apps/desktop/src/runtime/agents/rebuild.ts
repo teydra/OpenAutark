@@ -302,7 +302,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     if (leaned > room && !fitHides(entries.filter((entry) => !leanIds.has(entry.itemId)), leaned - room, fitKeep).length) return fallback('too_large');
     probe = await probeOf(services, input);
     if (!probe.ok) return fallback(`probe ${probe.version}: ${probe.reason ?? 'failed'}`);
-    if (prepared && !prepared.current(true)) return undefined;
+    if (prepared && !prepared.current()) return undefined;
     prepared = undefined;
     try {
       ledger.mark(agentId, conversationId, lean.map((mark) => (mark.state === 'condensed'
@@ -338,7 +338,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
 
   const cwd = turnCwd(services, plan.task, agentId);
   probe ??= await probeOf(services, input);
-  if (prepared && !prepared.current(true)) return undefined;
+  if (prepared && !prepared.current()) return undefined;
   if (!probe.ok) return fallback(`probe ${probe.version}: ${probe.reason ?? 'failed'}`);
 
   // The session starts anew for certain now: it takes the turn's offer and prompt as they stand then (learned tools promoted).

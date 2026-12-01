@@ -44,7 +44,7 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
     const snapshot = await read;
     assert.ok(yielded);
     assert.ok(snapshot);
-    assert.ok(snapshot.current(true));
+    assert.ok(snapshot.current());
     assert.deepEqual(snapshot.view, ledger.view('ag', 'main'));
     assert.deepEqual(snapshot.lines, ledger.lines('ag', 'main', { visibleOnly: true }));
     assert.deepEqual(snapshot.need, ledger.needsRebuild('ag', 'main'));
@@ -60,14 +60,15 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
 
     const refreshed = await ledger.prepareTrim('ag', 'main');
     assert.ok(refreshed);
-    assert.ok(refreshed.current(true));
+    assert.ok(refreshed.current());
     const competing = ledger.prepareTrim('ag', 'main');
     assert.equal(await ledger.prepareTrim('ag', 'main'), null);
-    await competing;
+    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'reader_busy', consecutive: 1 });
+    assert.ok(await competing, 'the competing read arrives fresh: it ends the run of deferrals');
     const peer = new Db(file);
     try { peer.run("DELETE FROM context_items WHERE item_id = 'a2'"); } finally { peer.close(); }
     assert.equal(refreshed.current(), false, 'also reject a snapshot after a different connection commits');
-    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'fence_changed', consecutive: 2 });
+    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'fence_changed', consecutive: 1 });
     const count = events.length;
     assert.equal(refreshed.current(), false);
     assert.equal(events.length, count, 'a stale snapshot is counted once');
@@ -76,8 +77,42 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
     const failed = ledger.prepareTrim('ag', 'main');
     Object.defineProperty(db.raw, 'location', { configurable: true, value: location });
     await assert.rejects(failed!);
-    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'reader_error', consecutive: 3 });
+    assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'reader_error', consecutive: 2 });
   } finally { db.close(); temp.cleanup(); }
 });
 
+test('the deferral counter counts starved trims only: any fresh snapshot ends the run, used for writing or not', async () => {
+  const temp = tempDir('autark-trim-');
+  const db = new Db(path.join(temp.dir, 'trim.db'));
+  try {
+    migrate(db);
+    db.exec(`INSERT INTO context_items(agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens, title, state, applied, ref)
+      VALUES ('ag', 'main', 'm1', 'message', NULL, 1, 0, 8, 'message', 'keep', 'keep', NULL);`);
+    const events: Array<{ reason: string; consecutive: number }> = [];
+    const services = {
+      db, chats: { message: () => undefined }, secrets: { redact: (text: string) => text },
+      log: { warn: () => undefined, info: (_event: string, data: { reason: string; consecutive: number }) => events.push({ reason: data.reason, consecutive: data.consecutive }) },
+    } as unknown as RuntimeServices;
+    const ledger = new ContextLedgerService({ services: () => services });
+    const busy = async () => {
+      const first = ledger.prepareTrim('ag', 'main')!;
+      assert.equal(await ledger.prepareTrim('ag', 'main'), null);
+      assert.equal(await ledger.prepareTrim('ag', 'main'), null);
+      return first;
+    };
+
+    const unused = await busy();
+    assert.deepEqual(events.map((event) => event.consecutive), [1, 2]);
+    assert.ok(unused, 'a fresh snapshot the caller never checks again (a trim that does not pay writes nothing)');
+    await busy();
+    assert.deepEqual(events.slice(2).map((event) => event.consecutive), [1, 2], 'counting starts anew after it');
+
+    const used = await ledger.prepareTrim('ag', 'main');
+    assert.ok(used);
+    assert.ok(used.current(), 'checked and still valid');
+    db.run("UPDATE context_items SET title = 'changed' WHERE item_id = 'm1'");
+    assert.equal(used.current(), false);
+    assert.deepEqual(events.at(-1), { reason: 'fence_changed', consecutive: 1 }, 'a used snapshot ended the run too');
+  } finally { db.close(); temp.cleanup(); }
+});
 

@@ -1,5 +1,9 @@
 // Warm trim is optional. Run its wide SQLite reads on a separate read-only connection; the main
 // runtime keeps ownership of originals, blob paths, rendering/redaction and any writes.
+// Owns: the read-only worker read of a warm trim (view, chat lines, changes and their journal rows in one snapshot), the
+// one-read-at-a-time gate per Db, its timeout, and the write fence (trimFence) that invalidates a snapshot after any write.
+// Never: writes, renders or redacts, reads blobs, or blocks a turn – a busy, stale or failed read only defers the trim.
+
 import { Worker } from 'node:worker_threads';
 import type { Db } from '../../db/database.ts';
 import { CODE_EXEC, CODE_WAIT } from '../../engines/code-mode.ts';
