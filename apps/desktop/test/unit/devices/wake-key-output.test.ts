@@ -1,7 +1,7 @@
 // Wake keys in agents' output (feedback 2CA54E0D, 28.11.2026): devices.list answered `caps.wakeKey` in clear text. The
 // real tool path – Registry.call → devices.list → finalizeOutput → run journal – carries no wake helper key of any PC,
 // only that a PC can be woken. The private half (wake.json) is masked by the vault since 0.3.23
-// (test/unit/tools/runtime-token-masking.test.ts); the todo below is the one place it is not learnt from.
+// (test/unit/tools/runtime-token-masking.test.ts); it is also learnt from the runtime's database before that file exists.
 // Owns: these assertions only. Never: a real key, network or runtime – synthetic values; a failing assertion names the
 // case, never the value.
 
@@ -13,7 +13,8 @@ import path from 'node:path';
 import { setup } from '../tools/helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
-import { wakeKey } from '../../../src/runtime/devices/wake.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { readWakePrivateKey } from '../../../src/runtime/devices/wake.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -52,13 +53,26 @@ test('devices.list: tool result, structured answer and run journal carry no wake
   assert.equal(devices[0]!.caps && (devices[0]!.caps as { wakeKey?: string }).wakeKey, KEYS[0], 'the record itself keeps its key (the app wakes PCs with it)');
 });
 
-test('the private half while it stands only in the database (no wake.json yet)', { todo: 'the vault learns it from wake.json only (secrets/runtime-values.ts)' }, () => {
+test('the private wake half is masked when it stands only in the database (no wake.json yet)', () => {
   const h = setup();
   const own = mkdtempSync(path.join(tmpdir(), 'wake-db-'));
   try {
-    const key = wakeKey(h.db); // made and kept in kv at the runtime's start; wake.json appears only with a meeting server and a linked device
+    const privateHalf = 'wk_TEST_database_only_private_key_not_a_real_key';
+    new KvRepo(h.db).set('device', 'wake', { pub: KEYS[0], pkcs8: privateHalf }, h.clock.now());
     const vault = new SecretVault({ db: h.db, host, clock: h.clock });
-    vault.maskRuntimeValues({ dataDir: own });
-    assert.ok(!vault.redact(`row: ${key.pkcs8}`).includes(key.pkcs8), 'the private key is masked');
+    vault.maskRuntimeValues({ dataDir: own, readWakePrivateKey: () => readWakePrivateKey(h.db) });
+    assert.equal(vault.redact(`row: ${privateHalf}`), 'row: ‹secret:wake-key›');
+  } finally { rmSync(own, { recursive: true, force: true }); }
+});
+
+test('a private wake key created just after vault startup is masked before the refresh interval', () => {
+  const h = setup();
+  const own = mkdtempSync(path.join(tmpdir(), 'wake-db-first-'));
+  try {
+    const vault = new SecretVault({ db: h.db, host, clock: h.clock });
+    vault.maskRuntimeValues({ dataDir: own, readWakePrivateKey: () => readWakePrivateKey(h.db) });
+    const invented = 'wk_TEST_first_start_private_key_not_a_real_key';
+    new KvRepo(h.db).set('device', 'wake', { pub: KEYS[0], pkcs8: invented }, h.clock.now());
+    assert.equal(vault.redact(invented), '‹secret:wake-key›');
   } finally { rmSync(own, { recursive: true, force: true }); }
 });

@@ -347,7 +347,7 @@ export class SecretVault implements SecretService {
 
   /**
    * 28.11.2026: from now on the owner tokens of this PC's companies (runtime.json), this runtime's launch token and the wake
-   * keys (wake.json) are masked by redact() like a stored value – with their own mark, never a handle. Call once at start.
+   * keys (this DB and wake.json) are masked by redact() like a stored value – with their own mark, never a handle. Call once at start.
    */
   maskRuntimeValues(options: Omit<RuntimeValuesOptions, 'now'> & { launchToken?: string }): void {
     const { launchToken, ...rest } = options;

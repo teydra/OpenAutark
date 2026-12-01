@@ -28,6 +28,12 @@ const KEY = 'wake';
 /** How long a wake waits for the helper's answer through the meeting server. */
 export const WAKE_REPLY_MS = 10_000;
 
+/** Read just the private half for output redaction, without creating or changing any key. */
+export function readWakePrivateKey(db: Db): string | undefined {
+  const value = new KvRepo(db).get<{ pkcs8?: unknown }>(NS, KEY)?.pkcs8;
+  return typeof value === 'string' ? value : undefined;
+}
+
 /** This PC's wake helper key (made on first use). The private half goes only into wake.json for the helper. */
 export function wakeKey(db: Db, now = Date.now()): { pub: string; pkcs8: string } {
   const kv = new KvRepo(db);
