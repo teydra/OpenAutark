@@ -60,14 +60,9 @@ import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
 import { RemoteWithPhones } from './rendezvous/phone-pair.ts';
-import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
+import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 
-/** A test profile (window tests, the demo engine) never reaches Autark's own meeting server by default; an address it sets itself still works. */
-export function meetingAddress(setting: string | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const testProfile = Boolean(env.WORKFORCE_TEST_DATA) || env.WORKFORCE_FAKE_ENGINE === '1';
-  return testProfile && setting === DEFAULT_RELAY ? '' : setting;
-}
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
 export interface DevicesInput {

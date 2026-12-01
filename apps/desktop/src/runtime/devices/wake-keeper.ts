@@ -8,7 +8,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
-import { meetingAddress } from './connect.ts';
+import { meetingAddress } from './meeting-address.ts';
 import { DevicesRepo } from './repo.ts';
 import { wakeFileFor, wakeKey, writeWakeFile } from './wake.ts';
 import type { WakeFile } from './wake-sign.ts';
