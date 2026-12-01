@@ -52,10 +52,14 @@ const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } cat
 const parse = (scope: string): TokenScope => quiet(() => (JSON.parse(scope) ?? {}) as TokenScope, {});
 const rateLimited = (message: string, waitMs: number) => new WorkforceError('rate_limited', message, { retryAfterMs: Math.max(1000, Math.ceil(waitMs)) });
 
-/** Outside words made plain: one line, no control characters, nothing that could close a quote, a bracket or a tag. */
+/**
+ * Outside words made plain: one line, no control characters, nothing that could close a quote, a bracket or a tag – their
+ * typographic and full-width look-alikes included – and no invisible or direction-changing characters (zero-width, bidi).
+ */
 export function plainWords(value: string, max: number = RING_LIMITS.why): string {
-  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/"/g, "'").replace(/\[/g, '(').replace(/\]/g, ')')
-    .replace(/</g, '‹').replace(/>/g, '›').replace(/\s+/g, ' ').trim().slice(0, max);
+  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/[​-‏‪-‮⁠-⁯﻿]/g, '')
+    .replace(/["“”„‟″＂]/g, "'").replace(/[[［]/g, '(').replace(/[\]］]/g, ')')
+    .replace(/[<＜]/g, '‹').replace(/[>＞]/g, '›').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 /** The live (unrevoked) token rows of one connector in one chat. */
