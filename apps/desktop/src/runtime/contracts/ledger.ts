@@ -39,6 +39,8 @@ export interface TrimReplay {
   need?: RebuildNeed;
   /** Check again before using this view if the caller has yielded to other runtime work. */
   current(): boolean;
+  /** Accept a still-current snapshot when the trim completes or first uses it. */
+  accept(): boolean;
 }
 
 export interface ContextLedger {

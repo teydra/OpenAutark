@@ -136,6 +136,18 @@ test('a Forget during the probe: the stale snapshot writes no lean marks and sta
   } finally { r.close(); }
 });
 
+test('two late invalidations count consecutively', async () => {
+  const r = rig(leanShape);
+  try {
+    r.probe.during = () => { r.db.run("UPDATE context_items SET title = title || 'x' WHERE item_id = 't3'"); };
+    assert.equal(await r.rebuild(), undefined);
+    resetRebuildMemory(); // force a new probe, so the second invalidation also lands at the late fence
+    assert.equal(await r.rebuild(), undefined);
+    assert.deepEqual(r.deferrals.map((event) => event.consecutive), [1, 2]);
+    assert.deepEqual([r.seen.marks, r.rebuilds.length], [0, 0]);
+  } finally { r.close(); }
+});
+
 test('a Forget during the probe of a trim without lean marks: no session starts from the stale view (fence before engine.rebuild)', async () => {
   const r = rig(markedShape);
   try {
@@ -145,6 +157,21 @@ test('a Forget during the probe of a trim without lean marks: no session starts 
     assert.deepEqual([r.seen.marks, r.seen.rebuilt, r.rebuilds.length], [0, 0, 0]);
     assert.ok(r.rows().filter((row) => row.item_id.startsWith('h')).every((row) => row.applied === 'keep'), 'the waiting marks stay unapplied');
     assert.deepEqual(r.deferrals, [{ reason: 'fence_changed', consecutive: 1 }]);
+  } finally { r.close(); }
+});
+
+test('a normal no-write trim resets previous deferrals', async () => {
+  const r = rig((db) => { runs(db); words(db, 'run_newest', 'a1', 1, 'Done.'); });
+  try {
+    const pending = r.ledger.prepareTrim('ag', 'main')!;
+    assert.equal(await r.ledger.prepareTrim('ag', 'main'), null);
+    assert.ok(await pending);
+    assert.equal(await r.rebuild(), undefined);
+    assert.deepEqual([r.seen.marks, r.rebuilds.length], [0, 0]);
+    const next = r.ledger.prepareTrim('ag', 'main')!;
+    assert.equal(await r.ledger.prepareTrim('ag', 'main'), null);
+    assert.ok(await next);
+    assert.deepEqual(r.deferrals.map((event) => event.consecutive), [1, 1]);
   } finally { r.close(); }
 });
 

@@ -264,7 +264,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   let entries: LedgerViewItem[] = [];
   const read = () => { entries = (prepared?.view ?? ledger.view(agentId, conversationId)).map(leanCall); split = rebuildItems(entries); }; // condensed calls with their long arguments cut (window.ts)
   try { read(); } catch (error) { return fallback(`ledger: ${String(error).slice(0, 120)}`); }
-  if (!split.items.length) { unfold(); return undefined; } // nothing of the agent's own work to replay: today's path
+  if (!split.items.length) { prepared?.accept(); unfold(); return undefined; } // nothing of the agent's own work to replay: today's path
   let since = need?.since ?? 0;
   // The lean history – only the tool work of unfinished work stays in full (window.ts leanMarks); sized here, written below
   const fitKeep = keptByFit(ledger, agentId, conversationId, entries, request.runId);
@@ -278,14 +278,14 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     revert: Boolean(engine.caps.revert), modelId: input.route.modelId, volatile: input.prompt.volatile, sessionKey: session?.promptKey, promptKey: input.promptKey, overhead,
   }, entries, lean, need, Math.max(0, tokens - leanSaves));
   let trim = why === 'trim' ? weigh(historyTokens(split.items)) : undefined;
-  if (trim && !trim.pays) return undefined;
+  if (trim && !trim.pays) { prepared?.accept(); return undefined; }
   let marks = marksItem(services, agentId, conversationId, since);
   const history = () => withMarks(split.items, marks);
   let items = history();
   let tokens = historyTokens(items);
   if (trim && marks && !engine.caps.revert) {
     trim = weigh(tokens);
-    if (!trim.pays) return undefined;
+    if (!trim.pays) { prepared?.accept(); return undefined; }
   }
   const whole = tokens;
   const leaned = Math.max(0, whole - leanSaves);
@@ -302,7 +302,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     if (leaned > room && !fitHides(entries.filter((entry) => !leanIds.has(entry.itemId)), leaned - room, fitKeep).length) return fallback('too_large');
     probe = await probeOf(services, input);
     if (!probe.ok) return fallback(`probe ${probe.version}: ${probe.reason ?? 'failed'}`);
-    if (prepared && !prepared.current()) return undefined;
+    if (prepared && !prepared.accept()) return undefined;
     prepared = undefined;
     try {
       ledger.mark(agentId, conversationId, lean.map((mark) => (mark.state === 'condensed'
@@ -321,6 +321,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   if (excess > 0) { // the oldest tool work goes first, as much as needed – the chat lines, the newest turn and pins stay
     const hidden = fitHides(entries, excess, keptByFit(ledger, agentId, conversationId, entries, request.runId));
     if (!hidden.length) return fallback('too_large');
+    if (prepared && !prepared.accept()) return undefined;
     prepared = undefined;
     try {
       ledger.mark(agentId, conversationId, hidden.map((itemId) => ({ itemId, state: 'hidden' as const, by: 'window' as const, reason: FIT_REASON })));
@@ -340,6 +341,8 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   probe ??= await probeOf(services, input);
   if (prepared && !prepared.current()) return undefined;
   if (!probe.ok) return fallback(`probe ${probe.version}: ${probe.reason ?? 'failed'}`);
+
+  if (prepared && !prepared.accept()) return undefined;
 
   // The session starts anew for certain now: it takes the turn's offer and prompt as they stand then (learned tools promoted).
   // A trim on the replaced session's own prompt and tools keeps that start, so their cache is read (rebuild-lean.ts samePrefix).

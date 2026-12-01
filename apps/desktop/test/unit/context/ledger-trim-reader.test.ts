@@ -45,6 +45,7 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
     assert.ok(yielded);
     assert.ok(snapshot);
     assert.ok(snapshot.current());
+    assert.ok(snapshot.accept());
     assert.deepEqual(snapshot.view, ledger.view('ag', 'main'));
     assert.deepEqual(snapshot.lines, ledger.lines('ag', 'main', { visibleOnly: true }));
     assert.deepEqual(snapshot.need, ledger.needsRebuild('ag', 'main'));
@@ -60,11 +61,12 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
 
     const refreshed = await ledger.prepareTrim('ag', 'main');
     assert.ok(refreshed);
-    assert.ok(refreshed.current());
+    assert.ok(refreshed.accept());
     const competing = ledger.prepareTrim('ag', 'main');
     assert.equal(await ledger.prepareTrim('ag', 'main'), null);
     assert.deepEqual(events.at(-1), { agentId: 'ag', reason: 'reader_busy', consecutive: 1 });
-    assert.ok(await competing, 'the competing read arrives fresh: it ends the run of deferrals');
+    const accepted = await competing;
+    assert.ok(accepted?.accept(), 'the competing snapshot is accepted');
     const peer = new Db(file);
     try { peer.run("DELETE FROM context_items WHERE item_id = 'a2'"); } finally { peer.close(); }
     assert.equal(refreshed.current(), false, 'also reject a snapshot after a different connection commits');
@@ -81,7 +83,7 @@ test('file-backed warm trim reads the same ordered ledger, lines and changes off
   } finally { db.close(); temp.cleanup(); }
 });
 
-test('the deferral counter counts starved trims only: any fresh snapshot ends the run, used for writing or not', async () => {
+test('deferrals end only when a fresh snapshot is accepted', async () => {
   const temp = tempDir('autark-trim-');
   const db = new Db(path.join(temp.dir, 'trim.db'));
   try {
@@ -104,12 +106,13 @@ test('the deferral counter counts starved trims only: any fresh snapshot ends th
     const unused = await busy();
     assert.deepEqual(events.map((event) => event.consecutive), [1, 2]);
     assert.ok(unused, 'a fresh snapshot the caller never checks again (a trim that does not pay writes nothing)');
+    assert.ok(unused.accept(), 'a normally completed no-write trim accepts its snapshot');
     await busy();
     assert.deepEqual(events.slice(2).map((event) => event.consecutive), [1, 2], 'counting starts anew after it');
 
     const used = await ledger.prepareTrim('ag', 'main');
     assert.ok(used);
-    assert.ok(used.current(), 'checked and still valid');
+    assert.ok(used.accept(), 'accepted and still valid');
     db.run("UPDATE context_items SET title = 'changed' WHERE item_id = 'm1'");
     assert.equal(used.current(), false);
     assert.deepEqual(events.at(-1), { reason: 'fence_changed', consecutive: 1 }, 'a used snapshot ended the run too');

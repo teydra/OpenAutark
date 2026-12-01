@@ -255,9 +255,6 @@ export class ContextLedgerService implements ContextLedger {
     return readTrimRows(db, path, agentId, conversationId).then((rows) => {
       if (!rows) { this.deferTrim(agentId, 'reader_busy'); return null; }
       if (!current()) { this.deferTrim(agentId, 'fence_changed'); return null; }
-      // A fresh snapshot ends the run of deferrals whatever the trim then decides (pays or not, writes or not):
-      // the counter measures how long trims are starved of a usable read, not how often they pay.
-      this.trimDeferrals.delete(agentId);
       let reported = false;
       const checked = () => {
         const valid = current();
@@ -267,6 +264,7 @@ export class ContextLedgerService implements ContextLedger {
       const turns = this.turns(agentId, conversationId);
       return {
         current: checked,
+        accept: () => { if (!checked()) return false; this.trimDeferrals.delete(agentId); return true; },
         need: this.rebuildNeed(rows.changed),
         view: this.renderView(agentId, conversationId, rows.view, rows.journal),
         lines: rows.lines.map((row) => this.item(row, turns)),
