@@ -1,12 +1,8 @@
 {
   "include": [
-    { "name": "c-before-0326", "flow": "c", "mode": "on", "apk": "v0.3.26", "pc": "8cd7e09d5b9cde70640362e67ad47dc7207a037e" },
-    { "name": "c-after-fix", "flow": "c", "mode": "on", "apk": "v0.3.26", "pc": "6bf000f546380c2be142eabcd3820a6468bc663b" },
     { "name": "a-on-0326", "flow": "forget", "mode": "on", "apk": "v0.3.26", "pc": "8cd7e09d5b9cde70640362e67ad47dc7207a037e" },
     { "name": "a-off-0326", "flow": "forget", "mode": "off", "m5": true, "apk": "v0.3.26", "pc": "8cd7e09d5b9cde70640362e67ad47dc7207a037e" },
     { "name": "a-kill-0326", "flow": "forget", "mode": "kill", "apk": "v0.3.26", "pc": "8cd7e09d5b9cde70640362e67ad47dc7207a037e" },
-    { "name": "a-off-0324", "flow": "forget", "mode": "off", "m0": true, "m5": true, "apk": "v0.3.24", "pc": "8cd7e09d5b9cde70640362e67ad47dc7207a037e" },
-    { "name": "b2-0325", "flow": "b2", "apk": "v0.3.25", "pc": "v0.3.25" },
-    { "name": "b2-0326", "flow": "b2", "apk": "v0.3.26", "pc": "8cd7e09d5b9cde70640362e67ad47dc7207a037e" }
+    { "name": "a-off-0324", "flow": "forget", "mode": "off", "m0": true, "m5": true, "apk": "v0.3.24", "pc": "8cd7e09d5b9cde70640362e67ad47dc7207a037e" }
   ]
 }

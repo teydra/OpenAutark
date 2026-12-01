@@ -374,7 +374,7 @@ async function openChat(port, chatId) {
   await sleep(900);
 }
 async function typeLine(port, text) {
-  await js(port, 'const f = document.querySelector("textarea.composer-input"); f.focus(); f.select(); true');
+  await js(port, '(() => { const f = document.querySelector("textarea.composer-input"); f.focus(); f.select(); return true; })()');
   const page = await pageAt(port);
   await devtools(page.webSocketDebuggerUrl, 'Input.insertText', { text });
   await sleep(700);
