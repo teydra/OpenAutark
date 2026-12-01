@@ -22,6 +22,7 @@ public final class EndSignalTest {
         check(EndSignal.on(true, true, true) == EndSignal.Outcome.IGNORE, "a waiting question stays");
         check(EndSignal.on(true, true, false) == EndSignal.Outcome.IGNORE, "a waiting question stays on the 2-minute end");
         check(EndSignal.on(false, false, true) == EndSignal.Outcome.GONE, "closed by ✕ (not shown): no done");
+        duringQuestion();
         check(EndSignal.SHOW_MS >= 1_500 && EndSignal.SHOW_MS <= 3_000, "about 2 s");
 
         check("✓ Mika ist fertig mit dem Handy".equals(EndSignal.line(true, "Mika")), "German with the name");
@@ -34,7 +35,7 @@ public final class EndSignalTest {
         check(bubble.contains("void finished() { main.post(() -> end(true)); }"), "the PC's end goes the done way");
         check(bubble.contains("private final Runnable hide = () -> end(false);"), "the 2-minute end has no PC confirmation");
         check(bubble.contains("void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }"), "✕ closes at once, silently");
-        check(bubble.contains("EndSignal.on(question != null, view != null, confirmed)"), "UseBubble asks EndSignal");
+        check(bubble.contains("endSignal.ending(question != null, view != null, confirmed)"), "UseBubble asks EndSignal");
 
         check("Keine Verbindung zum PC – Mika kann gerade nichts tun".equals(EndSignal.lost(true, "Mika")), "German lost line");
         check("No connection to your PC – the AI can't do anything right now".equals(EndSignal.lost(false, " ")), "English lost line without a name");
@@ -49,8 +50,13 @@ public final class EndSignalTest {
         int worker = link.indexOf("private Object runStep(Channel source");
         check(finish > 0 && link.indexOf("if (!current(source)) return;", finish) < link.indexOf("service.finished(owner", finish)
                 && link.indexOf("service.finished(owner", finish) < link.indexOf("steps.post(", finish), "validate completion before posting any reply");
-        check(link.contains("finish(source, request);\n            else steps.post"), "done is processed on the reader before the next close frame");
+        check(link.contains("finish(source, id, job);\n            else enqueue"), "done is processed on the reader before the next close frame");
         check(worker > 0 && link.indexOf("if (!current(source) || service != UseService.current())", worker) < link.indexOf("service.beginStep(owner", worker), "only a current step can establish the owner");
+        int askDone = bubble.indexOf("void askDone(boolean keep)");
+        int flush = bubble.indexOf("if (endSignal.questionClosed()) { end(true); return; }", askDone);
+        check(flush > askDone && bubble.indexOf("question = null;", askDone) < flush
+                && flush < bubble.indexOf("if (!keep && !shownBeforeQuestion)", askDone), "closing the question consumes done before restoring or hiding the old active bar");
+        check(bubble.contains("endSignal.stepStarted();\n            by ="), "a stale deferred completion cannot be used with a newer owner's name");
         check(bubble.contains("if (look != Look.DONE) render();"), "link loss does not retract a visible done label");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
         check(service.contains("state.link(owner, () ->") && service.contains("shown.linkLost(!up)"), "only the owning link can recover a lost bar on attach");
@@ -68,4 +74,29 @@ public final class EndSignalTest {
         check(bubble.contains("if (look == Look.DONE) leaveDone(next);"), "a new step in the 2 s brings the active look back");
         System.out.println("EndSignalTest: " + assertions + " assertions passed");
     }
+
+    private static void duringQuestion() {
+        Object pc = new Object();
+        Object other = new Object();
+        UseState state = new UseState();
+        UseState.Run ask = new UseState.Run(pc, "ask");
+        EndSignal signal = new EndSignal();
+        state.step(ask, 0);
+        state.present(ask, same -> {});
+        state.finished(new UseState.Run(other, "ask"), () -> signal.ending(true, true, true));
+        state.finished(new UseState.Run(pc, "other-job"), () -> signal.ending(true, true, true));
+        check(state.presenting(ask) && !signal.questionClosed(), "neither a foreign PC nor a different job can latch done");
+        check(signal.ending(true, true, false) == EndSignal.Outcome.IGNORE && !signal.questionClosed(), "idle expiry cannot latch done behind a question");
+        state.finished(new UseState.Run(pc, "ask"), () ->
+                check(signal.ending(true, true, true) == EndSignal.Outcome.IGNORE, "own done leaves the question visible"));
+        state.link(pc, () -> { throw new AssertionError("disconnect cannot retract confirmed done"); });
+        check(!state.presenting(ask) && !state.inSession(1), "closing with yes must not revive the finished job");
+        check(signal.questionClosed() && signal.ending(false, true, true) == EndSignal.Outcome.DONE,
+                "after done then disconnect, closing the question shows confirmed done rather than the old active bar");
+        check(!signal.questionClosed(), "a second close cannot repeat done");
+        signal.ending(true, true, true);
+        signal.stepStarted();
+        check(!signal.questionClosed(), "a new job can supersede the completion still sitting behind a question");
+    }
+
 }

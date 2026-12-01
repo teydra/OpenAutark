@@ -12,7 +12,22 @@ final class EndSignal {
     /** What an end does to the bubble. */
     enum Outcome { IGNORE, DONE, GONE }
 
-    private EndSignal() {}
+    private boolean deferred;
+
+    /** A validated completion behind a question must not be lost when it closes. Main thread only. */
+    Outcome ending(boolean asking, boolean visible, boolean confirmed) {
+        if (asking && confirmed) deferred = true;
+        return on(asking, visible, confirmed);
+    }
+
+    boolean questionClosed() {
+        boolean done = deferred;
+        deferred = false;
+        return done;
+    }
+
+    /** A newly admitted step supersedes the earlier confirmed completion, even if a question is still open. */
+    void stepStarted() { deferred = false; }
 
     /** Idle expiry only hides; without the PC's end event we cannot tell completion from a silent partition. */
     static Outcome on(boolean asking, boolean visible, boolean confirmed) {

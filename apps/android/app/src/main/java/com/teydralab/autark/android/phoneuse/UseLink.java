@@ -94,6 +94,7 @@ public final class UseLink {
         boolean ended;
         boolean answered;
         int attachId = -1;
+        final StepOrder order = new StepOrder();
 
         @Override public void text(String text) { frame(this, text); }
         @Override public void binary(byte[] data) { /* the RPC socket sends text only */ }
@@ -310,10 +311,13 @@ public final class UseLink {
         if ("phoneUse.request".equals(frame.get("event")) && frame.get("data") instanceof Map) {
             @SuppressWarnings("unchecked") Map<String, Object> request = (Map<String, Object>) frame.get("data");
             if (!deviceId.equals(Json.str(request, "deviceId"))) return;
-            // The desktop awaits no reply for done. Accept it in wire order, before the next close frame,
-            // not behind a worker that may still be unwinding a step.
-            if ("done".equals(Json.str(request, "op"))) finish(source, request);
-            else steps.post(() -> handle(source, request));
+            String op = Json.str(request, "op");
+            String id = Json.str(request, "id");
+            if (op == null || id == null) return;
+            String job = Json.str(request, "job");
+            // Accept done before a subsequent close, without letting queued steps revive the finished job.
+            if ("done".equals(op)) finish(source, id, job);
+            else enqueue(source, request, id, op, job);
             return;
         }
         if ("notify".equals(frame.get("event")) && frame.get("data") instanceof Map) {
@@ -350,15 +354,25 @@ public final class UseLink {
         }
     }
 
-    private void finish(Channel source, Map<String, Object> request) {
-        String id = Json.str(request, "id");
-        if (id == null) return;
+    private void enqueue(Channel source, Map<String, Object> request, String id, String op, String job) {
+        synchronized (lock) {
+            if (!current(source)) return;
+            StepOrder.Ticket ticket = source.order.received(job);
+            if (!steps.post(() -> {
+                try { handle(source, request, id, op, ticket); }
+                finally { synchronized (lock) { source.order.take(ticket); } }
+            })) source.order.take(ticket);
+        }
+    }
+
+    private void finish(Channel source, String id, String job) {
         WebSocketClient ws;
         synchronized (lock) {
             if (!current(source)) return;
             ws = socket;
             UseService service = UseService.current();
-            if (service != null && UseConsent.agreed(context)) service.finished(owner, Json.str(request, "job"));
+            source.order.finished(job);
+            if (service != null && UseConsent.agreed(context)) service.finished(owner, job);
         }
         steps.post(() -> {
             if (socket == ws) send(ws, Json.map("id", ids.getAndIncrement(), "method", "phoneUse.reply", "params", Json.map("id", id, "result", Json.map())));
@@ -366,7 +380,7 @@ public final class UseLink {
     }
 
     private Object runStep(Channel source, UseService service, String op, Map<String, Object> params,
-            String job, String by) throws UseService.UseError {
+            StepOrder.Ticket ticket, String by) throws UseService.UseError {
         if (!UpdatePhoneGate.beginStep())
             throw new UseService.UseError("unavailable", "Autark is installing its update. Try again when the phone reconnects.");
         try {
@@ -376,34 +390,39 @@ public final class UseLink {
                     throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
                 if (!UseConsent.agreed(context))
                     throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
-                step = service.beginStep(owner, op, params, job, by);
+                if (!source.order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
+                step = service.beginStep(owner, op, params, ticket.job, by);
             }
             return step.run();
         } finally { UpdatePhoneGate.endStep(); }
     }
 
-    private void handle(Channel source, Map<String, Object> request) {
-        String id = Json.str(request, "id");
-        String op = Json.str(request, "op");
-        if (id == null || op == null) return;
+    private static final String FINISHED = "This phone-use job finished before the step could run.";
+
+    private void handle(Channel source, Map<String, Object> request, String id, String op, StepOrder.Ticket ticket) {
         Object args = request.get("args");
         @SuppressWarnings("unchecked") Map<String, Object> params = args instanceof Map ? (Map<String, Object>) args : Json.map();
         UseService service = UseService.current();
         boolean ready = service != null && UseConsent.agreed(context);
         WebSocketClient ws;
+        boolean cancelled;
         synchronized (lock) {
             if (!current(source)) return;
             ws = socket;
+            cancelled = !source.order.waiting(ticket);
+            if (!ready) source.order.take(ticket);
         }
         Map<String, Object> reply;
-        if (!ready) {
+        if (cancelled) {
+            reply = Json.map("id", id, "error", Json.map("code", "cancelled", "message", FINISHED));
+        } else if (!ready) {
             EnablePrompt.show(context);
             PhoneUseUpgrade.prompt(context);
             reply = Json.map("id", id, "error", Json.map("code", "off", "message", offText(service != null)));
         } else {
             // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
             long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
-            try { reply = Json.map("id", id, "result", deadline.run(() -> runStep(source, service, op, params, Json.str(request, "job"), Json.str(request, "by")), limit)); }
+            try { reply = Json.map("id", id, "result", deadline.run(() -> runStep(source, service, op, params, ticket, Json.str(request, "by")), limit)); }
             catch (StepDeadline.Late late) { reply = Json.map("id", id, "error", Json.map("code", "timeout", "message", StepDeadline.lateMessage(op, late.ms))); }
             catch (UseService.UseError error) { reply = Json.map("id", id, "error", Json.map("code", error.code, "message", String.valueOf(error.getMessage()))); }
             catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply = Json.map("id", id, "error", Json.map("code", "cancelled", "message", "Phone use stopped on the phone.")); }
@@ -446,6 +465,7 @@ public final class UseLink {
         synchronized (lock) {
             if (source != channel || source.ended) return;
             source.ended = true;
+            source.order.clear();
             if (socket == null) { lock.notifyAll(); return; } // closed before publication
             socket = null;
             for (Integer id : calls.keySet()) {

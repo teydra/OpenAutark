@@ -48,6 +48,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Gestures.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/DisclosureText.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/StepThread.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/StepOrder.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/TypedText.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/UseState.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SayChoices.java') +

@@ -72,7 +72,7 @@ public final class SayChoicesTest {
         String service = source("UseService.java");
         String bubble = source("UseBubble.java");
         check(service.contains("state.finished(new UseState.Run(owner, job)") && service.contains("shown.finished()"), "done goes through the owner check, not through step");
-        check(bubble.contains("EndSignal.on(question != null, view != null, confirmed)")
+        check(bubble.contains("endSignal.ending(question != null, view != null, confirmed)")
                 && EndSignal.on(true, true, true) == EndSignal.Outcome.IGNORE, "a waiting question keeps the bubble");
         check(bubble.contains("setMaxLines(3)"), "the line grows to three lines");
         check(bubble.contains("HIDE_AFTER_MS = 2 * 60_000"), "without the PC's word the bubble goes within two minutes");

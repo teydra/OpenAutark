@@ -88,6 +88,7 @@ final class UseBubble {
     private List<String> choices = Collections.emptyList();
     private Consumer<String> answer;
     private boolean shownBeforeQuestion;
+    private final EndSignal endSignal = new EndSignal();
     /** The link to the PC whose AI uses the phone is gone (main thread). */
     private boolean lost;
 
@@ -102,6 +103,7 @@ final class UseBubble {
     void stepFrom(String agent, boolean sameJob) {
         String name = agent == null ? null : agent.replaceAll("\\s+", " ").trim();
         main.post(() -> {
+            endSignal.stepStarted();
             by = name == null || name.isEmpty() ? null : name.length() > 40 ? name.substring(0, 40) : name;
             if (!sameJob) said = null;
             lost = false;
@@ -128,13 +130,13 @@ final class UseBubble {
         });
     }
 
-    /** The owning PC's run is over: the short done, unless a question still waits for its answer. */
+    /** The owning PC's run is over: show done, after any open question has closed. */
     void finished() { main.post(() -> end(true)); }
 
     /** Idle expiry hides the bar but cannot certify completion. */
     private void end(boolean confirmed) {
         if (look == Look.DONE && view != null) return; // already saying it
-        EndSignal.Outcome outcome = EndSignal.on(question != null, view != null, confirmed);
+        EndSignal.Outcome outcome = endSignal.ending(question != null, view != null, confirmed);
         if (outcome == EndSignal.Outcome.IGNORE) return;
         said = null;
         main.removeCallbacks(hide);
@@ -168,6 +170,7 @@ final class UseBubble {
             question = null;
             choices = Collections.emptyList();
             answer = null;
+            if (endSignal.questionClosed()) { end(true); return; }
             if (!keep && !shownBeforeQuestion) { remove(); return; }
             render();
             if (look == Look.ACTIVE) { main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }
@@ -227,6 +230,7 @@ final class UseBubble {
         if (look == Look.DONE) leaveDone(next);
         look = next;
         ensure();
+        if (question != null) shownBeforeQuestion = true; // a newer status arrived underneath
         render();
     }
 
