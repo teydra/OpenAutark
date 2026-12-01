@@ -196,11 +196,18 @@ public final class PairScreens {
         TextView connect = look.primary("Connect", () -> typedId(field[0]));
         field[0] = CodeField.create(look, typed, connect, () -> typedId(field[0]), () -> { if (message != null) message.setText(""); });
         page.addView(field[0], look.spaced(24, 72));
-        page.addView(connect, look.spaced(8, 56));
         TextView status = slot();
         status.setMinHeight(look.dp(64)); // grows with the text: a fixed 64 dp cut the refusal after "accepting" on the S9 at density 640 (29.11.2026)
         page.addView(status, PairLook.row(-2));
-        put(scrolling(page), look.bg, look.bg);
+        // Keep Connect above the IME; only the instructions, field and reason scroll at a large display size.
+        LinearLayout frame = look.column(look.bg);
+        frame.setPadding(0, 0, 0, 0);
+        frame.addView(scrolling(page), PairLook.fill());
+        LinearLayout footer = look.column(look.bg);
+        footer.setPadding(look.dp(24), look.dp(4), look.dp(24), look.dp(8));
+        footer.addView(connect, PairLook.row(look.dp(48)));
+        frame.addView(footer, PairLook.row(-2));
+        put(frame, look.bg, look.bg);
         // With a refusal to read the field takes no focus: a focused field got the keyboard back after Home and return,
         // over the refusal from line 4 on (emulator, density 640, font 2.0, 30.11.2026) – the page holds the focus.
         View holder = keyboardUp ? field[0] : page;
