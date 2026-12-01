@@ -1,5 +1,5 @@
 // What a CLI plan's login file says, read the same way wherever a login is copied: between the CEO's PCs
-// (devices/sync/logins.ts) and from a CLI's default home into the account's own home here (takeLogin). The deciding file
+// (devices/sync/kinds/logins.ts) and from a CLI's default home into the account's own home here (takeLogin). The deciding file
 // (the first of cli-homes.ts loginFiles) holds the login: whether it can still be refreshed, the token it refreshes with,
 // its own time (Codex last_refresh, Claude Code's and Gemini CLI's token expiry, else the file's mtime), whose it is
 // (Codex tokens.account_id, else the id token's subject) and the e-mail it names (Codex: the id token's).

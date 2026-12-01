@@ -15,7 +15,7 @@ import { chmod, copyFile, open, rename, rm, stat, writeFile } from 'node:fs/prom
 import path from 'node:path';
 
 const REFUSED: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
-/** At most this many bytes are copied in one synchronous step; a bigger file waits for its next try (sync/files.ts). */
+/** At most this many bytes are copied in one synchronous step; a bigger file waits for its next try (sync/kinds/files.ts). */
 const SYNC_COPY_MAX = 4 * 1024 * 1024;
 
 /** A free temp name beside `file`, under `ending` (the root's own: its watchers and walks pass such a name by). */
@@ -32,7 +32,7 @@ export async function putInPlace(temp: string, file: string, move: (from: string
   }
 }
 
-/** putInPlace in one synchronous step (sync/files.ts: no save here can land between the last look and the file in place). */
+/** putInPlace in one synchronous step (sync/kinds/files.ts: no save here can land between the last look and the file in place). */
 export function putInPlaceSync(temp: string, file: string, move: (from: string, to: string) => void = renameSync): void {
   try {
     move(temp, file);

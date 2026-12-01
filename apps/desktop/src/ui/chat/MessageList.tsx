@@ -7,7 +7,8 @@
 // start ChatView captured; "↓ N new" counts new messages below the visible part and goes to the newest.
 // 13.11.2026: only real messages – who works shows in the live bar above the composer (LiveBar.tsx), never here.
 // Owner 24.11.2026: the person's lines on their way stand after the messages and a send scrolls to them; each own message
-// gets its ticks (receipts.ts, read from the chat's members and agent placement). Einfach-Runde 29.11.2026: a line on its
+// gets its ticks (receipts.ts, read from the chat's members, agent placement and – identity-sync P6 – the devices whose
+// version vector holds the line, line-receipts.ts). Einfach-Runde 29.11.2026: a line on its
 // way is an ordinary message of the list (state 'sending', store.ts) that MessageItem draws with the clock – no second renderer.
 // Owns: windowing, scroll anchoring, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
@@ -16,6 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
 import { agentMap, conversationMap, historyComplete, isSending, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { receiptFor } from './receipts.ts';
+import { useLineReceipts } from './line-receipts.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { MessageItem, StatusGroup } from './MessageItem.tsx';
@@ -57,8 +59,10 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const info = catchUp(list, props.start);
   const self = systemInfo.value?.deviceId;
   const known = agentMap.value;
-  /** The agent runs on the PC this window talks to (no deviceId, or that PC's): a stored line has reached it. */
+  /** The agent runs on the device this window talks to (no deviceId, or that device's): a stored line has reached it. */
   const agentHere = (agentId: string) => { const agent = known.get(agentId); return !!self && !!agent && !agent.archivedAt && (!agent.deviceId || agent.deviceId === self); };
+  /** identity-sync P6: which devices hold the visible own lines (their version vectors – line-receipts.ts). */
+  const receipts = useLineReceipts(conversationId, visible.filter((message) => message.authorKind === 'human' && message.state === 'final').slice(-60).map((message) => message.id));
   const unsent = list.filter(isSending).length;
   const unsentBefore = useRef(unsent);
   if (unsent > unsentBefore.current) atBottom.current = true; // a line just sent: the chat goes to it, as after any send
@@ -185,11 +189,12 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const members = conversationMap.value.get(conversationId)?.members ?? [];
   for (const row of rows) {
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
-    const receipt = row.kind === 'message' ? receiptFor(row.message, members, agentHere) : undefined;
+    const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
+    const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => agentHere(memberId) || Boolean(held?.members.includes(memberId))) : undefined;
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} />
+      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} receiptOn={held?.on} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
 

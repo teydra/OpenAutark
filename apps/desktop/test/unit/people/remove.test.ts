@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { peopleRig, settle } from './rig.ts';
 import { DEVICE_SCOPE_PHONE } from './scopes.ts';
 import { TestClient } from '../rpc/s1-helpers.ts';
-import { link, makePc, Net, settle as settleSync, type Pc } from '../devices/sync-net.ts'; // the sync's batches go on a timer
+import { link, makePc, Net, settle as settleSync, type Pc, unitsIn } from '../devices/sync-net.ts'; // the sync's batches go on a timer
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -89,7 +89,8 @@ test('F14: the removal reaches my other PC as a removal – the row goes there w
   const calls = net.calls.length;
   onA.remove(huhu.id);
   await settleSync();
-  assert.deepEqual(net.calls.slice(calls).map((call) => [call.from, call.to, call.params]), [['dev_a', 'dev_b', { items: [{ t: 'people', id: huhu.id, at: b.stamps.get(`people/${huhu.id}`)?.at, gone: true }] }]], 'one removal item, no row content');
+  const carrying = net.calls.slice(calls).filter((call) => JSON.stringify(call.params).includes(huhu.id));
+  assert.deepEqual(carrying.map((call) => [call.from, call.to, unitsIn(call, 'people')]), [['dev_a', 'dev_b', [null]]], 'one removal, no row content');
   assert.equal(onB.get(huhu.id), undefined, 'the row went on B too');
   assert.deepEqual(gone, [{ id: huhu.id }], 'B\'s windows hear it');
   const back = net.calls.slice(calls).filter((call) => call.from === 'dev_b' && JSON.stringify(call.params).includes(huhu.id));

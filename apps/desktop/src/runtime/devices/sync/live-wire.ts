@@ -10,7 +10,7 @@
 // Owns: these forms. Never: sends, stores or announces anything.
 
 import type { AgentActivity } from '../../../shared/model/runs.ts';
-import { hashOf } from './stamps.ts';
+import { hashOf } from './units.ts';
 
 /** One running run as it travels between the CEO's PCs: the dispatcher's entry, and apart from it its step and chats. */
 export interface LiveShare { activity: AgentActivity; step?: string; chats: string[] }

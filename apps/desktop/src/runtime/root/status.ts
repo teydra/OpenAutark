@@ -6,7 +6,8 @@
 // only when the text changed, as the app's own write, gathered for GATHER_MS after a bus event or a new log problem.
 // Einfach-Runde 29.11.2026: one facts function (statusFacts) feeds both the page and the prompt line – never a second check.
 // identity-sync P9 (30.11.2026): the Devices part – one line per device of the company with its link state and since when,
-// and a communication-only device an agent still runs on (root/status-devices.ts) – stands where "Linked PCs" stood.
+// and a communication-only device an agent still runs on (root/status-devices.ts) – stands where "Linked PCs" stood; P6's
+// Sync line beside it says which device lags behind in the version-vector sync (devices/sync/health.ts).
 // Owns: the facts' gathering from existing signals, the lines' words, the page's text, when it is written.
 // Never: a token, secret or account e-mail (labels go through cleanLabel), a check of its own that costs more than a read,
 // a throw out of the writer (a failure logs one warn), or a watcher owner.
@@ -30,7 +31,8 @@ import { cleanLabel, holdState } from '../accounts/plan-hold.ts';
 import { profileZone } from '../context/time.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { linkedPhones } from '../phone/linked.ts';
-import { commOnlyHomes, deviceFacts, deviceLines, type CommOnlyHome, type DeviceFact } from './status-devices.ts';
+import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact } from './status-devices.ts';
+import { syncHealth } from '../devices/sync/health.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
@@ -71,6 +73,8 @@ export interface StatusFacts {
   boot?: { phase: string; attempts: number; lastError?: string; repair?: string };
   /** identity-sync P4: this device's number and its user's (runtime/numbers); {} while it has none. */
   numbers?: { device?: number; user?: number };
+  /** identity-sync P6: per device of the company how many changes its vector does not show yet, and its last complete link-up (devices/sync/health.ts). */
+  sync?: SyncFact[];
   problems: Problem[];
 }
 
@@ -164,6 +168,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.engines) out.push(...engineLines(facts.engines));
   if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'wake')} – each runs again by itself`) : line('ok', 'Work waiting to retry', 'none'));
   if (facts.devices?.length || facts.commOnlyHomes?.length) out.push(...deviceLines(facts.devices ?? [], facts.commOnlyHomes));
+  if (facts.sync?.length) out.push(syncLine(facts.sync));
   if (facts.meeting) out.push(meetingLine(facts.meeting));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
   if (facts.apps?.length) out.push(...appLines(facts.apps));
@@ -253,6 +258,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.retries = quiet(() => Number(s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wakes WHERE claimed_at IS NULL AND (attempts > 0 OR due_at <= ?)', [s.clock.now()])?.n ?? 0));
   facts.devices = quiet(() => deviceFacts(s, now)); // identity-sync P9: one line per device, its link state and since when
   facts.commOnlyHomes = quiet(() => { const homes = commOnlyHomes(s); return homes.length ? homes : undefined; });
+  facts.sync = quiet(() => syncHealth(s).map((device) => ({ ...device, name: cleanLabel(device.name) }))); // identity-sync P6: who lags behind
   const relay = quiet(() => sources.relay?.());
   if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}) };
   facts.phones = quiet(() => linkedPhones(s).map((phone) => ({ name: cleanLabel(phone.name), via: phone.via, ...(phone.use ? { use: phone.use } : {}), ...(phone.pc ? { pc: cleanLabel(phone.pc) } : {}) })));

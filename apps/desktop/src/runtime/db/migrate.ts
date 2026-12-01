@@ -21,12 +21,16 @@ import { sql as stateWithoutQuirks } from './migrations/118-state-without-quirks
 import { sql as threadsToSubChats } from './migrations/119-threads-to-sub-chats.ts';
 import { sql as numbers } from './migrations/120-numbers.ts';
 import { run as numbersConvert } from './migrations/121-numbers-convert.ts';
+import { sql as syncUnits } from './migrations/122-sync-units.ts';
+import { sql as syncCursorsGone } from './migrations/123-sync-cursors-gone.ts';
+import { sql as recordCursorsGone } from './migrations/124-record-cursors-gone.ts';
+import { sql as syncUnitsOrder } from './migrations/125-sync-units-order.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (121 now).
+ * number above the highest one used so far (125 now).
  */
 export interface Migration {
   version: number;
@@ -71,6 +75,10 @@ const MIGRATIONS: Migration[] = [
   { version: 119, name: 'threads-to-sub-chats', sql: threadsToSubChats }, // 30.11.2026 rebuild tasks P6: message threads go – each becomes a plain sub-chat (anchorId dropped); tasks_message indexes block to-dos by their message
   { version: 120, name: 'numbers', sql: numbers }, // identity-sync P4 30.11.2026: users list, device numbers, this device's stamp counters (runtime/numbers)
   { version: 121, name: 'numbers-convert', run: numbersConvert }, // identity-sync P4: the existing users and devices get their numbers (runtime/numbers/ensure.ts)
+  { version: 122, name: 'sync-units', sql: syncUnits }, // identity-sync P6a: the version-vector sync's unit index and vectors (devices/sync)
+  { version: 123, name: 'sync-cursors-gone', sql: syncCursorsGone }, // identity-sync P6: the old catch-ups' stamps, cursors and held push subscriptions go
+  { version: 124, name: 'record-cursors-gone', sql: recordCursorsGone }, // identity-sync P6c: the old record sync's cursors, owed rows and settled marks go
+  { version: 125, name: 'sync-units-order', sql: syncUnitsOrder }, // identity-sync P6: the unit index in change order (a link-up's pages), the unused (src, c) index goes
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -6,7 +6,9 @@
 // Taking in: a key of a higher generation (a new Company ID) only from a CEO user's device, else the winning key
 // (keys.ts wins); rows about this device signed by the sender, at most MAX_ROWS signers kept; removals signed by a CEO
 // user's device of my list – the removed device's links end here and its fingerprint goes to the meeting server.
-// P6 takes this over: the devices list (with its removals) and the company key become units of the version-vector sync.
+// identity-sync P6 (merged 01.12.2026): the devices list travels as units of the version-vector sync (lists first); this
+// message stays for the key, the rows (per receiver, needed at the handshake before any sync) and the signed removals (any
+// device passes one on, each receiver checks its CEO author – a unit's access checks the sender).
 // Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'). Never: takes a key, row or
 // removal from a device outside my list, or a removal from a member's device.
 

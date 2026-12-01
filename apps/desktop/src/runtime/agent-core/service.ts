@@ -6,7 +6,7 @@
 //     update, a revert) – atomic, right after the row in its transaction (Einfach-Runde 2 point 1: a refused row never
 //     reaches the file); a failed write rolls the edit back (an editor's stale draft is
 //     refused before that: agents.update `base`, root/text-doc.ts staleBase); the same text writes nothing;
-//   - an edit on disk (an editor, a script, a linked PC's file through devices/sync/files.ts) is simply the new text;
+//   - an edit on disk (an editor, a script, a linked PC's file through devices/sync/kinds/files.ts) is simply the new text;
 //     the data folder watcher (watch.ts → runtime/root/watcher.ts, the owner of <data>/agents) tells
 //     'agentCore.changed', so the agent page follows;
 //   - a too large, non-UTF-8, unreadable or linked SYSTEM.md leaves the text read last while the app runs in use with a

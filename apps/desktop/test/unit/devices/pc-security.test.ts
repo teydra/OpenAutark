@@ -13,8 +13,8 @@ import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
 import { deviceLoad, loadIn } from '../../../src/runtime/devices/load.ts';
-import { syncedSettings, SettingsSync, type SettingsMessage } from '../../../src/runtime/devices/sync/settings.ts';
-import { Stamps, hashOf } from '../../../src/runtime/devices/sync/stamps.ts';
+import { syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
+import { settingsKind } from '../../../src/runtime/devices/sync/kinds/settings.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { decide } from '../../../src/runtime/security/policy.ts';
 import { agreementsSection } from '../../../src/runtime/security/agreements.ts';
@@ -34,11 +34,11 @@ test('the security section stays on this PC: never sent, and an older PC\'s copy
   const current = settings;
   const updates: unknown[] = [];
   const s = { db, bus, clock: new ManualClock(1_000_000), log: silentLog, settings: { get: () => current, update: (patch: unknown) => { updates.push(patch); return current; } } } as unknown as RuntimeServices;
-  const sync = new SettingsSync(s, new Stamps(db, s.clock), () => undefined);
-  assert.equal('security' in sync.current().sections, false, 'link-up sends no security');
+  const kind = settingsKind(s);
+  assert.equal(kind.keys().includes('security'), false, 'no unit for the security section');
+  assert.equal(kind.read('security'), undefined, 'nothing of it goes out');
   const trust = securityDefaults('trust');
-  const old: SettingsMessage = { sections: { security: { at: 99_000_000, h: hashOf(trust), value: trust } } };
-  sync.receive(old, 'dev_old', false);
+  kind.write('security', { value: trust }, { s, first: false, at: 99_000_000, from: {} as never }, false);
   assert.deepEqual(updates, [], 'an older PC still sending its section changes nothing here');
 });
 

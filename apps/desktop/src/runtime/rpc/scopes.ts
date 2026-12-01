@@ -5,7 +5,7 @@
 //             secure transport every topic and event the owner hears; over plain LAN http 'org', 'chats', 'chat:<id>',
 //             'tasks' and 'runs:<agentId>' whole, and from 'providers' and 'system' only PLAIN_EVENTS (usage, models,
 //             update state, theme, notify, knowledge, modes, an agent's SYSTEM.md, the stops of computer use and agent work,
-//             the PC's side pane and its positions, settings.updated) – like the `secure` methods, what else travels there
+//             the PC's side pane and its positions, settings.updated, the chat's receipts' sync.seen) – like the `secure` methods, what else travels there
 //             (accounts, a browser's sessions, devices, connectors, calendar sources …) and a browser's live frames
 //             ('browser:<agentId>') must not be read on the way.
 //   external – C8: only 'chat:<its chat>', and there message.created/updated/removed and the
@@ -17,9 +17,9 @@
 // The same rules serve every transport: /ws, POST /rpc and GET /events (http/rpc.ts, http/sse.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
 // changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
-// 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached' and the catch-up rhythm's 'sync.round' (devices/sync/service.ts – every 2 min per
-// linked PC, for runtime modules that follow the rhythm; Fest round 22.11.2026). identity-sync P8: 'phoneUse.request' is a call on
-// the phone's own link (devices/phones), never an event – not even the owner's window hears it (it can carry text to type).
+// 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached' (identity-sync P6: the catch-up rhythm and its 'sync.round'
+// went). identity-sync P8: 'phoneUse.request' is a call on the phone's own link (devices/phones), never an event – not even
+// the owner's window hears it (it can carry text to type).
 // Owns: topic syntax, the per-scope topic/event filter and per-scope event payloads (also the
 // external agent's chat view, `externalChat`).
 // Never: method permissions.
@@ -34,10 +34,10 @@ const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers'
 const PLAIN_EVENTS: ReadonlySet<string> = new Set([
   'usage.updated', 'models.updated', 'update.state', 'theme.updated', 'notify', 'settings.updated',
   'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'agentCore.changed',
-  'computer.activity', 'work.state', 'tabs.changed', 'tabs.position',
+  'computer.activity', 'work.state', 'tabs.changed', 'tabs.position', 'sync.seen',
 ]);
 /** Events for runtime listeners only: never sent to any client (see the header). */
-const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached', 'sync.round']);
+const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached']);
 
 /** True for a syntactically valid topic ('chats' … or 'chat:<id>' / 'runs:<agentId>' / 'browser:<agentId>'). */
 export function isTopic(value: unknown): value is Topic {

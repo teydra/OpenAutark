@@ -1,6 +1,6 @@
 // Konrad 27.11.2026 (ORENDA, company move): an agent of the company this PC's person works for (devices/sync/employee.ts
 // fromEmployer – the company moved it here) runs here only on the plans that company shares with this PC (planFrom: the
-// row came from the employer, devices/sync/logins.ts brings its login) – never on the person's own plans, keys or local
+// row came from the employer, devices/sync/kinds/logins.ts brings its login) – never on the person's own plans, keys or local
 // models. Its route sees the accounts through this view, so the pool, its stand-ins and the reason name the company's
 // plans only; with none switched on here the turn fails with a visible reason that needs a setup (no outage that heals
 // itself), as a turn without any account does. The person's own agents and the CEO's PCs see every account, as before.

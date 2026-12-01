@@ -1,4 +1,4 @@
-// Row sync between linked PCs (devices/sync/rows.ts, tables.ts): two or three in-memory PCs (the chat harness each)
+// Rows between linked devices through the version-vector sync (devices/sync/engine.ts, apply.ts, kinds/rows.ts, tables.ts): two or three in-memory PCs (the chat harness each)
 // on a fake mesh that passes JSON like the real channel. A chat reaches the other PC through its repositories (index,
 // events, a seq of its own) and wakes the agent only on its home PC – through a CEO PC that knows that home; rows go
 // on to other CEO PCs and never back; the later change wins after a link-up; a chat's notes travel; schedules fire where
@@ -13,10 +13,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { compared, placeSchedules, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { hashOf } from '../../../src/runtime/devices/sync/stamps.ts';
+import { hashOf } from '../../../src/runtime/devices/sync/units.ts';
 import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
-import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
+import { link, makePc, Net, settle, unitCalls, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 
@@ -165,7 +165,7 @@ test('B-087: a catch-up whose link goes sends no further page – no dial for ea
   const call = devices.call;
   const sent: string[][] = [];
   devices.call = async (peer, method, params) => { // the link goes right after the first page of the 450 lines
-    const tables = ((params as { items?: Array<{ t: string }> }).items ?? []).map((item) => item.t);
+    const tables = ((params as { units?: Array<{ k: string }> }).units ?? []).map((unit) => unit.k);
     sent.push(tables);
     const answer = await call(peer, method, params);
     if (tables.includes('messages')) net.up = false;
@@ -191,12 +191,12 @@ test('a row goes on to the other CEO PCs once and never back; an event without a
   const chat = a.h.chats.create({ agentIds: [], createdBy: 'human', title: 'Plans' });
   await settle();
   assert.equal(c.h.chats.get(chat.id)?.title, 'Plans', 'C has it through B');
-  assert.deepEqual(net.calls.map((call) => `${call.from}>${call.to}`), ['dev_a>dev_b', 'dev_b>dev_c'], 'nothing echoes back');
+  assert.deepEqual(unitCalls(net, 'conversations'), ['dev_a>dev_b', 'dev_b>dev_c'], 'nothing echoes back');
 
-  const before = net.calls.length;
+  const before = unitCalls(net).length;
   a.h.chats.update(chat.id, { pinned: false }, 'human'); // the chat's event fires, nothing that travels changed
   await settle();
-  assert.equal(net.calls.length, before);
+  assert.equal(unitCalls(net).length, before);
 });
 
 test('last writer wins: two PCs change one task while apart and agree after the link-up', async () => {
@@ -267,7 +267,7 @@ test('an employee\'s PC gets its person\'s chats, their messages and tasks – n
   e.h.chats.send({ conversationId: own.id, authorId: 'human', body: 'Private on her PC' });
   e.h.chats.update(theirs.id, { title: 'Renamed on her PC' }, 'human');
   await settle();
-  assert.equal(net.calls.filter((call) => call.from === 'dev_e').length, 0, 'her own chats and a chat\'s settings stay on her PC');
+  assert.equal(unitCalls(net, 'rows').filter((call) => call.startsWith('dev_e>')).length, 0, 'her own chats and a chat\'s settings stay on her PC');
 });
 
 test('an employee\'s PC speaks in her ids, and her lines and task changes go back – checked, delivered, never echoed', async () => {
@@ -283,7 +283,7 @@ test('an employee\'s PC speaks in her ids, and her lines and task changes go bac
   await settle();
   assert.equal(a.h.wakes.pending('ag_mara'), 0);
   assert.equal(e.h.chats.messages(chat.id)[0]?.meta.secrets, undefined, 'the owner\'s secret handles stay on the CEO\'s PC');
-  const down = () => net.calls.filter((call) => call.from === 'dev_a' && call.to === 'dev_e').length;
+  const down = () => unitCalls(net).filter((call) => call === 'dev_a>dev_e').length;
   const sentDown = down();
 
   // Down: she is 'human' on her PC, the CEO is 'owner', her task is her own.
@@ -331,7 +331,9 @@ test('the CEO\'s PC takes from an employee\'s PC only her own lines and her task
   a.h.db.run('UPDATE conversations SET archived_at = 1 WHERE id = ?', [old.id]);
   const now = a.h.clock.now() + 60_000;
   const line = { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [ceo.id])! };
-  const as = (id: string, row: Record<string, unknown>) => ({ t: 'messages', id, at: now, row: { ...row, id } });
+  let counter = 100;
+  const stamp = () => `${e.device.user}.${e.device.n}.${counter++}`; // her own stamps
+  const as = (id: string, row: Record<string, unknown>) => ({ k: 'messages', id, v: stamp(), at: now, s: { ...row, id } });
   const forged = [
     as('msg_forged_owner', { ...line, author_id: 'owner', body: 'Signed as the CEO' }), // the CEO in her ids
     as('msg_forged_board', { ...line, conversation_id: board.id, author_id: 'human', body: 'Into a chat she is not in' }),
@@ -341,18 +343,21 @@ test('the CEO\'s PC takes from an employee\'s PC only her own lines and her task
     as('msg_forged_stream', { ...line, author_id: 'human', state: 'streaming', body: 'Never finished' }),
     as('msg_forged_archived', { ...line, conversation_id: old.id, author_id: 'human', body: 'Into an archived chat' }),
     as(answer.id, { ...line, author_id: 'human', body: 'Her answer turned into a text line' }),
-    { t: 'tasks', id: plan.id, at: now, row: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM tasks WHERE id = ?', [plan.id])!, title: 'Taken over' } },
-    { t: 'conversations', id: theirs.id, at: now, row: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM conversations WHERE id = ?', [theirs.id])!, title: 'Renamed' } },
-    { t: 'messages', id: ceo.id, at: now, gone: true },
+    { k: 'tasks', id: plan.id, v: stamp(), at: now, s: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM tasks WHERE id = ?', [plan.id])!, title: 'Taken over' } },
+    { k: 'conversations', id: theirs.id, v: stamp(), at: now, s: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM conversations WHERE id = ?', [theirs.id])!, title: 'Renamed' } },
+    { k: 'messages', id: ceo.id, v: stamp(), at: now, s: null },
+    { k: 'devices', id: String(a.device.n), v: stamp(), at: now, s: { ...a.device, name: 'Renamed by her' } }, // §3.2: only a CEO user renames another device
   ];
   const before = net.calls.length;
-  assert.deepEqual(await a.handlers.get('sync.rows')!({ items: forged }, 'dev_e'), { ok: true, applied: 0 });
+  const result = await a.handlers.get('sync.units')!({ units: forged }, 'dev_e') as { failed?: unknown };
+  assert.equal(result.failed, undefined, 'left out quietly – nothing failed, nothing to bring again');
   await settle();
   assert.deepEqual(a.h.chats.messages(theirs.id).map((message) => [message.body, message.authorId]), [['From the CEO', 'human'], ['Yes', LENA]]);
   assert.equal(a.h.chats.messages(board.id).length, 0);
   assert.equal(a.h.chats.messages(old.id).length, 0);
   assert.equal(a.h.tasks.get(plan.id)?.title, 'Plan Q1');
   assert.equal(a.h.chats.get(theirs.id)?.title, 'With Lena');
+  assert.equal(a.numbers.device(a.device.n)?.name, 'dev_a', 'her device renames only itself');
   assert.equal(net.calls.length, before, 'nothing answers it, nothing repeats');
 });
 

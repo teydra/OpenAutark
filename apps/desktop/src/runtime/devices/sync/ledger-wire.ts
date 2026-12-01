@@ -1,10 +1,10 @@
-// The agent's record as it travels between the CEO's own PCs (ledger.ts): a context_items row with every column but
+// The agent's record as it travels (a unit of kinds/record.ts; originals fetched by ledger-fetch.ts): a context_items row with every column but
 // `pc` and `changed`, and – for a kept or condensed row whose ref is `item:<run item id>` – its originals: that run item,
 // the tool_call row of the same run and call id (originals.ts callRow) and a minimal runs row (the FK; a run still
-// going on its PC is 'unknown' here, a final status as it is). A hidden row travels without them. Pages stay under
+// going on its PC is 'unknown' here, a final status as it is). A hidden row travels without them. A fetch's pages stay under
 // PAGE_BYTES (the channel takes frames up to 8 MiB). A row written here from another PC keeps that PC's id in `pc`
 // (NULL = written here). Run items keep their ids (uuids); one whose id another run holds here gets a new one, and the
-// row's ref follows it. A row or run item that is here as it is gets no write.
+// row's ref follows it.
 // Owns: these shapes, their checks, reading and writing them with SQL. Never: decides which rows go where, logs content.
 
 import { randomUUID } from 'node:crypto';
@@ -25,7 +25,6 @@ export type LocalRow = WireRow & { changed: number; pc: string | null };
 export interface RunWire { id: string; agent_id: string; conversation_id: string | null; trigger: string; status: string; started_at: number | null; ended_at: number | null }
 export interface ItemWire { id: string; run_id: string; seq: number; kind: string; name: string | null; data: string; effect_status: string | null; idem_key: string | null; created_at: number }
 export interface Originals { runs: RunWire[]; items: ItemWire[] }
-export interface Page extends Originals { rows: WireRow[]; /** The highest `changed` in it. */ top: number }
 
 const quoted = (column: string) => (column === 'order' ? '"order"' : column);
 export const SELECT = `${COLUMNS.map(quoted).join(', ')}, changed, pc`;
@@ -102,41 +101,6 @@ export function originalsOf(db: Db, rows: readonly WireRow[]): Originals {
   return { runs: [...runs.values()], items: [...items.values()] };
 }
 
-const sizeOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-
-/** `rows` (in order) cut into pages of at most `limit` bytes with their originals; a row too big with them goes alone without them. */
-export function pagesOf(db: Db, rows: readonly LocalRow[], limit = PAGE_BYTES): Page[] {
-  const pages: Page[] = [];
-  let page: Page = { rows: [], runs: [], items: [], top: 0 };
-  let size = 64;
-  const seen = new Set<string>();
-  for (const local of rows) {
-    const row = wireOf(local);
-    const extra = originalsOf(db, [row]);
-    extra.runs = extra.runs.filter((run) => !seen.has(`r/${run.id}`));
-    extra.items = extra.items.filter((item) => !seen.has(`i/${item.id}`));
-    let add = sizeOf(row) + sizeOf(extra);
-    if (page.rows.length && size + add > limit) {
-      pages.push(page);
-      page = { rows: [], runs: [], items: [], top: 0 };
-      size = 64;
-      seen.clear();
-      Object.assign(extra, originalsOf(db, [row]));
-      add = sizeOf(row) + sizeOf(extra);
-    }
-    if (size + add > limit) { extra.runs = []; extra.items = []; add = sizeOf(row); } // the row alone; its original stays where it is
-    page.rows.push(row);
-    page.runs.push(...extra.runs);
-    page.items.push(...extra.items);
-    for (const run of extra.runs) seen.add(`r/${run.id}`);
-    for (const item of extra.items) seen.add(`i/${item.id}`);
-    page.top = Math.max(page.top, Number(local.changed));
-    size += add;
-  }
-  if (page.rows.length) pages.push(page);
-  return pages;
-}
-
 /**
  * Writes originals that came from PC `from` (call inside a transaction): a missing runs row (device_id = that PC), run
  * items new or updated in place. Returns the run item ids that changed here (another run holds the id: a new one);
@@ -174,40 +138,6 @@ export function putOriginals(db: Db, originals: Originals, from: string, newIds 
 export function rerouted(row: WireRow, moved: ReadonlyMap<string, string>): WireRow {
   const ref = typeof row.ref === 'string' && row.ref.startsWith('item:') ? moved.get(row.ref.slice(5)) : undefined;
   return ref ? { ...row, ref: `item:${ref}` } : row;
-}
-
-/** The local rows an incoming row collides with: another item under its id, or another id at its order. */
-export function collisions(db: Db, row: WireRow): LocalRow[] {
-  return db.all<LocalRow>(
-    `SELECT ${SELECT} FROM context_items WHERE agent_id = ? AND conversation_id = ? AND (item_id = ? OR "order" = ?)`,
-    [row.agent_id, row.conversation_id, row.item_id, row.order],
-  ).filter((local) => local.item_id !== row.item_id || !sameItem(local, row));
-}
-
-/** Whether a local row holds exactly what `row` carries. */
-function same(local: WireRow, row: WireRow): boolean {
-  return COLUMNS.every((column) => (local[column] ?? null) === (row[column] ?? null) || (isNum(local[column]) && Number(local[column]) === Number(row[column])));
-}
-
-/**
- * Writes `row` as PC `pc` wrote it (NULL: here), replacing what it collides with (call inside a transaction); a row that is
- * here already as it is stays untouched – no write, so no new `changed` and nothing echoes (review R1 H2). Returns whether it wrote.
- */
-export function putRow(db: Db, row: WireRow, pc: string | null): boolean {
-  const clashes = collisions(db, row);
-  const local = db.get<WireRow>(`SELECT ${SELECT} FROM context_items WHERE agent_id = ? AND conversation_id = ? AND item_id = ?`, [row.agent_id, row.conversation_id, row.item_id]);
-  if (local && !clashes.length && same(local, row)) return false;
-  for (const local of clashes) {
-    db.run('DELETE FROM context_items WHERE agent_id = ? AND conversation_id = ? AND item_id = ?', [local.agent_id, local.conversation_id, local.item_id]);
-  }
-  const columns = [...COLUMNS.map(quoted), 'pc'];
-  const updates = [...COLUMNS.slice(3).map(quoted), 'pc'].map((column) => `${column} = excluded.${column}`).join(', ');
-  db.run(
-    `INSERT INTO context_items (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
-     ON CONFLICT(agent_id, conversation_id, item_id) DO UPDATE SET ${updates}`,
-    [...COLUMNS.map((column) => row[column]), pc],
-  );
-  return true;
 }
 
 /** A run copied from another of my PCs (its device_id names a CEO PC linked here): never this PC's own turn (review M1). */

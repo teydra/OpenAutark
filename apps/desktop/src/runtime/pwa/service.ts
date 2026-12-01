@@ -8,7 +8,7 @@
 // port (LAN/Tailscale browsers with a token of their own). identity-sync P8: a phone app holds no token – its link is the
 // same link as a PC's (devices/phones), its scope comes from its row. pairPhone stores a phone accepted through the pairing
 // flow (remote/accept.ts) – mine, or with a personId an employee's.
-// B-087: a phone's subscription made at another of my PCs and held here through the roster (devices/sync/held-push.ts)
+// B-087: a phone's subscription made at another of my PCs and held here through the sync (pwa/held.ts)
 // counts as on here too – this PC pushes to it – so the iPhone web app, which reaches whichever of my PCs is online, shows
 // "on" at each of them and never re-subscribes under this PC's key (that would cut off the PC where it was made).
 // Never: starts the HTTP server itself or exposes owner scope (an employee's phone never gets a device token).
@@ -25,7 +25,7 @@ import type { PushConfig, PwaState } from '../../shared/model/devices.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { DevicesRepo, publicDevice } from '../devices/repo.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { heldSubs } from '../devices/sync/held-push.ts';
+import { heldSubs } from './held.ts';
 import { PERSON_SUBSCRIPTIONS_PER_DEVICE, isPushServiceEndpoint, parseSubscription, type PushMessage, type PushService } from './push.ts';
 import { PeopleRepo } from '../people/repo.ts';
 import { TokenService } from './tokens.ts';

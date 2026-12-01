@@ -16,6 +16,7 @@
 // Never: treats a session as the agent's identity – it is disposable; when missing or
 // mismatched the turn sends the full projection and a new session starts. Never deletes a provider session.
 
+import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { EngineId } from '../../shared/model/providers.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -158,4 +159,30 @@ export class SessionStore {
     if (before) this.supersede(before, at ?? before.updatedAt);
     this.db.run('DELETE FROM engine_sessions WHERE agent_id = ? AND conversation_id = ? AND engine = ?', [agentId, thread ?? '', engine]);
   }
+}
+
+/** The agent's native sessions here go: its next turn rebuilds them from the record (a move here, a record that changed under them). */
+export function dropSessions(db: Db, agentId: string): void {
+  const sessions = new SessionStore(db);
+  for (const row of db.all<{ conversation_id: string; engine: string }>('SELECT conversation_id, engine FROM engine_sessions WHERE agent_id = ?', [agentId])) {
+    sessions.remove(agentId, row.conversation_id, row.engine as EngineId);
+  }
+}
+
+const waiting = new WeakMap<object, Map<string, () => void>>();
+
+/** The agent's native sessions here go once no turn of it runs here (its runs' final status), so its next turn rebuilds them from the record. */
+export function dropSessionsAfterTurn(s: Pick<RuntimeServices, 'db' | 'bus'>, agentId: string): void {
+  const open = () => s.db.all<{ id: string }>(`SELECT id FROM runs WHERE agent_id = ? AND status IN ('queued', 'running')`, [agentId]).map((run) => run.id);
+  if (!open().length) { dropSessions(s.db, agentId); return; }
+  waiting.get(s.db)?.get(agentId)?.(); // one listener per agent
+  const off = s.bus.on('run.upserted', (run) => {
+    if (run.agentId !== agentId || open().length) return;
+    stop();
+    dropSessions(s.db, agentId);
+  });
+  const stop = () => { off(); waiting.get(s.db)?.delete(agentId); };
+  let mine = waiting.get(s.db);
+  if (!mine) waiting.set(s.db, (mine = new Map()));
+  mine.set(agentId, stop);
 }

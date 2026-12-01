@@ -1,5 +1,5 @@
 // Konrad 26.11.2026 (company move, ORENDA #854 point 2): a company agent the company moves to an employee's PC takes along
-// what it runs with – its setup (SETUP in its row), its record (ledger.ts) and the plans that PC shares (logins.ts) – and
+// what it runs with – its setup (SETUP in its row) and its record (ledger.ts); the plans that PC shares are units of the sync from the start (kinds/logins.ts) – and
 // what it writes there in the company's chats comes back to the company. Two simulated PCs: the company's (CEO) PC dev_a
 // and Lena's PC dev_e. Only for the agent moved there; a company PC or an employee's PC of an older release keeps working
 // as before (setup stripped, lines dropped quietly, no record, the move goes on).
@@ -14,8 +14,7 @@ import { agent } from '../chat/harness.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { asPerson, takenFrom } from '../../../src/runtime/devices/sync/employee.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
-import { LedgerSync } from '../../../src/runtime/devices/sync/ledger.ts';
-import { LoginSync, loginsTo } from '../../../src/runtime/devices/sync/logins.ts';
+import { receiveLedger } from '../../../src/runtime/devices/sync/ledger.ts';
 import { isArriving, noteMove, startMoves } from '../../../src/runtime/agents/move.ts';
 import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { loginFiles } from '../../../src/runtime/accounts/cli-homes.ts';
@@ -51,18 +50,17 @@ function dbOrg(pc: Pc): void {
 /** The agent's SYSTEM.md on that PC ('' without one). */
 const systemMd = (pc: Pc, id: string): string => pc.h.org.instructions(id);
 
-type MovePc = Pc & { ledger: LedgerSync };
+type MovePc = Pc;
 
 /** A PC with the record sync and the moves on its mesh (`old`: an older release – no record sync, no hand-over for this link). */
 function pcOf(net: Net, id: string, old = false): MovePc {
-  const pc = makePc(net, id);
+  const pc = makePc(net, id, 0, { kinds: { note: noteMove } }); // the records are units of its sync (kinds/record.ts)
   dbOrg(pc);
-  const ledger = new LedgerSync(pc.h.services, noteMove);
   const refuse = async () => { throw new WorkforceError('forbidden', 'This link does not run that method on this PC.'); }; // an older mesh: method for 'ceo' links only
-  pc.handlers.set('sync.ledger', old ? refuse : (params, from) => ledger.receive(params, from));
+  pc.handlers.set('sync.ledger', old ? refuse : (params, from) => receiveLedger(pc.h.services, params, from));
   Object.assign(pc.h.services.dispatcher, { leave: async () => true });
   startMoves(pc.h.services, { mesh: { register: (method, handler) => { pc.handlers.set(method, old ? refuse : (params, from) => handler(params, from, new AbortController().signal)); } } });
-  return Object.assign(pc, { ledger });
+  return pc;
 }
 
 /** The company PC with Mira and Tom, their records, and Lena's PC joined as her employee PC; both linked and caught up. */
@@ -122,21 +120,19 @@ test('record: the moved agent\'s record goes to her PC before its first turn the
   assert.ok(ledgerRecord(e, 'main', MIRA).every((item) => item.pc === 'dev_a'), 'written as the company PC wrote it');
   assert.deepEqual(ledgerRecord(e, 'main', TOM), [], 'Tom\'s record never goes there');
   assert.match(note, /moved from dev_a; my record came with me/, 'she reads that her record came');
-  const sent = net.calls.filter((call) => call.method === 'sync.ledger' && call.to === 'dev_e');
-  assert.ok(sent.length > 0 && sent.every((call) => ((call.params as { rows?: Array<{ agent_id: string }> }).rows ?? []).every((one) => one.agent_id === MIRA)));
+  const sent = net.calls.filter((call) => call.method === 'sync.units' && call.to === 'dev_e').flatMap((call) => ((call.params as { units?: Array<{ k: string; id: string; s: unknown }> }).units ?? []).filter((unit) => unit.k === 'record'));
+  assert.ok(sent.length > 0 && sent.every((unit) => unit.id.startsWith(`${MIRA}/`)), 'only her record entries went there');
 
-  // From the employer: only op 'rows', only rows of the company's own agents.
-  const page = sent[0].params as { rows: Array<Record<string, unknown>> };
+  // From the employer only the company's own agents' entries are taken; nothing comes back from her PC.
   e.h.org.add(agent('ag_own', 'Own'));
-  await e.ledger.receive({ op: 'rows', rows: page.rows.map((one) => ({ ...one, agent_id: 'ag_own' })) }, 'dev_a');
-  assert.deepEqual(ledgerRecord(e, 'main', 'ag_own'), [], 'a row for her own agent from the company is left out');
-  await assert.rejects(e.ledger.receive({ op: 'fetch', agentId: MIRA, ids: [] }, 'dev_a'), /takes no record/);
-  await assert.rejects(a.ledger.receive({ op: 'rows', rows: [] }, 'dev_e'), /takes no record/, 'nothing comes back from her PC');
-
-  // A later link-up sends nothing again (each agent from where it last went).
-  const before = net.calls.length;
-  await a.ledger.catchUp('dev_e');
-  assert.equal(net.calls.slice(before).filter((call) => call.method === 'sync.ledger').length, 0);
+  const forged = { ...sent[0], id: sent[0].id.replace(MIRA, 'ag_own'), v: '1.1.999', s: { ...(sent[0].s as { row: Record<string, unknown> }), row: { ...(sent[0].s as { row: Record<string, unknown> }).row, agent_id: 'ag_own' } } };
+  await e.handlers.get('sync.units')!({ units: [forged] }, 'dev_a');
+  assert.deepEqual(ledgerRecord(e, 'main', 'ag_own'), [], 'an entry for her own agent from the company is left out');
+  await assert.rejects(receiveLedger(e.h.services, { op: 'fetch', agentId: MIRA, ids: [] }, 'dev_a'), /takes no record/);
+  ledgerRow(e, 'assistant', { agentId: MIRA, title: 'learnt there' });
+  await new Promise((resolve) => setTimeout(resolve, 1_200)); // the record kind looks every second
+  await settle();
+  assert.deepEqual(ledgerRecord(a, 'main', MIRA).map((item) => item.title), ['Mira one', 'Mira two'], 'nothing comes back from her PC');
 });
 
 test('lines back: what the moved agent writes in a company chat on her PC reaches the company and is delivered there', async () => {
@@ -195,50 +191,8 @@ test('an older employee\'s PC: the move goes on, the company PC keeps working, n
   const next = { ...a.h.org.require(MIRA), deviceId: 'dev_e', updatedAt: a.h.clock.now() + 1 } as Agent;
   a.h.org.add(next);
   a.h.bus.emit('agent.upserted', next);
-  await until(() => net.calls.some((call) => call.method === 'sync.ledger' && call.to === 'dev_e'));
+  await until(() => homeElsewhere(a.h.services, MIRA) === 'dev_e');
   await settle();
   assert.equal(homeElsewhere(a.h.services, MIRA), 'dev_e', 'the company PC gave her up');
-  assert.equal(await a.ledger.catchUp('dev_e'), false, 'that PC takes no record: said, not thrown');
-  const calls = net.calls.length;
-  a.ledger.tick();
-  await settle();
-  assert.equal(net.calls.slice(calls).length, 0, 'no live pushes to an employee\'s PC');
   assert.equal(systemMd(e, MIRA), SETUP, 'an older employee\'s PC takes the setup too');
-});
-
-test('login: a plan the company shares goes to her PC when an agent moves there – also after that PC refused it before', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'company-move-'));
-  const db = memoryDb();
-  const repo = new DevicesRepo(db);
-  repo.upsert(record('dev_a', { self: true }));
-  repo.upsert(record('dev_e', { personId: LENA }));
-  repo.upsert(record('dev_b'));
-  const home = path.join(root, 'accounts', 'codex', 'acc_codex');
-  await mkdir(home, { recursive: true });
-  const at = new Date().toISOString();
-  await writeFile(path.join(home, loginFiles('codex', 'win32')[0]), JSON.stringify({ OPENAI_API_KEY: null, tokens: { id_token: 'id', access_token: 'a', refresh_token: 'r1', account_id: 'org-1' }, last_refresh: at }));
-  const plan: Account = { id: 'acc_codex', provider: 'codex', label: 'Codex', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 0, home };
-  let refuse = true;
-  const sent: string[] = [];
-  const s = {
-    db, bus: recordingBus().bus, log: silentLog, paths: { accounts: path.join(root, 'accounts') },
-    accounts: { list: () => [plan], get: (id: string) => (id === plan.id ? plan : undefined) },
-    devices: {
-      online: () => true,
-      call: async (peer: string, _method: string, params: unknown) => {
-        sent.push(`${peer}:${((params as { logins: Array<{ account: string }> }).logins).map((login) => login.account).join(',')}`);
-        if (refuse && peer === 'dev_e') throw new WorkforceError('forbidden', 'Logins come only from this company\'s PCs.');
-        return { ok: true, applied: 1 };
-      },
-    },
-  } as unknown as RuntimeServices;
-  const sync = new LoginSync(s, { platform: 'win32', env: {}, homeDir: path.join(root, 'user') });
-  await sync.catchUp('dev_e');
-  await sync.catchUp('dev_e', true);
-  assert.deepEqual(sent, ['dev_e:acc_codex'], 'refused once, then held (login-refusals.ts)');
-  refuse = false;
-  await loginsTo(s, 'dev_e');
-  assert.deepEqual(sent, ['dev_e:acc_codex', 'dev_e:acc_codex'], 'the move is a reason to try again: the plan went');
-  await loginsTo(s, 'dev_b');
-  assert.equal(sent.length, 2, 'my own PCs get their logins on their own way');
 });

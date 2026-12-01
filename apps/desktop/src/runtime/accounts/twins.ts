@@ -4,7 +4,7 @@
 // had not come), or when a row came before its e-mail was known (devices/sync/tables.ts takes a row of a login the PC has
 // only by its e-mail). One row stays: a shared one before one kept on this PC, then the older, then the lower id – the same
 // choice on every PC –, on the home that holds the newest login of them. The other rows go on this PC only (`twinOf` on
-// account.removed: devices/sync/rows.ts sends no removal, so no linked PC loses its own row of that login – a row that comes
+// account.removed: the sync (devices/sync/engine.ts) sends no removal for it, so no linked PC loses its own row of that login – a row that comes
 // again finds its login here and is not taken, tables.ts).
 // Owns: which rows are twins and which one stays. Never: deletes a home or a login file, reads a token.
 

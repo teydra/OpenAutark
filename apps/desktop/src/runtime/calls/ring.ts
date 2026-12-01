@@ -2,7 +2,7 @@
 // an agent rings the person (tool chat.call). The ring is the call row itself, born ringing: a quiet status row in the
 // chat whose meta.call has participant 'agent:<id>' and ring {by, why, say, until} (shared/model/call.ts), written on
 // the PC the agent's turn runs on. That PC pushes once, urgent, to every phone of the person it holds (its own
-// subscriptions and those of the other PCs, devices/sync/held-push.ts) – whatever the chat's notification level says,
+// subscriptions and those of the other PCs, pwa/held.ts) – whatever the chat's notification level says,
 // the call is the agent's own decision. Every PC follows call rows on its bus (also synced ones): a newly ringing row
 // rings this PC's window once (host.notify; the window's notice and ring tone come from calls.live,
 // ui/chat/call/call-notices.ts) and goes out once as a 'notify' event of kind 'call' (the Android app, which has no web push,
@@ -26,7 +26,7 @@ import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, 
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
-import { heldSubs, localSubs, ownerHeld, ownKey, pushTo, type HeldSub } from '../devices/sync/held-push.ts';
+import { heldSubs, localSubs, ownerHeld, ownKey, pushTo, type HeldSub } from '../pwa/held.ts';
 import type { PushFetch } from '../pwa/push.ts';
 import { links } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
@@ -274,7 +274,7 @@ export class Rings {
     const s = this.s;
     const now = s.clock.now();
     const own = await ownKey(s);
-    return [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s.db, heldSubs(s.db), now)];
+    return [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s, heldSubs(s.db))];
   }
 
   /** A ringing call, or a running one whose PC is this one or reachable (a stopped PC's row would stay "running"). */

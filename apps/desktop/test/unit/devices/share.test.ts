@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { homePeers } from '../../../src/runtime/devices/files/index.ts';
 import { shareNow } from '../../../src/runtime/devices/sync/share.ts';
-import { linkUps, type LinkUpParts } from '../../../src/runtime/devices/sync/service.ts';
+import { afterLinkUp, type AfterParts } from '../../../src/runtime/devices/sync/service.ts';
 import { agent } from '../chat/harness.ts';
 import { silentLog } from './fakes.ts';
 import { MARA, calm, sharePc, until } from './share-rig.ts';
@@ -77,15 +77,13 @@ test('22.11.2026: a catch-up in rhythm looks at no project folder – the whole 
   assert.ok(lists() > 0);
 });
 
-test('a link-up shares after the logins and before the wakes', async () => {
+test('a link-up shares before the wakes (the logins came with its units)', async () => {
   const order: string[] = [];
-  const step = (name: string) => async () => { order.push(name); return true; };
-  const parts: LinkUpParts = {
-    tabs: { catchUp: step('tabs') }, rows: { catchUp: step('rows'), resume: () => { order.push('wakes'); } }, ledger: { catchUp: async () => { order.push('ledger'); } },
-    secrets: { catchUp: step('secrets') }, logins: { catchUp: async () => { order.push('logins'); } }, share: { catchUp: async () => { order.push('share'); } }, files: { catchUp: step('files') },
-  } as unknown as LinkUpParts;
-  const run = linkUps({ clock: { now: () => 1 }, log: silentLog } as never, { pair: () => '', cursor: () => undefined, setCursor: () => {} }, parts, () => true);
+  const parts: AfterParts = {
+    wakes: { resume: () => { order.push('wakes'); } }, forgets: { catchUp: async () => { order.push('forgets'); return true; } }, share: { catchUp: async () => { order.push('share'); } },
+  };
+  const run = afterLinkUp({ log: silentLog }, parts, () => true);
   run('B');
-  await until(() => order.includes('files'));
-  assert.deepEqual(order, ['tabs', 'rows', 'ledger', 'secrets', 'logins', 'share', 'wakes', 'files']);
+  await until(() => order.includes('wakes'));
+  assert.deepEqual(order, ['forgets', 'share', 'wakes']);
 });

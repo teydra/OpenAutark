@@ -85,7 +85,7 @@ function ModelTag(props: { message: Message }) {
   return <ModelTagMark tag={messageModelTag(props.message, modelShortName)} />;
 }
 
-function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
+function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; receiptOn?: string[] }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
@@ -103,7 +103,7 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
-      {props.own && props.receipt && <ReceiptMark state={props.receipt} />}
+      {props.own && props.receipt && <ReceiptMark state={props.receipt} on={props.receiptOn} />}
       {!props.own && <MessageTools message={message} menu={props.menu} />}
     </div>
   );
@@ -148,7 +148,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
+function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptOn?: string[] }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -191,7 +191,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt }) {
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
-      <Actions message={message} own={human} menu={build} receipt={props.receipt} />
+      <Actions message={message} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} />
     </article>
   );
 }

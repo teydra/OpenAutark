@@ -13,7 +13,7 @@ import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { fromEmployer } from '../../../src/runtime/devices/sync/employee.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { link, makePc, Net, settle } from './sync-net.ts';
+import { link, makePc, Net, settle, unitsIn } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 
@@ -106,17 +106,17 @@ test('a chat with one of her own agents stays on her PC', async () => {
 test('a row from a PC of mine on an older release still carries the instructions: it goes on to the employee\'s PC without them', async () => {
   const { net, a, e } = company();
   link(a, e, LENA);
-  link(a, makePc(net, 'dev_old')); // one of my own PCs, on a release whose agents rows carry the instructions
+  const old = makePc(net, 'dev_old');
+  link(a, old); // one of my own devices, whose agents row still carries the instructions
   assert.ok(await a.sync.catchUp('dev_e', undefined));
   await settle();
   const mine = readRow(a.h.services, TABLE.get('agents')!, 'ag_mira', 'dev_a')!;
   net.calls.length = 0;
-  await a.sync.receive({ items: [{ t: 'agents', id: 'ag_mira', at: a.h.clock.now() + 1_000, row: { ...mine, team: 'Docs', instructions: 'Private setup of the company.' } }] }, 'dev_old');
+  await a.sync.receive({ units: [{ k: 'agents', id: 'ag_mira', v: `1.${old.device.n}.900`, at: a.h.clock.now() + 1_000, s: { ...mine, team: 'Docs', instructions: 'Private setup of the company.' } }] }, 'dev_old');
   await settle();
-  const sent = net.calls.filter((call) => call.to === 'dev_e' && call.method === 'sync.rows')
-    .flatMap((call) => (call.params as { items?: Array<{ id: string; row?: Record<string, unknown> }> }).items ?? []).filter((item) => item.id === 'ag_mira');
+  const sent = net.calls.filter((call) => call.to === 'dev_e').flatMap((call) => unitsIn(call, 'agents')).filter((row) => row?.id === 'ag_mira');
   assert.equal(sent.length, 1, 'the change itself goes on');
-  assert.equal(sent[0].row?.team, 'Docs');
-  assert.ok(!('instructions' in sent[0].row!), 'the company\'s instructions do not');
+  assert.equal(sent[0]?.team, 'Docs');
+  assert.ok(!('instructions' in sent[0]!), 'the company\'s instructions do not');
   assert.equal(row(e, 'ag_mira')?.instructions, '');
 });

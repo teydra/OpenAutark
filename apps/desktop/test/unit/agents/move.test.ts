@@ -233,8 +233,7 @@ test('a move by the tool: the turn ends, the record goes first, then the wakes w
 
   a.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'while the turn still ends' });
   await settle();
-  assert.equal(b.h.wakes.pending(MARA), 0, 'nothing goes before the record');
-  assert.equal(record(b).length, 0);
+  assert.equal(b.h.wakes.pending(MARA), 0, 'nothing goes before the record'); // the record itself mirrors live (units of the sync, kinds/record.ts)
   assert.deepEqual(atAnswer, [], 'A has not answered: its turn has not ended');
 
   saveRepairNotes(a.h.services, MARA, 'main', ['The file intro.mp4 is in my outputs.']); // what the ending turn left for my next one

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
-import { link, makePc, Net, settle } from './sync-net.ts';
+import { link, makePc, Net, settle, unitsIn } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 const ownerRead = (pc: ReturnType<typeof makePc>, chat: string) => pc.h.chats.members(chat).find((member) => member.memberId === 'human')!.readSeq;
@@ -57,14 +57,11 @@ test('a cursor naming a message that comes in the same batch waits for it, and a
 
   const later = b.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Later on B' });
   b.h.chats.markRead(chat.id, 'human', later.seq);
-  const row = (read_id: string, at: number) => {
-    const { last_seq: _seq, last_message_at: _at, ...conversation } = a.h.db.get<Record<string, unknown>>('SELECT * FROM conversations WHERE id = ?', [chat.id])!;
-    const member = a.h.db.get<Record<string, unknown>>('SELECT member_id, kind, role, joined_at, left_at FROM members WHERE conversation_id = ? AND member_id = ?', [chat.id, 'human']);
-    return { t: 'conversations', id: chat.id, at, row: { ...conversation, members: [{ ...member, read_id }] } };
-  };
-  await b.sync.receive({ items: [row(line.id, 9e12)] }, 'dev_a');
+  // The read marks are a unit of their own ('reads', kinds/rows.ts): a newer version naming an older message moves nothing.
+  const reads = (readId: string, at: number, counter: number) => ({ k: 'reads', id: chat.id, v: `1.${a.device.n}.${counter}`, at, s: { reads: [['human', readId]] } });
+  await b.sync.receive({ units: [reads(line.id, 9e12, 9000)] }, 'dev_a');
   assert.equal(ownerRead(b, chat.id), later.seq, 'an older cursor never moves it back');
-  await b.sync.receive({ items: [row('msg_missing', 9e12 + 1)] }, 'dev_a');
+  await b.sync.receive({ units: [reads('msg_missing', 9e12 + 1, 9001)] }, 'dev_a');
   assert.equal(ownerRead(b, chat.id), later.seq, 'an unknown message changes nothing (it waits)');
 });
 
@@ -82,6 +79,7 @@ test('a read is no edit of the chat: a later read on one PC never undoes a renam
   b.h.chats.update(chat.id, { title: 'New name' }, 'human'); // B's rename does not reach A yet
   await settle();
   net.up = true;
+  assert.ok(await b.sync.catchUp('dev_a')); // the link is back: B's link-up brings its rename
   a.h.clock.advance(60_000); // A's clock runs later than B's rename
   a.h.chats.markRead(chat.id, 'human', line.seq);
   await settle();
@@ -99,8 +97,9 @@ test('the owner\'s cursor never reaches an employee\'s PC, and a person\'s line 
   const chat = a.h.chats.create({ agentIds: [], people: [LENA], createdBy: 'human', title: 'With Lena' });
   a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Hi Lena' });
   await settle();
-  const toE = net.calls.filter((call) => call.to === 'dev_e').flatMap((call) => (call.params as { items?: Array<{ t: string; row?: { members?: Array<Record<string, unknown>> } }> }).items ?? []);
-  const members = toE.filter((item) => item.t === 'conversations').flatMap((item) => item.row?.members ?? []);
+  const toE = net.calls.filter((call) => call.to === 'dev_e');
+  const members = toE.flatMap((call) => unitsIn(call, 'conversations')).flatMap((row) => (row?.members as Array<Record<string, unknown>> | undefined) ?? []);
   assert.ok(members.length > 0);
   assert.ok(members.every((member) => !('read_id' in member)), 'no read cursor on the employee link');
+  assert.equal(toE.flatMap((call) => unitsIn(call, 'reads')).length, 0, 'and no read marks of their own');
 });

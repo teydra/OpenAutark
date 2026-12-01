@@ -10,7 +10,8 @@ import { createECDH } from 'node:crypto';
 import { PushService } from '../../../src/runtime/pwa/push.ts';
 import { PwaService } from '../../../src/runtime/pwa/service.ts';
 import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
-import { keepSubs } from '../../../src/runtime/devices/sync/held-push.ts';
+import { SUBS_NS } from '../../../src/runtime/pwa/held.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { PwaState } from '../../../src/shared/model/devices.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 import { pairDevice } from './pair.ts';
@@ -120,7 +121,7 @@ test('B-087: a phone subscribed at another of my PCs is "on" here too (held thro
   const other = pairDevice(pwa, db, 'Tablet', 'browser');
   const endpoint = 'https://web.push.apple.com/QA_iphone';
   // PC A made it under its own key; the roster brought it here (devices/sync/roster.ts).
-  keepSubs(db, [{ endpoint, data: { endpoint, keys: { p256dh: 'p', auth: 'a' } }, deviceId: phone.deviceId, key: 'BKeyOfPcA' }], clock.now());
+  new KvRepo(db).set(SUBS_NS, endpoint, { endpoint, data: { endpoint, keys: { p256dh: 'p', auth: 'a' } }, deviceId: phone.deviceId, key: 'BKeyOfPcA' }, clock.now()); // held from my other PC (kinds/push.ts)
 
   const config = await pwa.pushConfig(pwa.authenticate(phone.token), endpoint);
   assert.equal(config.subscribed, true, 'the phone sees "on" here, so it has no reason to subscribe again under this PC\'s key');

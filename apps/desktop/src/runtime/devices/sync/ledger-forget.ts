@@ -1,7 +1,7 @@
 // The person's "Forget permanently" on every one of my PCs (review R1 H5): since the agents' records travel, each CEO PC
 // holds copies of them and of their originals. The PC where it is pressed (rpc knowledge.forget) sends the fact's print
 // (privacy/mentions.ts fingerprint – the distinctive words and ids, never its text) as op 'forget' of 'sync.ledger' to
-// each online CEO PC and keeps it owed (kv) for the others until their link-up (LedgerSync.catchUp sends it first); each
+// each online CEO PC and keeps it owed (kv) for the others until their link-up (service.ts afterLinkUp, before the wakes); each
 // PC runs its own ledger Forget (context/ledger/forget.ts) over its rows and the originals it holds. A print is kept only
 // until it went.
 // Owns: sending, keeping and applying those prints. Never: logs a print, passes one on to a third PC, sends to an

@@ -227,6 +227,16 @@ agents as "enter a code".
   newest change from `u.d` is past the other's entry and that the other's user may have, in a fixed kind order (users,
   devices, chats, messages, tasks, …); after the batch the receiver raises its entries to the sender's. A new change goes
   at once to every linked device. No 2-minute rhythm, no cursors, no "version changed, start from zero".
+- **What both already hold does not travel again** (built 30.11.2026). A device's first start stamps what it held before
+  the sync at 0 with its own stamps – in slices, one block of counters each; the agents' records in the background
+  (`sync/local.ts`, `kinds/record.ts`). At a link-up between CEO PCs, a kind with more than 16 such units goes by
+  **digests of key ranges** first (`sync/digest.ts`): equal ranges send nothing (the claim covers them, each side keeps its
+  own version), a differing range is split in 16 down to 16 units, which are compared key by key with hash and version;
+  only the states that differ travel, the same state only moves the version. The content hash is the unit's canonical
+  JSON without what stays on one device; a record entry's is its row alone (originals come when needed). Measured on a
+  copy of company-2 (423,000 units, the notebook simulated by the same data with 70 differences): the first link-up
+  moves 0.66 MB in both directions instead of 347 MB each way; the first start stamps in 39–70 s, 6–15 s of it at once
+  and the record in the background, instead of 352 s blocking; a later start's look takes 0.3 s instead of 13 s.
 - **Conflict**: newer `at`, then the larger stamp. Merge hooks only where needed (settings first-link keep, cookies).
 - **The vector is the receipt**: a line is "on device 3" when device 3's vector covers its stamp – no timeouts, no "not
   sent". Tombstones go when every device's vector passed them.
@@ -395,6 +405,18 @@ leases (drops `ledger-branch.ts`, `ledger-settled.ts`, `settled-state.ts`, takeo
 Areas: `devices/sync/*` → island `devices/sync/` with `units.ts`, `vector.ts`, `access.ts`, `kinds/*`; `ui/lib/store.ts`.
 Size XL (~+2,500/−5,500). Risk high (data). Removes: `stamps.ts`, cursors, the 2-minute rhythm, `home.ts` link kinds,
 `employee.ts` special paths, `held-push.ts`. Collides: `ui/lib/store.ts`, `store-events.ts`, chat views (other session).
+*Merged into round Schlank 01.12.2026 (after P5, P8, P9).* The roster went with P5 (the devices list is a unit, lists
+first); the company key, the rows signed about a device and the signed removals stay `company.state` (runtime/company) –
+the rows are per receiver and needed at the handshake, before any sync, and a removal carries its CEO device's signature so
+any device may pass it on while each receiver checks the author (a unit's access checks the sender) – moving the key and
+the removals alone would leave two mechanisms instead of one. A phone's `device.upserted` (P8) runs the units' link-up
+alone, its window is one rule (`shared/window.ts`) for sender and phone. The lease never goes to a communication-only home
+(P9, `home.ts goesOn`); STATUS.md keeps P9's device lines and adds the Sync line by number with UTC times. The refused-rows
+receipts of Einfach-Runde 2 point 8 went with `rows.ts` (failed units come again: `engine.retry`, holes); back-soon.ts
+(point 7) now skips a link-up's two heavy looks – the data files' rescan and the home projects' lists. Stamp ids stay off
+where an employee link exists: P5 keeps an employee's PC from before a company of its own lists, and the sync takes every
+employee link as another company's (no lists exchanged), so `1.1.1` there and here would be two things under one id –
+missing is that link becoming one company's (the employee's PC joins the lists and re-stamps, `numbers.join`).
 
 **P7 One file engine** – goal: §3.6. Areas: new `devices/files/` (`engine.ts`, `roots.ts`, `hooks.ts`); `files.ts`,
 `file-io.ts`, `blobs.ts`, `share-project/tree/take.ts`, `share-browser.ts` (transport part), `send-file.ts`,

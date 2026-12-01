@@ -1,7 +1,8 @@
 // The phone's side of the version-vector sync (identity-sync §3.5 "phones keep a window", P8 30.11.2026): a device of the
 // company links with its phone and calls it – sync.lists, sync.have, sync.units, sync.seen (runtime/devices/sync, P6's
 // method names) – over the phone's one link (rpc.ts serves calls that come in). This device keeps the window it is sent
-// (recent lines per chat, open and recent tasks, people, devices – the sender picks by access.ts mayHave/inWindow) in its
+// (recent lines per chat, open and recent tasks, people, devices – the sender picks by access.ts mayHave and the one window
+// rule shared/window.ts) in its
 // local store (IndexedDB, the one 'kv' store of pwa/idb.ts, keys `unit:<kind>/<key>` and `units.seen`), each unit with its
 // version, applied by the one version order (shared/stamp.ts compareVersions: the newer `at`, then the larger stamp). A
 // complete batch's claim raises its vector, so its next link-up sends only what is newer. It makes no entries of its own –
@@ -14,10 +15,9 @@
 // unit, or reads a token.
 
 import { compareVersions, isStamp, parseStamp, sourceOf, type Stamp } from '../../shared/stamp.ts';
+import { inWindow } from '../../shared/window.ts';
 import { idbDelete, idbEntries, idbGet, idbSet } from './idb.ts';
 
-/** A phone's window: lines and finished tasks younger than this are kept (the sender's runtime/devices/sync/access.ts WINDOW_MS). */
-export const WINDOW_MS = 14 * 24 * 60 * 60_000;
 /** Units of one call at most (the sender's calls stay under ~1 MB). */
 const MAX_UNITS = 20_000;
 const SEEN = 'units.seen';
@@ -44,15 +44,6 @@ const valid = (raw: unknown): raw is UnitWire => {
   return Boolean(unit) && typeof unit.k === 'string' && /^[a-z_.-]{1,40}$/.test(unit.k) && typeof unit.id === 'string' && unit.id.length > 0 && unit.id.length <= 300
     && isStamp(unit.v) && Number.isFinite(unit.at) && (unit.s === null || (typeof unit.s === 'object' && !Array.isArray(unit.s)));
 };
-
-/** Whether a unit belongs to the window now (a line or a finished task older than WINDOW_MS does not). */
-export function inWindow(kind: string, state: Record<string, unknown> | null, now: number): boolean {
-  if (!state) return true;
-  if (kind === 'knowledge') return false;
-  if (kind === 'messages') return Number(state.created_at ?? 0) >= now - WINDOW_MS;
-  if (kind === 'tasks') return !['done', 'dropped', 'cancelled'].includes(String(state.status)) || Number(state.updated_at ?? 0) >= now - WINDOW_MS;
-  return true;
-}
 
 /** A vector as it came over the link: well-formed sources with whole counters only. */
 function vectorOf(value: unknown): Vector {

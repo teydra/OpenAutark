@@ -1,10 +1,10 @@
-// Row sync between linked PCs, what B-075 added (devices/sync/rows.ts, tables.ts): a streaming answer travels like
+// Rows between linked devices, what B-075 added (version-vector sync: devices/sync/engine.ts, kinds/rows.ts, tables.ts): a streaming answer travels like
 // any message, with its live values; changes that come quickly go once, in their latest state (FLUSH_MS); an answer
 // that ends after other lines moves to the end on the other PC too (a fresh seq there); a row naming a stored file
 // takes that file's row along (no text cache, no use count); knowledge rows travel without their embedding and a
 // removal follows; a plan login a PC found travels as metadata – the other PC gives it its own home, a PC with the
 // same login keeps one account – and what else a PC found (an environment key) stays on it; such rows from before
-// (never stamped) get their stamp at the next start, so a link with a cursor gets them; a memory file's old version
+// (never stamped) get their stamp at the next link-up, so a link that synced before gets them; a memory file's old version
 // travels with its file's event.
 
 import { test } from 'node:test';
@@ -20,8 +20,7 @@ import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { deleteRows, insertItem } from '../../../src/runtime/knowledge/rows.ts';
-import { FLUSH_MS, RowSync } from '../../../src/runtime/devices/sync/rows.ts';
-import { Stamps } from '../../../src/runtime/devices/sync/stamps.ts';
+import { FLUSH_MS } from '../../../src/runtime/devices/sync/engine.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -46,7 +45,7 @@ function rewrite(pc: Pc, message: Message, patch: Partial<Message>): void {
   pc.h.bus.emit('message.updated', message);
 }
 
-const itemsFor = (net: Net, id: string) => net.calls.flatMap((call) => ((call.params as { items?: Array<{ id: string; row?: Record<string, unknown> }> }).items ?? []).filter((item) => item.id === id));
+const itemsFor = (net: Net, id: string) => net.calls.flatMap((call) => ((call.params as { units?: Array<{ id: string; s?: Record<string, unknown> | null }> }).units ?? []).filter((unit) => unit.id === id));
 
 test('a streaming answer travels with its live values – quick changes once, in their latest state – and moves to the end there when it ends', async () => {
   const net = new Net();
@@ -177,19 +176,17 @@ test('rows that never travelled reach a PC whose link has a cursor (stored files
   new FileRepo(a.h.db).insert({ id: sha, name: 'logo.png', mime: 'image/png', size: 99, createdAt: 5 });
   insertItem(a.h.db, fact);
   new AccountRepo(a.h.db).save({ id: 'acc_found', label: 'Codex', provider: 'codex', auth: 'cli', detected: true, email: 'lena@example.com', state: 'ok', priority: 0, enabled: true, createdAt: 1 });
-  const cursor = a.h.clock.now(); // the link's last complete link-up was after them
   a.h.clock.advance(1000);
+  await settle();
 
-  const started = new RowSync(a.h.services, new Stamps(a.h.db, a.h.clock), 0); // the next start of the app
-  const off = started.attach();
-  assert.equal(await started.catchUp('dev_b', cursor), true);
+  assert.equal(await a.sync.catchUp('dev_b'), true, 'the next link-up');
   assert.equal(b.h.db.get<{ name: string }>('SELECT name FROM files WHERE id = ?', [sha])?.name, 'logo.png', 'the stored file\'s row');
   assert.equal(b.h.db.get<{ body: string }>('SELECT body FROM knowledge WHERE id = ?', ['kn_old'])?.body, 'Die Firma heißt Berger.', 'the knowledge row');
   assert.equal(new AccountRepo(b.h.db).get('acc_found')?.home, path.join('data', 'dev_b', 'accounts', 'codex', 'acc_found'), 'the plan login A found');
-  off();
-  a.h.clock.advance(1000);
-  new RowSync(a.h.services, new Stamps(a.h.db, a.h.clock), 0).attach()();
-  assert.deepEqual(new Stamps(a.h.db, a.h.clock).since('', cursor + 1000), [], 'stamped once: the next start stamps nothing again');
+  const stamped = a.numbers.counter();
+  a.restart(); // the next start of the app
+  assert.ok(await a.sync.catchUp('dev_b'));
+  assert.equal(a.numbers.counter(), stamped, 'stamped once: the next start stamps nothing again');
 
   insertItem(a.h.db, { ...fact, id: 'kn_v1', body: 'Die alte Fassung.', expiredAt: 20, supersedes: 'notes:firma.md' });
   a.h.bus.emit('knowledge.upserted', { ...fact, id: 'notes:firma.md', body: 'Die neue Fassung.' }); // the memory file's event

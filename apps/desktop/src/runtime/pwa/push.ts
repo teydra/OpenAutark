@@ -10,7 +10,7 @@
 // at most PERSON_SUBSCRIPTIONS_PER_DEVICE of them (subscribeKeeping replaces the oldest).
 // The id travels in the payload; ui/pwa/sw.ts deduplicates within one origin, not between subscriptions to different PCs.
 // Owns: subscription validation/storage, recipients, the one push request (pushOne – also for the subscriptions held
-// from my other PCs, devices/sync/held-push.ts), cleanup of gone subscriptions.
+// from my other PCs, pwa/held.ts), cleanup of gone subscriptions.
 // Never: sends secrets or message bodies beyond the short title/body it is given.
 
 import type { Clock, Logger } from '../contracts.ts';

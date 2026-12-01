@@ -4,18 +4,17 @@
 // - It left this PC: its work here stops at once like the person's Stop – the main-lane turn and its call in flight are
 //   cut (review M5), except the agent's own agents.update device call, whose turn ends right after it returns – with a
 //   continue-wake, and its parts stop (dispatcher.leave); then its record goes to my other PCs (devices/sync/ledger.ts
-//   flushLedger), and only then its wakes go to its new PC – rows.ts handOver holds them while the agent is `leaving`.
+//   flushLedger), and only then its wakes go to its new PC – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Part 2: an agent that is at home on several PCs (Agent.homes) keeps this PC as one of them (stayHome), and its
 //   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/share.ts shareNow).
-// - It came here: its native sessions here are stale (the next turn rebuilds them from the record), the record sync
-//   learns that this PC writes it now (becameWriter), and it reads one line – the move line, or, when the PC it came from
+// - It came here: its native sessions here are stale (the next turn rebuilds them from the record), and it reads one line – the move line, or, when the PC it came from
 //   is out of reach (a takeover), the takeover line only (review L5). When the PC it came from is one of mine and online,
 //   this PC asks it once for the hand-over (peer method agents.handover, 'ceo' links – and, Konrad 26.11.2026, an employee's
 //   PC the company moved the agent to, which gets its record and the plans it shares that way): that PC answers when its leave
 //   is done – the turn ended, the parts stopped, the record flushed – and hands over the notes that still waited for the
 //   agent there (review L4), so the first turn here starts on the whole record. Meanwhile the agent is `arriving` (the
 //   dispatcher starts nothing for it, its wakes wait); no answer within HANDOVER_MS or a dropped link: it goes on with what
-//   is here (one info line; a late tail comes as a branch, ledger-branch.ts). Then the originals its record names come
+//   is here (one info line; a late tail comes as record units and merges by id, kinds/record.ts). Then the originals its record names come
 //   (fetchOriginals) and the wakes that waited here run.
 // - noteMove: the one line an agent reads at the start of its next turn here about where it runs – a repair note of its
 //   main thread, read by that turn whatever woke it; a newer line replaces the older one of its kind (arrival, back,
@@ -33,9 +32,8 @@ import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
 import { homeElsewhere, isCeoPc, linkOf, liveHomes, selfId } from '../devices/sync/home.ts';
-import { becameWriter, fetchOriginals, flushLedger } from '../devices/sync/ledger.ts';
-import { dropSessions } from '../devices/sync/ledger-branch.ts';
-import { loginsTo } from '../devices/sync/logins.ts';
+import { fetchOriginals, flushLedger } from '../devices/sync/ledger.ts';
+import { dropSessions } from './sessions.ts';
 import { shareNow } from '../devices/sync/share.ts';
 import { announceWakes, goneLine, Takeover, type TakeoverDeps } from '../devices/sync/takeover.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
@@ -159,7 +157,6 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
       stayHome(s, agentId);
       await flushLedger(s, agentId);
       await shareNow(s, agentId);
-      await loginsTo(s, to); // Konrad 26.11.2026: to an employee's PC, the plans it shares go before the agent's first turn there
       s.log.info('agent moved away', { agentId, to, stopped });
     } catch (error) {
       s.log.warn('move away incomplete', { agentId, to, error: String(error) });
@@ -184,7 +181,6 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
   const { arriving } = stateOf(s);
   try {
     dropSessions(s.db, agentId);
-    becameWriter(s, agentId);
     const kind = linkOf(new DevicesRepo(s.db).get(from))?.kind;
     const ceo = kind === 'ceo';
     // Konrad 24.11.2026: a company agent may move between the company's PC and an employee's PC. 26.11.2026 (point 2): from the

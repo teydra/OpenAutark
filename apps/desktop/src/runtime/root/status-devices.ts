@@ -6,7 +6,8 @@
 // A PC's "since" is its link's: devices/mesh.ts writes lastSeenAt when the link comes up and when it closes. A phone's
 // state is its phone link's (phone/linked.ts), waiting since it was last seen. A colleague's device (not linked until P6),
 // a browser and a PC still pairing stay out. Times are UTC like the problems below them and never relative, so the page
-// and the prompt's "System:" line stay the same until a state changes.
+// and the prompt's "System:" line stay the same until a state changes. The Sync line (identity-sync P6) names the devices
+// that lag behind in the version-vector sync the same way, with their last complete link-up.
 // Owns: these facts, their lines and their words. Never: pings, or reads more than the device rows and the agents.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -41,6 +42,9 @@ export interface DeviceFact {
 /** A communication-only device (as "3 Pixel") and the agents that still run there. */
 export interface CommOnlyHome { device: string; agents: string[] }
 
+/** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up. */
+export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number }
+
 const PART = 'Devices';
 const line = (word: StatusWord, reason: string): StatusLine => ({ word, part: PART, reason });
 const at = (ms: number): string => `${new Date(ms).toISOString().slice(5, 16).replace('T', ' ')} UTC`;
@@ -67,6 +71,14 @@ export function deviceLines(devices: readonly DeviceFact[], homes: readonly Comm
     out.push(line('needs you', `${home.device} is communication only, yet ${home.agents.join(', ')} ${one ? 'runs' : 'run'} there – no turn starts for ${one ? 'it' : 'them'}; agents.update device moves ${one ? 'it' : 'them'} to another PC, or the person allows tools and agents there (Settings › Devices)`));
   }
   return out;
+}
+
+/** The Sync line (identity-sync P6): every device holds every change, or which lag behind and their last complete link-up. */
+export function syncLine(devices: readonly SyncFact[]): StatusLine {
+  const behind = devices.filter((device) => device.behind > 0);
+  if (!behind.length) return { word: 'ok', part: 'Sync', reason: `every device holds every change (${devices.map((device) => numbered(device.n, device.name)).join(', ')})` };
+  const last = (fact: SyncFact) => (fact.linkedAt === undefined ? 'never linked up yet' : `last complete link-up ${at(fact.linkedAt)}`);
+  return { word: 'waits', part: 'Sync', reason: `${behind.map((fact) => `${numbered(fact.n, fact.name)}: up to ${fact.behind} changes behind, ${last(fact)}`).join(', ')} – it catches up by itself at its next link-up` };
 }
 
 const versionOf = (version: string | undefined): string => (version ?? '').replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 40);

@@ -472,7 +472,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   (`ui/lib/store-events.ts`), and so does an install that did not land (`toastStartNotice`); an important message,
   mention or link line goes after 20 s (`NOTICE_ONLY_MS`, 16.11.), done and reply toasts after 6 s. Nothing toasts for
   what the person already looks at.
-  **The owner's other PCs** (B-077, B-078 held push; `devices/sync/notify.ts`, `held-push.ts`): a notification that
+  **The owner's other PCs** (B-077, B-078 held push; `devices/sync/notify.ts`, `pwa/held.ts`): a notification that
   pushes gets an id and a tag. The PC that decides it pushes it itself – to its own subscriptions (`pwa/push.ts`) and to
   the owner's subscriptions of my other PCs, which sync brings with their VAPID keys (the old roster, `sync/roster.ts`,
   went with identity-sync P5; the devices list as a sync unit follows in P6) –, whether or not it has a phone itself.
@@ -789,7 +789,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   Everyone asks it: the standard text (`org/standard.ts`), the routing tier (`routing/router.ts` → `routing/kind.ts`), who
   takes over work and who is responsible (`tasks/owners.ts`), the first Manager (`shared/text/manager-chat.ts`), who signs
   in (`accounts/relogin.ts`), a chat's lead (`chat/lead.ts`), the personal assistant (`day/assistant.ts`), the setup facts
-  and the prompt-update reviewer. The one exception is `devices/sync/rows.ts retireSeed`: it retires this PC's own
+  and the prompt-update reviewer. The one exception is `devices/sync/apply.ts retireSeed`: it retires this PC's own
   first-run Manager, defined by the seed's template, not by a kind.
 * **Hiring** (`org/hire.ts`, tool `agents.create`, up to six at once): **any agent may hire** into any team; the new
   agent reports to its creator unless a manager is named; a taken name gets a number. **SYSTEM.md is the agent's whole
@@ -1993,8 +1993,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `devices.list` also shows `meetingServer` (connected | connecting | off).
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
-  (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and `sync.rows` (which takes
-  from it only its person's own lines and task changes) on the CEO's PC, while the CEO's agents can use tools on it.
+  (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
+  from it only its person's own lines and task changes – `sync/access.ts`) on the CEO's PC, while the CEO's agents can use tools on it.
 * **The mesh** (`devices/mesh.ts`): one live, encrypted connection per linked PC – pinned Ed25519 keys, an X25519
   handshake into an AES-256 channel (`handshake.ts`, `channel.ts`), JSON-RPC over it (`rpc-peer.ts`). Dialing
   (`reach.ts`) opens the stored addresses and the address the meeting server saw one after another, every 250 ms or
@@ -2063,13 +2063,58 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   mode and `otherPcs` switch (§7.6, carried with the load), so an agent can put heavy work on an idle PC or move itself
   there with its record (`agents.update device`, below). Agents can hire an agent with its
   home on another PC (`agents.create device`).
+* **The version-vector sync** (rebuild identity-sync §3.5, P6a, 30.11.2026; `runtime/devices/sync/` – `engine.ts`,
+  `apply.ts`, `units.ts`, `vector.ts`, `access.ts`, `backfill.ts`, `wakes.ts`, `tombstones.ts`, `receipts.ts`, `kinds/*`;
+  migration 122): one mechanism for every unit. A **unit** is `(kind, key) → state` – the users and devices of the
+  numbers island (`kinds/numbers.ts`, through the `Numbers` door: `put`, `numbers.changed`), the rows of the shared tables
+  (`kinds/rows.ts` over `tables.ts`), the owner's read marks per chat (`reads`, merged by the furthest, never an edit of
+  the chat) and the secrets (P6b, `kinds/secrets.ts`: a single secret or a whole group, its values decrypted when read and
+  travelling only inside the mesh channel between CEO users' PCs; a change is the metadata or a hash of the stored ciphers,
+  never a value; a kind read and written through the keychain, `Kind.async`). `sync_units` holds the newest change per unit – its stamp `u.d.c` (`shared/stamp.ts`), its `at`, removal
+  (`gone`, a tombstone) and the hash of its state; the state stays in its own table. A local change (the services' events)
+  whose state changed takes `numbers.next()` and an `at` past the old one and goes at once (gathered `FLUSH_MS`) to every
+  linked device whose user may have it, through one ordered queue per device. `sync_seen` holds the **version vectors**
+  (`seen[u.d] = c`, this device's own and every other device's as known, merged by max). At link-up both send their
+  vector (`sync.have`); each sends the units the other's vector does not cover, kind by kind in the fixed order (users,
+  devices, the tables, read marks; within a kind in the order they changed), and last its **claim** – its vector as the
+  link-up began; the receiver raises its own vector by it (`sync.units`), so a batch cut by a crash or a lost link raises
+  nothing and the next link-up resends from the vector (equal versions are skipped). After the claim the link is steady:
+  every push carries the claim of the moment it was gathered. A device that holds only part of what the receiver may have
+  claims only its own sources (a phone its device's, a member's device its user's – `access.ts claimable`). **Conflict**:
+  `compareVersions` – the newer `at`, then the larger stamp; two versions from before the sync (both at 0) go to the device
+  that came first (`apply.ts arrivingOrder` – the company's state over a joiner's; a secret that differs stays beside it under a new id). A unit that cannot be applied is answered as failed and no
+  claim raises its source past it until it is here (`engine.holes`), so the next link-up brings it again – nothing is
+  dropped silently. **The vector is the receipt**: every answer carries the receiver's vector, vectors are passed on
+  (`sync.seen`), and a chat line is on device n when n's vector holds its stamp – the chat's second tick
+  (`sync.receipts`, `ui/chat/line-receipts.ts`, the devices' names in its title). **Tombstones** go once every device
+  that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
+  by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,
+  the company-wide plans, and the users and devices lists – in their own terms until P4 numbers the rows (the perspective
+  translation is the one hook left); from a member's device only their own part is taken (`employee.ts takenFrom`, a
+  status change runs the task service's path, their line is delivered like one from their phone); a user or device entry
+  from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
+  (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
+  entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
+  (`wakes.ts`, `sync.wakes`) – never ahead of the line they are for. A row written without its event (an import, a
+  repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
+  **Lists first** (with P4): a link-up between devices of one company begins with both numbers lists (`sync.lists`,
+  `lists.ts` → `numbers.take`): of two entries with one number the earlier keeps it, the other moves and its stamps are
+  rewritten – the sync renames its own versions, keys and vectors with them (`renumber`) – so two devices that both
+  started as number 1 never merge two things under one stamp; this device's counters never fall below what another device's
+  vector holds of them (`numbers.atLeast`). A link to **another company** (an employee's PC – P5 left it one, with lists of its own) exchanges no lists and
+  mixes no stamps: what arrives from it is kept as this device's own change, what this device holds of that company's
+  stamps is a vector of its own (device key `-n`), and its vectors, receipts and tombstones stay apart; a company with such a
+  link keeps old-shape ids (`createNumbers stampIds`, decided at the start).
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
-  start-up reconcile, §4.1; mesh methods `sync.rows`, `sync.secret`, `sync.file`, `sync.login`, `sync.reading`, `sync.live`; listeners
-  attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – whatever travels comes
-  again on its own, so a lost message heals without retry code of its own: every link runs its catch-up again every 2 min
-  while it stays up (`service.ts` `rhythm`, each round announced as `sync.round` so other modules follow it), sending only what is owed since the last round; after either PC changes version its cursors start from zero
-  once (`stamps.ts`: one cursor per part 'rows'/'files', keyed by both PCs' versions); a PC keeps settings units it does
-  not know and passes them on (`settings.ts` BASE + per-key units, kv `sync.settings`). **Live work** (16.11.2026,
+  start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.file` (pieces), `sync.live`; listeners
+  attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – identity-sync P6: every
+  unit's newest change is in the index and every device's vector says what it holds, so whatever a device lacks goes at its
+  next link-up; a unit a device could not apply goes again after a pause (`engine.retry`, `againIn(PACE.send)`, five rounds)
+  and then at the next link-up. No 2-minute rhythm, no cursors, no "version changed, start from zero" (they went with
+  `stamps.ts`, migration 123). What is no unit (the forgets owed, an agent's browser sign-ins and home projects) runs
+  after a device's link-up of the units, before its waiting wakes (`service.ts afterLinkUp`, engine `onSteady`). Each
+  kind's merge rule is in its write (`kinds/*`; one that keeps something here answers 'kept' and what is here goes back as
+  this device's change, to the sender too). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
   running runs – the one source of who is working (§4.2), each with its step and chats – as numbered change commands with the
   run's ID (start = the run's entry, change = only the changed fields, end at once; counter `s` +1 per change), a pulse
@@ -2086,23 +2131,17 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   the whole history), their tasks, in the person's own terms (`people/perspective.ts`); back from it only the person's
   own lines and changes to their own tasks (`employee.ts`; her own open to-dos reach the company as hers, an "Only me"
   one too – it hides nothing; anything else is dropped quietly, wakes from it are ignored).
-  A link coming up sends what is owed since that PC's cursor (everything the first time), in this order (B-087,
-  `sync/service.ts` `linkUps`; the company's removals and rows come with `company.state` at link-up): side pane, rows, secrets, every plan's login, then the wakes that waited (they
-  may need that login or secret), then settings and the file manifest with its rescan (the rescan and the ledger only at
-  link-up, not in the 2-minute rounds; a file that failed to pull is offered again by the next round). A link back within
-  5 min of a complete catch-up of this process, without a goodbye of that PC since, runs as a round (`back-soon.ts`:
-  gone briefly is no new PC). Only that PC's own link-up
-  releases the wakes that wait for it (`rows.ts` `resume(peer)`, held agents included). One link-up per PC at a time; an
-  "online" that comes again while one runs (a link swap) ends it before its next step and runs it again at once from
-  the same cursor – during its last step its wakes go once more on the new link right away and it runs again after
-  it; a run whose link is gone stops between steps, and inside a step no further page is sent (rows, secrets, file
-  pages) – no dial per page; the cursor stays and the next link-up owes the rest. Receipts (`receipts.ts`, Einfach-Runde
-  2): a `sync.rows` answer names the rows the receiver could not take (`refused`, e.g. a message before its chat); their
-  stamps are stored anew, so the next catch-up sends them again (at most 3 times); confirmed rows are not sent again for
-  the same cursor; after a broken call the next batch is half as big, and a single row that breaks the link twice is
-  named once and left out until a restart or its next change. Clock (`stamps.ts`): one stamp per unit, last
-  writer wins; ties at 0 go to the joiner (a differing secret under a shared id is kept under a new id). Rows
-  (`tables.ts`, `rows.ts`): stored files' metadata (`files` rows without refs and text preview), spaces, people, chats
+  A link coming up runs the units' link-up (every kind in its order – the logins and secrets a woken turn may need among
+  them, the data files' scan first; the company key, the rows signed about the device and the signed removals come with
+  `company.state`, runtime/company) and then `afterLinkUp`: forgets, browser sign-ins and home projects, then the wakes
+  that waited for that device (`wakes.ts resume(peer)`); one run per device at a time, a link that becomes steady again
+  while one runs runs it once more after it, a run whose link is gone stops between steps. A PC back within 5 min of a
+  link-up of this process that went to its end, without a goodbye of that PC since, skips the data files' scan and the
+  home projects' lists (`back-soon.ts`, Einfach-Runde 2 point 7: gone briefly is no new PC). Nothing is dropped silently
+  (Einfach-Runde 2 point 8): a unit the receiver cannot apply (a message before its chat) is answered as `failed`, no claim
+  passes its stamp, and it comes again (`engine.retry`, then the next link-up). A phone (P8) links for the units alone,
+  with its window (`shared/window.ts`, the one rule its store keeps too). Rows
+  (`tables.ts`, units of the version-vector sync): stored files' metadata (`files` rows without refs and text preview), spaces, people, chats
   with members, agents (of the live state only "paused"), tasks, schedules, accounts (metadata; a CLI plan a PC found
   travels too – the receiver gives it its own home, or the default home of a CLI with one sign-in per PC, and keeps
   one account for the same provider and e-mail (any one, for such a CLI), the `detected` flag stays per PC),
@@ -2112,44 +2151,36 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   seq; a streaming one travels with its live values (§4.2), and one that ends here after other lines came, or a silent
   row that ends, gets a fresh seq again, so no colleague's cursor has passed it. Changes gather for `FLUSH_MS` (300 ms)
   and each row goes once, in its latest state; rows that never travelled (stored files, knowledge rows, CLI plan accounts a
-  PC found) get a stamp each time the sync starts, so an existing link gets them at its next link-up. Secrets
-  (`secrets.ts`): the sender decrypts at send time, the values travel only inside the mesh channel to CEO PCs and are
-  stored under the same id; only ids, counts and error codes are logged. **Plan logins** (`logins.ts`, B-075, owner
-  04.11.: sign in once, the plan works on all his PCs): the files that hold a CLI plan's login (`accounts/cli-homes.ts`
-  `loginFiles`: Codex `auth.json`, Claude Code `.credentials.json`, Gemini CLI `oauth_creds.json` and
-  `google_accounts.json`) are read at send time and travel only inside the mesh channel to every PC that shares the plan
-  (`plan-peers.ts`, 22.11.2026: the CEO links and – for a CLI plan with a login home of its own (Codex, Claude Code) "on
-  all PCs of this company" of the company's own – every employee's PC, whose refreshed login goes back to the company's PCs; an employee's own plans never leave their
-  PC; from a non-'ceo' link only that very account's login is taken) – never to an agent, tool, prompt, the UI or a log.
-  A plan whose login turns 'needs_login' asks those PCs at once (`want`, at most every 30 s, answered at most that often). **Plan readings**
-  (`readings.ts`, `sync.reading`, 22.11.2026): a plan's limits are the plan's, not a PC's – each reading goes to every PC
-  that shares the plan and the newer `readAt` (turned into this PC's clock by the link's ping offset) wins, so a PC whose own read fails shows what another PC read (stale only
-  when no PC read it lately); state and cooling stay each PC's own. The newer login wins by its own time (Codex `last_refresh`, Claude Code's and
-  Gemini CLI's token expiry; else the file's mtime); the receiver writes the files whole (mode 0600) into the account's home here – its own
-  home in the PC's logins folder (§6; a synced CLI row lands in the shared home of the same e-mail when that home's note
-  names it), or a CLI's default home (`~/.codex` …) – and never over a file of another account
-  (Codex `tokens.account_id`, Gemini CLI's id token subject); `heldElsewhere` checks this company's plan homes and every
-  other home in the logins folder, never the same home. A Claude Code login file names no account: a refresh
-  token that another plan's home here holds, or that one list carries for two plans (kept as a hash while the runtime
-  runs, also against a later lone copy), is no plan's login – neither sent nor taken (B-080, B-087) – and one login is
-  checked and written at a time. A folder watch and account events send a change after
-  0.5 s. A sign-out in the app stays on that PC: its mark – the home's note `.autark-login.json`, kv
-  `accounts.signed-out` only for a default-home plan – takes no login from a linked PC into any company until a new
-  sign-in here or the account's removal. Copilot CLI and Kimi Code logins and Claude Code's on macOS
-  (Keychain) do not travel. Files (`files.ts`, CEO PCs only): `theme.css`, `prompts/`,
-  `modes/`, `agents/**`, `memory/**`, `connectors/mcp.json` and `mail.json` and the workspace's `skills/**` as whole
-  files by sha256 (manifest, tombstones, pieces of at most 4 MiB), a change going at once through the watcher's tap
-  (`root/watcher.ts`). B-087: a failed pull is tried again after 2, 10 and 60 s while that PC stays linked; a file
-  changed here while its pull ran stays (the last look and putting the file in place are one synchronous step); what a
-  'have' finds changed here and does not replace goes out at once, to its sender too; a look a pull overtook leaves the
-  entry to the pull. An agent's `SYSTEM.md` is its instructions and travels only here (its agents row carries none; the
-  copy a PC on an older release still puts in the row is no change, is not written and never goes on to an employee's PC); `settings.json` (`settings.ts`) as one unit per top-level section (`settings/<section>`) – all
-  but `devices`, `pwa`, `security` (since 21.11.2026 per PC, §7.6) and the window layout –, stamped only on a real change, with a baseline at 0 when the sync
-  attaches (an older single `settings` stamp counts for every section); a winning section becomes a `settings.update`
-  patch, so a text cleared on one PC is cleared on the others, but at the first link the joiner merges: an empty or
-  null text from the other PC never clears a text the joiner has (its own name stays), and what it kept – also a
-  section only it has – goes back as its own change (0.3.1 PCs and this
-  version ignore each other's settings until both are updated). Stored files' bytes (`blobs.ts`) come when first
+  PC found, a row written without its event) get a stamp at the next link-up. Secrets
+  (units since P6b, `kinds/secrets.ts`): the sender decrypts at send time, the values travel only inside the mesh channel to CEO PCs and are
+  stored under the same id; only ids, counts and error codes are logged. **Plan logins** (`kinds/logins.ts`, B-075, owner
+  04.11.: sign in once, the plan works on all his PCs; units since P6b): one unit per CLI plan – the files that hold its login
+  (`accounts/cli-homes.ts` `loginFiles`: Codex `auth.json`, Claude Code `.credentials.json`, Gemini CLI `oauth_creds.json`
+  and `google_accounts.json`), read at send time (the index holds a digest only), travelling only inside the mesh channel to
+  every device that shares the plan (`plan-peers.ts planShared`, by users: a person's own devices and the CEO users' PCs every
+  plan; a member's device the company's CLI plans with a login home of its own, whose refreshed login goes back; a member's
+  own plans never leave their PC) – never to an agent, tool, prompt, the UI or a log. The write keeps the newer login by its
+  own time (`files/hooks.ts newerToken`: Codex `last_refresh`, Claude Code's and Gemini CLI's token expiry, else the file's
+  mtime; one newer here goes back), never over a file of another account, into the account's home here or a CLI's default
+  home or this PC's own account of the same login (provider and e-mail); a refresh token another plan's home here holds is
+  no plan's login (neither sent nor taken, B-080), one login is checked and written at a time, a sign-out mark (the home's
+  `.autark-login.json`, kv `accounts.signed-out`) takes none until a new sign-in here; a folder watch makes a CLI's refresh
+  a change within a second. Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
+  readings** (`kinds/readings.ts`): a plan's limits are the plan's – the newest reading time wins in the write (turned into
+  this PC's clock by the link's ping offset), so a PC whose own read fails shows what another read; state and cooling stay
+  each PC's own. **Files** (`kinds/files.ts`, CEO users' PCs only): the root `data` – `theme.css`, `prompts/`, `modes/`,
+  `agents/**`, `memory/**`, `connectors/mcp.json` and `mail.json`, security topic texts and the workspace's `skills/**` – one
+  unit per file (`data:<path>` → sha256 and size, removals as tombstones); the bytes come through the one file engine
+  (pieces by `sync.file` get, from the sender first), a change goes within a second through the watcher's tap and the
+  owners' events, and every root is scanned again before each link-up; a file saved here later than an arriving change
+  stays and goes back, one saved while its pull ran too. An agent's `SYSTEM.md` travels only here. **Settings**
+  (`kinds/settings.ts`, `settings.ts`): one unit per section with its frozen keys, per other key and per free section – all
+  but `devices`, `pwa`, `security` (per PC, §7.6), `usage` and the window layout; a winning unit becomes a `settings.update`
+  patch, at the first sync the joiner merges (an empty text never clears one it has) and what it kept goes back; a unit of
+  a newer version is kept as it came (kv `sync.settings`) and moves into settings.json once known. The **side pane**
+  (`kinds/tabs.ts`, a person's own PCs): one unit per space in its shared form with the closed set, merged into
+  `side-tabs.json` (this PC's websites stay its own). **Push subscriptions** and their VAPID keys (`kinds/push.ts`,
+  `pwa/held.ts`, CEO users' PCs): every PC can push to every phone under the key it subscribed with. Stored files' bytes (`blobs.ts`) come when first
   needed: a reader that misses one – `http/files.ts` `serveFile`, `files/store.ts` (`FileStoreDeps.missing`, wired in
   `compose/services.ts`), `context/attachments.ts` `prepare()` before a turn – awaits `needBlob()`, which pulls it by
   its sha256 from an online CEO PC (`sync.file` op `blob`) and checks the hash. **One file engine** (rebuild identity-sync P7,
@@ -2162,29 +2193,30 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (dispatcher gate, §4.1), its due wakes are handed there (through the CEO PCs when the home is not known directly),
   and an agent's schedule fires on one PC (`placeSchedules`: where it runs – or where it would go on, below); the
   person's posts on every CEO PC, each post with a fixed id (§4.6). The agent's record (`context_items`) travels too since 21.11.2026
-  (next bullet); runs, wakes, splits and engine sessions stay per PC. Two rules of `rows.ts` (Umzug 21.11., `READ.md`):
-  a wake goes to a PC only after the rows it names (`owed` PCs get a catch-up from their cursor first, else the wakes
-  wait for the next link-up) – a wake ahead of its line found nothing new and was settled silently; and a row counts as
-  history only on a link-up without cursor and when it is not newer than the pairing. A PC that joins as CEO retires its own untouched first-run Manager and empty chats once the company's
+  (next bullet); runs, wakes, splits and engine sessions stay per PC. Two rules (Umzug 21.11., `READ.md`; now `wakes.ts` and `engine.ts`):
+  a wake goes to a device only after the rows it names (in its sync queue after its link-up; a device that is online but
+  not linked links up first) – a wake ahead of its line found nothing new and was settled silently; and a row counts as
+  history only in the link-up of a device that held nothing yet, for what this device held when it began, not newer than the pairing. A PC that joins as CEO retires its own untouched first-run Manager and empty chats once the company's
   agents arrive.
 * **An agent between the person's PCs** (Umzug 21.11.2026, owner: move agents, go on when a PC is off, bring two
   states together; contract `.local/umzug-20261121/CONTRACT.md`; migration 113: `agents.homes`, `context_items.pc` and
   `changed`, counter table `context_seq`). An agent runs on exactly one PC (`Agent.deviceId`; NULL = this PC, and an
   incoming row naming this PC is stored as NULL). That PC writes its record (§5.5); every other CEO PC mirrors it.
-  * **The record between CEO PCs** (`devices/sync/ledger.ts`, `ledger-wire.ts`, `ledger-branch.ts`, `ledger-fetch.ts`,
-    `ledger-forget.ts`; mesh method `sync.ledger`, CEO links only, never relayed, never to an employee's PC or a phone):
-    the PC an agent runs on pushes its `context_items` rows whose `changed` (raised by two triggers from `context_seq`,
-    so deletes never lower it) is past that peer's cursor (kv), in pages ≤ 2 MiB, at link-up right after `rows` and
-    before secrets, logins and wakes, then every second while linked (one push per peer in flight, a failed one again
-    after 30 s). With each kept or condensed row go its originals (the run item, its tool_call row, a minimal runs row –
-    a copy keeps the source's final status and never counts as this PC's run, `context/recent-actions.ts`); hidden rows
-    go without (96 % of the rows, measured 21.11.). A receiver writes nothing for a row equal to its copy (no echo). A PC
-    that becomes an agent's writer owes each CEO peer that agent's whole record once (`becameWriter`). Blobs come with
-    `fetchOriginals` after an arrival (`needBlob`); a restore of a hidden item whose original is elsewhere fetches it
-    from the PC in the row's `pc`, then from the others (`context/ledger/restore.ts restoreFetched`, ≤ 10 s; the
-    subconscious's sync restore says "it is on its way"); with that PC off it says where it is. "Forget permanently"
-    reaches every CEO PC (op `forget`, owed in kv to an offline one).
-  * **Moving** (`agents/move.ts`, one watcher on `agent.upserted` for every cause – the tool, the app's "Works on",
+  * **The record as units** (identity-sync P6c; `devices/sync/kinds/record.ts`, `ledger-wire.ts`): every `context_items`
+    entry is a unit of the version-vector sync of its own (`<agent>/<thread>/<item id>`), with its own stamp – the row
+    (every column but `pc` and `changed`) and, for a kept or condensed row, its originals (the run item, its tool_call
+    row, a minimal runs row – a copy keeps the source's final status and never counts as this PC's run,
+    `context/recent-actions.ts`); hidden rows go without. A local change is seen by the `changed` counter (two triggers
+    from `context_seq`), looked at every second; between CEO users' PCs every record, to a member's device only the record
+    of an agent the company moved there (once per move, `backfill.ts backfillRecords`) and nothing back. **Two devices'
+    work merges by id**: an arriving entry under an id that holds another entry here moves this one aside (the next free
+    id and order of its thread), where it travels as a change; nothing is dropped, the agent's native sessions go after the
+    running turn and it hears once that its record holds both. `sync.ledger` keeps only op `fetch` (originals of hidden
+    items on demand: `fetchOriginals` after an arrival, a restore from the PC in the row's `pc`, `context/ledger/restore.ts
+    restoreFetched`) and op `forget` ("Forget permanently" on every CEO PC, owed in kv to an offline one until its
+    link-up). `flushLedger` (a leave) stamps the changes of this moment and pushes them. Gone: the cursors, owed rows,
+    `becameWriter`, branches (`ledger-branch.ts`) and the busy/settled announcements (`ledger-settled.ts`,
+    `settled-state.ts`; migration 124 drops their kv).  * **Moving** (`agents/move.ts`, one watcher on `agent.upserted` for every cause – the tool, the app's "Works on",
     a synced row, a takeover): leaving this PC stops the agent's main turn at once like the person's Stop (its own
     `agents.update device` call runs to its end, `movingMyself`), stops its parts, flushes the record and sends its
     waiting wakes on; arriving here marks it `arriving` (the dispatcher starts no turn) and asks the PC it came from
@@ -2193,22 +2225,15 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     so the next turn rebuilds its session from the record (§5.5), and one line in the next turn says where it runs now.
     A move to an own PC that is offline is refused – tool and app (`moveRefused`). From inside a split part an agent
     does not move itself.
-  * **Going on elsewhere – only where set up, only with the newest state** (owner 21.11. ~14:00; `devices/sync/takeover.ts`,
-    `home.ts goesOn`/`settledHere`, `ledger-settled.ts`; `Agent.homes` – the PCs it is also at home on, set by the agent
-    itself with `agents.update {homes}`, empty by default = it never switches by itself): the agent's PC announces to its
-    homes `busy` when a run of the agent starts and `settled {head}` when no run is open and every row up to head was
-    acknowledged (`resettle` asks again after a link-up); a newer row or `busy` clears it. `settled` carries a fingerprint
-    of the agent's state (`settled-state.ts`: its chats' message counts and times, its tasks, the file manifest of
-    `agents/<id>/` and `memory/`), compared with the stand-in's own at the moment the link drops; it is believed only on
-    the link generation it came on, cleared at start and after a sleep (heartbeat older than 30 s). When the agent's PC is a CEO PC
-    gone ≥ 2 min (`TAKEOVER_MS`, counted from the later of its last-seen time and this runtime's start) and a wake is due,
-    the smallest-id online PC among its homes takes it **only if it holds `settled`** – it writes `deviceId` itself (the
-    row travels; the PC it left stays one of its homes); else the agent waits for its PC (one info line). A PC that holds
-    the wake but is not that home hands the wake there; a schedule of such an agent is armed there too (`firesHere`). The
-    agent reads "My PC <H> has not been reachable since HH:MM; my record was complete here, so I go on on <me> …"; when <H>
-    is back it stays and hears it once. Known limit: with three or more homes, when the smallest online one is not
-    settled but a larger one is, nobody takes the agent.
-  * **The same on every home** (`devices/sync/share*.ts`, mesh `sync.share`, only between the agent's homes, CEO links,
+  * **Going on elsewhere – the lease** (owner 21.11.; identity-sync P6c; `devices/sync/takeover.ts`, `home.ts goesOn`;
+    `Agent.homes` – the PCs it is also at home on, set by the agent itself with `agents.update {homes}`; empty = it never
+    switches by itself): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
+    the holder is a CEO PC gone ≥ 2 min (`TAKEOVER_MS`, from the later of its last-seen time and this runtime's start), the
+    smallest-id online PC among its homes takes the lease – with a wake due or not – by writing `deviceId` itself (the row
+    travels; the PC it left stays one of its homes); no "settled" gate: what the old holder did meanwhile merges with this
+    work by id at their next link-up. A PC that holds a wake but is not that home hands it there; the agent's schedules
+    fire where the lease is (`firesHere`). The agent reads "My PC <H> has not been reachable since HH:MM, so I go on on
+    <me>; what I did there meanwhile joins my record once it is back …"; when <H> is back the lease stays and it hears it once.  * **The same on every home** (`devices/sync/share*.ts`, mesh `sync.share`, only between the agent's homes, CEO links,
     inside the channel): its browser sign-ins – Playwright storage state (cookies + per-site storage) read through the
     browser when its session closes and at a leave (`shareNow`), kept encrypted (`host.encrypt`, `<data>/share/`),
     merged on the other home before its next page (incoming wins per cookie and site; a removal since the last share
@@ -2218,13 +2243,6 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     both kept ("name (from <PC>).ext"), deletions travel; not mirrored to a PC where the path is not absolute, a network
     path, its parent is missing or the folder is not write-open to the agent (`security.check`) – the agent hears it once. Lines of different kinds (arrival, back,
     branch) stand together, a newer one of the same kind replaces the older (`noteMove`, repair notes of the main thread).
-  * **Two records that drifted apart**: the agents row (last writer wins) names the writer. The other PC's own rows the
-    writer lacks go to it as a branch; it appends them after its own rows with fresh ids and orders, `pc` = the PC that
-    wrote them (their hidden originals stay there for a restore), drops the sessions and tells the agent once ("While
-    <P> could not reach <me> (…) I also worked on <P>: n items, first–last"). Rows from before this version (older than
-    the PC's first ledger start, kv `sync.ledger.start`) are appended hidden ("My older record from <P> …"); an agent
-    with no rows at all on the writer takes the rows as they are. The loser deletes only rows the writer took. One agent's
-    conflict never holds back the others (`refused` answer, owed per agent).
   * **Files and folders**: `devices.send_file` (`send-file.ts`, receiver `receive-file.ts`, names and place
     `landing.ts`) sends a file or a whole folder (layout and empty folders kept, links to folders not followed) in 1 MiB
     pieces after a `begin` that announces the total size (free space checked); to `at` (an absolute folder there), else
@@ -2297,7 +2315,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `phoneUrl`, from `urls.ts`) is `tailscale serve`'s https address first (`tailscale serve status --json`, read again
   when older than 30 s, `SERVE_CACHE_MS`), then LAN and tailnet – never this PC's
   loopback; `pwa.enable` without a bind while only the loopback answers takes `lan`. Web push with VAPID: one push request (`push.ts pushOne`: encrypt, headers, 404/410 = gone) and one signer
-  (`vapid.ts vapidHeader`) for the own subscriptions and the held ones (`devices/sync/held-push.ts`),
+  (`vapid.ts vapidHeader`) for the own subscriptions and the held ones (`pwa/held.ts`),
   `webpush-crypto.ts`; the service
   worker is `ui/pwa/sw.ts`, registered by browsers only: inside a phone app (user agent `AutarkAndroid/` or `AutarkIOS/`,
   `ui/pwa/native.ts` `inNativeApp`) the app's own files are the interface and the page registers none (owner 27.11.2026).
@@ -3327,7 +3345,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Connectors, bridges | `runtime/apps/*`, `runtime/bridges/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto for the runtime and the iPhone web app; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
-| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `logins.ts`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
+| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`chat.call`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |

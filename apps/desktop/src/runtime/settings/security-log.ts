@@ -33,7 +33,7 @@ const WHILE_OFF: SecurityActor = { kind: 'other', name: 'While Autark was not ru
 const LAUNCH_TOKEN: SecurityActor = { kind: 'other', name: 'A command on this PC (wf or a script, no agent named)' };
 /** An edit of a topic file on disk – by an agent, an editor or a script (topics.ts cannot tell which). */
 export const FILE_EDIT: SecurityActor = { kind: 'other', name: 'An edit of the file (an agent, an editor or a script)' };
-/** A topic file that came from one of the person's linked PCs (devices/sync/files.ts). */
+/** A topic file that came from one of the person's linked PCs (devices/sync/kinds/files.ts). */
 export const LINKED_PC: SecurityActor = { kind: 'other', name: 'A linked PC' };
 
 /** The keys of the section `security` in the order settings.json shows them. */

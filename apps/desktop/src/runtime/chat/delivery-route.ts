@@ -261,7 +261,7 @@ function nameList(names: string[]): string {
 
 /**
  * 07.11.2026 (Befund qa-2026-11-07: the importance got lost between PCs): a message's wake handed over from another PC
- * (devices/sync/rows.ts wakeHere) for an agent that runs here. The writer's PC could not reach the turn running here, so
+ * (devices/sync/wakes.ts wakeHere) for an agent that runs here. The writer's PC could not reach the turn running here, so
  * this PC reads the agent's unseen text lines of others in that chat and acts as a local delivery would: a person's
  * important one → dispatcher.urgent (into the running turn at its next step, that chat next), else any other author's
  * un-quiet one → dispatcher.steer (folded at the next step, from another chat too – B-080: a colleague's line as well, as

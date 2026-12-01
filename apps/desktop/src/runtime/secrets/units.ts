@@ -1,6 +1,6 @@
 // A catalog entry as one unit with its values (owner 04.11.2026): a single secret or a whole group (a login, a card) –
 // its metadata and each value decrypted at the moment it is read, a 2FA key as its otpauth link (what the vault takes
-// again). The device sync (devices/sync/secrets.ts, between the CEO's own PCs) and the export (export.ts) read units;
+// again). The device sync (devices/sync/kinds/secrets.ts, between the CEO users' PCs) and the export (export.ts) read units;
 // catalogUnits names the entries an export or a delete works on when none are named: every single secret and group,
 // of one route when given, but not what the app keeps for itself – createdBy SYSTEM_ID (Settings › Secrets hides it too)
 // or an id the app's own features hold (heldByApp: an account's API key, a chat bridge's token, a calendar's or a
