@@ -80,10 +80,10 @@ test('score: a key with plan credits is no spill-over and costs like a plan whos
   assert.ok(score(credits) > score(key), 'the credits are cheaper at the margin than paying per token');
 });
 
-test('pool: the credits key competes like a plan; a plain key of the same provider stays out while paid use is off', () => {
+test('pool: mixed credits and plain keys are locked while paid use is off', () => {
   const credits = account('acc_credits', 'anthropic', { credits: true });
   const plain = account('acc_plain', 'anthropic', { priority: -1 });
-  const plan = account('acc_codex', 'codex', { plan: 'pro' });
+  const plan = account('acc_codex', 'codex', { plan: 'pro', limits: { readAt: NOW, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 10, resetsAt: NOW + DAY }] } });
   const models = [model('anthropic', 'claude-opus-5-5', 'anthropic', []), model('codex', 'gpt-6.1-sol', 'codex', [])];
   const services = (accounts: Account[], allowPaidFallback = false) => ({
     settings: { get: () => ({ routing: { allowPaidFallback } }) },
@@ -96,9 +96,9 @@ test('pool: the credits key competes like a plan; a plain key of the same provid
   }).entries.map((entry) => `${entry.model.id}@${entry.accounts.map((item) => item.id).join('+')}`);
 
   assert.deepEqual(pool([plan, plain]), ['codex:gpt-6.1-sol@acc_codex'], 'without credits the key waits behind the plan');
-  assert.deepEqual(pool([plan, plain, credits]), ['anthropic:claude-opus-5-5@acc_credits', 'codex:gpt-6.1-sol@acc_codex'],
-    'with credits the key stands next to the plan; the plain key stays out although it comes first by priority');
-  assert.deepEqual(pool([plain, credits]), ['anthropic:claude-opus-5-5@acc_credits'], 'the credits are spent before a paying key');
+  assert.deepEqual(pool([plan, plain, credits]), ['codex:gpt-6.1-sol@acc_codex'],
+    'credits can spill into paid use, so both keys stay out');
+  assert.deepEqual(pool([plain, credits]), [], 'credits alone cannot guarantee a hard stop');
   assert.deepEqual(pool([plain, credits], true), ['anthropic:claude-opus-5-5@acc_credits+acc_plain'],
     'paying keys allowed in Settings: the credits still come first although the plain key has the better priority');
   const cooling = { ...credits, state: 'cooling' as const, coolingUntil: NOW + DAY };
