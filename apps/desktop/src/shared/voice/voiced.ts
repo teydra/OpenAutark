@@ -160,9 +160,8 @@ export function pcmHasVoice(chunks: Uint8Array | readonly Uint8Array[], rate = 1
 
 /** A WAV file's audio to judge; throws when it cannot all be read (a wrong data length, a sample that is no number). */
 function wholeWav(bytes: Uint8Array): MonoAudio {
-  if (!wavLengthFits(bytes)) throw new Error('a WAV file that cannot all be read'); // first: it bounds parseWav's walk too
   const audio = parseWav(bytes);
-  if (audio.samples.some(Number.isNaN)) throw new Error('a WAV file that cannot all be read');
+  if (!wavLengthFits(bytes) || audio.samples.some(Number.isNaN)) throw new Error('a WAV file that cannot all be read');
   return audio;
 }
 
