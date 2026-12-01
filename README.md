@@ -48,10 +48,10 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 
 ## Installing
 
-The packages are not signed by a paid publisher certificate yet, so each system asks once:
-
-- **Windows:** SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**. Autark installs for
-  your user only, without administrator rights.
+- **Windows:** The installer is code-signed (publisher: **Open Source Developer Meral Anna Hees**). SmartScreen may
+  still show a warning. If it does, choose **More info** and verify the publisher before choosing **Run anyway**.
+  If the publisher doesn't match, choose **Don't run**. Autark installs for your user only, without administrator
+  rights.
 - **Mac:** open the DMG and drag Autark into Applications. The app is ad-hoc signed, without Apple notarization: on the
   first start, right-click Autark → **Open** → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
 - **Linux:** make the AppImage executable (`chmod +x autark-linux-x64.AppImage`) and start it. It needs FUSE 2
