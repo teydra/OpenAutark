@@ -34,6 +34,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class UseLink {
@@ -380,7 +381,7 @@ public final class UseLink {
     }
 
     private Object runStep(Channel source, UseService service, String op, Map<String, Object> params,
-            StepOrder.Ticket ticket, String by) throws UseService.UseError {
+            StepOrder.Ticket ticket, String by, AtomicBoolean begun) throws UseService.UseError {
         if (!UpdatePhoneGate.beginStep())
             throw new UseService.UseError("unavailable", "Autark is installing its update. Try again when the phone reconnects.");
         try {
@@ -392,6 +393,7 @@ public final class UseLink {
                     throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
                 if (!source.order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
                 step = service.beginStep(owner, op, params, ticket.job, by);
+                begun.set(true);
             }
             return step.run();
         } finally { UpdatePhoneGate.endStep(); }
@@ -406,6 +408,7 @@ public final class UseLink {
         boolean ready = service != null && UseConsent.agreed(context);
         WebSocketClient ws;
         boolean cancelled;
+        AtomicBoolean begun = new AtomicBoolean();
         synchronized (lock) {
             if (!current(source)) return;
             ws = socket;
@@ -422,13 +425,16 @@ public final class UseLink {
         } else {
             // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
             long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
-            try { reply = Json.map("id", id, "result", deadline.run(() -> runStep(source, service, op, params, ticket, Json.str(request, "by")), limit)); }
+            try { reply = Json.map("id", id, "result", deadline.run(() -> runStep(source, service, op, params, ticket, Json.str(request, "by"), begun), limit)); }
             catch (StepDeadline.Late late) { reply = Json.map("id", id, "error", Json.map("code", "timeout", "message", StepDeadline.lateMessage(op, late.ms))); }
             catch (UseService.UseError error) { reply = Json.map("id", id, "error", Json.map("code", error.code, "message", String.valueOf(error.getMessage()))); }
             catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply = Json.map("id", id, "error", Json.map("code", "cancelled", "message", "Phone use stopped on the phone.")); }
             catch (Exception error) { reply = Json.map("id", id, "error", Json.map("code", "conflict", "message", "The step failed on the phone: " + error.getClass().getSimpleName())); }
         }
-        if (socket == ws) send(ws, Json.map("id", ids.getAndIncrement(), "method", "phoneUse.reply", "params", reply));
+        // A step that began answers on the current socket, also after a reconnect; one that never began only on its own.
+        WebSocketClient to;
+        synchronized (lock) { to = stopped || (!begun.get() && socket != ws) ? null : socket; }
+        if (to != null) send(to, Json.map("id", ids.getAndIncrement(), "method", "phoneUse.reply", "params", reply));
     }
 
     /** The 'off' answer the AI reads: what this phone has and what I do next. */
