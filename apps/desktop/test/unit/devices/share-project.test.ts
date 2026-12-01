@@ -41,8 +41,14 @@ test('a new home PC gets the whole project at the same path – without .git and
   assert.equal(await b.read('empty.txt'), '');
 });
 
+/** What the PCs told each other, one line per call – for the message of a failed check (CI 01.12.2026: gone.txt was back on A once, no trace left). */
+const callsOf = (net: Net) => net.calls.map((call, index) => {
+  const p = call.params as { op?: string; rel?: string; list?: string; first?: boolean; entries?: Array<{ rel: string; sha: string }> };
+  return `${index} ${call.from}->${call.to} ${p.op ?? call.method} ${p.rel ?? ''}${p.list ? ` list${p.first ? ' first' : ''}` : ''} ${(p.entries ?? []).map((entry) => `${entry.rel}:${entry.sha ? entry.sha.slice(0, 4) : 'gone'}`).join(' ')}`;
+}).join('\n');
+
 test('a change, a new folder and a deletion travel at once, both ways', async () => {
-  const { a, b } = await pair();
+  const { net, a, b } = await pair();
   await a.write('a.txt', 'one');
   await a.write('gone.txt', 'soon gone');
   await linkUp(a, b);
@@ -57,7 +63,16 @@ test('a change, a new folder and a deletion travel at once, both ways', async ()
   await b.write('a.txt', 'three, from B');
   await b.changed('a.txt');
   await until(async () => (await a.read('a.txt')) === 'three, from B', 'the change back on A');
+  // Like every step above, the last one is read when the mirrors have settled; a deleted file must be gone on both PCs
+  // then, and stay gone while what is still on its way arrives.
+  await until(async () => (await files(a)).join() === (await files(b)).join(), 'the same files on both PCs').catch(async (error: Error) => {
+    throw new Error(`${error.message}\nA: ${(await files(a)).join(', ')}\nB: ${(await files(b)).join(', ')}\n${callsOf(net)}`);
+  });
+  await calm();
+  assert.equal(existsSync(path.join(a.root, 'gone.txt')), false, `gone.txt is back on A\n${callsOf(net)}`);
+  assert.equal(existsSync(path.join(b.root, 'gone.txt')), false, `gone.txt is back on B\n${callsOf(net)}`);
   assert.deepEqual(await files(a), await files(b));
+  assert.deepEqual(await files(a), ['a.txt', 'new/b.txt']);
 });
 
 test('a file changed on both sides keeps both: the later writer keeps the name, the other stays beside it on both PCs', async () => {
