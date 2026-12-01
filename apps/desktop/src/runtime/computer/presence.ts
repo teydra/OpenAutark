@@ -12,6 +12,7 @@
 // Owns: this judgement and its errors. Never: calls the helper or the host itself, or retries.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import type { WheelStop } from './protocol.ts';
 
 /** Human input within this many seconds pauses agents. */
 export const HUMAN_IDLE_SECONDS = 2;
@@ -30,6 +31,11 @@ export function isPresenceRefusal(error: unknown): boolean {
 
 export function humanActive(): WorkforceError {
   return refusal(new WorkforceError('conflict', 'The person is using the computer – retrying later. I wait a few seconds, re-observe, and continue when my target is still valid.', { retryAfterMs: 5000 }));
+}
+
+/** The person stopped a wheel series after it began: like humanActive, but the view has already moved. */
+export function humanActiveAfterScroll({ turned, planned }: WheelStop): WorkforceError {
+  return refusal(new WorkforceError('conflict', `The person is using the computer – the scroll stopped after ${turned} of ${planned} wheel notches, which stay scrolled. I wait a few seconds, re-observe the view, and scroll only what is still missing.`, { retryAfterMs: 5000, details: { wheel: { turned, planned } } }));
 }
 
 /** Throws when the person is using the PC (or that cannot be told); `hostIdleMs`: the host's idle time, when it has one. */

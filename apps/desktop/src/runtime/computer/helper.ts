@@ -177,9 +177,9 @@ export class WindowsHelper implements HelperClient {
     const response = message.response;
     this.process.touch();
     if (response.ok) { this.calls.answer(response.id, response.result); return; }
-    const { code, message: text } = response.error;
+    const { code, message: text, wheel } = response.error;
     this.calls.refuse(response.id, code === 'protected_desktop' ? new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL)
-      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true } } : {}));
+      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(wheel ? { wheel } : {}) } } : {}));
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }

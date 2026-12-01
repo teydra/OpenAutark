@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const resources = path.resolve(here, '..', '..', '..', 'resources');
 const python = ['python3', 'python'].find((command) => spawnSync(command, ['--version']).status === 0);
 
-type Case = { case: string; ok: boolean; code?: string; message?: string; value?: { at?: number[] } | null; events: unknown[][]; guarded: number[][][] };
+type Case = { case: string; ok: boolean; code?: string; message?: string; wheel?: { turned: number; planned: number } | null; value?: { at?: number[] } | null; events: unknown[][]; guarded: number[][][] };
 
 test('Linux pointer paths: timing, presses, the person first, drags always let go', { skip: python ? false : 'no Python interpreter' }, () => {
   const out = spawnSync(python!, ['-B', path.join(here, 'linux-path-check.py'), path.join(resources, 'computer')], {
@@ -65,6 +65,10 @@ test('Linux pointer paths: timing, presses, the person first, drags always let g
   const wheelCut = get('wheel impulses cut by the person');
   assert.equal(wheelCut.code, 'human_active', 'the person moving the mouse stops the series');
   assert.equal(wheelCut.events.filter((event) => event[0] === 'wheel').length, 2, 'what was turned stays turned, the rest is not sent');
+  assert.deepEqual(wheelCut.wheel, { turned: 2, planned: 3 }, 'the notches that stay turned come back');
+  assert.match(wheelCut.message ?? '', /2 of 3 notches had turned and stay turned/);
+  const early = get('wheel impulses cut before the first');
+  assert.deepEqual([early.code, early.wheel, early.events.filter((event) => event[0] === 'wheel').length], ['human_active', null, 0], 'nothing turned: the plain refusal');
   assert.deepEqual([get('wheel t falls').code, get('wheel too many notches').code, get('wheel too many impulses').code], ['bad_request', 'bad_request', 'bad_request']);
   assert.equal(get('wheel too many impulses').events.length, 0, 'refused before the pointer moves');
   assert.equal(get('no pointer reads').ok, true, 'without pointer reads (no X11) the path just runs');
