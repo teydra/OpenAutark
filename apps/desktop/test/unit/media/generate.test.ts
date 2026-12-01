@@ -169,3 +169,38 @@ test('the tools without a model fail with what to add; agent voices are validate
     assert.equal(repo.get('ag_ada')?.voice, undefined);
   } finally { t.temp.cleanup(); }
 });
+
+
+test('switching paid use off while credentials are pending prevents the generation POST', async () => {
+  const s = services([account('acc_oa', 'api_key', 'https://api.example.test/v1')]);
+  const target = mediaTarget(s, 'image');
+  let release!: (key: string) => void;
+  let entered!: () => void;
+  const waiting = new Promise<void>(r => { entered = r; });
+  const key = new Promise<string>(r => { release = r; });
+  let allowed = true, sends = 0;
+  s.accounts.apiKey = async () => { entered(); return key; };
+  s.settings.get = (() => ({ routing: { allowPaidFallback: allowed } })) as typeof s.settings.get;
+  const pending = generateMedia(s, target, { prompt: 'A wave' }, { fetch: async () => { sends++; return imageAnswer(png(8, 8)); } });
+  await waiting;
+  allowed = false; release(KEY);
+  await assert.rejects(pending, /paid_fallback_off/);
+  assert.equal(sends, 0);
+});
+
+
+test('removing the generation account while credentials are pending prevents the POST even with paid use on', async () => {
+  const s = services([account('acc_oa', 'api_key', 'https://api.example.test/v1')]);
+  const target = mediaTarget(s, 'image');
+  let release!: (key: string) => void, entered!: () => void;
+  const waiting = new Promise<void>(r => { entered = r; });
+  const key = new Promise<string>(r => { release = r; });
+  let sends = 0;
+  s.accounts.apiKey = async () => { entered(); return key; };
+  const pending = generateMedia(s, target, { prompt: 'A wave' }, { fetch: async () => { sends++; return imageAnswer(png(8, 8)); } });
+  await waiting;
+  s.accounts.get = () => undefined;
+  release(KEY);
+  await assert.rejects(pending, /no longer available/);
+  assert.equal(sends, 0);
+});
