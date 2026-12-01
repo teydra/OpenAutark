@@ -22,6 +22,9 @@ const { sendDraft, resendPending } = await import('../../../src/ui/chat/composer
 const { pendingSends, unsentLines } = await import('../../../src/ui/chat/pending-sends.ts');
 const { messagesFor, putMessage, systemInfo } = await import('../../../src/ui/lib/store.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
+const { checkedPhoneSession } = await import('../../../src/ui/pwa/phone-session-gate.ts');
+rpc.status.value = 'open';
+checkedPhoneSession.value = true;
 session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
 
 function stored(conversationId: string, seq: number, body: string, extra: Partial<Message> = {}): Message {

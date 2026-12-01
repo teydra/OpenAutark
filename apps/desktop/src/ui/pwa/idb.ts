@@ -22,9 +22,26 @@ const STORE = 'kv';
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    let abandoned = false;
+    const fail = (error: unknown) => {
+      clearTimeout(timer);
+      abandoned = true;
+      reject(error);
+    };
+    const timer = setTimeout(() => fail(new Error('Opening the offline store timed out')), 4000);
+    req.onblocked = () => fail(new Error('Opening the offline store is blocked'));
+    req.onupgradeneeded = () => {
+      if (abandoned) { req.transaction?.abort(); return; }
+      req.result.createObjectStore(STORE);
+    };
+    req.onsuccess = () => {
+      clearTimeout(timer);
+      const db = req.result;
+      if (abandoned) { db.close(); return; }
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => fail(req.error);
   });
 }
 

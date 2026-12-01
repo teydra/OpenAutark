@@ -163,9 +163,14 @@ test('the boot asks only for what the session allows: no refused call for any ti
   }
 });
 
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (key: string) => key === 'wf.account' ? 'owner' : null,
+} });
+
 test('store.loadAll asks session.info first and gates the snapshots with it', async () => {
   for (const [scope, usageLoaded] of [[FULL, true]] as const) {
     const runtime = runtimeFor(scope);
+    rpc.status.value = 'open';
     (rpc as unknown as { call: unknown }).call = runtime.call;
     loaded.value = false;
     loadError.value = null;

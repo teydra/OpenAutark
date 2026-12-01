@@ -48,7 +48,12 @@ test('ensureConversation: a deleted chat resolves undefined, a lost connection r
   assert.equal(conversations.value.length, 1);
 });
 
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (key: string) => key === 'wf.account' ? 'owner' : null,
+} });
+
 function stubMethods(answers: Record<string, (params: { id?: string }) => unknown>): string[] {
+  rpc.status.value = 'open';
   const calls: string[] = [];
   (rpc as unknown as { call: unknown }).call = async (method: string, params: { id?: string }) => {
     calls.push(method);
@@ -58,7 +63,7 @@ function stubMethods(answers: Record<string, (params: { id?: string }) => unknow
   return calls;
 }
 
-const SNAPSHOT = { 'settings.get': () => ({}), 'ui.state': () => ({ drafts: {} }), 'system.info': () => ({}) };
+const SNAPSHOT = { 'session.info': () => ({ kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }), 'settings.get': () => ({}), 'ui.state': () => ({ drafts: {} }), 'system.info': () => ({}) };
 
 test('loadAll (reconnect): an open hidden chat stays in the store and is refreshed', async () => {
   conversations.value = [summary('ch_listed'), summary('ch_room')];

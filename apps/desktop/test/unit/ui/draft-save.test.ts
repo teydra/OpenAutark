@@ -2,15 +2,13 @@
 // again – the draft as it is then – once rpc reconnects, so an attached dictation take the
 // runtime's blob clean-up waits for reaches the drafts table; a save that went through or one the
 // runtime refused is not repeated, and a pending change saves the draft on its own.
-// Owns: these assertions only. Never: a real runtime (rpc.call and rpc.onOpen are fakes).
+// Owns: these assertions only. Never: a real runtime (rpc.call is a fake).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
 import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
 
-const reconnects: Array<() => void> = [];
-(rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { reconnects.push(fn); return () => undefined; };
 const saves: Array<{ conversationId: string; text: string; attachments: Attachment[] }> = [];
 let answer: () => Promise<unknown> = async () => ({ ok: true });
 (rpc as unknown as { call: unknown }).call = (method: string, params: (typeof saves)[number]) => {
@@ -19,6 +17,10 @@ let answer: () => Promise<unknown> = async () => ({ ok: true });
 };
 const { draftFor, flushDraft, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { loaded, secretDrafts } = await import('../../../src/ui/lib/store.ts');
+
+const { checkedPhoneSession } = await import('../../../src/ui/pwa/phone-session-gate.ts');
+rpc.status.value = 'open';
+checkedPhoneSession.value = true;
 
 test('a draft read by desktop boot before ui.state hydrates its secret references once the snapshot arrives', () => {
   loaded.value = false;
@@ -34,7 +36,11 @@ test('a draft read by desktop boot before ui.state hydrates its secret reference
 });
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
-const LOST = () => Promise.reject(new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' }));
+const LOST = () => {
+  checkedPhoneSession.value = false;
+  rpc.status.value = 'closed';
+  return Promise.reject(new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' }));
+};
 const TAKE: Attachment = { fileId: 'a'.repeat(64), name: 'Dictation 2026-10-21 09-30.webm', mime: 'video/webm', size: 7 };
 
 /** Changes the draft and saves it at once (the debounce flushed); the answer arrives before it returns. */
@@ -46,12 +52,11 @@ async function save(conversationId: string, patch: Parameters<typeof updateDraft
 
 async function reconnect(): Promise<void> {
   rpc.status.value = 'open';
-  for (const listener of reconnects) listener();
+  checkedPhoneSession.value = true;
   await tick();
 }
 
 test('a save lost with the connection is written again after the reconnect, with the draft as it is then', async () => {
-  rpc.status.value = 'closed';
   answer = LOST;
   await save('c1', { text: 'Call Anna', attachments: [TAKE] });
   assert.equal(saves.length, 1);
@@ -65,7 +70,6 @@ test('a save lost with the connection is written again after the reconnect, with
 
 test('a refused save or an answered failure is not repeated; a pending change saves the draft itself', async () => {
   saves.length = 0;
-  rpc.status.value = 'closed';
   answer = () => Promise.reject(new RpcError({ code: 'bad_request', message: 'Invalid parameter "text".' }));
   await save('c2', { text: 'x' });
   rpc.status.value = 'open';
@@ -75,7 +79,6 @@ test('a refused save or an answered failure is not repeated; a pending change sa
   await reconnect();
   assert.deepEqual(saves.map((entry) => entry.conversationId), ['c2', 'c3'], 'the runtime answered both: nothing to write again');
 
-  rpc.status.value = 'closed';
   answer = LOST;
   await save('c4', { text: 'first' });
   updateDraft('c4', { text: 'first and more' }); // the debounce is pending

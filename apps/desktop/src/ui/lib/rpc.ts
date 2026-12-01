@@ -137,7 +137,7 @@ function handleFrame(raw: unknown): void {
   }
 }
 
-const accountBoundWrite = (method: string): boolean => method === 'messages.send' || method === 'ui.saveDraft';
+const accountBoundWrite = (method: string): boolean => method === 'messages.send' || method === 'ui.saveDraft' || method === 'files.uploadChunk';
 
 function onOpen(next: Transport): void {
   if (platform !== 'desktop') checkedPhoneSession.value = false;

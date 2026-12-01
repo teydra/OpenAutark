@@ -39,6 +39,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/ForgetJournal.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CssColor.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/OfflineCopy.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/OfflinePurge.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PastedPicture.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/VolumePair.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PhoneUseAskRule.java') +

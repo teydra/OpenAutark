@@ -97,11 +97,11 @@ final class OfflineVault {
         if (!ready(context, company, now)) return drop(context, company);
         Map<String, Object> stored = read(context, company);
         if (stored == null) return drop(context, company);
-        if (!beginDrop(context, company)) { finishDrop(context, company); return false; }
         Map<String, Object> next = OfflineCopy.fresh(OfflineCopy.without(stored, chatId), now);
         // AtomicFile.finishWrite() reports some failures only to the log. Read the actual committed version back.
-        if (write(context, company, next) && Json.write(next).equals(Json.write(read(context, company)))) return forgetDrop(context, company);
-        return finishDrop(context, company); // an old copy may still include the forbidden row
+        return OfflinePurge.rewriteOrErase(() -> beginDrop(context, company),
+                () -> write(context, company, next) && Json.write(next).equals(Json.write(read(context, company))),
+                () -> forgetDrop(context, company), () -> finishDrop(context, company));
     }
 
     /** A pairing or account ended; its choice to opt in cannot carry to the next one. */

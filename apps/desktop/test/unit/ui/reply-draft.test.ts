@@ -22,6 +22,10 @@ let page: Message[] = [];
 };
 const { clearDraft, draftFor, flushDraft, setReply, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 
+const { checkedPhoneSession } = await import('../../../src/ui/pwa/phone-session-gate.ts');
+rpc.status.value = 'open';
+checkedPhoneSession.value = true;
+
 const row = (conversationId: string, seq: number, patch: Partial<Message> = {}) => ({
   id: `msg_${seq}`, conversationId, seq, authorId: 'human', authorKind: 'human', kind: 'text', body: `#${seq}`, attachments: [], mentions: [],
   priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: seq, ...patch,

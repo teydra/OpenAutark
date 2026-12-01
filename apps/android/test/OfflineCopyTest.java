@@ -27,8 +27,29 @@ public final class OfflineCopyTest {
         replacesWhole();
         expiry();
         owner();
+        failedRewrite();
         wiring();
         System.out.println(assertions + " offline copy assertions passed.");
+    }
+
+    private static void failedRewrite() {
+        boolean[] owed = { false };
+        boolean[] oldCopy = { true };
+        java.util.function.BooleanSupplier mark = () -> { owed[0] = true; return true; };
+        java.util.function.BooleanSupplier failRewrite = () -> { check(owed[0]); return false; };
+        java.util.function.BooleanSupplier settle = () -> { owed[0] = false; return true; };
+        // A filesystem/keystore failure must not yield success from the native drop operation.
+        check(!OfflinePurge.rewriteOrErase(mark, failRewrite, settle, () -> false));
+        check(owed[0] && oldCopy[0]); // after restart this debt gates the stale copy
+        check(OfflinePurge.rewriteOrErase(mark, failRewrite, settle, () -> {
+            check(owed[0]);
+            oldCopy[0] = false;
+            return settle.getAsBoolean();
+        }));
+        check(!owed[0] && !oldCopy[0]);
+        // A failure to journal also tries to erase, but may not acknowledge a durable cleanup.
+        check(!OfflinePurge.rewriteOrErase(() -> false, () -> { throw new AssertionError("rewrite before journal"); },
+                settle, () -> true));
     }
 
     /** At most 10 chats (the ones opened last), at most 20 lines each (the newest). */

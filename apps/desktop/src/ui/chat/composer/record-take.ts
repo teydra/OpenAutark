@@ -16,6 +16,7 @@ import type { UploadRpc } from '../../lib/files.ts';
 import { isPersonSession } from '../../lib/people.ts';
 import { platform } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { checkedPhoneSession, phoneContentEpoch } from '../../pwa/phone-session-gate.ts';
 import { dropTake } from '../../pwa/idb.ts';
 import { draftFor, flushDraft, updateDraft } from './draft.ts';
 
@@ -62,7 +63,14 @@ export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
 /** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1. */
 export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc): Promise<Attachment> {
   if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
-  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined));
+  const epoch = phoneContentEpoch();
+  const guarded: UploadRpc = platform === 'desktop' ? via : { call(method, params) {
+    if (epoch !== phoneContentEpoch() || !checkedPhoneSession.peek() || rpc.status.peek() !== 'open') {
+      return Promise.reject(new Error('Verify this phone’s account before uploading.'));
+    }
+    return via.call(method, params);
+  } };
+  return toAttachment(await uploadBlob(blob, name, onProgress, guarded, CHUNK_BYTES, isPersonSession() ? conversationId : undefined));
 }
 
 /** Chats whose take is being attached right now. */
@@ -87,10 +95,12 @@ export interface TakeToAttach {
 export function attachTake(conversationId: string, take: TakeToAttach, options: { onProgress?: (ratio: number) => void; via?: UploadRpc; now?: Date } = {}): Promise<Attachment> {
   const pending = running.get(conversationId);
   if (pending) return pending;
+  const epoch = phoneContentEpoch();
   const job = (async () => {
     const mime = take.mime.split(';')[0].trim() || take.blob.type.split(';')[0].trim() || 'application/octet-stream';
     const name = take.blob instanceof File && take.blob.name ? take.blob.name : recordName(mime, options.now ?? new Date());
     const attachment = await uploadMedia(new Blob([take.blob], { type: mime }), name, conversationId, options.onProgress, options.via);
+    if (epoch !== phoneContentEpoch()) throw new Error('The phone account changed during the upload.');
     const chips = draftFor(conversationId).peek().attachments;
     // the same bytes are the same file id: an Attach again after an answer that got lost adds no second chip
     if (!chips.some((chip) => chip.fileId === attachment.fileId)) updateDraft(conversationId, { attachments: [...chips, attachment] });

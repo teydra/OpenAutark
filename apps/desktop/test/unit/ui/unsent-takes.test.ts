@@ -50,6 +50,9 @@ const fakeDb = {
   },
 };
 
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (key: string) => key === 'wf.account' ? 'owner' : null,
+} });
 Object.assign(globalThis, {
   IDBKeyRange: { bound: (lower: string, upper: string) => ({ lower, upper }) },
   indexedDB: {

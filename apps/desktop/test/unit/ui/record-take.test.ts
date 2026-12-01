@@ -31,6 +31,9 @@ const fakeDb = {
     return tx;
   },
 };
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (key: string) => key === 'wf.account' ? 'owner' : null,
+} });
 Object.assign(globalThis, {
   IDBKeyRange: { bound: (lower: string, upper: string) => ({ lower, upper }) },
   indexedDB: { open() { const req: Request = {}; later(() => { req.result = fakeDb; req.onupgradeneeded?.(); req.onsuccess?.(); }); return req; } },
@@ -57,6 +60,9 @@ const { saveTake, loadTake } = await import('../../../src/ui/pwa/idb.ts');
 const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-devices.ts');
 const { MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
 
+const { checkedPhoneSession } = await import('../../../src/ui/pwa/phone-session-gate.ts');
+rpc.status.value = 'open';
+checkedPhoneSession.value = true;
 session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
 const take = (text = 'voice', mime = 'audio/webm;codecs=opus') => ({ blob: new Blob([text], { type: mime }), mime });
 const store = (chat: string) => saveTake(recordKey(chat), { blob: new Blob(['voice'], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 4, at: Date.now() });

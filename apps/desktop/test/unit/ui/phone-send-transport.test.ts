@@ -27,10 +27,11 @@ test('the real phone transport drains innocent reads but never queues unverified
   const send = () => rpc.call('messages.send', { conversationId: 'ch1', body: 'private' });
   await assert.rejects(send(), { code: 'unavailable' });
   await assert.rejects(rpc.call('ui.saveDraft', { conversationId: 'ch1', text: 'private' }), { code: 'unavailable' });
+  await assert.rejects(rpc.call('files.uploadChunk', {} as never), { code: 'unavailable' });
   const read = rpc.call('session.info');
   const first = Socket.latest;
   first.admit();
-  assert.equal(first.frames.some((frame) => frame.method === 'messages.send' || frame.method === 'ui.saveDraft'), false);
+  assert.equal(first.frames.some((frame) => frame.method === 'messages.send' || frame.method === 'ui.saveDraft' || frame.method === 'files.uploadChunk'), false);
   first.answer(first.frames.find((frame) => frame.method === 'session.info')!, {});
   await read;
   await assert.rejects(send(), { code: 'unavailable' });
