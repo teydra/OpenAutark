@@ -323,7 +323,7 @@ export class TurnExecutor {
       messageId = services.chats.postAgentMessage(plan.conversationId, plan.agent.id, request.runId, { body: '', state: 'failed', meta: { error: message } }).id;
     }
     if (plan.task) {
-      try { services.ownership.afterTurn({ agentId: plan.agent.id, taskId: plan.task.id, runId: request.runId, progressed: false, outcome: errorOutcome(error), note: message, quotaWait: error.details?.reason === 'paid_fallback_off' && error.details?.quotaWait === true, ...(error.retryAfterMs ? { retryAfterMs: error.retryAfterMs } : {}) }); } catch (failure) { // B-059 C6: when the route can run again
+      try { services.ownership.afterTurn({ agentId: plan.agent.id, taskId: plan.task.id, runId: request.runId, progressed: false, outcome: errorOutcome(error), note: message, hold: error.details?.reason === 'paid_fallback_off' ? (error.details?.quotaWait === true ? 'quota' : 'paid') : undefined, ...(error.retryAfterMs ? { retryAfterMs: error.retryAfterMs } : {}) }); } catch (failure) { // B-059 C6: when the route can run again
         services.log.warn('ownership.afterTurn failed', { taskId: plan.task.id, error: String(failure) });
       }
     }

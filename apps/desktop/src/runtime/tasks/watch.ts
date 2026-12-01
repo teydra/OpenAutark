@@ -24,7 +24,7 @@ import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { OutageTracker, isOutage, onlineDeliveryAt } from '../agents/outages.ts';
-import { onPaidSwitchedOn, PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
+import { onPaidSwitchedOn } from '../accounts/paid-lock.ts';
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
@@ -37,6 +37,9 @@ import { escalationPass } from './stuck-escalation.ts';
 import { MorningPass } from './morning.ts';
 import { nextWorkStart, ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
+
+const HOLD_PAID = '[retry-hold:paid] ';
+const HOLD_QUOTA = '[retry-hold:quota] ';
 
 const HOUR_MS = 3600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -78,15 +81,15 @@ export class TaskWatcher implements OwnershipService {
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
     if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, conversationId: task.conversationId, note: INTERRUPTED_NOTE });
-    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + (input.retryAfterMs ?? OUTAGE_RETRY_MS), input.note?.includes(PAID_FALLBACK_OFF) === true, input.quotaWait === true);
+    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + (input.retryAfterMs ?? OUTAGE_RETRY_MS), input.hold);
   }
 
   /** The one retry wake of a task whose turn hit an outage. */
-  private retryLater(task: Task, outcome: string, at: number, paidHeld: boolean, quotaWait: boolean): void {
+  private retryLater(task: Task, outcome: string, at: number, hold: TurnInput['hold']): void {
     const why = outcome === 'limit' ? 'a usage limit' : 'no model or account was reachable';
     this.s.wakes.wake({
       agentId: task.assigneeId!, reason: 'retry', taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), dueAt: at,
-      coalesceKey: `task:${task.id}`, note: `My last turn on "${excerpt(task.title, 120)}" did not run (${why}${paidHeld ? `; ${PAID_FALLBACK_OFF}` : ''}${quotaWait ? '; quota_wait' : ''}); this is the next try.`,
+      coalesceKey: `task:${task.id}`, note: `${hold === 'quota' ? HOLD_QUOTA : hold === 'paid' ? HOLD_PAID : ''}My last turn on "${excerpt(task.title, 120)}" did not run (${why}); this is the next try.`,
     });
   }
 
@@ -260,7 +263,7 @@ export class TaskWatcher implements OwnershipService {
     for (const agent of this.s.org.list()) {
       if (agent.archivedAt !== undefined) continue;
       for (const wake of this.s.wakes.list(agent.id)) {
-        if ((filter === 'paid' && !wake.note?.includes(PAID_FALLBACK_OFF)) || (filter === 'quota' && !wake.note?.includes('quota_wait')) || wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + horizon) continue;
+        if ((filter === 'paid' && !(wake.note?.startsWith(HOLD_PAID) || wake.note?.startsWith(HOLD_QUOTA))) || (filter === 'quota' && !wake.note?.startsWith(HOLD_QUOTA)) || wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + horizon) continue;
         this.s.wakes.wake({ agentId: agent.id, reason: 'retry', taskId: wake.taskId, ...(wake.conversationId ? { conversationId: wake.conversationId } : {}), dueAt: at, coalesceKey: `task:${wake.taskId}`, note: wake.note });
       }
     }
