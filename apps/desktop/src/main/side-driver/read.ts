@@ -23,7 +23,7 @@ function origin(url: string): string | undefined {
   try { return new URL(url).origin; } catch { return undefined; }
 }
 
-/** Backend node ids of the page's password fields (their values never show). */
+/** Backend node ids of the page's secret fields – password, one-time code, card (page-script.ts SECRET_FIELDS); their values never show. */
 async function passwordNodes(tab: SideTab): Promise<Set<number>> {
   const ids = new Set<number>();
   const group = 'wf-side-pw';
