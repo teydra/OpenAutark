@@ -47,7 +47,7 @@ export interface QuickTaskResult {
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** Prepare plain task composer text with the person's clock and zone; submit each row with tasks.quickCreate. */
+    /** Prepare plain task composer text without writing tasks (also for signed-in people); submit each row with tasks.quickCreate. */
     'tasks.prepareLine': { params: { text: string }; result: LineTodo[] };
     /** 'tasks': the person's line (runtime/tasks/quick.ts) – their to-do now, their assistant woken to sort it ("Only me" too, never handed on). */
     'tasks.quickCreate': { params: QuickTaskParams; result: QuickTaskResult };

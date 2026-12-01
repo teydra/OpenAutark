@@ -2022,7 +2022,8 @@ final class TodoButton {
     private void finishDictation() {
         if (dictation == null || transcribing) return;
         transcribing = true;
-        updateAwake();        if (mic != null) { mic.clearColorFilter(); mic.setAlpha(0.4f); }
+        updateAwake();
+        if (mic != null) { mic.clearColorFilter(); mic.setAlpha(0.4f); }
         say(german ? "Wird geschrieben …" : "Transcribing …");
         dictation.finish();
     }

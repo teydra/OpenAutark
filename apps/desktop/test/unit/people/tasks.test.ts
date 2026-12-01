@@ -98,8 +98,15 @@ test('the to-do button on a colleague\'s phone: a screenshot, the line as their 
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg', { scopes: { spaces: ['sp_company'], startChats: true, assignAgents: true } });
   const ben = await r.join('Ben Vogt', { scopes: { spaces: ['sp_company'], startChats: false, assignAgents: false } });
+  const before = await anna.client.call<TaskView[]>('todos.list');
+  const prepared = await anna.client.call<Array<{ title: string; at?: number }>>('tasks.prepareLine', { text: 'The header looks broken tomorrow at 9:00\nCheck the spacing' });
+  assert.equal(prepared[0].title, 'The header looks broken');
+  assert.equal(typeof prepared[0].at, 'number');
+  assert.deepEqual(prepared[1], { title: 'Check the spacing' });
+  assert.deepEqual(await anna.client.call<TaskView[]>('todos.list'), before, 'preparing does not write');
+  await assert.rejects(anna.client.call('tasks.prepareLine', { text: 'x', target: 'ag_secret' }), /params.target/);
   const shot = await anna.client.call<{ id: string }>('files.upload', { name: 'screen-1.jpg', mime: 'image/jpeg', dataBase64: Buffer.from('jpeg bytes').toString('base64') });
-  const { task } = await anna.client.call<{ task: TaskView }>('tasks.quickCreate', { text: 'The header looks broken', attachments: [{ fileId: shot.id, name: 'screen-1.jpg' }], clientId: 'c1' });
+  const { task } = await anna.client.call<{ task: TaskView }>('tasks.quickCreate', { text: prepared[0].title, at: prepared[0].at, attachments: [{ fileId: shot.id, name: 'screen-1.jpg' }], clientId: 'c1' });
   // Quests round 20.11.2026 (one intake): the line stands at once as the person's own to-do; their assistant sorts it.
   assert.equal(task.assigneeKind, 'human');
   assert.equal(r.tasks.get(task.id)!.assigneeId, anna.person.id);
