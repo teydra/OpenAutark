@@ -2,7 +2,7 @@
 // fields found by autocomplete, by name and label only, with placeholders and with a quoted snapshot key. Checked one by
 // one: the own browser's change list and full snapshot (runtime/browser/service.ts), its page text (browser.extract),
 // the fields a screenshot paints over, and the side browser's snapshot (main/side-driver/read.ts takeLook over a real
-// DevTools session). Ways that still show a value (page echo in extract, eval, console, network) are `todo` subtests,
+// DevTools session). The debugging eval keeps its known limit as a `todo` subtest,
 // read through the tools' own functions (runtime/browser/inspect.ts) before the vault's redaction, which only knows
 // stored values.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one); skipped without. Local server only.
@@ -123,17 +123,17 @@ test('payment fields in a real browser: own browser snapshot, change list, text,
   await t.test('own browser: a card number the page repeats as text is masked in the snapshot', () => {
     assert.ok(full.snapshot.includes('Karte •'), 'the repeated number is masked');
   });
-  await t.test('own browser: the repeated number in browser.extract', { todo: 'extract returns innerText as it is (only the vault masks values it knows)' }, () => hidden(read.text, 'extract with the echo', { echo: true }));
+  await t.test('own browser: the repeated number in browser.extract', () => hidden(read.text, 'extract with the echo', { echo: true }));
   await t.test('own browser: browser.eval reading a field', { todo: 'eval returns what the expression reads (only the vault masks values it knows)' }, async () => {
     hidden((await evaluate(browser, 'ag_pay', { expression: 'Array.from(document.querySelectorAll("input"), (field) => field.value).join("\\n")' })).text, 'eval');
   });
   // A page that logs a field value and sends it on: what browser.console and browser.network then read.
   await page.evaluate(`(async () => { const value = document.querySelector('[data-fill="card"]').value; console.log('Karte', value); await (await fetch('/echo?cardnumber=' + encodeURIComponent(value))).text(); })()`);
-  await t.test('own browser: browser.console after the page logged a field value', { todo: 'console lines are the page\'s words (only the vault masks values it knows)' }, async () => {
+  await t.test('own browser: browser.console after the page logged a field value', async () => {
     const out = (await consoleOf(browser, 'ag_pay', {})).lines.join('\n');
     assert.ok(!out.includes('4242 4242'), 'console: the card number shows');
   });
-  await t.test('own browser: browser.network, a card number in an address and in a response body', { todo: 'only parameters named like a credential are cut from addresses; bodies come as they are' }, async () => {
+  await t.test('own browser: browser.network, a card number in an address and in a response body', async () => {
     const list = (await networkOf(browser, 'ag_pay', { urlPattern: '/echo' })).lines;
     assert.equal(list.length, 1, 'the request is listed');
     const detail = (await networkOf(browser, 'ag_pay', { requestId: list[0].split(' ')[0] })).lines.join('\n');

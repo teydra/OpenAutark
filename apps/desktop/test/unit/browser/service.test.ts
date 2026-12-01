@@ -77,6 +77,9 @@ class FakeContext implements ContextLike {
   closeListeners: Array<() => void> = [];
   pageListeners: Array<(page: PageLike) => void> = [];
   timeout = 0;
+  fieldCapture?: (source: unknown, values: unknown) => void;
+  async exposeBinding(_name: string, callback: (source: unknown, values: unknown) => void) { this.fieldCapture = callback; }
+  async addInitScript() {}
   constructor() { this.list.push(new FakePage(this)); }
   pages() { return this.list; }
   async newPage() { const page = new FakePage(this); this.list.push(page); this.pageListeners.forEach((fn) => fn(page)); return page; }
@@ -261,4 +264,21 @@ test('B-081: a submit whose page is still navigating is not a failure – the st
   assert.equal(out.failure, undefined, 'no failure, even though the page cannot be read back yet');
   assert.equal(out.url, 'https://example.com/inbox', 'the new url is reported');
   assert.match(out.changes.text, /still loading – browser\.snapshot reads it once it is there/);
+});
+
+test('own extract masks remembered field values in a new document before clipping', async () => {
+  const { browser, launches } = setup();
+  await browser.open('ag_1', { url: 'https://shop.example/' });
+  const { page } = await browser.tabOf('ag_1');
+  const current = page as FakePage;
+  const password = 'fictional-test-pass +';
+  launches[0].context.fieldCapture?.({}, [password]);
+  await current.goto('https://shop.example/receipt');
+  current.bodyText = 'x'.repeat(500 - 5) + password + ' receipt';
+  current.titleValue = 'receipt ' + password;
+  const out = await browser.extract('ag_1', { maxChars: 500 });
+  assert.equal(out.text, 'x'.repeat(500 - 5) + '[hidd');
+  assert.equal(out.title, 'receipt [hidden field value]');
+  assert.equal(out.truncated, true);
+  await browser.close();
 });

@@ -13,8 +13,10 @@
 //   • B-081 T9: says whether the focused element takes text (`editing`: open shadow roots and same-origin frames
 //     followed; caster.ts asks after a watcher's press, so the phone's keyboard opens by itself).
 // Only DOM APIs (no innerHTML, no style elements), so strict page policies do not block it.
-// Owns: the in-page part of the driver. Never: reads field values, cookies or storage, or acts for an agent.
+// Owns: the in-page part of the driver. Hidden field edits go only to main's in-memory output redactor.
+// Never: reads cookies or storage, or acts for an agent.
 
+import { observeHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
 import { cursorScript } from './cursor-script.ts';
 import { pickScript } from './pick-script.ts';
 
@@ -41,6 +43,7 @@ export function pageScript(binding: string): string {
   if (globalThis.__wfSide) return;
   const top = window === window.top;
   const send = (data) => { try { const fn = globalThis[${JSON.stringify(binding)}]; if (typeof fn === 'function') fn(JSON.stringify(data)); } catch {} };
+  ${observeHiddenFieldsScript('(values) => send({ k: "hidden", values })')};
   const clip = (s, n) => { s = String(s || '').replace(/\\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   const ROLE = { A: 'link', BUTTON: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', IMG: 'img', SUMMARY: 'button', OPTION: 'option', LABEL: 'label',
     H1: 'heading', H2: 'heading', H3: 'heading', H4: 'heading', H5: 'heading', H6: 'heading' };
@@ -127,7 +130,7 @@ ${cursorScript()}
     }
     return { human, passwords: document.querySelectorAll(SECRET_FIELDS).length }; // "passwords": every secret field
   };
-  const text = (max) => { const b = document.body || document.documentElement; return b ? String(b.innerText || '').slice(0, max) : ''; };
+  const text = (max) => { const b = document.body || document.documentElement; return b ? String(b.innerText || '').slice(0, max ?? Infinity) : ''; };
   const editing = () => {
     let el = document.activeElement;
     for (let hops = 0; el && hops < 8; hops++) {

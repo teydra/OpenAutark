@@ -75,6 +75,8 @@ export interface CdpSessionLike {
 export interface StorageStateLike { cookies: Array<Record<string, unknown>>; origins: Array<Record<string, unknown>> }
 
 export interface ContextLike {
+  exposeBinding?(name: string, callback: (source: unknown, values: unknown) => void): Promise<void>;
+  addInitScript?(script: string): Promise<void>;
   pages(): PageLike[];
   newPage(): Promise<PageLike>;
   close(): Promise<void>;

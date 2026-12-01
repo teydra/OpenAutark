@@ -17,7 +17,7 @@ const SCREENSHOT_EDGE = 1280;
 const EVAL_MS = 5_000;
 
 export function dialogError(tab: SideTab): SideError | undefined {
-  return tab.dialog ? new SideError(`A ${tab.dialog.type} dialog is open (${JSON.stringify(tab.dialog.message).slice(0, 160)}) – press Enter to accept or Escape to dismiss it (act with a press step).`) : undefined;
+  return tab.dialog ? new SideError(`A ${tab.dialog.type} dialog is open (${JSON.stringify(tab.hidden?.redact(tab.dialog.message) ?? tab.dialog.message).slice(0, 160)}) – press Enter to accept or Escape to dismiss it (act with a press step).`) : undefined;
 }
 
 function origin(url: string): string | undefined {
@@ -109,7 +109,10 @@ export async function screenshot(tab: SideTab, call: SideBrowserCall, fromBitmap
 export async function pageText(tab: SideTab): Promise<string> {
   const dialog = dialogError(tab);
   if (dialog) throw dialog;
-  const text = await tab.cdp.inWorld<string>(`__wfSide.text(${SIDE_TEXT_MAX + 1})`);
+  let raw: string;
+  try { raw = await tab.cdp.inWorld<string>('__wfSide.text()'); }
+  catch { throw new SideError('The page text could not be read. Wait for the page to finish loading.'); }
+  const text = tab.hidden.redact(raw ?? '');
   if (!text?.trim()) return '(The page shows no text.)';
   return text.length > SIDE_TEXT_MAX ? `${text.slice(0, SIDE_TEXT_MAX - 80)}\n… (the text is longer – cut at ${SIDE_TEXT_MAX} characters)` : text;
 }
