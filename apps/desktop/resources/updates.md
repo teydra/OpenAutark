@@ -22,6 +22,9 @@ Limits: these masks protect against accidental disclosure, not arbitrary page sc
 values that never reach a recognised field, values not observed before the field goes away, and transformed copies
 may still show. Engine-native file tools that do not pass through Autark's output redactor are not covered. The update
 does not rewrite old transcripts.
+Agent tools: a tool call no longer ends in "ECONNRESET: The socket connection was closed unexpectedly" when Autark is
+busy for a few seconds – such a call never ran. The tool connection on this PC now closes after every reply
+(`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
 
 ## 0.3.26
 
