@@ -16,7 +16,7 @@ import { agentMap, agentName, agents, tasks, todos, upsertById } from '../lib/st
 import { isPersonSession, peopleMap } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
 import { relative } from '../lib/format.ts';
-import { AGENT_STATUS_LABELS, effectiveStatus } from './model.ts';
+import { AGENT_STATUS_LABELS, effectiveStatus, PAUSES_AFTER_TURN } from './model.ts';
 import { AgentStatusAvatar, AiTag } from './parts.tsx';
 import { managerOf } from './people-model.ts';
 import { liveByAgent, spaces } from './org-state.ts';
@@ -62,7 +62,9 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   // B-054: Now = the run's task title, else its origin's label (a chat-free run: a mail, a routine…).
   const taskTitle = live?.taskId ? everyTask(tasks.value, todos.value).get(live.taskId)?.title : undefined; // a to-do in a quest too
   const working = live ? taskTitle ?? live.origin?.label : undefined;
-  const liveNote = live?.note || (agent.status !== 'idle' ? agent.statusNote : undefined);
+  // Paused: no step note and no older one – only that the running turn ends first.
+  const liveNote = agent.status === 'paused' ? (live ? PAUSES_AFTER_TURN : undefined)
+    : live?.note || (agent.status !== 'idle' ? agent.statusNote : undefined);
   const note = liveNote && liveNote !== working ? liveNote : undefined;
   const longInstructions = agent.instructions.length > 280;
   watchPcs();

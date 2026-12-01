@@ -126,7 +126,9 @@ export class TaskServiceImpl implements TaskService {
     let receiver = receiverOf(to, input.createdBy);
     if (receiver.kind === 'team') receiver = await pickOwner(this, { title: input.title, notes: input.notes ?? '', spaceId: input.spaceId }, input.createdBy, options.team);
     const owner = receiver.kind === 'agent' ? { assigneeKind: 'agent' as const, assigneeId: receiver.id } : { assigneeKind: 'human' as const, ...(receiver.kind === 'human' && receiver.id ? { assigneeId: receiver.id } : {}) };
-    const view = this.create({ ...input, ...owner }, options);
+    const waits = receiver.kind === 'human' && receiver.why && !input.waitingOn // "team" found only paused agents: it says so
+      ? { waitingOn: { on: 'who' as const, who: receiver.id ?? HUMAN_ID, why: receiver.why } } : {};
+    const view = this.create({ ...input, ...owner, ...waits }, options);
     if (receiver.kind === 'agent' && options.route) setTaskRoute(this.s.db, receiver.id, view.id, { ...options.route, reason: `given by ${nameOf(this.s, input.createdBy)}`, at: this.s.clock.now() });
     return view;
   }

@@ -38,6 +38,25 @@ test('agents.update: the status can be set to paused and back to idle – nothin
   } finally { f.cleanup(); }
 });
 
+test('a pause during a turn drops the step note, so none stands after the turn; a Resume drops one stored with the pause', async () => {
+  const f = coreFixture({ watch: fakeWatch().watch });
+  try {
+    const tom = f.org.create({ name: 'Tom', instructions: 'A.', createdBy: 'human' });
+    const ctx = { services: { org: f.org, db: f.db, clock: f.time } } as unknown as HandlerContext;
+    f.org.setStatus(tom.id, 'working', 'Running Start-Sleep -Seconds 60');
+
+    const paused = updateAgent({ id: tom.id, patch: { status: 'paused' } }, ctx, 'human');
+    assert.equal(paused.statusNote, undefined);
+    assert.equal(f.org.require(tom.id).statusNote, undefined);
+
+    f.org.setStatus(tom.id, 'paused', 'Running an older step'); // as a pause of 0.3.25 left it
+    assert.equal(updateAgent({ id: tom.id, patch: { status: 'idle' } }, ctx, 'human').statusNote, undefined);
+
+    f.org.setStatus(tom.id, 'waiting', 'waiting for upload');
+    assert.equal(updateAgent({ id: tom.id, patch: { role: 'Writer' } }, ctx, 'human').statusNote, 'waiting for upload', 'another edit keeps the note');
+  } finally { f.cleanup(); }
+});
+
 test('Resume: the wakes a paused agent kept start by themselves; a Resume during a turn keeps the agent working', async () => {
   const h = setup();
   h.org.add(agent('ag_tom', 'Tom'));

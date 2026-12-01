@@ -7,7 +7,8 @@
 //   archived, else its next active manager, else a manager agent of its space, else a company-wide manager; a task of
 //   the archived agent's 1:1 goes to the successor's own 1:1 with that partner. With no manager left a task waits on the
 //   person;
-// - the responsible manager owns work "team" could not place (tasks/give.ts pickOwner);
+// - the responsible manager owns work "team" could not place, and a running stand-in while it is paused
+//   (tasks/give.ts pickOwner);
 // - a person's Stop pauses the work on a task (waiting on them: "Paused by you"); their line in its chat, Resume, or
 //   giving it on ends the pause; a line of the person or colleague a task waits on opens it (onPersonLine). The person
 //   ending or removing a task stops a turn still running on it.
@@ -69,15 +70,30 @@ export function successorFor(org: OrgView, agentId: string): Agent | undefined {
 /**
  * Who picks up team work in a chat without a lead (e.g. the hidden To-do chat): the manager
  * the successor ranking prefers for that space (top-level first), else a secretary, else the
- * oldest top-level agent, else any active agent. Undefined only when there is no agent at all.
+ * oldest top-level agent, else any active agent. Undefined only when there is no agent at all
+ * that `usable` lets through.
  */
-export function responsibleManager(org: OrgView, spaceId?: string): Agent | undefined {
-  const manager = rankedManagers(org, spaceId, undefined, !spaceId)[0];
+export function responsibleManager(org: OrgView, spaceId?: string, usable: (agent: Agent) => boolean = () => true): Agent | undefined {
+  const manager = rankedManagers(org, spaceId, undefined, !spaceId).find(usable);
   if (manager) return manager;
   const rank = (agent: Agent) => (agent.mode === 'secretary' || agent.template === 'secretary' ? 0 : 1) * 2 + (org.managers(agent.id).length ? 1 : 0);
   return org.list()
-    .filter(agent => !agent.archivedAt)
+    .filter(agent => !agent.archivedAt && usable(agent))
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
+}
+
+/** A paused agent starts no turn: work given to it would stand until the person resumes it. */
+export const isRunnable = (agent: Agent): boolean => !agent.archivedAt && agent.status !== 'paused';
+
+/**
+ * Who stands in while the responsible one is paused (01.12.2026: its team work went to it all the same): the next
+ * manager that runs, else a free agent, else a busy one – among those `may` lets through, never a paused one.
+ */
+export function standInFor(org: OrgView, spaceId: string | undefined, may: (agent: Agent) => boolean): Agent | undefined {
+  const runs = (agent: Agent) => isRunnable(agent) && may(agent);
+  const free = (agent: Agent) => agent.status === 'idle' || agent.status === 'waiting';
+  return responsibleManager(org, spaceId, agent => runs(agent) && (isManager(agent) || free(agent)))
+    ?? responsibleManager(org, spaceId, runs);
 }
 
 /**

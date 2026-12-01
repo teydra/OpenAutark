@@ -3,10 +3,11 @@
 //  - receiverOf: who a word names – "me", "team", an agent (id or name), the person (human, their name) or a colleague;
 //  - pickOwner ("team"): Autark picks one owner now – one cheap decision among the active agents and the colleagues the
 //    giver may give to (a colleague: only agents they work with), each with role, open work and whether it is free right
-//    now (Stanislaus 17.11.2026 "welche Mitarbeiter sind gerade aktiv und welcher passt"); a paused agent is no choice –
-//    its work would stand until the person resumes it; unsure, no model or
-//    fewer than two → the responsible manager; no agent at all → the giver keeps it (an agent or a colleague) or it
-//    lands on the person's own list;
+//    now (Stanislaus 17.11.2026 "welche Mitarbeiter sind gerade aktiv und welcher passt"); a paused agent never gets it,
+//    not by the pick and not by a fallback – its work would stand until the person resumes it; unsure, no model or
+//    fewer than two → the responsible manager, or its running stand-in while it is paused (owners.ts standInFor); no
+//    agent at all → the giver keeps it (an agent or a colleague) or it lands on the person's own list – there it waits
+//    and says so when paused agents are why (ALL_PAUSED_REASON; giving it on ends that wait);
 //  - giveTask: the colleague rules (people/task-rules.ts) and the chat it lives in, the owner, "given by", its last move,
 //    the giver's note as "From <name>: …", the effort the work needs, a quiet line in its chat, the receiver
 //    told at once (tell);
@@ -17,21 +18,21 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { ALL_PAUSED_REASON, isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { moveTaskChat, responsibleManager, routeOwner, stopRuns } from './owners.ts';
+import { isRunnable, moveTaskChat, responsibleManager, routeOwner, standInFor, stopRuns } from './owners.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { SURE_CONFIDENCE } from '../decision/service.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
 import { recordChange } from './changes.ts';
 import '../contracts/people.ts';
 
-/** Who receives work: an agent, the owner (no id) or a colleague (per_…), or "team" before the pick. */
-export type Receiver = { kind: 'agent'; id: string } | { kind: 'human'; id?: string } | { kind: 'team'; team?: string };
+/** Who receives work: an agent, the owner (no id) or a colleague (per_…; `why`: it waits there), or "team" before the pick. */
+export type Receiver = { kind: 'agent'; id: string } | { kind: 'human'; id?: string; why?: string } | { kind: 'team'; team?: string };
 
 const SELF = new Set(['me', 'self', 'myself']);
 const PICK_TIMEOUT_MS = 20_000;
@@ -77,7 +78,7 @@ const NOW: Partial<Record<Agent['status'], string>> = { working: 'busy right now
 function candidates(t: TaskServiceImpl, by: string, team?: string): Array<{ id: string; label: string }> {
   const s = t.s;
   const fold = (text: string) => text.trim().toLowerCase();
-  const agents = (s.org?.list() ?? []).filter((agent) => agent.archivedAt === undefined && agent.status !== 'paused' && agent.id !== by && (!team || fold(agent.team ?? '') === fold(team)) && mayGiveTo(t, by, agent.id));
+  const agents = (s.org?.list() ?? []).filter((agent) => isRunnable(agent) && agent.id !== by && (!team || fold(agent.team ?? '') === fold(team)) && mayGiveTo(t, by, agent.id));
   const people = team ? [] : (s.people?.list?.() ?? []).filter((person) => person.id !== by && !person.owner && person.status !== 'revoked' && (() => {
     try { checkMayGive(s, by, { kind: 'human', id: person.id }, undefined); return true; } catch { return false; }
   })());
@@ -88,22 +89,36 @@ function candidates(t: TaskServiceImpl, by: string, team?: string): Array<{ id: 
   ];
 }
 
+/** Whether agent `id` can start work now (without an org: unknown, so yes). */
+function runnable(t: TaskServiceImpl, id: string): boolean {
+  const agent = t.s.org?.get(id);
+  return !t.s.org || (agent !== undefined && isRunnable(agent));
+}
+
+/** Where no agent takes it: a person's list – waiting there, and saying so, when paused agents are why. */
+function heldBy(t: TaskServiceImpl, by: string, person?: string): Receiver {
+  const paused = (t.s.org?.list() ?? []).some((agent) => !agent.archivedAt && agent.status === 'paused' && mayGiveTo(t, by, agent.id));
+  return { kind: 'human', ...(person ? { id: person } : {}), ...(paused ? { why: ALL_PAUSED_REASON } : {}) };
+}
+
 /**
  * "team": the one owner Autark picks now (see the header). `team` (the composer's team label) narrows it to that
- * team's agents. Never undefined: the responsible manager, else the giver (an agent), else the person.
+ * team's agents. Never undefined and never a paused agent: the responsible manager or its stand-in, else the giver
+ * (an agent), else the person.
  */
 export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'>, by: string, team?: string): Promise<Receiver> {
   const s = t.s;
   const fallback = (): Receiver => {
-    const found = s.org ? responsibleManager(s.org, task.spaceId) : undefined;
+    const usual = s.org ? responsibleManager(s.org, task.spaceId) : undefined;
+    const found = usual && !isRunnable(usual) ? standInFor(s.org!, task.spaceId, (agent) => agent.id !== by && mayGiveTo(t, by, agent.id)) : usual;
     const manager = found && mayGiveTo(t, by, found.id) ? found : undefined;
     if (isPersonId(by) && !manager) { // a colleague: an agent they work with, else they keep it
-      const agent = options.find((option) => !isPersonId(option.id));
-      return agent ? { kind: 'agent', id: agent.id } : { kind: 'human', id: by };
+      const agent = options.find((option) => !isPersonId(option.id) && runnable(t, option.id));
+      return agent ? { kind: 'agent', id: agent.id } : heldBy(t, by, by);
     }
     if (manager && manager.id !== by) return { kind: 'agent', id: manager.id };
-    if (!isHumanActor(by) && by !== SYSTEM_ID && s.org?.get(by)) return { kind: 'agent', id: by };
-    return manager ? { kind: 'agent', id: manager.id } : { kind: 'human' };
+    if (!isHumanActor(by) && by !== SYSTEM_ID && s.org?.get(by) && runnable(t, by)) return { kind: 'agent', id: by };
+    return heldBy(t, by);
   };
   const options = candidates(t, by, team);
   if (team && options.length === 1) return receiverOf(options[0].id, by);
@@ -118,7 +133,8 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
       context: `Task: ${excerpt(task.title, 200)}${task.notes.trim() ? `\n${excerpt(task.notes, NOTES_CHARS)}` : ''}`,
     });
     const picked = result.choice && result.confidence >= SURE_CONFIDENCE ? options.find((option) => option.label === result.choice!.trim()) : undefined;
-    return picked ? receiverOf(picked.id, by) : fallback();
+    // paused while the model decided: no longer a choice
+    return picked && (isPersonId(picked.id) || runnable(t, picked.id)) ? receiverOf(picked.id, by) : fallback();
   } catch (error) {
     s.log?.warn('picking a task owner failed', { error: String(error) });
     return fallback();
@@ -157,7 +173,8 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     draft.assigneeKind = to.kind;
     if (to.kind === 'human' && !to.id) delete draft.assigneeId; else draft.assigneeId = receiver;
     draft.assignedBy = by;
-    if (isPaused(draft)) { draft.status = 'open'; delete draft.waitingOn; } // giving paused work moves it on
+    if (isPaused(draft) || draft.waitingOn?.why === ALL_PAUSED_REASON) { draft.status = 'open'; delete draft.waitingOn; } // giving paused work moves it on
+    if (to.kind === 'human' && to.why && draft.status === 'open') { draft.status = 'waiting'; draft.waitingOn = { on: 'who', who: receiver, why: to.why, since: now }; }
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
@@ -196,7 +213,8 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
     return;
   }
   if (owner === by) return; // the person's own to-do
-  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(task.notes, 160), taskId: task.id, conversationId: task.conversationId });
+  const body = task.waitingOn?.why === ALL_PAUSED_REASON ? ALL_PAUSED_REASON : excerpt(task.notes, 160);
+  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body, taskId: task.id, conversationId: task.conversationId });
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

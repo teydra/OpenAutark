@@ -14,7 +14,7 @@ import { WHEN_PROPERTY } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
-import { UNFINISHED, type Task, type TaskView } from '../../../shared/model/tasks.ts';
+import { ALL_PAUSED_REASON, UNFINISHED, type Task, type TaskView } from '../../../shared/model/tasks.ts';
 import { isTaskThread } from '../../../shared/model/chat.ts';
 import { findTimes, wallOf } from '../../../shared/text/when.ts';
 import { nameOf } from '../../tasks/give.ts';
@@ -168,7 +168,8 @@ export function answer(ctx: ToolContext, task: Task, extra: Record<string, unkno
   const owner = ownerOf(task);
   return {
     ok: true, taskId: task.id, kind: task.kind, owner: owner === ctx.agent.id ? 'me' : `${nameOf(ctx.services, owner)} (${owner})`, status: task.status,
-    ...(task.parentId ? { quest: task.parentId } : {}), ...extra,
+    ...(task.parentId ? { quest: task.parentId } : {}),
+    ...(task.waitingOn?.why === ALL_PAUSED_REASON ? { waiting: ALL_PAUSED_REASON } : {}), ...extra,
   };
 }
 

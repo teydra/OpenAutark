@@ -64,6 +64,9 @@ export function patchedAgent(agent: Agent, patch: Partial<Agent>, rules: PatchRu
   if (has('status')) {
     if (!STATUSES.includes(patch.status as AgentStatus)) throw new WorkforceError('bad_request', 'Invalid agent status.');
     next.status = patch.status as AgentStatus;
+    // A pause or a Resume ends what the agent last noted about a turn: nothing writes over a pause
+    // (agents/dispatch-live.ts), so the note from before it would stay standing after that turn ended.
+    if ((next.status === 'paused') !== (agent.status === 'paused') && !has('statusNote')) next.statusNote = undefined;
   }
   if (has('spaceId')) {
     next.spaceId = cleared('spaceId') ? undefined : patch.spaceId;

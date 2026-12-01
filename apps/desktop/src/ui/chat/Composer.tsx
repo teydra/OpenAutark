@@ -36,6 +36,7 @@ import { ComposerAttachments } from './Attachments.tsx';
 import { SecretAttachments } from './SecretAttachments.tsx';
 import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
+import { PausedHint } from './PausedHint.tsx';
 import { draftFor, flushDraft, setReply, updateDraft } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, pendingSends, removePending } from './pending-sends.ts';
@@ -294,6 +295,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
 
   return (
     <div class={`composer-area${props.slim ? ' slim' : ''}`}>
+      <PausedHint chat={chat} />
       <div class={`composer${dragOver ? ' drag-over' : ''}${level === 'important' ? ' important' : ''}${scheduling ? ' scheduling' : ''}`}
         onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); setDragOver(true); } }}
         onDragLeave={() => setDragOver(false)} onDrop={onDrop}>

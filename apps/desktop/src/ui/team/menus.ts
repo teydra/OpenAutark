@@ -25,6 +25,8 @@ import { pushToast, toastError } from '../lib/toasts.ts';
 import { directReachable, messageMember, openDirect } from '../chat/direct.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
 import { personDialog } from './person-dialogs.tsx';
+import { pauseNotice } from './model.ts';
+import { liveByAgent } from './org-state.ts';
 import { duplicateRequest, reportsToRequest, setUpWithAi } from './set-up-with-ai.ts';
 
 /** The agent whose own browser the agent page shows instead of its profile (set by "Browser"). */
@@ -69,9 +71,14 @@ async function restoreAgent(agent: Agent): Promise<void> {
   try { upsertById(agents, await rpc.call('agents.restore', { id: agent.id })); } catch (error) { toastError(error, 'Could not restore'); }
 }
 
-/** Pause / Resume: agents.update's status 'paused' / 'idle' – a paused agent starts no turn, its wakes wait until Resume. */
+/** Pause / Resume: agents.update's status 'paused' / 'idle' – a paused agent starts no turn, its wakes wait until Resume. A toast confirms it. */
 async function setPaused(agent: Agent, paused: boolean): Promise<void> {
-  try { upsertById(agents, await rpc.call('agents.update', { id: agent.id, patch: { status: paused ? 'paused' : 'idle' } })); } catch (error) { toastError(error, paused ? 'Could not pause' : 'Could not resume'); }
+  try {
+    upsertById(agents, await rpc.call('agents.update', { id: agent.id, patch: { status: paused ? 'paused' : 'idle' } }));
+    pushToast(pauseNotice(agent.name, paused, liveByAgent.value.has(agent.id)));
+  } catch (error) {
+    toastError(error, paused ? 'Could not pause' : 'Could not resume');
+  }
 }
 
 export function agentMenu(agent: Agent): MenuSection[] {

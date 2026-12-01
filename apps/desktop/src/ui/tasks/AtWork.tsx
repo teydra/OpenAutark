@@ -2,14 +2,15 @@
 // R2.9: work the person gave on shows here too): one line, closed by default – how many open to-dos the agents, the
 // colleagues and the team have in how many quests, how many run now, whose note comes next. Open: per quest (a click on
 // its name opens the quest) who is on what – running now, what it waits on and since when, "after …" for a to-do in
-// order, what it finished today – and the next note an agent left itself about the quest. An agent's "All tasks"
+// order, what it finished today (an open line of a paused agent says so) – and the next note an agent left itself about the quest. An agent's "All tasks"
 // (?owner=) opens it narrowed to that agent, with a × to show everyone again.
 // Owns: the bar, the open list and how a doer is named. Never: the selection rules (page-model.ts) or any call.
 
 import type { Schedule, Task } from '../../shared/model/tasks.ts';
 import { dayZone } from '../lib/day-store.ts';
-import { agentName } from '../lib/store.ts';
+import { agentMap, agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
+import { pausedWorkState } from '../team/model.ts';
 import { soonestNote, workSummary, type WorkGroup } from './page-model.ts';
 import { clearOwner, openDetail, toggle, workOpen, type PageScope } from './page-state.ts';
 import { planProgress } from '../../shared/model/task-plan.ts';
@@ -32,6 +33,13 @@ function stateOf(line: WorkGroup['lines'][number], index: ReadonlyMap<string, Ta
   const before = (task.dependsOn ?? []).map((id) => index.get(id)).find((other) => other && other.status !== 'done' && other.status !== 'dropped');
   if (before) return `after ${before.title}`;
   return 'open';
+}
+
+/** The state as shown: an open line of a paused agent says that it is paused. */
+function shownState(line: WorkGroup['lines'][number], index: ReadonlyMap<string, Task>, now: number): string {
+  const state = stateOf(line, index, now);
+  const paused = agentMap.value.get(line.who)?.status === 'paused' && line.task.status !== 'done' && line.task.status !== 'dropped';
+  return paused ? pausedWorkState(state, line.running) : state;
 }
 
 /** A line's checklist ("☑ 1/3"), when it was created and – while it is stuck – since when (Mika's S9 review 27.11.2026). */
@@ -82,7 +90,7 @@ export function AtWork(props: { scope: PageScope; groups: WorkGroup[]; schedules
                   <span class="ai-who">{doerName(line.who)}</span>
                   <span class="ai-what">
                     <span class="ai-title">{line.task.title}</span>
-                    <span class="ai-state">{line.running && <span class="ai-live on" aria-hidden="true" />}{stateOf(line, props.index, now)}</span>
+                    <span class="ai-state">{line.running && <span class="ai-live on" aria-hidden="true" />}{shownState(line, props.index, now)}</span>
                     <LineAge task={line.task} now={now} />
                   </span>
                 </button>

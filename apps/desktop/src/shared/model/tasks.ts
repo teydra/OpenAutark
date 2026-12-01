@@ -192,6 +192,9 @@ export function everyTask(...lists: ReadonlyArray<readonly TaskView[]>): Map<str
 /** The wait a person's Stop leaves: "Paused by you" – nothing runs on it until they or its owner move it on. */
 export const PAUSED_REASON = 'Paused by you';
 
+/** Why "team" work waits on a person: every agent it could go to is paused (tasks/give.ts pickOwner). */
+export const ALL_PAUSED_REASON = 'All agents are paused. Resume one, then give it this task.';
+
 export function isPaused(task: Pick<Task, 'status' | 'waitingOn'>): boolean {
   return task.status === 'waiting' && task.waitingOn?.on === 'who' && task.waitingOn.why === PAUSED_REASON;
 }

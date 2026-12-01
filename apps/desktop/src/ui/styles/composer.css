@@ -8,6 +8,9 @@
 .composer-area { /* the message column's axis and width (chat.css .message-column, .composer-area) */
   position: relative; flex: none; margin-bottom: 18px; container: composer / inline-size;
 }
+/* the 1:1 with a paused agent (PausedHint.tsx): one quiet line over the field, the grey dot of its paused avatar */
+.paused-hint { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0 12px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.paused-hint::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .composer {
   position: relative; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-composer);
   background: var(--surface); box-shadow: var(--shadow-composer); transition: border-color .12s;

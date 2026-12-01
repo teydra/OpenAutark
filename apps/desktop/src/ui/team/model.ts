@@ -139,8 +139,32 @@ export function effectiveStatus(agent: Pick<Agent, 'status'>, live: AgentActivit
   return live ? 'working' : agent.status;
 }
 
-/** The one-line status under an agent's name: live note, else status note, else role. */
+/** Beside a paused agent whose turn still runs: the turn is not cancelled, the pause holds from its end on. */
+export const PAUSES_AFTER_TURN = 'Pauses after this turn';
+
+/** What the Pause / Resume switch says once it worked (menus.ts); `running`: a turn of the agent still runs. */
+export function pauseNotice(name: string, paused: boolean, running: boolean): { title: string; body: string } {
+  if (!paused) return { title: `${name} resumed`, body: 'Waiting work can start again.' };
+  return { title: `${name} paused`, body: running ? PAUSES_AFTER_TURN : 'No new turns until you resume.' };
+}
+
+/** The line above the composer in the person's 1:1 with a paused agent (chat/PausedHint.tsx). */
+export function pausedChatLine(name: string, running: boolean): string {
+  return running ? `${name} pauses after this turn.` : `${name} is paused – replies after Resume.`;
+}
+
+/** The state of an open to-do under "At work" while its agent is paused (tasks/AtWork.tsx). */
+export function pausedWorkState(state: string, running: boolean): string {
+  if (running) return `${state} · pauses after this turn`;
+  return state === 'open' ? 'agent paused' : `${state} · agent paused`;
+}
+
+/**
+ * The one-line status under an agent's name: live note, else status note, else role. A paused agent says so – or that
+ * its running turn ends first; a note from before the pause is never shown.
+ */
 export function agentStatusLine(agent: Pick<Agent, 'status' | 'statusNote' | 'role'>, live: AgentActivity | undefined): string {
+  if (agent.status === 'paused') return live ? PAUSES_AFTER_TURN : AGENT_STATUS_LABELS.paused;
   if (live?.note) return live.note;
   if (live) return AGENT_STATUS_LABELS.working;
   if (agent.statusNote && agent.status !== 'idle') return agent.statusNote;
