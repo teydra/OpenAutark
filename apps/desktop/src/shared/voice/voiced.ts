@@ -10,7 +10,13 @@
 // VOICE_LOUD outright; a piece with VOICE_MIN_MS of such frames holds voice. Steady noise, hum and digital silence
 // have no frame that rises over their own floor, a tap is shorter than VOICE_MIN_MS; quiet speech over room noise
 // (0.008 over 0.004, the take-pieces.ts case) rises by more than the ratio and stays voice.
-// Owns: that rule. Never: decides what was said, or touches audio a person keeps (attachments keep every piece).
+// 01.12.2026 (a call test on a phone: twice a sentence stood in the chat as the person's words while nobody spoke):
+// that rule asks only whether the sound rose, and a rustle, a bump or keys rise too. A line of a call is sent as it
+// is – nobody reads it first – so it must also hold speech: CALL_MIN_PITCHED_MS of voiced frames with a pitch (the
+// period of a voice's vowels, found by the YIN difference function between PITCH_MIN_HZ and PITCH_MAX_HZ), which
+// broadband noise has not. CALL_LOUD_MS of loud audio goes through without one (a whisper close to the microphone).
+// The call's rule holds in the page (ui/chat/composer/conversation-audio.ts) and the runtime (voice/transcribe.ts).
+// Owns: these rules. Never: decides what was said, or touches audio a person keeps (attachments keep every piece).
 
 import { parseWav } from './wav.ts';
 
@@ -27,8 +33,29 @@ export const VOICE_LOUD = 0.05;
 /** A piece holds voice from this much voiced audio on (a tap on the screen is shorter, the shortest word is longer). */
 export const VOICE_MIN_MS = 160;
 
-/** The voiced milliseconds of mono samples in [-1, 1] at `rate` (see the header). */
-export function voicedMs(samples: ArrayLike<number>, rate: number): number {
+/** The pitch of a speaking voice lies between these (a deep voice, a child's). */
+export const PITCH_MIN_HZ = 70;
+export const PITCH_MAX_HZ = 400;
+/** A frame has a pitch when YIN's normalized difference falls below this at one period (a voice 0.01–0.3, broadband noise above 0.6). */
+export const PITCH_MAX_DIP = 0.3;
+/** A call line holds speech from this much pitched audio on (three frames; a short "yes" has more). */
+export const CALL_MIN_PITCHED_MS = 96;
+/** … or from this much loud audio, pitched or not. */
+export const CALL_LOUD_MS = 480;
+/** A frame of speech spoken at the microphone is at least this loud (RMS, about −38 dBFS); a far voice is not. */
+export const CLEAR_LEVEL = 0.012;
+
+interface Frames {
+  /** Samples per frame. */
+  size: number;
+  /** The high-passed samples. */
+  filtered: Float32Array;
+  /** Each frame's start, whether it is voice, and its RMS as recorded. */
+  list: Array<{ start: number; voiced: boolean; raw: number }>;
+}
+
+/** The piece in frames, each marked by the voice rule (see the header). */
+function framesOf(samples: ArrayLike<number>, rate: number): Frames {
   const frame = Math.max(1, Math.round(rate * VOICE_FRAME_MS / 1000));
   const filtered = highPass(samples, rate);
   const levels: number[] = [];
@@ -40,12 +67,51 @@ export function voicedMs(samples: ArrayLike<number>, rate: number): number {
     levels.push(Math.sqrt(sum / frame));
     raw.push(Math.sqrt(rawSum / frame));
   }
-  if (!levels.length) return 0;
-  const floor = [...levels].sort((a, b) => a - b)[Math.floor((levels.length - 1) * 0.2)];
+  const floor = [...levels].sort((a, b) => a - b)[Math.floor((levels.length - 1) * 0.2)] ?? 0;
   const bar = Math.max(VOICE_MIN_LEVEL, floor * VOICE_FLOOR_RATIO);
   // loud audio is heard whatever it is (never lose a word to the filter); the ratio is measured above the rumble
-  const voiced = levels.filter((level, index) => raw[index] >= VOICE_LOUD || level >= bar).length;
-  return voiced * frame * 1000 / rate;
+  return { size: frame, filtered, list: levels.map((level, index) => ({ start: index * frame, voiced: raw[index] >= VOICE_LOUD || level >= bar, raw: raw[index] })) };
+}
+
+/** The voiced milliseconds of mono samples in [-1, 1] at `rate` (see the header). */
+export function voicedMs(samples: ArrayLike<number>, rate: number): number {
+  const { size, list } = framesOf(samples, rate);
+  return list.filter((frame) => frame.voiced).length * size * 1000 / rate;
+}
+
+/** Whether a line of a call holds speech: voice, and of it enough with a pitch – or enough that is loud (see the header). */
+export function holdsCallSpeech(samples: ArrayLike<number>, rate: number): boolean {
+  const { size, filtered, list } = framesOf(samples, rate);
+  const frameMs = size * 1000 / rate;
+  const voiced = list.filter((frame) => frame.voiced);
+  if (voiced.length * frameMs < VOICE_MIN_MS) return false;
+  if (voiced.filter((frame) => frame.raw >= VOICE_LOUD).length * frameMs >= CALL_LOUD_MS) return true;
+  let pitched = 0;
+  return voiced.some((frame) => hasPitch(filtered, frame.start, size, rate) && ++pitched * frameMs >= CALL_MIN_PITCHED_MS);
+}
+
+/** The milliseconds of speech spoken at the microphone: voiced frames with a pitch that reach CLEAR_LEVEL. */
+export function clearSpeechMs(samples: ArrayLike<number>, rate: number): number {
+  const { size, filtered, list } = framesOf(samples, rate);
+  return list.filter((frame) => frame.voiced && frame.raw >= CLEAR_LEVEL && hasPitch(filtered, frame.start, size, rate)).length * size * 1000 / rate;
+}
+
+/**
+ * Whether the frame repeats itself after one period of a voice (YIN: the squared difference to the frame shifted by a
+ * lag, divided by its mean over all shorter lags, dips below PITCH_MAX_DIP). Noise has no such lag.
+ */
+function hasPitch(samples: Float32Array, start: number, size: number, rate: number): boolean {
+  const shortest = Math.floor(rate / PITCH_MAX_HZ);
+  const longest = Math.min(Math.ceil(rate / PITCH_MIN_HZ), size >> 1);
+  const window = size - longest;
+  let before = 0; // the differences of all lags so far
+  for (let lag = 1; lag <= longest; lag++) {
+    let difference = 0;
+    for (let index = start; index < start + window; index++) { const d = samples[index] - samples[index + lag]; difference += d * d; }
+    before += difference;
+    if (lag >= shortest && difference * lag < PITCH_MAX_DIP * before) return true;
+  }
+  return false;
 }
 
 /** Rumble below speech (traffic, a desk, wind) rises and falls by itself: two one-pole high-passes at VOICE_HIGH_PASS_HZ take it out. */
@@ -83,12 +149,30 @@ export function pcmHasVoice(chunks: Uint8Array | readonly Uint8Array[], rate = 1
   return voicedMs(pcm16Samples(chunks), rate) >= VOICE_MIN_MS;
 }
 
-/** Whether a WAV file holds voice; undefined when it is no WAV this can read (then nobody knows: hear it). */
-export function wavHasVoice(bytes: Uint8Array): boolean | undefined {
+/**
+ * Whether a WAV file holds voice – for a line of a call (`call`): speech; undefined when it is no WAV this can read
+ * (then nobody knows: hear it).
+ */
+export function wavHasVoice(bytes: Uint8Array, call = false): boolean | undefined {
   try {
     const audio = parseWav(bytes);
-    return voicedMs(audio.samples, audio.sampleRate) >= VOICE_MIN_MS;
+    return call ? holdsCallSpeech(audio.samples, audio.sampleRate) : voicedMs(audio.samples, audio.sampleRate) >= VOICE_MIN_MS;
   } catch {
     return undefined;
   }
+}
+
+/** The milliseconds of clear speech in a WAV file (clearSpeechMs); undefined when it is no WAV this can read. */
+export function wavClearSpeechMs(bytes: Uint8Array): number | undefined {
+  try {
+    const audio = parseWav(bytes);
+    return clearSpeechMs(audio.samples, audio.sampleRate);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether 16 kHz PCM16 LE audio, a line of a call, holds speech. */
+export function pcmHoldsCallSpeech(chunks: Uint8Array | readonly Uint8Array[], rate = 16_000): boolean {
+  return holdsCallSpeech(pcm16Samples(chunks), rate);
 }

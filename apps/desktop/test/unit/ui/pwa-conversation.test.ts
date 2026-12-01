@@ -127,8 +127,8 @@ test('one utterance: microphone first, then record → upload → voice.transcri
 test('the reply is read aloud; its sound and tail are not taken for the person (echo guard), then listening again', async () => {
   const f = setup();
   await f.conversation.start('ch_1');
-  f.samples(loud, 1100);
-  f.samples(silent, 2400);
+  f.samples(loud, 1300); // a short word: below 160 ms of voice a take is none (voiced.ts)
+  f.samples(silent, 2600);
   await tick();
   f.reply('ch_1', 'Sure, **tomorrow** at ten.');
   assert.deepEqual(f.speaking.map((entry) => entry.text), ['Sure, tomorrow at ten.']);
@@ -202,8 +202,8 @@ test('it never starts what cannot work: no microphone API, a chat that does not 
 test('a failed upload ends the conversation with its error; stopping while the microphone opens starts nothing', async () => {
   const failing = setup({ uploadFails: true });
   await failing.conversation.start('ch_1');
-  failing.samples(loud, 1100);
-  failing.samples(silent, 2400);
+  failing.samples(loud, 1300); // a short word: below 160 ms of voice a take is none (voiced.ts)
+  failing.samples(silent, 2600);
   await tick();
   assert.equal(failing.conversation.active, false);
   assert.equal(failing.errors.at(-1), 'Upload failed: the connection dropped.');
@@ -266,8 +266,8 @@ test('a second tap while the microphone opens joins the first: one microphone, o
   assert.equal(f.conversation.active, true);
   assert.equal(f.log.filter((entry) => entry === 'microphone').length, 1);
   assert.equal(f.log.filter((entry) => entry === 'hold chat:ch_1').length, 1, 'one session holds the topic');
-  f.samples(loud, 1100);
-  f.samples(silent, 2400);
+  f.samples(loud, 1300); // a short word: below 160 ms of voice a take is none (voiced.ts)
+  f.samples(silent, 2600);
   await tick();
   assert.equal(uploads(f.log), 1, 'the microphone hears the person');
   f.conversation.stop();

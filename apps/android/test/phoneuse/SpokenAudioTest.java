@@ -65,6 +65,9 @@ public final class SpokenAudioTest {
         Map<String, Object> next = SpokenAudio.transcribe("f2", "de", long_, "ch_1");
         check(((String) next.get("before")).length() == SpokenAudio.BEFORE_MAX && ((String) next.get("before")).endsWith(" end"), "the text before, its last 2000 chars");
         check("ch_1".equals(next.get("chatId")), "the call's chat as context");
+        Map<String, Object> line = SpokenAudio.callLine("f3", "de", "ch_1");
+        check(line.equals(map("fileId", "f3", "language", "de", "chatId", "ch_1", "live", true)), "a call's line goes as live: the PC takes it only when it holds speech: " + line);
+        check(!first.containsKey("live") && !next.containsKey("live"), "a dictation does not");
         check("Wie geht es dir?".equals(SpokenAudio.text(map("text", " Wie geht es dir? ", "by", "plan"))), "the text of the answer");
         check("".equals(SpokenAudio.text(null)) && "".equals(SpokenAudio.text(map("text", 3))), "no text, nothing");
         check("wir testen das".equals(SpokenAudio.join("wir testen", "das")) && "das".equals(SpokenAudio.join("", "das")) && "wir".equals(SpokenAudio.join("wir", " ")), "pieces join");
