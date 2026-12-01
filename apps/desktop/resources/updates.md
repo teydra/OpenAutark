@@ -27,7 +27,10 @@ busy for a few seconds – such a call never ran. The tool connection on this PC
 (`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
 
 Session rebuild checks no longer look up every hidden tool call one at a time; a trim that cannot pay does not assemble
-the notice.
+the notice. The optional warm trim reads a long ledger on a separate read-only connection, so it no longer holds up
+the runtime at a turn's start; any write meanwhile drops that read and the trim waits for a later turn (`runtime.log`:
+"ledger trim deferred"). Cold turns after an hour's rest, a window overflow and an engine switch still read
+synchronously. No schema change, nothing to repair.
 
 ## 0.3.26
 
