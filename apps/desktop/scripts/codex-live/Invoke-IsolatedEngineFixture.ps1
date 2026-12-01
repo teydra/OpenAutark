@@ -1,6 +1,10 @@
 # The egress gate of the Codex live check (.github/workflows/codex-live-check.yml): runs one test script while the
 # runner's firewall blocks all outbound traffic – proven by the same public endpoint answering before and not after, with
 # loopback still reachable – and restores the firewall afterwards.
+# What this shows is no accidental outbound traffic: one public TCP endpoint measured, no effective outbound allow rule.
+# It is no isolation of an untrusted binary – the test runs with the rights that set the policy and could change it. The
+# official CLI is trusted not to; containment would need restricted process credentials and egress blocked outside the
+# machine, on a disposable worker.
 # Owns: the firewall change, its two controls, the restore. Never: runs outside a disposable GitHub-hosted Windows job
 # (it changes the machine's networking), downloads anything, or lets a test run that it could not isolate.
 [CmdletBinding()]

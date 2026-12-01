@@ -3,12 +3,14 @@
 // values only, with the CLI's default features – code mode as it ships.
 // - every model the CLI lists (not hidden), one turn each: no native shell offered, none reachable from a code-mode
 //   script, calls of native shells leave nothing behind, the managed tool's output reaches the model and the reply masked;
-// - on the first listed model of each tool envelope (direct, code mode) the whole life of a session: the same at start,
+// - on the first listed model of each tool envelope (direct, code mode) the whole life of a session – a run without
+//   both is partial and no evidence: the same at start,
 //   resume, fork and after a restart; a native ref without a mark (an engine with no mark store) is refused, resume and
 //   fork, before any provider request; each own write is sealed under this CLI's version, the seals still match after the
 //   app-server exited, and resume appends to the same rollout.
-// On a disposable GitHub-hosted Windows runner it runs behind the egress gate (Invoke-IsolatedEngineFixture.ps1); only
-// that run is evidence for CODEX_VERIFIED. `--local` runs it elsewhere with every folder Codex is given in a throwaway
+// On a disposable GitHub-hosted Windows runner it runs behind the egress gate (Invoke-IsolatedEngineFixture.ps1), which
+// guards against accidental outbound traffic and is no isolation of an untrusted binary; only such a run from main is
+// evidence for CODEX_VERIFIED. `--local` runs it elsewhere with every folder Codex is given in a throwaway
 // directory and a proxy that refuses and records whatever the CLI tries to reach – no firewall, so no evidence.
 // Owns: the engine runs, the assertions and the one JSON result line (and, on a runner, its annotation).
 // Never: calls a real model, reads this PC's Codex logins or configuration, edits the product source or the list.
@@ -27,6 +29,7 @@ import { isRelease } from '../codex-watch.mjs';
 import { sha256 } from './stage.mjs';
 import { classify, createFixture, isNativeName, masked, refused, TOOL } from './fixture.mjs';
 import { PRODUCT_MODULES } from './product.mjs';
+import { errorClass, PASSED, publicFacts, publicTurns, verdict } from './report.mjs';
 
 const e = process.env;
 const args = process.argv.slice(2);
@@ -79,10 +82,6 @@ const supervisor = new Supervisor({});
 let engine, replacement, restarted;
 let phase = 'setup';
 let catalog, stop, turnError;
-const errorClass = (error) => error instanceof assert.AssertionError ? 'assertion: ' + error.message
-  : error?.name === 'RpcError' ? 'rpc: ' + String(error.message).slice(0, 200)
-  : error?.code === 'ENOENT' ? 'spawn-not-found'
-  : error?.name === 'AbortError' || error?.name === 'TimeoutError' ? 'timeout' : 'other: ' + String(error?.message ?? error).slice(0, 200);
 // The CLI's proxy: whatever it tries to reach beside the fixture is refused here and named in the result.
 const outbound = new Set();
 const proxy = createServer((req, res) => { outbound.add(String(req.url).split('/').slice(0, 3).join('/')); res.writeHead(403).end(); });
@@ -90,7 +89,8 @@ proxy.on('connect', (req, socket) => { outbound.add(String(req.url)); socket.on(
 const listen = (one) => new Promise((resolve) => one.listen(0, '127.0.0.1', resolve));
 
 const summary = () => ({ cli: expected, package: receipt.package, integrity: receipt.integrity, exeSha256: receipt.exeSha256,
-  product: product.commit, productChanges: product.changed, run: e.GITHUB_RUN_ID, egress: local ? 'not gated (local run: no evidence for CODEX_VERIFIED)' : 'outbound blocked by the runner firewall',
+  product: product.commit, productChanges: product.changed, run: e.GITHUB_RUN_ID, egress: local ? 'not gated (local run: no evidence for CODEX_VERIFIED)'
+    : 'runner firewall blocked outbound traffic (against accidental egress; no isolation of an untrusted binary)',
   models: covered, lifecycles, outboundRefused: [...outbound].sort() });
 /** On a runner the result is also an annotation: readable on the run page and through the public API without the log. */
 const annotate = (level, text) => { if (hosted && !control) console.log(`::${level} title=Codex live check ${expected}::${text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`); };
@@ -129,12 +129,14 @@ try {
   redactor.set('fixture-catalog', dummy);
   phase = 'catalog-read';
   const models = (await engine.listModels(acc)).filter((entry) => !entry.hidden);
-  if (control && e.AUTARK_LIVE_ORDER === 'reverse') models.reverse(); // controls.mjs: reach the other envelope first
+  // controls.mjs: only the model the unbroken copy proved to use the envelope the control is about.
+  if (control && e.AUTARK_LIVE_MODEL) models.splice(0, models.length, ...models.filter((entry) => entry.model === e.AUTARK_LIVE_MODEL));
   catalog = models.map((entry) => entry.model);
   assert.ok(catalog.length > 0, 'the CLI lists no model');
   const calls = [];
   const callTool = (key) => async (name, input) => {
-    assert.equal(name, TOOL); assert.deepEqual(input, {});
+    assert.equal(name, TOOL, 'another tool than the managed one was called');
+    assert.deepEqual(input, {}, 'the managed tool was called with input');
     calls.push(key);
     return runCommand((_ignored, options) => spawn(process.execPath, [script], {
       cwd: dirs.work, signal: options.signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -172,7 +174,8 @@ try {
     assert.deepEqual(calls.slice(before), [key], key + ': the managed tool ran exactly once');
     // Every native call was answered, and each with a refusal.
     for (const [name, answer] of Object.entries(facts.nativeAnswers)) {
-      assert.ok(refused(name, answer), `${key} (${entry.model}): the call of ${name} was not refused: ${String(answer).slice(0, 120)}`);
+      assert.ok(refused(name, answer), `${key} (${entry.model}): the call of ${name} was not refused`
+        + (local ? ': ' + String(answer).slice(0, 120) : ''));
     }
     if (facts.envelope === 'code mode') {
       assert.ok(facts.probe?.listed.includes(TOOL), key + ': the code-mode script did not report what it reaches');
@@ -247,19 +250,26 @@ try {
     await restarted.dispose(); restarted = undefined;
     await mark(at('restart'), initial.ref);
     assert.ok(marks[at('restart')].holds && marks[at('restart')].state === 'ready', at('the restart turn sealed again'));
+    for (const stage of ['start', 'resume', 'fork', 'restart'].map(at)) {
+      assert.equal(state.facts[stage].envelope, envelope, stage + ': ran in another tool envelope');
+    }
     lifecycles[envelope] = { model: entry.model, legacyResumeBlocked, legacyForkBlocked, trustedAfterRestart };
   }
   phase = 'end';
   assert.ok(!state.leaked, 'a synthetic value reached the model unmasked');
-  const passed = 'managed path holds';
-  console.log(JSON.stringify({ result: passed, ...summary(), marks, facts: state.facts }));
-  annotate('notice', `${passed}: ${JSON.stringify(summary())}`);
+  const result = verdict(lifecycles);
+  if (result !== PASSED) process.exitCode = 1;
+  console.log(JSON.stringify({ result, ...summary(), marks, facts: local ? state.facts : publicTurns(state.facts) }));
+  annotate(result === PASSED ? 'notice' : 'error', `${result}: ${JSON.stringify(summary())}`);
   if (e.GITHUB_STEP_SUMMARY && !control) {
-    await appendFile(e.GITHUB_STEP_SUMMARY, `### Codex ${expected}: ${passed}\n\n\`\`\`json\n${JSON.stringify(summary(), null, 2)}\n\`\`\`\n`);
+    await appendFile(e.GITHUB_STEP_SUMMARY, `### Codex ${expected}: ${result}\n\n\`\`\`json\n${JSON.stringify(summary(), null, 2)}\n\`\`\`\n`);
   }
 } catch (error) {
   const key = Object.keys(state.facts).at(-1);
-  const failed = { result: 'incomplete', ...summary(), phase, reason: errorClass(error), catalog, stop, turnError, leaked: state.leaked, fixtureErrors: state.errors, marks, last: { key, facts: state.facts[key] }, posts: state.posts, authAccepted: state.authAccepted, requests: state.requests };
+  // Free text (turn and fixture errors, answers) only on a local run: a runner's log is public.
+  const failed = { result: 'incomplete', ...summary(), phase, reason: errorClass(error, local), catalog, stop,
+    turnError: local ? turnError : turnError && 'present', leaked: state.leaked, fixtureErrors: local ? state.errors : state.errors.length,
+    marks, last: { key, facts: local ? state.facts[key] : publicFacts(state.facts[key]) }, posts: state.posts, authAccepted: state.authAccepted, requests: state.requests };
   console.error(JSON.stringify(failed));
   annotate('error', `incomplete at ${phase}: ${failed.reason} – ${JSON.stringify(summary())}`);
   process.exitCode = 1;

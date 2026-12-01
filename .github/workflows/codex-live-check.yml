@@ -1,10 +1,13 @@
 # Owns: the live check of one official @openai/codex release against Autark's managed path at a named commit of main
 # (apps/desktop/scripts/codex-live/): on a disposable Windows runner the real codex.exe, a local fake model as its only
-# model, synthetic values, outbound network blocked while it runs; then its counter-proofs, which must turn it red.
-# A green run is the evidence a pull request needs to add that version to CODEX_VERIFIED (run ID, commit).
+# model, synthetic values; then its counter-proofs, which must turn it red.
+# The runner's firewall blocks outbound traffic while it runs. That shows no accidental outbound traffic; it is no
+# isolation of an untrusted binary (the CLI runs with the rights that set the policy and is trusted not to change it).
+# A green run from main (both tool envelopes) is the evidence a pull request needs to add that version to CODEX_VERIFIED
+# (run ID, commit); a run of another branch shows a change of the check.
 # Two checkouts: the check itself from the ref of the run (workspace root), the product from main (product/).
-# By hand: a given version against the head of main or an older commit of it. A push that changes the check: the newest
-# listed version against the head of main.
+# By hand: a given version against the head of main or an older commit of it. A branch push that changes the check (no
+# tag push): the newest listed version against the head of main.
 # Never: changes CODEX_VERIFIED or any file of the repository, uses a secret or a model account, publishes anything.
 name: Codex live check
 
@@ -20,6 +23,8 @@ on:
         required: false
         type: string
   push:
+    # Without a branch filter GitHub ignores `paths` for tags: every release tag would start the job.
+    branches: ['**']
     paths:
       - .github/workflows/codex-live-check.yml
       - apps/desktop/scripts/codex-live/**
@@ -33,11 +38,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: The check, from the ref of this run
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The product, from main
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           path: product
@@ -80,6 +85,11 @@ jobs:
       - name: Candidate entry in the product's test checkout
         shell: pwsh
         run: node apps/desktop/scripts/codex-live/candidate.mjs product/apps/desktop $env:CODEX_VERSION
+      - name: Without the gate the check refuses to run
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          & "$env:GITHUB_WORKSPACE/apps/desktop/scripts/codex-live/Test-RefusedWithoutGate.ps1" "$env:GITHUB_WORKSPACE/product/apps/desktop" $env:CODEX_VERSION
       # Short steps: while the gate is closed the runner cannot report either.
       - name: Live check behind the egress gate
         shell: pwsh

@@ -1,6 +1,7 @@
 // The counter-proofs of the Codex live check: readback.mjs against a temporary copy of the product with one behaviour
-// broken. A control passes only when the check goes red for exactly that reason; a check that stays green, or fails over
-// something else, is not proof of anything and fails this script.
+// broken. First an unbroken copy has to hold in both tool envelopes and names the model of each. A control passes only
+// when the check goes red for exactly that reason (a shell control in its envelope); a check that stays green, or fails
+// over something else, is not proof of anything and fails this script.
 // Owns: the copy, each one-line breakage and the reason it must be caught with. Never: changes the checkout it copies,
 // or reports its runs as results of the check.
 //
@@ -11,6 +12,7 @@ import { cp, lstat, mkdtemp, readFile, rm, rmdir, symlink, unlink, writeFile, ap
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ENVELOPES, missingEnvelopes, PASSED } from './report.mjs';
 
 const HELPER = 'src/runtime/engines/codex/helper-thread.ts';
 const SESSIONS = 'src/runtime/engines/managed-session.ts';
@@ -20,9 +22,8 @@ const shellOn = { file: HELPER, find: `${FEATURES}...NATIVE_SHELL_OFF },`, put: 
 
 /** Each breakage: the one place it changes (found exactly once), and how the check must name it. */
 export const CONTROLS = [
-  { name: 'shell-on', ...shellOn },
-  // The listed models in reverse order: the other tool envelope comes first while the catalog still has both.
-  { name: 'shell-on-reverse-order', ...shellOn, order: 'reverse' },
+  { name: 'shell-on-code-mode', ...shellOn, envelope: 'code mode' },
+  { name: 'shell-on-direct', ...shellOn, envelope: 'direct' },
   { name: 'output-unmasked', file: 'src/runtime/tools/builtin/command.ts',
     find: 'const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));',
     put: 'const redact = (value: string) => value;',
@@ -45,40 +46,50 @@ export function breakSource(source, control) {
 
 /** Whether a run's outcome is the proof the control asks for. */
 export function caught(control, code, failed) {
-  return code !== 0 && failed?.result === 'incomplete' && String(failed.reason).startsWith('assertion: ')
-    && failed.reason.includes(control.reason) && (control.seen?.(failed) ?? true);
+  // A signal or the timeout leaves no exit code: that is not the check going red.
+  return typeof code === 'number' && code !== 0 && failed?.result === 'incomplete' && String(failed.reason).startsWith('assertion: ')
+    && failed.reason.includes(control.reason) && (!control.envelope || failed.last?.facts?.envelope === control.envelope)
+    && (control.seen?.(failed) ?? true);
 }
 
-function runCheck(copy, rest, control) {
+/** The model per tool envelope the unbroken copy completed a session life with; throws unless it held in both. */
+export function provenModels(code, result) {
+  const missing = missingEnvelopes(result?.lifecycles);
+  if (code !== 0 || result?.result !== PASSED || missing.length) {
+    throw new Error(`the unbroken copy did not hold in both envelopes (exit ${code}, ${result?.result ?? 'no result'}${missing.length ? ', missing: ' + missing.join(', ') : ''})`);
+  }
+  return Object.fromEntries(ENVELOPES.map((envelope) => [envelope, result.lifecycles[envelope].model]));
+}
+
+function runCheck(copy, rest, control, model) {
   const readback = path.join(path.dirname(fileURLToPath(import.meta.url)), 'readback.mjs');
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [readback, copy, ...rest], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, AUTARK_LIVE_CONTROL: control.name, AUTARK_LIVE_ORDER: control.order ?? '' } });
+      env: { ...process.env, AUTARK_LIVE_CONTROL: control.name, AUTARK_LIVE_MODEL: model ?? '' } });
     let out = '', err = '';
     child.stdout.on('data', (chunk) => { out += chunk; });
+    // Only the result line is read from stderr; its free text is never repeated here.
     child.stderr.on('data', (chunk) => { err += chunk; });
     const timer = setTimeout(() => child.kill(), 180_000);
     child.on('close', (code) => {
       clearTimeout(timer);
       const line = `${out}\n${err}`.split(/\r?\n/).filter((one) => one.startsWith('{"result"')).at(-1);
-      resolve({ code, result: line ? JSON.parse(line) : undefined, err });
+      resolve({ code, result: line ? JSON.parse(line) : undefined });
     });
   });
 }
 
-async function runControl(desktop, rest, control) {
+async function inCopy(desktop, control, use) {
   const copy = await mkdtemp(path.join(process.env.RUNNER_TEMP || tmpdir(), 'codex-live-control-'));
   const modules = path.join(copy, 'node_modules');
   try {
     for (const part of ['src', 'test/unit', 'package.json']) await cp(path.join(desktop, part), path.join(copy, part), { recursive: true });
     await symlink(path.join(desktop, 'node_modules'), modules, 'junction');
-    const file = path.join(copy, control.file);
-    await writeFile(file, breakSource(await readFile(file, 'utf8'), control));
-    const { code, result, err } = await runCheck(copy, rest, control);
-    const red = caught(control, code, result);
-    const facts = result?.last?.facts;
-    return { name: control.name, caught: red, exit: code, phase: result?.phase, reason: result?.reason?.slice(0, 400) ?? err.slice(-400),
-      envelope: facts?.envelope, turn: result?.last?.key, rawOutput: facts?.output?.raw };
+    if (control.file) {
+      const file = path.join(copy, control.file);
+      await writeFile(file, breakSource(await readFile(file, 'utf8'), control));
+    }
+    return await use(copy);
   } finally {
     // The link first and on its own: the recursive removal must never walk into the checkout's node_modules.
     if (await lstat(modules).then(() => true, () => false)) await (process.platform === 'win32' ? rmdir(modules) : unlink(modules));
@@ -86,14 +97,30 @@ async function runControl(desktop, rest, control) {
   }
 }
 
+const runControl = (desktop, rest, control, models) => inCopy(desktop, control, async (copy) => {
+  const model = control.envelope && models[control.envelope];
+  const { code, result } = await runCheck(copy, rest, control, model);
+  const facts = result?.last?.facts;
+  return { name: control.name, caught: caught(control, code, result), exit: code, phase: result?.phase,
+    reason: result?.reason?.slice(0, 400) ?? result?.result ?? 'no result', model, envelope: facts?.envelope,
+    turn: result?.last?.key, rawOutput: facts?.output?.raw };
+});
+
 async function main() {
   const [desktopArg, ...rest] = process.argv.slice(2);
   if (!desktopArg || rest.length < 3) throw new Error('usage: controls.mjs <apps/desktop> <codex.exe> <pwsh.exe> <version> [--local]');
   const [exe, ps, version, ...flags] = rest;
   const forward = [path.resolve(exe), ps, version, ...flags];
+  const desktop = path.resolve(desktopArg);
+  const baseline = { name: 'baseline' };
+  const models = await inCopy(desktop, baseline, async (copy) => {
+    const { code, result } = await runCheck(copy, forward, baseline);
+    return provenModels(code, result);
+  });
+  console.log(`unbroken copy holds: ${ENVELOPES.map((envelope) => `${envelope} with ${models[envelope]}`).join(', ')}`);
   const results = [];
   for (const control of CONTROLS) {
-    const one = await runControl(path.resolve(desktopArg), forward, control);
+    const one = await runControl(desktop, forward, control, models);
     results.push(one);
     console.log(`${one.caught ? 'red as expected' : 'NOT PROVEN'}: ${one.name} – ${String(one.reason).split('\n')[0]}`);
   }
