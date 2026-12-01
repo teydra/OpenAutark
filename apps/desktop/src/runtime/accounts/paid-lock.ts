@@ -111,7 +111,7 @@ export interface PaidCheck { now: number; model?: string; details?: Pick<PaidDet
 export function accountPaidError(account: Account | undefined, cause: PaidCause, purpose: string, at: PaidCheck): WorkforceError {
   const label = account ? cleanLabel(account.label, account.email) : 'the account';
   const back = account && cause === 'extra_usage' ? includedAgainAt(account, at.now, at.model) : undefined;
-  return paidOffError(`${label} ${CAUSE_TEXT[cause]}, so this ${purpose} did not start`,
+  return paidOffError(`${label} ${CAUSE_TEXT[cause]}, so this ${purpose} cannot continue under the current paid-use setting`,
     { purpose, cause, ...(account ? { accountId: account.id } : {}), ...at.details }, back === undefined ? undefined : back - at.now);
 }
 

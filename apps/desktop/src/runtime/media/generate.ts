@@ -222,6 +222,7 @@ export async function generateMedia(s: GenerateServices, target: MediaTarget, in
     assertChargeAllowed(s.settings, s.accounts.get(target.account.id) ?? target.account, lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } });
     return target.adapter.generate(target.kind, request, { account: target.account, model: target.model, key: () => s.accounts.apiKey(target.account.id) }, {
       fetch: options.fetch ?? ((url, init) => fetch(url, init)), signal: controller.signal, deadlineMs,
+      beforeDispatch: () => assertChargeAllowed(s.settings, s.accounts.get(target.account.id) ?? target.account, lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } }),
     });
   });
   job.catch(() => undefined); // a cut call ends later on its own
