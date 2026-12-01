@@ -395,6 +395,26 @@ test('the rail icon: a click (press) brings a hidden bubble back to its last pla
   assert.equal(r.shown.length, before);
 });
 
+// Owner 26.11.2026: pulled back onto the icon's own place the bubble clicks in – off as with Hide, and kept off.
+test('the rail icon: a pull lifted on the icon (park) hides the bubble and keeps it hidden; park without a pull does nothing', () => {
+  const r = rig({ kept: { x: 300, y: 200, look: 'dot' } });
+  r.bar.handle('park');
+  assert.equal(r.visible(), true, 'no pull running: nothing to park');
+  r.setCursor(40, 30);
+  r.bar.handle('pull');
+  r.bar.handle('move');
+  r.bar.handle('park');
+  assert.equal(r.visible(), false);
+  assert.equal(r.bar.shown, false);
+  assert.equal(r.shown.at(-1), false, 'the tray and the icon hear that it is in');
+  assert.equal(r.saved()?.hidden, true, 'a restart keeps it in');
+  r.setCursor(900, 500);
+  r.bar.handle('move');
+  assert.equal(r.visible(), false, 'the pull ended with the park');
+  r.bar.handle('press');
+  assert.equal(r.visible(), true, 'a click brings it back');
+});
+
 test('the rail icon: a pull near the screen edge stays inside the work area', () => {
   const r = rig();
   r.setCursor(5000, -40);
