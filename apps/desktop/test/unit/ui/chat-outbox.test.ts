@@ -54,6 +54,7 @@ const { pendingSends, unsentLines, restoreHeld } = await import('../../../src/ui
 const { useOutboxStorage } = await import('../../../src/ui/chat/outbox-store.ts');
 const { messagesFor, systemInfo } = await import('../../../src/ui/lib/store.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
+const { checkedPhoneSession, forgetMemory } = await import('../../../src/ui/pwa/local-wipe.ts');
 session.value = { kind: 'device', capabilities: [], secure: true, allowedMethods: [] } as unknown as NonNullable<typeof session.value>;
 systemInfo.value = { deviceId: 'pc_home' } as NonNullable<typeof systemInfo.value>;
 useOutboxStorage(kv);
@@ -65,10 +66,16 @@ function shown(conversationId: string): string[] {
   return [...list.map((message) => message.body), ...lines.map((line) => `${line.body} [${line.state}${line.error ? `: ${line.error}` : ''}]`)];
 }
 
-/** The network is back: the socket opens and every rpc.open listener runs (the store would reload, the outbox flushes). */
-async function reconnect(): Promise<void> {
+/** Phone startup needs a fresh, successful account check after the socket opens. */
+function openWithoutAccount(): void {
+  checkedPhoneSession.value = false;
   rpc.status.value = 'open';
   for (const fn of openListeners) fn();
+}
+
+async function reconnect(): Promise<void> {
+  openWithoutAccount();
+  checkedPhoneSession.value = true; // loadAll verified this is still the account that owns the outbox.
   await flushHeld();
 }
 
@@ -183,4 +190,22 @@ test('a line with a pasted key waits in memory only, never in the device storage
   mode = 'store';
   await reconnect();
   assert.equal(storedFor('ch_key'), 1);
+});
+
+test('a socket opening must not send held lines before the account check; a different account discards them', async () => {
+  checkedPhoneSession.value = false;
+  rpc.status.value = 'closed';
+  mode = 'unsent';
+  await sendDraft({ conversationId: 'ch_old_account', body: 'old account only', level: 'normal', mentions: () => [] });
+  assert.deepEqual(shown('ch_old_account'), ['old account only [sending]']);
+  mode = 'store';
+  openWithoutAccount();
+  await flushHeld();
+  assert.equal(storedFor('ch_old_account'), 0, 'an open socket is not proof of account ownership');
+  assert.deepEqual(shown('ch_old_account'), ['old account only [sending]'], 'the outbox survives an ordinary reconnect');
+  forgetMemory(); // a different account was detected, before the new connection becomes ready
+  checkedPhoneSession.value = true;
+  await flushHeld();
+  assert.equal(storedFor('ch_old_account'), 0, 'nothing can be sent by the new account');
+  assert.deepEqual(shown('ch_old_account'), []);
 });
