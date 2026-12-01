@@ -214,7 +214,7 @@ export interface OwnershipService {
     agentId: string; taskId: string; runId: string; progressed: boolean;
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; plan?: string[];
-    retryAfterMs?: number;
+    retryAfterMs?: number; quotaWait?: boolean;
   }): void;
   /** On startup: older rows converted, one pass of the watcher, cut-off chat turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
