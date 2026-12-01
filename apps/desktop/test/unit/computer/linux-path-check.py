@@ -59,7 +59,7 @@ def case(name, run, io):
         value = run(io)
         print(json.dumps({'case': name, 'ok': True, 'value': value, 'events': io.events, 'guarded': io.guarded}))
     except linux_atspi.Fail as failure:
-        print(json.dumps({'case': name, 'ok': False, 'code': failure.code, 'message': failure.message, 'events': io.events, 'guarded': io.guarded}))
+        print(json.dumps({'case': name, 'ok': False, 'code': failure.code, 'message': failure.message, 'wheel': failure.wheel, 'events': io.events, 'guarded': io.guarded}))
 
 
 line = [0, 0, 0, 10, 0, 30, 20, 0, 60]
@@ -72,7 +72,8 @@ case('drag', lambda io: linux_path.run({'steps': [0, 0, 0], 'end': 'drag', 'butt
 case('wheel at the end', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'dy': 3, 'dwellMs': 0}, io), FakeIo())
 case('wheel impulses', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'dwellMs': 0, 'wheel': [0, 0, 2, 30, 0, 1, 60, 0, -1]}, io), FakeIo())
 case('wheel impulses cut by the person', lambda io: linux_path.run({'steps': [0, 0, 0], 'end': 'wheel', 'dwellMs': 0, 'wheel': [0, 0, 1, 10, 0, 1, 20, 0, 1]}, io), FakeIo(person_after=2))
-case('wheel t falls', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'wheel': [20, 0, 1, 10, 0, 1]}, io), FakeIo())
+case('wheel impulses cut before the first', lambda io: linux_path.run({'steps': [0, 0, 0], 'end': 'wheel', 'dwellMs': 0, 'wheel': [0, 0, 1, 10, 0, 1]}, io), FakeIo(person_after=1))
+case('wheel t falls',lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'wheel': [20, 0, 1, 10, 0, 1]}, io), FakeIo())
 case('wheel too many notches', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'wheel': [0, 0, 51]}, io), FakeIo())
 case('wheel too many impulses', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'wheel': [0, 0, 1] * 201}, io), FakeIo())
 case('no pointer reads', lambda io: linux_path.run({'steps': line, 'end': 'none', 'from': [500, 500]}, io), FakeIo(pointer=False))

@@ -47,6 +47,22 @@ test('starts lazily, matches answers by id and maps error codes', async () => {
   assert.equal(helper.running(), false);
 });
 
+test('a path the person stopped carries that mark, and the wheel notches that had turned, to the caller', async () => {
+  const fake = scripted((message, call) => {
+    if (message.op === 'path') call.child.send({ id: message.id, ok: false, error: { code: 'human_active', message: 'stopped', ...(message.args.end === 'wheel' ? { wheel: { turned: 2, planned: 5 } } : {}) } });
+  });
+  const helper = new WindowsHelper({ supervisor: testSupervisor(fake.spawn), scriptPath: 'C:\\app\\resources\\computer\\windows-helper.ps1', log: new MemoryLogger() });
+  await assert.rejects(helper.call('path', { end: 'wheel' }), (error: unknown) => {
+    assert.deepEqual((error as WorkforceError).details, { humanActive: true, wheel: { turned: 2, planned: 5 } });
+    return true;
+  });
+  await assert.rejects(helper.call('path', { end: 'click' }), (error: unknown) => {
+    assert.deepEqual((error as WorkforceError).details, { humanActive: true }, 'nothing turned: only the mark');
+    return true;
+  });
+  await helper.dispose();
+});
+
 test('a hung request times out and restarts the helper; a crash rejects what is pending', async () => {
   const fake = scripted((message, call) => {
     if (message.op === 'windows') call.child.send({ id: message.id, ok: true, result: [] });

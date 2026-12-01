@@ -3,8 +3,9 @@
 # start) replayed on the monotonic clock, then a click (button held pressMs), a drag along a second
 # path or wheel steps; an element click bends the planned path onto the element's centre. With X11
 # the pointer is read after each step: the person moving it (more than a few pixels away from where
-# our last step left it) stops the path with 'human_active' before anything was pressed; a drag
-# already held is let go at once ('conflict'). Without X11 (no pointer reads) the path just runs.
+# our last step left it) stops the path with 'human_active' before anything was pressed; a wheel
+# series stopped after it began says how many notches stay turned (`wheel`); a drag already held is
+# let go at once ('conflict'). Without X11 (no pointer reads) the path just runs.
 # Owns: step validation, timing, the interruption check and the order of press and release.
 # Never: presses before the guards passed (the caller's io.guard), leaves a button held, or plans
 # motion itself.
@@ -68,6 +69,13 @@ def _check(io, last, held):
     if held:
         raise Fail('conflict', 'The person moved the mouse during the drag, so it was let go early at %d,%d. Look at the screen before you go on.' % (now[0], now[1]))
     raise Fail('human_active', 'The person moved the mouse, so the pointer stopped on its way and nothing was pressed.')
+
+
+def _wheel_stopped(turned, planned):
+    """The person stopped a wheel series after it had begun: 'human_active' with the notches that stay turned."""
+    failure = Fail('human_active', 'The person moved the mouse while the wheel was turning: %d of %d notches had turned and stay turned. Look at the view before scrolling again.' % (turned, planned))
+    failure.wheel = {'turned': turned, 'planned': planned}
+    return failure
 
 
 def _start(a, io):
@@ -165,13 +173,21 @@ def run(a, io):
             io.wheel(fx, fy, max(-50, min(50, int(a.get('dx') or 0))), max(-50, min(50, int(a.get('dy') or 0))))
         else:
             # The person moving the mouse stops the series at once; what was turned stays turned, nothing is retried.
+            planned = sum(abs(dx) + abs(dy) for _, dx, dy in pulses)
+            turned = 0
             begin = time.monotonic()
             for t, dx, dy in pulses:
                 wait = t / 1000.0 - (time.monotonic() - begin)
                 if wait > 0:
                     time.sleep(wait)
-                _check(io, last, False)
+                try:
+                    _check(io, last, False)
+                except Fail:
+                    if not turned:
+                        raise
+                    raise _wheel_stopped(turned, planned)
                 io.wheel(fx, fy, dx, dy)
+                turned += abs(dx) + abs(dy)
     return {'done': True, 'at': [fx, fy]}
 
 

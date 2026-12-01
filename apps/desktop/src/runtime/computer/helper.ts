@@ -192,7 +192,7 @@ export class WindowsHelper implements HelperClient {
     if (!entry) return; // late answer of a timed-out or cancelled request
     if (response.ok) entry.resolve(response.result);
     else if (response.error.code === 'protected_desktop') entry.reject(new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL));
-    else entry.reject(new WorkforceError(errorCodeOf(response.error.code), response.error.message, response.error.code === HUMAN_ACTIVE ? { details: { humanActive: true } } : {}));
+    else entry.reject(new WorkforceError(errorCodeOf(response.error.code), response.error.message, response.error.code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(response.error.wheel ? { wheel: response.error.wheel } : {}) } } : {}));
   }
 
   private async restart(lease: Lease, reason: string): Promise<void> {

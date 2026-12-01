@@ -21,9 +21,9 @@ import { DEFAULT_MOTION, isMotionStyle, type MotionStep, type MotionStyle } from
 import { POINTER_PERSON_TTL_MS, type PointerAction } from '../../shared/model/pointers.ts';
 import type { Point } from './geometry.ts';
 import type { HelperClient } from './helper.ts';
-import type { HelperOp } from './protocol.ts';
+import type { HelperOp, WheelStop } from './protocol.ts';
 import type { ComputerActivity } from './activity.ts';
-import { HUMAN_IDLE_SECONDS, humanActive, isPresenceRefusal, judgePresence, type Presence } from './presence.ts';
+import { HUMAN_IDLE_SECONDS, humanActive, humanActiveAfterScroll, isPresenceRefusal, judgePresence, type Presence } from './presence.ts';
 import type { ComputerCaller, PointerLease } from './lease.ts';
 import type { WindowMemory } from './window-memory.ts';
 import type { ScreenPointers } from './screen-pointers.ts';
@@ -130,11 +130,12 @@ export class PointerInput {
 
   noteInjected(): void { this.lastInjectedAt = this.deps.now(); }
 
-  /** The helper's "the person moved the mouse mid-path" (nothing was pressed) as the presence refusal; any other error unchanged. */
+  /** The helper's "the person moved the mouse mid-path" (nothing was pressed; a wheel series may have turned in part) as the presence refusal; any other error unchanged. */
   humanRefusal(error: unknown): unknown {
     if (!(error instanceof WorkforceError) || error.details?.humanActive !== true) return error;
     if (this.deps.pointers.wired()) void this.cursorOfPerson();
-    return humanActive();
+    const wheel = error.details.wheel as WheelStop | undefined;
+    return wheel ? humanActiveAfterScroll(wheel) : humanActive();
   }
 
   /** An element click arrived at `at` (the helper's answer; else the centre of the observed rectangle). */

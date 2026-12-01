@@ -25,6 +25,7 @@ class Fail(Exception):
         self.code = code
         self.message = message
         self.app = app  # with code 'app_window': what the input would hit (linux_guard.py)
+        self.wheel = None  # with 'human_active' after wheel notches turned: {'turned', 'planned'} (linux_path.py)
 
 
 SESSION = (os.environ.get('XDG_SESSION_TYPE') or ('wayland' if os.environ.get('WAYLAND_DISPLAY') else 'x11')).lower()

@@ -344,6 +344,8 @@ def main():
             error = {'code': failure.code, 'message': failure.message}
             if failure.app is not None:
                 error['app'] = failure.app
+            if failure.wheel is not None:
+                error['wheel'] = failure.wheel
             answer = {'id': rid, 'ok': False, 'error': error}
         except Exception as error:  # noqa: BLE001
             answer = {'id': rid, 'ok': False, 'error': {'code': 'internal', 'message': 'AT-SPI failed: %s' % str(error)[:200]}}

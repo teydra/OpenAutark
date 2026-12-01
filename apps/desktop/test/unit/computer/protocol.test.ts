@@ -42,6 +42,18 @@ test('protocol 4 (B-044 app_window, B-055 path): an app_window refusal keeps onl
   assert.deepEqual(other, { kind: 'response', response: { id: 4, ok: false, error: { code: 'forbidden', message: 'm' } } }, 'app travels with app_window only');
 });
 
+test('human_active keeps the wheel notches that had turned, only as whole counts that say something turned', () => {
+  const answered = (code: string, wheel: unknown) => {
+    const message = classify(JSON.stringify({ id: 5, ok: false, error: { code, message: 'm', wheel } }));
+    return message.kind === 'response' && !message.response.ok ? message.response.error.wheel : null;
+  };
+  assert.deepEqual(answered(HUMAN_ACTIVE, { turned: 2, planned: 5, junk: 1 }), { turned: 2, planned: 5 });
+  for (const wheel of [undefined, null, 'two', { turned: 0, planned: 5 }, { turned: 6, planned: 5 }, { turned: 1.5, planned: 5 }, { turned: 2 }, { turned: '2', planned: '5' }]) {
+    assert.equal(answered(HUMAN_ACTIVE, wheel), undefined, JSON.stringify(wheel));
+  }
+  assert.equal(answered('conflict', { turned: 2, planned: 5 }), undefined, 'wheel travels with human_active only');
+});
+
 test('key combos map to virtual keys with modifiers first; dangerous ones are refused', () => {
   assert.deepEqual(parseCombo('ctrl+shift+s'), [0x11, 0x10, 0x53]);
   assert.deepEqual(parseCombo('S+ctrl'), [0x11, 0x53]);
