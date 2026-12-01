@@ -72,3 +72,16 @@ test('the Windows UI tree shows a card or code field without its value; other fi
   assert.match(nodeLine({ d: 1, p: 0, rid: '3', role: 'edit', name: 'Name', value: 'Max Muster' }, 'e403'), /= "Max Muster"/);
   assert.match(nodeLine({ d: 1, p: 0, rid: '4', role: 'combobox', name: 'Expiration Date *', value: '10' }, 'e404'), /= "10"/);
 });
+
+test('PIN and CVC name a secret only at a clear assignment; ambiguous matches still hide the digits', () => {
+  const pin = new Map([['737', 'pin']]);
+  const cvc = new Map([['737', 'cvc']]);
+  const first = maskInPlaces('Die PIN-Abfrage ist aus, danach wurden 737 Dateien kopiert.', pin, mark);
+  const second = maskInPlaces('warn: please pin the dependency, build 737 failed', pin, mark);
+  assert.equal(first, 'Die PIN-Abfrage ist aus, danach wurden ‹secret› Dateien kopiert.');
+  assert.equal(second, 'warn: please pin the dependency, build ‹secret› failed');
+  assert.equal(maskInPlaces('CVC: 737', cvc, mark), 'CVC: secret://cvc');
+  assert.equal(maskInPlaces('Die PIN ist 737.', pin, mark), 'Die PIN ist secret://pin.');
+  assert.equal(maskInPlaces('pin 737 dependencies', pin, mark), 'pin ‹secret› dependencies');
+  assert.equal(maskInPlaces('PIN [build] 737 failed', pin, mark), 'PIN [build] ‹secret› failed');
+});
