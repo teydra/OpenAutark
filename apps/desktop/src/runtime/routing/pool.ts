@@ -98,14 +98,14 @@ export function buildPool(input: PoolInput): Pool {
   // Stage-wise filtering keeps the reason when nothing is left.
   const stages = (connected: ModelInfo[]) => {
     const capable = connected.filter((model) => !unmetNeed(model, needs, structured(model)));
-    const tiered = capable;
+    const tiered = preferTier(capable, minTier);
     const suitable = tiered.filter((model) => strengthOf(model, category) > NEVER);
     return { connected, capable, tiered, suitable, bounded: suitable.filter(inBand) };
   };
   /** The runnable entries of `bounded` with `accounts`. */
   const entriesOf = (bounded: ModelInfo[], accounts: (model: ModelInfo) => Account[]) =>
-    newestOnly(preferTier(bounded.map((model) => ({ model, tier: model.tier, available: model.available, accounts: accounts(model) }))
-      .filter((entry) => entry.accounts.length > 0), minTier));
+    newestOnly(bounded.map((model) => ({ model, accounts: accounts(model) }))
+      .filter((entry) => entry.accounts.length > 0));
   const { connected, capable, tiered, suitable, bounded } = stages(input.models.filter((model) => model.available && !exclude.has(model.id)));
   const entries = entriesOf(bounded, accountsFor);
   // a used-up plan counts here (it is healthy "as if"), so its readings do not lock it; a paying or unknown account still does
