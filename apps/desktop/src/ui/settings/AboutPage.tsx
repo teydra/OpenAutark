@@ -1,8 +1,8 @@
 // Settings › About: the version with the real update state and its one action (shell/update-control.ts) and the automatic
 // download where the app installs by itself, the data folder and settings.json (Open: the pane's file tab, a right click the
 // system's own app – most things are set there, best by asking the AI), Back up (system.backup into the data folder, or a chosen one) and Restore (a backup folder → confirm →
-// system.restore; Restart now applies it; afterwards its hint says what that start did), and the chat export (the same two
-// places). 16.11.2026: the owner's phone has the same rows (the runtime lets its secure session do them) – a backup and an
+// system.restore; Restart now applies it; afterwards its hint says what that start did), the chat export (the same two
+// places), and the link to the Terms on openautark.com. 16.11.2026: the owner's phone has the same rows (the runtime lets its secure session do them) – a backup and an
 // export go into the PC's data folder, "Back up to…"/"Choose…" (the PC's folder picker) stay in the desktop window, and Open
 // / Show in folder open the PC's folder in the phone's pane sheet (open-file.ts); the phone has no updater of its own, so a
 // waiting update's line says what the PC does with it, and its "Download updates automatically" row (20.11.2026: here on
@@ -24,6 +24,7 @@ import { Button } from '../lib/ui.tsx';
 import { aboutUpdateAction, autoDownloadApplies, installingText } from '../shell/update-control.ts';
 import { act, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 import { lastRestoreText } from './feedback-text.ts';
+import { TERMS_URL } from './legal-links.ts';
 import { openInData, openInTab, openPathHere } from './open-file.ts';
 
 function updateText(state: UpdateState | null): string {
@@ -162,6 +163,7 @@ export function AboutPage() {
       {can('system.root') && <FolderRows />}
       {can('system.backup') && <BackupRows />}
       {can('chats.export') && <ChatExportRow />}
+      <Row label="Legal" hint={<a href={TERMS_URL} target="_blank" rel="noopener noreferrer">Terms</a>} />
     </Group>
   );
 }

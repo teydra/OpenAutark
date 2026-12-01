@@ -74,7 +74,7 @@ export const SECTIONS: readonly SectionInfo[] = [
     'feedback', 'report', 'reports', 'bug', 'idea', 'from agents', 'inbox', 'watch how it works', 'tour',
   ] },
   { id: 'about', title: 'About', icon: 'info', file: SETTINGS_FILE, requires: [], keywords: [
-    'version', 'update', 'download', 'restart', 'auto-download', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
+    'version', 'update', 'download', 'restart', 'auto-download', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export', 'terms', 'legal',
   ] },
 ];
 

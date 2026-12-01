@@ -5,7 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CALENDAR_LINKS, connectStep, OUTLOOK_CONSENT } from '../../../src/ui/settings/calendar-consent.ts';
+import { CALENDAR_LINKS, connectStep, OUTLOOK_CONSENT, PRIVACY_LINK } from '../../../src/ui/settings/calendar-consent.ts';
+import { TERMS_URL } from '../../../src/ui/settings/legal-links.ts';
+import { sectionById } from '../../../src/ui/settings/sections.ts';
 import { caldavValid, googleView, microsoftHint, microsoftIdValid, removeNote, sourceKind } from '../../../src/ui/settings/calendar-model.ts';
 
 test('every kind names itself; a removal says what stays untouched', () => {
@@ -36,7 +38,18 @@ test('the agreement names every thing Autark and its agents may do, and links pr
   const said = OUTLOOK_CONSENT.body.join(' ');
   for (const words of [/Autark and your agents/, /read your calendar/, /create, change and cancel meetings/, /answer invitations/, /AI provider you connected/]) assert.match(said, words);
   assert.equal(OUTLOOK_CONSENT.agree, 'Agree and connect');
-  assert.deepEqual(CALENDAR_LINKS.map((link) => [link.label, link.url]), [['Privacy', 'https://openautark.com/privacy/'], ['Terms', 'https://openautark.com/terms/']]);
+  const { before, link, after } = OUTLOOK_CONSENT.accept;
+  assert.equal(`${before}${link}${after}`, 'By choosing Agree and connect you accept the Terms.');
+  assert.deepEqual(CALENDAR_LINKS.map((one) => [one.label, one.url]), [['Privacy', 'https://openautark.com/privacy/#calendars'], ['Terms', 'https://openautark.com/terms/']]);
+  assert.equal(PRIVACY_LINK.url, 'https://openautark.com/privacy/#calendars');
+  assert.equal(TERMS_URL, 'https://openautark.com/terms/');
+});
+
+test('Settings › About links the Terms, and the search finds it', () => {
+  const about = readFileSync(new URL('../../../src/ui/settings/AboutPage.tsx', import.meta.url), 'utf8');
+  assert.match(about, /import \{ TERMS_URL \} from '\.\/legal-links\.ts';/);
+  assert.match(about, /<a href=\{TERMS_URL\} target="_blank" rel="noopener noreferrer">Terms<\/a>/);
+  assert.ok(sectionById('about').keywords.includes('terms'));
 });
 
 test('the calendar settings connect only through that step: the dialog\'s "Agree and connect" is the one place that agrees', () => {
@@ -47,7 +60,9 @@ test('the calendar settings connect only through that step: the dialog\'s "Agree
   assert.match(rows, /<OutlookConsent open=\{asking\} onCancel=\{\(\) => setAsking\(false\)\} onAgree=\{\(\) => \{ setAsking\(false\); connect\('microsoft', true\); \}\} \/>/);
   assert.match(rows, /<CalendarLinks \/>/);
   const dialog = source('calendar-consent-dialog.tsx');
-  assert.match(dialog, /<CalendarLinks \/>/);
+  assert.match(dialog, /<External url=\{PRIVACY_LINK\.url\} label=\{PRIVACY_LINK\.label\} \/>/);
+  assert.match(dialog, /\{accept\.before\}<External url=\{TERMS_URL\} label=\{accept\.link\} \/>\{accept\.after\}/);
+  assert.ok(dialog.indexOf('{accept.before}') < dialog.indexOf('<DialogActions>'), 'said above the buttons');
   assert.match(dialog, /onClick=\{props\.onAgree\}>\{OUTLOOK_CONSENT\.agree\}/);
   assert.match(dialog, /onClose=\{props\.onCancel\}/);
 });
