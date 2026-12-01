@@ -41,7 +41,7 @@ async function world(script: Script, options: { single?: boolean; timeoutMs?: nu
   } as unknown as EngineRegistry;
   const notes: Array<{ kind: string; title: string }> = [];
   const runner = createEngineRunner({
-    engines, router: h.router, accounts: h.accounts, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock,
+    engines, router: h.router, accounts: h.accounts, settings: h.settings, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock,
     notifications: { notify: (note) => { notes.push(note); } }, ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
   });
   const other = (id: string) => (id === 'acc_claude' ? 'acc_codex' : 'acc_claude');

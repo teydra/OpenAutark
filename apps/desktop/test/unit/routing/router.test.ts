@@ -264,7 +264,7 @@ test('the Work use (also set as a global default pin) stays inside the agent ban
 
 test('pins: a provider-qualified id never moves to another provider; bare ids resolve (also with a colon)', async () => {
   const h = setup();
-  h.accounts.upsert(account('acc_claude', 'claude', { limits: { readAt: T0, windows: [{ name: 'week', usedPercent: 10 }] } }), false);
+  h.accounts.upsert(account('acc_claude', 'claude', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.accounts.upsert(account('acc_oa', 'openai'), false);
   h.accounts.upsert(account('acc_ollama', 'ollama'), false);
   h.engine('claude').lists.set('claude', [{ model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: ['low', 'medium', 'high'] }]);

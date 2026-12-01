@@ -116,6 +116,7 @@ test('media.listen: other chats and files it cannot hear here fail clearly witho
 
 test('media.listen: a pay-per-use listener asks the gate with an estimate and books the provider\'s own price', async () => {
   const t = await listenSetup({
+    allowPaid: true, // fake paid listener: this test exercises billing behavior
     accounts: (base) => [account('acc_or', 'openrouter', 'api_key', base)],
     models: () => [model('openrouter:meta-llama/llama-4-scout', 'acc_or', { tier: 'small' }), model('openrouter:google/gemini-3.8-flash', 'acc_or', { tier: 'small', relCost: 0.08 })],
     respond: (_req, res) => answer('Upbeat synth pop at about 120 BPM.', { cost: 0.0042 })(res),
@@ -144,6 +145,7 @@ test('media.listen: a pay-per-use listener asks the gate with an estimate and bo
 
 test('media.listen: an OpenAI audio model listens through chat completions; without a reported price the estimate is booked', async () => {
   const t = await listenSetup({
+    allowPaid: true, // fake paid listener: this test exercises billing behavior
     accounts: (base) => [account('acc_oai', 'openai', 'api_key', base)],
     models: () => [model('openai:gpt-4o-mini', 'acc_oai', { tier: 'small' }), model('openai:gpt-4o-audio-preview', 'acc_oai', { tier: 'strong', relCost: 0.4 })],
   });
@@ -164,6 +166,7 @@ test('media.listen: an OpenAI audio model listens through chat completions; with
 test('media.listen: a paid failure the provider billed is booked and unknown; a refused one is neither; a stop sends nothing', async () => {
   let mode: 'cut' | 'refuse' = 'cut';
   const t = await listenSetup({
+    allowPaid: true, // fake paid listener: this test exercises billing behavior
     accounts: (base) => [account('acc_or', 'openrouter', 'api_key', base)],
     models: () => [model('openrouter:google/gemini-3.8-flash', 'acc_or', { tier: 'small' })],
     respond: (_req, res) => {

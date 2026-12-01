@@ -201,8 +201,8 @@ export function setup(options: { decisions?: DecisionService; secrets?: Record<s
 export async function standardSetup(options: Parameters<typeof setup>[0] = {}) {
   const h = setup(options);
   // Standard plans report remaining quota; lock tests that exercise unknown quota provide their own accounts.
-  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', usedPercent: 10 }] } }), false);
-  h.accounts.upsert(account('acc_claude', 'claude', { limits: { readAt: T0, windows: [{ name: 'week', usedPercent: 10 }] } }), false);
+  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
+  h.accounts.upsert(account('acc_claude', 'claude', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.engine('codex').lists.set('codex', [
     { model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium', vision: true },
     { model: 'gpt-6-luna', name: 'gpt-6-luna', efforts: ['none', 'low', 'medium', 'high'], vision: false },
