@@ -598,7 +598,7 @@ async function singleFlow(pc) {
   await home(); await sleep(10000); await dump('before');
   await launch(); await sleep(4000); await dismiss((await screen()).nodes);
   if (CASE.mode === 'control') {
-    await ready(47920, 90, 'control kept');
+    await jsWait(47920, 'document.readyState', 30, 'control page');
     const state = await js(47920, `(async () => ({ls: localStorage.getItem('beleg.ls'), token: !!localStorage.getItem('wf.token'), idb: JSON.stringify(await ${idbRead})}))()`);
     check('control: live LS, token and IndexedDB marks remain', state.ls === marks.A.LS && state.token && state.idb.includes(marks.A.IDB) ? 'pass' : 'fail');
   } else {
