@@ -9,6 +9,8 @@
 // overlay) takes it first.
 // 30.11.2026 (S9: the phone's Back with the profile menu open put the app in the background): every open popover is a
 // layer of the phone's Back (back-layers.ts), which closes it first.
+// FCMX3SKZ (phone: closing the plan details took the profile menu with it, Settings out of reach): a popover whose
+// anchor sits inside another one lies over it; while it is open, a press outside, Escape and Back are its alone.
 // 20.11.2026: a menu row may carry its own ⋯ (MenuItem.more) in a reserved slot at its end – shown on hover or keyboard
 // focus, always on touch; the arrows keep moving between the rows, Tab reaches it.
 // Owns: placement, dismissal, menu keyboard navigation. Never: holds business logic.
@@ -38,6 +40,12 @@ export interface PopoverProps {
   role?: string;
   label?: string;
 }
+
+/** The anchors of the open popovers. */
+const openAnchors: HTMLElement[] = [];
+
+/** Whether another popover is open over `element`: its anchor sits inside it. */
+const covered = (element: Node | null): boolean => openAnchors.some((anchor) => element?.contains(anchor));
 
 export function Popover(props: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -80,20 +88,27 @@ export function Popover(props: PopoverProps) {
 
   const close = useRef(props.onClose); // Back calls the newest one
   close.current = props.onClose;
-  useEffect(() => (props.open ? addBackLayer({ open: () => true, close: () => close.current() }) : undefined), [props.open]);
+  useEffect(() => (props.open ? addBackLayer({ open: () => !covered(ref.current), close: () => close.current() }) : undefined), [props.open]);
+
+  useEffect(() => {
+    const anchor = props.anchor;
+    if (!props.open || !anchor) return;
+    openAnchors.push(anchor);
+    return () => { openAnchors.splice(openAnchors.indexOf(anchor), 1); };
+  }, [props.open, props.anchor]);
 
   useEffect(() => {
     if (!props.open) { setPos(null); return; }
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
       if (ref.current?.contains(target) || props.anchor?.contains(target)) return;
-      if ((target as Partial<Element>).closest?.('[data-keeps-popovers]')) return;
+      if ((target as Partial<Element>).closest?.('[data-keeps-popovers]') || covered(ref.current)) return;
       props.onClose();
     };
     const layerOf = (node: Element | null | undefined) => node?.closest('dialog[open]') ?? null;
     const onKey = (event: KeyboardEvent) => {
       const focused = layerOf(document.activeElement); // the keyboard in another dialog (one opened over this popover): its Escape
-      if (event.key !== 'Escape' || (focused !== null && focused !== layerOf(ref.current))) return;
+      if (event.key !== 'Escape' || (focused !== null && focused !== layerOf(ref.current)) || covered(ref.current)) return;
       // preventDefault: Escape closes only the popover, never a surrounding dialog (like lib/select.tsx).
       event.preventDefault(); event.stopPropagation(); props.onClose(); props.anchor?.focus({ preventScroll: true });
     };
