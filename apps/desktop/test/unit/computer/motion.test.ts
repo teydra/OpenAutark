@@ -189,6 +189,17 @@ test('the person moving the mouse mid-path is their priority: the presence refus
   await assert.rejects(r.computer.drag({ x1: 0, y1: 0, x2: 50, y2: 0 }), (error: unknown) => !isPresenceRefusal(error) && /let go early/.test((error as Error).message));
 });
 
+test('a wheel series the person stopped says how many notches stay scrolled, not that nothing happened', async () => {
+  const r = rig();
+  r.helper.answers.path = () => { throw new WorkforceError('conflict', 'The person moved the mouse while the wheel was turning: 2 of 5 notches had turned and stay turned.', { details: { humanActive: true, wheel: { turned: 2, planned: 5 } } }); };
+  await assert.rejects(r.computer.scroll({ x: 300, y: 200, dy: 5, motion: 'human' }), (error: unknown) => {
+    assert.ok(isPresenceRefusal(error), 'still the presence refusal');
+    assert.match((error as Error).message, /stopped after 2 of 5 wheel notches, which stay scrolled\..*scroll only what is still missing/);
+    assert.deepEqual((error as WorkforceError).details, { wheel: { turned: 2, planned: 5 } });
+    return true;
+  });
+});
+
 test('an element click travels to the observed element; the helper bends the path onto its clickable point', async () => {
   const r = rig();
   r.helper.answers.tree = () => ({ hwnd: 9, title: 'Editor', nodes: [{ d: 0, p: -1, rid: '1', role: 'window', name: 'Editor' }, { d: 1, p: 0, rid: '1.1', role: 'button', name: 'Export', patterns: ['invoke'], rect: [400, 300, 80, 30] }] });

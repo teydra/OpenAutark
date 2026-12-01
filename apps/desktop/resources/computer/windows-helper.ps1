@@ -20,7 +20,8 @@
 # Stopwatch with 1 ms timer resolution, then a click (hold pressMs), a drag along a second path or
 # wheel steps; an element click ('act' with `path`) bends the path onto the element's clickable
 # point. The person moving the mouse (the pointer is no longer where our last step left it) or
-# holding a button stops it: 'human_active' before anything was pressed; a drag already held is let
+# holding a button stops it: 'human_active' before anything was pressed (a wheel series stopped after
+# it began says how many notches stay turned, error.wheel); a drag already held is let
 # go at once and reported as 'conflict'. 'cursor' also reports the idle times (like 'presence') and, B-081, `window`:
 # the title of the top-level window under the pointer (at most 120 characters, none when it has no title).
 # B-080 (additive, protocol 4 stays): 'focused' answers the element that holds the keyboard focus and its window;
@@ -64,6 +65,18 @@ namespace WorkforceHelper
     {
         public readonly string Code;
         public HelperException(string code, string message) : base(message) { Code = code; }
+    }
+
+    /// The person stopped a wheel series after it had begun: how many of its notches turned (error.wheel) – they stay turned.
+    public class WheelStoppedException : HelperException
+    {
+        public readonly Dictionary<string, object> Wheel = new Dictionary<string, object>();
+        public WheelStoppedException(int turned, int planned)
+            : base("human_active", "The person moved the mouse while the wheel was turning: " + turned + " of " + planned + " notches had turned and stay turned. Look at the view before scrolling again.")
+        {
+            Wheel["turned"] = turned;
+            Wheel["planned"] = planned;
+        }
     }
 
     /// The ordinary helper never changes desktops. For Secure mode, its own desktop must also receive input right now.
@@ -997,12 +1010,20 @@ namespace WorkforceHelper
                     else
                     {
                         // The person moving the mouse stops the series at once; what was turned stays turned, nothing is retried.
+                        int turned = 0, planned = 0;
+                        for (int i = 0; i < pulses.Length; i += 3) planned += Math.Abs(pulses[i + 1]) + Math.Abs(pulses[i + 2]);
                         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
                         for (int i = 0; i < pulses.Length; i += 3)
                         {
                             WaitUntil(clock, pulses[i]);
-                            Interrupted(at, false);
+                            try { Interrupted(at, false); }
+                            catch (HelperException)
+                            {
+                                if (turned == 0) throw;
+                                throw new WheelStoppedException(turned, planned);
+                            }
                             Input.Wheel(pulses[i + 1], pulses[i + 2]);
+                            turned += Math.Abs(pulses[i + 1]) + Math.Abs(pulses[i + 2]);
                         }
                     }
                 }
@@ -2060,6 +2081,18 @@ namespace WorkforceHelper
             return Json.Write(d);
         }
 
+        /// A wheel series the person stopped: the error carries what had turned (error.wheel).
+        public static string Fail(object id, WheelStoppedException stopped)
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["id"] = id;
+            d["ok"] = false;
+            Dictionary<string, object> e = Error(stopped.Code, stopped.Message);
+            e["wheel"] = stopped.Wheel;
+            d["error"] = e;
+            return Json.Write(d);
+        }
+
         static Dictionary<string, object> Done()
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
@@ -2077,6 +2110,7 @@ namespace WorkforceHelper
                 return Ok(id, Run(op, a));
             }
             catch (AppWindowException e) { return Fail(id, e.Code, e.Message, e.App); }
+            catch (WheelStoppedException e) { return Fail(id, e); }
             catch (HelperException e) { return Fail(id, e.Code, e.Message); }
             catch (ElementNotAvailableException) { return Fail(id, "not_found", "The element disappeared while it was used; the action may have run. Observe again and check before repeating it."); }
             catch (ElementNotEnabledException) { return Fail(id, "conflict", "The element is disabled."); }
