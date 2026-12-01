@@ -21,9 +21,8 @@ const rustle = () => stirs(3900, { burst: 0.03 });
 const whisper = () => join(...Array.from({ length: 10 }, (_, i) => join(white(220, 0.015, 40 + i), white(90, 0.001, 60 + i))));
 
 /** One WAV heard by a plan recognizer that writes `answer` for whatever it gets – as a dictation piece or as a sent recording. */
-function rig(samples: Float32Array, answer = 'Thank you.') {
+function rig(samples: Float32Array, answer = 'Thank you.', bytes = encodeWav(samples, RATE)) {
   const asked: string[] = [];
-  const bytes = encodeWav(samples, RATE);
   const services = {
     settings: { get: () => ({ voice: { vocabulary: [] }, routing: {} }) },
     catalog: { list: () => [] },
@@ -62,6 +61,16 @@ test('dictated speech is heard as before: a short word, a quiet voice, a whisper
   for (const [name, samples] of Object.entries(cases)) {
     assert.deepEqual(await rig(samples).piece(), { text: 'Thank you.', asked: 1 }, `piece: ${name}`);
     assert.deepEqual(await rig(samples).recording(), { text: 'Thank you.', asked: 1 }, `recording: ${name}`);
+  }
+});
+
+test('a WAV whose header gives too short a data length is heard, not taken for silence', async () => {
+  const words = speech(2500, 0.1);
+  for (const length of [0, 2048]) {
+    const bytes = encodeWav(words, RATE);
+    new DataView(bytes.buffer).setUint32(40, length, true);
+    assert.deepEqual(await rig(words, 'Thank you.', bytes).piece(), { text: 'Thank you.', asked: 1 }, `piece: ${length}`);
+    assert.deepEqual(await rig(words, 'Thank you.', bytes).recording(), { text: 'Thank you.', asked: 1 }, `recording: ${length}`);
   }
 });
 

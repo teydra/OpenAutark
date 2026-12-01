@@ -23,7 +23,7 @@
 // voice – in the page and the runtime; the Android bubble keeps the voice rule alone.
 // Owns: these rules. Never: decides what was said, or touches audio a person keeps (attachments keep every piece).
 
-import { parseWav } from './wav.ts';
+import { parseWav, wavLengthFits, type MonoAudio } from './wav.ts';
 
 /** Below this the audio is rumble, not speech: it is filtered out before the frames are measured. */
 export const VOICE_HIGH_PASS_HZ = 100;
@@ -158,13 +158,20 @@ export function pcmHasVoice(chunks: Uint8Array | readonly Uint8Array[], rate = 1
   return holdsDictationSpeech(pcm16Samples(chunks), rate);
 }
 
+/** A WAV file's audio to judge; throws when it cannot all be read (a wrong data length, a sample that is no number). */
+function wholeWav(bytes: Uint8Array): MonoAudio {
+  const audio = parseWav(bytes);
+  if (!wavLengthFits(bytes) || audio.samples.some(Number.isNaN)) throw new Error('a WAV file that cannot all be read');
+  return audio;
+}
+
 /**
  * Whether a WAV file holds speech, as a dictation piece or (`call`) as a line of a call; undefined when it is no WAV
  * this can read (then nobody knows: hear it).
  */
 export function wavHasVoice(bytes: Uint8Array, call = false): boolean | undefined {
   try {
-    const audio = parseWav(bytes);
+    const audio = wholeWav(bytes);
     return (call ? holdsCallSpeech : holdsDictationSpeech)(audio.samples, audio.sampleRate);
   } catch {
     return undefined;
@@ -174,7 +181,7 @@ export function wavHasVoice(bytes: Uint8Array, call = false): boolean | undefine
 /** The milliseconds of clear speech in a WAV file (clearSpeechMs); undefined when it is no WAV this can read. */
 export function wavClearSpeechMs(bytes: Uint8Array): number | undefined {
   try {
-    const audio = parseWav(bytes);
+    const audio = wholeWav(bytes);
     return clearSpeechMs(audio.samples, audio.sampleRate);
   } catch {
     return undefined;

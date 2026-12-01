@@ -56,6 +56,20 @@ test('PCM16 chunks and WAV files read the same; a file the rule cannot read is u
   assert.equal(wavHasVoice(encodeWav(join(speech(1500, 0.1)), 48_000)), true, 'another rate');
   assert.equal(wavHasVoice(new Uint8Array([1, 2, 3, 4, 5])), undefined);
   assert.equal(wavHasVoice(new TextEncoder().encode('OggS not a wav')), undefined);
+  const still = encodeWav(quiet, RATE);
+  const list = new Uint8Array(still.byteLength + 12);
+  list.set(still);
+  list.set(new TextEncoder().encode('LIST'), still.byteLength);
+  list[still.byteLength + 4] = 4;
+  assert.equal(wavHasVoice(list), false, 'a whole chunk after the audio is fine');
+  const streamed = encodeWav(quiet, RATE);
+  new DataView(streamed.buffer).setUint32(40, 0xffffffff, true);
+  assert.equal(wavHasVoice(streamed), false, 'a streamed WAV claims more than it has');
+  const short = encodeWav(words, RATE);
+  new DataView(short.buffer).setUint32(40, 0, true);
+  assert.equal(wavHasVoice(short), undefined, 'a length never filled in: nobody knows');
+  assert.equal(wavHasVoice(short, true), undefined);
+  assert.equal(wavClearSpeechMs(short), undefined);
 });
 
 test('01.12.2026: a call line needs speech, not only a sound that rose – pitched voice or long loud audio', () => {

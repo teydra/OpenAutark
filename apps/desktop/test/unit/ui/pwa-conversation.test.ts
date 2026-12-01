@@ -233,8 +233,8 @@ test('the connection comes back and the call no longer runs: the conversation en
 test('a line that breaks with the connection ends the call in its own words, not in the connection error no toast shows', async () => {
   const f = setup({ sendError: LOST_TEXT });
   await f.conversation.start('ch_1');
-  f.samples(loud, 1100);
-  f.samples(silent, 2400);
+  f.samples(loud, 1300);
+  f.samples(silent, 2600);
   await tick();
   assert.equal(f.conversation.active, false);
   assert.equal(f.errors.at(-1), CALL_LOST);
