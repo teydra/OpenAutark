@@ -103,7 +103,7 @@ export function nothingFits(input: {
     const until = planBackAt(input.s, bounded, input.now);
     const waits = accountsReason(input.s, bounded, input.now);
     return paidOffError(`no plan or local model can run this now${waits ? ` (${waits})` : ''}`,
-      { purpose: 'turn', cause: locked[0].cause }, until === undefined ? undefined : until - input.now);
+      { purpose: 'turn', cause: locked[0].cause, ...(locked.some(({ account, cause }) => !account.credits && (cause === 'extra_usage' || cause === 'extra_usage_unverified')) ? { quotaWait: true as const } : {}) }, until === undefined ? undefined : until - input.now);
   }
   // Models fit, but every account that could run them is limited, excluded or unhealthy right now:
   // the earliest moment one of them is back (cooling or a used-up window of that model).

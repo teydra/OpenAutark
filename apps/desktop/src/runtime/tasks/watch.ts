@@ -78,15 +78,15 @@ export class TaskWatcher implements OwnershipService {
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
     if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, conversationId: task.conversationId, note: INTERRUPTED_NOTE });
-    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + (input.retryAfterMs ?? OUTAGE_RETRY_MS), input.note?.includes(PAID_FALLBACK_OFF) === true);
+    else if (isOutage(input.outcome)) this.retryLater(task, input.outcome, now + (input.retryAfterMs ?? OUTAGE_RETRY_MS), input.note?.includes(PAID_FALLBACK_OFF) === true, input.quotaWait === true);
   }
 
   /** The one retry wake of a task whose turn hit an outage. */
-  private retryLater(task: Task, outcome: string, at: number, paidHeld: boolean): void {
+  private retryLater(task: Task, outcome: string, at: number, paidHeld: boolean, quotaWait: boolean): void {
     const why = outcome === 'limit' ? 'a usage limit' : 'no model or account was reachable';
     this.s.wakes.wake({
       agentId: task.assigneeId!, reason: 'retry', taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), dueAt: at,
-      coalesceKey: `task:${task.id}`, note: `My last turn on "${excerpt(task.title, 120)}" did not run (${why}${paidHeld ? `; ${PAID_FALLBACK_OFF}` : ''}); this is the next try.`,
+      coalesceKey: `task:${task.id}`, note: `My last turn on "${excerpt(task.title, 120)}" did not run (${why}${paidHeld ? `; ${PAID_FALLBACK_OFF}` : ''}${quotaWait ? '; quota_wait' : ''}); this is the next try.`,
     });
   }
 
@@ -136,10 +136,10 @@ export class TaskWatcher implements OwnershipService {
         if (task.assigneeKind === 'team' || (task.assigneeKind === 'agent' && task.assigneeId && !this.active(task.assigneeId))) this.owner(task);
         if (task.assigneeKind === 'human' && task.at !== undefined && task.at > this.s.clock.now()) this.armRings();
       }),
-      bus.on('account.upserted', (account) => { const now = this.s.clock.now(); const quota = tracker.quotaAvailable(account, now); const usable = tracker.account(account, now); if (usable && !quota) this.outagesEnded(); if (quota) this.outagesEnded(now, Number.POSITIVE_INFINITY, true); }),
+      bus.on('account.upserted', (account) => { const now = this.s.clock.now(); const quota = tracker.quotaAvailable(account, now); const usable = tracker.account(account, now); if (usable && !quota) this.outagesEnded(); if (quota) this.outagesEnded(now, Number.POSITIVE_INFINITY, 'quota'); }),
       bus.on('account.removed', ({ id }) => tracker.removed(id)),
       bus.on('models.updated', (list) => { if (tracker.models(list)) this.outagesEnded(); }),
-      onPaidSwitchedOn(bus, this.s.settings, () => this.outagesEnded(this.s.clock.now(), Number.POSITIVE_INFINITY, true)), // 30.11.2026 (feedback 3EF84743)
+      onPaidSwitchedOn(bus, this.s.settings, () => this.outagesEnded(this.s.clock.now(), Number.POSITIVE_INFINITY, 'paid')), // 30.11.2026 (feedback 3EF84743)
     ];
     try { if (this.s.host) this.offs.push(this.s.host.onPower((event) => { if (event === 'online') this.outagesEnded(onlineDeliveryAt(this.accounts(), this.s.clock.now())); })); } catch { /* a host without power events */ }
     this.ringsFromNow();
@@ -256,11 +256,11 @@ export class TaskWatcher implements OwnershipService {
    * `horizon` after it. Paid-on and newly available plan quota bring only paid-lock retries forward, even when their
    * timer is hours away. The persisted note carries the lock marker because wake rows have no typed outage cause.
    */
-  private outagesEnded(at = this.s.clock.now(), horizon = OUTAGE_RETRY_MS, paidOnly = false): void {
+  private outagesEnded(at = this.s.clock.now(), horizon = OUTAGE_RETRY_MS, filter: 'paid' | 'quota' | undefined = undefined): void {
     for (const agent of this.s.org.list()) {
       if (agent.archivedAt !== undefined) continue;
       for (const wake of this.s.wakes.list(agent.id)) {
-        if ((paidOnly && !wake.note?.includes(PAID_FALLBACK_OFF)) || wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + horizon) continue;
+        if ((filter === 'paid' && !wake.note?.includes(PAID_FALLBACK_OFF)) || (filter === 'quota' && !wake.note?.includes('quota_wait')) || wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + horizon) continue;
         this.s.wakes.wake({ agentId: agent.id, reason: 'retry', taskId: wake.taskId, ...(wake.conversationId ? { conversationId: wake.conversationId } : {}), dueAt: at, coalesceKey: `task:${wake.taskId}`, note: wake.note });
       }
     }

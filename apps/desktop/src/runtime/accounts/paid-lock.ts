@@ -94,7 +94,7 @@ export const paidOffText = (what: string): string => `Paid use is off (${PAID_FA
 export const PAID_HINT = `It goes on when a plan has quota again, or when ${PAID_SETTING} is true. ${PROVIDER_EXTRA_USAGE_GUIDE}`;
 
 /** What the refusal carries besides its reason; `fallback`: nothing was sent, so a free route may serve (media/generate-http.ts mayFallBack). */
-export interface PaidDetails { purpose?: string; cause?: PaidCause; accountId?: string; fallback?: true }
+export interface PaidDetails { purpose?: string; cause?: PaidCause; accountId?: string; fallback?: true; quotaWait?: true }
 
 /** The lock's refusal: an outage the platform's own retries wait out (never details.setup), with the reset as its retry hint when one is known. */
 export function paidOffError(what: string, details: PaidDetails = {}, retryAfterMs?: number): WorkforceError {
@@ -112,7 +112,7 @@ export function accountPaidError(account: Account | undefined, cause: PaidCause,
   const label = account ? cleanLabel(account.label, account.email) : 'the account';
   const back = account && cause === 'extra_usage' ? includedAgainAt(account, at.now, at.model) : undefined;
   return paidOffError(`${label} ${CAUSE_TEXT[cause]}, so this ${purpose} did not start`,
-    { purpose, cause, ...(account ? { accountId: account.id } : {}), ...at.details }, back === undefined ? undefined : back - at.now);
+    { purpose, cause, ...(account ? { accountId: account.id } : {}), ...((cause === 'extra_usage' || cause === 'extra_usage_unverified') && !account?.credits ? { quotaWait: true as const } : {}), ...at.details }, back === undefined ? undefined : back - at.now);
 }
 
 /**
