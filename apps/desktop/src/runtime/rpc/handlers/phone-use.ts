@@ -94,12 +94,14 @@ export function register(table: HandlerTable): void {
   }, 'any');
 
   // "Forget this phone" in the phone app: its own row ends like Remove on the PC (token, push subscriptions, the pin;
-  // the roster carries the revoked row to my other PCs). The answer still reaches the phone: the pin drains for a moment.
+  // the roster carries the revoked row to my other PCs). Acknowledge the revocation before the socket closes.
   table.add('phone.forget', async (params, ctx) => {
     const deviceId = deviceOf(ctx);
     if (params !== undefined && params !== null) onlyKeys(input(params), []);
-    await ctx.extras.pwa.revoke(deviceId);
-    return { ok: true as const };
+    const result = { ok: true as const };
+    const { replyNow } = ctx;
+    await ctx.extras.pwa.revoke(deviceId, replyNow && (() => replyNow(result)));
+    return result;
   }, 'any');
 
   table.add('phone.pairLink', async (_params, ctx) => {

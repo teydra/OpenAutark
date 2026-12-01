@@ -260,11 +260,15 @@ export class PwaService {
     return scope;
   }
 
-  async revoke(deviceId: string): Promise<void> {
+  async revoke(deviceId: string, beforeDisconnect?: () => void): Promise<void> {
     this.tokens.revokeDevice(deviceId);
     this.deps.push.removeDevice(deviceId);
     const record = this.devices.patch(deviceId, { status: 'revoked', revokedAt: this.deps.clock.now() });
-    if (record) this.deps.bus.emit('device.upserted', publicDevice(record));
+    // The token is dead. Queue a self-Forget reply before notifying the listeners that close its socket.
+    // No yield between the reply and the revocation event: the socket cannot dispatch another request.
+    try { beforeDisconnect?.(); } finally {
+      if (record) this.deps.bus.emit('device.upserted', publicDevice(record));
+    }
     await this.emit();
   }
 
