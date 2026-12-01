@@ -29,9 +29,9 @@ function setup(options: { group?: boolean; key?: string | null; beforeOpen?: () 
   const account = { id: 'acc_oai', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 1, enabled: true, detected: false, createdAt: 0 };
   const key = options.key === null ? undefined : options.key ?? 'sk-test';
   Object.assign(h.services, {
-    accounts: { list: () => [account], apiKey: async () => key },
+    accounts: { list: () => [account], get: (id: string) => id === account.id ? account : undefined, apiKey: async () => key },
     catalog: { list: () => [{ provider: 'openai', model: 'gpt-realtime-mini', accounts: [] }] },
-    settings: { get: () => ({ profile: { name: 'Gerd' } }) },
+    settings: { get: () => ({ profile: { name: 'Gerd' }, routing: { allowPaidFallback: true } }) },
   });
   const services = h.services as RuntimeServices;
   const opened: Array<{ config: VoiceEngineConfig; texts: Array<{ text: string; respond?: boolean }>; closed: boolean }> = [];
