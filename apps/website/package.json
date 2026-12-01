@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "deploy:check": "npm run build && wrangler deploy --config worker/wrangler.jsonc --dry-run",
+    "deploy": "npm run build && wrangler deploy --config worker/wrangler.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "^4.158.0"
+  }
+}

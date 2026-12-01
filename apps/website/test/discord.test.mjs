@@ -12,7 +12,7 @@ const SENTENCE = 'Join the Teydra Lab Discord \u2013 talk AI agents, get help wi
 test('every page carries the Discord link with exactly the agreed sentence', () => {
   const html = privacy(release.fallback);
   const text = html.replace(/<[^>]+>/g, '');
-  assert.equal((html.match(/discord\.gg\//g) || []).length, 1, 'one invitation link');
+  assert.equal((html.match(/discord\.gg\//g) || []).length, 2, 'one invitation plus the resource link to report a problem');
   assert.ok(html.includes(`<a href="${URL_}" rel="noopener">Join the Teydra Lab Discord</a>`));
   assert.equal((text.match(/Join the Teydra Lab Discord/g) || []).length, 1);
   assert.ok(text.includes(SENTENCE), 'the sentence stands as agreed');

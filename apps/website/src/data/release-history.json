@@ -1,0 +1,964 @@
+[
+  {
+    "tag": "v0.3.25",
+    "version": "0.3.25",
+    "date": "2026-12-01",
+    "title": "Version 0.3.25",
+    "summary": "<p>Autark 0.3.25 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Chat messages: when text an agent wrote during a turn comes back from the model only as a summary, the agent is told to write the missing message again. Nothing is posted from a summary.</li><li>A turn that was cut off or did not finish keeps its delivery notes for the next turn, so the agent learns that a message did not go out.</li><li>Secrets: a short value such as a CVC or PIN is now masked only where it stands as the value of its label. Numbers near it, as in a numbered list, stay readable.</li><li>Android: when the connection to a PC keeps dropping, the phone keeps its pause after signing in again instead of reloading the page again and again.</li></ul><p>Platforms</p><ul><li>Windows 0.3.25 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). If Windows shows a blue box, choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.25 (universal ZIP), signed ad hoc and not notarized: the first start needs “Open Anyway” (older macOS: right-click, Open). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.25 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer.</li><li>Android 0.3.25 (Lite and full APK, versionCode 28), same signer as 0.3.24.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 146 MB",
+        "href": "/get/windows"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB",
+        "href": "/get/mac"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB",
+        "href": "/get/linux"
+      },
+      {
+        "label": "autark-android-lite.apk · 13 MB",
+        "href": "/get/android"
+      },
+      {
+        "label": "autark-android.apk · 13 MB",
+        "href": "/get/android-full"
+      },
+      {
+        "label": "SHA256SUMS.txt",
+        "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.25",
+      "link": "https://openautark.com/changelog/#v0.3.25",
+      "published": "2026-12-01T02:19:28+00:00",
+      "description": "Autark 0.3.25 for Windows, macOS, Linux and Android: agents are told when a chat message did not go out, short secrets such as a CVC or PIN are masked only as the value of their label, and a calmer Android reconnect. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-01",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.24",
+    "version": "0.3.24",
+    "date": "2026-11-30",
+    "title": "Version 0.3.24",
+    "summary": "<p>Autark 0.3.24 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Agents can be paused: the team menu offers Pause and Resume. A running turn ends normally, a paused agent starts no new turn, and its waiting work starts again after Resume.</li><li>Chat blocks: a to= without straight quotes is told to the agent instead of dropped, a block that failed is posted when the agent writes it again, and one chat that fails no longer keeps a block from its other chats.</li><li>Settings and setup say plainly what the app holds back: the Secure card no longer promises a question before messages and posts, and the money hint names the limit at cards saved in a shop.</li><li>Two bold ticks show on an own line once an agent had it in a model call. Each company keeps its own peer port.</li><li>macOS: only one bubble runs per person. Linux: without a keyring the fixed-key fallback for stored secrets is refused, and secrets stored with it are encrypted again with the keyring at the next start.</li><li>Android: a dictation take that could not be transcribed stays in the draft as audio, “Include phone audio” lets dictation hear other apps, a picture from the keyboard’s clipboard row attaches in the chat, and a line sent offline goes by itself, once, when the PC is back. Fixes for the bubble, slow PC connections, pairing on large display sizes and the browser sheet.</li></ul><p>Platforms</p><ul><li>Windows 0.3.24 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). The certificate is new, so Windows may show a blue box once: choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.24 (universal ZIP), signed ad hoc and not notarized: the first start needs “Open Anyway” (older macOS: right-click, Open). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.24 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer. After the first start, check that stored secrets still open.</li><li>Android 0.3.24 (Lite and full APK, versionCode 27), same signer as 0.3.22.</li><li>0.3.23 was not released on GitHub, where the in-app update looks: an installation updating from 0.3.22 gets the 0.3.23 changes listed below with this version.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 146 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 13 MB"
+      },
+      {
+        "label": "autark-android.apk · 13 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.24",
+      "link": "https://openautark.com/changelog/#v0.3.24",
+      "published": "2026-11-30T21:45:00+00:00",
+      "description": "Autark 0.3.24 for Windows, macOS, Linux and Android: agents can be paused, malformed or failed chat blocks are no longer silently lost, Settings say plainly what the app holds back, and Android dictation, bubble and pairing fixes. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-11-30",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.23",
+    "version": "0.3.23",
+    "date": "2026-11-29",
+    "title": "Version 0.3.23",
+    "summary": "<p>Autark 0.3.23 for Windows and Linux.</p><p>What's new</p><ul><li>Agents get the CPU they wait on again, also next to an emulator an agent started; the standard prompts say clearly that closing words reach nobody once a block was written; an open chat catches up lines its event missed.</li><li>Windows: a slim native wake helper (under 20 MB idle) replaces the Node helper for \"wake while closed\".</li><li>Deleting is guarded: files.delete (literal paths, dry run) and a check before shell.exec keep company, profile and app data folders safe, also for the Claude Code and Codex engines. Runtime owner tokens and wake keys are masked in every tool output.</li><li>The Connection line names the real way (directly, through the meeting server, or partly); the feedback video no longer starts by itself on a phone.</li><li>Phones: the status line sits in the page flow and wraps, Tasks calendar note and task detail fixed at 360 px, a clean same-version reinstall reads \"Reinstalled\" instead of \"did not install\".</li></ul><p>Platforms</p><ul><li>Windows 0.3.23 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). The certificate is new, so Windows may show a blue box once: choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>Linux 0.3.23 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.25 or newer.</li><li>macOS stays on 0.3.22 for now.</li><li>Android stays on the Lite APK 0.3.22.1.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 145 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.23",
+      "link": "https://openautark.com/changelog/#v0.3.23",
+      "published": "2026-11-29T12:00:00+00:00",
+      "description": "Autark 0.3.23 for Windows and Linux: agents get the CPU they wait on again, a slim native wake helper replaces the Node helper, deleting is guarded, the Connection line names the real way. macOS stays on 0.3.22 for now. Full notes: https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.22",
+    "version": "0.3.22",
+    "date": "2026-11-28",
+    "title": "Version 0.3.22",
+    "summary": "<p>Autark 0.3.22 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>The Android and iPhone apps carry their own interface: the page opens from the app's own files, starts without a PC and takes only data from the PC. A newer interface arrives as a signed list and is fetched file by file.</li><li>A PC that is off reads \"This PC is not online right now\"; an older PC answers \"Update Autark on &lt;PC&gt;\".</li><li>Android phone use works behind a dark screen; the Bubble sends on Android 8-10 without a screenshot, the keyboard comes on Android 10, the dot lies at the side edge while the app is in front.</li><li>Tasks: stuck work is told up the chain (manager after a day, the head after three), linked checklist items and \"Waiting on you\" cards, the calendar at 360 px, age, checklist and dated waits on the phone's Tasks page.</li><li>Calls: an AI voice notice, a Supertonic steps setting, the first piece at the first comma; media.speak has its own Speech route.</li></ul><p>Platforms</p><ul><li>Windows 0.3.22 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). The certificate is new, so Windows may show a blue box once: choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.22 (universal, ad-hoc signed, not notarized: open it once with right-click &gt; Open or \"Open Anyway\"). Not yet run on a real Mac or an Intel Mac.</li><li>Linux 0.3.22 (AppImage). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.25 or newer.</li><li>Android 0.3.22 (full and Lite APK). The Lite APK was replaced on 2026-11-29 by 0.3.22.1.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 145 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 13 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.22",
+      "link": "https://openautark.com/changelog/#v0.3.22",
+      "published": "2026-11-28T12:00:00+00:00",
+      "description": "Autark 0.3.22 for Windows, macOS, Linux and Android: the Android and iPhone apps carry their own interface, clearer messages when a PC is off, stuck tasks are escalated, calls and Android phone use improved. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-11-27",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.21",
+    "version": "0.3.21",
+    "date": "2026-11-27",
+    "title": "Version 0.3.21",
+    "summary": "<p>Autark 0.3.21 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Tasks show when they were created and when they last moved (&quot;Stuck since&quot;); a task can carry a checklist, and a similar open task is suggested without blocking a new one.</li><li>The model you pick in the chat composer applies to one message, then it goes back to Auto; an agent's standing model is set on its own page.</li><li>Android: the Bubble sends to the chat you used last (with the screen capture when available) instead of creating a to-do; old My Day shortcuts and notices open Tasks; the QR scanner uses the system image chooser instead of photo access.</li><li>Desktop Bubble: one per person on a PC, even with several companies; another company takes over when the first quits.</li><li>Secure mode: the web asks once per new site; a company set to &quot;all sites&quot; moves once to &quot;chosen sites&quot;. Trust AI is unchanged.</li><li>Windows: updates recover when the app hangs on quit, scheduled wake survives a Task Manager close, and shell calls finish cleanly when child processes keep running.</li><li>Simpler Team and browser menus, a shorter default tool list for agents, one place for PC wake settings.</li></ul><p>Platforms</p><ul><li>Windows 0.3.21, signed with Certum. The update *from* 0.3.20 can still meet 0.3.20's old quit hang; if the app still shows 0.3.20 after an update, run the signed installer.</li><li>macOS 0.3.21 (universal, ad-hoc signed, not notarized: open it once with right-click &gt; Open or &quot;Open Anyway&quot;). First Mac build since 0.3.14; it passed its start and demo-chat check on Apple silicon (macOS 15 runner) and on an Intel runner (macOS 15 Intel). Control of mouse and keyboard has not been tested on a real Mac yet.</li><li>Linux 0.3.21 (AppImage).</li><li>Android 0.3.21 (full and lite APK).</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 145 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.21: Version 0.3.21",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-27T12:00:00+00:00",
+      "description": "Autark 0.3.21 for Windows, macOS, Linux and Android."
+    }
+  },
+  {
+    "tag": "v0.3.20",
+    "version": "0.3.20",
+    "date": "2026-11-26",
+    "title": "Version 0.3.20",
+    "summary": "<p>Autark 0.3.20 for Windows, Linux and Android.</p><p>What's new</p><ul><li>Trust AI and Secure mode: a step you declined shows as BLOCKED and is not run, and an agent no longer reports &quot;done&quot; after a refusal.</li><li>New standard instructions for agents: work without an outside deadline starts at once, agents wait only on a person or a date, and teams are as deep as the amount of work needs.</li><li>The left rail follows the order you set (drag, Alt+Arrow or right-click), and every plan badge is shown.</li><li>CSV and TSV files open as a table; plan e-mail addresses are masked in model setup.</li><li>A task waiting on a colleague goes back to its owner and wakes them.</li><li>Windows: lock screen support for agents (desktop part), devices page with two IDs and a QR code.</li></ul><p>Platforms</p><ul><li>Windows 0.3.20, signed with Certum.</li><li>Linux 0.3.20 (AppImage).</li><li>Android 0.3.20 (full and lite APK).</li><li>macOS stays at 0.3.14 in this release: the first build of the new ad-hoc signed Mac package did not pass its launch check, so the Mac files are unchanged from 0.3.14 until that is fixed.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 145 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.20: Version 0.3.20",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-26T12:00:00+00:00",
+      "description": "Autark 0.3.20 for Windows, Linux and Android."
+    },
+    "llms": {
+      "date": "2026-11-26",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.19",
+    "version": "0.3.19",
+    "date": "2026-11-24",
+    "title": "Version 0.3.19",
+    "summary": "<p>Autark 0.3.19 for Windows (signed with Certum), Linux (AppImage) and Android (full and Lite, versionCode 19). macOS assets are unchanged from 0.3.14.</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 145 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.19: Version 0.3.19",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-24T12:00:00+00:00",
+      "description": "Autark 0.3.19 for Windows (signed with Certum), Linux (AppImage) and Android (full and Lite, versionCode 19). macOS assets are unchanged from 0.3.14."
+    },
+    "llms": {
+      "date": "2026-11-24",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.18",
+    "version": "0.3.18",
+    "date": "2026-11-23",
+    "title": "Version 0.3.18",
+    "summary": "<p>Autark 0.3.18 for Windows (signed with Certum), Linux (AppImage) and Android (full and Lite, versionCode 18). macOS assets are unchanged from 0.3.14.</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 145 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.18: Version 0.3.18",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-23T12:00:00+00:00",
+      "description": "Autark 0.3.18 for Windows (signed with Certum), Linux (AppImage) and Android (full and Lite, versionCode 18). macOS assets are unchanged from 0.3.14."
+    },
+    "llms": {
+      "date": "2026-11-23",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.16",
+    "version": "0.3.16",
+    "date": "2026-11-20",
+    "title": "Version 0.3.16",
+    "summary": "<p>Windows 0.3.16 signed with Certum. Linux, macOS and Android assets are unchanged from v0.3.15.</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 144 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.16: Version 0.3.16",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-20T12:00:00+00:00",
+      "description": "Windows 0.3.16 signed with Certum. Linux, macOS and Android assets are unchanged from v0.3.15."
+    },
+    "llms": {
+      "date": "2026-11-20",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "android-v0.3.17",
+    "version": "android-v0.3.17",
+    "date": "2026-11-20",
+    "title": "Autark Android 0.3.17",
+    "summary": "<p>## Android 0.3.17</p><p>Full and Lite APK, signed with the release key. Installed apps update themselves from the feed.</p><ul><li>Phone use (full APK): the AI keeps working while you use the phone. Your taps and typing no longer pause it, and it no longer says that you clicked something. If one of its gestures is cut off by yours, it looks again and repeats it. Taps are real finger presses now, which fixes taps that said &quot;done&quot; and did nothing.</li><li>Open an app by its name (full APK): the AI can open &quot;WhatsApp&quot; or &quot;SimplySign&quot; by the name under the icon. When two apps fit, it asks which one (needs a PC on a version that knows this).</li><li>To-do button over every app (full APK): dictation and the call from the bubble go through your PC, the same way as in the app, with your language. Send while recording finishes the recording first. A half dead connection no longer eats your draft: it stays in the panel until it went out, and a changed draft never ends up in the old task.</li><li>Keyboard in the bubble: the navigation bar stays visible while you type.</li><li>Due notice: it stays 6 seconds instead of 20.</li><li>Needs a PC on the current version for the new bubble and app-name parts; older PCs keep working as before.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      }
+    ],
+    "rss": {
+      "title": "Autark android-v0.3.17: Autark Android 0.3.17",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-20T12:00:00+00:00",
+      "description": "## Android 0.3.17"
+    },
+    "llms": {
+      "date": "2026-11-20",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.15",
+    "version": "0.3.15",
+    "date": "2026-11-20",
+    "title": "Version 0.3.15",
+    "summary": "<p>Autark 0.3.15 – the Windows app is now signed.</p><p>Windows: the installer, its uninstaller, Autark.exe and every helper and library of our own are signed with the Certum code-signing certificate &quot;Open Source Developer Meral Anna Hees&quot; and timestamped. Files that already carried a valid signature from their maker (Microsoft) keep it unchanged. Smart App Control and SmartScreen can now recognise the publisher.</p><p>No other change: the tag v0.3.15 is the source of v0.3.14 with the version 0.3.15 and the Windows signing configuration.</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 144 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.15: Version 0.3.15",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-20T12:00:00+00:00",
+      "description": "**Autark 0.3.15** – the Windows app is now signed."
+    },
+    "llms": {
+      "date": "2026-11-20",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.14",
+    "version": "0.3.14",
+    "date": "2026-11-19",
+    "title": "Version 0.3.14",
+    "summary": "<p>Autark 0.3.14 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel).</p><p>Source and packages match. The tag v0.3.14 holds the source these packages were built from, cleaned of private values and scanned before publishing.</p><p>Fixed:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 136 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.14: Version 0.3.14",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-19T12:00:00+00:00",
+      "description": "**Autark 0.3.14** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel)."
+    },
+    "llms": {
+      "date": "2026-11-19",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.13",
+    "version": "0.3.13",
+    "date": "2026-11-19",
+    "title": "Version 0.3.13",
+    "summary": "<p>Autark 0.3.13 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel).</p><p>Source and packages match. The tag v0.3.13 holds the source these packages were built from, cleaned of private values and scanned before publishing.</p><p>New:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 136 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.13: Version 0.3.13",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-19T12:00:00+00:00",
+      "description": "**Autark 0.3.13** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel)."
+    },
+    "llms": {
+      "date": "2026-11-19",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.12",
+    "version": "0.3.12",
+    "date": "2026-11-19",
+    "title": "Version 0.3.12",
+    "summary": "<p>Autark 0.3.12 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel).</p><p>Source and packages match. The tag v0.3.12 holds the source these packages were built from, cleaned of private values and scanned before publishing.</p><p>Fixed:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 136 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.12: Version 0.3.12",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-19T12:00:00+00:00",
+      "description": "**Autark 0.3.12** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel)."
+    },
+    "llms": {
+      "date": "2026-11-19",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.11",
+    "version": "0.3.11",
+    "date": "2026-11-19",
+    "title": "Version 0.3.11",
+    "summary": "<p>Autark 0.3.11 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). Updates always go through.</p><p>Source and packages match. The tag v0.3.11 holds the source these packages were built from, cleaned of private values and scanned before publishing.</p><p>Fixed:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 136 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.11: Version 0.3.11",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-19T12:00:00+00:00",
+      "description": "**Autark 0.3.11** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). Updates always go through."
+    },
+    "llms": {
+      "date": "2026-11-19",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "android-v0.3.16",
+    "version": "android-v0.3.16",
+    "date": "2026-11-19",
+    "title": "Autark Android 0.3.16",
+    "summary": "<p>## Android 0.3.16</p><p>Full and Lite APK, signed with the release key. Installed apps update themselves from the feed.</p><ul><li>Phone use (full APK): the bubble goes as soon as the AI's work is over instead of staying for minutes (with a PC on this version; otherwise after two minutes without a step). The AI can ask with its own answer buttons – short ones beside its line, longer ones as bubbles underneath – and its line may take up to three lines.</li><li>To-do button over every app (full APK): a small dot to send a task, a screenshot or a dictated note to Autark from anywhere.</li><li>Calls: when an agent calls you, the phone rings with Accept and Decline, also while the app is closed.</li><li>Direct connection over WebRTC when the PC supports it; the meeting server stays the fallback.</li><li>When no PC answers: the offline screen offers &quot;Choose PC&quot; instead of Forget, and the phone can wake a sleeping PC of the company (with a PC that supports it).</li><li>Background notice: a tap opens its notification setting, so it can be hidden.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 12 MB"
+      },
+      {
+        "label": "autark-android.apk · 12 MB"
+      }
+    ],
+    "rss": {
+      "title": "Autark android-v0.3.16: Autark Android 0.3.16",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-19T12:00:00+00:00",
+      "description": "## Android 0.3.16"
+    },
+    "llms": {
+      "date": "2026-11-19",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.10",
+    "version": "0.3.10",
+    "date": "2026-11-18",
+    "title": "Version 0.3.10",
+    "summary": "<p>Autark 0.3.10 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). Your devices talk to each other directly, the AI works with less waste, and &quot;My day&quot; arrives.</p><p>Source and packages match. The tag v0.3.10 holds the source these packages were built from, cleaned of private values and scanned before publishing.</p><p>Devices:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 164 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 278 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 278 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 136 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.10: Version 0.3.10",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-18T12:00:00+00:00",
+      "description": "**Autark 0.3.10** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). Your devices talk to each other directly, the AI works with less waste, and \"My day\" arrives."
+    }
+  },
+  {
+    "tag": "v0.3.9",
+    "version": "0.3.9",
+    "date": "2026-11-16",
+    "title": "Version 0.3.9",
+    "summary": "<p>Autark 0.3.9 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). The full feedback round of 16 November: every report from the feedback system and the feedback the owner gave in chats.</p><p>Source and packages match. The tag v0.3.9 holds the source these packages were built from, cleaned of private values and scanned before publishing.</p><p>Fixed:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 158 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 133 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.9: Version 0.3.9",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-16T12:00:00+00:00",
+      "description": "**Autark 0.3.9** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). The full feedback round of 16 November: every report from the feedback system and the feedback the owner gave in chats."
+    }
+  },
+  {
+    "tag": "v0.3.8",
+    "version": "0.3.8",
+    "date": "2026-11-16",
+    "title": "Version 0.3.8",
+    "summary": "<p>Autark 0.3.8 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). The feedback round of 16 November.</p><p>Source and packages match. The tag v0.3.8 holds the source these packages were built from (commit 2ada9ef650b3d5449f9a0faf3a4e7986e55d094b), cleaned of private values and scanned before publishing (0 open findings, gitleaks 0).</p><p>New and fixed since 0.3.7:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 158 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 133 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.8: Version 0.3.8",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-16T12:00:00+00:00",
+      "description": "**Autark 0.3.8** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). The feedback round of 16 November."
+    }
+  },
+  {
+    "tag": "android-v0.3.15",
+    "version": "android-v0.3.15",
+    "date": "2026-11-16",
+    "title": "Autark Android 0.3.15",
+    "summary": "<p>## Android 0.3.15</p><p>Full and Lite APK, signed with the release key. Installed apps update themselves from the feed.</p><ul><li>No crash when switching companies (Android 16: the TLS close ran on the main thread).</li><li>Feedback from the phone: the volume keys up and down together open feedback with the screen frozen; the app takes the screenshot itself; a crash report can be sent with one tap; a short video before pairing shows how feedback works.</li><li>Connects directly to your PC when it is reachable (same Wi-Fi, Tailscale, an open port, IPv6); the meeting server stays the fallback.</li><li>When another PC of the company refuses, the app tries the next one instead of showing &quot;Not paired&quot;; &quot;Pair again&quot; re-pairs without forgetting the company.</li><li>Phone use (full APK): the bubble names the agent, the AI can ask before it uses the phone (✓ / ✕) and show a short status; a touch pauses it until five seconds after your last touch; Pause holds until Continue, ✕ ends it; the bubble stays out of the AI's screenshots and taps.</li><li>Camera: take photos and videos straight into a message.</li><li>One quiet notification with the Autark mark instead of a changing connection notice; every notification carries the Autark mark.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      }
+    ],
+    "rss": {
+      "title": "Autark android-v0.3.15: Autark Android 0.3.15",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-16T12:00:00+00:00",
+      "description": "## Android 0.3.15"
+    }
+  },
+  {
+    "tag": "v0.3.7",
+    "version": "0.3.7",
+    "date": "2026-11-15",
+    "title": "Version 0.3.7",
+    "summary": "<p>Autark 0.3.7 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). A fix release for 0.3.6.</p><p>Source and packages match. The tag v0.3.7 holds the source these packages were built from (commit 39a00d8732574b72648ecb5c9f8c731b768fa43d), cleaned of private values and scanned before publishing.</p><p>Fixed since 0.3.6:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 158 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 133 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.7: Version 0.3.7",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-15T12:00:00+00:00",
+      "description": "**Autark 0.3.7** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel). A fix release for 0.3.6."
+    }
+  },
+  {
+    "tag": "v0.3.6",
+    "version": "0.3.6",
+    "date": "2026-11-15",
+    "title": "Version 0.3.6",
+    "summary": "<p>Autark 0.3.6 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel).</p><p>Source and packages match. The tag v0.3.6 holds the source these packages were built from (commit [915cfd5](https://github.com/teydra/OpenAutark/commit/915cfd5)), cleaned of private values and scanned before publishing. For v0.3.5 that was not the case; its notes say so.</p><p>Coming from 0.3.3 on Windows: install this version once by hand. The update helper of 0.3.3 waits forever on Windows (an empty `find` window keeps coming back). Download `autark-windows-x64.exe` below or from openautark.com and run it. Your data stays where it is. From 0.3.4 on, updates install by themselves.</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 158 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 133 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.6: Version 0.3.6",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-15T12:00:00+00:00",
+      "description": "**Autark 0.3.6** for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel)."
+    }
+  },
+  {
+    "tag": "android-v0.3.12",
+    "version": "android-v0.3.12",
+    "date": "2026-11-10",
+    "title": "Autark Android 0.3.12",
+    "summary": "<p>## Android 0.3.12</p><p>Android-only release (versionCode 12), full APK only. The Lite APK stays at 0.3.8. Desktop packages are unchanged.</p><ul><li>Typing into WhatsApp's search no longer leaves its placeholder in front of the words. On a Samsung with 0.3.11 the field still read &quot;Ask Meta AI or Search&quot; plus the typed word. Phone use now always clears a field once to see whether its text is only a placeholder. It no longer guesses from the cursor position.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android.apk · 4 MB"
+      }
+    ],
+    "rss": {
+      "title": "Autark android-v0.3.12: Autark Android 0.3.12",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-10T12:00:00+00:00",
+      "description": "## Android 0.3.12"
+    }
+  },
+  {
+    "tag": "android-v0.3.11",
+    "version": "android-v0.3.11",
+    "date": "2026-11-10",
+    "title": "Autark Android 0.3.11",
+    "summary": "<p>## Android 0.3.11</p><p>Android-only release (versionCode 11), full APK only. The Lite APK stays at 0.3.8. Desktop packages are unchanged.</p><ul><li>No question per app any more: turning on &quot;Use this phone&quot; once covers every app. The bubble no longer asks &quot;Let the AI use …?&quot; when the AI reaches a new app. Tapping the bubble still stops the AI for 30 seconds.</li><li>The website build declares itself an accessibility tool. Android then shows the AI the confirm buttons it hides from other services, such as &quot;Update&quot; when installing an app and permission dialogs.</li><li>`phone.tap` inside a web page (for example Autark's own screens) now always uses a real touch. Before, Android reported a click that the page never received.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android.apk · 4 MB"
+      }
+    ],
+    "rss": {
+      "title": "Autark android-v0.3.11: Autark Android 0.3.11",
+      "link": "https://openautark.com/changelog/",
+      "published": "2026-11-10T12:00:00+00:00",
+      "description": "## Android 0.3.11"
+    }
+  },
+  {
+    "tag": "android-v0.3.10",
+    "version": "android-v0.3.10",
+    "date": "2026-11-10",
+    "title": "Autark Android 0.3.10",
+    "summary": "<p>## Android 0.3.10</p><p>Android-only release (versionCode 10), full APK only. The Lite APK stays at 0.3.8 and remains the website default. Desktop packages are unchanged.</p><ul><li>Updates arrive on their own: the app checks the update feed every 30 minutes when it starts or comes back to the front, instead of every 6 hours. Once Autark may install unknown apps (Android asks once), a newer release downloads and installs itself. Android 12 and later install it without a dialog, and older versions show their one confirmation. A failed or cancelled attempt is retried for the same version after 6 hours.</li><li>Typing into a field that shows a hint (for example &quot;Message&quot; in WhatsApp) no longer puts the hint in front of the typed text.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android.apk · 4 MB"
+      }
+    ]
+  },
+  {
+    "tag": "android-v0.3.9",
+    "version": "android-v0.3.9",
+    "date": "2026-11-10",
+    "title": "Autark Android 0.3.9",
+    "summary": "<p>## Android 0.3.9</p><p>Android-only release (versionCode 9), full APK only. The Lite APK stays at 0.3.8 and remains the website default. Desktop packages are unchanged.</p><ul><li>Fixes the app stopping after tapping Agree on the &quot;Use this phone&quot; disclosure. The app wrote to the PC connection from Android's main thread, and Android stopped it (NetworkOnMainThreadException in UseService → UseLink → WebSocket). Connection writes now run on a separate worker thread, in a fixed order. A refused write closes the connection and is logged without message content.</li><li>The disclosure now explains Android's &quot;Restricted settings&quot; step for sideloaded apps: Settings → Apps → Autark → ⋮ → Allow restricted settings, then Accessibility → Use this phone. Menu names can differ by device. It states plainly that the app reads the screen and operates the phone for agents.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android.apk · 4 MB"
+      }
+    ]
+  },
+  {
+    "tag": "v0.3.5",
+    "version": "0.3.5",
+    "date": "2026-11-09",
+    "title": "Version 0.3.5",
+    "summary": "<p>## Desktop source snapshot clarification (12 November 2026)</p><p>The `v0.3.5` tag and its automatically generated source archives point to an earlier source snapshot, not a complete source snapshot of the desktop binaries attached here. For example, that tag lacks `apps/desktop/src/runtime/calls/ring.ts` and its desktop `package.json` still declares `0.2.0`. This is a source-publication mismatch; it is not a claim that all call functionality is absent from the public repository. Do not treat this tag as a reproducible-build reference for these desktop binaries. A source snapshot matched to a future desktop release remains outstanding. This clarification changes no download assets or update feeds.</p><p>Autark 0.3.5 for Windows x64, Linux x64 AppImage and macOS universal (Apple silicon and Intel).</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 158 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 133 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ]
+  },
+  {
+    "tag": "android-v0.3.8",
+    "version": "android-v0.3.8",
+    "date": "2026-11-09",
+    "title": "Autark Android 0.3.8",
+    "summary": "<p>## Android 0.3.8</p><p>Android-only release (versionCode 8). Desktop packages are unchanged. Replaces 0.3.7, which closed right at start on Android 11 and newer.</p><ul><li>Fixed: 0.3.7 coloured the system bars before its screen existed, which stopped the app on every start on Android 11+. The screen now comes first, and optional parts (bar colours, the connection line, notifications, the update check) can no longer keep the app from starting.</li><li>New: if the app ever stops, the next start shows &quot;Autark stopped last time&quot; with the error and a Copy button.</li><li>From 0.3.7 (B-084): a QR scanner on the start screen with a strip of your newest photos, system bars in the app's colours, reconnecting by itself after screen off or airplane mode, notifications from the app, &quot;Share to Autark&quot;, several companies, phone downloads; pairing links now use openautark.com (older QR codes still work).</li></ul>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      }
+    ]
+  },
+  {
+    "tag": "android-v0.3.7",
+    "version": "android-v0.3.7",
+    "date": "2026-11-08",
+    "title": "Autark Android 0.3.7 (withdrawn, use 0.3.8)",
+    "summary": "<p>&gt; Withdrawn: 0.3.7 closes right at start on Android 11 and newer. Install [0.3.8](https://openautark.com/changelog/) instead; it installs over 0.3.7 and keeps the pairing.</p><p>## Android 0.3.7</p><p>Android-only release (versionCode 7). Desktop packages are unchanged.</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      }
+    ]
+  },
+  {
+    "tag": "v0.3.4",
+    "version": "0.3.4",
+    "date": "2026-11-08",
+    "title": "Version 0.3.4",
+    "summary": "<p>Autark 0.3.4 for Windows x64, Linux x64 AppImage, macOS universal (Apple silicon and Intel) and Android.</p><p>Coming from 0.3.3 on Windows: install this version once by hand. The update helper of 0.3.3 waits forever on Windows, so clicking Update closes Autark and nothing gets installed. Download `autark-windows-x64.exe` below (or from the website) and run it. Your data stays where it is. From 0.3.4 on, updates install by themselves again.</p><p>New since 0.3.3:</p>",
+    "assets": [
+      {
+        "label": "autark-android-lite.apk · 4 MB"
+      },
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 158 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 132 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ]
+  },
+  {
+    "tag": "v0.3.3",
+    "version": "0.3.3",
+    "date": "2026-11-07",
+    "title": "Version 0.3.3",
+    "summary": "<p>Autark 0.3.3 for Windows x64, Linux x64 AppImage, macOS universal (Apple silicon and Intel) and, for the first time, Android.</p><p>Autark now lives in teydra/OpenAutark: source code (Apache-2.0), downloads, checksums, release notes and the public skill library in one place. Installed apps from 0.3.3 on look for updates there.</p><p>New since 0.3.2:</p>",
+    "assets": [
+      {
+        "label": "autark-android.apk · 4 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 158 MB"
+      },
+      {
+        "label": "autark-mac-universal.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-windows-x64.exe · 132 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ]
+  }
+]

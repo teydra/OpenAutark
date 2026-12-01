@@ -61,14 +61,13 @@ function footer(root) {
         <p class="ftr__community"><a href="${maker.discordUrl}" rel="noopener">Join the Teydra Lab Discord</a> – talk AI agents, get help with OpenAutark.</p>
       </div>
       ${col('Product', [['Overview', root], ['All capabilities', `${root}product/`], ['How it works', `${root}how-it-works/`], ['Access and data', `${root}access/`], ['Compare', `${root}compare/`], ['Download', `${root}download/`], ['Changelog', `${root}changelog/`]])}
-      ${col('Resources', [['FAQ', `${root}faq/`], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Releases on GitHub', release.releasesUrl, 1], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
-      ${col('Download', platforms.map((p) => [p.os, `${root}download/${p.id}/`]).concat([['All releases', release.releasesUrl, 1]]))}
+      ${col('Resources', [['FAQ', `${root}faq/`], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Downloads', `${site.url}/download/`, 1], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
       ${col(maker.company, [['About', `${root}about/`], [maker.company, maker.companyUrl, 1], [maker.founder, maker.founderUrl, 1], [`Book: ${maker.bookTitle}`, maker.bookUrl, 1], ...maker.social.map((s) => [s.name, s.url, 1]), ['Contact', maker.contactUrl, 1]])}
     </div>
     <div class="ftr__giant">${kword().replace('class="kword ', 'class="kword ftr__kword ')}</div>
     <div class="ftr__base">
       <span>© ${new Date().getFullYear()} ${maker.company} · ${maker.location}</span>
-      <nav aria-label="Legal"><a href="${maker.imprintUrl}" rel="noopener">Imprint</a><a href="${root}privacy/">Privacy</a><a href="https://toolradar.com/tools/autark">Autark on Toolradar</a></nav>
+      <nav aria-label="Legal"><a href="${maker.imprintUrl}" rel="noopener">Imprint</a><a href="${root}privacy/">Privacy</a><a href="${root}terms/">Terms</a><a href="https://toolradar.com/tools/autark">Autark on Toolradar</a></nav>
     </div>
   </div>
 </footer>`;
@@ -93,7 +92,7 @@ export function softwareLd(rel) {
     '@id': `${site.url}/#software`,
     name: site.name,
     alternateName: ['Autark AI', 'Proactive Agent Workforce', 'Workforce'],
-    description: `${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively on the user's own computer, through the ChatGPT and Claude plans the user already has (via OpenAI Codex and Claude Code). The user chooses one of two modes: Trust AI, where agents work with the user's rights and text steers them, or Secure, where the app asks before commands and outside its own folders. Settings, skills and memory are open files.`,
+    description: `${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively on the user's own computer, through the ChatGPT and Claude plans the user already has (via OpenAI Codex and Claude Code). The user chooses one of two modes: Trust AI, where agents work with the user's rights and text steers them, or Secure, where the app asks before every command. Settings, skills and memory are open files.`,
     applicationCategory: 'BusinessApplication',
     applicationSubCategory: 'AI agents',
     operatingSystem: 'Windows 10, Windows 11, macOS, Linux, Android',
@@ -115,7 +114,7 @@ export function softwareLd(rel) {
       'Proactive agents that wake on schedules, messages, tasks and events',
       'Runs on existing ChatGPT plans (OpenAI Codex) and paid Claude plans (Claude Code)',
       'Chats, group chats, one task inbox, Calendar, Team',
-      'Two security modes: Trust AI (agents work with the user\'s rights, text steers them) and Secure (the app asks before commands and outside its own folders; declined steps are not executed; spending closed)',
+      'Two security modes: Trust AI (agents work with the user\'s rights, text steers them) and Secure (the app asks before every command; declined steps are not executed; stored cards and the app\'s spending tools refused; a purchase or post clicked on a website is not stopped by code)',
       'Open files: settings, skills and memory are plain files the person and the AI can change',
       'Connected apps via MCP, any REST API, email over IMAP/SMTP; the AI can build its own connections',
       'Secrets catalog: agents use IDs, values stay out of prompts',
@@ -204,7 +203,7 @@ export const stOf = (where) => (id) => {
 };
 
 // The line above a text page that says how to read those pills.
-export const legend = (rel) => `<p class="small muted" style="margin-bottom:40px;max-width:44em">No label: in the current public release (${rel.windows.version}).${release.renamed ? '' : ` ${statusPill('next')} built in development, ships with the next release.`} ${statusPill('planned')} not built yet.</p>`;
+export const legend = (rel) => `<p class="small muted" style="margin-bottom:40px;max-width:44em">No label: in the current public release (Windows, macOS and Linux ${rel.windows.version}).${release.renamed ? '' : ` ${statusPill('next')} built in development, ships with the next release.`} ${statusPill('planned')} not built yet.</p>`;
 
 export function pageHero({ root, crumb, trail = [], title, lead, actions = '', dark = false }) {
   const between = trail.map(([name, s]) => `<a href="${root}${s}/">${name}</a><span>/</span>`).join('');

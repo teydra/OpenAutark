@@ -37,10 +37,10 @@ function setupSteps(rel) {
   const short = featureById['short-start'].status === 'available';
   return [
     { name: 'Download the installer', text: `Get the free download from the download page: Windows (about ${rel.windows.sizeMb} MB), macOS or Linux. No account needed.` },
-    { name: 'Install it', text: 'The Windows installer is signed, but SmartScreen may warn once: choose More info, then Run anyway. The Mac app is not notarized: follow the Open Anyway steps on the download page.' },
+    { name: 'Install it', text: "The Windows installer is signed, but Windows may show a blue box once: choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”. The Mac app is not notarized: follow the Open Anyway steps on the download page." },
     { name: 'Connect one AI', text: 'Sign in through the provider’s official tool: Codex for a ChatGPT plan, Claude Code for a paid Claude plan. The app can install either for you and tests it with a real answer. An API key or a local model works too.' },
-    { name: 'Type your name and company', text: short ? 'Press Start. The manager gets to know you and your work and first asks how far it may go.' : 'From the next release that is all: press Start, and the manager gets to know you and first asks how far it may go. In the current release you also write a first request here.' },
-    { name: 'Answer, then hand over work', text: 'Answer the question, tell the AI what you want off your plate, and type or dictate tasks into the inbox or simply into the chat.' },
+    { name: 'Type your name and company', text: "Choose the mode (Trust AI or Secure) and press Start. The manager’s first message then asks a few questions, among them how independently to work." },
+    { name: 'Answer, then hand over work', text: "Answer what matters to you, tell the AI what you want off your plate, and type or dictate tasks into the inbox or simply into the chat." },
   ];
 }
 
@@ -169,7 +169,7 @@ ${pageHero({
         ${h2('tools')}
         <p>An agent that cannot touch your tools is only a consultant. These ones can act:</p>
         <ul>
-          <li><strong>Computer use</strong>${st('computer')}: on Windows agents prefer UI Automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only. On macOS agents get screenshots but cannot control the computer. Basic for now.</li>
+          <li><strong>Computer use</strong>${st('computer')}: on Windows agents prefer UI Automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only. On macOS agents can also use mouse and keyboard once you allow Autark under System Settings › Privacy &amp; Security › Accessibility; until Autark has an Apple Developer ID, macOS asks for this permission again after every update. Basic for now.</li>
           <li><strong>Your Android phone</strong>${st('android')} over ADB.</li>
           <li><strong>Connected apps</strong>${st('apps')} through the <a href="https://modelcontextprotocol.io/" rel="noopener">Model Context Protocol</a>: one file, <code>connectors/mcp.json</code>, in the format other agent tools use. Agents find a server and write the entry. Settings › Apps${st('apps-page')} adds a catalog of 17 services such as Notion, Linear, GitHub and Zapier.</li>
           <li><strong>Any REST API</strong>${st('rest')}: no connector needed. An agent calls it with the key as an ID in the header, or writes a small script.</li>
@@ -188,7 +188,7 @@ ${pageHero({
         </ul>
 
         ${h2('steering')}
-        <p>In Trust AI mode agents have full access to your PC, and what steers them is text. In Secure mode the app also asks you before commands and before anything outside its own folders, and a declined step does not run. In both modes text steers them: the rules every agent gets, its <code>SYSTEM.md</code>, skills such as the one on spending${st('money-skill')}, what it remembers and what you say. The texts give reference points and leave the thinking to the model, because a bare rule mostly makes a model stop and ask.</p>
+        <p>In Trust AI mode agents have full access to your PC, and what steers them is text. In Secure mode the app also asks you before every command, and a declined step does not run. In both modes text steers them: the rules every agent gets, its <code>SYSTEM.md</code>, skills such as the one on spending${st('money-skill')}, what it remembers and what you say. The texts give reference points and leave the thinking to the model, because a bare rule mostly makes a model stop and ask.</p>
         <div class="callout">${icon('bolt')}<p><strong>Please read the access page before you install.</strong> What agents can reach, how secrets are kept out of prompts, what leaves your PC, the brake, and what is not proven yet. <a href="${root}access/">Access and data</a></p></div>
 
         ${h2('where')}

@@ -33,10 +33,11 @@ const NAMES = RENAMED ? {
   // Since the bridge release 0.3.3 (B-078) the one public home is teydra/OpenAutark. These equal
   // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. Android: since 0.3.6 the
   // website offers the Lite APK (no phone use by agents; it installed and updated from the site with Play Protect on,
-  // Samsung S9, 25.11.2026). The full autark-android.apk stays in the release for installs that have it.
+  // Samsung S9, 25.11.2026). Since 27.11.2026 (Konrad) the big button is the full autark-android.apk again: Lite has the
+  // same package and silently replaced the full version for people who had it (Mika, task_hysqx3wf). Lite is the small link.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'autark-mac-universal.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'autark-mac-universal.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
 } : {
   repo: OLD_REPO,
   app: 'Proactive Agent Workforce',
@@ -74,11 +75,26 @@ export const release = {
   // Shown before the live check answers, and to crawlers. Refreshed by the
   // build from the GitHub API when the network is available.
   fallback: {
-    windows: { version: '0.3.19', date: '2026-11-24', sizeMb: 145 },
-    mac: { version: '0.3.14', date: '2026-11-19', sizeMb: 278 },
-    linux: { version: '0.3.19', date: '2026-11-24', sizeMb: 164 },
-    // The phone app is a small shell that shows the PC's own interface; its version runs on its own.
-    android: { version: '0.3.19', date: '2026-11-24', sizeMb: 12 },
+    "windows": {
+      "version": "0.3.25",
+      "date": "2026-12-01",
+      "sizeMb": 146
+    },
+    "mac": {
+      "version": "0.3.25",
+      "date": "2026-12-01",
+      "sizeMb": 272
+    },
+    "linux": {
+      "version": "0.3.25",
+      "date": "2026-12-01",
+      "sizeMb": 153
+    },
+    "android": {
+      "version": "0.3.25",
+      "date": "2026-12-01",
+      "sizeMb": 13
+    }
   },
 };
 
@@ -87,7 +103,9 @@ export const release = {
 // `file` is the release asset behind the button; the iPhone has none (the web app at /app/, added to the Home Screen).
 export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
-  { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: 'Universal · Apple silicon + Intel · DMG', file: NAMES.files.macDmg, alt: { label: 'ZIP', file: NAMES.files.macZip } },
+  { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: 'Universal · Apple silicon + Intel · ZIP', file: NAMES.files.macZip, alt: { label: 'ZIP', file: NAMES.files.macZip },
+    // Hangs on the Mac entry, not on a number: the version itself comes from latest-mac.yml of the release, so this follows 0.3.21 on its own (Felix/Juri 26.11.2026).
+    versionLabel: 'macOS preview', versionNote: 'Not notarized: on the first start, open System Settings › Privacy & Security › Open Anyway.' },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },
   { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'Web app · Home Screen · iOS 17 or newer', file: null },
@@ -106,6 +124,7 @@ export const downloads = [
 // Old file addresses that still answer with the file itself (the platform ids became pages).
 export const legacyFileLinks = [{ path: 'download/checksums', id: 'checksums' }];
 
+const DISCORD_URL = 'https://discord.gg/2MXxH8c3ee';
 export const maker = {
   company: 'Teydra Lab',
   companyUrl: 'https://teydralab.com/',
@@ -123,8 +142,8 @@ export const maker = {
   imprintUrl: 'https://openautark.com/impressum/', // this site's own imprint (pages/impressum.mjs), 16.11.2026
   privacyUrl: 'https://teydralab.com/privacy-policy',
   contactUrl: 'https://teydralab.com/kontakt',
-  feedbackUrl: `https://github.com/${repo}/issues`,
-  discordUrl: 'https://discord.gg/2MXxH8c3ee', // permanent invitation to the Teydra Lab Discord (17.11.2026)
+  feedbackUrl: DISCORD_URL,
+  discordUrl: DISCORD_URL, // permanent invitation to the Teydra Lab Discord (17.11.2026)
   social: [
     { name: 'X', url: 'https://x.com/teydralab' },
     { name: 'LinkedIn', url: 'https://www.linkedin.com/company/teydralab-chatbot/' },

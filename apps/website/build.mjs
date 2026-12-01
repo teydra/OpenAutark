@@ -1,7 +1,7 @@
 // Owns: building the static site into dist/ (pages, platform pages, file redirects, crawler files, hosting config).
 // Never: page copy (src/pages, src/data) or names and links (src/config.mjs). No dependencies: `node build.mjs`.
 // Set SITE_URL to build for another address (base '/autark/' or '/'), APP_URL for the iPhone app's own origin (it refuses
-// the site's or Meta Jarvis's host), OFFLINE=1 to skip the release check.
+// the site's or Meta Jarvis's host), the website release snapshot is versioned here, with no network fetch.
 import { mkdir, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -11,6 +11,7 @@ import { groups, allFeatures, STATUS } from './src/data/features.mjs';
 import { faq } from './src/data/faq.mjs';
 import { MARK_PATH, MARK_DOT } from './src/icons.mjs';
 import { brandFiles } from './src/brand.mjs';
+import { validateRelease } from './src/release-check.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, 'dist');
@@ -34,75 +35,17 @@ const appDir = join(appRoot, ...APP_BASE.split('/').filter(Boolean));
 const outApp = (rel, data) => write(join(appDir, rel), data);
 
 // ── 1. current release facts ──
-async function fetchText(url, ms = 8000) {
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
-  try { const r = await fetch(url, { signal: ctl.signal, headers: { 'user-agent': 'autark-site-build' } }); return r.ok ? await r.text() : null; } catch { return null; } finally { clearTimeout(t); }
-}
-async function releaseFacts() {
-  const rel = structuredClone(release.fallback);
-  rel.history = [];
-  if (process.env.OFFLINE) return rel;
-  // The changelog spans every channel (OpenAutark and the old repo); a tag published to both appears once.
-  const seen = new Set();
-  for (const api of release.historyApis) {
-    const list = await fetchText(`${api}?per_page=30`);
-    if (!list) continue;
-    try {
-      const j = JSON.parse(list).filter((r) => !r.draft && !r.prerelease);
-      for (const r of j) {
-        if (seen.has(r.tag_name)) continue;
-        seen.add(r.tag_name);
-        rel.history.push({
-          tag: r.tag_name, name: r.name, version: r.tag_name.replace(/^v/, ''), date: vienna(r.published_at), url: r.html_url,
-          notes: (r.body || '').trim(),
-          assets: r.assets.filter((a) => /\.(exe|dmg|zip|AppImage|apk|txt)$/.test(a.name)).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url })),
-        });
-      }
-    } catch { /* keep fallback */ }
-  }
-  rel.history.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  // GitHub's own "latest" of the current channel decides the PC version, not the newest list entry: a phone-only tag
-  // (android-v0.3.7, not marked latest) can be newer and stays in the history only.
-  let tagVersion = null;
-  try {
-    const latest = JSON.parse((await fetchText(`${release.api}/latest`)) || 'null');
-    if (latest?.tag_name) {
-      tagVersion = latest.tag_name.replace(/^v/, '');
-      const size = (name) => latest.assets.find((a) => a.name === name)?.size;
-      const exe = size(release.files.windows); const apk = size(release.files.android);
-      rel.windows = { version: latest.tag_name.replace(/^v/, ''), date: vienna(latest.published_at), sizeMb: exe ? Math.round(exe / 1e6) : rel.windows.sizeMb };
-      if (apk) rel.android = { ...rel.android, date: vienna(latest.published_at), sizeMb: Math.max(1, Math.round(apk / 1e6)) };
-    }
-  } catch { /* keep fallback */ }
-  // The phone app's own version (apps/android) sits next to its APK: latest-android-lite.json for the Lite APK the site offers.
-  try {
-    const a = JSON.parse((await fetchText(release.asset(release.files.android.endsWith('-lite.apk') ? 'latest-android-lite.json' : 'latest-android.json'))) || 'null');
-    const v = a && (a.versionName || a.version);
-    if (v) rel.android = { ...rel.android, version: String(v).replace(/-preview$/, ' preview') };
-  } catch { /* keep fallback */ }
-  for (const [os, file, asset] of [['mac', 'latest-mac.yml', release.files.macDmg], ['linux', 'latest-linux.yml', release.files.linux]]) {
-    const y = await fetchText(release.asset(file));
-    const v = y?.match(/^version:\s*(.+)$/m)?.[1]?.trim();
-    // The site shows the version of the file that is really published. A release can ship an older Mac or Linux build
-    // under its newer tag (v0.3.19 kept the 0.3.14 Mac files, same SHA-256, 24.11.2026): say so instead of hiding it.
-    if (v && tagVersion && v !== tagVersion) console.warn(`WARNING: ${file} of the newest release says ${v}, its tag says ${tagVersion}: the page shows ${v}, the file is older than the release.`);
-    const d = y?.match(/^releaseDate:\s*'?([\d-]{10})/m)?.[1];
-    const size = y?.match(new RegExp(`url:\\s*${asset.replace(/\./g, '\\.')}[\\s\\S]*?size:\\s*(\\d+)`))?.[1];
-    if (v) rel[os] = { version: v, date: d || rel[os].date, sizeMb: size ? Math.round(Number(size) / 1e6) : rel[os].sizeMb };
-  }
-  // SHA-256 of every file of the newest release (SHA256SUMS.txt: "<hash>  <file>"), shown on the download pages.
-  let sums = null;
-  for (let attempt = 0; attempt < 3 && !sums; attempt++) sums = await fetchText(release.asset('SHA256SUMS.txt'), 25000); // a missing list would drop the hashes from the pages (18.11.2026: a slow answer did)
-  rel.sums = {};
-  for (const line of (sums || '').split(/\r?\n/)) { const m = /^([0-9a-f]{64})\s+\*?(\S+)\s*$/i.exec(line); if (m) rel.sums[m[2]] = m[1].toLowerCase(); }
-  if (!Object.keys(rel.sums).length) console.warn('WARNING: SHA256SUMS.txt of the newest release could not be read: the pages carry no SHA-256 values. Run again before deploying.');
-  return rel;
-}
-
-// ── 2. build ──
-const vienna = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/Vienna' });
-const rel = await releaseFacts();
+// The download snapshot is reviewed with the R2 map, not fetched from GitHub at build time.
+const rel = {
+  ...structuredClone(release.fallback),
+  sums: JSON.parse(await readFile(join(root, 'src/data/release-sums.json'), 'utf8')),
+  history: JSON.parse(await readFile(join(root, 'src/data/release-history.json'), 'utf8')),
+};
+validateRelease(rel);
 console.log('release', rel.windows, rel.mac, rel.linux, `${rel.history.length} releases`);
+// What the build found is what every page shows before the browser's own live check answers: the big download
+// button (layout.mjs) and window.__REL read release.fallback, so it follows the facts instead of the typed-in values.
+for (const os of ['windows', 'mac', 'linux', 'android']) release.fallback[os] = { ...release.fallback[os], ...rel[os] };
 // Empty dist/ but keep .vercel (the link to the Vercel project).
 await mkdir(dist, { recursive: true });
 for (const e of await readdir(dist)) if (e !== '.vercel') await rm(join(dist, e), { recursive: true, force: true });
@@ -128,7 +71,9 @@ for (const f of pageFiles) {
   if (mod.subpages) for (const p of await mod.subpages(rel)) { await out(`${p.slug}/index.html`, p.html); built.push(p.slug); }
   if (mod.extra) for (const [path, data] of Object.entries(await mod.extra(rel))) await out(path, data);
 }
-const listed = built.filter((s) => !unlisted.includes(s));
+// Legal notices are grouped after the imprint and before the product page.
+const listed = built.filter((s) => !unlisted.includes(s) && s !== 'terms');
+listed.splice(listed.indexOf('privacy') + 1, 0, 'terms');
 console.log('pages', built.map((s) => `/${s}`).join(' '));
 
 // The iPhone web app (pages/app.mjs) at appUrl: its page, manifest, icons, and the shell and service worker generated
@@ -152,7 +97,7 @@ console.log('app', `${appUrl}/`, '→', appDir);
 // /get/<id> (and the old /download/checksums) answer with the newest file: vercel.json redirects them
 // on Vercel; these small pages do the same on any other host.
 // 24.11.2026: on openautark.com the Cloudflare worker (worker/worker.mjs) answers /get/<id> with a redirect to the newest file, and the\n// platform pages' buttons point there. These pages are what any other static host serves: /get/<id> leads to that platform's page.
-const fileTarget = (d) => (d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`);
+const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/get/checksums` : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`);
 const fileRedirect = (d) => {
   const target = fileTarget(d);
   return `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Downloading ${site.name} · ${d.os}</title><meta http-equiv="refresh" content="0;url=${target}"><link rel="canonical" href="${site.url}/download/"><p>Taking you to the page for it. If not, <a href="${target}">click here</a>.</p><script>location.replace(${JSON.stringify(target)})</script>`;
@@ -178,27 +123,27 @@ await out('site.webmanifest', JSON.stringify({
 }, null, 2));
 
 // ── 5. crawlers: robots, sitemap, llms.txt, llms-full.txt, facts.json ──
-const today = new Date().toISOString().slice(0, 10);
+const lastModified = { access: '2026-12-01', download: '2026-12-01', privacy: '2026-12-01', terms: '2026-12-01' };
 const aiBots = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'meta-externalagent', 'Amazonbot', 'DuckAssistBot', 'MistralAI-User'];
 await out('robots.txt', `# ${site.name} — every page is public and may be read, indexed and quoted,\n# by search engines and by AI assistants alike. Facts for AI readers: /llms.txt\n\nUser-agent: *\nAllow: /\n\n${aiBots.map((b) => `User-agent: ${b}\nAllow: /`).join('\n\n')}\n\nSitemap: ${site.url}/sitemap.xml\n`);
 const prio = { '': '1.0', download: '0.9', product: '0.9', 'how-it-works': '0.8', access: '0.8', faq: '0.8', compare: '0.7', changelog: '0.6', about: '0.6', brand: '0.4' };
 for (const p of platforms) prio[`download/${p.id}`] = '0.8';
-await out('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((s) => `  <url><loc>${site.url}/${s ? `${s}/` : ''}</loc><lastmod>${today}</lastmod><priority>${prio[s] || '0.5'}</priority></url>`).join('\n')}\n</urlset>\n`);
+await out('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((s) => `  <url><loc>${site.url}/${s ? `${s}/` : ''}</loc><lastmod>${lastModified[s] || '2026-11-28'}</lastmod><priority>${prio[s] || '0.5'}</priority></url>`).join('\n')}\n</urlset>\n`);
 
 const W = rel.windows;
 const statusLine = (f) => `- **${f.title}** (${STATUS[f.status].label}): ${f.text}`;
 const llms = `# ${site.name}
 
-> ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode (preselected) agents work with the user's rights and text steers them; in Secure mode the app asks before shell commands and before anything outside its own folders, declined steps are not executed, and spending is closed. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone web app join the same company. Made by ${maker.company} (${maker.location}). Formerly called "Proactive Agent Workforce".
+> ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode (preselected) agents work with the user's rights and text steers them; in Secure mode the app asks before every shell command, declined steps are not executed, and the app refuses stored cards and its spending tools; a purchase or post clicked on a website is not stopped by code. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone web app join the same company. Made by ${maker.company} (${maker.location}). Formerly called "Proactive Agent Workforce".
 
 Key facts:
-- Current version: ${W.version} for Windows, macOS and Linux (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG or ZIP, about ${rel.mac.sizeMb} MB, signed ad hoc and not notarized, so it needs manual steps to open. Linux x64 AppImage, about ${rel.linux.sizeMb} MB.
-- Phone: Android app ${rel.android.version} (APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store); it connects to the user's company by the PC's Remote ID in any network. iPhone: no App Store app; the web app at ${appUrl}/ (Safari, Add to Home Screen, iOS 17+) pairs by the PC's Remote ID the same way, reaches the user's PC through the meeting server end-to-end encrypted, and shows the PC's own interface. Agents cannot use other iPhone apps: iOS allows that to no app.
+- Current version: ${W.version} for Windows, macOS and Linux (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal ZIP, about ${rel.mac.sizeMb} MB, signed ad hoc and not notarized, so it needs manual steps to open. Linux x64 AppImage, about ${rel.linux.sizeMb} MB.
+- Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store; phone control by AI is not part of this download, developers can install the full version with adb); it connects to the user's company by the PC's Remote ID in any network. iPhone: no App Store app; the web app at ${appUrl}/ (Safari, Add to Home Screen, iOS 17+) pairs by the PC's Remote ID the same way, reaches the user's PC through the meeting server end-to-end encrypted, and shows the PC's own interface. Agents cannot use other iPhone apps: iOS allows that to no app.
 - Price: free download, no account, no subscription from ${maker.company}. AI usage is billed by the user's own AI providers.
-- Data: local-first. Chats, tasks, memory, agents and the secrets catalog live on the user's PC. No ${site.name} server holds user data; one meeting server run by ${maker.company} helps the user's devices find each other and passes only end-to-end encrypted traffic. Prompts go to the AI providers the user connects.
-- Access: two modes, chosen on the first start and changeable in Settings › Security. Trust AI (preselected): agents work with the user's rights; agreements the user writes steer them, and three switches (spending, messages to other people, publishing) can make the app ask first. Secure: agents work freely in the company's own folders; the app asks the user before shell commands, files elsewhere, operating apps or the phone, messages, posts, sign-ins and changes to its setup, and a declined step is not executed ("BLOCKED – not executed"). Spending money, the app's own window, its security settings and the Windows lock screen stay closed in Secure mode. The web is open by default in Secure mode, and an allowed command is not checked for what it touches. Details: ${site.url}/access/
+- Data: local-first. Chats, tasks, memory, agents and the secrets catalog live on the user's PC. No Autark server holds user data; one meeting server run by Teydra Lab helps the user's devices find each other and passes only end-to-end encrypted traffic. What agents read for a task goes to the AI providers the user connects.
+- Access: two modes, chosen on the first start and changeable in Settings › Security. Trust AI (preselected): agents work with the user's rights; agreements the user writes steer them, and three switches (spending, messages to other people, publishing) can make the app ask before its own tools take such a step, but not before clicks on a website. Secure: the app asks the user before every shell command, and before operating apps or the phone, messages, posts, sign-ins and changes to its setup, and a declined step is not executed ("BLOCKED – not executed"). In Secure mode the app refuses stored cards and its spending tools, and its own window, its security settings and the Windows lock screen stay closed; a purchase or post clicked on a website is not stopped by code. The web is open by default in Secure mode, and an allowed command is not checked for what it touches. Details: ${site.url}/access/
 - Secrets are used by ID (secret://...); values stay out of prompts and known values are masked in output.
-- Provider sign-in only through the official CLIs; the ${site.name} app does not read, copy or forward provider tokens. An agent with full access could still open those folders.
+- Provider sign-in only through the official CLIs; the Autark app does not read, copy or forward provider tokens. An agent with full access could still open those folders.
 - Status labels on this site: "Available" = in the current public release; "Next release" = built in development, not released yet; "Planned" = not built.
 - Source code: public under Apache-2.0 at ${release.repoUrl}. ${site.name} is open source.
 
@@ -214,18 +159,20 @@ Key facts:
 ${platforms.map((p) => `- [${site.name} for ${p.os}](${site.url}/download/${p.id}/): ${p.detail}; ${p.file ? 'the download and the install steps' : 'how to set it up from the PC'}.`).join('\n')}
 - [Changelog](${site.url}/changelog/): every public release.
 - [About](${site.url}/about/): ${maker.company}, ${maker.founder}, why it exists.
+- [Privacy](${site.url}/privacy/): what the meeting server sees, connected calendars (kept only on your PC), voluntary encrypted feedback, anonymous counts, this website.
+- [Terms](${site.url}/terms/): the short terms of use: open source, your accounts, no warranty, the disclaimer for Microsoft, your legal rights.
 - [Full facts for AI readers](${site.url}/llms-full.txt) · [Machine-readable facts](${site.url}/facts.json)
 
 ## Downloads (always the newest file)
 
 ${downloads.map((d) => `- ${d.os}: ${site.url}/${d.path} → ${fileTarget(d)}`).join('\n')}
-- All releases: ${release.releasesUrl}
+- All releases: ${site.url}/download/
 
 ## Maker
 
 - ${maker.company}: ${maker.companyUrl}
 - ${maker.founder} (founder): ${maker.founderUrl}
-- Imprint: ${maker.imprintUrl} · Privacy: ${maker.privacyUrl}
+- Imprint: ${maker.imprintUrl} · Privacy: ${site.url}/privacy/ · Terms: ${site.url}/terms/
 `;
 await out('llms.txt', llms);
 
@@ -240,7 +187,7 @@ ${faq.map((f) => `### ${f.q}\n\n${f.a}`).join('\n\n')}
 
 ## Releases
 
-${rel.history.slice(0, 12).map((r) => `- ${r.tag} (${r.date}): ${r.url}`).join('\n') || `- See ${release.releasesUrl}`}
+${rel.history.filter((r) => r.llms).map((r) => `- ${r.tag} (${r.llms.date}): ${r.llms.url}`).join('\n')}
 `;
 await out('llms-full.txt', llmsFull);
 
@@ -262,20 +209,20 @@ await out('facts.json', JSON.stringify({
   access: {
     modes: ['Trust AI', 'Secure'],
     defaultMode: 'Trust AI (preselected on the first start; changeable in Settings › Security)',
-    trustAi: 'agents work with the user\'s rights; text steers them; spending, messages and publishing can be set to ask',
-    secure: 'the app asks before shell commands, files outside the company\'s own folders, apps, the phone, messages, posts, sign-ins and setup changes; declined steps are not executed; spending is closed',
+    trustAi: "agents work with the user's rights; text steers them; spending, messages and publishing can be set to ask before the app’s own tools take such a step, but not before clicks on a website",
+    secure: "the app asks before every shell command, and before apps, the phone, messages, posts, sign-ins and setup changes; declined steps are not executed; stored cards and spending tools are refused; a purchase or post clicked on a website is not stopped by code",
     secureNotCovered: 'web open by default; what an allowed command touches is not checked',
     guardianModel: false,
     moneyLimit: false,
     stopAllAgentWork: 'this PC only, holds across a restart',
   },
-  privacy: { dataLocation: 'user\'s own computer', vendorServersHoldData: false, meetingServer: 'run by Teydra Lab, connects devices, end-to-end encrypted, replaceable', analytics: false, appReadsProviderTokens: false },
+  privacy: { dataLocation: 'user\'s own computer', vendorServersHoldData: false, meetingServer: 'run by Teydra Lab, connects devices, end-to-end encrypted, replaceable', analytics: false, appReadsProviderTokens: false, connectedCalendars: "read and stored only on the user's PC (entries 7 days back to 60 days ahead, sign-ins encrypted); never on Teydra Lab servers; what an agent reads goes to the user's AI provider; Remove deletes them", policy: `${site.url}/privacy/`, terms: `${site.url}/terms/` },
   openSource: true,
   license: 'Apache-2.0',
   statusLabels: STATUS,
   capabilities: allFeatures.map(({ id, title, status, text, groupTitle }) => ({ id, group: groupTitle, title, status, text })),
   faq,
-  updated: today,
+  updated: rel.windows.date,
 }, null, 2));
 
 // ── 6. hosting ──

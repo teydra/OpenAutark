@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker, { handler } from '../worker/worker.mjs';
+import map from '../worker/release-map.mjs';
+import { validateRelease } from '../src/release-check.mjs';
+import { release } from '../src/config.mjs';
+import sums from '../src/data/release-sums.json' with { type: 'json' };
+
+const rel = { ...release.fallback, sums };
+const req = (path, method, headers) => new Request('https://openautark.com' + path, { method, headers });
+
+test('all live download IDs resolve to the expected public R2 metadata with HEAD, not GET', async () => {
+  for (const [id, { key, name, bytes }] of Object.entries(map)) {
+    const env = {
+      DOWNLOADS: {
+        head: async (chosen) => {
+          assert.equal(chosen, key);
+          return { size: bytes, httpEtag: '"example"' };
+        },
+        get: () => assert.fail('HEAD must not read the file'),
+      },
+    };
+    for (const path of ['/get/' + id, '/get/' + id + '/']) {
+      const r = await worker.fetch(req(path, 'HEAD'), env);
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('content-length'), String(bytes));
+      assert.equal(r.headers.get('content-disposition'), `attachment; filename="${name}"`);
+      assert.equal(r.headers.get('etag'), '"example"');
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.equal(r.body, null);
+    }
+  }
+});
+
+test('missing or wrong-size data returns 503; other URLs go to the asset handler', async () => {
+  for (const head of [null, { size: 2 }]) {
+    const env = { DOWNLOADS: { head: async () => head, get: () => assert.fail('unexpected get') } };
+    assert.equal((await worker.fetch(req('/get/windows', 'HEAD'), env)).status, 503);
+  }
+  const asset = new Response('asset');
+  const env = { ASSETS: { fetch: async () => asset } };
+  for (const path of ['/terms/', '/not-found/', '/download/checksums/', '/get/unknown/']) {
+    assert.equal(await worker.fetch(req(path, 'HEAD'), env), asset);
+  }
+});
+
+test('local mock: if-range validators do not splice two different releases', async () => {
+  const w = handler({ linux: { key: 'rel/t.AppImage', name: 't.AppImage', bytes: 10 } });
+  const calls = [];
+  const env = { DOWNLOADS: {
+    head: async () => ({ size: 10, httpEtag: '"new"' }),
+    get: async (...args) => { calls.push(args); return { body: 'mock' }; },
+  } };
+  const ranged = await w.fetch(req('/get/linux/', 'GET', { Range: 'bytes=0-4', 'If-Range': '"new"' }), env);
+  assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers.get('content-range'), 'bytes 0-4/10');
+  assert.equal((await w.fetch(req('/get/linux/', 'GET', { Range: 'bytes=0-4', 'If-Range': '"old"' }), env)).status, 200);
+  assert.deepEqual(calls, [['rel/t.AppImage', { range: { offset: 0, length: 5 } }], ['rel/t.AppImage']]);
+});
+
+test('the checked-in release has a SHA-256 for each served installer and valid aliases', () => {
+  assert.doesNotThrow(() => validateRelease(rel));
+  for (const id of ['windows', 'mac', 'linux', 'android', 'android-full']) {
+    const invalid = { ...sums };
+    delete invalid[map[id].name];
+    assert.throws(() => validateRelease({ ...rel, sums: invalid }), /SHA-256/);
+  }
+  assert.throws(() => validateRelease(rel, { ...map, 'mac-zip': { ...map.mac, key: 'older/' + map.mac.name } }), /aliases differ/);
+});

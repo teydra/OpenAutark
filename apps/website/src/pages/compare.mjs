@@ -21,7 +21,7 @@ const rows = [
   { k: 'A team with roles and delegation', us: 'yes', v: ['no', 'part', 'part', 'yes', 'part', 'part'] },
   { k: 'Humans and agents in the same chats and tasks', us: ['yes', '', 'early'], v: ['part', 'no', 'part', 'yes', 'part', 'part'] },
   { k: 'Runs on your existing ChatGPT or Claude plan', us: 'yes', v: ['yes', 'yes', 'part', 'yes', 'no', 'no'] },
-  { k: 'Your data lives on your own PC', us: 'yes', v: ['no', 'yes', 'part', 'part', 'part', 'part'] },
+  { k: 'Your data is stored on your own PC', us: 'yes', v: ['no', 'yes', 'part', 'part', 'part', 'part'] },
   { k: 'No extra account with the tool maker', us: 'yes', v: ['yes', 'yes', 'yes', 'no', 'part', 'yes'] },
   { k: 'Acts in your apps, browser and files', us: ['yes', '', 'with your rights; Secure mode asks first'], v: ['part', 'yes', 'yes', 'yes', 'yes', 'part'] },
   { k: 'Built-in permission modes and limits', us: ['part', '', 'Trust AI or Secure; no spending limit'], v: ['part', 'yes', 'part', 'part', 'part', 'part'] },
@@ -83,7 +83,7 @@ ${pageHero({
         <h2 id="chat-apps">${site.name} vs. chat apps</h2>
         <p>ChatGPT and the Claude desktop app are the best place to think out loud. You ask, they answer: writing, research, explaining, brainstorming. They are polished, mature, available on every device, and they get better every few months.</p>
         <h3>Where ${site.name} is different</h3>
-        <p>A chat app waits for your next message. ${site.name} uses the same subscriptions, through OpenAI Codex for ChatGPT plans and Claude Code for a paid Claude plan, and turns them into agents that do not wait. A schedule, a timer, a new task, a message or an event wakes them up. They keep goals and open tasks between conversations, hand work to each other, and work in your browser and files on your own PC. Chats, tasks and memory live on your disk.</p>
+        <p>A chat app waits for your next message. ${site.name} uses the same subscriptions, through OpenAI Codex for ChatGPT plans and Claude Code for a paid Claude plan, and turns them into agents that do not wait. A schedule, a timer, a new task, a message or an event wakes them up. They keep goals and open tasks between conversations, hand work to each other, and work in your browser and files on your own PC. Chats, tasks and memory are stored on your disk.</p>
         <h3>When to pick a chat app instead</h3>
         <p>When you want to talk something through, get a quick answer or write together, a chat app is simpler. It also works from anywhere, while ${site.name} agents only work while your computer is on. You can keep both: the chat app for conversations, ${site.name} for work that should get done while you do something else.</p>
 
@@ -136,8 +136,8 @@ ${pageHero({
         <p>${site.name} is young. You should know what that means before you install it.</p>
         <ul>
           <li><strong>Young.</strong> The releases with the full agent company date from October 2026. Most features are proven by automated tests; testing on real devices, with real accounts and over whole nights is still under way.</li>
-          <li><strong>Signing.</strong> Version <span data-rel="windows-v">${rel.windows.version}</span> of the Windows installer is code-signed, though SmartScreen may warn once while the new certificate builds reputation. The Mac app is not notarized, so macOS warns you and you confirm by hand. On macOS agents cannot control the computer${release.renamed ? ', and the Mac update that replaces itself has not run on a real Mac yet' : ', and updates are a manual download for now'}.</li>
-          <li><strong>Guard rails are new and coarse.</strong> In Trust AI mode agents have full access and text steers them, with three switches for spending, messages and posts. Secure mode asks before commands and outside the app’s own folders, but leaves the web open by default, does not check what an allowed command touches, and has no spending limit, only a closed door. If you need fine-grained policies enforced by the tool, this is not yet the tool.</li>
+          <li><strong>Signing.</strong> Version <span data-rel="windows-v">${rel.windows.version}</span> of the Windows installer is code-signed, though SmartScreen may warn once while the new certificate builds reputation. The Mac app is not notarized, so macOS warns you and you confirm by hand. On macOS agents use mouse and keyboard only after the Accessibility permission, which macOS asks for again after every update until there is an Apple Developer ID${release.renamed ? ', and the Mac update that replaces itself has not run on a real Mac yet' : ', and updates are a manual download for now'}.</li>
+          <li><strong>Guard rails are new and coarse.</strong> In Trust AI mode agents have full access and text steers them; three switches can make the app ask before its own tools spend, message or post, but not before clicks on a website. Secure mode asks before every command, but leaves the web open by default, does not check what an allowed command touches, and has no spending limit: it refuses stored cards and its spending tools, but a purchase clicked on a website is not stopped by code. If you need fine-grained policies enforced by the tool, this is not yet the tool.</li>
           <li><strong>A vague request is still a gamble.</strong> How much an agent does on its own varies by model and by run. Sometimes it asks where it could have found out.</li>
           <li><strong>Your PC has to be on.</strong> Agents keep working from the tray with the window closed, but only while your computer is on.</li>
           <li><strong>Built for one person first.</strong> You can invite colleagues, but this is early; products built for teams are further along.</li>
