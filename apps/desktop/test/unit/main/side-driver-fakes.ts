@@ -53,7 +53,7 @@ export class FakeContents {
   isLoading(): boolean { return this.loading; }
   getZoomFactor(): number { return 1; }
   isDevToolsOpened(): boolean { return false; }
-  async capturePage(): Promise<any> {
+  async capturePage(_rect?: { width: number; height: number }): Promise<any> {
     let size = { width: 2000, height: 1600 };
     const image = { isEmpty: () => false, getSize: () => size, resize: (o: { width: number; height: number }) => { size = { width: o.width, height: o.height }; return image; }, toJPEG: () => Buffer.from('jpeg') };
     return image;
@@ -110,7 +110,10 @@ export function pageHandlers(dbg: FakeDebugger, state: { tree: AXNode[]; human?:
     return { quads: [q] };
   };
   dbg.handlers['Page.getLayoutMetrics'] = () => ({ cssVisualViewport: { clientWidth: 1000, clientHeight: 800 } });
+  dbg.handlers['DOM.getDocument'] = () => ({ root: emptyDocument() }); // nothing a screenshot paints over
 }
+
+export const emptyDocument = () => ({ nodeType: 9, nodeName: '#document', backendNodeId: 1, children: [] });
 
 export interface FakeBrowser {
   pages: Array<{ id: string; url: string; title: string }>;
