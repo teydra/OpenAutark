@@ -1,4 +1,4 @@
-// Owns: the start page, kept short on purpose (Konrad 26.11.2026, task_xbgv3vd6): the promise with ONE download button
+// Owns: the start page, kept short on purpose: the promise with ONE download button
 // that finds the visitor's own platform, the way it works in three steps, then the shared footer.
 // Never: facts of its own, a platform list (that lives on /download/ only), or the long story; the details
 // live on /product/, /how-it-works/, /access/, /compare/, /faq/ and /about/.

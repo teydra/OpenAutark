@@ -68,7 +68,7 @@ test('one page per platform with a canonical address, one h1, a big button and v
   }
 });
 
-// 26.11.2026 (Konrad, task_xbgv3vd6, owner's go 11:17): the start page is short – the promise with one download button that
+// The start page is short – the promise with one download button that
 // finds the visitor's platform, the three steps, the footer. Choosing a platform happens on /download/ only.
 test('home: hero with one auto download button, three steps, footer – no platform list, no status chips, no umbrella links', () => {
   const html = home(rel);
@@ -103,7 +103,7 @@ test('Android main button is Lite; Full is separate; Chrome and Android prompts 
   assert.ok(js.includes("a[data-dl=\"android\"]") && js.includes('history.replaceState'));
 });
 
-test('Windows, Mac and Linux pages: on a phone a hidden hint offers the link to open the page on the computer (Mika on the S9, 27.11.2026)', () => {
+test('Windows, Mac and Linux pages: on a phone a hidden hint offers the link to open the page on the computer', () => {
   for (const id of ['windows', 'mac', 'linux']) {
     const html = platformPages(rel).find((p) => p.slug === `download/${id}`).html;
     assert.ok(/data-phone-hint hidden/.test(html) && html.includes(`data-copy="${site.url}/download/${id}/"`), id);
@@ -244,7 +244,7 @@ test('the homepage download facts follow the website release snapshot', () => {
   assert.ok(home(rel).includes(`v${release.fallback.windows.version} · ${release.fallback.windows.sizeMb} MB`));
 });
 
-test('no text names "My day" or the old Work section, and Secure is described only as asking before every command (Stanislaus and Konrad 26.11.2026)', async () => {
+test('no text names "My day" or the old Work section, and Secure is described only as asking before every command', async () => {
   const { readdirSync } = await import('node:fs');
   const files = [join(root, 'build.mjs')];
   for (const d of ['src', 'src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs')) files.push(join(root, d, f));
@@ -252,12 +252,12 @@ test('no text names "My day" or the old Work section, and Secure is described on
     const t = readFileSync(f, 'utf8');
     assert.ok(!/My day|my-day/i.test(t), `${f}: My day is gone from the app`);
     assert.ok(!/own folders|outside its|files elsewhere|files outside/i.test(t), `${f}: Secure asks before every command; the folder claim is not proven for every engine`);
-    assert.ok(!/counts as harmless|without a question/i.test(t), `${f}: in Secure every command asks, also read-only ones (Konrad's measurement 25.11.2026)`);
+    assert.ok(!/counts as harmless|without a question/i.test(t), `${f}: in Secure every command asks, also read-only ones`);
     assert.ok(!/\(Work\)|tasks into Work|01 — Work|Work: one inbox/.test(t), `${f}: the Work section is gone from the app`);
   }
 });
 
-test('Mac page: the version reads "<version> (macOS preview)" with the not-notarized line below it; the label follows the version from the release, other platforms have none (Felix and Juri 26.11.2026)', async () => {
+test('Mac page: the version reads "<version> (macOS preview)" with the not-notarized line below it; the label follows the version from the release, other platforms have none', async () => {
   for (const version of [rel.mac.version, '0.3.21']) {
     const macFile = platforms.find((p) => p.id === 'mac').file;
     const r = { ...rel, mac: { ...rel.mac, version }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } }; // the overview table lists only files with a published SHA-256
@@ -281,7 +281,7 @@ test('platform download buttons point to the site worker, not a GitHub file', ()
   assert.match(pages['download/mac'], /The button downloads <code>autark-mac-universal\.zip<\/code>/);
 });
 
-test('macOS: agents use mouse and keyboard after the Accessibility permission, asked again after every update until there is a Developer ID (Konrad via Juri and Felix, 27.11.2026, from 0.3.21)', async () => {
+test('macOS: agents use mouse and keyboard after the Accessibility permission, asked again after every update until there is a Developer ID', async () => {
   const { readdirSync } = await import('node:fs');
   const files = [join(root, 'build.mjs'), join(root, 'src/platform.mjs')];
   for (const d of ['src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs')) files.push(join(root, d, f));
@@ -291,7 +291,7 @@ test('macOS: agents use mouse and keyboard after the Accessibility permission, a
   assert.ok(mac.includes('macOS asks for this permission again after every update'));
 });
 
-test('macOS page names the local-network prompt and its Allow button; /access (install.mjs) does not (Felix 28.11.2026)', () => {
+test('macOS page names the local-network prompt and its Allow button; /access (install.mjs) does not', () => {
   const mac = platformPages(rel).find((p) => p.slug === 'download/mac').html;
   assert.ok(mac.includes('Allow “Autark” to find devices on local networks?'));
   assert.ok(mac.includes('<em>Allow</em>') && mac.includes('<em>Don’t Allow</em>'));

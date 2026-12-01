@@ -1,4 +1,4 @@
-// v0.3.25, Quelle 191668ca5efb39ce034113cbcae9e4bd6d9d48f7. Erzeugt von Stage-Release.ps1.
+// Reviewed download mapping for v0.3.25.
 export default {
   "windows": {
     "key": "v0.3.25/autark-windows-x64.exe",

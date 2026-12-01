@@ -57,9 +57,8 @@ const facts = {
   },
 };
 
-// Android: the big button is the full APK (phone control); Lite is a small link under it, with the warning that it
-// installs over the full version (same package) and removes phone control (Konrad and Mika, 27.11.2026).
-// Chrome on Android always asks before it keeps an APK ("File might be harmful"); say so before the tap (Mika at the S9, 27.11.2026).
+// Android: the main button serves Lite; the full version is linked separately for developers.
+// Describe the Chrome and Android prompts before visitors download the APK.
 const androidLite = () => `<p class="small plat-hero__alt" data-chrome-note style="flex-basis:100%;max-width:38em;margin:10px 0 0">Autark for Android: chat with your team, tasks, voice and calls, connected to your PC. Chrome will ask whether to keep the file: tap <em>Download anyway</em>. Android may recommend a scan: tap <em>Scan app</em>, wait about a minute, then tap <em>Install</em>.</p><p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><strong>Phone control</strong> is not part of this download. Developers can install the full version with adb: <a href="${site.url}/get/android-full" data-dl="android-full">/get/android-full</a>.</p>`;
 
 function bigButton(p, rel) {
@@ -68,8 +67,6 @@ function bigButton(p, rel) {
   const meta = v ? `<span class="btn__meta"${p.id === 'windows' ? ' data-rel="windows-meta"' : ''}>v${esc(v.version)} · ${v.sizeMb} MB</span>` : '';
   return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}`;
 }
-
-// /get/<platform> answers with a 302 straight to the file of the newest release (Mika 27.11.2026: the page said it opened the
 
 function fileFacts(p, rel) {
   if (!p.file) return '';

@@ -88,7 +88,7 @@
   const unknown = REL && os === 'other' && document.body.dataset.page !== 'download';
   if ((mine && os !== 'windows') || unknown) $$('[data-dl-auto]').forEach((b) => {
     // Android: one tap starts the APK, and the Android page with its install steps opens at the same time (?start)
-    // (Mika at the S9, 27.11.2026: the second, identical button was one tap too many).
+    // so the visitor does not need to tap a second download button.
     b.href = unknown ? `${REL.base}download/` : `${REL.base}download/${os}/${os === 'android' ? '?start' : ''}`; b.removeAttribute('rel');
     const label = $('[data-dl-label]', b); if (label) label.textContent = unknown ? 'Download' : os === 'iphone' ? 'Autark on iPhone' : `Download for ${mine.os}`;
     $('[data-rel="windows-meta"]', b)?.remove();

@@ -30,11 +30,9 @@ export const RENAMED = true;
 const OLD_REPO = 'teydra/proactive-agent-workforce-releases';
 
 const NAMES = RENAMED ? {
-  // Since the bridge release 0.3.3 (B-078) the one public home is teydra/OpenAutark. These equal
-  // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. Android: since 0.3.6 the
-  // website offers the Lite APK (no phone use by agents; it installed and updated from the site with Play Protect on,
-  // Samsung S9, 25.11.2026). Since 27.11.2026 (Konrad) the big button is the full autark-android.apk again: Lite has the
-  // same package and silently replaced the full version for people who had it (Mika, task_hysqx3wf). Lite is the small link.
+  // Since the bridge release 0.3.3 the one public home is teydra/OpenAutark. These equal
+  // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. The site defaults to the Lite APK (no phone control by agents).
+  // The full APK is linked separately. Both variants use the same package name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
   files: { windows: 'autark-windows-x64.exe', macDmg: 'autark-mac-universal.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
@@ -104,7 +102,7 @@ export const release = {
 export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
   { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: 'Universal · Apple silicon + Intel · ZIP', file: NAMES.files.macZip, alt: { label: 'ZIP', file: NAMES.files.macZip },
-    // Hangs on the Mac entry, not on a number: the version itself comes from latest-mac.yml of the release, so this follows 0.3.21 on its own (Felix/Juri 26.11.2026).
+    // The preview label belongs to the macOS platform, not to a particular release.
     versionLabel: 'macOS preview', versionNote: 'Not notarized: on the first start, open System Settings › Privacy & Security › Open Anyway.' },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },

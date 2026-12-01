@@ -1,5 +1,5 @@
 import { page } from '../layout.mjs';
-// Restores Nora's existing feedback notice as a build-discovered page; no sending or collection.
+// Restores the existing feedback notice as a build-discovered page; no sending or collection.
 // 18.11.2026: section #meeting-server – what the meeting server (services/remote-relay) and the direct connections
 // between a person's devices process; the app's Settings › Devices › Connection links here.
 export const legalOperator = "Meral Anna Hees, Ludwig-Richter-Straße 4a/Top3, 5026 Salzburg, Austria";
