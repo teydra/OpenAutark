@@ -1,0 +1,108 @@
+// The counter-proofs of the Codex live check: readback.mjs against a temporary copy of the product with one behaviour
+// broken. A control passes only when the check goes red for exactly that reason; a check that stays green, or fails over
+// something else, is not proof of anything and fails this script.
+// Owns: the copy, each one-line breakage and the reason it must be caught with. Never: changes the checkout it copies,
+// or reports its runs as results of the check.
+//
+//   node scripts/codex-live/controls.mjs <apps/desktop> <codex.exe> <pwsh.exe> <version> [--local]
+
+import { spawn } from 'node:child_process';
+import { cp, lstat, mkdtemp, readFile, rm, rmdir, symlink, unlink, writeFile, appendFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HELPER = 'src/runtime/engines/codex/helper-thread.ts';
+const SESSIONS = 'src/runtime/engines/managed-session.ts';
+const FEATURES = "...(features && typeof features === 'object' && !Array.isArray(features) ? features : {}), ";
+const shellOn = { file: HELPER, find: `${FEATURES}...NATIVE_SHELL_OFF },`, put: `${FEATURES}shell_tool: true, unified_exec: true },`,
+  reason: 'native shell', seen: (failed) => failed.last?.facts?.nativeOffered?.length > 0 };
+
+/** Each breakage: the one place it changes (found exactly once), and how the check must name it. */
+export const CONTROLS = [
+  { name: 'shell-on', ...shellOn },
+  // The listed models in reverse order: the other tool envelope comes first while the catalog still has both.
+  { name: 'shell-on-reverse-order', ...shellOn, order: 'reverse' },
+  { name: 'output-unmasked', file: 'src/runtime/tools/builtin/command.ts',
+    find: 'const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));',
+    put: 'const redact = (value: string) => value;',
+    reason: 'managed tool roundtrip with masked output not observed', seen: (failed) => failed.last?.facts?.output?.raw === true },
+  { name: 'unmarked-ref-trusted', file: SESSIONS, find: 'if (!store) return false;', put: 'if (!store) return true;',
+    reason: 'untrusted native ref must not reach provider' },
+  { name: 'never-sealed', file: SESSIONS, find: 'if (file && measured) store.seal(key, file, measured, cli);',
+    put: 'if (file && measured) store.pending(key, file);', reason: 'mark sealed' },
+  { name: 'cold-after-restart', file: 'src/runtime/engines/managed-path.ts',
+    find: "if (!row || row.state !== 'ready' || row.device_id !== this.device()) return false;", put: 'return false;',
+    reason: 'after a restart the sealed ref resumes natively' },
+];
+
+/** `source` with the control's breakage; throws unless its place is there exactly once. */
+export function breakSource(source, control) {
+  const parts = source.split(control.find);
+  if (parts.length !== 2) throw new Error(`control ${control.name}: its place is ${parts.length - 1} times in ${control.file}, expected once`);
+  return parts.join(control.put);
+}
+
+/** Whether a run's outcome is the proof the control asks for. */
+export function caught(control, code, failed) {
+  return code !== 0 && failed?.result === 'incomplete' && String(failed.reason).startsWith('assertion: ')
+    && failed.reason.includes(control.reason) && (control.seen?.(failed) ?? true);
+}
+
+function runCheck(copy, rest, control) {
+  const readback = path.join(path.dirname(fileURLToPath(import.meta.url)), 'readback.mjs');
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [readback, copy, ...rest], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, AUTARK_LIVE_CONTROL: control.name, AUTARK_LIVE_ORDER: control.order ?? '' } });
+    let out = '', err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    const timer = setTimeout(() => child.kill(), 180_000);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const line = `${out}\n${err}`.split(/\r?\n/).filter((one) => one.startsWith('{"result"')).at(-1);
+      resolve({ code, result: line ? JSON.parse(line) : undefined, err });
+    });
+  });
+}
+
+async function runControl(desktop, rest, control) {
+  const copy = await mkdtemp(path.join(process.env.RUNNER_TEMP || tmpdir(), 'codex-live-control-'));
+  const modules = path.join(copy, 'node_modules');
+  try {
+    for (const part of ['src', 'test/unit', 'package.json']) await cp(path.join(desktop, part), path.join(copy, part), { recursive: true });
+    await symlink(path.join(desktop, 'node_modules'), modules, 'junction');
+    const file = path.join(copy, control.file);
+    await writeFile(file, breakSource(await readFile(file, 'utf8'), control));
+    const { code, result, err } = await runCheck(copy, rest, control);
+    const red = caught(control, code, result);
+    const facts = result?.last?.facts;
+    return { name: control.name, caught: red, exit: code, phase: result?.phase, reason: result?.reason?.slice(0, 400) ?? err.slice(-400),
+      envelope: facts?.envelope, turn: result?.last?.key, rawOutput: facts?.output?.raw };
+  } finally {
+    // The link first and on its own: the recursive removal must never walk into the checkout's node_modules.
+    if (await lstat(modules).then(() => true, () => false)) await (process.platform === 'win32' ? rmdir(modules) : unlink(modules));
+    await rm(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
+  }
+}
+
+async function main() {
+  const [desktopArg, ...rest] = process.argv.slice(2);
+  if (!desktopArg || rest.length < 3) throw new Error('usage: controls.mjs <apps/desktop> <codex.exe> <pwsh.exe> <version> [--local]');
+  const [exe, ps, version, ...flags] = rest;
+  const forward = [path.resolve(exe), ps, version, ...flags];
+  const results = [];
+  for (const control of CONTROLS) {
+    const one = await runControl(path.resolve(desktopArg), forward, control);
+    results.push(one);
+    console.log(`${one.caught ? 'red as expected' : 'NOT PROVEN'}: ${one.name} – ${String(one.reason).split('\n')[0]}`);
+  }
+  const missed = results.filter((one) => !one.caught).map((one) => one.name);
+  const text = missed.length ? `controls not caught: ${missed.join(', ')}` : `all ${results.length} controls red as expected: ${results.map((one) => one.name).join(', ')}`;
+  console.log(JSON.stringify({ result: text, cli: version, run: process.env.GITHUB_RUN_ID, controls: results }));
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${missed.length ? 'error' : 'notice'} title=Codex live check ${version} counter-proofs::${text}`);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `### Counter-proofs\n\n${results.map((one) => `- ${one.caught ? 'red as expected' : '**not proven**'}: ${one.name}`).join('\n')}\n`);
+  if (missed.length) process.exitCode = 1;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) await main();

@@ -1,0 +1,95 @@
+# Owns: the live check of one official @openai/codex release against Autark's managed path at a named commit of main
+# (apps/desktop/scripts/codex-live/): on a disposable Windows runner the real codex.exe, a local fake model as its only
+# model, synthetic values, outbound network blocked while it runs; then its counter-proofs, which must turn it red.
+# A green run is the evidence a pull request needs to add that version to CODEX_VERIFIED (run ID, commit).
+# Two checkouts: the check itself from the ref of the run (workspace root), the product from main (product/).
+# By hand: a given version against the head of main or an older commit of it. A push that changes the check: the newest
+# listed version against the head of main.
+# Never: changes CODEX_VERIFIED or any file of the repository, uses a secret or a model account, publishes anything.
+name: Codex live check
+
+on:
+  workflow_dispatch:
+    inputs:
+      codex_version:
+        description: Exact @openai/codex release to check, e.g. 0.172.0 or 0.174.0-alpha.14
+        required: true
+        type: string
+      product_ref:
+        description: Commit of main to check against, full SHA (empty = head of main)
+        required: false
+        type: string
+  push:
+    paths:
+      - .github/workflows/codex-live-check.yml
+      - apps/desktop/scripts/codex-live/**
+
+permissions:
+  contents: read
+
+jobs:
+  live-check:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: The check, from the ref of this run
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The product, from main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          path: product
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Take the version and the commit to check
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.codex_version }}
+          INPUT_REF: ${{ inputs.product_ref }}
+        run: |
+          if ($env:INPUT_REF) {
+            if ($env:INPUT_REF -cnotmatch '\A[0-9a-f]{40}\z') { throw 'product_ref must be the full 40-digit SHA of a commit of main.' }
+            git -C product merge-base --is-ancestor $env:INPUT_REF HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'product_ref is not a commit of main.' }
+            git -C product checkout --quiet --detach $env:INPUT_REF
+            if ($LASTEXITCODE -ne 0) { throw 'Could not check out product_ref.' }
+          }
+          $version = $env:INPUT_VERSION
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $version = node apps/desktop/scripts/codex-live/candidate.mjs product/apps/desktop --last-listed
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read CODEX_VERIFIED.' }
+          }
+          if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\z') { throw 'codex_version is not an exact release version.' }
+          $commit = git -C product rev-parse HEAD
+          "CODEX_VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "::notice title=Codex live check $version::product $commit (main), check $env:GITHUB_SHA"
+      - name: Install the product's dependencies
+        working-directory: product/apps/desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Stage the official Codex package, verified against npm's integrity
+        shell: pwsh
+        run: node apps/desktop/scripts/codex-live/stage.mjs $env:CODEX_VERSION "$env:RUNNER_TEMP/codex"
+      - name: Candidate entry in the product's test checkout
+        shell: pwsh
+        run: node apps/desktop/scripts/codex-live/candidate.mjs product/apps/desktop $env:CODEX_VERSION
+      # Short steps: while the gate is closed the runner cannot report either.
+      - name: Live check behind the egress gate
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $check = "$env:GITHUB_WORKSPACE/apps/desktop/scripts/codex-live"
+          & "$check/Invoke-IsolatedEngineFixture.ps1" -OfflineTest "$check/Run-Offline.ps1" -TestArguments 'readback', "$env:GITHUB_WORKSPACE/product/apps/desktop", $env:CODEX_VERSION
+      - name: Counter-proofs behind the egress gate
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $check = "$env:GITHUB_WORKSPACE/apps/desktop/scripts/codex-live"
+          & "$check/Invoke-IsolatedEngineFixture.ps1" -OfflineTest "$check/Run-Offline.ps1" -TestArguments 'controls', "$env:GITHUB_WORKSPACE/product/apps/desktop", $env:CODEX_VERSION
