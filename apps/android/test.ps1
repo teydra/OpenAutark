@@ -94,3 +94,12 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
+# The real UseLink with Android stubs (test/uselink): compiled on its own, so no other test sees a stub.
+$linkOut = Join-Path $root 'app/build/host-tests-uselink'
+New-Item -ItemType Directory -Force $linkOut | Out-Null
+$linkSources = @(Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java') +
+    @(Get-ChildItem (Join-Path $root 'test/uselink') -Recurse -Filter '*.java' | ForEach-Object FullName)
+& $javac -encoding UTF-8 -Xlint:all -cp $classpath -d $linkOut @linkSources
+if ($LASTEXITCODE -ne 0) { throw 'UseLink host test compilation failed.' }
+& $runtime -cp "$linkOut;$classpath" 'com.teydralab.autark.android.phoneuse.UseLinkReplyTest'
+if ($LASTEXITCODE -ne 0) { throw 'Host test phoneuse.UseLinkReplyTest failed.' }
