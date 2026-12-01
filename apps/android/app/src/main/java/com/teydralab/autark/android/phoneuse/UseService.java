@@ -74,7 +74,7 @@ public final class UseService extends AccessibilityService {
     private final Random random = new Random();
     private final UseState state = new UseState();
     private final TypeTarget target = new TypeTarget();
-    private UseBubble bubble;
+    private volatile UseBubble bubble;
     /** The running question's answer (phone.say ask), for a tap on its notification; null while none runs. */
     private volatile Consumer<String> asking;
     private volatile TodoButton todo;
@@ -115,17 +115,16 @@ public final class UseService extends AccessibilityService {
     /** The AI's bubble or its question is on the screen (main thread). */
     boolean agentShows() { return (bubble != null && bubble.showing()) || asking != null; }
 
-    /** The paired PC (its deviceId at UseLink) whose step ran last: its link's end is the one the AI's bubble says. */
-    private volatile String stepDevice;
-
-    /** UseLink: a step from the PC of `device` begins (its step thread). */
-    void stepFrom(String device) { stepDevice = device; }
-
-    /** task_fcse84jh (S9: the app showed "Offline", the bubble still "is using this phone"): the link to `device` ended
-     *  (false) or answered its attach again (true), any thread – the AI's bubble says it when that PC is the one using the phone. */
-    void link(String device, boolean up) {
+    /** UseLink: a validated request from the current socket starts (step thread). */
+    void stepFrom(UseLink link) {
         UseBubble shown = bubble;
-        if (shown != null && device != null && device.equals(stepDevice)) shown.linkLost(!up);
+        if (shown != null) shown.stepFrom(link);
+    }
+
+    /** The socket that sent steps ended, or its replacement answered attach (any thread). */
+    void link(UseLink link, boolean up) {
+        UseBubble shown = bubble;
+        if (shown != null) shown.linkLost(link, !up);
     }
 
     /** task_244tjyzf (S9 B1): where the AI's bubble ends on the screen (0: none), so the person's open panel lies below it (main thread). */

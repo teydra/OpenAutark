@@ -17,13 +17,13 @@ public final class EndSignalTest {
     }
 
     public static void main(String[] args) throws Exception {
-        check(EndSignal.on("j1", "j1", false, true) == EndSignal.Outcome.DONE, "its own job's end says done");
-        check(EndSignal.on(null, "j1", false, true) == EndSignal.Outcome.DONE, "the 2-minute end (no job) says done too");
-        check(EndSignal.on("j1", null, false, true) == EndSignal.Outcome.DONE, "a bubble without a job says done");
-        check(EndSignal.on("j2", "j1", false, true) == EndSignal.Outcome.IGNORE, "another job's end changes nothing");
-        check(EndSignal.on("j1", "j1", true, true) == EndSignal.Outcome.IGNORE, "a waiting question stays");
-        check(EndSignal.on(null, "j1", true, true) == EndSignal.Outcome.IGNORE, "a waiting question stays on the 2-minute end");
-        check(EndSignal.on("j1", "j1", false, false) == EndSignal.Outcome.GONE, "closed by ✕ (not shown): no done");
+        check(EndSignal.on("j1", "j1", false, true, false, true) == EndSignal.Outcome.DONE, "its own job's end says done");
+        check(EndSignal.on(null, "j1", false, true, false, false) == EndSignal.Outcome.GONE, "idle expiry cannot say done even when a silent partition is not detected yet");
+        check(EndSignal.on("j1", null, false, true, false, true) == EndSignal.Outcome.DONE, "a bubble without a job says done");
+        check(EndSignal.on("j2", "j1", false, true, false, true) == EndSignal.Outcome.IGNORE, "another job's end changes nothing");
+        check(EndSignal.on("j1", "j1", true, true, false, true) == EndSignal.Outcome.IGNORE, "a waiting question stays");
+        check(EndSignal.on(null, "j1", true, true, false, false) == EndSignal.Outcome.IGNORE, "a waiting question stays on the 2-minute end");
+        check(EndSignal.on("j1", "j1", false, false, false, true) == EndSignal.Outcome.GONE, "closed by ✕ (not shown): no done");
         check(EndSignal.SHOW_MS >= 1_500 && EndSignal.SHOW_MS <= 3_000, "about 2 s");
 
         check("✓ Mika ist fertig mit dem Handy".equals(EndSignal.line(true, "Mika")), "German with the name");
@@ -33,28 +33,29 @@ public final class EndSignalTest {
         check("✓ The AI is done with your phone".equals(EndSignal.line(false, null)), "English without a name");
 
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
-        check(bubble.contains("void finished(String forJob) { main.post(() -> end(forJob)); }"), "the PC's end goes the done way");
-        check(bubble.contains("private final Runnable hide = () -> end(null);"), "the 2-minute end goes the same way");
+        check(bubble.contains("void finished(String forJob) { main.post(() -> end(forJob, true)); }"), "the PC's end goes the done way");
+        check(bubble.contains("private final Runnable hide = () -> end(null, false);"), "the 2-minute end has no PC confirmation");
         check(bubble.contains("void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }"), "✕ closes at once, silently");
-        check(bubble.contains("EndSignal.on(forJob, job, question != null, view != null, lost)"), "UseBubble asks EndSignal");
+        check(bubble.contains("EndSignal.on(forJob, job, question != null, view != null, lost, confirmed)"), "UseBubble asks EndSignal");
 
-        // task_fcse84jh (S9 01.12.2026): the bubble is opaque, says when the link to the PC is gone, and its quiet end
-        // then says no "done"
-        check(EndSignal.on(null, "j1", false, true, true) == EndSignal.Outcome.GONE, "link gone: the quiet end says no done");
-        check(EndSignal.on("j1", "j1", false, true, true) == EndSignal.Outcome.DONE, "the PC's own end still says done");
-        check(EndSignal.on(null, "j1", false, true, false) == EndSignal.Outcome.DONE && EndSignal.on(null, "j1", true, true, true) == EndSignal.Outcome.IGNORE, "else as before");
+        check(EndSignal.on(null, "j1", false, true, true, false) == EndSignal.Outcome.GONE, "detected loss: expiry hides the bar silently");
+        check(EndSignal.on("j1", "j1", false, true, true, true) == EndSignal.Outcome.GONE, "a queued end after detected loss says no done");
+        check(EndSignal.on("j1", "j1", false, true, false, true) == EndSignal.Outcome.DONE, "a confirmed end after reconnect works as before");
         check("Keine Verbindung zum PC – Mika kann gerade nichts tun".equals(EndSignal.lost(true, "Mika")), "German lost line");
         check("No connection to your PC – the AI can't do anything right now".equals(EndSignal.lost(false, " ")), "English lost line without a name");
         check(!bubble.contains("setAlpha(0.85f)") && bubble.contains("background.setColor(Color.rgb(32, 36, 34));") && !bubble.contains("Color.argb(235"), "opaque bubble");
         check(bubble.contains("if (lost) set(EndSignal.lost(german, by), \"Pause\");"), "the active line says the link is gone");
         check(!bubble.substring(bubble.indexOf("void active()"), bubble.indexOf("void held()")).contains("lost = false"), "a redraw (including the end of an old step) must not clear the socket loss");
         String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
-        String closed = link.substring(link.indexOf("@Override public void closed(String reason)"));
-        check(closed.contains("service.link(deviceId, false)"), "the socket's end tells the bubble");
-        check(link.contains("answered = true;\n            UseService service = UseService.current();\n            if (service != null) service.link(deviceId, true);"), "an attach answer tells it the link is back");
-        check(link.indexOf("service.stepFrom(deviceId);") > 0 && link.indexOf("service.stepFrom(deviceId);") < link.indexOf("deadline.run("), "a step names its PC first");
-        String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
-        check(service.contains("if (shown != null && device != null && device.equals(stepDevice)) shown.linkLost(!up);"), "only the PC that used the phone");
+        String closed = link.substring(link.indexOf("private void channelClosed("));
+        check(closed.indexOf("source != channel") < closed.indexOf("socket = null") && closed.contains("service.link(this, false)"), "only the current channel's close tells the bar even between steps");
+        check(link.contains("void text(String text) { frame(this, text); }") && link.contains("!current(source) || source.attachId < 0 ||"), "old frames and attach responses cannot recover the bar");
+        int step = link.indexOf("private void handle(Channel source");
+        check(step > 0 && link.indexOf("if (!current(source)) return;", step) < link.indexOf("service.stepFrom(this)", step)
+                && link.indexOf("service.stepFrom(this)", step) < link.indexOf("deadline.run(", step), "only a current step can establish the owner");
+        check(link.contains("service.link(this, true);") && bubble.contains("if (stepLink == link) setLinkLost(gone)"), "only the owning link can recover a lost bar on attach");
+        check(bubble.contains("if (gone && look == Look.DONE) remove();"), "loss clears a done label that was already visible");
+        check(link.contains("now - last >= SILENT_MS") && link.contains("try { channelClosed(source); } finally { ws.kill(); }"), "a silent partition gets a bounded close");
         // the tab: an opaque strip with a light rim in a 24 × 56 dp touch area
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String tab = button.substring(button.indexOf("private View makeTab()"), button.indexOf("private void toTab("));

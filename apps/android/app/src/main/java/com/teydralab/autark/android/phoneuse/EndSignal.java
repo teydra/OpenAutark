@@ -14,13 +14,11 @@ final class EndSignal {
 
     private EndSignal() {}
 
-    /** The PC's end of run `forJob` (or the quiet HIDE_AFTER_MS end, forJob null) against what the bubble shows:
-     *  IGNORE – another job's run, or a question still waits; GONE – nothing on screen (closed by ✕ or never shown),
-     *  so nothing to say; DONE – the short "done" line, then gone. */
-    static Outcome on(String forJob, String job, boolean asking, boolean visible) {
+    /** Idle expiry only hides; without the PC's end event we cannot tell completion from a silent partition. */
+    static Outcome on(String forJob, String job, boolean asking, boolean visible, boolean lost, boolean confirmed) {
         if (forJob != null && job != null && !forJob.equals(job)) return Outcome.IGNORE;
         if (asking) return Outcome.IGNORE;
-        return visible ? Outcome.DONE : Outcome.GONE;
+        return visible && confirmed && !lost ? Outcome.DONE : Outcome.GONE;
     }
 
     /** task_fcse84jh (S9: the app said "Offline" while the bubble still said "is using this phone"): the line while the link
@@ -29,13 +27,6 @@ final class EndSignal {
         String name = by == null || by.trim().isEmpty() ? null : by.trim();
         if (german) return "Keine Verbindung zum PC – " + (name == null ? "die KI" : name) + " kann gerade nichts tun";
         return "No connection to your PC – " + (name == null ? "the AI" : name) + " can't do anything right now";
-    }
-
-    /** An end while the link is gone (`lost`): the quiet end (forJob null) says no "done" – nobody knows that it is done –
-     *  and the bubble just goes; the PC's own end still says it. */
-    static Outcome on(String forJob, String job, boolean asking, boolean visible, boolean lost) {
-        Outcome outcome = on(forJob, job, asking, visible);
-        return outcome == Outcome.DONE && lost && forJob == null ? Outcome.GONE : outcome;
     }
 
     /** "✓ Mika ist fertig mit dem Handy" / "✓ Mika is done with your phone"; without a name the AI. */

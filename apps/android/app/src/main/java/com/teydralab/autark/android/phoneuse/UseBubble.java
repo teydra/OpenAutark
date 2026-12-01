@@ -8,8 +8,8 @@
 // Touches outside it reach the app as before and change nothing for the AI (owner 20.11.2026: the person keeps using
 // the phone while the AI works; there is no touch-pause). For the AI's screenshot it is invisible for one
 // frame (hideForShot), and while the AI's own gesture runs touches pass through it (passThrough: FLAG_NOT_TOUCHABLE),
-// so the AI neither sees nor presses it. When the PC says the AI's run is over (finished), and HIDE_AFTER_MS after the
-// last step, Pause and ✕ go at once and the line says for EndSignal.SHOW_MS that the AI is done (EndSignal.line,
+// so the AI neither sees nor presses it. When the PC says the AI's run is over (finished),
+// Pause and ✕ go at once and the line says for EndSignal.SHOW_MS that the AI is done (EndSignal.line,
 // task_wz8y4krs), touches passing through it; then it goes – a new step in between brings the active look back.
 // Never: stays after ✕ (it closes at once and says nothing), says done for another job or while asking, hides while
 // paused or asking, or treats the AI's text as anything but text.
@@ -58,7 +58,7 @@ final class UseBubble {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Person person;
     private final boolean german;
-    private final Runnable hide = () -> end(null);
+    private final Runnable hide = () -> end(null, false);
     private final Runnable gone = this::remove;
     private float density;
     private LinearLayout view;
@@ -91,6 +91,7 @@ final class UseBubble {
     private boolean shownBeforeQuestion;
     /** The link to the PC whose AI uses the phone is gone (main thread; UseService.linkEnded/linkBack). */
     private boolean lost;
+    private UseLink stepLink; // only the main handler changes the owner or its loss state
 
     UseBubble(AccessibilityService service, Person person) {
         this.service = service;
@@ -111,25 +112,36 @@ final class UseBubble {
     void said(String text) { said = text; main.post(this::render); }
 
     /** Active, visible; it goes HIDE_AFTER_MS after the last call. */
-    void active() { main.post(() -> { lost = false; show(Look.ACTIVE); main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }); }
+    void active() { main.post(() -> { show(Look.ACTIVE); main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }); }
 
     /** Paused by the person's Pause: stays until Continue, ✓ or ✕. */
     void held() { main.post(() -> { show(Look.HELD); main.removeCallbacks(hide); }); }
 
     void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }
 
-    /** task_fcse84jh: the link to the PC that sent the steps ended (true) or is back (false), any thread – the active line
-     *  says so instead of "is using this phone"; the next step brings the active line back anyway. */
-    void linkLost(boolean gone) { main.post(() -> { if (lost == gone) return; lost = gone; render(); }); }
+    /** Only a new request establishes the owner; a redraw or an old step's finally never does. */
+    void stepFrom(UseLink link) { main.post(() -> { stepLink = link; setLinkLost(false); }); }
+
+    /** Loss or a confirmed re-attach. Check the owner on the same handler that updates the UI. */
+    void linkLost(UseLink link, boolean gone) {
+        main.post(() -> { if (stepLink == link) setLinkLost(gone); });
+    }
+
+    private void setLinkLost(boolean gone) {
+        if (lost == gone) return;
+        lost = gone;
+        if (gone && look == Look.DONE) remove();
+        else render();
+    }
 
     /** The PC's run `forJob` is over (any thread): the short done, then gone – unless it shows another job, or a
      *  question still waits for its answer. */
-    void finished(String forJob) { main.post(() -> end(forJob)); }
+    void finished(String forJob) { main.post(() -> end(forJob, true)); }
 
-    /** An end (main thread; forJob null: HIDE_AFTER_MS without a step) as EndSignal decides it. */
-    private void end(String forJob) {
+    /** An end (main thread): idle expiry hides the bar but cannot certify completion. */
+    private void end(String forJob, boolean confirmed) {
         if (look == Look.DONE && view != null) return; // already saying it
-        EndSignal.Outcome outcome = EndSignal.on(forJob, job, question != null, view != null, lost);
+        EndSignal.Outcome outcome = EndSignal.on(forJob, job, question != null, view != null, lost, confirmed);
         if (outcome == EndSignal.Outcome.IGNORE) return;
         said = null;
         main.removeCallbacks(hide);

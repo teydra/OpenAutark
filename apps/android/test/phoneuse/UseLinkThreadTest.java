@@ -71,9 +71,9 @@ public final class UseLinkThreadTest {
         String place = StepThread.where(secret);
         check(place.startsWith(" at ") && place.contains("UseLinkThreadTest") && !place.contains("private text")); // the place, never the message
         int hello = link.indexOf("\"protocol\", 1");
-        int publish = link.indexOf("if (closes == seen) socket = ws;");
+        int publish = link.indexOf("if (!source.ended && !stopped) socket = ws;");
         check(hello > 0 && publish > hello); // hello and subscribe go out before a listener can see the socket
-        check(link.contains("if (socket != ws) return;")); // a step for a socket that ended sends nothing on the next one
+        check(link.contains("if (socket != ws || !current(channel)) return;")); // a step for a socket that ended sends nothing on the next one
         // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
         check(link.contains("\"This app build carries no phone use. Autark is fetching its phone-use build by itself now \""));

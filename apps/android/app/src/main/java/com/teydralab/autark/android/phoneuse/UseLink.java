@@ -35,7 +35,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-public final class UseLink implements WebSocketClient.Listener {
+public final class UseLink {
     /** The PCs of the company arrived (phoneUse.attach). */
     public interface Pcs { void changed(List<PhoneConnection.Pc> pcs); }
 
@@ -80,12 +80,27 @@ public final class UseLink implements WebSocketClient.Listener {
     private final AtomicInteger ids = new AtomicInteger(1);
     private final Object lock = new Object();
     private volatile WebSocketClient socket;
-    private volatile int attachId = -1;
+    private Channel channel; // guarded by lock
     private volatile boolean stopped;
-    /** Counts ended sockets (closed() on the reader thread); guarded by lock. */
-    private long closes;
-    /** The current socket's attach answer arrived. */
-    private volatile boolean answered;
+    // The PC pings its /ws clients every 15 s. Match its minute of tolerated silence.
+    private static final long SILENT_MS = 60_000;
+    private static final long WATCH_MS = 5_000;
+
+    /** One listener per upgrade, including a close before connect() returns. Fields guarded by lock. */
+    private final class Channel implements WebSocketClient.Listener {
+        boolean ended;
+        boolean answered;
+        int attachId = -1;
+
+        @Override public void text(String text) { frame(this, text); }
+        @Override public void binary(byte[] data) { /* the RPC socket sends text only */ }
+        @Override public void closed(String reason) { channelClosed(this); }
+    }
+
+    private boolean current(Channel source) {
+        return !stopped && source == channel && !source.ended && socket != null && !socket.isClosed();
+    }
+
     private Thread worker;
     /** call()'s requests still waiting for their answer, by frame id. */
     private final Map<Integer, Answer> calls = new ConcurrentHashMap<>();
@@ -143,13 +158,14 @@ public final class UseLink implements WebSocketClient.Listener {
     /** One request to the PC with this phone's rights (a thread of the caller's own, never the main one: it writes the
      *  socket); `answer` hears its result or error once. */
     public void call(String method, Map<String, Object> params, Answer answer) {
-        WebSocketClient ws = socket;
-        if (ws == null || stopped) { answer.error(UNLINKED); return; }
+        WebSocketClient ws;
         int id = ids.getAndIncrement();
-        calls.put(id, answer);
+        synchronized (lock) {
+            ws = stopped ? null : socket;
+            if (ws != null) calls.put(id, answer);
+        }
+        if (ws == null) { answer.error(UNLINKED); return; }
         send(ws, Json.map("id", id, "method", method, "params", params));
-        // The socket ended meanwhile (its close may have failed the waiting calls before this one was in the map).
-        if (socket != ws) { Answer left = calls.remove(id); if (left != null) left.error(UNLINKED); }
     }
 
     /** call(), waited for on this (non-main) thread at most `ms`: the result, or Refused. */
@@ -200,7 +216,7 @@ public final class UseLink implements WebSocketClient.Listener {
     }
 
     /** Whether the PC answers within `ms` (on a non-main thread): any answer, also a refusal of an older PC, shows a living socket;
-     *  no answer, or no socket, does not. The socket has no keep-alive of its own, so one half dead after a network change says nothing. */
+     *  no answer, or no socket, does not. A half-dead socket after a network change proves nothing until the PC answers. */
     boolean alive(long ms) throws InterruptedException {
         try { request("todos.speechLanguage", Json.map(), ms); return true; }
         catch (Refused refused) { return Resend.provesAlive(refused.late, refused.getMessage()); }
@@ -229,27 +245,41 @@ public final class UseLink implements WebSocketClient.Listener {
         int attempt = 0;
         while (!stopped) {
             try {
-                long seen;
-                synchronized (lock) { seen = closes; answered = false; }
-                WebSocketClient ws = WebSocketClient.connect(origin.replaceFirst("^http", "ws") + "/ws", this, "Cookie: " + StreamProxy.GATE_COOKIE + "=" + gate + "\r\n");
+                Channel source = new Channel();
+                synchronized (lock) { channel = source; }
+                WebSocketClient ws = WebSocketClient.connect(origin.replaceFirst("^http", "ws") + "/ws", source, "Cookie: " + StreamProxy.GATE_COOKIE + "=" + gate + "\r\n");
                 send(ws, Json.map("protocol", 1, "token", token, "client", "pwa", "deviceName", model()));
                 send(ws, Json.map("id", ids.getAndIncrement(), "method", "events.subscribe", "params", Json.map("topics", java.util.Collections.singletonList("system"))));
-                // The reader runs already: a close that came before this line is counted in `closes`, never lost.
-                synchronized (lock) { if (closes == seen) socket = ws; }
+                synchronized (lock) { if (!source.ended && !stopped) socket = ws; }
                 if (socket == ws) steps.post(() -> attach(ws));
-                synchronized (lock) {
-                    while (!stopped && closes == seen) lock.wait(60_000);
-                    if (socket == ws) socket = null;
+                try {
+                    watch(source, ws);
+                } finally {
+                    try { channelClosed(source); } finally { ws.kill(); }
                 }
-                // A PC that accepts the socket and then closes it (unknown token, not on its roster yet) gets the same
-                // backoff as one that is out of reach; only an attach answer counts as a working connection.
-                if (answered) attempt = 0;
+                // A PC that accepts the socket and then closes it gets the same backoff as one out of reach.
+                if (source.answered) attempt = 0;
             } catch (IOException | RuntimeException error) {
                 // out of reach (or a failure on this thread, which must not end the app) – the backoff below
             } catch (InterruptedException error) {
                 return;
             }
             pause(BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)]);
+        }
+    }
+
+    /** Bound a silent partition even when the network never delivers the PC's close. */
+    private void watch(Channel source, WebSocketClient ws) throws InterruptedException {
+        synchronized (lock) {
+            long last = android.os.SystemClock.elapsedRealtime();
+            long frames = ws.frames();
+            while (!stopped && !source.ended) {
+                lock.wait(WATCH_MS);
+                long now = android.os.SystemClock.elapsedRealtime();
+                long count = ws.frames();
+                if (count != frames) { last = now; frames = count; }
+                else if (now - last >= SILENT_MS) break;
+            }
         }
     }
 
@@ -261,21 +291,24 @@ public final class UseLink implements WebSocketClient.Listener {
 
     /** phoneUse.attach on `ws` (on the step thread; nothing when that socket ended meanwhile). */
     private void attach(WebSocketClient ws) {
-        if (socket != ws) return;
         int id = ids.getAndIncrement();
-        attachId = id;
+        synchronized (lock) {
+            if (socket != ws || !current(channel)) return;
+            channel.attachId = id;
+        }
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         send(ws, Json.map("id", id, "method", "phoneUse.attach", "params", Json.map("model", model(), "ready", UseService.current() != null && UseConsent.agreed(context),
                 "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels))));
     }
 
-    @Override public void text(String text) {
+    private void frame(Channel source, String text) {
+        synchronized (lock) { if (!current(source)) return; }
         Map<String, Object> frame;
         try { frame = Json.object(text); } catch (IllegalArgumentException error) { return; }
         if ("phoneUse.request".equals(frame.get("event")) && frame.get("data") instanceof Map) {
             @SuppressWarnings("unchecked") Map<String, Object> request = (Map<String, Object>) frame.get("data");
             if (!deviceId.equals(Json.str(request, "deviceId"))) return;
-            steps.post(() -> handle(request));
+            steps.post(() -> handle(source, request));
             return;
         }
         if ("notify".equals(frame.get("event")) && frame.get("data") instanceof Map) {
@@ -297,31 +330,42 @@ public final class UseLink implements WebSocketClient.Listener {
             waiting.error(message == null || message.isEmpty() ? "The PC refused it." : message);
             return;
         }
-        if (Json.num(frame, "id", -1) == attachId && frame.get("result") instanceof Map) {
-            @SuppressWarnings("unchecked") Map<String, Object> result = (Map<String, Object>) frame.get("result");
-            answered = true;
-            UseService service = UseService.current();
-            if (service != null) service.link(deviceId, true); // back: the AI's bubble drops its "no connection"
-            List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(result.get("pcs"));
+        if (frame.get("error") == null && frame.get("result") instanceof Map) {
+            Map<?, ?> reply = (Map<?, ?>) frame.get("result");
+            if (!(reply.get("pcs") instanceof List)) return;
+            synchronized (lock) {
+                if (!current(source) || source.attachId < 0 || Json.num(frame, "id", -1) != source.attachId) return;
+                source.attachId = -1;
+                source.answered = true;
+                UseService service = UseService.current();
+                if (service != null) service.link(this, true);
+            }
+            List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(reply.get("pcs"));
             if (!list.isEmpty()) pcs.changed(list);
         }
     }
 
-    private void handle(Map<String, Object> request) {
+    private void handle(Channel source, Map<String, Object> request) {
         String id = Json.str(request, "id");
         String op = Json.str(request, "op");
         if (id == null || op == null) return;
         Object args = request.get("args");
         @SuppressWarnings("unchecked") Map<String, Object> params = args instanceof Map ? (Map<String, Object>) args : Json.map();
         UseService service = UseService.current();
+        boolean ready = service != null && UseConsent.agreed(context);
+        WebSocketClient ws;
+        synchronized (lock) {
+            if (!current(source)) return;
+            ws = socket;
+            if (ready) service.stepFrom(this);
+        }
         Map<String, Object> reply;
-        if (service == null || !UseConsent.agreed(context)) {
+        if (!ready) {
             EnablePrompt.show(context);
             PhoneUseUpgrade.prompt(context);
             reply = Json.map("id", id, "error", Json.map("code", "off", "message", offText(service != null)));
         } else {
             // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
-            service.stepFrom(deviceId); // task_fcse84jh: this link's end is the one the AI's bubble says
             long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
             try { reply = Json.map("id", id, "result", deadline.run(() -> service.run(op, params, Json.str(request, "job"), Json.str(request, "by")), limit)); }
             catch (StepDeadline.Late late) { reply = Json.map("id", id, "error", Json.map("code", "timeout", "message", StepDeadline.lateMessage(op, late.ms))); }
@@ -329,7 +373,7 @@ public final class UseLink implements WebSocketClient.Listener {
             catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply = Json.map("id", id, "error", Json.map("code", "cancelled", "message", "Phone use stopped on the phone.")); }
             catch (Exception error) { reply = Json.map("id", id, "error", Json.map("code", "conflict", "message", "The step failed on the phone: " + error.getClass().getSimpleName())); }
         }
-        send(Json.map("id", ids.getAndIncrement(), "method", "phoneUse.reply", "params", reply));
+        if (socket == ws) send(ws, Json.map("id", ids.getAndIncrement(), "method", "phoneUse.reply", "params", reply));
     }
 
     /** The 'off' answer the AI reads: what this phone has and what I do next. */
@@ -360,15 +404,25 @@ public final class UseLink implements WebSocketClient.Listener {
         }
     }
 
-    @Override public void binary(byte[] data) { /* the RPC socket sends text only */ }
-
-    @Override public void closed(String reason) {
-        synchronized (lock) { closes++; socket = null; lock.notifyAll(); }
-        failCalls();
-        Events ear = events;
+    private void channelClosed(Channel source) {
+        java.util.ArrayList<Answer> pending = new java.util.ArrayList<>();
+        Events ear;
+        synchronized (lock) {
+            if (source != channel || source.ended) return;
+            source.ended = true;
+            if (socket == null) { lock.notifyAll(); return; } // closed before publication
+            socket = null;
+            for (Integer id : calls.keySet()) {
+                Answer left = calls.remove(id);
+                if (left != null) pending.add(left);
+            }
+            ear = events;
+            UseService service = UseService.current();
+            if (service != null) service.link(this, false);
+            lock.notifyAll();
+        }
+        for (Answer left : pending) left.error(UNLINKED);
         if (ear != null) ear.closed();
-        UseService service = UseService.current();
-        if (service != null) service.link(deviceId, false); // task_fcse84jh: the AI's bubble says the link is gone
     }
 
     private void pause(long ms) {
