@@ -45,7 +45,7 @@ export function orderChats<C extends Ordered & Placed>(list: readonly C[], nameO
 }
 
 /** Each chat's newest line counted with its sub-chats' (transitively, as nestChats places them); undefined: no line at all. */
-function liftedActivity<C extends Placed & Pick<Active, 'lastMessageAt'>>(list: readonly C[], agents?: ReadonlyMap<string, OrgAgent>): Map<string, number | undefined> {
+export function liftedActivity<C extends Placed & Pick<Active, 'lastMessageAt'>>(list: readonly C[], agents?: ReadonlyMap<string, OrgAgent>): Map<string, number | undefined> {
   const rows = list.filter((chat) => !isThread(chat));
   const parentOf = parentsIn(rows, agents);
   const byId = new Map(rows.map((chat) => [chat.id, chat]));

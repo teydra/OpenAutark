@@ -71,6 +71,14 @@ test('splitRecent: keeps the list order in both groups and loses nothing', () =>
   assert.equal(recent.length + older.length, list.length);
 });
 
+test('splitRecent: a parent stays recent when a sub-chat has a fresh line', () => {
+  const parent = row('parent', { lastMessageAt: NOW - 20 * DAY });
+  const child = row('child', { settings: { parentId: 'parent' }, lastMessageAt: NOW - DAY });
+  const { recent, older } = splitRecent(orderChats([parent, child]), NOW);
+  assert.deepEqual(recent.map((chat) => chat.id), ['parent', 'child']);
+  assert.deepEqual(older, []);
+});
+
 type Findable = Pick<Agent, 'id' | 'name' | 'role' | 'managerId' | 'archivedAt' | 'team'>;
 const team: Findable[] = [
   { id: 'paula', name: 'Paula', role: 'Head of communication' },

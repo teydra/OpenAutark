@@ -7,7 +7,7 @@
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import { directAgent } from './list-order.ts';
+import { directAgent, liftedActivity } from './list-order.ts';
 
 export const RECENT_DAYS = 7;
 export const RECENT_WINDOW_MS = RECENT_DAYS * 24 * 60 * 60 * 1000;
@@ -23,9 +23,9 @@ export function subAgentDirect(chat: Splittable, agents: ReadonlyMap<string, Org
 }
 
 /** True when the chat belongs above "Older": pinned, unread, at work, open tasks, or activity inside the window. */
-export function isRecent(chat: Splittable, now: number, agents: ReadonlyMap<string, OrgAgent> = new Map()): boolean {
+export function isRecent(chat: Splittable, now: number, agents: ReadonlyMap<string, OrgAgent> = new Map(), activityAt = chat.lastMessageAt): boolean {
   if (chat.pinned || chat.unread > 0 || chat.working.length > 0 || chat.openTasks > 0) return true;
-  if (chat.lastMessageAt !== undefined) return now - chat.lastMessageAt < RECENT_WINDOW_MS;
+  if (activityAt !== undefined) return now - activityAt < RECENT_WINDOW_MS;
   if (chat.settings.direct === true && subAgentDirect(chat, agents)) return false; // a new sub-agent's empty 1:1
   return now - chat.createdAt < RECENT_WINDOW_MS;
 }
@@ -34,6 +34,7 @@ export function isRecent(chat: Splittable, now: number, agents: ReadonlyMap<stri
 export function splitRecent<C extends Splittable>(list: readonly C[], now: number, agents?: ReadonlyMap<string, OrgAgent>): { recent: C[]; older: C[] } {
   const recent: C[] = [];
   const older: C[] = [];
-  for (const chat of list) (isRecent(chat, now, agents) ? recent : older).push(chat);
+  const activity = liftedActivity(list, agents);
+  for (const chat of list) (isRecent(chat, now, agents, activity.get(chat.id)) ? recent : older).push(chat);
   return { recent, older };
 }
