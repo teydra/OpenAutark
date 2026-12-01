@@ -36,7 +36,7 @@ final class SpokenAudio {
 
     private SpokenAudio() {}
 
-    /** Voice in a piece (24.11.2026, owner: "Colearning Salzburg" stood at the end of a dictation he never said – the plan
+    /** Voice in a piece (24.11.2026, owner: "Muster Werkstatt" stood at the end of a dictation he never said – the plan
      *  login's name, written by the ChatGPT recognizer for the pause before Stop): the rule of shared/voice/voiced.ts with
      *  the same numbers – high-passed at VOICE_HIGH_PASS_HZ, 32 ms frames, a frame is voice at VOICE_MIN_LEVEL and
      *  VOICE_FLOOR_RATIO over the piece's floor (its 20th percentile) or VOICE_LOUD outright; VOICE_MIN_MS of it is voice. */
@@ -147,14 +147,6 @@ final class SpokenAudio {
         if (context.length() > BEFORE_MAX) context = context.substring(context.length() - BEFORE_MAX);
         if (!context.isEmpty()) params.put("before", context);
         if (chatId != null && !chatId.isEmpty()) params.put("chatId", chatId);
-        return params;
-    }
-
-    /** voice.transcribe's params for a line of a call: `live`, so the PC takes it only when it holds speech (01.12.2026:
-     *  silence and noise are never the person's words) and hears it at once, without a second model. */
-    static Map<String, Object> callLine(String fileId, String language, String chatId) {
-        Map<String, Object> params = transcribe(fileId, language, null, chatId);
-        params.put("live", true);
         return params;
     }
 

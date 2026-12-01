@@ -441,7 +441,7 @@ final class BubbleCall implements UseLink.Events {
                 try {
                     String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, ++heardLines), CALL_MS));
                     if (fileId != null) {
-                        String text = SpokenAudio.text(link.request("voice.transcribe", SpokenAudio.callLine(fileId, language, chat), HEAR_MS));
+                        String text = SpokenAudio.text(link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, null, chat), HEAR_MS));
                         hearFailures = 0;
                         if (!text.isEmpty()) post(() -> { lastVoice = SystemClock.elapsedRealtime(); heard(text); });
                         return;

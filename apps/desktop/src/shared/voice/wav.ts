@@ -59,30 +59,6 @@ export function parseWav(bytes: Uint8Array): MonoAudio {
   return { samples: out, sampleRate };
 }
 
-/** More chunks than any recorder writes (a handful): a longer list is crafted to keep the check busy. */
-export const WAV_MAX_CHUNKS = 256;
-
-/**
- * Whether the data chunk's length can be believed: it reaches the end of the file (or claims more, as a streamed WAV
- * does), or only whole chunks follow it. A header never filled in (length 0, or too short) leaves audio after it.
- * A file of more than WAV_MAX_CHUNKS chunks is not read further: false.
- */
-export function wavLengthFits(bytes: Uint8Array): boolean {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let data = false;
-  let at = 12;
-  let chunks = 0;
-  while (at + 8 <= bytes.byteLength) {
-    if (++chunks > WAV_MAX_CHUNKS) return false;
-    const id = String.fromCharCode(...bytes.subarray(at, at + 4));
-    const size = view.getUint32(at + 4, true);
-    if (data && (!/^[\x20-\x7e]{4}$/.test(id) || at + 8 + size > bytes.byteLength)) return false;
-    if (id === 'data') data = true;
-    at += 8 + size + (size % 2);
-  }
-  return data && bytes.byteLength - at <= 1;
-}
-
 /** Raw PCM16 LE mono bytes as floats (an odd trailing byte is ignored). */
 export function pcm16Samples(bytes: Uint8Array): Float32Array {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

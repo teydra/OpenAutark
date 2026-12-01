@@ -13,15 +13,11 @@ import { register } from '../../../src/runtime/rpc/handlers/voice-retry.ts';
 import { dictationOf } from '../../../src/runtime/media/dictation.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { sttSetup, transcriptResponse } from './stt-fixture.ts';
-import { encodeWav } from '../../../src/shared/voice/wav.ts';
-import { RATE, speech } from '../../helpers/voice-signals.ts';
+import { wav } from './fixtures.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, TestClient, fakeExtras, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const asAttachment = (file: FileRef): Attachment => ({ fileId: file.id, name: file.name, mime: file.mime, size: file.size });
-
-/** A recording in which someone speaks (made up): a silent one reaches no recognizer (shared/voice/voiced.ts). */
-const wav = (durationMs: number) => encodeWav(speech(durationMs, 0.1), RATE);
 
 async function until(check: () => boolean, label: string): Promise<void> {
   for (let i = 0; i < 200; i++) {
