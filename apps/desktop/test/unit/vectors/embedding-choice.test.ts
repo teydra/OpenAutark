@@ -14,7 +14,7 @@ const model = (provider: string, name: string, accounts: string[]) => ({ provide
 
 function services(value: string, accounts: unknown[], models: unknown[] = []): Services {
   return {
-    settings: { get: () => ({ routing: { embeddings: value } }) },
+    settings: { get: () => ({ routing: { embeddings: value, allowPaidFallback: true /* fake provider */ } }) },
     accounts: { list: () => accounts },
     catalog: { list: () => models },
   } as unknown as Services;

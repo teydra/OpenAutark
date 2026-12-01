@@ -14,7 +14,7 @@
 // plan never runs the default even when it lists the same model; with none left it falls through.
 // B-044 (integration): this default serves SYSTEM calls only – an agent's turn,
 // plain conversation included, is routed by the model choice and the work plan (router.ts).
-// helperModel reads that pick without a route, else names the router's fallback (API keys only as its spill-over).
+// helperModel reads that pick without a route, else names the router's fallback (30.11.2026: no paid account while paid use is off).
 // 24.11.2026 (Konrad #390 "Der Fallback darf nicht still auf ein langsames Modell springen"; live: from 13:10 the Codex weekly window stood
 // at 91 % used, "auto" fell through to Claude Haiku – 22 s median instead of 6 s – and no log said so): when SYSTEM calls of "auto"
 // leave the helper default the runtime log says so once (noteHelperRoute: the reason – plan headroom, no plan – the model before and
@@ -34,6 +34,7 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import type { Pool } from './pool.ts';
 import { PIN_TEXT, settingsPin } from './pins.ts';
 import { isPaid, tierRank } from './score.ts';
+import { withinPlan } from '../accounts/paid-lock.ts';
 
 /** A plan with less quota left than this (percent) is kept for agent work. */
 export const HELPER_MIN_HEADROOM = 20;
@@ -78,8 +79,9 @@ export function helperDefault(s: RuntimeServices, request: RouteRequest, pool: P
 
 /**
  * The model SYSTEM helper calls run on now, read without a route (the live line, context/setup-facts.ts): this default's
- * pick on its plan, else the smallest chat model an account can run now, pay-per-use keys only as the pool's spill-over
- * (routing/pool.ts) – close to the router's best-value pick, which can differ for a moment (quota, scores, the band).
+ * pick on its plan, else the smallest chat model an account can run now – while paid use is off none that costs money
+ * (accounts/paid-lock.ts), else pay-per-use keys only when nothing free runs – close to the router's best-value pick, which
+ * can differ for a moment (quota, scores, the band).
  * `accountId`: the account it is shown on.
  */
 export function helperModel(s: RuntimeServices): { model: ModelInfo; accountId?: string } | undefined {
@@ -93,8 +95,8 @@ export function helperModel(s: RuntimeServices): { model: ModelInfo; accountId?:
   try { allowPaid = s.settings.get().routing.allowPaidFallback === true; } catch { /* off */ }
   const runners = (model: ModelInfo): Account[] => { // accounts.candidates, read from the list (any services stub has one)
     try {
-      return selectCandidates(s.accounts.list(), model.engine, s.clock.now(), model.model).filter((account) => account.provider === model.provider
-        && (!model.accounts.length || model.accounts.includes(account.id)));
+      return withinPlan(s.settings, selectCandidates(s.accounts.list(), model.engine, s.clock.now(), model.model).filter((account) => account.provider === model.provider
+        && (!model.accounts.length || model.accounts.includes(account.id))), s.clock.now(), model.model); // 30.11.2026: the cost lock
     } catch { return []; }
   };
   const runnable = models.map((model) => ({ model, accounts: runners(model) })).filter((entry) => entry.accounts.length);

@@ -111,13 +111,12 @@ public final class BubbleTargetTest {
         check(method(main, "private static void forgetKept(").contains("BubbleTarget.isTargetKey(key)"), "a Forget drops the recipients");
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
-        check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a send asks the PC about the pinned chat only, never for its last chat");
-        check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no send reads the target late");
+        check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");
+        check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
         String submit = method(button, "    private void submit() {");
-        check(submit.contains("String problem = headProblem();") && submit.contains("String to = headId;") && submit.contains("sendTo = to;") && submit.contains("submit(text, link, picture, to);"), "Send pins the head's chat as it is tapped");
-        check(button.contains("deliver(link, text, post, requiredPicture(picture), choice, wasLocked, to)"), "the panel's send delivers to the pinned chat");
-        check(button.contains("deliver(link, text, quick, requiredPicture(picture), choice, wasLocked, to)") && method(button, "private void holdDone()").contains("|| to == null)"), "the hold delivers to the chat named as it began, or waits in the panel");
-        check(method(button, "private boolean holdStart()").contains("Toast.makeText(service, BubbleTarget.label(to, title, german)"), "the hold names its recipient while the finger is down");
+        check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
+        check(button.contains("headLabel.setText(BubbleTask.destination(german))"), "the visible send target is Tasks");
+        check(method(button, "private boolean holdStart()").contains("Toast.makeText(service, BubbleTask.destination(german)"), "the hold shows the task destination while pressed");
         check(button.contains("TodoButton.this.route(link, text, to)") && button.contains("target = chatTarget(link, to);"), "the call runs in the head's chat");
         String head = method(button, "private void refreshHead()");
         check(head.contains("BubbleTarget.needsSeed(phone)") && head.contains("seed ? BubbleChat.lastChatId(link.request(\"ui.state\""), "ui.state is asked only for the seed");

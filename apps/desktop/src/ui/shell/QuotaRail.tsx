@@ -15,6 +15,8 @@
 // A stale reading dims the badge.
 // Details on hover/focus/click: every limit window with bar, share left and "resets in 42 min", the next plan and
 // – B-044 – a Codex plan's banked resets with the next one's expiry (labels and shares from the shared helper, lib/limits.ts).
+// In the phone layout, where they are a sheet over the profile menu, only a tap on the badge opens and closes them
+// (FCMX3SKZ: one tap on the profile button showed two sheets) – no hover or focus, which come without a tap there.
 // Opening the details asks the runtime for fresh readings (lib/usage-refresh.ts: usage.list refresh – with
 // the Codex reset details; the runtime's account monitor shares its 15 s Codex / 60 s Claude cadence;
 // usage.updated updates the badges).
@@ -25,7 +27,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { UsageSummary } from '../../shared/model/providers.ts';
 import { Popover } from '../lib/ui.tsx';
-import { usage } from '../lib/store.ts';
+import { isMobile, usage } from '../lib/store.ts';
 import { PROVIDER_NAMES } from '../settings/providers.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -133,6 +135,10 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
   ].filter(Boolean).join(', ');
   const show = () => { clearTimeout(closeTimer.current); if (!open) refreshUsage(); setOpen(true); };
   const hide = () => { if (!pinned) closeTimer.current = setTimeout(() => setOpen(false), 150); };
+  const close = () => { setOpen(false); setPinned(false); };
+  const sheet = isMobile.value;
+  const hover = sheet ? {} : { onMouseEnter: show, onMouseLeave: hide };
+  const focus = sheet ? {} : { onFocus: show, onBlur: hide };
   return (
     <>
       <button
@@ -141,11 +147,9 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
         class={`usage-badge provider-${providerClass(entry.provider)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
         aria-expanded={open}
         aria-label={label}
-        onMouseEnter={show}
-        onMouseLeave={hide}
-        onFocus={show}
-        onBlur={hide}
-        onClick={() => { refreshUsage(); setPinned(!pinned); setOpen(true); }}
+        {...hover}
+        {...focus}
+        onClick={() => { if (sheet && open) { close(); return; } refreshUsage(); setPinned(!pinned); setOpen(true); }}
       >
         <span class="usage-dial">
           <Ring left={five ? five.left : weekly} />
@@ -154,8 +158,8 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
         <span class="usage-wait tabular">{wait ?? ''}</span>
         <span class="usage-name">{name}</span>
       </button>
-      <Popover anchor={ref.current} open={open} onClose={() => { setOpen(false); setPinned(false); }} placement="right-end" width={280} class="usage-popover" label={name}>
-        <div onMouseEnter={show} onMouseLeave={hide}><Details entry={entry} next={props.next} /></div>
+      <Popover anchor={ref.current} open={open} onClose={close} placement="right-end" width={280} class="usage-popover" label={name}>
+        <div {...hover}><Details entry={entry} next={props.next} /></div>
       </Popover>
     </>
   );

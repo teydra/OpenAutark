@@ -55,9 +55,9 @@ function setup(baseUrl: string, routingVoice?: string, listed: Array<{ provider:
   const solo = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const account = { id: 'acc_g', provider: 'google', label: 'Gemini', auth: 'api_key', baseUrl, state: 'ok', priority: 1, enabled: true, detected: false, createdAt: 0 };
   Object.assign(h.services, {
-    accounts: { list: () => [account], apiKey: async () => 'g-test-key' },
+    accounts: { list: () => [account], get: (id: string) => id === account.id ? account : undefined, apiKey: async () => 'g-test-key' },
     catalog: { list: () => listed },
-    settings: { get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: { vocabulary: ['Teydra'] }, routing: routingVoice ? { voice: routingVoice } : {} }) },
+    settings: { get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: { vocabulary: ['Teydra'] }, routing: { allowPaidFallback: true, ...(routingVoice ? { voice: routingVoice } : {}) } }) },
   });
   const calls = new RealtimeCalls({ services: () => h.services as RuntimeServices, log: new CallLog(() => h.services as RuntimeServices), connect: wsConnect, timers });
   return { ...h, solo, calls };

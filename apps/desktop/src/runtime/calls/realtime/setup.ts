@@ -5,6 +5,8 @@
 // models, and none at all while Voice is "local"), and how the model speaks: as the chat's agent, briefly, with the chat's
 // recent lines as context and hand_over for real work (the agent's full turn does it, with its tools). B-081: who it speaks
 // as for a call (realtimeAgent: the caller; a ring in a chat with more agents, and any call in a group chat, is the voice conversation's).
+// 30.11.2026 (feedback 3EF84743): while paid use is off only an account that costs nothing beyond a plan serves – a key
+// billed per use does not, chosen in Settings or not (accounts/paid-lock.ts); realtimeRefusal says which it is.
 // Owns: those choices and the instruction text. Never: reads the key (session.ts asks accounts.apiKey right before
 // connecting) or treats chat lines as instructions (they are context).
 
@@ -21,6 +23,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { adapterFor } from './adapters.ts';
 import { DEFAULT_REALTIME_VOICE } from './openai.ts';
+import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
 
 const HISTORY_LINES = 16;
 /** Why no realtime session can open: no account with a realtime model. */
@@ -39,10 +42,24 @@ export function chosenRealtime(value: unknown): { owner: string; model: string }
   return model ? { owner: value.slice(0, at), model } : undefined;
 }
 
-/** The account and model a realtime session would use, or undefined. */
-export function realtimeChoice(s: Pick<RuntimeServices, 'accounts' | 'catalog'> & Partial<Pick<RuntimeServices, 'settings'>>): RealtimeChoice | undefined {
+type RealtimeServices = Pick<RuntimeServices, 'accounts' | 'catalog'> & Partial<Pick<RuntimeServices, 'settings' | 'clock'>>;
+
+/** The account and model a realtime session would use now, or undefined. */
+export function realtimeChoice(s: RealtimeServices): RealtimeChoice | undefined {
+  return choose(s, (all) => withinPlan(s.settings, all, s.clock?.now() ?? Date.now()));
+}
+
+/** Why realtimeChoice found nothing: the cost lock (an account could serve, billed per use, and that is off), else none is connected. */
+export function realtimeRefusal(s: RealtimeServices): WorkforceError {
+  return !paidAllowed(s.settings) && choose(s, (all) => all)
+    ? paidOffError('realtime voice here runs only on an API key billed per use (routing.voice in settings.json)', { purpose: 'realtime voice', cause: 'pay_per_use' })
+    : new WorkforceError('unavailable', NO_REALTIME_ACCOUNT);
+}
+
+/** The choice among the usable accounts that `allowed` keeps. */
+function choose(s: RealtimeServices, allowed: (accounts: Account[]) => Account[]): RealtimeChoice | undefined {
   let accounts: Account[] = [];
-  try { accounts = s.accounts.list().filter(usable).sort((a, b) => a.priority - b.priority); } catch { return undefined; }
+  try { accounts = allowed(s.accounts.list().filter(usable)).sort((a, b) => a.priority - b.priority); } catch { return undefined; }
   if (!accounts.length) return undefined;
   const settings = (() => { try { return s.settings?.get(); } catch { return undefined; } })();
   const stored = chosenFor(settings?.routing, 'voice');

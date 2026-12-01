@@ -15,13 +15,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_VOICE_SESSIONS, REPEAT_HINT, SESSIONS_FULL, VoiceSessions, echoOf, speakable } from '../../../src/shared/voice/conversation.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPEAT_HINT, SESSIONS_FULL, VoiceSessions, echoOf, speakable } from '../../../src/shared/voice/conversation.ts';
 import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
-function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: boolean; runtimeCall?: string; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
+function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: boolean; runtimeCall?: string; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
   const listeners = new Map<string, Array<(message: Message) => void>>();
   const sent: Array<{ conversationId: string; body: string; live?: boolean; call?: string; attachments?: string[] }> = [];
   const transcribed: Array<Record<string, unknown>> = [];
@@ -46,6 +46,10 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
         return { callId: (params.callId as string | undefined) ?? `call_${params.conversationId as string}`, ...(options.joined ? { holder: '/device:dev_phone', joined: true } : { holder: '/device:pc' }) };
       }
       if (method === 'calls.end') { ended.push(params.callId as string); return { ok: true }; }
+      if (method === 'calls.live') {
+        if (options.live === 'unknown') throw new Error('The connection dropped.');
+        return { calls: (options.live ?? []).map((callId) => ({ callId })) };
+      }
       if (method === 'messages.send') {
         if (sendError) throw sendError;
         const speech = params.speech as { live?: boolean; call?: string } | undefined;
@@ -516,6 +520,45 @@ test('owner 19.11.2026: a joined device ends quietly when the call ends, not whe
   await holder.voice.start('ch_a');
   holder.emit('message.updated', row({ participant: 'device:pc', joined: [{ participant: 'device:dev_phone', name: 'Pixel' }] }));
   assert.equal(holder.voice.active, true);
+});
+
+// S9 finding 1.12.2026: the server had ended the call with the dropped connection, the phone still showed it with its timer.
+test('a call the PC ended without this device ends the chat and says to call again: told by its row, or asked once the connection is back', async () => {
+  const row = (call: Record<string, unknown>) => ({ id: 'm_row', conversationId: 'ch_a', seq: 1, authorKind: 'system', kind: 'status', state: 'final', body: '', meta: { call: { id: 'call_ch_a', participant: 'device:pc', name: 'x', startedAt: 1, lines: [], ...call } } }) as unknown as Message;
+  const told = setup();
+  await told.voice.start('ch_a');
+  told.emit('message.updated', row({ endedAt: 2 }));
+  assert.deepEqual([told.voice.active, told.states.at(-1)?.error, told.ended], [false, CALL_LOST, []]);
+
+  // the row's update went by while the connection was away: calls.live no longer lists the call
+  const gone = setup();
+  await gone.voice.start('ch_a');
+  await gone.voice.resync();
+  assert.deepEqual([gone.voice.active, gone.states.at(-1)?.error, gone.ended], [false, CALL_LOST, []]);
+
+  const running = setup([], { live: ['call_ch_a'] });
+  await running.voice.start('ch_a');
+  await running.voice.resync();
+  assert.equal(running.voice.active, true, 'it still runs: the call goes on');
+
+  const unknown = setup([], { live: 'unknown' });
+  await unknown.voice.start('ch_a');
+  await unknown.voice.resync();
+  assert.equal(unknown.voice.active, true, 'no answer: nothing ends on a guess');
+});
+
+test('a line on its way keeps the chat: the PC answers it with the device\'s new call', async () => {
+  let release: () => void = () => undefined;
+  const t = setup(['Bist du noch da?'], { shown: () => new Promise((resolve) => { release = () => resolve([]); }) });
+  const view = await t.voice.start('ch_a');
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  await t.voice.resync();
+  t.emit('message.updated', { id: 'm_row', conversationId: 'ch_a', seq: 1, authorKind: 'system', kind: 'status', state: 'final', body: '', meta: { call: { id: 'call_ch_a', participant: 'device:pc', name: 'x', startedAt: 1, endedAt: 2, lines: [] } } } as unknown as Message);
+  assert.equal(t.voice.active, true);
+  release();
+  await tick();
+  assert.equal(t.sent.length, 1);
 });
 
 test('owner 19.11.2026 echoOf: a take is an echo when most of its word pairs were just said by others; a new sentence with common words is not', () => {

@@ -10,6 +10,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { VectorService } from '../contracts/vectors.ts';
 import type { Db } from '../db/database.ts';
 import { embeddingChoice } from '../models/embeddings.ts';
+import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { HttpEmbedder, type Embedder } from './embedders.ts';
 import { FileTexts, type ReadFile } from './files.ts';
 import { LocalEmbedder } from './local-model.ts';
@@ -76,6 +77,7 @@ export function createVectors(s: RuntimeServices): VectorService {
         embedder: new HttpEmbedder({
           provider: choice.provider, baseUrl: choice.baseUrl, model: choice.model, remote: !choice.local, sendDimensions: !choice.local,
           apiKey: () => s.accounts.apiKey(choice.accountId),
+          beforeDispatch: () => assertChargeAllowed(s.settings, s.accounts.get(choice.accountId), 'embedding call', { now: s.clock.now() }),
           onUsage: (use) => spend.add(choice, use),
         }),
       };

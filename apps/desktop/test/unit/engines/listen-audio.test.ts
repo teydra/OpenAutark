@@ -31,7 +31,7 @@ test('hearsAudio / listenEngine: CLI engines only with caps.audioIn, on their ow
 
 async function codexListener(models: Array<{ model: string; audioIn?: boolean }>) {
   const h = setup();
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
+  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: 1, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 10 }] } }), false);
   h.engine('codex').lists.set('codex', models.map((entry) => ({ ...entry, name: entry.model, efforts: ['low'] })));
   await h.catalog.refresh({ force: true });
   const runs: Array<{ engine: EngineId; input: EngineTurnInput }> = [];

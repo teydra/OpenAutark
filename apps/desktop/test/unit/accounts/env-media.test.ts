@@ -46,5 +46,6 @@ test('automatic media routing puts a free connection before an environment key a
   const models = [model(env, 'tts-1', 'tts'), model(local, 'kokoro', 'tts')];
   assert.equal(functionStatus(services(accounts, models, false), 'tts').choice?.accountId, 'acc_local');
   assert.equal(functionStatus(services(accounts, models, true), 'tts').choice?.accountId, 'acc_local', 'free first even with paid fallback allowed');
-  assert.equal(functionStatus(services([env], [model(env, 'tts-1', 'tts')], false), 'tts').choice?.accountId, 'acc_env', 'the only connection still serves');
+  assert.equal(functionStatus(services([env], [model(env, 'tts-1', 'tts')], false), 'tts').choice, undefined, 'the only connection costs money: it does not serve while paid use is off');
+  assert.equal(functionStatus(services([env], [model(env, 'tts-1', 'tts')], true), 'tts').choice?.accountId, 'acc_env', 'paid use on: it serves');
 });

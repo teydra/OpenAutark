@@ -37,6 +37,7 @@ import { workerNotes } from './results.ts';
 import { RESTART_NOTE, reconcileSplits, type SplitRecovery } from './reconcile.ts';
 import { groupView, groupViews } from './views.ts';
 import type { SplitWaited } from './wait.ts';
+import { onPaidSwitchedOn } from '../accounts/paid-lock.ts';
 
 export type { SplitServiceDeps } from './core.ts';
 
@@ -332,7 +333,7 @@ export class SplitServiceImpl implements SplitService {
    * The stops that come as events (S13): the person's work-stop stops every running and waiting split; pausing or
    * archiving an agent stops its splits; deleting a chat stops the groups split there. Settled groups nobody can gather
    * any more (their chat deleted, their agent archived) end as stopped. Account and model changes start the parts that
-   * wait for an account (holds.ts). Returns the unsubscribe.
+   * wait for an account (holds.ts), and so does switching paid use on (30.11.2026). Returns the unsubscribe.
    */
   watch(): () => void {
     const { bus } = this.core.deps;
@@ -357,6 +358,7 @@ export class SplitServiceImpl implements SplitService {
       bus.on('account.upserted', (account) => outages.account(account)),
       bus.on('account.removed', ({ id }) => outages.removed(id)),
       bus.on('models.updated', (models) => outages.models(models)),
+      onPaidSwitchedOn(bus, s?.settings, () => outages.paidOn()),
     ];
     return () => { for (const off of offs) off(); };
   }

@@ -40,7 +40,9 @@ function setup(options: { login?: object | null; signedIn?: boolean; state?: str
   };
   const services = {
     log: quietLog,
+    settings: { get: () => ({ routing: { allowPaidFallback: true } }) }, // fake plan login, including exhausted-quota scenarios
     accounts: {
+      get: (id: string) => options.signedIn !== false && id === account.id ? account : undefined,
       list: () => (options.signedIn !== false ? [account] : []),
       // as the router's list: an account whose window is used up or that cools steps aside
       candidates: (engine?: string) => (engine === 'codex' && options.signedIn !== false ? selectCandidates([account], 'codex', Date.now()) : []),

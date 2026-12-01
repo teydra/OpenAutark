@@ -10,7 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PERSON_LINE, account, agent, mode, setup } from '../models/harness.ts';
+import { T0, PERSON_LINE, account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { kindTier } from '../../../src/runtime/routing/kind.ts';
 import { leads } from '../../../src/runtime/org/standard.ts';
@@ -41,7 +41,7 @@ const PRIORS = Priors.parse({
 /** Claude Code and Codex plans with a frontier, a strong and a small tier; Konrad leads Felix. */
 async function world() {
   const h = setup({ priors: PRIORS });
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
+  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.accounts.upsert(account('acc_claude', 'claude'), false);
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high', 'xhigh'], vision: true }, { model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['low', 'medium', 'high'], vision: false }]);
   h.engine('claude').lists.set('claude', ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'].map((model) => ({ model, name: model, efforts: model.includes('haiku') ? ['low', 'medium', 'high'] as Effort[] : ALL, vision: true })));
@@ -286,10 +286,18 @@ test('a start model I set myself runs inside the band the person or my lead set,
   // the same start model set by the person runs where they put it
   const person = await w.route({ ...w.felix, modelPolicy: { pin: OPUS, pinBy: { name: 'Heike', at: 1 }, ceilingTier: 'strong' } }, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
   assert.equal(person.modelId, OPUS, person.reason);
-  // Opus only on a pay-per-use login while plans run: my own pin does not spill onto the key, the person's does
+  w.settings.update({ routing: { allowPaidFallback: false } });
+  // Opus only on a pay-per-use login while plans run: while paid use is off neither pin runs on it (30.11.2026: a pin
+  // is no permission to pay – feedback 3EF84743), and the line names the setting
   w.accounts.upsert(account('acc_claude', 'claude', { plan: 'api' }), false);
   const paid = await w.route({ ...w.felix, modelPolicy: { pin: OPUS, pinBy: self } }, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
   assert.notEqual(paid.accountId, 'acc_claude', paid.reason);
-  const theirs = await w.route({ ...w.felix, modelPolicy: { pin: OPUS, pinBy: { name: 'Heike', at: 1 } } }, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
-  assert.deepEqual([theirs.modelId, theirs.accountId], [OPUS, 'acc_claude'], theirs.reason);
+  const person2 = { ...w.felix, modelPolicy: { pin: OPUS, pinBy: { name: 'Heike', at: 1 } } };
+  const theirs = await w.route(person2, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
+  assert.notEqual(theirs.accountId, 'acc_claude', theirs.reason);
+  assert.match(theirs.reason, /paid use is off/);
+  // paid use on: the person's pin runs on the key, as before
+  w.settings.update({ routing: { allowPaidFallback: true } });
+  const on = await w.route(person2, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
+  assert.deepEqual([on.modelId, on.accountId], [OPUS, 'acc_claude'], on.reason);
 });

@@ -30,6 +30,8 @@ export interface NativeTimeoutOptions {
   initial?: typeof initialTimeoutSeconds;
   review?: typeof reviewToolTimeout;
   deliveryMs?: number;
+  /** Right before every engine request, the continuations too; a throw ends the attempt with it (30.11.2026: the cost lock). */
+  before?: () => void;
 }
 
 interface Call {
@@ -164,7 +166,7 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
       input.onEvent(value);
     };
     let result: EngineTurnResult;
-    try { result = await engine.run({ ...next, onEvent: event, signal }); }
+    try { options.before?.(); result = await engine.run({ ...next, onEvent: event, signal, beforeDispatch: options.before }); }
     finally {
       ended = true;
       for (const call of calls.values()) clear(call);

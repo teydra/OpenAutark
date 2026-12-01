@@ -128,8 +128,11 @@ routing.image  routing.video  routing.music  routing.sound  routing.embeddings
   while a Codex plan login is here.
 - `routing.voice` works while `voice.realtime` is `"auto"`: an OpenAI or OpenAI-compatible connection speaks OpenAI Realtime, a Google key speaks Gemini Live (`"google:gemini-3.8-live"`).
 - A call without a real-time model keeps talking through the Decisions model while the agent works (`voice.talker`, on by default).
-- `routing.allowPaidFallback` `true` lets API keys compete with plans on every turn; `false` (the default) uses a key only
-  when no plan or local model can.
+- `routing.allowPaidFallback` is the cost lock. `false` (the default): nothing billed beyond a plan runs – no pay-per-use
+  API key, no CLI signed in with an API key, no plan's paid extra usage – not by a retry, pin, stand-in, split or a model
+  chosen here. A plan with quota left takes over; with none the work waits (`paid_fallback_off`) and goes on at the reset
+  or once this is `true`. `true` lets paid accounts compete with plans on every turn. Money is the person's: I set `true`
+  only on their yes.
 
 How I think about the pick:
 

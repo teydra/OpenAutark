@@ -6,6 +6,8 @@
 // F28/F02 (16.11.2026): when every fitting account is out, the reason names the accounts – which is used up or paused
 // until when, which is signed out, failing or switched off ("Codex used up until 18 Nov 08:26 · Claude Code, Claude Code 2,
 // Claude Code 3 switched off"); the fixed sentence read as wrong while plans with quota left were switched off.
+// 30.11.2026 (feedback 3EF84743): when only paid use could run a fitting model and Settings do not allow it, the error is
+// the cost lock's (accounts/paid-lock.ts, paid_fallback_off), retried when the first plan has its quota again.
 // Owns: these texts and when a model's accounts are back (backAt). Never: routes, or changes state.
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
@@ -15,6 +17,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { engineFor } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { LIMIT_COOLDOWN_MS } from '../accounts/failure.ts';
+import { includedAgainAt, lockedWhy, paidCause, paidOffError } from '../accounts/paid-lock.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { categoryLabel } from './categories.ts';
 import { pinProblem } from './pins.ts';
@@ -55,6 +58,26 @@ export function backAt(s: Pick<RuntimeServices, 'accounts'>, models: readonly Mo
   return { ...(until !== undefined ? { until } : {}), limited };
 }
 
+/**
+ * 30.11.2026: with paid use off, when the first plan or free account of these models runs again – past its cooling and
+ * its used-up window (a plan with extra usage on is not "held" by it, yet waits for it here). Undefined = no time known.
+ */
+export function planBackAt(s: Pick<RuntimeServices, 'accounts'>, models: readonly ModelInfo[], now: number): number | undefined {
+  let accounts: Account[] = [];
+  try { accounts = s.accounts.list().filter((account) => account.enabled); } catch { return undefined; }
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  let until: number | undefined;
+  for (const model of models) {
+    for (const id of model.accounts) {
+      const account = byId.get(id);
+      if (!account || account.credits || ['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? '')) continue; // billed per use: no reset frees it
+      const at = Math.max(holdOf(account, now, model.model)?.until ?? 0, includedAgainAt(account, now, model.model) ?? 0);
+      if (at > now && (until === undefined || at < until)) until = at;
+    }
+  }
+  return until;
+}
+
 /** D8: only a short cooling after a provider error – "a few minutes" stays true (a 402 cools 6 h and reads "limited"). */
 export function pausedOnly(back: { until?: number; limited: boolean }, now: number): boolean {
   return !back.limited && back.until !== undefined && back.until - now <= LIMIT_COOLDOWN_MS;
@@ -63,7 +86,7 @@ export function pausedOnly(back: { until?: number; limited: boolean }, now: numb
 /** The first filter stage that left nothing, as the error the turn reports. */
 export function nothingFits(input: {
   s: RuntimeServices; request: RouteRequest; connected: ModelInfo[]; capable: ModelInfo[]; suitable: ModelInfo[];
-  bounded: ModelInfo[]; category: string; now: number;
+  bounded: ModelInfo[]; category: string; now: number; lockedFor?: Pool['lockedFor'];
 }): WorkforceError {
   const { request, connected, capable, suitable, bounded } = input;
   if (!connected.length) return new WorkforceError('unavailable', request.exclude?.length ? 'No other model is available right now.' : NO_MODEL_MESSAGE);
@@ -74,6 +97,14 @@ export function nothingFits(input: {
   // setup: true – the person (or the manager) has to change the setup; no outage that heals itself.
   if (!suitable.length) return new WorkforceError('unavailable', `No connected model is suitable for ${categoryLabel(input.category)}.`, { details: { setup: true } });
   if (!bounded.length) return new WorkforceError('unavailable', `No connected model fits the model policy of ${request.agent.name}.`, { details: { setup: true } });
+  // 30.11.2026: paid use could run one of them and is off – the lock's words and the first plan's return.
+  const locked = bounded.flatMap((model) => input.lockedFor?.(model) ?? []);
+  if (locked.length) {
+    const until = planBackAt(input.s, bounded, input.now);
+    const waits = accountsReason(input.s, bounded, input.now);
+    return paidOffError(`no plan or local model can run this now${waits ? ` (${waits})` : ''}`,
+      { purpose: 'turn', cause: locked[0].cause, ...(locked.some(({ account, cause }) => !account.credits && (cause === 'extra_usage' || cause === 'extra_usage_unverified')) ? { quotaWait: true as const } : {}) }, until === undefined ? undefined : until - input.now);
+  }
   // Models fit, but every account that could run them is limited, excluded or unhealthy right now:
   // the earliest moment one of them is back (cooling or a used-up window of that model).
   const back = backAt(input.s, bounded, input.now);
@@ -162,7 +193,8 @@ function missWhy({ s, request, pool, named, category, now, settled }: AskedInput
   const why = pool.unusable(named) ?? (pool.inBand(named) ? undefined : 'policy');
   if (why) return pinProblem(why, category);
   if (!settled && !pool.tiered.some((model) => model.id === named.id)) return 'below the tier this mode asks for';
-  if (pool.accountsFor(named).length) return 'only a pay-per-use key runs it';
+  const locked = pool.accountsFor(named).length ? [] : pool.lockedFor(named);
+  if (locked.length) return `${lockedWhy(locked.map((item) => item.cause))} while paid use is off`;
   const back = backAt(s, [named], now);
   const when = back.until !== undefined ? ` (${pausedOnly(back, now) ? 'paused' : 'limited'} until ${stampText(back.until, profileZone(s), now)})` : '';
   return `no account of it can run now${when}`;

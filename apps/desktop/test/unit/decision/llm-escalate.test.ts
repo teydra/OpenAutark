@@ -77,7 +77,7 @@ test('engine runner: the helper default runs at low, an asked effort reaches the
   await h.catalog.refresh({ force: true });
   const runs: EngineTurnInput[] = [];
   const engines = { get: () => ({ run: async (input: EngineTurnInput) => { runs.push(input); return { text: '{}', stop: 'done' }; } }) } as unknown as EngineRegistry;
-  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
+  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, settings: h.settings, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
   const low = await runner({ purpose: 'decision', system: 'Decide.', prompt: 'Which?' });
   const medium = await runner({ purpose: 'decision', system: 'Decide.', prompt: 'Which?', effort: 'medium' });
   assert.deepEqual([low.effort, medium.effort], ['low', 'medium']);

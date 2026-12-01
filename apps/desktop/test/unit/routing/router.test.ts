@@ -1,9 +1,9 @@
 // Router: pins, return rule (D1), weak-prior switch, needs filter, cost modes, policy bounds,
-// account exclusion, effort precedence + clamping, paid spill-over, decision tie-break, errors.
+// account exclusion, effort precedence + clamping, the paid-use lock, decision tie-break, errors.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PERSON_LINE, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
+import { T0, PERSON_LINE, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
 import { NO_MODEL_MESSAGE } from '../../../src/runtime/routing/router.ts';
 import { setPolicy } from '../../../src/runtime/routing/policies.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -213,8 +213,9 @@ test('effort: agent policy > default (a chat\'s suggested effort is no route); c
   assert.equal((await h.router.route(request())).effort, 'high'); // global default policy
 });
 
-test('pay-per-use API keys are only a spill-over unless allowed', async () => {
+test('pay-per-use API keys run only while paid use is allowed (30.11.2026: no spill-over once plans are out)', async () => {
   const h = await standardSetup();
+  h.settings.update({ routing: { allowPaidFallback: false } });
   h.accounts.upsert(account('acc_oa', 'openai'), false);
   h.engine('openai').lists.set('openai', [{ model: 'gpt-6-astra', name: 'GPT-6 Astra', efforts: ['low', 'medium', 'high'] }]);
   await h.catalog.refresh({ force: true });
@@ -223,9 +224,11 @@ test('pay-per-use API keys are only a spill-over unless allowed', async () => {
   h.settings.update({ routing: { allowPaidFallback: true } });
   assert.equal((await h.router.route(request({ agent: fan }))).modelId, 'openai:gpt-6-astra');
   h.settings.update({ routing: { allowPaidFallback: false } });
-  // Plans limited → the API key is the only way left, so it is used.
-  const astra = await h.router.route(request({ exclude: ['acc_codex', 'acc_claude'] }));
-  assert.equal(astra.accountId, 'acc_oa');
+  // Plans limited → the API key is the only way left, and it stays locked.
+  await assert.rejects(h.router.route(request({ exclude: ['acc_codex', 'acc_claude'] })), (error: unknown) =>
+    error instanceof WorkforceError && error.code === 'unavailable' && error.details?.reason === 'paid_fallback_off');
+  h.settings.update({ routing: { allowPaidFallback: true } });
+  assert.equal((await h.router.route(request({ exclude: ['acc_codex', 'acc_claude'] }))).accountId, 'acc_oa');
 });
 
 
@@ -261,7 +264,7 @@ test('the Work use (also set as a global default pin) stays inside the agent ban
 
 test('pins: a provider-qualified id never moves to another provider; bare ids resolve (also with a colon)', async () => {
   const h = setup();
-  h.accounts.upsert(account('acc_claude', 'claude'), false);
+  h.accounts.upsert(account('acc_claude', 'claude', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.accounts.upsert(account('acc_oa', 'openai'), false);
   h.accounts.upsert(account('acc_ollama', 'ollama'), false);
   h.engine('claude').lists.set('claude', [{ model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: ['low', 'medium', 'high'] }]);
@@ -269,6 +272,7 @@ test('pins: a provider-qualified id never moves to another provider; bare ids re
   h.engine('compatible').lists.set('ollama', [{ model: 'qwen3.8:27b', name: 'qwen3.8:27b', efforts: [] }]);
   await h.catalog.refresh({ force: true });
   const pinned = (pin: string) => request({ agent: agent('ag_1', { modelPolicy: { pin } }) });
+  h.settings.update({ routing: { allowPaidFallback: false } });
   // The Codex plan pin has no Codex account any more: never the pay-per-use OpenAI key instead.
   const moved = await h.router.route(pinned('codex:gpt-6.1-sol'));
   assert.notEqual(moved.modelId, 'openai:gpt-6.1-sol');

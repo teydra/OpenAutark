@@ -18,7 +18,8 @@ export function setup(caps: Partial<EngineCaps> = {}) {
   const h = harness({ subconscious: {} });
   const tom = h.org.add(agent('ag_tom', 'Tom'));
   const chat = h.chats.create({ agentIds: [tom.id], createdBy: 'human' });
-  const acc = account('acc_claude', 'claude');
+  // These turn-phase tests exercise an included plan, not the cost lock.
+  const acc = account('acc_claude', 'claude', { limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: 0 } });
   const runs: Array<Partial<Run>> = [];
   const items: Array<{ kind: string; name?: string; data?: unknown; runId?: string }> = [];
   const contextCalls: string[] = [];
@@ -50,7 +51,7 @@ export function setup(caps: Partial<EngineCaps> = {}) {
     context,
     engines: { get: () => engine },
     accounts: { get: (id: string) => (id === acc.id ? acc : undefined), updateLimits: () => {} },
-    settings: { get: () => ({ profile: { timezone: 'UTC' } }) },
+    settings: { get: () => ({ profile: { timezone: 'UTC' }, routing: { allowPaidFallback: true /* legacy fake-provider consent */ } }) },
     paths: { workspace: 'workspace', temp: 'temp' },
     mcp: { lease: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'lease', release: () => {} }) },
     tools: { specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },

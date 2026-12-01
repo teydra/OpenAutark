@@ -21,7 +21,8 @@
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
-// quietly, without calls.end. add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
+// quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
+// add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
 // Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
 // holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
 // device that heard the person's newest line of it: a person's line of my call said on another device makes this one
@@ -35,7 +36,7 @@
 import { HUMAN_ID } from '../ids.ts';
 import { callMember, callRecord, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
-import { MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, sentencesDone, speakable, spokenMeta } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lostCalls, noLineOut, sentencesDone, speakable, spokenMeta } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -116,6 +117,12 @@ export class VoiceSessions {
   stop(conversationId?: string): void {
     const chat = conversationId === undefined ? this.chats[0] : this.chats.find((other) => other.conversationId === conversationId);
     if (chat) this.end(chat);
+  }
+
+  /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
+  async resync(): Promise<void> {
+    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]);
+    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet)) { chat.callId = undefined; this.end(chat, CALL_LOST); }
   }
 
   /** Ends every chat (the page hid, the microphone failed, a dictation takes the microphone). */
@@ -262,7 +269,11 @@ export class VoiceSessions {
   private observe(message: Message): void {
     const chat = this.chats.find((entry) => entry.conversationId === message.conversationId);
     const record = chat?.callId ? callRecord(message) : undefined;
-    if (chat && record && record.id === chat.callId && chat.holder && this.outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
+    if (chat && record && record.id === chat.callId && chat.holder) {
+      if (this.outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
+      // Ended at the PC, not by this device. With a line on its way the chat stays: the runtime answers it with a new call.
+      if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, CALL_LOST); return; }
+    }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.authorId === HUMAN_ID && message.kind !== 'status' && message.meta.call?.id === chat.callId) { this.personSaid(chat, message); return; }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) this.remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)
     const voice = message.authorKind === 'agent' || (message.authorKind === 'system' && chat?.callId !== undefined && message.meta.call?.id === chat.callId); // a system line of my call: the program speaks (runtime/calls/no-lane.ts)

@@ -4,6 +4,8 @@
 // makes every held part due at once; one timer per earliest due time pumps then (no polling). A part waits at most a day
 // in all (REDELIVERY_MAX_AGE_MS from its first hold); after that its end counts like any retryable failure. In memory: a
 // restart starts held parts again (reconcile pumps).
+// 30.11.2026 (feedback 3EF84743): a part the cost lock cut or refused (accounts/paid-lock.ts) waits the same way, and
+// switching paid use on makes every held part due at once.
 // Owns: the due times of held parts and their wake-up. Never: starts a part (the runner pumps) or reads its runs.
 
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
@@ -57,12 +59,13 @@ export class SplitHolds {
   }
 
   /** Account and model changes (OutageTracker transitions): a change that makes one usable makes every held part due. */
-  watch(initial: { accounts: readonly Account[]; models: readonly ModelInfo[] }): { account(account: Account): void; removed(id: string): void; models(list: ModelInfo[]): void } {
+  watch(initial: { accounts: readonly Account[]; models: readonly ModelInfo[] }): { account(account: Account): void; removed(id: string): void; models(list: ModelInfo[]): void; paidOn(): void } {
     this.tracker = new OutageTracker([...initial.accounts], [...initial.models], this.now());
     return {
       account: (account) => { if (this.tracker?.account(account, this.now())) this.releaseAll(); },
       removed: (id) => this.tracker?.removed(id),
       models: (list) => { if (this.tracker?.models(list)) this.releaseAll(); },
+      paidOn: () => this.releaseAll(), // 30.11.2026: paid use was switched on – what the cost lock held may run now
     };
   }
 

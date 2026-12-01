@@ -65,7 +65,7 @@ test('hearsAudio: the catalog flag first, else known listening families through 
 });
 
 test('createListener: routes only listeners, sends the recording to the compatible adapter and reports a paid turn', async () => {
-  const { listen, runs } = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash', 'meta/llama-4-scout', 'gemini-deaf-1'] } });
+  const { listen, runs } = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash', 'meta/llama-4-scout', 'gemini-deaf-1'] }, allowPaid: true });
   const heard = await listen(ask);
   assert.deepEqual(heard, { text: 'A cello.', modelId: 'openrouter:google/gemini-3.8-flash', paid: true, costUsd: 0.001 });
   assert.equal(runs.length, 1);
@@ -107,6 +107,7 @@ test('createListener: without allowPaid no pay-per-use account listens – one t
 
 test('listenOptions: paid accounts only when Settings allow the spill-over or nothing free listens; no listener → NO_LISTENER', async () => {
   const mixed = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash'], ollama: ['voxtral-mini-3b'] } });
+  mixed.h.settings.update({ routing: { allowPaidFallback: false } });
   const options = listenOptions({ accounts: mixed.h.accounts, catalog: mixed.h.catalog, settings: mixed.h.settings });
   assert.deepEqual(options.models.map((model) => model.id).sort(), ['ollama:voxtral-mini-3b', 'openrouter:google/gemini-3.8-flash']);
   assert.deepEqual(options.paid.map((entry) => entry.id), ['acc_openrouter']);
@@ -116,9 +117,10 @@ test('listenOptions: paid accounts only when Settings allow the spill-over or no
   assert.equal(listenOptions({ accounts: mixed.h.accounts, catalog: mixed.h.catalog, settings: mixed.h.settings }).mayPay, true);
 
   const paidOnly = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash'] } });
+  paidOnly.h.settings.update({ routing: { allowPaidFallback: false } });
   const only = listenOptions({ accounts: paidOnly.h.accounts, catalog: paidOnly.h.catalog, settings: paidOnly.h.settings });
   assert.equal(only.free, false);
-  assert.equal(only.mayPay, true);
+  assert.equal(only.mayPay, false);
 
   const deaf = await listenerWith({ lists: { openrouter: ['meta/llama-4-scout', 'gemini-deaf-1'] } });
   assert.equal(listenOptions({ accounts: deaf.h.accounts, catalog: deaf.h.catalog, settings: deaf.h.settings }).models.length, 0);
@@ -127,7 +129,7 @@ test('listenOptions: paid accounts only when Settings allow the spill-over or no
 });
 
 test('createListener: an engine failure carries whether a paid turn was billed', async () => {
-  const { h } = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash'] } });
+  const { h } = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash'] }, allowPaid: true });
   const failing = (usage?: { inputTokens: number; outputTokens: number }) => createListener({
     engines: { get: () => ({ run: async () => ({ text: '', stop: 'error', usage, error: { code: 'internal', message: 'The model response was cut off.' } }) }) } as unknown as EngineRegistry,
     router: h.router, accounts: h.accounts, catalog: h.catalog, settings: h.settings, paths: { temp: HELPER_TEMP.dir }, clock: h.clock,

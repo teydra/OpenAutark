@@ -76,8 +76,12 @@ test('the helper default runs only on a qualifying plan login, not on the primar
   const healthy = await viaHealthy.router.route(helper('decision'));
   assert.deepEqual([healthy.modelId, healthy.accountId], [LUNA, 'acc_ok'], 'never the plan below the quota floor');
 
-  // Only the API-key login lists the model: no helper default – the old cheapest fit decides, without a fallback note.
+  // Only the API-key login lists the model: nothing runs while paid use is off (30.11.2026); with it on, no helper
+  // default – the old cheapest fit decides, without a fallback note.
   const apiOnly = await make([account('acc_api', 'codex', { plan: 'api' })]);
+  apiOnly.settings.update({ routing: { allowPaidFallback: false } });
+  await assert.rejects(apiOnly.router.route(helper('decision')), /paid_fallback_off/);
+  apiOnly.settings.update({ routing: { allowPaidFallback: true } });
   const fallback = await apiOnly.router.route(helper('decision'));
   assert.doesNotMatch(fallback.reason, /helper default|pinned model/);
   assert.notEqual(fallback.by, 'fallback');
@@ -108,10 +112,11 @@ test('the newest Luna the account lists, else its smallest model inside the help
   assert.equal(helperModel(plain.services)?.model.id, 'codex:gpt-6-sol-small', 'read without a route: the same pick');
 });
 
-test('helperModel: the helper default\'s pick on its plan, else the router\'s fallback; API keys only as its spill-over', async () => {
+test('helperModel: the helper default\'s pick on its plan, else the router\'s fallback; no API key while paid use is off', async () => {
   const h = await standardSetup();
   const pick = helperModel(h.services);
   assert.deepEqual([pick?.model.id, pick?.accountId], [(await routeHelper({ router: h.router, clock: h.clock }, 'decision', {})).modelId, 'acc_codex']);
+  h.settings.update({ routing: { allowPaidFallback: false } });
   // Codex on an API key, Claude on a plan: decisions run on the plan's small model, not on the key's Luna.
   h.accounts.upsert(account('acc_codex', 'codex', { plan: 'api' }), false);
   await h.catalog.refresh({ force: true });

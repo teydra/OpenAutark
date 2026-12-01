@@ -131,10 +131,10 @@ export async function waitTranscript(heard: Transcript, signal: AbortSignal, wai
   }
 }
 
-/** media.listen without a listening model: the local hearing report of the planned span (G9). */
-export async function localHearing(ctx: ToolContext, info: MediaInfo, plan: ListenPlan, question: string): Promise<ToolOutput> {
+/** media.listen without a listening model it may use: the local hearing report of the planned span (G9). `why`: instead of "none is connected" (30.11.2026: the cost lock). */
+export async function localHearing(ctx: ToolContext, info: MediaInfo, plan: ListenPlan, question: string, why?: string): Promise<ToolOutput> {
   ctx.status('hearing the recording on this PC');
-  const out: Record<string, unknown> = { note: LOCAL_NOTE, heardBy: 'this PC (no listening model connected)', media: view(info), question };
+  const out: Record<string, unknown> = { note: LOCAL_NOTE, heardBy: why ? 'this PC (no listening model it may use)' : 'this PC (no listening model connected)', media: view(info), question };
   let pcm: HeardPcm | undefined;
   const gate = hearsHere(ctx, info);
   if (gate.ok) {
@@ -170,6 +170,6 @@ export async function localHearing(ctx: ToolContext, info: MediaInfo, plan: List
     out.transcriptNote = transcript.note;
   }
   if (ctx.signal.aborted) return failure(LOCAL_STOPPED);
-  out.listener = NO_LISTENER;
+  out.listener = why ?? NO_LISTENER;
   return json(out);
 }

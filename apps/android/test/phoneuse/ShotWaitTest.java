@@ -75,7 +75,7 @@ public final class ShotWaitTest {
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         int capture = todo.indexOf("private FutureTask<TodoPost.Shot> captureAtSend()");
-        String captureAtSend = todo.substring(capture, todo.indexOf("static final String NO_SHOT_NOTE", capture));
+        String captureAtSend = todo.substring(capture, todo.indexOf("private TodoPost.Shot requiredPicture", capture));
         check(captureAtSend.contains("ShotWait.deadline(") && !captureAtSend.contains("+ 650"), "a Send's capture takes its time from ShotWait, not a fixed 650 ms");
         check(captureAtSend.indexOf("ShotWait.deadline(") < captureAtSend.indexOf("endTyping();"), "the deadline starts before the keyboard is told to close");
         check(captureAtSend.contains("Thread.sleep(1_100)"), "a failed picture is tried once more after Android's one-per-second pause");

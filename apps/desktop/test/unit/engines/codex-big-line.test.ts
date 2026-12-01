@@ -123,7 +123,7 @@ test('a plan image call removes its thread\'s saved images with the thread (thre
     deleteSession: async (_a: unknown, r: string) => { deleted.push(r); return 'deleted'; },
   };
   const model = { id: 'codex:gpt-6-luna', engine: 'codex', model: 'gpt-6-luna', available: true, accounts: [], tier: 'low', relCost: 1 };
-  const services = { accounts: {}, catalog: { list: () => [model] }, engines: { get: () => engine }, paths: { temp: home }, log: { warn() {}, info() {}, debug() {}, error() {} } } as never;
+  const services = { settings: { get: () => ({ routing: { allowPaidFallback: true } }) }, accounts: {}, catalog: { list: () => [model] }, engines: { get: () => engine }, paths: { temp: home }, log: { warn() {}, info() {}, debug() {}, error() {} } } as never;
   try {
     const acct = { ...account(), home };
     await codexImage(services, acct, { prompt: 'x' });

@@ -18,7 +18,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { targetLabel } from './center-model.ts';
 import { FieldMic } from './FieldMic.tsx';
-import { NO_CHOICE, drop, lineHint, lineTodos, phraseKey, pick, usedPhrase } from './input-model.ts';
+import { NO_CHOICE, drop, lineHint, phraseKey, prepareTaskLine, pick, usedPhrase } from './input-model.ts';
 import { ExtraChips, LinePlus, lineOnlyMe } from './LineExtras.tsx';
 import { addLines, addQuest } from './page-actions.ts';
 import { questHue } from './page-model.ts';
@@ -41,11 +41,12 @@ export async function submitLine(scope: PageScope, quest?: string, slotAt?: numb
     openDetail(scope, made.id);
     return true;
   }
-  const used = usedPhrase(findTimes(text, Date.now(), dayZone.peek()), line.choice.peek());
-  const list = lineTodos(text, used, slotAt, dayZone.peek());
+  const files = line.files.peek();
+  const list = prepareTaskLine(text, Date.now(), dayZone.peek(), line.choice.peek(), slotAt);
+  if (!list.length && files.length) list.push({ title: '' });
   if (!list.length) return false;
   const target = line.target.peek();
-  const failed = await addLines(list, { ...(quest ? { quest } : {}), ...(target ? { target } : {}), private: lineOnlyMe(line), files: line.files.peek() });
+  const failed = await addLines(list, { ...(quest ? { quest } : {}), ...(target ? { target } : {}), private: lineOnlyMe(line), files });
   if (failed.length === list.length) return false;
   const to = target ? targetLabel(target, agents.peek(), recipientPeople(true)) : undefined;
   if (to) pushToast({ title: `Sent to ${to}` }, 3000);
@@ -124,7 +125,7 @@ export function TaskInput(props: { scope: PageScope; quest?: Task; onLeaveQuest?
         </div>
         <FieldMic mic={mic} disabled={busy} />
         <IconButton icon="arrow-up" size="small" label={questMode ? 'Start quest' : 'Add'} type="submit" class="task-input-go"
-          disabled={busy || uploads > 0 || (!has && !mic.active && !mic.transcribing)} />
+          disabled={busy || uploads > 0 || (!has && !line.files.value.length && !mic.active && !mic.transcribing)} />
       </div>
       <div class="task-input-chips">
         {props.quest && !questMode && (

@@ -258,13 +258,17 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   }, ACCOUNTS);
   // B-051: one tiny real turn on exactly this account (accounts/try-turn.ts) – never a routing change.
+  // 30.11.2026 (feedback 3EF84743): a test that costs money needs the person's yes for exactly this
+  // one (allowPaid – their click, never an agent's); without it the account is only checked for free. Nothing is kept.
   table.add('accounts.try', (params, ctx) => {
     const o = input(params);
-    onlyKeys(o, ['id']);
+    onlyKeys(o, ['id', 'allowPaid']);
+    const consent = { allowPaid: optBool(o, 'allowPaid') === true };
+    if (consent.allowPaid) personOnly(ctx, 'A test that costs money');
     const s = ctx.services;
     const decision = s.accounts.get(id(o));
-    if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision); // no engine: one question of its own protocol
-    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o));
+    if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision, undefined, consent); // no engine: one question of its own protocol
+    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o), consent);
   }, ACCOUNTS);
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
   table.add('accounts.useReset', async (params, ctx) => {

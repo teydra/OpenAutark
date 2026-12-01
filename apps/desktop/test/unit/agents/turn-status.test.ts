@@ -17,14 +17,22 @@ import { account, agent, mode, standardSetup } from '../models/harness.ts';
 import { setup } from './fixture.ts';
 
 const LIMIT: EngineTurnResult = { text: '', stop: 'limit', error: { code: 'rate_limited', message: 'The usage limit of this account was reached.' } };
+const planLimits = { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: 0 };
+
+async function planSetup() {
+  const h = await standardSetup();
+  for (const id of ['acc_codex', 'acc_claude']) h.accounts.upsert({ ...h.accounts.get(id)!, limits: { ...planLimits, readAt: h.clock.now() } });
+  return h;
+}
+
 const OUTAGE: EngineTurnResult = { text: '', stop: 'error', error: { code: 'unavailable', message: 'The provider is overloaded. Retry later.' } };
 
 /** The turn fixture with catalog entries and accounts of the routing harness, and a scripted router. */
 async function switchSetup(route: (request: RouteRequest) => RouteDecision) {
-  const routing = await standardSetup();
+  const routing = await planSetup();
   const h = setup();
   const known = new Map<string, ModelInfo>(routing.catalog.list().map((model) => [model.id, model]));
-  const accounts = new Map([h.account, account('acc_codex', 'codex'), account('acc_claude_2', 'claude', { label: 'hello@example.com' })].map((item) => [item.id, item]));
+  const accounts = new Map([h.account, account('acc_codex', 'codex', { limits: planLimits }), account('acc_claude_2', 'claude', { label: 'hello@example.com', limits: planLimits })].map((item) => [item.id, item]));
   Object.assign(h.services, {
     router: { route: async (request: RouteRequest) => route(request) },
     catalog: { get: (id: string) => known.get(id) },
@@ -38,7 +46,7 @@ async function switchSetup(route: (request: RouteRequest) => RouteDecision) {
 test('back from a stand-in where the context starts anew: the router says why it leaves the stand-in, and the chat gets that line', async () => {
   // Opus stood in while Sol could not run; at the boundary my kind decides again (review 2, 17.11.2026: the test pinned the
   // removed rule that a model weak for this turn's work moves at a boundary – fits is the kind's tier alone now)
-  const routing = await standardSetup();
+  const routing = await planSetup();
   const decision = await routing.router.route({ agent: agent('ag_1'), mode: mode('chat'), previous: { modelId: 'claude:claude-opus-5-5', effort: 'medium', standIn: true } });
   assert.equal(decision.modelId, 'codex:gpt-6.1-sol');
   assert.match(decision.reason, /^executing runs on the frontier tier's first choice · /, 'the router puts the switch reason first');
@@ -123,7 +131,7 @@ test('the text is capped at 120 characters at a word boundary', () => {
 });
 
 test('RT2: the agent\'s own effort request gets a line, the return to the choice before it none', async () => {
-  const routing = await standardSetup();
+  const routing = await planSetup();
   const OPUS = 'claude:claude-opus-5-5';
   const video = mode('video-animation', { minTier: 'strong' });
   const route = (previous: RouteRequest['previous']) => routing.router.route({ agent: agent('ag_1'), mode: video, previous });
@@ -156,7 +164,7 @@ test('RT2: the agent\'s own effort request gets a line, the return to the choice
 });
 
 test('RT2: a request for another model says so; a first turn in a chat is no switch, also not a requested one', async () => {
-  const routing = await standardSetup();
+  const routing = await planSetup();
   const SOL = 'codex:gpt-6.1-sol';
   const asked = await routing.router.route({ agent: agent('ag_1'), mode: mode('video-animation'), previous: { modelId: SOL, effort: 'medium', explicit: true, asked: 'model' } });
   assert.deepEqual([asked.modelId, asked.by], [SOL, 'request']);

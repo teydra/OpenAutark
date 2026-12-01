@@ -68,6 +68,8 @@ export class StallWatch {
   private overrunError: WorkforceError | undefined;
   private overran = false;
   private off = false;
+  /** The cost lock's cut (cutPaid). */
+  private refused: WorkforceError | undefined;
 
   constructor(deps: StallWatchDeps) {
     this.deps = deps;
@@ -104,9 +106,21 @@ export class StallWatch {
     this.cut.abort(new WorkforceError('unavailable', SWITCHED_OFF_MESSAGE, { details: { switchedOff: true } }));
   }
 
-  /** The error of the watch's own cut (silence: stallError; ceiling: the overrun's; switch-off); undefined while it has not cut. */
+  /**
+   * 30.11.2026 (feedback 3EF84743): paid use is off and the attempt would cost money now – the setting was switched off, or the
+   * provider reports paid extra usage. Cut it now with the cost lock's refusal (accounts/paid-lock.ts). Once, as the switch-off.
+   */
+  cutPaid(refusal: WorkforceError): void {
+    if (this.ended || this.off || this.deps.parent.aborted) return;
+    this.refused = refusal;
+    this.stop();
+    this.cut.abort(refusal);
+  }
+
+  /** The error of the watch's own cut (silence: stallError; ceiling: the overrun's; switch-off; cost lock); undefined while it has not cut. */
   get cutError(): WorkforceErrorData | undefined {
-    if (this.off) return { code: 'unavailable', message: SWITCHED_OFF_MESSAGE, details: { switchedOff: true } };
+    if (this.refused) return this.refused.toData();
+    if (this.off)return { code: 'unavailable', message: SWITCHED_OFF_MESSAGE, details: { switchedOff: true } };
     if (this.fired) return stallError();
     return this.overran && this.overrunError ? { code: 'internal', message: this.overrunError.message, details: { overlong: true } } : undefined;
   }

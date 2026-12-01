@@ -137,12 +137,15 @@ export async function uploadOf(s: HearServices, ref: Pick<FileRef, 'id' | 'mime'
 export interface EndpointCall {
   url: string; key?: string; model?: string; language?: string; prompt?: string; dictation: boolean;
   fetch: FetchFn; timeoutMs: number; headers?: Readonly<Record<string, string>>;
+  /** 30.11.2026: asked right before each request (the cost lock, accounts/paid-lock.ts); a throw sends nothing more. */
+  before?: () => void;
 }
 
 /** The upload heard by the endpoint: one request per piece in turn, the texts joined; '' for a dictation without words (SM9). */
 export async function endpointHeard(call: EndpointCall, upload: Upload): Promise<Heard> {
   const texts: string[] = [];
   for (let index = 0; index < upload.count; index++) {
+    call.before?.();
     const text = await ask(call, upload.piece(index));
     if (text) texts.push(text);
   }

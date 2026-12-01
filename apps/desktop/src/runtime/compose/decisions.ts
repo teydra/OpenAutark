@@ -21,6 +21,7 @@ export function createDecisionHub(services: () => RuntimeServices): DecisionHub 
     get clock() { return s().clock; },
     get notifications() { return s().notifications; }, // a helper call that finds a plan signed out: the one sign-in to-do
     get log() { return s().log; }, // B-089: the runner's own line when another way answered a helper call
+    get settings() { return s().settings; }, // 30.11.2026: whether a helper call may cost money (accounts/paid-lock.ts)
   } as Parameters<typeof createEngineRunner>[0]);
   return new DecisionHub({
     backends: [

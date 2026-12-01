@@ -324,3 +324,28 @@ test('B-080: files.open opens once – a failed open is that failure, never a se
   await f.owner.request('files.open', { id: ref.id, reveal: true });
   assert.deepEqual(calls.map((call) => call.reveal), [true], 'showing it in its folder is asked for on its own');
 });
+
+test('the phone bubble prepares with the Tasks composer and submits the same quick task rows', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const text = 'Call the dentist tomorrow at 9:00\nBuy a stamp';
+  const before = await f.todo.call<TaskView[]>('todos.list');
+  const prepared = await f.todo.call<Array<{ title: string; at?: number }>>('tasks.prepareLine', { text });
+  assert.equal(prepared.length, 2);
+  assert.equal(prepared[0].title, 'Call the dentist');
+  assert.equal(typeof prepared[0].at, 'number');
+  assert.deepEqual(prepared[1], { title: 'Buy a stamp' });
+  assert.deepEqual(await f.todo.call<TaskView[]>('todos.list'), before, 'preparing does not write');
+  const image = await f.phone.call<FileRef>('files.upload', { name: 'screen.png', dataBase64: b64('test attachment') });
+  const first = { text: prepared[0].title, at: prepared[0].at, clientId: 'bubble:0', attachments: [{ fileId: image.id }] };
+  const second = { text: prepared[1].title, clientId: 'bubble:1' };
+  const { task } = await f.phone.call<QuickTaskResult>('tasks.quickCreate', first);
+  const { task: another } = await f.phone.call<QuickTaskResult>('tasks.quickCreate', second);
+  assert.equal(task.at, prepared[0].at);
+  assert.equal(task.conversationId, undefined);
+  assert.equal(task.files?.[0]?.fileId, image.id);
+  assert.ok(!another.files?.length);
+  assert.equal((await f.phone.call<QuickTaskResult>('tasks.quickCreate', first)).task.id, task.id);
+  assert.equal((await f.phone.call<QuickTaskResult>('tasks.quickCreate', second)).task.id, another.id);
+  assert.equal((await f.todo.call<TaskView[]>('todos.list')).length, before.length + 2);
+});

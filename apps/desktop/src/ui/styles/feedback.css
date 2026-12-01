@@ -118,6 +118,14 @@ dialog.feedback-overlay:focus-visible { outline: none; }
   .feedback-privacy-note { overflow: hidden; font-size: calc(10.5px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
   .feedback-message-foot { flex: none; }
 }
+/* a narrow phone (large display size: a 640 dpi S9 is 270 px wide): between ↓ and Send the field kept about 30 px for
+   words, so it takes the first row alone; the sent report's line and its button stay on one row (S9 finding 1.12.2026) */
+@media (max-width: 339px) {
+  .feedback-dock-main { flex-wrap: wrap; }
+  .feedback-input { order: -1; flex-basis: 100%; }
+  .feedback-send { margin-left: auto; }
+  .feedback-dock.done .feedback-dock-main { flex-wrap: nowrap; }
+}
 
 /* ---------------------------------------------------------------- the team's inbox */
 .feedback-inbox-entry { display: flex; align-items: center; justify-content: flex-end; height: 32px; }

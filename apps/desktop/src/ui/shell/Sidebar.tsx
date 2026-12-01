@@ -20,10 +20,12 @@ export function Sidebar(props: { view: DesktopViews['side']; width: number; onLi
   const { view } = props;
   const header = view.header();
   const bubble = desktopBubble.value.available;
+  // Owner 01.12.2026: the bubble icon stands top left, left of the title, and the sidebar toggle right beside it
+  // (header.css .has-lead-pair); without the bubble the rail keeps the toggle (Rail.tsx).
   return <>
     <aside class="sidebar" aria-label="Sidebar">
-      <Header key={view.key} {...header} zone="side" lead={bubble ? desktopBubbleLead : header.lead}
-        cells={bubble ? [...(header.cells ?? []), { id: 'sidebar-toggle', slot: <SidebarToggle /> }] : header.cells} />
+      <Header key={view.key} {...header} zone="side" lead={bubble ? desktopBubbleLead(<SidebarToggle />) : header.lead}
+        class={bubble ? [header.class, 'has-lead-pair'].filter(Boolean).join(' ') : header.class} />
       <div class="sidebar-body" key={view.key}>{view.body}</div>
     </aside>
     <ColumnResize label="Resize sidebar" class="sidebar-resize" width={props.width} min={SIDEBAR_MIN} max={SIDEBAR_MAX}

@@ -118,4 +118,3 @@ test('deferrals end only when a fresh snapshot is accepted', async () => {
     assert.deepEqual(events.at(-1), { reason: 'fence_changed', consecutive: 1 }, 'a used snapshot ended the run too');
   } finally { db.close(); temp.cleanup(); }
 });
-

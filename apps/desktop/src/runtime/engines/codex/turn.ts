@@ -365,6 +365,7 @@ export async function runCodexTurn(args: {
     if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session };
     // B-080: no timer – Codex answers once the thread's running turn lets it (live: an abort took up to 9.5 min); the turn's
     // signal (a Stop, the stall watch, a helper call's limit) ends the wait, and a turn Codex starts after that is interrupted.
+    input.beforeDispatch?.();
     const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0);
     try {
       turnId = str((await orStopped(starting, input.signal))?.turn?.id);

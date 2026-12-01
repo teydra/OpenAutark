@@ -8,8 +8,9 @@
 // on), the request limits per kind, the rough price of a paid call for the summary and the booking (the
 // adapter's list price, else a high default – over-, never under-estimated), the deadline per kind
 // (image/speech 120 s, music/sound 180 s, video 6 min) enforced around the adapter too, and the check of
-// what came back (size cap, a real image / audio / video). Never: logs or returns the key or a provider's
-// raw error body, or stores files (the tools do).
+// what came back (size cap, a real image / audio / video). 30.11.2026 (feedback 3EF84743): while paid use is off, a
+// kind only paid use could make says so with the setting (accounts/paid-lock.ts), and the check runs again right
+// before the adapter's request. Never: logs or returns the key or a provider's raw error body, or stores files (the tools do).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, ModelFunction, ProviderId } from '../../shared/model/providers.ts';
@@ -17,6 +18,7 @@ import type { ModelUse } from '../../shared/model/models-uses.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { functionStatus } from '../models/functions.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { assertChargeAllowed, paidOffError } from '../accounts/paid-lock.ts';
 import { adapterFor } from './providers/index.ts';
 import { speechRetired } from './providers/openai.ts';
 import type { Generated, GenerationKind, GenerationRequest, MediaAdapter, MediaFetch } from './providers/types.ts';
@@ -26,7 +28,7 @@ export { generationPhase, imageMime, mayFallBack, type GenerationPhase } from '.
 export type { Generated, GenerationKind, GenerationRequest } from './providers/types.ts';
 
 export type FetchFn = MediaFetch;
-export type GenerateServices = Pick<RuntimeServices, 'catalog' | 'accounts' | 'settings'> & {
+export type GenerateServices = Pick<RuntimeServices, 'catalog' | 'accounts' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>> & {
   /** The adapter per provider; tests pass fakes, the app uses providers/index.ts adapterFor. */
   mediaAdapter?: (provider: ProviderId) => MediaAdapter | undefined;
 };
@@ -91,6 +93,10 @@ export function resolveTarget(s: GenerateServices, fn: ModelFunction | Generatio
   const status = functionStatus(s, FUNCTION_OF[kind], use ?? USE_OF[kind]);
   if (status.off) return { off: true, error: new WorkforceError('unavailable', `${what} is turned off (${where}).`) };
   if (!status.choice) {
+    if (status.locked) {
+      const chosen = status.settingLocked ? 'the model chosen in Settings runs only on an account billed per use' : `every ${lower} model here runs only on an account billed per use`;
+      return { error: paidOffError(`${chosen}, so no ${noun} can be made (${where})`, { purpose: lower, fallback: true }) };
+    }
     return {
       error: status.settingUnavailable
         ? unusable(`The chosen ${lower} model is not available. Connect its account again or choose another one (${where}).`)
@@ -195,6 +201,7 @@ export interface GenerateOptions {
 export async function generateMedia(s: GenerateServices, target: MediaTarget, input: GenerationRequest, options: GenerateOptions = {}): Promise<Generated> {
   const request = checkRequest(target.kind, input);
   const { what } = ABILITY[target.kind];
+  const lower = what.toLowerCase();
   const ms = options.timeoutMs ?? DEADLINE_MS[target.kind];
   if (options.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
   const controller = new AbortController();
@@ -210,9 +217,19 @@ export async function generateMedia(s: GenerateServices, target: MediaTarget, in
   const onStop = () => { controller.abort(); stopTimer = later(GRACE_MS, () => new WorkforceError('cancelled', 'Stopped.', reached('sent'))); };
   options.signal?.addEventListener('abort', onStop, { once: true });
   const deadlineMs = Date.now() + ms;
-  const job = Promise.resolve().then(() => target.adapter.generate(target.kind, request, { account: target.account, model: target.model, key: () => s.accounts.apiKey(target.account.id) }, {
-    fetch: options.fetch ?? ((url, init) => fetch(url, init)), signal: controller.signal, deadlineMs,
-  }));
+  const liveAccount = () => {
+    const account = s.accounts.get(target.account.id);
+    if (!account) throw new WorkforceError('unavailable', 'The generation account is no longer available.');
+    return account;
+  };
+  const job = Promise.resolve().then(() => {
+    // right before the request: the setting and the account as they are now (a target resolved earlier is no permission)
+    assertChargeAllowed(s.settings, liveAccount(), lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } });
+    return target.adapter.generate(target.kind, request, { account: target.account, model: target.model, key: () => s.accounts.apiKey(target.account.id) }, {
+      fetch: options.fetch ?? ((url, init) => fetch(url, init)), signal: controller.signal, deadlineMs,
+      beforeDispatch: () => assertChargeAllowed(s.settings, liveAccount(), lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } }),
+    });
+  });
   job.catch(() => undefined); // a cut call ends later on its own
   try {
     return checkMade(target.kind, await Promise.race([job, forced]));

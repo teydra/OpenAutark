@@ -225,3 +225,38 @@ test('FIXREAL 6a: a quest I make for myself wakes me never; a to-do I give mysel
   const given = await h.run('tasks.add', { title: 'Release-Quest', quest: 'new', for: 'Jonas', doneWhen: 'Released' }, h.ctx());
   assert.equal(h.wakesOf('ag_jonas').filter((row) => row.task_id === given.taskId).length, 1, 'a quest I give a colleague tells them');
 });
+
+
+test('quota refresh wakes only paid-lock retries once; paid-on likewise leaves unrelated outages alone', () => {
+  const h = setup();
+  const now = h.clock.now();
+  const account = { id: 'acc_plan', provider: 'claude', label: 'Claude', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: true, createdAt: 0, plan: 'max' } as const;
+  h.services.accounts = { list: () => [account] } as never;
+  let paid = false;
+  h.services.settings = { get: () => ({ routing: { allowPaidFallback: paid } }) } as never;
+  const stop = h.ownership.start();
+  const held = h.tasks.create({ title: 'quota', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const nonQuota = h.tasks.create({ title: 'key lock', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const other = h.tasks.create({ title: 'outage quota_wait paid_fallback_off [retry-hold:quota] [retry-hold:paid]', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  h.db.run('DELETE FROM wakes');
+  const retry = (taskId: string, note: string, hold?: 'paid' | 'quota') => h.ownership.afterTurn({ hold, agentId: 'ag_ida', taskId, runId: 'run_x', outcome: 'unavailable', progressed: false, note, retryAfterMs: DAY });
+  retry(held.id, 'Paid use is off (paid_fallback_off)', 'quota');
+  retry(other.id, '[retry-hold:quota] quota_wait paid_fallback_off provider unavailable');
+  retry(nonQuota.id, 'Paid use is off (paid_fallback_off)', 'paid');
+  const refreshed = { ...account, limits: { windows: [{ name: '5h', usedPercent: 10, resetsAt: now + DAY }], readAt: now } };
+  h.bus.emit('account.upserted', refreshed as never);
+  assert.equal(Number(h.wakesOf('ag_ida').find(row => row.task_id === held.id)!.due_at), now);
+  assert.equal(Number(h.wakesOf('ag_ida').find(row => row.task_id === other.id)!.due_at), now + DAY);
+  assert.equal(Number(h.wakesOf('ag_ida').find(row => row.task_id === nonQuota.id)!.due_at), now + DAY);
+  assert.equal(h.wakesOf('ag_ida').filter(row => row.task_id === held.id).length, 1);
+  h.db.run('DELETE FROM wakes WHERE task_id = ?', [held.id]);
+  retry(held.id, 'Paid use is off (paid_fallback_off)', 'quota');
+  h.bus.emit('account.upserted', refreshed as never);
+  assert.equal(Number(h.wakesOf('ag_ida').find(row => row.task_id === held.id)!.due_at), now + DAY, 'same reading does not wake again');
+  paid = true;
+  h.bus.emit('settings.updated', {} as never);
+  assert.equal(Number(h.wakesOf('ag_ida').find(row => row.task_id === held.id)!.due_at), now);
+  assert.equal(Number(h.wakesOf('ag_ida').find(row => row.task_id === nonQuota.id)!.due_at), now);
+  assert.equal(Number(h.wakesOf('ag_ida').find(row => row.task_id === other.id)!.due_at), now + DAY);
+  stop();
+});

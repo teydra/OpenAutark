@@ -1,8 +1,9 @@
 // The model comparison behind the models.list tool (RT4): the models the calling agent may use for a kind of work,
 // best first as router.ts ranks them – the same inputs: the agent's effective policy band (floor, ceiling, avoid;
 // prefer as the score bonus), cost mode, "never" priors, the mode's minimum tier (for its own category; a preference as in pool.ts,
-// so the list never says "nothing fits" where the router runs a lower tier), the healthy accounts of each model (API keys only as a
-// spill-over unless settings.json routing.allowPaidFallback allows them or nothing else is left) and scoreModel (curated priors, work plan bonus).
+// so the list never says "nothing fits" where the router runs a lower tier), the healthy accounts of each model (30.11.2026: none
+// that costs money while settings.json routing.allowPaidFallback is false, accounts/paid-lock.ts) and scoreModel (curated priors,
+// work plan bonus).
 // One compact line per model (texts: model-facts.ts), at most MAX_MODELS lines and about MAX_CHARS characters.
 // Decisions and embeddings are uses of their own (B-072): what answers them now (context/setup-facts.ts usesLine) and
 // only the connected models made for them – a chat model with no prior for them is no embedding model.
@@ -28,7 +29,8 @@ import { PIN_TEXT, resolvePin } from './pins.ts';
 import { MODEL_CHOICE_LABELS } from '../../shared/model/model-guide.ts';
 import { workPlanOf } from './preference.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { NEVER, isPaid, scoreModel, strengthOf, withinTiers, type CostMode } from './score.ts';
+import { NEVER, scoreModel, strengthOf, withinTiers, type CostMode } from './score.ts';
+import { PAID_SETTING, withinPlan } from '../accounts/paid-lock.ts';
 import { preferTier, runnableAccounts } from './pool.ts';
 import { effortRange, priceText, signed, sourceOf, strengthOverview, temperatureTag } from './model-facts.ts';
 
@@ -50,7 +52,7 @@ type State = 'ok' | 'limited' | 'paid-off' | 'none';
 interface Entry { model: ModelInfo; account?: Account; state: State; score: number; text?: string }
 
 const STATE_TEXT: Record<Exclude<State, 'ok'>, string> = {
-  limited: 'limited right now', 'paid-off': 'API key, used only when nothing else is left', none: 'no usable account',
+  limited: 'limited right now', 'paid-off': `would cost money, and paid use is off (${PAID_SETTING})`, none: 'no usable account',
 };
 
 const LEGEND = 'fit = strength -1…+1 for this work · $in/$out = API list price per 1M tokens (a plan costs nothing per turn while its quota lasts) · smarts = overall capability 0…100';
@@ -75,10 +77,9 @@ export function modelList(input: ModelListInput): string {
     const all = model.available ? runnableAccounts(s, model) : [];
     return { model, all, usable: all };
   });
-  const paidSpill = !settings.allowPaidFallback && candidates.some((entry) => entry.usable.some((account) => !isPaid(account)));
   const now = s.clock.now();
   const states = candidates.map((entry) => {
-    const usable = paidSpill ? entry.usable.filter((account) => !isPaid(account)) : entry.usable;
+    const usable = withinPlan(s.settings, entry.usable, now, entry.model.model); // 30.11.2026: the cost lock, as in pool.ts
     const state: State = !entry.model.available ? 'none' : !entry.all.length ? 'limited' : !usable.length ? 'paid-off' : 'ok';
     const until = state === 'limited' ? backAt(s, [entry.model], now).until : undefined;
     return { model: entry.model, account: usable[0] ?? entry.all[0], state, ...(until !== undefined ? { text: `limited until ${stampText(until, profileZone(s), now)}` } : {}) };

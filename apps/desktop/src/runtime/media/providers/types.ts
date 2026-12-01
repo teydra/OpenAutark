@@ -70,6 +70,7 @@ export type MediaFetch = (url: string, init: RequestInit) => Promise<Response>;
 /** The call's environment: the fetch to use (tests pass fakes), the run's stop, and the deadline (epoch ms) for the whole exchange. */
 export interface GenerationContext {
   fetch: MediaFetch;
+  beforeDispatch?: () => void;
   signal?: AbortSignal;
   deadlineMs: number;
 }

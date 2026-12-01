@@ -26,6 +26,15 @@ Agent tools: a tool call no longer ends in "ECONNRESET: The socket connection wa
 busy for a few seconds – such a call never ran. The tool connection on this PC now closes after every reply
 (`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
 
+Paid fallback: with `routing.allowPaidFallback` off, Autark does not automatically start work on a pay-per-use key.
+It tries an eligible included plan or local model instead, or explains why work is waiting. Testing an account that
+can incur a fee requires approval for that test alone. A stored key or pinned model is not approval. A plan starts only when its latest quota reading
+shows included quota left; a key that can also spend paid credits stays locked. Gemini CLI, GitHub Copilot and Kimi cannot start automatically without a reliable included-quota reading.
+
+A native provider may bill extra usage even on the first call if the quota reading is stale, and a request already in
+progress may cross onto extra usage before Autark receives new quota data. This switch cannot guarantee a spending cap; set spending or overage limits with the provider.
+To avoid all paid extra usage, turn off Usage credits at claude.ai → Settings → Usage (web only). For ChatGPT/Codex, turn off auto-reload and buy no credits in Settings → Usage (Usage & Billing in Codex); existing credits are used automatically after the plan allowance. Business/Enterprise admins can set the overage limit to 0 in Admin Console → Billing.
+
 Session rebuild checks no longer look up every hidden tool call one at a time; a trim that cannot pay does not assemble
 the notice. The optional warm trim reads a long ledger on a separate read-only connection, so it no longer holds up
 the runtime at a turn's start; any write meanwhile drops that read and the trim waits for a later turn (`runtime.log`:

@@ -41,7 +41,7 @@ async function world(script: Script, options: { single?: boolean; timeoutMs?: nu
   } as unknown as EngineRegistry;
   const notes: Array<{ kind: string; title: string }> = [];
   const runner = createEngineRunner({
-    engines, router: h.router, accounts: h.accounts, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock,
+    engines, router: h.router, accounts: h.accounts, settings: h.settings, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock,
     notifications: { notify: (note) => { notes.push(note); } }, ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
   });
   const other = (id: string) => (id === 'acc_claude' ? 'acc_codex' : 'acc_claude');
@@ -118,11 +118,11 @@ test('signal aborted during the first attempt: no second attempt (the failure is
   assert.equal(w.h.accounts.get(w.runs[0].account.id)?.state, 'cooling');
 });
 
-test('one time limit covers both attempts: the failover gets the same signal, and none starts once the limit passed', async () => {
+test('one time limit covers both attempts: each attempt follows the same time limit, and none starts once it passed', async () => {
   const shared = await world((_input, call) => (call === 1 ? unavailable('The provider is overloaded. Retry later.') : undefined));
   await shared.runner({ purpose: 'compact', system: 'S', prompt: 'P' });
   assert.equal(shared.runs.length, 2);
-  assert.equal(shared.runs[1].signal, shared.runs[0].signal, 'not a fresh time limit for the second attempt');
+  assert.notEqual(shared.runs[1].signal, shared.runs[0].signal, 'each attempt combines the shared deadline with its own cost-lock signal');
 
   const slow = await world(async (input, call) => {
     if (call !== 1) return undefined;

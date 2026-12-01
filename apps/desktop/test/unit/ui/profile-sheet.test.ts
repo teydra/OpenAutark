@@ -1,0 +1,305 @@
+// FCMX3SKZ (30.11.2026, SM-S918B: "wenn ich auf das Profilicon klicke … unten nochmal dieses Ding … wenn ich das
+// versuche wegzuklicken … geht's alles wieder weg"): one tap on the profile button opens one sheet; a plan's details
+// open by a tap on its badge alone; closing them leaves the profile sheet, so Settings stays reachable.
+// The real ProfileMenu.tsx, QuotaRail.tsx and popover.tsx run here (bundled with esbuild, in node:vm over a small DOM
+// stand-in); what they only read from – store, rpc, the app's port – is stubbed.
+// Owns: these assertions. Never: lays anything out, or knows what a phone's WebView sends on a tap.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
+
+/** The modules replaced, by their path under src/ui. */
+const STUBS: Record<string, string> = {
+  'lib/ui.tsx': `export { Popover, Menu } from './popover.tsx';
+    export const HumanAvatar = () => null; export const IconButton = () => null; export const paletteIndex = () => 0;`,
+  'lib/icons.tsx': 'export const Icon = () => null;',
+  'lib/store.ts': `import { signal } from '@preact/signals';
+    export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);`,
+  'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
+  'lib/hotkeys.ts': `export const comboLabel = () => '';`,
+  'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined;`,
+  'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) };',
+  'lib/toasts.ts': 'export const toastError = () => {};',
+  'lib/session.ts': 'export const can = () => false;',
+  'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
+    export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
+    export const shortWait = () => ''; export const windowLabel = (name) => name;`,
+  'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
+  'feedback/popover-state.ts': 'export const openFeedback = () => {};',
+  'settings/providers.ts': 'export const PROVIDER_NAMES = {};',
+  'settings/CompaniesGroup.tsx': `export const DeleteDialog = () => null; export const exportCompany = () => {}; export const importCompany = () => {};
+    export const leaveCompany = () => {};`,
+  'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => [];`,
+  'pwa/native.ts': 'export const isAndroidApp = () => true;',
+  'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
+    export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
+    export const statusLine = () => ''; export const addCompany = () => {}; export const switchCompany = () => {};`,
+};
+
+const bundle = await build({
+  stdin: {
+    resolveDir: UI, loader: 'ts',
+    contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
+      export { ProfileButton } from './shell/ProfileMenu.tsx'; export { QuotaRail } from './shell/QuotaRail.tsx';
+      export { closeBackLayer, backLayerOpen } from './lib/back-layers.ts';
+      export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts';`,
+  },
+  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
+  plugins: [{
+    name: 'stubs',
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /^\.\.?\/.*\.tsx?$/ }, (args) => {
+        const file = path.resolve(args.resolveDir, args.path);
+        const name = path.relative(UI, file).split(path.sep).join('/');
+        return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
+      });
+      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
+    },
+  }],
+});
+
+interface Fired { type: string; target: Node; key?: string; pointerType?: string; stopped?: boolean; preventDefault(): void; stopPropagation(): void }
+type Handler = { type: string; run: (event: Fired) => void; capture: boolean };
+
+/** As much of the DOM as Preact and these three components touch. */
+class Node {
+  parentNode: Node | null = null;
+  childNodes: Node[] = [];
+  handlers: Handler[] = [];
+  attributes: Record<string, string> = {};
+  style = { setProperty() {} };
+  data: string;
+  localName: string;
+  nodeType: number;
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  scrollTop = 0; clientHeight = 0; scrollHeight = 0; offsetWidth = 0; offsetHeight = 0;
+  constructor(localName: string, data = '') { this.localName = localName; this.data = data; this.nodeType = localName === '#text' ? 3 : 1; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get nextSibling() { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  get isConnected(): boolean { return this.localName === 'body' || (this.parentNode?.isConnected ?? false); }
+  get parentElement() { return this.parentNode; }
+  get textContent(): string { return this.nodeType === 3 ? String(this.data) : this.childNodes.map((child) => child.textContent).join(''); }
+  insertBefore(child: Node, before: Node | null) {
+    child.parentNode?.removeChild(child);
+    const at = before ? this.childNodes.indexOf(before) : -1;
+    this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+  appendChild(child: Node) { return this.insertBefore(child, null); }
+  removeChild(child: Node) { this.childNodes.splice(this.childNodes.indexOf(child), 1); child.parentNode = null; return child; }
+  contains(other: Node | null): boolean { return !!other && (other === this || this.contains(other.parentNode)); }
+  setAttribute(name: string, value: unknown) { this.attributes[name] = String(value); }
+  removeAttribute(name: string) { delete this.attributes[name]; }
+  addEventListener(type: string, run: Handler['run'], capture?: unknown) { this.handlers.push({ type, run, capture: capture === true }); }
+  removeEventListener(type: string, run: Handler['run'], capture?: unknown) {
+    const at = this.handlers.findIndex((h) => h.type === type && h.run === run && h.capture === (capture === true));
+    if (at >= 0) this.handlers.splice(at, 1);
+  }
+  closest() { return null; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  focus() {}
+  /** Every element below this one that carries `name` among its classes. */
+  byClass(name: string): Node[] {
+    return this.childNodes.flatMap((child) => [...((child.attributes.class ?? '').split(' ').includes(name) ? [child] : []), ...child.byClass(name)]);
+  }
+}
+// Preact takes an event's lower-case name when the element knows it.
+for (const type of ['click', 'mouseenter', 'mouseleave', 'focus', 'blur', 'focusin', 'focusout', 'keydown', 'pointerdown']) {
+  Object.defineProperty(Node.prototype, `on${type}`, { value: null, writable: true });
+}
+
+const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A fresh page with the bundle in it. */
+function open(mobile: boolean) {
+  const body = new Node('body');
+  const document = Object.assign(new Node('#document'), {
+    body, activeElement: body, visibilityState: 'visible',
+    createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data),
+  });
+  body.parentNode = document;
+  const context: Record<string, any> = {
+    document, innerWidth: 384, innerHeight: 742, console, setTimeout, clearTimeout, queueMicrotask,
+    requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
+    addEventListener() {}, removeEventListener() {},
+  };
+  context.window = context.self = context;
+  vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
+  const page = context.page;
+  page.isMobile.value = mobile;
+  // five plans as on the reporting phone
+  page.usage.value = ['work', 'home', 'hello', 'fritz1', 'fritz2'].map((name, i) => ({ accountId: name, provider: 'claude', label: name, name, active: i === 0, weeklyRemainingPercent: 80 - i * 10 }));
+  const root = body.appendChild(new Node('div'));
+
+  const fire = (target: Node, type: string, init: { key?: string; pointerType?: string } = {}) => {
+    const event: Fired = { type, target, ...init, preventDefault() {}, stopPropagation() { event.stopped = true; } };
+    const up: Node[] = [];
+    for (let node: Node | null = target; node; node = node.parentNode) up.push(node);
+    const bubbles = type !== 'mouseenter' && type !== 'mouseleave';
+    page.act(() => {
+      for (const [nodes, capture] of [[[...up].reverse(), true], [bubbles ? up : [target], false]] as const) {
+        for (const node of nodes) {
+          if (event.stopped) return;
+          for (const handler of node.handlers.filter((h) => h.type === type && h.capture === capture)) handler.run.call(node, event);
+        }
+      }
+    });
+  };
+  /** What a finger's tap sends: the press, the emulated mouse and focus events, the click. */
+  const tap = (target: Node) => { for (const type of ['pointerdown', 'mouseenter', 'focusin', 'click']) fire(target, type); };
+  const sheets = () => body.byClass('popover').map((sheet) => sheet.attributes['aria-label']);
+  const sheet = (label: string) => body.byClass('popover').find((one) => one.attributes['aria-label'] === label)!;
+  const badge = (name: string) => body.byClass('usage-badge').find((one) => one.textContent.includes(name))!;
+  const mount = (component: unknown) => page.act(() => page.render(page.h(component, {}), root));
+  return { page, body, root, document, fire, tap, sheets, sheet, badge, mount };
+}
+
+/** The phone with the profile sheet open. */
+function profileOpen() {
+  const phone = open(true);
+  phone.mount(phone.page.ProfileButton);
+  phone.tap(phone.root.byClass('profile-button')[0]!);
+  return phone;
+}
+
+test('phone: one tap on the profile button opens one sheet – a pointer or the focus on a badge opens no second one', async () => {
+  const { sheets, badge, fire } = profileOpen();
+  await settle(5);
+  assert.deepEqual(sheets(), ['Profile']);
+  fire(badge('fritz1'), 'mouseenter');
+  assert.deepEqual(sheets(), ['Profile'], 'a mouse event without a tap');
+  fire(badge('fritz1'), 'focusin');
+  assert.deepEqual(sheets(), ['Profile'], 'the focus without a tap');
+});
+
+test('phone: a badge\'s details open by a tap on it; every way of closing them leaves the profile sheet', async () => {
+  const { page, sheets, sheet, badge, tap, fire, root, document, body } = profileOpen();
+  const behind = body.appendChild(new Node('div'));
+  const details = async () => { tap(badge('fritz1')); await settle(5); assert.deepEqual(sheets(), ['Profile', 'fritz1']); };
+
+  await details();
+  fire(sheet('fritz1').byClass('usage-card')[0]!, 'pointerdown');
+  assert.deepEqual(sheets(), ['Profile', 'fritz1'], 'a press on the details keeps both');
+  fire(sheet('Profile').byClass('profile-head-row')[0]!, 'pointerdown');
+  assert.deepEqual(sheets(), ['Profile'], 'a press on the profile sheet closes the details');
+  await details();
+  fire(behind, 'pointerdown');
+  assert.deepEqual(sheets(), ['Profile'], 'a press on the dimmed page closes the details alone');
+  await details();
+  page.act(() => page.closeBackLayer());
+  assert.deepEqual(sheets(), ['Profile'], 'Back closes the details alone');
+  await details();
+  fire(document, 'keydown', { key: 'Escape' });
+  assert.deepEqual(sheets(), ['Profile'], 'Escape closes the details alone');
+  await details();
+  tap(badge('fritz1'));
+  assert.deepEqual(sheets(), ['Profile'], 'a second tap on the badge closes them');
+
+  await settle(5);
+  page.act(() => page.closeBackLayer());
+  assert.deepEqual(sheets(), [], 'the next Back closes the profile sheet');
+  assert.equal(page.backLayerOpen(), false);
+  tap(root.byClass('profile-button')[0]!);
+  await settle(5);
+  fire(behind, 'pointerdown');
+  assert.deepEqual(sheets(), [], 'without details a press outside closes it as before');
+});
+
+test('phone: "Settings" opens the settings, also after a badge\'s details were open', async () => {
+  const { page, sheets, sheet, badge, tap, fire, body } = profileOpen();
+  await settle(5);
+  tap(badge('work'));
+  await settle(5);
+  fire(body.appendChild(new Node('div')), 'pointerdown');
+  await settle(5);
+  const settings = sheet('Profile').byClass('menu-item').find((item) => item.textContent.startsWith('Settings'))!;
+  tap(settings);
+  assert.deepEqual([...page.went], ['settings']);
+  assert.deepEqual(sheets(), []);
+});
+
+// task_saz6j2ds: a tap beside an open sheet switched the company or opened the chat beneath it.
+/** A row beneath the sheets that records what reaches it, and a finger's whole tap (press, emulated mouse, click). */
+function beneath(body: Node, fire: ReturnType<typeof open>['fire']) {
+  const row = body.appendChild(new Node('div'));
+  const got: string[] = [];
+  for (const type of ['mousedown', 'click']) row.addEventListener(type, () => got.push(type));
+  const tapWith = (pointerType: string) => () => { for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) fire(row, type, { pointerType }); };
+  return { node: row, got, finger: tapWith('touch'), mouse: tapWith('mouse') };
+}
+
+test('phone: a tap beside the open sheet only closes it – the row beneath gets nothing; the next tap reaches it', async () => {
+  const { sheets, fire, body } = profileOpen();
+  await settle(5);
+  const row = beneath(body, fire);
+  row.finger();
+  assert.deepEqual(sheets(), []);
+  assert.deepEqual(row.got, [], 'the tap ended at the sheet');
+  row.finger();
+  assert.deepEqual(row.got, ['mousedown', 'click'], 'the next tap reaches the row');
+});
+
+test('phone: with the details over the profile sheet each tap beside closes only the top one', async () => {
+  const { sheets, badge, tap, fire, body } = profileOpen();
+  await settle(5);
+  tap(badge('fritz1'));
+  await settle(5);
+  assert.deepEqual(sheets(), ['Profile', 'fritz1']);
+  const row = beneath(body, fire);
+  row.finger();
+  assert.deepEqual([sheets(), row.got], [['Profile'], []], 'first tap: the details go');
+  await settle(5);
+  row.finger();
+  assert.deepEqual([sheets(), row.got], [[], []], 'second tap: the profile sheet goes');
+  row.finger();
+  assert.deepEqual(row.got, ['mousedown', 'click'], 'third tap: the row');
+});
+
+test('phone: a press that never becomes a click (a scroll) leaves no trap – the tap after it works', async () => {
+  const { sheets, fire, body } = profileOpen();
+  await settle(5);
+  const row = beneath(body, fire);
+  fire(row.node, 'pointerdown', { pointerType: 'touch' }); // the finger scrolls: no click follows
+  assert.deepEqual(sheets(), []);
+  row.finger();
+  assert.deepEqual(row.got, ['mousedown', 'click']);
+});
+
+test('PC with a mouse: a click beside the open menu closes it and still reaches what it was on', async () => {
+  const { page, sheets, fire, body, root, tap, mount } = open(false);
+  mount(page.ProfileButton);
+  tap(root.byClass('profile-button')[0]!);
+  await settle(5);
+  assert.equal(sheets().length, 1);
+  const row = beneath(body, fire);
+  row.mouse();
+  assert.deepEqual(sheets(), []);
+  assert.deepEqual(row.got, ['mousedown', 'click'], 'as before on the PC');
+});
+
+test('PC with a mouse: hovering a rail badge still shows its details and leaving hides them; a click pins them', async () => {
+  const { page, sheets, badge, fire, mount } = open(false);
+  mount(page.QuotaRail);
+  fire(badge('home'), 'mouseenter');
+  await settle(5);
+  assert.deepEqual(sheets(), ['home']);
+  fire(badge('home'), 'mouseleave');
+  await settle(200);
+  page.act(() => {});
+  assert.deepEqual(sheets(), []);
+  fire(badge('home'), 'mouseenter');
+  fire(badge('home'), 'click');
+  fire(badge('home'), 'mouseleave');
+  await settle(200);
+  page.act(() => {});
+  assert.deepEqual(sheets(), ['home'], 'pinned');
+});

@@ -17,8 +17,8 @@ const connection: Account = {
   priority: 0, enabled: true, detected: false, createdAt: 1,
 };
 const services = (decision: string, models: string[] = [], list: Account[] = [connection]) => ({
-  accounts: { list: () => list, apiKey: async () => 'sk-test' },
-  settings: { get: () => ({ routing: { decision }, providers: { typesafe: { models } } }) },
+  accounts: { list: () => list, get: (id: string) => list.find(a => a.id === id), apiKey: async () => 'sk-test' },
+  settings: { get: () => ({ routing: { decision, allowPaidFallback: true }, providers: { typesafe: { models } } }) },
 }) as never;
 
 test('the wire shape of each question', () => {
@@ -86,9 +86,45 @@ test('a failing connection rests while the next backend answers; a stopped calle
 
 test('accounts.try on a decision connection: one real question', async () => {
   const good = (async () => new Response(JSON.stringify({ answers: { q: { noul: 0.99 } } }))) as unknown as typeof fetch;
-  const result = await tryDecisionConnection(services('typesafe:jev'), connection, good);
+  const result = await tryDecisionConnection(services('typesafe:jev'), connection, good, { allowPaid: true });
   assert.deepEqual([result.ok, result.ok && result.model], [true, 'typesafe:jev']);
-  assert.match((await tryDecisionConnection(services('auto'), connection, good) as { message: string }).message, /no model yet/);
+  assert.match((await tryDecisionConnection(services('auto'), connection, good, { allowPaid: true }) as { message: string }).message, /no model yet/);
   const odd = (async () => new Response('{}')) as unknown as typeof fetch;
-  assert.deepEqual(await tryDecisionConnection(services('typesafe:jev'), connection, odd), { ok: false, reason: 'error', message: 'TypeSafe answered, but not with what the decision protocol describes.' });
+  assert.deepEqual(await tryDecisionConnection(services('typesafe:jev'), connection, odd, { allowPaid: true }), { ok: false, reason: 'error', message: 'TypeSafe answered, but not with what the decision protocol describes.' });
+});
+
+
+test('account test rechecks the live account after deferred credentials without paid consent', async () => {
+  const free = { ...connection, auth: 'local' as const };
+  let live: Account | undefined = free;
+  let release!: (key: string) => void;
+  let entered!: () => void;
+  const waiting = new Promise<void>(r => { entered = r; });
+  const key = new Promise<string>(r => { release = r; });
+  let sends = 0;
+  const s = { accounts: { get: () => live, apiKey: async () => { entered(); return key; } }, settings: { get: () => ({ routing: { decision: 'typesafe:jev', allowPaidFallback: false } }) } } as never;
+  const pending = tryDecisionConnection(s, free, async () => { sends++; return new Response('{}'); });
+  await waiting;
+  live = connection; release('sk-test');
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal((result as { reason: string }).reason, 'paid');
+  assert.equal(sends, 0);
+});
+
+
+test('account test does not send if its previously free account was removed while credentials were pending', async () => {
+  const free = { ...connection, auth: 'local' as const };
+  let live: Account | undefined = free;
+  let release!: (key: string) => void, entered!: () => void;
+  const waiting = new Promise<void>(r => { entered = r; });
+  const key = new Promise<string>(r => { release = r; });
+  let sends = 0;
+  const s = { accounts: { get: () => live, apiKey: async () => { entered(); return key; } }, settings: { get: () => ({ routing: { decision: 'typesafe:jev' } }) } } as never;
+  const pending = tryDecisionConnection(s, free, async () => { sends++; return new Response('{}'); });
+  await waiting; live = undefined; release('key');
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal((result as { reason: string }).reason, 'error');
+  assert.equal(sends, 0);
 });

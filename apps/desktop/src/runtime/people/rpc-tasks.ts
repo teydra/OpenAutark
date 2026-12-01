@@ -17,6 +17,8 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
 import { TASK_KINDS, type TaskFilter, type TaskStatus, type TaskView } from '../../shared/model/tasks.ts';
+import { prepareTaskLine } from '../../shared/text/task-line.ts';
+import { dayZone } from '../day/clock.ts';
 import type { TaskPatch } from '../tasks/service.ts';
 import { formsOf } from '../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
@@ -99,6 +101,13 @@ export function registerPersonTasks(table: HandlerTable): void {
       parentId, clientId: optText(o, 'clientId', { max: 100 }), createdBy: person.id,
     }, toOf(person, o));
     return viewTaskFor(ctx.services, person.id, view);
+  });
+  table.addPerson('tasks.prepareLine', (params, ctx) => {
+    caller(ctx);
+    const o = input(params);
+    onlyKeys(o, ['text']);
+    const line = optText(o, 'text', { max: 8000, multiline: true, allowEmpty: true }) ?? '';
+    return prepareTaskLine(line, ctx.services.clock.now(), dayZone(ctx.services));
   });
   table.addPerson('tasks.quickCreate', async (params, ctx) => {
     const person = caller(ctx);
