@@ -80,13 +80,14 @@ test('score: a key with plan credits is no spill-over and costs like a plan whos
   assert.ok(score(credits) > score(key), 'the credits are cheaper at the margin than paying per token');
 });
 
-test('pool: the credits key competes like a plan; a plain key of the same provider stays the spill-over', () => {
+test('pool: the credits key competes like a plan; a plain key of the same provider stays out while paid use is off', () => {
   const credits = account('acc_credits', 'anthropic', { credits: true });
   const plain = account('acc_plain', 'anthropic', { priority: -1 });
   const plan = account('acc_codex', 'codex', { plan: 'pro' });
   const models = [model('anthropic', 'claude-opus-5-5', 'anthropic', []), model('codex', 'gpt-6.1-sol', 'codex', [])];
   const services = (accounts: Account[], allowPaidFallback = false) => ({
     settings: { get: () => ({ routing: { allowPaidFallback } }) },
+    clock: { now: () => NOW },
     accounts: { candidates: (engine: EngineId, name?: string) => selectCandidates(accounts, engine, NOW, name) },
     engines: { get: () => ({ caps: { structured: true } }) },
   }) as unknown as RuntimeServices;
@@ -102,7 +103,8 @@ test('pool: the credits key competes like a plan; a plain key of the same provid
     'paying keys allowed in Settings: the credits still come first although the plain key has the better priority');
   const cooling = { ...credits, state: 'cooling' as const, coolingUntil: NOW + DAY };
   assert.deepEqual(pool([plan, plain, cooling]), ['codex:gpt-6.1-sol@acc_codex'], 'used up: the plan carries on, the key still waits');
-  assert.deepEqual(pool([plain, cooling]), ['anthropic:claude-opus-5-5@acc_plain'], 'nothing else left: the paying key is the spill-over');
+  assert.deepEqual(pool([plain, cooling]), [], 'nothing else left: the paying key stays out while paid use is off');
+  assert.deepEqual(pool([plain, cooling], true), ['anthropic:claude-opus-5-5@acc_plain'], 'paid use on: the paying key takes over');
 });
 
 test('candidates: accounts that pay per use come behind plans, plan credits and free ones, whatever their priority', () => {

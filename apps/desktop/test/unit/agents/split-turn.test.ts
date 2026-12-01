@@ -55,7 +55,9 @@ function setup(caps: Partial<EngineCaps> = {}) {
   const acc = account('acc_api', 'anthropic'); // pay-per-use: its charge is spend of the agent
   const routes: RouteRequest[] = [];
   const spends: Array<{ agentId: string; ref?: string }> = [];
+  const before = s.settings.get(); // 30.11.2026: the pay-per-use account runs only with paid use allowed
   Object.assign(s, {
+    settings: { get: () => ({ ...before, routing: { ...before.routing, allowPaidFallback: true } }) },
     router: { route: async (request: RouteRequest) => { routes.push(request); return route; } },
     engines: { get: () => engine },
     accounts: { get: (id: string) => (id === acc.id ? acc : undefined), markLimited: () => {}, markUnavailable: () => {}, updateLimits: () => {} },

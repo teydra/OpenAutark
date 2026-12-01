@@ -1,5 +1,5 @@
 // Router: pins, return rule (D1), weak-prior switch, needs filter, cost modes, policy bounds,
-// account exclusion, effort precedence + clamping, paid spill-over, decision tie-break, errors.
+// account exclusion, effort precedence + clamping, the paid-use lock, decision tie-break, errors.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -213,7 +213,7 @@ test('effort: agent policy > default (a chat\'s suggested effort is no route); c
   assert.equal((await h.router.route(request())).effort, 'high'); // global default policy
 });
 
-test('pay-per-use API keys are only a spill-over unless allowed', async () => {
+test('pay-per-use API keys run only while paid use is allowed (30.11.2026: no spill-over once plans are out)', async () => {
   const h = await standardSetup();
   h.accounts.upsert(account('acc_oa', 'openai'), false);
   h.engine('openai').lists.set('openai', [{ model: 'gpt-6-astra', name: 'GPT-6 Astra', efforts: ['low', 'medium', 'high'] }]);
@@ -223,9 +223,11 @@ test('pay-per-use API keys are only a spill-over unless allowed', async () => {
   h.settings.update({ routing: { allowPaidFallback: true } });
   assert.equal((await h.router.route(request({ agent: fan }))).modelId, 'openai:gpt-6-astra');
   h.settings.update({ routing: { allowPaidFallback: false } });
-  // Plans limited → the API key is the only way left, so it is used.
-  const astra = await h.router.route(request({ exclude: ['acc_codex', 'acc_claude'] }));
-  assert.equal(astra.accountId, 'acc_oa');
+  // Plans limited → the API key is the only way left, and it stays locked.
+  await assert.rejects(h.router.route(request({ exclude: ['acc_codex', 'acc_claude'] })), (error: unknown) =>
+    error instanceof WorkforceError && error.code === 'unavailable' && error.details?.reason === 'paid_fallback_off');
+  h.settings.update({ routing: { allowPaidFallback: true } });
+  assert.equal((await h.router.route(request({ exclude: ['acc_codex', 'acc_claude'] }))).accountId, 'acc_oa');
 });
 
 

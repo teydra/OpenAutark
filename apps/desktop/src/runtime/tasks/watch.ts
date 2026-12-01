@@ -4,7 +4,8 @@
 //  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
 //  - the follow-up of an owner's turn on its task (afterTurn): the person's Stop pauses it; a cut-off turn goes on now; an
 //    outage (a usage limit, no model or account) gets one retry wake – at its retry-after, else OUTAGE_RETRY_MS later –
-//    that comes forward when an account or a model comes back or the host is online again;
+//    that comes forward when an account or a model comes back, the host is online again or paid use is switched on
+//    (30.11.2026: the cost lock's refusal is such an outage – accounts/paid-lock.ts);
 //  - at start (recover): the tasks and chats whose turn was cut off woken, the install receipt;
 //  - the person's ring: a person's to-do whose `at` is reached pushes them once (kv mark: rings sent up to when, from the first start on; a day
 //    without a time at the start of that working day) – on the
@@ -23,6 +24,7 @@ import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { OutageTracker, isOutage, onlineDeliveryAt } from '../agents/outages.ts';
+import { onPaidSwitchedOn } from '../accounts/paid-lock.ts';
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
@@ -137,6 +139,7 @@ export class TaskWatcher implements OwnershipService {
       bus.on('account.upserted', (account) => { if (tracker.account(account, this.s.clock.now())) this.outagesEnded(); }),
       bus.on('account.removed', ({ id }) => tracker.removed(id)),
       bus.on('models.updated', (list) => { if (tracker.models(list)) this.outagesEnded(); }),
+      onPaidSwitchedOn(bus, this.s.settings, () => this.outagesEnded(this.s.clock.now(), Number.POSITIVE_INFINITY)), // 30.11.2026 (feedback 3EF84743)
     ];
     try { if (this.s.host) this.offs.push(this.s.host.onPower((event) => { if (event === 'online') this.outagesEnded(onlineDeliveryAt(this.accounts(), this.s.clock.now())); })); } catch { /* a host without power events */ }
     this.ringsFromNow();
@@ -248,12 +251,16 @@ export class TaskWatcher implements OwnershipService {
 
   // ------------------------------------------------------------- helpers
 
-  /** An account or a model came back (or the host is online): the outage retries of agent work go at `at`. */
-  private outagesEnded(at = this.s.clock.now()): void {
+  /**
+   * An account or a model came back (or the host is online): the outage retries of agent work go at `at` – those due within
+   * `horizon` after it. Switching paid use on brings every one forward: a retry the cost lock held may wait for a plan's
+   * reset hours away.
+   */
+  private outagesEnded(at = this.s.clock.now(), horizon = OUTAGE_RETRY_MS): void {
     for (const agent of this.s.org.list()) {
       if (agent.archivedAt !== undefined) continue;
       for (const wake of this.s.wakes.list(agent.id)) {
-        if (wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + OUTAGE_RETRY_MS) continue;
+        if (wake.claimedAt !== undefined || wake.reason !== 'retry' || !wake.taskId || wake.dueAt <= at || wake.dueAt > at + horizon) continue;
         this.s.wakes.wake({ agentId: agent.id, reason: 'retry', taskId: wake.taskId, ...(wake.conversationId ? { conversationId: wake.conversationId } : {}), dueAt: at, coalesceKey: `task:${wake.taskId}`, note: wake.note });
       }
     }

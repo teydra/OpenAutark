@@ -84,7 +84,7 @@ const TEAM_LINES = [
 const APP_LINES = [
   '- First run: not finished',
   '- Spaces: Company (company)',
-  '- Routing: cost mode balanced · paid API fallback off',
+  '- Routing: cost mode balanced · paid use off',
   '- Linked PCs: Laptop (online), Office (offline)',
   '- Paired phones/browsers: 1 · browsers reach this PC over lan',
   '- Chat bridges: Telegram on – 1 chat (1 connected)',

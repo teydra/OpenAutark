@@ -31,6 +31,8 @@
 // `live` (a spoken conversation line) goes the same way and is never marked. F27 (16.11.2026, "ein inkonsistentes
 // System"): the answer names who heard it (`by`) and whether the plan was asked first and gave no text (`planMissed`),
 // so the person learns why a dictation came back marked (ui/lib/dictation.ts).
+// 30.11.2026 (feedback 3EF84743): while paid use is off a speech-to-text model on an account billed per use serves no
+// take, chosen in Settings or not (accounts/paid-lock.ts), checked again right before each request.
 // Owns: that order, the transcript cache in the file's text column (secret-redacted, one agent transcription at a
 // time) and user-safe errors. Never: logs or returns the key or the provider's raw error body, or sends audio
 // anywhere but the one endpoint or listener.
@@ -46,6 +48,7 @@ import { markUncertainWords, spansFromInline, type SpanMark } from '../../shared
 import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { functionStatus } from '../models/functions.ts';
+import { assertChargeAllowed, paidOffError } from '../accounts/paid-lock.ts';
 import { FileRepo } from '../store/files.ts';
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
@@ -265,6 +268,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
     }
     if (failed) throw failed; // the local model's reason (memory, blocked engine) is the one the person can act on
     if (status.off) throw new WorkforceError('unavailable', 'Speech to text is turned off (routing.stt in settings.json).');
+    if (status.locked) throw paidOffError(`speech to text here (routing.stt in settings.json) runs only on an account billed per use`, { purpose: 'transcription' });
     throw new WorkforceError('unavailable', status.settingUnavailable
       ? 'The chosen speech-to-text model is not available. Connect its account again or choose another one (routing.stt in settings.json).'
       : NOT_SET_UP);
@@ -280,13 +284,16 @@ export class Transcriber implements VoiceApi, SpeechToText {
       throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'The transcription account has no valid server URL.');
     }
     const way = uploadWay(s, ref); // as it is, or decoded (over 25 MB, a format the endpoint does not take)
+    // the setting and the account as they are right before each request; first before the key is read
+    const check = () => assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'transcription', { now: s.clock?.now() ?? Date.now(), model: choice.model });
+    check();
     let key: string | undefined;
     try { key = await s.accounts.apiKey(account.id); } catch { key = undefined; }
     let prompt: string | undefined;
     try { prompt = vocabularyPrompt(s.settings.get().voice?.vocabulary, undefined, this.accountTerms(s)); } catch { prompt = undefined; }
     try {
       const upload = await uploadOf(s, ref, way, this.deps.pieceMs);
-      return await endpointHeard({ url, key, model: choice.model, language, prompt, dictation, fetch: this.deps.fetch ?? fetch, timeoutMs: this.deps.timeoutMs ?? 120_000 }, upload);
+      return await endpointHeard({ url, key, model: choice.model, language, prompt, dictation, fetch: this.deps.fetch ?? fetch, timeoutMs: this.deps.timeoutMs ?? 120_000, before: check }, upload);
     } catch (error) {
       if (error instanceof WorkforceError) throw error;
       throw new WorkforceError('unavailable', 'The transcription failed.');

@@ -26,6 +26,12 @@ Agent tools: a tool call no longer ends in "ECONNRESET: The socket connection wa
 busy for a few seconds – such a call never ran. The tool connection on this PC now closes after every reply
 (`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
 
+Paid fallback: with `routing.allowPaidFallback` off, Autark does not automatically start work on a pay-per-use key.
+It tries an eligible included plan or local model instead, or explains why work is waiting. Testing an account that
+can incur a fee requires approval for that test alone. A stored key or pinned model is not approval. A plan starts only when its latest quota reading
+shows included quota left; a key that can also spend paid credits stays locked. Provider-native requests already in
+progress may cross onto extra usage before Autark receives new quota data; this release cannot prevent that.
+
 ## 0.3.26
 
 Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held

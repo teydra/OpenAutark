@@ -124,7 +124,11 @@ test('an ended session is renewed once in the same run (dropped binding, no chat
 test('a renewed run keeps the ended attempt\'s tokens and cost: every attempt the run made counts (each its own share)', async () => {
   const h = setup();
   const paid = account('acc_codex', 'codex', { plan: 'api' }); // a Codex login with an API key: its cost is a real charge
-  Object.assign(h.s, { accounts: { ...h.s.accounts, get: (id: string) => (id === 'acc_codex' ? paid : undefined) } });
+  const before = h.s.settings.get(); // 30.11.2026: and it runs only with paid use allowed
+  Object.assign(h.s, {
+    accounts: { ...h.s.accounts, get: (id: string) => (id === 'acc_codex' ? paid : undefined) },
+    settings: { get: () => ({ ...before, routing: { ...before.routing, allowPaidFallback: true } }) },
+  });
   h.send('Hello');
   await h.turn('codex');
   h.codex.state.reply = (input) => (input.session

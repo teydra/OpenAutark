@@ -38,6 +38,7 @@ import { PUT_BACK, mayPutBack, putBack, putBackByRestart } from './reconcile.ts'
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
 import { QUEUED_TEXT } from './results.ts';
+import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
 export const PERSON_STOPPED = 'Stopped by the person.';
 export const SELF_STOPPED = 'Stopped by its agent.';
@@ -236,7 +237,8 @@ export class SplitRunner {
     if (back || held || (end.status !== 'done' && end.retryable && split.attempts < SPLIT_LIMITS.attempts)) {
       if (!back && !held) this.restarts.delete(splitId); // an ordinary retry: this attempt ran (a put-back or a hold keeps the restart note)
       this.core.repo.updateSplit(splitId, { status: 'queued', ...(back || held ? { attempts: Math.max(0, split.attempts - 1) } : {}),
-        error: held ? WAIT_TEXT : end.error ?? (back ? PUT_BACK : 'The attempt failed; the part runs once more.') });
+        // 30.11.2026: a part the cost lock holds shows that reason (and how it goes on), not "a usage limit or an outage"
+        error: held ? (end.error?.includes(PAID_FALLBACK_OFF) ? end.error : WAIT_TEXT) : end.error ?? (back ? PUT_BACK : 'The attempt failed; the part runs once more.') });
       this.after(split.groupId);
       return;
     }

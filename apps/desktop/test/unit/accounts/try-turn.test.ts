@@ -83,7 +83,8 @@ test('gateway 403 is model access, not a rejected key; another model on the same
       } catch (error) { return { text: '', ...turnError(error, input.signal) }; }
     },
   });
-  const result = await tryAccount(r.deps, 'acc_k');
+  const paid = { allowPaid: true }; // 30.11.2026: a key's test turn costs money, the person's yes for it
+  const result = await tryAccount(r.deps, 'acc_k', paid);
   assert.equal(result.ok, false);
   if (result.ok) return;
   assert.equal(result.reason, 'error');
@@ -94,9 +95,9 @@ test('gateway 403 is model access, not a rejected key; another model on the same
   assert.equal(r.accounts.get('acc_k')?.state, 'ok');
   r.deps.catalog.list = () => [model('compatible:allowed', { engine: 'compatible', accounts: ['acc_k'] })];
   status = 200;
-  assert.deepEqual(await tryAccount(r.deps, 'acc_k'), { ok: true, ms: 0, model: 'compatible:allowed' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_k', paid), { ok: true, ms: 0, model: 'compatible:allowed' });
   status = 401;
-  assert.deepEqual(await tryAccount(r.deps, 'acc_k'), { ok: false, reason: 'signed_out', message: 'The API key was not accepted' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_k', paid), { ok: false, reason: 'signed_out', message: 'The API key was not accepted' });
 });
 
 test('ok: one helper turn on exactly that account with its cheapest chat model; any answer counts with its time', async () => {
@@ -161,7 +162,7 @@ test('signed_out: "Sign-in needed" and the plan goes to needs_login with the one
   assert.equal(r.notes.length, 1, 'the sign-in to-do once');
   // A rejected API key is no sign-in.
   const key = rig({ accounts: [acct('acc_k', { provider: 'openai', auth: 'api_key', label: 'Work' })], models: [model('openai:gpt-mini', { accounts: ['acc_k'] })], run: async () => unavailable('The API key was rejected (401).') });
-  assert.deepEqual(await tryAccount(key.deps, 'acc_k'), { ok: false, reason: 'signed_out', message: 'The API key was not accepted' });
+  assert.deepEqual(await tryAccount(key.deps, 'acc_k', { allowPaid: true }), { ok: false, reason: 'signed_out', message: 'The API key was not accepted' });
 });
 
 test('missing: "… is not installed" (the account goes to error); Codex that could not start says so', async () => {

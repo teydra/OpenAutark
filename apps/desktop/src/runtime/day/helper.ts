@@ -30,7 +30,7 @@ export function helperOf(s: HelperDeps): StructuredRunner | undefined {
   if (!runner) {
     runner = createEngineRunner({
       engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock,
-      notifications: s.notifications, timeoutMs: HELPER_TIMEOUT_MS,
+      notifications: s.notifications, timeoutMs: HELPER_TIMEOUT_MS, settings: s.settings,
     });
     runners.set(s, runner);
   }

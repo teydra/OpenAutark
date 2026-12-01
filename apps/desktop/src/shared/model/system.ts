@@ -79,7 +79,7 @@ export interface VoiceSettings {
 /**
  * settings.json "Models": which model each use takes (shared/model/models-uses.ts – 'auto', a model id
  * '<provider>:<model>', for work also a plan's provider id, for the media uses also 'off'), how 'auto' picks and
- * whether pay-per-use keys may take over.
+ * whether anything billed beyond a plan may run.
  */
 export interface RoutingSettings {
   work: string;
@@ -95,7 +95,7 @@ export interface RoutingSettings {
   sound: string;
   embeddings: string;
   costMode: 'economy' | 'balanced' | 'best';
-  allowPaidFallback: boolean; // may spill over to pay-per-use API keys
+  allowPaidFallback: boolean; // false: a hard lock on paid use (runtime/accounts/paid-lock.ts); true: paid accounts compete with plans
 }
 
 /**

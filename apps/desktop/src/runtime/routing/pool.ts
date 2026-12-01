@@ -2,24 +2,27 @@
 // and not excluded → capability needs → not "never" for the category → inside the agent's policy band –, the mode's
 // minimum tier as a preference (models below it only when none at or above it is connected), the accounts that can
 // run each model now (its provider and listed accounts, healthy for that model – accounts.candidates gets it –, not
-// excluded), and pay-per-use API keys only as a spill-over (unless Settings allow them or nothing else is left) – a key
-// holding a plan's monthly API credits (B-083 Account.credits) is no pay-per-use key (score.ts isPaid): it competes like a plan,
+// excluded), and, while Settings do not allow paid use, only those that cost nothing beyond a plan – 30.11.2026 (feedback
+// 3EF84743): the hard lock of accounts/paid-lock.ts, until then a spill-over that ran a paying key once nothing else was
+// left. A key holding a plan's monthly API credits (B-083 Account.credits) is no pay-per-use key: it competes like a plan,
 // and accounts.candidates (accounts/candidates.ts) lists it before the same model's paying keys, whatever their priority.
 // Last, the newest version of each model family (models/family.ts) stands for the older ones that can run now (owner
 // 14.11.2026: "Warum Fabel Fünf. Eins … 5.2"): an older version leaves the entries while a newer one of its family is in
 // them, and entryFor maps a named older version to it. A pin of the older version still runs it (unusable is unchanged).
 // 17.11.2026 (the model settles): `runs` answers whether one model can run this turn at all – usable, inside the band, with an
-// account under the same spill-over rule –, whatever its tier or version: the model a live session is on stays while it can.
-// `whole` is the same pool as if every enabled account were healthy and nothing excluded: what Auto would choose when
-// everything runs, so a choice made only because a model cannot run now is known as a stand-in (router.ts).
+// account under the same rule –, whatever its tier or version: the model a live session is on stays while it can.
+// `whole` is the same pool as if every enabled account were healthy and nothing excluded (a used-up plan included, paying
+// keys still not while paid use is off): what Auto would choose when everything runs, so a choice made only because a model
+// cannot run now is known as a stand-in (router.ts).
 // Owns: these filters, their order and why a single model is unusable (for pins).
 // Never: scores or picks a model, reads the policy itself, or changes state.
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import type { EffectivePolicy } from './policies.ts';
-import { NEVER, isPaid, strengthOf, tierRank, unmetNeed, withinTiers, type Tier } from './score.ts';
+import { NEVER, strengthOf, tierRank, unmetNeed, withinTiers, type Tier } from './score.ts';
 import { compareVersions, familyOf } from '../models/family.ts';
+import { paidAllowed, paidCause, type PaidCause } from '../accounts/paid-lock.ts';
 
 export interface PoolInput {
   s: RuntimeServices;
@@ -48,6 +51,8 @@ export interface Pool {
   /** The entry that runs for a model: its own, else the newest version of its family among the entries. */
   entryFor(model: ModelInfo): PoolEntry | undefined;
   accountsFor(model: ModelInfo): Account[];
+  /** The accounts that could run the model now but would cost money while paid use is off, each with why (accounts/paid-lock.ts). */
+  lockedFor(model: ModelInfo): Array<{ account: Account; cause: PaidCause }>;
   /** The model with the accounts that run it this turn, whatever its tier or version; undefined = it cannot run now. */
   runs(model: ModelInfo): PoolEntry | undefined;
   /** Why the model cannot run at all: 'unavailable', an unmet need or 'never'; undefined = it can. */
@@ -63,19 +68,14 @@ export function runnableAccounts(s: Pick<RuntimeServices, 'accounts'>, model: Mo
   } catch { return []; }
 }
 
-/** Pay-per-use API keys only as a spill-over: while one entry runs on a free account, every entry keeps only its free ones – unless the person allowed paid fallback. */
-export function spillOver<T extends { accounts: Account[] }>(entries: readonly T[], allowPaid: boolean): { entries: T[]; unpaidOnly: boolean } {
-  const unpaidOnly = !allowPaid && entries.some((entry) => entry.accounts.some((account) => !isPaid(account)));
-  if (!unpaidOnly) return { entries: [...entries], unpaidOnly };
-  return { entries: entries.map((entry) => ({ ...entry, accounts: entry.accounts.filter((account) => !isPaid(account)) })).filter((entry) => entry.accounts.length > 0), unpaidOnly };
-}
-
 export function buildPool(input: PoolInput): Pool {
   const { s, category, policy, needs, minTier } = input;
   const exclude = input.exclude ?? new Set<string>();
-  const allowPaid = s.settings.get().routing.allowPaidFallback;
+  const allowPaid = paidAllowed(s.settings);
+  const now = s.clock.now();
+  const cost = (model: ModelInfo, account: Account) => (allowPaid ? undefined : paidCause(account, now, model.model));
   const memo = new Map<string, Account[]>();
-  const accountsFor = (model: ModelInfo): Account[] => {
+  const healthy = (model: ModelInfo): Account[] => {
     let list = memo.get(model.id);
     if (!list) {
       list = runnableAccounts(s, model).filter((account) => !exclude.has(account.id));
@@ -83,6 +83,8 @@ export function buildPool(input: PoolInput): Pool {
     }
     return list;
   };
+  const accountsFor = (model: ModelInfo): Account[] => healthy(model).filter((account) => !cost(model, account));
+  const lockedFor = (model: ModelInfo) => healthy(model).flatMap((account) => { const cause = cost(model, account); return cause ? [{ account, cause }] : []; });
   const structured = (model: ModelInfo) => { try { return s.engines.get(model.engine).caps.structured; } catch { return false; } };
   const inBand = (model: ModelInfo) => withinTiers(model.tier, policy.floorTier, policy.ceilingTier) && !policy.avoid.includes(model.id);
   const unusable = (model: ModelInfo): string | undefined => {
@@ -96,22 +98,23 @@ export function buildPool(input: PoolInput): Pool {
   // Stage-wise filtering keeps the reason when nothing is left.
   const stages = (connected: ModelInfo[]) => {
     const capable = connected.filter((model) => !unmetNeed(model, needs, structured(model)));
-    const tiered = preferTier(capable, minTier);
+    const tiered = capable;
     const suitable = tiered.filter((model) => strengthOf(model, category) > NEVER);
     return { connected, capable, tiered, suitable, bounded: suitable.filter(inBand) };
   };
-  /** The runnable entries of `bounded` with `accounts`, paid keys as the spill-over. */
-  const entriesOf = (bounded: ModelInfo[], accounts: (model: ModelInfo) => Account[]) => {
-    const kept = spillOver(bounded.map((model) => ({ model, accounts: accounts(model) })).filter((entry) => entry.accounts.length > 0), allowPaid);
-    return { entries: newestOnly(kept.entries), unpaidOnly: kept.unpaidOnly };
-  };
+  /** The runnable entries of `bounded` with `accounts`. */
+  const entriesOf = (bounded: ModelInfo[], accounts: (model: ModelInfo) => Account[]) =>
+    newestOnly(preferTier(bounded.map((model) => ({ model, tier: model.tier, available: model.available, accounts: accounts(model) }))
+      .filter((entry) => entry.accounts.length > 0), minTier));
   const { connected, capable, tiered, suitable, bounded } = stages(input.models.filter((model) => model.available && !exclude.has(model.id)));
-  const { entries, unpaidOnly } = entriesOf(bounded, accountsFor);
+  const entries = entriesOf(bounded, accountsFor);
+  // a used-up plan counts here (it is healthy "as if"), so its readings do not lock it; a paying or unknown account still does
   const whole = () => entriesOf(stages(input.models.filter((model) => model.available)).bounded, (model) => s.accounts.list()
-    .filter((account) => account.provider === model.provider && account.enabled && (!model.accounts.length || model.accounts.includes(account.id)))).entries;
+    .filter((account) => account.provider === model.provider && account.enabled && (!model.accounts.length || model.accounts.includes(account.id))
+      && (allowPaid || (!account.credits && !['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? '')))));
   const runs = (model: ModelInfo): PoolEntry | undefined => {
     if (unusable(model) || !inBand(model)) return undefined;
-    const accounts = accountsFor(model).filter((account) => !unpaidOnly || !isPaid(account));
+    const accounts = accountsFor(model);
     return accounts.length ? { model, accounts } : undefined;
   };
   const entryFor = (model: ModelInfo): PoolEntry | undefined => {
@@ -124,7 +127,7 @@ export function buildPool(input: PoolInput): Pool {
     });
     return newer.find((entry) => entry.model.provider === model.provider) ?? newer[0];
   };
-  return { connected, capable, tiered, suitable, bounded, entries, whole, entryFor, accountsFor, runs, unusable, inBand };
+  return { connected, capable, tiered, suitable, bounded, entries, whole, entryFor, accountsFor, lockedFor, runs, unusable, inBand };
 }
 
 /**

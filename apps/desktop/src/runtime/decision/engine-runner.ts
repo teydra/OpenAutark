@@ -30,6 +30,9 @@
 // text reaches the caller as the model writes it (calls/talker.ts). A stopped line keeps the session; a session that is
 // gone, and an engine that keeps none, get the call so far as text. A lane that runs out goes once to another account.
 // What each line used (model, kept, time to the first text, tokens) is one 'call voice line' in the log.
+// 30.11.2026 (feedback 3EF84743): every such turn is checked right before it runs against the cost lock
+// (accounts/paid-lock.ts, with the setting as it is then), stopped when a reading shows paid extra usage, and a kept
+// conversation leaves a lane the lock holds now.
 // Owns: the synthetic runtime agent, the one-shot engine call, the kept call conversation, and its one failover.
 // Never: tools, sessions, approvals (every native approval is denied), the agent's own context.
 
@@ -37,9 +40,10 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Account, Effort, EngineId, RouteDecision } from '../../shared/model/providers.ts';
-import type { AccountService, Clock, EngineRegistry, Logger, ModelCatalog, NotificationService, Paths, RouteRequest, Router } from '../contracts.ts';
+import type { AccountService, Clock, EngineRegistry, Logger, ModelCatalog, NotificationService, Paths, RouteRequest, Router, SettingsService } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult, TurnInputItem } from '../engines/types.ts';
 import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
+import { accountPaidError, assertChargeAllowed, paidAllowed, paidCause, paidSince } from '../accounts/paid-lock.ts';
 import { cachedInput } from '../engines/shared.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
@@ -90,6 +94,8 @@ export interface EngineRunnerDeps {
   onUsage?: (entry: { account: Account; route: RouteDecision; usage: NonNullable<EngineTurnResult['usage']> }) => void;
   /** B-089: the line that says which way answered after a failover. */
   log?: Pick<Logger, 'info'>;
+  /** 30.11.2026: whether a call may cost money (accounts/paid-lock.ts); without it none may. */
+  settings?: Pick<SettingsService, 'get'>;
 }
 
 /** B-089: the connections that are the same account at the provider as `account` (same key and address), itself excluded. */
@@ -119,13 +125,30 @@ export function callSignal(deps: Pick<EngineRunnerDeps, 'timeoutMs'>, signal: Ab
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
+/** The account as it is stored now (a switch or reading since the route counts); else the routed one. */
+function asNow(deps: { accounts?: Partial<Pick<AccountService, 'get'>> }, account: Account): Account {
+  return deps.accounts?.get?.(account.id) ?? account;
+}
+
 /** One tool-less engine turn on a routed account and model – session-less, or on the kept session of a call's voice (`session`, `keep`). */
-export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'>, engine: EngineId, target: { account: Account; model: string; effort: Effort },
+export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
   turn: { system: string; input: TurnInputItem[]; schema?: Record<string, unknown>; signal: AbortSignal; onEvent?: (event: EngineEvent) => void; temperature?: number;
     session?: { ref: string; generation: number }; keep?: true }): Promise<EngineTurnResult> {
   const cwd = path.join(deps.paths.temp, HELPER_DIR);
   await mkdir(cwd, { recursive: true, mode: 0o700 }); // temp is scratch: the folder may be gone
-  return deps.engines.get(engine).run({
+  const held = new AbortController(); // 30.11.2026: the cost lock's stop of a turn that went onto paid extra usage
+  let refused: WorkforceError | undefined;
+  const onEvent = (event: EngineEvent) => {
+    if (event.type === 'limits' && !refused) {
+      const at = { now: deps.clock.now(), model: target.model };
+      const account = asNow(deps, target.account);
+      const cause = paidSince(deps.settings, account, event.limits, at);
+      if (cause) { refused = accountPaidError(account, cause, 'helper call', at); held.abort(); }
+    }
+    turn.onEvent?.(event);
+  };
+  assertChargeAllowed(deps.settings, asNow(deps, target.account), 'helper call', { now: deps.clock.now(), model: target.model });
+  const result = await deps.engines.get(engine).run({
     runId: newId('run', deps.clock.now()),
     agentId: SYSTEM_ID,
     ...target,
@@ -136,12 +159,13 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
     cwd,
     outputSchema: turn.schema,
     readOnly: true,
-    onEvent: turn.onEvent ?? (() => {}),
-    signal: turn.signal,
+    onEvent,
+    signal: AbortSignal.any([turn.signal, held.signal]),
     ...(turn.session ? { session: turn.session } : {}),
     ...(turn.keep ? { keep: turn.keep } : {}),
     ...temperatureOf(turn.temperature), // B-078 D14: an engine that takes a temperature reads it, the others ignore the field
   });
+  return refused && result.stop !== 'done' ? { ...result, stop: 'error', error: refused.toData() } : result;
 }
 
 /** `{ temperature }` for a finite value in 0–2, else nothing. */
@@ -260,6 +284,8 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       return { route, account, model: model.model };
     };
     const attempt = async (line: ChatLine, cut: AbortSignal): Promise<Ran> => {
+      // 30.11.2026: a lane the cost lock holds now (the setting or its quota changed) is left for one that costs nothing
+      if (held && !paidAllowed(deps.settings) && paidCause(asNow(deps, held.account), deps.clock.now(), held.model)) letGo();
       held ??= await lane();
       const on = held;
       const kept = on.session !== undefined;
@@ -320,6 +346,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       if (closed || held) return;
       held = on;
       const engine = deps.engines.get(on.route.engine);
+      assertChargeAllowed(deps.settings, asNow(deps, on.account), 'call voice', { now: deps.clock.now(), model: on.model });
       if (!engine.keepOpen) { await engine.prewarm?.(on.account); return; }
       const cwd = path.join(deps.paths.temp, HELPER_DIR);
       await mkdir(cwd, { recursive: true, mode: 0o700 });

@@ -16,6 +16,8 @@
 // B-058 i1: the turn now opens an image-only thread (EngineTurnInput.nativeTools 'image' → engines/codex/helper-thread.ts
 // imageThread: image_generation on; shell, exec, patch, view_image, web search, browser and computer use off; no
 // environment), so view_image – which emits no turn event – is gone too; the stray-tool stop stays as the second line.
+// 30.11.2026 (feedback 3EF84743): while paid use is off a plan past its included quota is no route either, the turn is
+// checked right before it starts and stopped when a reading shows paid extra usage (accounts/paid-lock.ts).
 // Owns: the account and model pick, the turn, its deadline and stop, the stray-tool stop, and reading the one image back.
 // Never: reads token or auth files (only the generated image, after realpath, inside generated_images), uses a
 // pay-per-use login, offers our other tools, returns the model's free text, or keeps the thread or its saved images.
@@ -32,8 +34,10 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { tierRank } from '../routing/score.ts';
 import { GENERATED_MAX_BYTES, imageMime } from './generate-http.ts';
 import type { Generated, GenerationRequest } from './providers/types.ts';
+import { accountPaidError, assertChargeAllowed, paidSince, withinPlan } from '../accounts/paid-lock.ts';
 
-export type CodexImageServices = Pick<RuntimeServices, 'accounts' | 'catalog' | 'engines' | 'paths' | 'log'>;
+export type CodexImageServices = Pick<RuntimeServices, 'accounts' | 'catalog' | 'engines' | 'paths' | 'log'> & Partial<Pick<RuntimeServices, 'settings' | 'clock'>>;
+const WHAT_PAID = 'image generation';
 
 export const CODEX_IMAGE_MS = 120_000;
 const DELETE_MS = 5_000;
@@ -55,10 +59,11 @@ const UNABLE_TOOL = {
 } as EngineTurnInput['tools'][number];
 
 /** The signed-in ChatGPT plan login (Codex) that makes the image, best first; undefined = none. */
-export function codexImageAccount(s: Pick<RuntimeServices, 'accounts'>): Account | undefined {
+export function codexImageAccount(s: Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock'>>): Account | undefined {
   let accounts: Account[];
   try { accounts = s.accounts.candidates('codex'); } catch { return undefined; }
-  return accounts.find((account) => account.provider === 'codex' && account.enabled && account.state === 'ok' && accountCharge(account) === 'plan');
+  return withinPlan(s.settings, accounts, s.clock?.now() ?? Date.now())
+    .find((account) => account.provider === 'codex' && account.enabled && account.state === 'ok' && accountCharge(account) === 'plan');
 }
 
 /** The account's small model: the newest Luna, else the lowest tier (the image tool does the work, not the chat model). */
@@ -120,7 +125,15 @@ export async function codexImage(s: CodexImageServices, account: Account, reques
   const images = new Set<string>(); // call ids of image tool calls
   let imageMade = false;
   let strayed = false; // a native tool other than the image tool started before an image was made
+  let overPaid: WorkforceError | undefined; // 30.11.2026: a reading showed the turn on paid extra usage
+  const clockNow = () => s.clock?.now() ?? Date.now();
+  const current = () => s.accounts.get?.(account.id) ?? account;
   const onEvent: EngineTurnInput['onEvent'] = (event) => {
+    if (event.type === 'limits') {
+      const cause = paidSince(s.settings, current(), event.limits, { now: clockNow() });
+      if (cause) { overPaid = accountPaidError(current(), cause, WHAT_PAID, { now: clockNow() }); s.accounts.updateLimits?.(account.id, event.limits); controller.abort(); }
+      return;
+    }
     if (event.type === 'tool_start' && event.own) {
       if (event.name === 'image_generation') { images.add(event.callId); return; }
       if (KEPT_NATIVE.has(event.name)) return;
@@ -129,6 +142,7 @@ export async function codexImage(s: CodexImageServices, account: Account, reques
     } else if (event.type === 'tool_end' && event.ok && images.has(event.callId)) imageMade = true;
   };
   try {
+    assertChargeAllowed(s.settings, current(), WHAT_PAID, { now: clockNow() });
     const result = await engine.run({
       runId: `img_${randomUUID()}`, agentId: options.agentId ?? 'runtime', account, model: model.model, effort: 'low',
       system: { stable: INSTRUCTIONS, volatile: '' },
@@ -144,6 +158,7 @@ export async function codexImage(s: CodexImageServices, account: Account, reques
     });
     ref = result.session?.ref;
     if (strayed) throw new WorkforceError('unavailable', STRAYED);
+    if (overPaid && !result.files?.length) throw overPaid;
     if (late) throw new WorkforceError('timeout', `${WHAT} timed out after ${Math.round(ms / 1000)} s.`);
     if (options.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
     if (result.stop === 'limit') throw new WorkforceError('rate_limited', 'The ChatGPT plan\'s usage limit is reached. Try again after it resets, or add an OpenAI or Gemini API key.');

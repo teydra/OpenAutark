@@ -1,6 +1,7 @@
 // Chat retries after connection loss, unavailable AI, usage limits and transient engine errors.
 // A failed attempt leaves a durable entry; repeated failures wait 1, 2, 4 … 30 minutes.
 // One timer waits for the next retry and the earliest usable account; account/model/online events
+// and switching paid use on (30.11.2026: the cost lock's refusal is retried here too – accounts/paid-lock.ts)
 // can bring recovery forward. Entries survive restarts and long absences until the chat moves on.
 // Task turns use ownership.ts instead. B-080 wave 3: noteChatOutage answers with the attempt number at that cursor, so the
 // turn writes one quiet Paused line per outage (agents/outage-line.ts pausedLine, on the first) instead of a red bubble.
@@ -15,6 +16,7 @@ import { KvRepo } from '../store/kv.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { OutageTracker, COOLING_END_MARGIN_MS, ONLINE_SETTLE_MS } from './outages.ts';
 import { turnAccounts, turnAccountUsable } from '../accounts/failure.ts';
+import { onPaidSwitchedOn } from '../accounts/paid-lock.ts';
 import { blockedUntil, isHealthy } from '../accounts/candidates.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../people/join.ts';
@@ -75,7 +77,7 @@ export function noteChatOutage(services: Services, input: { agentId: string; con
   }
 }
 
-type WatchServices = Services & Pick<RuntimeServices, 'bus' | 'accounts' | 'catalog' | 'host'>;
+type WatchServices = Services & Pick<RuntimeServices, 'bus' | 'accounts' | 'catalog' | 'host'> & Partial<Pick<RuntimeServices, 'settings'>>;
 
 export class ChatRedelivery {
   private readonly services: () => WatchServices;
@@ -102,6 +104,7 @@ export class ChatRedelivery {
       s.bus.on('account.upserted', (account) => { if (tracker.account(account, this.services().clock.now())) this.deliver(); }),
       s.bus.on('account.removed', ({ id }) => tracker.removed(id)),
       s.bus.on('models.updated', (list) => { if (tracker.models(list)) this.deliver(); }),
+      onPaidSwitchedOn(s.bus, s.settings, () => this.deliver()), // 30.11.2026 (feedback 3EF84743): what the cost lock held may run now
       s.bus.on('run.upserted', (run) => {
         if (run.status === 'failed' && !run.taskId && !run.splitId && run.conversationId) queueMicrotask(() => { if (this.off) this.schedule(); });
       }),

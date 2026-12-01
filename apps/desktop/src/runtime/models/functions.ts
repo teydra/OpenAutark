@@ -4,9 +4,10 @@
 // Owns: the rule "the Settings choice (the use routing.<fn>, shared/model/models-uses.ts) while it is still available, else
 // the first available specialist" (shared/model/providers.ts functionCandidates) plus the account
 // pick: healthy accounts of that model, free/local ones before pay-per-use keys. Without a choice
-// the router's money rule applies too: specialists reachable on a free connection (local runtime,
-// plan, keyless server) come before API keys, and API keys are skipped entirely while a free one
-// exists and routing.allowPaidFallback is off. A Settings choice keeps its (possibly paid) account. 0.3.22: the
+// specialists reachable on a free connection (local runtime, plan, keyless server) come before API keys.
+// 30.11.2026 (feedback 3EF84743): while routing.allowPaidFallback is off no paid account serves (accounts/paid-lock.ts) –
+// a Settings choice is no permission to pay either: it counts as unavailable (`settingLocked` says why), and a function
+// only paid use could serve is `locked`. 0.3.22: the
 // automatic order passes over a connection whose settings.json entry names other uses for its models (servesAuto), and
 // media.speak reads its own use, Speech, which follows Text to speech while it is "auto".
 // Never: routes chat turns (the router does), reads keys, or picks a general chat model.
@@ -16,7 +17,8 @@ import { functionCandidates, type Account, type ModelFunction, type ModelInfo, t
 import { accountCharge } from '../../shared/model/charge.ts';
 import { PLAN_DICTATION, routeUse, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse } from '../../shared/model/models-uses.ts';
 import { servesAuto } from '../../shared/model/provider-entries.ts';
-import { runnableAccounts, spillOver } from '../routing/pool.ts';
+import { runnableAccounts } from '../routing/pool.ts';
+import { withinPlan } from '../accounts/paid-lock.ts';
 
 export interface FunctionModel {
   modelId: string;
@@ -36,9 +38,13 @@ export interface FunctionStatus {
   settingUnavailable: boolean;
   /** routing.<fn> === 'off'. */
   off: boolean;
+  /** 30.11.2026: the stored choice could run only on paid use, which is off (a free one may still serve as `choice`). */
+  settingLocked?: true;
+  /** 30.11.2026: nothing serves because only paid use could, and it is off. */
+  locked?: true;
 }
 
-type Services = Pick<RuntimeServices, 'catalog' | 'accounts' | 'settings'>;
+type Services = Pick<RuntimeServices, 'catalog' | 'accounts' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>>;
 
 /** Pay-per-use connection (API key, key from the environment, CLI signed in with an API key); local runtimes and plans are free at the margin. */
 const paid = (account: Account) => accountCharge(account) === 'paid';
@@ -51,9 +57,8 @@ function accountsFor(s: Services, model: ModelInfo): Account[] {
 
 type Reachable = { model: ModelInfo; source: 'settings' | 'auto'; accounts: Account[] };
 
-/** Automatic candidates under the money rule: free connections first, API keys only as spill-over. */
-function autoOrder(candidates: Reachable[], allowPaid: boolean): Reachable[] {
-  const pool = spillOver(candidates, allowPaid).entries;
+/** Automatic candidates under the money rule: free connections first, then API keys (allowed only while paid use is on). */
+function autoOrder(pool: Reachable[]): Reachable[] {
   // accountsFor lists free accounts first, so accounts[0] is paid only when the model has no free one.
   return [...pool.filter((entry) => !paid(entry.accounts[0])), ...pool.filter((entry) => paid(entry.accounts[0]))];
 }
@@ -73,17 +78,26 @@ export function functionStatus(s: Services, fn: ModelFunction, use: ModelUse = f
   const setting = value === USE_AUTO || (fn === 'stt' && (value === PLAN_DICTATION || value === USE_LOCAL)) ? undefined : value;
   let models: ModelInfo[];
   try { models = s.catalog.list(); } catch { models = []; }
-  const reachable: Reachable[] = functionCandidates(fn, setting, models)
+  const now = s.clock?.now() ?? Date.now();
+  const runnable: Reachable[] = functionCandidates(fn, setting, models)
     .map((candidate) => ({
       ...candidate,
       accounts: accountsFor(s, candidate.model).filter((account) => candidate.source === 'settings' || servesAuto(account, settings.providers, effectiveUse, candidate.model.model)),
     }))
     .filter((candidate) => candidate.accounts.length > 0);
+  const reachable = runnable
+    .map((candidate) => ({ ...candidate, accounts: withinPlan(s.settings, candidate.accounts, now, candidate.model.model) }))
+    .filter((candidate) => candidate.accounts.length > 0);
   const chosen = reachable.find((candidate) => candidate.source === 'settings');
-  const pick = chosen ?? autoOrder(reachable.filter((candidate) => candidate.source === 'auto'), Boolean(routing.allowPaidFallback))[0];
+  const pick = chosen ?? autoOrder(reachable.filter((candidate) => candidate.source === 'auto'))[0];
   const choice: FunctionModel | undefined = pick
     ? { modelId: pick.model.id, accountId: pick.accounts[0].id, provider: pick.model.provider, model: pick.model.model, source: pick.source }
     : undefined;
-  return { choice, setting, settingUnavailable: Boolean(setting) && !off && !chosen, off };
+  const settingLocked = !chosen && runnable.some((candidate) => candidate.source === 'settings');
+  return {
+    choice, setting, settingUnavailable: Boolean(setting) && !off && !chosen, off,
+    ...(settingLocked && !off ? { settingLocked: true as const } : {}),
+    ...(!choice && runnable.length && !off ? { locked: true as const } : {}),
+  };
 }
 

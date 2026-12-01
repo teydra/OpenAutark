@@ -30,6 +30,7 @@ import type { AccountService, Clock, NotificationService } from '../contracts.ts
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
 import { engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
+import { isPaidLock } from './paid-lock.ts';
 
 export const LIMIT_COOLDOWN_MS = 15 * 60_000;
 export const OVERLOAD_COOLDOWN_MS = 5 * 60_000;
@@ -52,6 +53,7 @@ export function attachRelogin(accounts: object, relogin: ReloginService): () => 
 export function accountFailure(result: EngineTurnResult): AccountFailure | undefined {
   if (result.stop === 'limit' || (result.stop === 'error' && result.error?.code === 'rate_limited')) return 'limit';
   if (result.stop !== 'error' || result.error?.code !== 'unavailable') return undefined;
+  if (isPaidLock(result.error)) return 'overload'; // 30.11.2026: the cost lock's refusal (its words may name an API key): another account may go on
   if (SIGNED_OUT.test(result.error.message)) return 'signed_out';
   return NOT_INSTALLED.test(result.error.message) ? 'missing' : 'overload';
 }
@@ -72,6 +74,7 @@ export interface FailureDeps {
 export function recordAccountFailure(deps: FailureDeps, account: Account, model: string, result: EngineTurnResult): AccountFailure | undefined {
   const failure = accountFailure(result);
   if (!failure) return undefined;
+  if (isPaidLock(result.error)) return failure; // 30.11.2026 (feedback 3EF84743): the person's setting refused – nothing about the account changed
   // Only Codex/Claude Code plans have a sign-in to repeat (Settings › Sign in), so only they get needs_login.
   const signIn = failure === 'signed_out' && account.auth === 'cli' && isPlanProvider(account.provider);
   if (signIn || failure === 'missing') {

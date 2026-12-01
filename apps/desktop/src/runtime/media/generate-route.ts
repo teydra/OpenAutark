@@ -6,6 +6,7 @@
 // else is connected. A route that fails before
 // anything was made or charged (account, key, URL or model unusable – generate-http.ts mayFallBack) hands the
 // request to the fallback; one that may have been charged never does (no blind retry).
+// 30.11.2026: while paid use is off a paid model is no route (generate.ts) and the free ones stand in for it.
 // Owns: the route choice, the fallback rule and the run of a route. Never: stores files or books usage.
 
 import type { RuntimeServices } from '../contracts.ts';

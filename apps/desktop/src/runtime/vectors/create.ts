@@ -10,6 +10,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { VectorService } from '../contracts/vectors.ts';
 import type { Db } from '../db/database.ts';
 import { embeddingChoice } from '../models/embeddings.ts';
+import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { HttpEmbedder, type Embedder } from './embedders.ts';
 import { FileTexts, type ReadFile } from './files.ts';
 import { LocalEmbedder } from './local-model.ts';
@@ -75,7 +76,11 @@ export function createVectors(s: RuntimeServices): VectorService {
         key,
         embedder: new HttpEmbedder({
           provider: choice.provider, baseUrl: choice.baseUrl, model: choice.model, remote: !choice.local, sendDimensions: !choice.local,
-          apiKey: () => s.accounts.apiKey(choice.accountId),
+          // 30.11.2026 (feedback 3EF84743): read right before each request, so the cost lock stands here too
+          apiKey: async () => {
+            assertChargeAllowed(s.settings, s.accounts.get(choice.accountId), 'embedding call', { now: s.clock.now() });
+            return s.accounts.apiKey(choice.accountId);
+          },
           onUsage: (use) => spend.add(choice, use),
         }),
       };

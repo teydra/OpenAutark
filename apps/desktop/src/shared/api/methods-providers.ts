@@ -16,7 +16,7 @@ export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRed
  */
 export type AccountTry =
   | { ok: true; ms: number; model: string }
-  | { ok: false; reason: 'missing' | 'signed_out' | 'plan' | 'limit' | 'error'; message: string };
+  | { ok: false; reason: 'missing' | 'signed_out' | 'plan' | 'limit' | 'paid' | 'error'; message: string }; // 'paid': no turn ran, it would cost money (allowPaid)
 
 /**
  * B-091: a sign-in started from a device away from the PC (the phone) – `code`: the one-time code the person
@@ -51,8 +51,9 @@ declare module '../api/methods.ts' {
     'accounts.logout': { params: { id: string }; result: { ok: true } };
     'accounts.remove': { params: { id: string }; result: { ok: true } };
     'accounts.install': { params: { provider: 'claude' | 'codex' }; result: { ok: true } };
-    /** B-051, owner: one tiny real tool-less turn on this account (first run's "Works – answered in 2 s"). */
-    'accounts.try': { params: { id: string }; result: AccountTry };
+    /** B-051, owner: one tiny real tool-less turn on this account (first run's "Works – answered in 2 s"). One that costs
+     *  money is only checked for free, unless `allowPaid` – the person's yes for this one test. */
+    'accounts.try': { params: { id: string; allowPaid?: boolean }; result: AccountTry };
     /** B-044 (MODELS-ACCOUNTS), owner: lists an API endpoint's model ids before it is saved; the key (typed, or a handle secret://<id>) is used for this call only. */
     'accounts.test': { params: { provider: ProviderId; baseUrl?: string; apiKey?: string }; result: { models: string[] } };
     /**
