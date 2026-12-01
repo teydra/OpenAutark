@@ -56,7 +56,7 @@ export function keptKeys(reason: WipeReason): readonly string[] {
   return ['wf.token', 'wf.person', 'wf.join', ACCOUNT_KEY];
 }
 
-/** Deletes everything this page keeps on the device for `reason`; storage trouble never throws. */
+/** Deletes everything this page keeps on the device for `reason`; account switches require a successful IndexedDB clear. */
 export async function wipeLocalData(reason: WipeReason, deps: WipeDeps = DEFAULTS): Promise<void> {
   deps.native({ t: 'offline.drop', reason }); // the Android app's encrypted copy of this company (no port: nothing there)
   try {
@@ -68,7 +68,8 @@ export async function wipeLocalData(reason: WipeReason, deps: WipeDeps = DEFAULT
       for (const key of keys) storage.removeItem(key);
     }
   } catch { /* storage blocked: nothing kept there */ }
-  await deps.clear().catch(() => undefined);
+  if (reason === 'account') await deps.clear();
+  else await deps.clear().catch(() => undefined);
 }
 
 /** The account a session's data belongs to: a person by id, else the owner (the owner's PC window or paired phone). */

@@ -86,3 +86,27 @@ test('C: unsent text never goes unsaid – the removed screen says it after, the
   assert.match(main, /journal\(this\)\.begin\(company, gone\);\s+OfflinePort\.clear\(this, company\);/, 'native copy and key are dropped after confirmation');
   assert.match(main, /PhoneWeb\.wipeOrigin\(web, gone, \(wiped\) -> settle/, 'the empty-origin page wipes WebView data before the pairing goes');
 });
+
+test('C: failed clear keeps the old account marker and retry clears before adopting the new one', async () => {
+  const { deps, storage, idb, sent } = fake();
+  storage.setItem(ACCOUNT_KEY, 'owner');
+  let attempts = 0;
+  let memory = 0;
+  deps.clear = async () => {
+    attempts++;
+    assert.equal(storage.getItem(ACCOUNT_KEY), 'owner');
+    if (attempts === 1) throw new Error('transaction aborted');
+    idb.clear();
+  };
+  const next = { kind: 'person' as const, person: { id: 'per_b', name: 'B', title: '', scopes: {} as never } };
+  await assert.rejects(checkAccount(next, deps, () => { memory++; return false; }), /transaction aborted/);
+  assert.equal(storage.getItem(ACCOUNT_KEY), 'owner');
+  assert.equal(idb.has('chat-out:c1'), true);
+  assert.equal(storage.getItem('wf.token'), 'v');
+  assert.equal(await checkAccount(next, deps, () => { memory++; return false; }), true);
+  assert.equal(storage.getItem(ACCOUNT_KEY), 'person:per_b');
+  assert.equal(idb.size, 0);
+  assert.equal(attempts, 2);
+  assert.equal(memory, 2);
+  assert.equal(sent.length, 2);
+});
