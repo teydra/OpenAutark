@@ -586,6 +586,30 @@ async function cFlow(pc) {
   await oldToken(pc, 'after Forget');
 }
 
+async function singleFlow(pc) {
+  await pairFirst(pc, 47920);
+  await plantCompany(pc, 47920);
+  const row = (await companies()).list.find(r => Number(r.port) === 47920);
+  if (!row || !row.token) throw new Error('paired record or token missing');
+  Object.assign(needles, { 'A.rec.token': row.token, 'A.rec.seed': row.seed, 'A.rec.deviceId': row.deviceId, 'A.rec.pcFingerprint': row.pcs?.[0]?.fingerprint, 'A.rec.name': pc.name, 'A.origin': '127.0.0.1:47920', 'A.originDir': '127.0.0.1_47920', 'A.chatId': pc.chatIds?.[0] });
+  pc.token = row.token; pc.phoneDevice = row.deviceId;
+  await oldToken(pc, 'before Forget');
+  writeNeedles();
+  await home(); await sleep(10000); await dump('before');
+  await launch(); await sleep(4000); await dismiss((await screen()).nodes);
+  if (CASE.mode === 'control') {
+    await ready(47920, 90, 'control kept');
+    const state = await js(47920, `(async () => ({ls: localStorage.getItem('beleg.ls'), token: !!localStorage.getItem('wf.token'), idb: JSON.stringify(await ${idbRead})}))()`);
+    check('control: live LS, token and IndexedDB marks remain', state.ls === marks.A.LS && state.token && state.idb.includes(marks.A.IDB) ? 'pass' : 'fail');
+  } else {
+    const {tapped} = await confirmForget(47920); await watchNote(tapped);
+    const kept = await companies();
+    check('Companies on phone after Forget', kept.list.length === 0 ? 'pass' : 'fail', `${kept.list.length} records`);
+    await pcDevices(pc, 'after Forget'); await oldToken(pc, 'after Forget');
+  }
+  await quietDump('after');
+}
+
 // ------------------------------------------------------------------ flow: Forget company A, company B stays
 async function forgetFlow(pcA, pcB) {
   await pairFirst(pcA, 47920);
@@ -796,13 +820,13 @@ async function main() {
     startRelay();
     await sleep(1500);
     await pcA.start();
-    if (CASE.flow !== 'c') await pcB.start();
+    if (CASE.flow !== 'c' && CASE.flow !== 'single') await pcB.start();
     log('install: ' + (await adb('install', APK)).stdout.trim());
     await sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
     await adb('logcat', '-c');
     results.facts.package = await packageInfo();
     log(`installed ${JSON.stringify(results.facts.package)}`);
-    if (CASE.flow === 'forget') await forgetFlow(pcA, pcB); else if (CASE.flow === 'c') await cFlow(pcA); else await b2Flow(pcA, pcB);
+    if (CASE.flow === 'single') await singleFlow(pcA); else if (CASE.flow === 'forget') await forgetFlow(pcA, pcB); else if (CASE.flow === 'c') await cFlow(pcA); else await b2Flow(pcA, pcB);
   } catch (e) {
     failed = e;
     check('the run itself', 'fail', e.stack ?? e.message);
@@ -812,6 +836,7 @@ async function main() {
       try { fs.writeFileSync(path.join(OUT, `tail-${f}`), scrub(fs.readFileSync(path.join(WORK, f), 'utf8').slice(-6000))); log(`tail ${f}: ${fs.readFileSync(path.join(WORK, f), 'utf8').slice(-700)}`); } catch { /* none */ }
     }
   }
+  if (failed && dumps.length) { try { await quietDump('error'); } catch (e) { log('error dump failed: ' + e.message); } }
   let table = [];
   try { table = summarise(); } catch (e) { check('summary of the dumps', 'fail', e.stack); }
   try {
