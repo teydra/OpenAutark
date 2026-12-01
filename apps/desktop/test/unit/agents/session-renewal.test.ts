@@ -51,7 +51,10 @@ function setup() {
   });
   const current = { engine: 'claude' as 'claude' | 'codex' };
   const accounts = new Map([['acc_claude', account('acc_claude', 'claude')], ['acc_codex', account('acc_codex', 'codex')]]);
+  const settings = s.settings.get();
   Object.assign(s, {
+    // These fake engines incur no charges; consent keeps renewal tests focused on sessions.
+    settings: { get: () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true } }) },
     router: { route: async () => route(current.engine) },
     engines: { get: (id: string) => (id === 'codex' ? codex.engine : claude.engine) },
     accounts: { get: (id: string) => accounts.get(id), markLimited: () => {}, updateLimits: () => {} },

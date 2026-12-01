@@ -112,7 +112,7 @@ test('ok: one helper turn on exactly that account with its cheapest chat model; 
     ],
     run: async (input, clock) => { input.onEvent({ type: 'limits', limits: { windows: [{ name: '5h', windowMinutes: 300, usedPercent: 3 }], readAt: 1 } } as never); clock.advance(2_100); return { text: ' Ok. ', stop: 'done' }; },
   });
-  assert.deepEqual(await tryAccount(r.deps, 'acc_a'), { ok: true, ms: 2_100, model: 'codex:gpt-mini' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_a', { allowPaid: true }), { ok: true, ms: 2_100, model: 'codex:gpt-mini' });
   assert.equal(r.runs.length, 1);
   const [run] = r.runs;
   assert.deepEqual([run.account.id, run.model, run.effort, run.tools, run.session], ['acc_a', 'gpt-mini', 'low', [], undefined]);
@@ -132,18 +132,18 @@ test('a fresh sign-in the catalog has not listed yet: the cheapest of the models
     models: [model('claude:claude-big', { engine: 'claude', relCost: 0.9 }), model('claude:claude-small', { engine: 'claude', relCost: 0.1, efforts: [] })],
     listed: [{ model: 'claude-secret', name: 'x', efforts: [], hidden: true }, { model: 'claude-big', name: 'Big', efforts: ['low'] }, { model: 'claude-small', name: 'Small', efforts: [] }],
   });
-  assert.deepEqual(await tryAccount(r.deps, 'acc_c'), { ok: true, ms: 0, model: 'claude:claude-small' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_c', { allowPaid: true }), { ok: true, ms: 0, model: 'claude:claude-small' });
   assert.deepEqual([r.runs[0].model, r.runs[0].effort], ['claude-small', 'low']);
 
   const none = rig({ accounts: [claude], listed: new Error('Claude Code did not answer the model list.') });
-  assert.deepEqual(await tryAccount(none.deps, 'acc_c'), { ok: false, reason: 'error', message: 'No model of Claude Code is known yet – try again in a moment.' });
+  assert.deepEqual(await tryAccount(none.deps, 'acc_c', { allowPaid: true }), { ok: false, reason: 'error', message: 'No model of Claude Code is known yet – try again in a moment.' });
   assert.equal(none.runs.length, 0);
 });
 
 test('limit: the account cools down and the answer names the reset time when it is known', async () => {
   const hinted = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => ({ text: '', stop: 'limit', error: { code: 'rate_limited', message: 'Usage limit reached.', retryAfterMs: 2 * HOUR } }) });
   const at = new Date(hinted.clock.now() + 2 * HOUR).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  assert.deepEqual(await tryAccount(hinted.deps, 'acc_a'), { ok: false, reason: 'limit', message: `Plan limit reached – free again at ${at}` });
+  assert.deepEqual(await tryAccount(hinted.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'limit', message: `Plan limit reached – free again at ${at}` });
   assert.deepEqual(hinted.marks, [['limited', 'acc_a', 2 * HOUR]]);
   assert.equal(hinted.accounts.get('acc_a')?.state, 'cooling');
 
@@ -157,7 +157,7 @@ test('limit: the account cools down and the answer names the reset time when it 
 
 test('signed_out: "Sign-in needed" and the plan goes to needs_login with the one sign-in to-do', async () => {
   const r = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => unavailable('Codex is not signed in. Sign in again.') });
-  assert.deepEqual(await tryAccount(r.deps, 'acc_a'), { ok: false, reason: 'signed_out', message: 'Sign-in needed' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'signed_out', message: 'Sign-in needed' });
   assert.deepEqual(r.marks, [['unavailable', 'acc_a', 'needs_login']]);
   assert.equal(r.notes.length, 1, 'the sign-in to-do once');
   // A rejected API key is no sign-in.
@@ -167,54 +167,54 @@ test('signed_out: "Sign-in needed" and the plan goes to needs_login with the one
 
 test('missing: "… is not installed" (the account goes to error); Codex that could not start says so', async () => {
   const claude = rig({ accounts: [acct('acc_c', { provider: 'claude', label: 'Mine' })], models: [model('claude:claude-small', { engine: 'claude', accounts: ['acc_c'] })], run: async () => unavailable('Claude Code is not installed.') });
-  assert.deepEqual(await tryAccount(claude.deps, 'acc_c'), { ok: false, reason: 'missing', message: 'Claude Code is not installed.' });
+  assert.deepEqual(await tryAccount(claude.deps, 'acc_c', { allowPaid: true }), { ok: false, reason: 'missing', message: 'Claude Code is not installed.' });
   assert.deepEqual(claude.marks, [['unavailable', 'acc_c', 'error']]);
   const codex = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => unavailable('Codex is not installed or could not start.') });
-  assert.deepEqual(await tryAccount(codex.deps, 'acc_a'), { ok: false, reason: 'missing', message: 'Codex is not installed or could not start.' });
+  assert.deepEqual(await tryAccount(codex.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'missing', message: 'Codex is not installed or could not start.' });
 });
 
 test('plan: a plan text marks the account error; a Claude Free account is answered without a turn', async () => {
   const r = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => unavailable('Your plan does not include Codex.\nUpgrade to Plus at chatgpt.com.') });
-  assert.deepEqual(await tryAccount(r.deps, 'acc_a'), { ok: false, reason: 'plan', message: 'Your plan does not include Codex.' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'plan', message: 'Your plan does not include Codex.' });
   assert.deepEqual(r.marks, [['unavailable', 'acc_a', 'error']], 'no cooling for a plan that cannot run it');
 
   const free = rig({ accounts: [acct('acc_f', { provider: 'claude', state: 'error', plan: 'free' })], models: [model('claude:claude-small', { engine: 'claude', accounts: ['acc_f'] })] });
-  assert.deepEqual(await tryAccount(free.deps, 'acc_f'), { ok: false, reason: 'plan', message: CLAUDE_FREE_PLAN });
+  assert.deepEqual(await tryAccount(free.deps, 'acc_f', { allowPaid: true }), { ok: false, reason: 'plan', message: CLAUDE_FREE_PLAN });
   assert.equal(free.runs.length, 0);
 
   const plus = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => unavailable('Upgrade to Plus to use Codex.') });
-  assert.equal((await tryAccount(plus.deps, 'acc_a') as { reason?: string }).reason, 'plan');
+  assert.equal((await tryAccount(plus.deps, 'acc_a', { allowPaid: true }) as { reason?: string }).reason, 'plan');
 });
 
 test('review B-051: "upgrade to the latest version" is a CLI update, never a plan – no plan text, the account is not marked error', async () => {
   const update = "The 'gpt-mini' model requires a newer version of Codex. Please upgrade to the latest app or CLI and try again.";
   const codex = rig({ models: [model('codex:gpt-mini', { accounts: ['acc_a'] })], run: async () => ({ text: '', stop: 'error', error: { code: 'internal', message: update } }) });
-  assert.deepEqual(await tryAccount(codex.deps, 'acc_a'), { ok: false, reason: 'error', message: update });
+  assert.deepEqual(await tryAccount(codex.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'error', message: update });
   assert.deepEqual(codex.marks, [], 'the account stays as it was');
   const claude = rig({ accounts: [acct('acc_c', { provider: 'claude', plan: 'pro' })], models: [model('claude:claude-small', { engine: 'claude', accounts: ['acc_c'] })], run: async () => ({ text: '', stop: 'error', error: { code: 'internal', message: 'Please upgrade to the latest version of Claude Code.' } }) });
-  const answer = await tryAccount(claude.deps, 'acc_c');
+  const answer = await tryAccount(claude.deps, 'acc_c', { allowPaid: true });
   assert.deepEqual(answer, { ok: false, reason: 'error', message: 'Please upgrade to the latest version of Claude Code.' }, 'a Pro user is never told to buy Pro or Max');
   assert.deepEqual(claude.marks, []);
 });
 
 test('error: no account, a switched-off one, an engine that throws, an empty answer, a plain failure, the time limit', async () => {
   const r = rig();
-  assert.deepEqual(await tryAccount(r.deps, 'acc_none'), { ok: false, reason: 'error', message: 'This account does not exist.' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_none', { allowPaid: true }), { ok: false, reason: 'error', message: 'This account does not exist.' });
   const off = rig({ accounts: [acct('acc_a', { enabled: false, state: 'disabled' })], models: [model('codex:gpt-mini', { accounts: ['acc_a'] })] });
-  assert.deepEqual(await tryAccount(off.deps, 'acc_a'), { ok: false, reason: 'error', message: 'This account is switched off.' });
+  assert.deepEqual(await tryAccount(off.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'error', message: 'This account is switched off.' });
   assert.equal(off.runs.length, 0);
 
   const models = [model('codex:gpt-mini', { accounts: ['acc_a'] })];
   const throws = rig({ models, run: async () => { throw new Error('secret internals at C:\\x'); } });
-  assert.deepEqual(await tryAccount(throws.deps, 'acc_a'), { ok: false, reason: 'error', message: 'The test turn could not start.' });
+  assert.deepEqual(await tryAccount(throws.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'error', message: 'The test turn could not start.' });
   const empty = rig({ models, run: async () => ({ text: '  ', stop: 'done' }) });
-  assert.deepEqual(await tryAccount(empty.deps, 'acc_a'), { ok: false, reason: 'error', message: 'Codex answered with nothing – try again in a moment.' });
+  assert.deepEqual(await tryAccount(empty.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'error', message: 'Codex answered with nothing – try again in a moment.' });
   const plain = rig({ models, run: async () => ({ text: '', stop: 'error', error: { code: 'internal', message: 'The model refused the request.\n  at stack' } }) });
-  assert.deepEqual(await tryAccount(plain.deps, 'acc_a'), { ok: false, reason: 'error', message: 'The model refused the request.' });
+  assert.deepEqual(await tryAccount(plain.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'error', message: 'The model refused the request.' });
   assert.deepEqual(plain.marks, [], 'a failure of the turn, not of the account');
 
   const slow = rig({ models, timeoutMs: 30, run: (input) => new Promise((resolve) => input.signal.addEventListener('abort', () => resolve({ text: '', stop: 'interrupted' }))) });
-  assert.deepEqual(await tryAccount(slow.deps, 'acc_a'), { ok: false, reason: 'error', message: 'Codex did not answer within 1 s – try again in a moment.' });
+  assert.deepEqual(await tryAccount(slow.deps, 'acc_a', { allowPaid: true }), { ok: false, reason: 'error', message: 'Codex did not answer within 1 s – try again in a moment.' });
 });
 
 test('lightEffort: low when offered, else the lightest offered, else the model default', () => {
