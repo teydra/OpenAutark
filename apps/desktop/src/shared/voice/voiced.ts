@@ -3,7 +3,7 @@
 // button, room noise – may write words of its own, and a model with the account behind it writes the account's name.
 // The request carried only the file and the language (plan-transcribe.ts, the app's PlanHearing.java), so the cure is
 // on our side of it: a dictation piece without voice goes to no recognizer and counts as heard with no words.
-// The rule, one for the page (ui/lib/dictation.ts), the runtime (voice/transcribe.ts) and the Android bubble
+// The voice rule, in the page (ui/lib/dictation.ts), the runtime (voice/transcribe.ts) and the Android bubble
 // (SpokenAudio.voicedMs, same numbers): the piece high-passed at 100 Hz (rumble rises and falls by itself and is no
 // speech), in 32 ms frames; a frame is voice when its RMS is at least
 // VOICE_MIN_LEVEL and VOICE_FLOOR_RATIO times the piece's own floor (the 20th percentile of its frames), or
@@ -18,6 +18,9 @@
 // purpose: a short word may be mostly consonants ("six", "stop"), and a word dropped is worse than a ringing knock
 // heard (asking for three frames at a dip of 0.3 lost one short word in six of this PC's voices).
 // The call's rule holds in the page (ui/chat/composer/conversation-audio.ts) and the runtime (voice/transcribe.ts).
+// Dictation (01.12.2026) got such words for noise too. It is read before it is sent and a whole whispered sentence
+// must not vanish, so a dictation piece passes with speech as a call line holds it, or with DICTATION_UNPITCHED_MS of
+// voice – in the page and the runtime; the Android bubble keeps the voice rule alone.
 // Owns: these rules. Never: decides what was said, or touches audio a person keeps (attachments keep every piece).
 
 import { parseWav } from './wav.ts';
@@ -42,6 +45,8 @@ export const PITCH_MAX_HZ = 400;
 export const PITCH_MAX_DIP = 0.4;
 /** A call line without a pitched frame holds speech only from this much loud audio on. */
 export const CALL_LOUD_MS = 480;
+/** A dictation piece also passes from this much voice on, pitched or not (a whispered sentence; a rustle is shorter). */
+export const DICTATION_UNPITCHED_MS = 1500;
 /** A frame of speech spoken at the microphone is at least this loud (RMS, about −38 dBFS); a far voice is not. */
 export const CLEAR_LEVEL = 0.012;
 
@@ -87,6 +92,11 @@ export function holdsCallSpeech(samples: ArrayLike<number>, rate: number): boole
   if (voiced.length * frameMs < VOICE_MIN_MS) return false;
   if (voiced.filter((frame) => frame.raw >= VOICE_LOUD).length * frameMs >= CALL_LOUD_MS) return true;
   return voiced.some((frame) => hasPitch(filtered, frame.start, size, rate));
+}
+
+/** Whether a dictation piece holds speech: long voice, or what a line of a call needs (see the header). */
+export function holdsDictationSpeech(samples: ArrayLike<number>, rate: number): boolean {
+  return voicedMs(samples, rate) >= DICTATION_UNPITCHED_MS || holdsCallSpeech(samples, rate);
 }
 
 /** The milliseconds of speech spoken at the microphone: voiced frames with a pitch that reach CLEAR_LEVEL. */
@@ -143,19 +153,19 @@ export function pcm16Samples(chunks: Uint8Array | readonly Uint8Array[]): Float3
   return out;
 }
 
-/** Whether 16 kHz PCM16 LE audio holds voice. */
+/** Whether 16 kHz PCM16 LE audio, a dictation piece, holds speech. */
 export function pcmHasVoice(chunks: Uint8Array | readonly Uint8Array[], rate = 16_000): boolean {
-  return voicedMs(pcm16Samples(chunks), rate) >= VOICE_MIN_MS;
+  return holdsDictationSpeech(pcm16Samples(chunks), rate);
 }
 
 /**
- * Whether a WAV file holds voice – for a line of a call (`call`): speech; undefined when it is no WAV this can read
- * (then nobody knows: hear it).
+ * Whether a WAV file holds speech, as a dictation piece or (`call`) as a line of a call; undefined when it is no WAV
+ * this can read (then nobody knows: hear it).
  */
 export function wavHasVoice(bytes: Uint8Array, call = false): boolean | undefined {
   try {
     const audio = parseWav(bytes);
-    return call ? holdsCallSpeech(audio.samples, audio.sampleRate) : voicedMs(audio.samples, audio.sampleRate) >= VOICE_MIN_MS;
+    return (call ? holdsCallSpeech : holdsDictationSpeech)(audio.samples, audio.sampleRate);
   } catch {
     return undefined;
   }

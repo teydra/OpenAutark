@@ -15,7 +15,7 @@ import { join, mix, RATE, rumble, silence, speech, stirs, tap, white } from '../
 const FILE_ID = 'd'.repeat(64);
 
 /** One take heard by a plan recognizer that writes `answer` for whatever it gets; `asked` counts the requests. */
-async function hear(samples: Float32Array, options: { answer?: string; live?: boolean; email?: string } = {}) {
+async function hear(samples: Float32Array, options: { answer?: string; email?: string } = {}) {
   const asked: string[] = [];
   const bytes = encodeWav(samples, RATE);
   const services = {
@@ -27,7 +27,7 @@ async function hear(samples: Float32Array, options: { answer?: string; live?: bo
   } as unknown as RuntimeServices;
   const fetch: FetchFn = async () => { throw new Error('no network in this test'); };
   const plan = async () => { asked.push('plan'); return { text: options.answer ?? 'Thank you.' }; };
-  const heard = await new Transcriber({ services: () => services, fetch, plan }).transcribe({ fileId: FILE_ID, ...(options.live === false ? {} : { live: true as const }) });
+  const heard = await new Transcriber({ services: () => services, fetch, plan }).transcribe({ fileId: FILE_ID, live: true });
   return { text: heard.text, asked: asked.length };
 }
 
@@ -70,7 +70,6 @@ test("a call take with no clear speech whose text is only the name of a login's 
   assert.deepEqual(await hear(faint, { answer: 'Mustermann.' }), { text: 'Mustermann.', asked: 1 }, 'a part of the name');
   assert.deepEqual(await hear(faint, { answer: 'Yes.' }), { text: 'Yes.', asked: 1 });
   assert.deepEqual(await hear(take(speech(2000, 0.1)), { answer: 'Erika Mustermann.' }), { text: 'Erika Mustermann.', asked: 1 }, 'said clearly, it is the person\'s word');
-  assert.deepEqual(await hear(faint, { answer: 'Erika Mustermann.', live: false }), { text: 'Erika Mustermann.', asked: 1 }, 'a dictation keeps its rule: the person reads it before it is sent');
 });
 
 test('the call page uploads no take without speech, even when its voice detector took it for a line', async () => {
