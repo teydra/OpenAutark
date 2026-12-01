@@ -5,7 +5,7 @@
 // Android phone here to re-check the wording on (README.md, "Beim Release").
 import { appUrl, release, site } from '../config.mjs';
 
-const { files, app } = release;
+const { files, app, macDownload } = release;
 const quarantine = `xattr -dr com.apple.quarantine "/Applications/${app.macBundle}"`;
 
 export const installSteps = {
@@ -18,7 +18,7 @@ export const installSteps = {
     <p><strong>If Windows blocks installation:</strong> stop and contact us. Smart App Control usually lets signed files through, but that is no promise. Do not turn off Smart App Control or other Windows protection to install this build. Organisation-managed PCs may require your IT administrator.</p>`,
   mac: () => `
     <ol>
-      <li><strong>Download</strong> the ZIP and open it. Drag the app into <em>Applications</em>${release.renamed ? '' : `. It appears as <em>${app.name}</em>, the working name, until the rename release`}.</li>
+      <li><strong>Download</strong> the ${macDownload.label} and open it. Drag the app into <em>Applications</em>${release.renamed ? '' : `. It appears as <em>${app.name}</em>, the working name, until the rename release`}.${macDownload.file === files.macZip ? '' : ' Eject the DMG and open the app from <em>Applications</em>, not from the DMG window. If you chose the ZIP instead, open it and drag the app into <em>Applications</em> the same way.'}</li>
       <li><strong>Open it.</strong> macOS refuses the first time and says Apple could not check it for malware. Close that box with <em>Done</em>, not <em>Move to Trash</em>.</li>
       <li><strong>macOS 15 and newer:</strong> open <em>System Settings → Privacy &amp; Security</em>, scroll down to <em>Security</em>, choose <em>Open Anyway</em> next to the app’s name and confirm with your password or Touch ID. <strong>macOS 14 and older:</strong> Control-click the app in Applications, choose <em>Open</em>, then <em>Open</em> again.</li>
       <li><strong>If macOS says the app “is damaged”,</strong> or still will not open it, the cause is the quarantine mark macOS puts on downloaded files. Check the file first (below), then remove the mark in Terminal:

@@ -42,6 +42,12 @@ const NAMES = RENAMED ? {
   files: { windows: 'workforce-windows-x64.exe', macDmg: 'workforce-mac-universal.dmg', macZip: 'workforce-mac-universal.zip', linux: 'workforce-linux-x64.AppImage', android: 'autark-android.apk' },
 };
 
+// What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS;
+// /get/mac-zip is always the ZIP. Button, install steps, hash command and llms.txt follow this one value, and
+// release-check.mjs stops the build when worker/release-map.mjs does not match it.
+export const MAC_DOWNLOAD = 'zip';
+const macDownload = { zip: { label: 'ZIP', file: NAMES.files.macZip }, dmg: { label: 'DMG', file: NAMES.files.macDmg } }[MAC_DOWNLOAD];
+
 // Public release channel. Asset names carry no version, so
 // `/releases/latest/download/<file>` always serves the newest build.
 const { repo } = NAMES;
@@ -56,6 +62,7 @@ export const release = {
   historyApis: [`https://api.github.com/repos/${repo}/releases`],
   asset: (file) => `https://github.com/${repo}/releases/latest/download/${file}`,
   files: NAMES.files,
+  macDownload,
   // What the installed app is called on the person's PC. The data folder follows the product name;
   // the workspace folder and workforce.db keep their names across the rename (apps/desktop keep list).
   app: {
@@ -101,7 +108,7 @@ export const release = {
 // `file` is the release asset behind the button; the iPhone has none (the web app at /app/, added to the Home Screen).
 export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
-  { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: 'Universal · Apple silicon + Intel · ZIP', file: NAMES.files.macZip, alt: { label: 'ZIP', file: NAMES.files.macZip },
+  { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: `Universal · Apple silicon + Intel · ${macDownload.label}`, file: macDownload.file, alt: { label: 'ZIP', file: NAMES.files.macZip },
     // The preview label belongs to the macOS platform, not to a particular release.
     versionLabel: 'macOS preview', versionNote: 'Not notarized: on the first start, open System Settings › Privacy & Security › Open Anyway.' },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · AppImage', file: NAMES.files.linux },

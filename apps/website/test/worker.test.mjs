@@ -68,10 +68,18 @@ test('every object of the release sits under its own version prefix, and the che
 
 test('the checked-in release has a SHA-256 for each served installer and valid aliases', () => {
   assert.doesNotThrow(() => validateRelease(rel));
-  for (const id of ['windows', 'mac', 'linux', 'android', 'android-full']) {
+  for (const id of ['windows', 'mac', 'mac-zip', 'linux', 'android', 'android-full']) {
     const invalid = { ...sums };
     delete invalid[map[id].name];
     assert.throws(() => validateRelease({ ...rel, sums: invalid }), /SHA-256/);
   }
-  assert.throws(() => validateRelease(rel, { ...map, 'mac-zip': { ...map.mac, key: 'older/' + map.mac.name } }), /aliases differ/);
+  assert.throws(() => validateRelease(rel, { ...map, 'android-lite': { ...map.android, key: 'older/' + map.android.name } }), /aliases differ/);
+  // /get/mac serves the file config.mjs names; /get/mac-zip always the ZIP. As one file they must be the same object.
+  const { macDownload, files } = release;
+  assert.equal(map.mac.name, macDownload.file);
+  assert.equal(map['mac-zip'].name, files.macZip);
+  const other = macDownload.file === files.macZip ? files.macDmg : files.macZip;
+  assert.throws(() => validateRelease(rel, { ...map, mac: { ...map.mac, key: 'v/' + other, name: other } }), /release entry: mac /);
+  assert.throws(() => validateRelease(rel, { ...map, 'mac-zip': { ...map['mac-zip'], key: 'v/' + files.macDmg, name: files.macDmg } }), /release entry: mac-zip /);
+  if (macDownload.file === files.macZip) assert.throws(() => validateRelease(rel, { ...map, 'mac-zip': { ...map.mac, key: 'older/' + map.mac.name } }), /aliases differ/);
 });

@@ -27,7 +27,7 @@ const facts = {
     needs: ['macOS on Apple silicon or Intel.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.'],
     // Shown only on this page, not in install.mjs: /access shares that file and stays unchanged.
     after: 'After setup, macOS asks <em>Allow “Autark” to find devices on local networks?</em> Choose <em>Allow</em>: that is how Autark finds your phone and your other PCs in the same network. If you choose <em>Don’t Allow</em>, they still connect through the meeting server, only slower.',
-    check: `shasum -a 256 ${files.macZip}`,
+    check: `shasum -a 256 ${release.macDownload.file}`,
     update: 'The app is built to replace itself at an update where macOS allows it; that path has not run on a real Mac yet, and otherwise the update icon leads to the download.',
   },
   linux: {
@@ -79,7 +79,7 @@ function fileFacts(p, rel) {
     ${rel.sums?.[p.file] ? `<div><dt>SHA-256</dt><dd><code class="plat-hash">${esc(rel.sums[p.file])}</code></dd></div>` : ''}
   </dl>
   ${p.versionNote ? `<p class="small" style="margin:12px 0 0"><strong>${esc(p.versionNote)}</strong></p>` : ''}
-  ${p.id === 'linux' ? '' : `<p class="small muted" style="margin:14px 0 0">The button downloads <code>${esc(p.file)}</code>${p.id === 'mac' ? '. A DMG of the same app comes back later.' : ` ${p.id === 'windows' ? 'directly ' : ''}from this site.${rel.sums?.[p.file] ? ' Compare it with the SHA-256 above.' : ''}`}</p>`}`;
+  ${p.id === 'linux' ? '' : `<p class="small muted" style="margin:14px 0 0">The button downloads <code>${esc(p.file)}</code>${p.id === 'mac' ? (p.file === p.alt.file ? '. A DMG of the same app comes back later.' : `; the ZIP button downloads the same app as <code>${esc(p.alt.file)}</code>. Both files are listed in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>.`) : ` ${p.id === 'windows' ? 'directly ' : ''}from this site.${rel.sums?.[p.file] ? ' Compare it with the SHA-256 above.' : ''}`}</p>`}`;
 }
 
 function platformPage(p, rel) {

@@ -3,10 +3,10 @@ import { release } from './config.mjs';
 
 // Fail before writing anything if the R2 map and the facts that the site advertises diverge.
 export function validateRelease(rel, plan = map) {
-  const { files } = release;
+  const { files, macDownload } = release;
   for (const [id, file, facts] of [
     ['windows', files.windows, rel.windows],
-    ['mac', files.macZip, rel.mac],
+    ['mac', macDownload.file, rel.mac],
     ['mac-zip', files.macZip, rel.mac],
     ['linux', files.linux, rel.linux],
     ['android', files.android, rel.android],
@@ -23,7 +23,7 @@ export function validateRelease(rel, plan = map) {
   if (!sums?.key.endsWith('/SHA256SUMS.txt') || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
     throw new Error('Invalid website release entry: checksums');
   }
-  for (const [a, b] of [['mac', 'mac-zip'], ['android', 'android-lite']]) {
+  for (const [a, b] of [...(macDownload.file === files.macZip ? [['mac', 'mac-zip']] : []), ['android', 'android-lite']]) {
     if (plan[a].key !== plan[b].key || plan[a].bytes !== plan[b].bytes) throw new Error(`R2 aliases differ: ${a}, ${b}`);
   }
 }

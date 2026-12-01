@@ -10,7 +10,9 @@ export const subpages = platformPages;
 
 export default function downloadPage(rel) {
   const W = rel.windows;
-  const checksummed = [...platforms.filter((p) => p.file), { id: 'android', os: 'Android', file: release.files.androidFull }];
+  const mac = platforms.find((p) => p.id === 'mac');
+  const macZip = mac.file === mac.alt.file ? [] : [{ ...mac, os: 'macOS (ZIP)', file: mac.alt.file }];
+  const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : [p])), { id: 'android', os: 'Android', file: release.files.androidFull }];
   const { files, app } = release;
   const stable = downloads.map((d) => ({ ...d, url: `${site.url}/${d.path}` }));
   const short = {

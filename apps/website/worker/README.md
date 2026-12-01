@@ -28,8 +28,11 @@ change the website version until the reviewed files are in the live R2 bucket.
    objects, their filenames, byte lengths and their SHA-256 values. Keep the
    prior prefix for rollback. Never use a GitHub latest lookup in the build.
 2. Update `worker/release-map.mjs`, `src/config.mjs` (platform versions, dates,
-   sizes and names), and `src/data/release-sums.json` together. Keep the Mac ZIP
-   alias and Lite Android alias unless intentionally changing those routes.
+   sizes and names), and `src/data/release-sums.json` together. Keep the Lite
+   Android alias unless intentionally changing that route. `MAC_DOWNLOAD` in
+   `src/config.mjs` says what `/get/mac` serves: set `dmg` only after the
+   published DMG passed its check on macOS. `/get/mac-zip` always stays the ZIP,
+   and every served file has its line in the checksums.
 3. Add the reviewed release entry to `src/data/release-history.json` (changelog,
    RSS, and optionally `llms-full.txt`). Only the current release should use
    the stable download links; make older release entries plain labels.

@@ -306,7 +306,14 @@ test('platform download buttons point to the site worker, not a GitHub file', ()
   for (const id of ['windows', 'mac', 'linux', 'android']) {
     assert.ok(pages['download/' + id].includes(`href="${site.url}/get/${id}" data-dl="${id}"`), id);
   }
-  assert.match(pages['download/mac'], /The button downloads <code>autark-mac-universal\.zip<\/code>/);
+  const mac = pages['download/mac'];
+  const { file, label } = release.macDownload;
+  assert.ok(mac.includes(`The button downloads <code>${file}</code>`));
+  assert.ok(mac.includes(`shasum -a 256 ${file}`) && installSteps.mac().includes(`the ${label} and open it`), 'hash command and steps name the file /get/mac serves');
+  assert.equal(downloads.find((d) => d.id === 'mac').file, file);
+  assert.equal(downloads.find((d) => d.id === 'mac-zip').file, release.files.macZip, '/get/mac-zip is always the ZIP');
+  assert.equal(mac.includes('A DMG of the same app comes back later'), label === 'ZIP');
+  assert.equal(installSteps.mac().includes('Eject the DMG'), label === 'DMG');
 });
 
 test('macOS: no computer use claim until it has run on a real Mac; /access keeps its warning', async () => {
