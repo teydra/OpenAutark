@@ -24,6 +24,8 @@
 // (replayed); a dictation take's mixed source: page → app mix.start {id}, mix.stop {id}; app → page mix.started, mix.pcm,
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
 // UPDATE: app → page update.idle {id}; page → app update.idle {id, ready}, a fresh readiness reply before a silent update.
+// CLIP 01.12.2026: page → app clip {id} (the clipboard's picture, read at a tap), app → page clip {id, name, mime, data} or
+// {id, problem}; 'status' says clip:true (pwa/clip-picture.ts).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface
