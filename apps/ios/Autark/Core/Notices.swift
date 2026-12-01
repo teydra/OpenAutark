@@ -150,7 +150,7 @@ public enum NoticePlan {
         if let clear = payload.clear, !clear.isEmpty { return [.close(tag: clear)] }
         if DueNotice.isDue(payload) {
             var due = payload
-            if due.url == nil { due.url = "/#/day" }
+            if due.url == nil { due.url = "/#/tasks" } // as sw-notify.ts: My day is gone since 0.3.21
             let grouped = DueNotice.group(due, open: open.filter { $0.tag == DueNotice.tag }.flatMap { $0.due?.items ?? [] }, now: now)
             return [.show(content(grouped.payload, open: open, due: grouped.data)), .closeLater(tag: DueNotice.tag, stamp: grouped.data.stamp, afterMs: DueNotice.showMs)]
         }
@@ -215,8 +215,14 @@ public enum NoticeAsk {
 
 /// A route of a notice's `url` ("/#/chat/<id>") as the hash the page routes to – the same step the PC's worker takes on a tap
 /// (`new URL(hash, home).hash`); nil when the url has no hash route or anything that could leave the page.
+/// "#/day" (My day, gone since 0.3.21) from a notice an older version left on screen opens Tasks, as PhoneRoutes.migrate on Android.
 public enum NoticeRoute {
     public static func hash(of url: String?) -> String? {
+        guard let hash = checked(url) else { return nil }
+        return hash == "#/day" ? "#/tasks" : hash
+    }
+
+    private static func checked(_ url: String?) -> String? {
         guard let url = url, let at = url.firstIndex(of: "#") else { return nil }
         let hash = String(url[at...])
         guard hash.count >= 2, hash.count <= 200, hash.hasPrefix("#/") else { return nil }
