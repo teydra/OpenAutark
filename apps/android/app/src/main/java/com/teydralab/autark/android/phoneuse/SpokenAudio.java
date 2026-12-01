@@ -150,6 +150,14 @@ final class SpokenAudio {
         return params;
     }
 
+    /** voice.transcribe's params for a line of a call: `live`, so the PC takes it only when it holds speech (01.12.2026:
+     *  silence and noise are never the person's words) and hears it at once, without a second model. */
+    static Map<String, Object> callLine(String fileId, String language, String chatId) {
+        Map<String, Object> params = transcribe(fileId, language, null, chatId);
+        params.put("live", true);
+        return params;
+    }
+
     /** The text of voice.transcribe's answer ({text, …}); "" when there is none. */
     static String text(Object answer) {
         if (!(answer instanceof Map)) return "";
