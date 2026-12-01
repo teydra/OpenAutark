@@ -11,6 +11,8 @@
 // layer of the phone's Back (back-layers.ts), which closes it first.
 // FCMX3SKZ (phone: closing the plan details took the profile menu with it, Settings out of reach): a popover whose
 // anchor sits inside another one lies over it; while it is open, a press outside, Escape and Back are its alone.
+// task_saz6j2ds (phone: a tap beside the profile sheet also switched the company or opened the chat beneath): a touch or
+// pen press outside closes the top popover and its tap ends there (endTapHere); a mouse's press outside works as before.
 // 20.11.2026: a menu row may carry its own ⋯ (MenuItem.more) in a reserved slot at its end – shown on hover or keyboard
 // focus, always on touch; the arrows keep moving between the rows, Tab reaches it.
 // Owns: placement, dismissal, menu keyboard navigation. Never: holds business logic.
@@ -43,6 +45,30 @@ export interface PopoverProps {
 
 /** The anchors of the open popovers. */
 const openAnchors: HTMLElement[] = [];
+
+/** How long after the press that closed a popover its tap may still send its click. */
+const TAP_END_MS = 800;
+const TAP_EVENTS = ['mousedown', 'mouseup', 'click'] as const;
+
+/**
+ * task_saz6j2ds (phone): a tap beside an open sheet closes the top one and ends there – its emulated mouse events and its
+ * click never reach what lies beneath (a company row, a chat). A mouse's press is left as it was (the PC). The next press,
+ * the click or TAP_END_MS end it.
+ */
+function endTapHere(): void {
+  const since = Date.now();
+  const swallow = (event: Event) => {
+    if (Date.now() - since > TAP_END_MS) { done(); return; } // a late event belongs to something else (no timer: no polling here)
+    event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation?.();
+    if (event.type === 'click') done();
+  };
+  const done = () => {
+    for (const type of TAP_EVENTS) document.removeEventListener(type, swallow, true);
+    document.removeEventListener('pointerdown', done, true);
+  };
+  for (const type of TAP_EVENTS) document.addEventListener(type, swallow, true);
+  document.addEventListener('pointerdown', done, true); // added while this press runs: only the next one ends it
+}
 
 /** Whether another popover is open over `element`: its anchor sits inside it. */
 const covered = (element: Node | null): boolean => openAnchors.some((anchor) => element?.contains(anchor));
@@ -103,6 +129,7 @@ export function Popover(props: PopoverProps) {
       const target = event.target as Node;
       if (ref.current?.contains(target) || props.anchor?.contains(target)) return;
       if ((target as Partial<Element>).closest?.('[data-keeps-popovers]') || covered(ref.current)) return;
+      if (event.pointerType !== 'mouse') endTapHere();
       props.onClose();
     };
     const layerOf = (node: Element | null | undefined) => node?.closest('dialog[open]') ?? null;

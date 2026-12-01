@@ -64,7 +64,7 @@ const bundle = await build({
   }],
 });
 
-interface Fired { type: string; target: Node; key?: string; stopped?: boolean; preventDefault(): void; stopPropagation(): void }
+interface Fired { type: string; target: Node; key?: string; pointerType?: string; stopped?: boolean; preventDefault(): void; stopPropagation(): void }
 type Handler = { type: string; run: (event: Fired) => void; capture: boolean };
 
 /** As much of the DOM as Preact and these three components touch. */
@@ -140,7 +140,7 @@ function open(mobile: boolean) {
   page.usage.value = ['work', 'home', 'hello', 'fritz1', 'fritz2'].map((name, i) => ({ accountId: name, provider: 'claude', label: name, name, active: i === 0, weeklyRemainingPercent: 80 - i * 10 }));
   const root = body.appendChild(new Node('div'));
 
-  const fire = (target: Node, type: string, init: { key?: string } = {}) => {
+  const fire = (target: Node, type: string, init: { key?: string; pointerType?: string } = {}) => {
     const event: Fired = { type, target, ...init, preventDefault() {}, stopPropagation() { event.stopped = true; } };
     const up: Node[] = [];
     for (let node: Node | null = target; node; node = node.parentNode) up.push(node);
@@ -225,6 +225,65 @@ test('phone: "Settings" opens the settings, also after a badge\'s details were o
   tap(settings);
   assert.deepEqual([...page.went], ['settings']);
   assert.deepEqual(sheets(), []);
+});
+
+// task_saz6j2ds: a tap beside an open sheet switched the company or opened the chat beneath it.
+/** A row beneath the sheets that records what reaches it, and a finger's whole tap (press, emulated mouse, click). */
+function beneath(body: Node, fire: ReturnType<typeof open>['fire']) {
+  const row = body.appendChild(new Node('div'));
+  const got: string[] = [];
+  for (const type of ['mousedown', 'click']) row.addEventListener(type, () => got.push(type));
+  const tapWith = (pointerType: string) => () => { for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) fire(row, type, { pointerType }); };
+  return { node: row, got, finger: tapWith('touch'), mouse: tapWith('mouse') };
+}
+
+test('phone: a tap beside the open sheet only closes it – the row beneath gets nothing; the next tap reaches it', async () => {
+  const { sheets, fire, body } = profileOpen();
+  await settle(5);
+  const row = beneath(body, fire);
+  row.finger();
+  assert.deepEqual(sheets(), []);
+  assert.deepEqual(row.got, [], 'the tap ended at the sheet');
+  row.finger();
+  assert.deepEqual(row.got, ['mousedown', 'click'], 'the next tap reaches the row');
+});
+
+test('phone: with the details over the profile sheet each tap beside closes only the top one', async () => {
+  const { sheets, badge, tap, fire, body } = profileOpen();
+  await settle(5);
+  tap(badge('fritz1'));
+  await settle(5);
+  assert.deepEqual(sheets(), ['Profile', 'fritz1']);
+  const row = beneath(body, fire);
+  row.finger();
+  assert.deepEqual([sheets(), row.got], [['Profile'], []], 'first tap: the details go');
+  await settle(5);
+  row.finger();
+  assert.deepEqual([sheets(), row.got], [[], []], 'second tap: the profile sheet goes');
+  row.finger();
+  assert.deepEqual(row.got, ['mousedown', 'click'], 'third tap: the row');
+});
+
+test('phone: a press that never becomes a click (a scroll) leaves no trap – the tap after it works', async () => {
+  const { sheets, fire, body } = profileOpen();
+  await settle(5);
+  const row = beneath(body, fire);
+  fire(row.node, 'pointerdown', { pointerType: 'touch' }); // the finger scrolls: no click follows
+  assert.deepEqual(sheets(), []);
+  row.finger();
+  assert.deepEqual(row.got, ['mousedown', 'click']);
+});
+
+test('PC with a mouse: a click beside the open menu closes it and still reaches what it was on', async () => {
+  const { page, sheets, fire, body, root, tap, mount } = open(false);
+  mount(page.ProfileButton);
+  tap(root.byClass('profile-button')[0]!);
+  await settle(5);
+  assert.equal(sheets().length, 1);
+  const row = beneath(body, fire);
+  row.mouse();
+  assert.deepEqual(sheets(), []);
+  assert.deepEqual(row.got, ['mousedown', 'click'], 'as before on the PC');
 });
 
 test('PC with a mouse: hovering a rail badge still shows its details and leaving hides them; a click pins them', async () => {
