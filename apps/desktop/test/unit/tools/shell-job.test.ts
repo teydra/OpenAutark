@@ -41,7 +41,7 @@ for (const end of ['timeout', 'cancel', 'control EOF'] as const) {
   test(`a Windows Job reaps root, child and grandchild on ${end}`, WIN, async (t) => {
     assert.ok(shellJobBroker(), 'CI must exercise the compiled job wrapper, not the compatibility fallback');
     const dir = mkdtempSync(path.join(os.tmpdir(), 'autark-shell job-'));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
     const ready = path.join(dir, 'ready.json');
     const script = path.join(dir, 'tree.cjs');
     writeFileSync(script, `
@@ -140,7 +140,7 @@ test('a redirected Start-Process child survives a successful shell exit', WIN, a
   t.after(async () => {
     writeFileSync(stopFile, 'stop');
     if (pid !== undefined) await until(() => !alive(pid!) || undefined, 'detached fixture did not stop');
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   writeFileSync(script, [
     "const fs = require('node:fs');",
