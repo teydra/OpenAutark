@@ -41,6 +41,11 @@ the runtime at a turn's start; any write meanwhile drops that read and the trim 
 "ledger trim deferred"). Cold turns after an hour's rest, a window overflow and an engine switch still read
 synchronously. No schema change, nothing to repair.
 
+Calls and dictation: a WAV recording without recognisable speech is checked before any recognizer hears it, so silence
+and short noise such as rustling or knocks no longer become the person's words. Tonal or long loud noise can still get
+through, and a very short whisper can be left out. Compressed audio, Android's own dictation and tasks made only from a
+recording are not covered. The Android bubble needs the new app for its call lines. Nothing to repair.
+
 ## 0.3.26
 
 Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held
