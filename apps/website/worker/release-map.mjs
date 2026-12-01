@@ -1,42 +1,42 @@
-// Reviewed download mapping for v0.3.25.
+// Reviewed download mapping for v0.3.26.
 export default {
   "windows": {
-    "key": "v0.3.25/autark-windows-x64.exe",
+    "key": "v0.3.26/autark-windows-x64.exe",
     "name": "autark-windows-x64.exe",
-    "bytes": 145500344
+    "bytes": 145549712
   },
   "mac": {
-    "key": "v0.3.25/autark-mac-universal.zip",
+    "key": "v0.3.26/autark-mac-universal.zip",
     "name": "autark-mac-universal.zip",
-    "bytes": 272254284
+    "bytes": 272312874
   },
   "mac-zip": {
-    "key": "v0.3.25/autark-mac-universal.zip",
+    "key": "v0.3.26/autark-mac-universal.zip",
     "name": "autark-mac-universal.zip",
-    "bytes": 272254284
+    "bytes": 272312874
   },
   "linux": {
-    "key": "v0.3.25/autark-linux-x64.AppImage",
+    "key": "v0.3.26/autark-linux-x64.AppImage",
     "name": "autark-linux-x64.AppImage",
-    "bytes": 153171336
+    "bytes": 153229045
   },
   "android": {
-    "key": "v0.3.25/autark-android-lite.apk",
+    "key": "v0.3.26/autark-android-lite.apk",
     "name": "autark-android-lite.apk",
-    "bytes": 14066778
+    "bytes": 14107594
   },
   "android-lite": {
-    "key": "v0.3.25/autark-android-lite.apk",
+    "key": "v0.3.26/autark-android-lite.apk",
     "name": "autark-android-lite.apk",
-    "bytes": 14066778
+    "bytes": 14107594
   },
   "android-full": {
-    "key": "v0.3.25/autark-android.apk",
+    "key": "v0.3.26/autark-android.apk",
     "name": "autark-android.apk",
-    "bytes": 14066970
+    "bytes": 14107594
   },
   "checksums": {
-    "key": "v0.3.25/SHA256SUMS.txt",
+    "key": "v0.3.26/SHA256SUMS.txt",
     "name": "SHA256SUMS.txt",
     "bytes": 447
   }

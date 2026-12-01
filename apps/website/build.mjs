@@ -123,7 +123,10 @@ await out('site.webmanifest', JSON.stringify({
 }, null, 2));
 
 // ── 5. crawlers: robots, sitemap, llms.txt, llms-full.txt, facts.json ──
-const lastModified = { access: '2026-12-01', download: '2026-12-01', privacy: '2026-12-01', terms: '2026-12-01' };
+// Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
+const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
+  ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
+const lastModified = { privacy: '2026-12-01', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
 const aiBots = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'meta-externalagent', 'Amazonbot', 'DuckAssistBot', 'MistralAI-User'];
 await out('robots.txt', `# ${site.name} — every page is public and may be read, indexed and quoted,\n# by search engines and by AI assistants alike. Facts for AI readers: /llms.txt\n\nUser-agent: *\nAllow: /\n\n${aiBots.map((b) => `User-agent: ${b}\nAllow: /`).join('\n\n')}\n\nSitemap: ${site.url}/sitemap.xml\n`);
 const prio = { '': '1.0', download: '0.9', product: '0.9', 'how-it-works': '0.8', access: '0.8', faq: '0.8', compare: '0.7', changelog: '0.6', about: '0.6', brand: '0.4' };
@@ -132,6 +135,13 @@ await out('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns=
 
 const W = rel.windows;
 const statusLine = (f) => `- **${f.title}** (${STATUS[f.status].label}): ${f.text}`;
+// A status is explained only while it can apply: "next" appears again as soon as a capability carries it.
+const statusLabels = Object.fromEntries(Object.entries(STATUS).filter(([id]) => id !== 'next' || allFeatures.some((f) => f.status === id)));
+const statusNote = [
+  '"Available" = in the current public release',
+  statusLabels.next && '"Next release" = built in development, not released yet',
+  '"Planned" = not built',
+].filter(Boolean).join('; ');
 const llms = `# ${site.name}
 
 > ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode (preselected) agents work with the user's rights and text steers them; in Secure mode the app asks before every shell command, declined steps are not executed, and the app refuses stored cards and its spending tools; a purchase or post clicked on a website is not stopped by code. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone web app join the same company. Made by ${maker.company} (${maker.location}). Formerly called "Proactive Agent Workforce".
@@ -144,7 +154,7 @@ Key facts:
 - Access: two modes, chosen on the first start and changeable in Settings › Security. Trust AI (preselected): agents work with the user's rights; agreements the user writes steer them, and three switches (spending, messages to other people, publishing) can make the app ask before its own tools take such a step, but not before clicks on a website. Secure: the app asks the user before every shell command, and before operating apps or the phone, messages, posts, sign-ins and changes to its setup, and a declined step is not executed ("BLOCKED – not executed"). In Secure mode the app refuses stored cards and its spending tools, and its own window, its security settings and the Windows lock screen stay closed; a purchase or post clicked on a website is not stopped by code. The web is open by default in Secure mode, and an allowed command is not checked for what it touches. Details: ${site.url}/access/
 - Secrets are used by ID (secret://...); values stay out of prompts and known values are masked in output.
 - Provider sign-in only through the official CLIs; the Autark app does not read, copy or forward provider tokens. An agent with full access could still open those folders.
-- Status labels on this site: "Available" = in the current public release; "Next release" = built in development, not released yet; "Planned" = not built.
+- Status labels on this site: ${statusNote}.
 - Source code: public under Apache-2.0 at ${release.repoUrl}. ${site.name} is open source.
 
 ## Pages
@@ -198,7 +208,7 @@ await out('facts.json', JSON.stringify({
   price: { app: 'free', account: 'none', aiUsage: 'billed by your own AI providers' },
   platforms: {
     windows: { ...rel.windows, page: `${site.url}/download/windows/`, status: 'current', signed: 'Authenticode, Open Source Developer Meral Anna Hees', arch: 'x64' },
-    macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'ad hoc, not notarized', arch: 'universal', computerControl: false, selfUpdate: 'built, never run on a real Mac' },
+    macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'ad hoc, not notarized', arch: 'universal', computerControl: true, selfUpdate: 'built, never run on a real Mac' },
     linux: { ...rel.linux, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
     android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'by the PC Remote ID through the meeting server, end-to-end encrypted' },
     iphone: { page: `${site.url}/download/iphone/`, app: `${appUrl}/`, status: 'web app on the Home Screen, shows the user\'s PC interface', minIos: 17, appStore: false, phoneControl: false, connects: 'by the PC Remote ID through the meeting server, end-to-end encrypted' },
@@ -219,7 +229,7 @@ await out('facts.json', JSON.stringify({
   privacy: { dataLocation: 'user\'s own computer', vendorServersHoldData: false, meetingServer: 'run by Teydra Lab, connects devices, end-to-end encrypted, replaceable', analytics: false, appReadsProviderTokens: false, connectedCalendars: "read and stored only on the user's PC (entries 7 days back to 60 days ahead, sign-ins encrypted); never on Teydra Lab servers; what an agent reads goes to the user's AI provider; Remove deletes them", policy: `${site.url}/privacy/`, terms: `${site.url}/terms/` },
   openSource: true,
   license: 'Apache-2.0',
-  statusLabels: STATUS,
+  statusLabels,
   capabilities: allFeatures.map(({ id, title, status, text, groupTitle }) => ({ id, group: groupTitle, title, status, text })),
   faq,
   updated: rel.windows.date,

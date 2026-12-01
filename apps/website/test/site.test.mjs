@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -206,6 +206,34 @@ test('the build ships the app with its shell, worker and icons; the app path all
   assert.ok(rest && new RegExp(`^${rest.source}$`).test(`${BASE}download/`) && !new RegExp(`^${rest.source}$`).test(`${APP_BASE}shell.js`));
   assert.ok(vercel.headers.some((h) => h.source.startsWith(`${APP_BASE}(`) && h.headers.some((x) => x.key === 'Cache-Control' && x.value === 'no-cache')));
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
+});
+
+// A version switch once left the version beside the home button and on /compare/ behind: every built text names the
+// current version only; older ones live in the changelog and in the release list of llms-full.txt.
+test('after a version switch the built site names the previous release only in its history, and links only the newest files', () => {
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, stdio: 'pipe' });
+  const history = JSON.parse(readFileSync(join(root, 'src/data/release-history.json'), 'utf8'));
+  const [current, previous] = history;
+  for (const os of ['windows', 'mac', 'linux', 'android']) assert.equal(release.fallback[os].version, current.version, os);
+  assert.ok(current.assets.every((a) => a.href?.startsWith('/get/')), 'the newest entry links the stable download addresses');
+  assert.ok(history.slice(1).every((r) => (r.assets || []).every((a) => !a.href?.startsWith('/get/'))), 'older entries are plain labels');
+  const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
+  const texts = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => /\.(html|txt|json|webmanifest)$/.test(f));
+  assert.ok(texts.length > 20);
+  for (const f of texts) {
+    let t = readFileSync(join(root, 'dist', f), 'utf8');
+    assert.ok(!/next[ _-]release/i.test(t), `${f}: nothing is announced as "next release"`);
+    if (f.replaceAll('\\', '/').includes('changelog/')) continue;
+    t = t.replaceAll(`- v${previous.version} (${previous.llms?.date}): ${previous.llms?.url}`, '');
+    assert.ok(!t.includes(previous.version), `${f}: still names ${previous.version}`);
+  }
+  const page = (p) => readFileSync(join(siteDir, p, 'index.html'), 'utf8');
+  assert.ok(page('').includes(`>v${current.version} · `), 'version beside the home button');
+  assert.ok(page('compare').includes(`data-rel="windows-v">${current.version}<`), 'version on /compare/');
+  const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
+  assert.equal(facts.platforms.macos.computerControl, true, 'agrees with the capability text about mouse and keyboard on macOS');
+  assert.deepEqual(Object.keys(facts.statusLabels), ['available', 'planned']);
+  assert.ok(facts.capabilities.every((c) => facts.statusLabels[c.status]), 'every status in use is explained');
 });
 
 test('download overview lists every platform page', () => {

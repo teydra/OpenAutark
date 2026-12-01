@@ -1,10 +1,10 @@
 [
   {
-    "tag": "v0.3.25",
-    "version": "0.3.25",
+    "tag": "v0.3.26",
+    "version": "0.3.26",
     "date": "2026-12-01",
-    "title": "Version 0.3.25",
-    "summary": "<p>Autark 0.3.25 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Chat messages: when text an agent wrote during a turn comes back from the model only as a summary, the agent is told to write the missing message again. Nothing is posted from a summary.</li><li>A turn that was cut off or did not finish keeps its delivery notes for the next turn, so the agent learns that a message did not go out.</li><li>Secrets: a short value such as a CVC or PIN is now masked only where it stands as the value of its label. Numbers near it, as in a numbered list, stay readable.</li><li>Android: when the connection to a PC keeps dropping, the phone keeps its pause after signing in again instead of reloading the page again and again.</li></ul><p>Platforms</p><ul><li>Windows 0.3.25 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). If Windows shows a blue box, choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.25 (universal ZIP), signed ad hoc and not notarized: the first start needs “Open Anyway” (older macOS: right-click, Open). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.25 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer.</li><li>Android 0.3.25 (Lite and full APK, versionCode 28), same signer as 0.3.24.</li></ul>",
+    "title": "Version 0.3.26",
+    "summary": "<p>Autark 0.3.26 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held along the path and wheel turns as a series of impulses. Settings › General › Pointer speed sets the tempo; unset, browsers run at 1.0 and computer use at 0.5.</li><li>Side browser: an action batch starts no new step after 35 s and reports which steps ran; once a submit step ran in a batch that stopped later, its effect is reported as unknown, not failed, so nothing is sent twice.</li><li>Android: “Forget this phone” removes the company from the phone, asks its PC to take the phone’s token back and clears the page storage; it finishes at the next start if the app ended half way.</li><li>Android: a download that broke off resumes where it stopped; a file that cannot be saved says so.</li><li>Android: narrow screens (about 270 px) show the pairing, update and feedback-video lines whole; the bubble shows which chat a line goes to, and the phone-use bar is readable and honest about “Offline”.</li><li>Android updates: from 0.3.26 on, later Android updates can install without a dialog while the app is idle. The update from 0.3.25 to 0.3.26 itself may still show Android’s install dialog.</li></ul><p>Known issue</p><ul><li>Android: after <em>Forget</em>, the app may say \"Your PC did not confirm it\" although the PC removed the phone; fixed in 0.3.27. If the PC was off or unreachable, the message is right: remove the phone there (Settings › Devices).</li></ul><p>Platforms</p><ul><li>Windows 0.3.26 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). If Windows shows a blue box, choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.26 (universal ZIP), signed ad hoc and not notarized: the first start needs “Open Anyway” (older macOS: right-click, Open). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.26 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer.</li><li>Android 0.3.26 (Lite and full APK, versionCode 29), same signer as 0.3.25.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 146 MB",
@@ -29,6 +29,43 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.26",
+      "link": "https://openautark.com/changelog/#v0.3.26",
+      "published": "2026-12-01T11:24:52+00:00",
+      "description": "Autark 0.3.26 for Windows, macOS, Linux and Android: the pointer moves like a hand by default, a broken-off Android download resumes, “Forget this phone” on Android, and later Android updates can install without a dialog while the app is idle. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-01",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.25",
+    "version": "0.3.25",
+    "date": "2026-12-01",
+    "title": "Version 0.3.25",
+    "summary": "<p>Autark 0.3.25 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Chat messages: when text an agent wrote during a turn comes back from the model only as a summary, the agent is told to write the missing message again. Nothing is posted from a summary.</li><li>A turn that was cut off or did not finish keeps its delivery notes for the next turn, so the agent learns that a message did not go out.</li><li>Secrets: a short value such as a CVC or PIN is now masked only where it stands as the value of its label. Numbers near it, as in a numbered list, stay readable.</li><li>Android: when the connection to a PC keeps dropping, the phone keeps its pause after signing in again instead of reloading the page again and again.</li></ul><p>Platforms</p><ul><li>Windows 0.3.25 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). If Windows shows a blue box, choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.25 (universal ZIP), signed ad hoc and not notarized: the first start needs “Open Anyway” (older macOS: right-click, Open). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.25 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer.</li><li>Android 0.3.25 (Lite and full APK, versionCode 28), same signer as 0.3.24.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 146 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 13 MB"
+      },
+      {
+        "label": "autark-android.apk · 13 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {

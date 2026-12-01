@@ -58,6 +58,14 @@ test('local mock: if-range validators do not splice two different releases', asy
   assert.deepEqual(calls, [['rel/t.AppImage', { range: { offset: 0, length: 5 } }], ['rel/t.AppImage']]);
 });
 
+test('every object of the release sits under its own version prefix, and the checksum file has the mapped size', () => {
+  const prefix = `v${release.fallback.windows.version}/`;
+  for (const [id, { key, name }] of Object.entries(map)) assert.equal(key, prefix + name, id);
+  // The SHA256SUMS.txt in R2 is one "<sha>  <name>\n" line per served installer, in the order of release-sums.json.
+  const text = Object.entries(sums).map(([name, sha]) => `${sha}  ${name}\n`).join('');
+  assert.equal(map.checksums.bytes, Buffer.byteLength(text));
+});
+
 test('the checked-in release has a SHA-256 for each served installer and valid aliases', () => {
   assert.doesNotThrow(() => validateRelease(rel));
   for (const id of ['windows', 'mac', 'linux', 'android', 'android-full']) {
