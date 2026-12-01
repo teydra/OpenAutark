@@ -50,7 +50,7 @@ test('the speed factor reaches the planners: 0.5 takes about half the time of 1,
   assert.ok(Math.abs(unset / normal - 0.5) < 0.1, `computer use's default is 0.5 of the recorded hand (${Math.round(unset)} / ${Math.round(normal)})`);
   const drag = (pace: number) => average(() => dragPath(undefined, from, to, 'human', { pace }).ms);
   assert.ok(drag(0.5) < drag(1) * 0.75, 'a drag follows the pace too');
-  assert.equal(resolvePace('computer', undefined, 9), 4, 'an out-of-range setting is clamped, never NaN');
+  assert.equal(resolvePace('computer', 9), 4, 'an out-of-range setting is clamped, never NaN');
 });
 
 test('pointer.pace: stored between 0.25 and 4, refused outside, cleared with null; absent = each way\'s default', () => {

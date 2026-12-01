@@ -227,6 +227,23 @@ test('drag: the dwell before the press differs from run to run', async () => {
   assert.ok(dwells.size > 3, `12 drags between the same two elements dwelled ${[...dwells].join(', ')} ms`);
 });
 
+test('click: the same start and target take another way, dwell and hold every time', async () => {
+  const ways = new Set<string>(), dwells = new Set<number>(), holds = new Set<number>();
+  for (let run = 0; run < 20; run += 1) {
+    const { driver, dbg } = setup();
+    await driver.call({ action: 'snapshot', agent });
+    dbg.calls = [];
+    await driver.call({ action: 'act', agent, steps: [{ action: 'click', ref: 's24' }] });
+    const events = mouse(dbg);
+    const press = events.findIndex((call) => call.params.type === 'mousePressed');
+    ways.add(JSON.stringify(events.slice(0, press).map((call) => [call.params.x, call.params.y])));
+    dwells.add(events[press]!.at - events[press - 1]!.at);
+    holds.add(events[press + 1]!.at - events[press]!.at);
+  }
+  assert.ok(ways.size >= 15, `20 clicks took ${ways.size} different ways`);
+  assert.ok(dwells.size > 5 && holds.size > 5, `dwell ${dwells.size}, hold ${holds.size} different values`);
+});
+
 test('the call is checked: drag needs a place to let go, and the to-fields belong to drag only', () => {
   const base = { action: 'act', agent };
   assert.ok('call' in checkCall({ ...base, steps: [{ action: 'drag', ref: 's20', toRef: 's24' }] }));
