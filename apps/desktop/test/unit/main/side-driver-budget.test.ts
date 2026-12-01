@@ -94,3 +94,19 @@ test('the whole way: main stops the batch, the runtime tells the agent how many 
   const sentLast = await batch.run({ where: 'global', steps: twenty.map((step, i) => (i === 19 ? { ...step, submit: true } : step)) }, t.ctx);
   assert.deepEqual(sentLast.effect, { status: 'failed' }, 'step 20 never started');
 });
+
+test('a started submit that runs out of time after its first click is not journaled as failed', async () => {
+  const { driver, dbg, clock } = setup();
+  const { browser } = scriptBrowser();
+  const until = clock.now + 200;
+  dbg.handlers['Input.dispatchMouseEvent'] = (params) => {
+    if (params.type === 'mousePressed') clock.now = until;
+    return {};
+  };
+  const ctx = toolCtx({ side: async (call: SideBrowserCall) => driver.call({ ...call, until }) });
+  const act = browserTools(browser).find((entry) => entry.name === 'browser.act')!;
+  const out = await act.run({ where: 'global', motion: 'instant', action: 'double_click', x: 50, y: 50, submit: true }, ctx.ctx);
+  assert.equal(presses(dbg).length, 1, 'the first click can already have an outside effect');
+  assert.equal(out.isError, true, 'the step did not finish');
+  assert.deepEqual(out.effect, { status: 'unknown' });
+});

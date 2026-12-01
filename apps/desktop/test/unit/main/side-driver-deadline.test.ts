@@ -49,7 +49,7 @@ function keyboardOnly(s: Setup, ms: number): void {
   s.dbg.handlers['Input.dispatchKeyEvent'] = () => { s.clock.now += ms; return {}; };
 }
 
-test('(a) 20,000 typed characters stop before the runtime gives up, and the answer says how many stay typed', async (t) => {
+test('(a) 20,000 typed characters stop before the runtime gives up, and the answer says how many were sent', async (t) => {
   const s = setup();
   keyboardOnly(s, 6);
   const value = 'abcdefghij'.repeat(2000);
@@ -64,7 +64,7 @@ test('(a) 20,000 typed characters stop before the runtime gives up, and the answ
   assert.ok(downs.length > 1000 && downs.length < 20_000, `a part was typed (${downs.length})`);
   assert.equal(downs.map((call) => call.params.key).join(''), value.slice(0, downs.length), 'the first N characters, in order');
   assert.deepEqual([out.ok, out.done], [false, 0]);
-  assert.equal(out.error, `The time for one call was up after ${downs.length} of 20000 characters; those stay typed. Send only the rest, from character ${downs.length + 1} on.`);
+  assert.equal(out.error, `The time for one call was up after sending ${downs.length} of 20000 characters. Verify what the page took before sending any more; the next unsent character is ${downs.length + 1}.`);
   assert.doesNotMatch(out.error!, /abcdefghij/, 'the typed text (it may be a secret) is not repeated');
 });
 
@@ -110,6 +110,34 @@ test('(b) the limit passes while a drag holds the button: no further move, let g
   assert.deepEqual([releases[0]!.params.x, releases[0]!.params.y], [press!.params.x, press!.params.y], 'where the pointer was');
   assert.equal(out.ok, false);
   assert.match(out.error!, /^The drag broke off, so it was let go early at 140,116 – something may have been dropped there\. Take a snapshot first\./);
+});
+
+test('(b) the limit passes during node resolution: do not scroll an element into view', async () => {
+  const s = setup();
+  const resolve = s.dbg.handlers['DOM.resolveNode']!;
+  s.dbg.handlers['DOM.resolveNode'] = (params) => { s.clock.now += 50; return resolve(params); };
+  const out = await s.driver.call({ action: 'act', agent, until: s.start + 20, steps: [{ action: 'scroll_into_view', ref: 's20' }] });
+  assert.equal(out.ok, false);
+  assert.equal(s.dbg.named('DOM.scrollIntoViewIfNeeded').length, 0);
+});
+
+test('(b) an expired scroll command does not start a fallback scroll', async () => {
+  const s = setup();
+  s.dbg.handlers['DOM.scrollIntoViewIfNeeded'] = () => { s.clock.now += 50; throw new Error('test scroll failed'); };
+  const out = await s.driver.call({ action: 'act', agent, until: s.start + 20, steps: [{ action: 'scroll_into_view', ref: 's20' }] });
+  assert.equal(out.ok, false);
+  assert.equal(s.dbg.named('DOM.scrollIntoViewIfNeeded').length, 1);
+  assert.ok(!s.dbg.named('Runtime.callFunctionOn').some((call) => String(call.params.functionDeclaration).includes('el.scrollIntoView')));
+});
+
+test('(b) a shortcut spanning the deadline releases its modifier without sending the main key', async () => {
+  const s = setup();
+  const until = s.start + 20;
+  s.dbg.handlers['Input.dispatchKeyEvent'] = () => { s.clock.now += 50; return {}; };
+  const out = await s.driver.call({ action: 'act', agent, until, steps: [{ action: 'press', key: 'Control+A' }] });
+  assert.equal(out.ok, false);
+  assert.deepEqual(s.dbg.named('Input.dispatchKeyEvent').map((call) => [call.params.key, call.params.type, call.at < until]),
+    [['Control', 'rawKeyDown', true], ['Control', 'keyUp', false]]);
 });
 
 test('(b) the runtime tells main until when it waits – for an act only', async () => {

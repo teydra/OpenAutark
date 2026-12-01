@@ -165,6 +165,7 @@ test('drag: the person on the way to the start – nothing is pressed', async ()
   onMouse(dbg, (_sent, all) => { if (all.length === 2) dbg.report(personMove); });
   const out = await driver.call({ action: 'act', agent, steps: [{ action: 'drag', ref: 's20', toRef: 's24' }] });
   assert.deepEqual([out.ok, out.personActive], [false, true]);
+  assert.equal(dbg.named('Input.dispatchMouseEvent').length, 2, 'the remaining approach moves give way, not just the press');
   assert.match(out.error ?? '', /on the way to the drag start, so nothing was pressed/);
   assert.ok(mouse(dbg).every((call) => call.params.type === 'mouseMoved' && call.params.buttons === 0));
 });

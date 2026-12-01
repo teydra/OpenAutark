@@ -346,6 +346,7 @@ export class SideDriver {
     };
     const steps = call.steps!;
     let done = 0;
+    let partial = false;
     let failure: SideError | undefined;
     let timeUp = false;
     try {
@@ -355,7 +356,10 @@ export class SideDriver {
         if (this.now() >= until || (done > 0 && this.now() - started >= SIDE_ACT_BUDGET_MS)) { timeUp = true; break; }
         if (tab.personActive(PERSON_PRIORITY_MS)) { failure = new SideError(BUSY, { personActive: true }); break; }
         await tab.refreshHidden(); // preserve payment data in frames before a step can remove or navigate them
+        if (this.now() >= until) { timeUp = true; break; }
+        if (tab.personActive(PERSON_PRIORITY_MS)) { failure = new SideError(BUSY, { personActive: true }); break; }
         try { await runStep(ctx, step); } catch (error) {
+          partial = true; // the failed step began: it may already have had a visible or outside effect
           const why = tab.hidden.redact(error instanceof Error ? error.message : String(error)).slice(0, 200);
           failure = error instanceof SideError ? new SideError(why, error) : new SideError(`Step ${done + 1} (${step.action}) failed: ${why}`);
           break;
@@ -368,7 +372,7 @@ export class SideDriver {
     if (failure && done > 0 && !/^Step \d/.test(failure.message)) failure = new SideError(`Step ${done + 1} (${steps[done]!.action}): ${failure.message}`, failure);
     const result: SideBrowserResult = {
       ok: !failure && !timeUp, ...this.where(tab), done, ...(failure ? { error: failure.message } : {}), ...(failure?.personActive ? { personActive: true } : {}),
-      ...(timeUp ? { error: timeUpText(done, steps.length), timeUp: true } : {}),
+      ...(timeUp ? { error: timeUpText(done, steps.length), timeUp: true } : {}), ...(partial ? { partial: true } : {}),
     };
     // A page dialog blocks the page: it is the change (the page itself cannot be read until it is answered).
     if (tab.dialog) { result.changes = `Dialog: ${tab.dialog.type} ${JSON.stringify(tab.hidden.redact(tab.dialog.message))} – press Enter to accept or Escape to dismiss it.`; return result; }
