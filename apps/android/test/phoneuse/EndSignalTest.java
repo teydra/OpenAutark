@@ -47,7 +47,7 @@ public final class EndSignalTest {
         check("No connection to your PC – the AI can't do anything right now".equals(EndSignal.lost(false, " ")), "English lost line without a name");
         check(!bubble.contains("setAlpha(0.85f)") && bubble.contains("background.setColor(Color.rgb(32, 36, 34));") && !bubble.contains("Color.argb(235"), "opaque bubble");
         check(bubble.contains("if (lost) set(EndSignal.lost(german, by), \"Pause\");"), "the active line says the link is gone");
-        check(bubble.contains("void active() { main.post(() -> { lost = false;"), "a step means the link is there");
+        check(!bubble.substring(bubble.indexOf("void active()"), bubble.indexOf("void held()")).contains("lost = false"), "a redraw (including the end of an old step) must not clear the socket loss");
         String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
         String closed = link.substring(link.indexOf("@Override public void closed(String reason)"));
         check(closed.contains("service.link(deviceId, false)"), "the socket's end tells the bubble");
