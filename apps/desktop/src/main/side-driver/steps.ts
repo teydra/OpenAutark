@@ -89,7 +89,7 @@ async function mouse(ctx: StepContext, params: Record<string, unknown>): Promise
 async function moveTo(ctx: StepContext, to: Point, size: number, action: PointerAction, ref?: string): Promise<void> {
   let from: Point | undefined = ctx.tab.cursors.get(ctx.agentId);
   if (!from) { const view = await viewport(ctx); from = { x: view.width * 0.62, y: view.height * 0.58 }; } // a first move comes from inside the page
-  const path = planMotion(from, to, { style: ctx.style, targetSize: Math.max(4, size), ...(ctx.style === 'human' ? { pace: resolvePace('side-browser', ctx.pace) } : {}) });
+  const path = planMotion(from, to, { style: ctx.style, targetSize: Math.max(4, size), seed: freshSeed(from, to), ...(ctx.style === 'human' ? { pace: resolvePace('side-browser', ctx.pace) } : {}) });
   ctx.moved(path, action, ref);
   const start = ctx.now();
   // The moves go out without waiting for each answer: Chromium answers a mouseMoved only after the page handles it on
@@ -136,12 +136,12 @@ async function target(ctx: StepContext, step: SideActStep, action: PointerAction
 }
 
 async function click(ctx: StepContext, point: Point, button: 'left' | 'right', count: 1 | 2): Promise<void> {
-  const dwell = dwellMs(ctx.style, Math.round(point.x + point.y));
+  const dwell = dwellMs(ctx.style, freshSeed(undefined, point));
   if (dwell) await ctx.sleep(dwell);
   const buttons = button === 'left' ? 1 : 2;
   for (let n = 1; n <= count; n += 1) {
     await mouse(ctx, { type: 'mousePressed', x: point.x, y: point.y, button, buttons, clickCount: n });
-    const hold = pressMs(ctx.style, Math.round(point.x * 3 + point.y + n));
+    const hold = pressMs(ctx.style, freshSeed(undefined, point));
     if (hold) await ctx.sleep(hold);
     await mouse(ctx, { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: n });
     if (n < count && ctx.style !== 'instant') await ctx.sleep(60);

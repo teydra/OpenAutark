@@ -55,15 +55,14 @@ test('edge cases: no distance, a tiny move, unknown start, bad pace and size nev
   assert.throws(() => planMotion(from, { x: NaN, y: 0 }, { style: 'human' }), RangeError);
 });
 
-test('pace defaults: side browser and agent browser 1.0, computer 0.5; call beats setting beats default; junk falls back', () => {
+test('pace defaults: side browser and agent browser 1.0, computer 0.5; a given pace beats the default; junk falls back', () => {
   assert.equal(DEFAULT_PACE['side-browser'], 1);
   assert.equal(DEFAULT_PACE['agent-browser'], 1);
   assert.equal(DEFAULT_PACE.computer, 0.5);
   assert.equal(resolvePace('computer'), 0.5);
-  assert.equal(resolvePace('computer', undefined, 0.7), 0.7);
-  assert.equal(resolvePace('computer', 2, 0.7), 2);
-  assert.equal(resolvePace('side-browser', 'fast', NaN), 1);
-  assert.equal(resolvePace('side-browser', 0, -3), 1);
+  assert.equal(resolvePace('computer', 0.7), 0.7);
+  assert.equal(resolvePace.length, 2, 'one pace comes in: the setting – there is no second source');
+  for (const junk of ['fast', NaN, 0, -3, Infinity, null]) assert.equal(resolvePace('side-browser', junk), 1, String(junk));
   assert.equal(resolvePace('computer', 0.01), 0.25);
   assert.equal(resolvePace('computer', 99), 4);
 });
