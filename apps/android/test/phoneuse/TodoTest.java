@@ -256,8 +256,8 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("deliver(link, text, post, requiredPicture(picture), choice, wasLocked, to)")
-                && button.contains("deliver(link, text, quick, requiredPicture(picture), choice, wasLocked, to)")
+        check(button.contains("deliver(link, text, post, requiredPicture(picture), choice, wasLocked, epoch)")
+                && button.contains("deliver(link, text, quick, requiredPicture(picture), choice, wasLocked, epoch)")
                 && button.contains("Nicht gesendet – kein Screenshot möglich."));
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
@@ -274,18 +274,16 @@ public final class TodoTest {
         check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
-        check(button.contains("String[] chat = deliver(link, text, post, requiredPicture(picture), choice, wasLocked, to);") && button.contains("BubbleChat.send(target[0], body, attachments, from.clientId(), false)"));
-        // task_cxs4s3pt: the bubble never makes a to-do – no tasks.quickCreate; task_244tjyzf: the line goes to the chat the head names (BubbleTargetTest), no other is guessed
-        check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
-        // chats.list only feeds the quick area (BubbleQuick) and the head's chooser the person taps (task_244tjyzf), never a send
-        String sendPath = button.substring(button.indexOf("private String[] deliver("), button.indexOf("private List<String[]> upload("));
-        check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
+        String sendPath = button.substring(button.indexOf("private void deliver("), button.indexOf("private String[] chatTarget("));
+        check(sendPath.indexOf("BubbleTask.PREPARE") < sendPath.indexOf("upload(link,") && sendPath.contains("BubbleTask.POST"));
+        check(!sendPath.contains("messages.send") && !sendPath.contains("chats.") && !sendPath.contains("ui.state"));
+        check(button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
                 && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\""));
         String target = button.substring(button.indexOf("private String[] chatTarget("), button.indexOf("private List<String[]> upload("));
         check(!target.contains("\"ui.state\"") && target.contains("answer(link, \"chats.get\"") && target.contains("throw new Failed(") && target.contains("Nicht gesendet – der Chat oben"));
         String route = button.substring(button.indexOf("private String[] route("), button.indexOf("private void keepSaid("));
         check(route.contains("chatTarget(link, to)") && route.contains("BubbleChat.send(target[0], \"\", shots, post.clientId(), true)") && !route.contains("deliver("));
-        check(button.contains("sentTo(chat)") && button.contains("BubbleChat.shotName(attachments.size() + 1)"));
+        check(button.contains("sentTask()") && button.contains("BubbleChat.shotName(attachments.size() + 1)"));
         check(button.contains("HOLD_MS = 350") && button.contains("if (held) { holdRelease(); return true; }")); // the hold is the quick task
         // the only strings kept: the profile's language tag and the PC it came from (a value read from the PC belongs to that PC), and
         // (task_244tjyzf) the recipient's chat id and title per company – never the person's words
@@ -302,7 +300,7 @@ public final class TodoTest {
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text);"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(words, link, picture, to);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(words, link, picture);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("{ languageFor = null; dropDictation(); remove(); }") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
@@ -310,7 +308,7 @@ public final class TodoTest {
         check(button.contains("UseLink.linked() != null && !place.getBoolean(HIDDEN, false)"));
         // 20.11.: a dead socket carried six recordings for 14 hours - ping before sending, drop it and connect anew, keep the draft, send again with the same id
         check(button.contains("if (!reachable(link)) throw new Unreachable(") && button.contains("link.alive(Resend.PING_MS)") && button.contains("link.reconnect();"));
-        check(button.contains("catch (Unreachable error) {") && button.contains("waitForPc(text, link)") && button.contains("Nicht gesendet – dein PC ist nicht erreichbar.") && button.contains("Not sent – your PC is not reachable."));
+        check(button.contains("catch (Unreachable error) {") && button.contains("waitForPc(text, link)") && button.contains("Nicht gesendet – Autark ist nicht erreichbar.") && button.contains("Not sent – Autark is not reachable."));
         // no automatic retry: the link address does not name the PC (same origin, other PC behind the company proxy)
         check(!button.contains("resendNow") && !button.contains("resend.") && !button.contains("postDelayed(resend"));
         check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && button.contains("link.reconnect();") && button.contains("private boolean reachable(UseLink link) throws InterruptedException {"));
@@ -335,7 +333,7 @@ public final class TodoTest {
         check(first.equals(again) && first.length() == "bubble:".length() + 36);
         // the id is dropped only when the task came back (draftSent), never in the failure branches of submit()
         int fail = button.indexOf("catch (Unreachable error) {");
-        String failures = button.substring(fail, button.indexOf("private String[] deliver(") > fail ? button.indexOf("private String[] deliver(") : fail + 600);
+        String failures = button.substring(fail, button.indexOf("private void deliver(") > fail ? button.indexOf("private void deliver(") : fail + 600);
         check(!failures.contains("post.clear()") && !failures.contains("clientId = null") && button.indexOf("post.clear();") > 0);
         check(link.contains("boolean alive(long ms)") && link.contains("void reconnect()") && link.contains("ws.close();"));
         check(!button.contains("PhoneRoutes.call(") && !button.contains("PhoneRoutes.task(") && button.contains("calling = new BubbleCall(")); // the call stays in the bubble; only the quick area opens the app
@@ -530,9 +528,11 @@ public final class TodoTest {
                 && button.contains("keyguard.isKeyguardLocked()") && button.contains("!power.isInteractive()") && button.contains("registerOnSharedPreferenceChangeListener(lockChoice)")
                 && button.contains("unregisterReceiver(lockChanged)") && button.contains("unregisterOnSharedPreferenceChangeListener(lockChoice)"));
         // the note: decided when the person sends (panel and hold), put into the body only through BubbleLock
-        String deliver = button.substring(button.indexOf("private String[] deliver("), button.indexOf("private String[] chatTarget("));
-        check(deliver.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && deliver.contains("BubbleLock.body(text, BubbleLock.noted(choice, wasLocked))")
-                && deliver.indexOf("BubbleLock.shows(") < deliver.indexOf("chatTarget(link, to)"));
+        String deliver = button.substring(button.indexOf("private void deliver("), button.indexOf("private String[] chatTarget("));
+        check(deliver.contains("if (!BubbleLock.shows(choice, wasLocked, epoch)") && deliver.contains("BubbleLock.noted(choice, wasLocked, epoch)")
+                && deliver.indexOf("BubbleLock.shows(") < deliver.indexOf("BubbleTask.PREPARE"));
+        check(button.contains("FLAG_KEEP_SCREEN_ON") && button.contains("MotionEvent.ACTION_CANCEL")
+                && button.contains("dictation != null && !transcribing"));
         check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 3 + 1); // submit, the hold and openRoute
         String call = button.substring(button.indexOf("private void call()"), button.indexOf("private String[] route("));
         check(call.indexOf("BubbleLock.calls(lockChoiceNow(), locked())") >= 0 && call.indexOf("BubbleLock.calls(") < call.indexOf("new BubbleCall("));

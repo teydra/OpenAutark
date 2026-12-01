@@ -7,6 +7,8 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { QUICK_TARGET_KINDS, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
+import { prepareTaskLine } from '../../../shared/text/task-line.ts';
+import { dayZone } from '../../day/clock.ts';
 import { quickCreate } from '../../tasks/quick.ts';
 import { input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -23,6 +25,13 @@ function targetOf(o: Obj): QuickTaskTarget | undefined {
 }
 
 export function register(table: HandlerTable): void {
+  // A native client has no copy of the Tasks page's parser. Preparing has no write or wake side effects.
+  table.add('tasks.prepareLine', (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['text']);
+    const line = optText(o, 'text', { max: 8000, multiline: true, allowEmpty: true }) ?? '';
+    return prepareTaskLine(line, ctx.services.clock.now(), dayZone(ctx.services));
+  }, TODO);
   table.add('tasks.quickCreate', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['text', 'attachments', 'at', 'minutes', 'quest', 'private', 'clientId', 'target', 'priority', 'spaceId']);
