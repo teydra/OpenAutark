@@ -18,7 +18,7 @@ const connection: Account = {
 };
 const services = (decision: string, models: string[] = [], list: Account[] = [connection]) => ({
   accounts: { list: () => list, apiKey: async () => 'sk-test' },
-  settings: { get: () => ({ routing: { decision }, providers: { typesafe: { models } } }) },
+  settings: { get: () => ({ routing: { decision, allowPaidFallback: true }, providers: { typesafe: { models } } }) },
 }) as never;
 
 test('the wire shape of each question', () => {
@@ -86,9 +86,9 @@ test('a failing connection rests while the next backend answers; a stopped calle
 
 test('accounts.try on a decision connection: one real question', async () => {
   const good = (async () => new Response(JSON.stringify({ answers: { q: { noul: 0.99 } } }))) as unknown as typeof fetch;
-  const result = await tryDecisionConnection(services('typesafe:jev'), connection, good);
+  const result = await tryDecisionConnection(services('typesafe:jev'), connection, good, { allowPaid: true });
   assert.deepEqual([result.ok, result.ok && result.model], [true, 'typesafe:jev']);
-  assert.match((await tryDecisionConnection(services('auto'), connection, good) as { message: string }).message, /no model yet/);
+  assert.match((await tryDecisionConnection(services('auto'), connection, good, { allowPaid: true }) as { message: string }).message, /no model yet/);
   const odd = (async () => new Response('{}')) as unknown as typeof fetch;
-  assert.deepEqual(await tryDecisionConnection(services('typesafe:jev'), connection, odd), { ok: false, reason: 'error', message: 'TypeSafe answered, but not with what the decision protocol describes.' });
+  assert.deepEqual(await tryDecisionConnection(services('typesafe:jev'), connection, odd, { allowPaid: true }), { ok: false, reason: 'error', message: 'TypeSafe answered, but not with what the decision protocol describes.' });
 });

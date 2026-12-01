@@ -136,7 +136,7 @@ function setup() {
   } as unknown as Engine;
   const models = new Map<string, ModelInfo>([['codex:sol', model('codex:sol', 'frontier', 'GPT Sol')]]);
   const route: RouteDecision = { modelId: 'codex:sol', engine: 'codex', accountId: 'acc_codex', effort: 'medium', category: 'chat', reason: 'test', by: 'rules', alternatives: [] };
-  const acc = account('acc_codex', 'codex');
+  const acc = account('acc_codex', 'codex', { limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: f.clock.now() } });
   const modes = new Map([[GENERAL_MODE.key, GENERAL_MODE], [COMPUTER_MODE.key, COMPUTER_MODE]]);
   Object.assign(f.services, {
     modes: { get: (key: string) => { const mode = modes.get(key); if (!mode) throw new Error(`unknown mode ${key}`); return mode; }, list: () => [...modes.values()] },
