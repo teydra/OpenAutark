@@ -89,7 +89,7 @@ export interface EventMap {
    *  shows its own call notice from calls.live; the Android app shows an incoming call notice, and the same kind with
    *  `call.until` already past ends that notice wherever the ring was answered, declined or missed).
    *  `toast` (C3): the runtime's decision for the in-window toast (the chat's notification level); absent from older runtimes. */
-  'notify': { kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean; call?: { id: string; until: number } };
+  'notify': { kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean; call?: { id: string; until: number; external?: true } };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;
   /** 21.10. 17:09: the person's emergency stop of all agent work on this PC and its Resume (topic: system). */

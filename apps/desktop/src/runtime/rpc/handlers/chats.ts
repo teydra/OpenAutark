@@ -15,6 +15,7 @@
 // handle (secrets/text-capture.ts addKeysSaved).
 // Never: business logic – it delegates to the chat service, dispatcher, wake queue and scheduler.
 
+import { mayDisplayRingWhy, withoutRingWhy } from '../scopes.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
@@ -252,7 +253,8 @@ export function register(table: HandlerTable): void {
     return ctx.services.chats.search(query, { conversationId, limit: optNum(o, 'limit', { min: 1, max: 100 }) ?? 30 })
       .map(({ message, snippet }) => {
       if (!titles.has(message.conversationId)) titles.set(message.conversationId, chatTitleFor(ctx.services, message.conversationId, HUMAN_ID)); // K2: as the owner sees it
-      return { message, conversationTitle: titles.get(message.conversationId)!, snippet };
+      const visible = mayDisplayRingWhy(ctx.scope) ? message : withoutRingWhy(message);
+      return { message: visible, conversationTitle: titles.get(message.conversationId)!, snippet: visible === message ? snippet : visible.body };
     });
   }, CHAT);
 
@@ -261,9 +263,10 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     chatOrThrow(ctx.services, conversationId);
-    return ctx.services.chats.messages(conversationId, {
+    const messages = ctx.services.chats.messages(conversationId, {
       beforeSeq: optNum(o, 'beforeSeq', { min: 0 }), limit: optNum(o, 'limit', { min: 1, max: 200 }) ?? 60,
     });
+    return mayDisplayRingWhy(ctx.scope) ? messages : messages.map(withoutRingWhy);
   }, CHAT);
   addKeysSaved(table, 'messages.send', (params, ctx) => {
     const o = input(params);

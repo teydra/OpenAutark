@@ -190,8 +190,9 @@ export class CallTalker {
     if (!speaker || active.length < 2 || !callId) return { agentId: speaker };
     const inCall = [speaker, ...(record?.agents ?? []).filter((id) => id !== speaker)].flatMap((id) => active.filter((agent) => agent.id === id));
     const ringBy = active.find((agent) => agent.id === record?.ring?.by)?.name;
-    const from = record?.ring?.from; // Punkt 7: rung from outside – the prompt quotes its words as outside data
-    return { agentId: speaker, team: { callId, inCall, listening: active.filter((agent) => !inCall.includes(agent)), why: record?.ring?.why, ...(ringBy ? { ringBy } : {}), ...(from ? { from } : {}) } };
+    const ring = record?.ring;
+    const origin = ring?.from ? { external: true as const } : { why: ring?.why, ...(ringBy ? { ringBy } : {}) };
+    return { agentId: speaker, team: { callId, inCall, listening: active.filter((agent) => !inCall.includes(agent)), ...origin } };
   }
 
   /** The chat's agents that are in it now, the ones at work first. */

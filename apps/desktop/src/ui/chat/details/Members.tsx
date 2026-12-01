@@ -76,7 +76,7 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
 async function switchCalls(chat: ConversationSummary, memberId: string, name: string, allow: boolean, done: () => void): Promise<void> {
   if (allow && !(await confirm({
     title: `Let ${name} ring you?`,
-    body: `${name} can then ring you on all your devices from outside, in the voice of this chat's agent – at most once every 5 minutes, 3 times an hour and 10 a day, and not for an hour after you decline. It gets no other rights. You can switch it off here at any time.`,
+    body: `${name} can then ring you on all your devices from outside, in the voice of this chat's agent. All external systems in this chat share one limit: at most once every 5 minutes, 3 times an hour and 10 a day, and no external calls for an hour after you decline. It gets no other rights. You can switch it off here at any time.`,
     confirmLabel: 'Allow calls',
   }))) return;
   try {

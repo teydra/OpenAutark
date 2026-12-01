@@ -12,9 +12,9 @@
 //  * calls.ring {conversationId, why} – an external variant only (an owner session hears that agents ring with chat.call):
 //    the connector rings the person in its own chat through calls/ring.ts, in the voice of the chat's agent (voiceAgent,
 //    else its lead, else its first agent). The row carries ring.from; `why` (≤ 200 characters, one line, control characters,
-//    quotes, brackets and angle brackets made plain) is shown with the connector's name and reaches agents only quoted as
-//    outside data (shared/model/call.ts outsideFrame). A call that already rings or runs in the chat is answered with it
-//    (`already`), not rung again and not counted. Limits per connector, read from the chat's call rows (they hold across a
+//    quotes, brackets and angle brackets made plain) is display-only, marked as external text. A call that already rings
+//    or runs in the chat is answered with it (`already`), not rung again and not counted. Limits apply across all connectors
+//    of the chat, read from its external call rows (they hold across a
 //    restart): RING_LIMITS – 5 minutes between rings, 3 an hour, 10 a day, and none for an hour after the person declined
 //    one; past a limit it answers rate_limited with retryAfterMs. The answer names the call and until when it rings – not
 //    how many devices the person has.
@@ -40,7 +40,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Against ringing on and on: per connector, counted from its call rows in the chat. */
+/** Against ringing on and on: across all connectors of the chat, counted from its external call rows. */
 export const RING_LIMITS = { why: 200, gapMs: 5 * MINUTE, perHour: 3, perDay: 10, afterDeclineMs: HOUR } as const;
 
 type ExternalScope = Extract<ClientScope, { kind: 'external' }>;
@@ -129,14 +129,14 @@ export function externalCallers(s: Services, conversationId: string): string[] {
   return [...out].filter((memberId) => s.chats.members(conversationId).some((member) => member.memberId === memberId && member.leftAt === undefined));
 }
 
-/** Throws rate_limited when this connector rang too often or too soon (RING_LIMITS), from its call rows in the chat. */
-function checkRings(s: Services, scope: ExternalScope): void {
+/** Throws rate_limited when the chat received too many (or too recent) external rings, regardless of connector. */
+function checkRings(s: Services, conversationId: string): void {
   const now = s.clock.now();
   const rows = s.db.all<{ created_at: number; declined: number | null }>(
     `SELECT created_at, json_extract(meta, '$.call.ring.declined.at') AS declined FROM messages
-     WHERE conversation_id = ? AND kind = 'status' AND created_at > ? AND json_extract(meta, '$.call.ring.from.memberId') = ?
+     WHERE conversation_id = ? AND kind = 'status' AND created_at > ? AND json_extract(meta, '$.call.ring.from.memberId') IS NOT NULL
      ORDER BY created_at ASC`,
-    [scope.conversationId, now - DAY, scope.memberId],
+    [conversationId, now - DAY],
   );
   const declined = rows.map((row) => Number(row.declined ?? 0)).filter((at) => at > now - RING_LIMITS.afterDeclineMs);
   if (declined.length) throw rateLimited('The person declined the last call; no call from outside for an hour after that.', Math.max(...declined) + RING_LIMITS.afterDeclineMs - now);
@@ -176,7 +176,7 @@ export async function ringFromOutside(params: unknown, ctx: Pick<HandlerContext,
   if (!rings) throw new WorkforceError('unavailable', 'Calls are not available in this runtime.');
   const running = rings.current(conversationId);
   if (running) return { ok: true, already: running.state, callId: running.callId };
-  checkRings(s, scope);
+  checkRings(s, conversationId);
   const agentId = carrier(s, conversationId);
   if (!agentId) throw new WorkforceError('conflict', 'No agent in this chat can carry the call.', { details: { conversationId } });
   const rung = await rings.ring({ conversationId, agentId, why, from: { memberId: scope.memberId, name: externalAgentName(scope.memberId) } });

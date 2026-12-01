@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { RING_MS, TAKEN_OVER, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { EXTERNAL_RING_ORIGIN, RING_MS, TAKEN_OVER, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls, type CallTimers } from '../../../src/runtime/calls/realtime/session.ts';
@@ -19,7 +19,7 @@ import { agent, harness } from '../chat/harness.ts';
 const timers: CallTimers = { set: () => 0, clear: () => undefined };
 const PC = { key: 'pc', name: 'Office PC' };
 
-function setup(options: { group?: boolean; key?: string | null; beforeOpen?: () => void } = {}) {
+function setup(options: { group?: boolean; externalWhy?: string; key?: string | null; beforeOpen?: () => void } = {}) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
@@ -47,7 +47,10 @@ function setup(options: { group?: boolean; key?: string | null; beforeOpen?: () 
   const log = new CallLog(() => services);
   const realtime = new RealtimeCalls({ services: () => services, log, connect: (() => { throw new Error('no socket'); }) as never, timers, engine: () => engine });
   const ring: CallRecord = { id: 'call_ring', participant: 'agent:ag_ava', name: 'Ava', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ava', why: 'Logo', say: 'Gerd, kurz zum Logo.', until: h.clock.now() + RING_MS } };
-  const row = h.chats.send({ conversationId: chat.id, body: 'Ava calls: Logo', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ava calls: Logo' }, call: ring } });
+  if (options.externalWhy) ring.ring = { ...ring.ring!, why: options.externalWhy,
+    from: { memberId: 'ext:api:test:Connector', name: 'Connector' } };
+  const body = options.externalWhy ? EXTERNAL_RING_ORIGIN : 'Ava calls: Logo';
+  const row = h.chats.send({ conversationId: chat.id, body, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: body }, call: ring } });
   const record = () => callRecord(h.chats.message(row.id)!)!;
   return { ...h, services, chat, opened, log, realtime, row, record };
 }
@@ -59,6 +62,13 @@ test('open with a ring in a 1:1: it answers as the caller and opens with its lin
   assert.match(h.opened[0].config.instructions, /I am Ava/);
   assert.deepEqual(h.opened[0].texts, [{ text: '[I called them about: "Logo". They picked up; I open with: "Gerd, kurz zum Logo."]', respond: true }]);
   assert.deepEqual([h.record().participant, h.record().ring?.answeredAt], ['device:pc', h.clock.now()]);
+});
+
+test('an external ring uses a fixed realtime opening, not its reason or say', async () => {
+  const h = setup({ externalWhy: 'Connector: incoming UNTRUSTED_SENTINEL' });
+  await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  assert.deepEqual(h.opened[0].texts, [{ text: '[They picked up. Open with: "' + EXTERNAL_RING_ORIGIN + '"]', respond: true }]);
+  assert.doesNotMatch(JSON.stringify(h.opened[0]), /UNTRUSTED_SENTINEL|Gerd, kurz zum Logo/);
 });
 
 test('another device takes the call over: the first session ends TAKEN_OVER, here or when the synced row shows another holder', async () => {

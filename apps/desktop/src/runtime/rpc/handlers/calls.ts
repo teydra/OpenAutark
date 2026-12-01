@@ -22,6 +22,7 @@ import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { callLogOf, realtimeOf, ringsOf } from '../../calls/wiring.ts';
 import { registerExternalRing } from '../../bridges/external-calls.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
+import { visibleLiveCalls } from '../scopes.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { bad, id, input, num, onlyKeys, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -95,7 +96,7 @@ export function register(table: HandlerTable): void {
   table.add('calls.live', (params, ctx) => {
     onlyKeys(input(params), []);
     callDevice(ctx); // the owner's PCs and paired devices; a person's calls come after B-080
-    return { calls: ringsOf(ctx.services)?.live() ?? [] };
+    return { calls: visibleLiveCalls(ctx.scope, ringsOf(ctx.services)?.live() ?? []) };
   }, CHAT);
   table.add('calls.turn', (params, ctx) => {
     const o = input(params);

@@ -57,19 +57,25 @@ test('an outside system rings the person over POST /rpc only with the person\'s 
   assert.ok(row, 'the ringing row in the chat');
   assert.deepEqual(row.meta.call.ring.from, { memberId, name: 'Monitoring' });
   assert.equal(row.meta.call.ring.why, 'Monitoring: Server down');
+  assert.equal(row.body, 'An external system connected to this chat requested this call.');
+  const scriptRows = await script.call('messages.list', { conversationId: chat.id, limit: 50 });
+  assert.doesNotMatch(JSON.stringify(scriptRows), /Server down/);
   const { calls } = await live.client.call('calls.live');
   assert.ok(calls.some((call) => call.callId === callId && call.state === 'ringing'), 'it rings now');
   console.log(`[e2e] rang from outside: ${row.body}`);
 
-  // 4. once at a time; a wrong token is not let in
-  const again = await post(live.port, token, 'calls.ring', { conversationId: chat.id, why: 'Server down again' });
+  const backup = await live.client.call('chats.connectExternal', { conversationId: chat.id, name: 'Backup' });
+  await live.client.call('chats.allowExternalCalls', { conversationId: chat.id, memberId: backup.memberId, allow: true });
+
+  // 4. once at a time across connectors; a wrong token is not let in
+  const again = await post(live.port, backup.token, 'calls.ring', { conversationId: chat.id, why: 'Server down again' });
   assert.deepEqual(again.body.result, { ok: true, already: 'ringing', callId });
   const wrong = await post(live.port, `${token.slice(0, -4)}AAAA`, 'calls.ring', { conversationId: chat.id, why: 'x' });
   assert.equal(wrong.status, 401);
 
   // 5. the person declines: no ring for an hour
   await live.client.call('calls.decline', { callId });
-  const quiet = await post(live.port, token, 'calls.ring', { conversationId: chat.id, why: 'Still down' });
+  const quiet = await post(live.port, backup.token, 'calls.ring', { conversationId: chat.id, why: 'Still down' });
   assert.equal(quiet.body.error?.code, 'rate_limited');
   assert.ok(quiet.body.error?.retryAfterMs > 50 * 60_000, `waits ${quiet.body.error?.retryAfterMs} ms`);
 

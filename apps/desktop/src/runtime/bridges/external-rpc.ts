@@ -19,7 +19,7 @@
 //    retryAfterMs); a new file is queued for the blob clean-up after a 30-minute hold, so one that
 //    no message uses goes again (files/cleanup.ts keeps every file something uses).
 //  * calls.ring (Punkt 7, bridges/external-calls.ts): rings the person in its chat – only after the person allowed this
-//    connector to (chats.allowExternalCalls), limited per connector.
+//    connector to (chats.allowExternalCalls), with a shared limit for all external connectors of the chat.
 // Every call checks again that the token is unrevoked and the member still in the chat.
 // Owns: those variants and their limits. Never: runs a person's handler for an external agent,
 // reads files, drafts or chat settings for it, or trusts sizes and types it sends.

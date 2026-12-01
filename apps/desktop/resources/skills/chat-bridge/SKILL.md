@@ -41,7 +41,7 @@ the fields and limits.
 - A system that should ring the person – an alarm, a monitor, a doorbell – rings with the same token:
   `calls.ring {conversationId, why}` over `POST /rpc`. It rings once the person switched calls on for that connector in
   Chat details › Members (their own step, so I tell them what it is for); until then it answers `not_allowed`. It rings
-  in the chat agent's voice, at most every 5 minutes, 3 times an hour and 10 a day, and rests an hour after a decline
+  in the chat agent's voice. All connectors in the chat share the limits: at most every 5 minutes, 3 times an hour and 10 a day, and no external rings for an hour after a decline
   (`rate_limited` with `retryAfterMs`).
 - When it works, I save what I learned as a skill of its own (`signal-bridge`, with the script beside it), so the next
   setup takes minutes. The WhatsApp skill shows the form.
