@@ -392,7 +392,11 @@ function keptByFit(
   const own = [...entries].reverse().filter((entry) => entry.kind !== 'message');
   const newestRun = own.find((entry) => entry.runId && entry.runId !== runId)?.runId;
   let pinned = new Set<string>();
-  try { pinned = new Set(ledger.items(agentId, conversationId, { since: entries[0]?.order ?? 0 }).filter((item) => item.pinnedUntil !== undefined).map((item) => item.itemId)); } catch { /* none known */ }
+  const since = entries[0]?.order ?? 0;
+  try {
+    pinned = new Set(ledger.pinnedIds?.(agentId, conversationId, since)
+      ?? ledger.items(agentId, conversationId, { since }).filter((item) => item.pinnedUntil !== undefined).map((item) => item.itemId));
+  } catch { /* none known */ }
   if (own[0]) pinned.add(own[0].itemId);
   return { ...(newestRun ? { newestRun } : {}), pinned };
 }

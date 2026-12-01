@@ -123,7 +123,7 @@ export function toolOutput(deps: OriginalDeps, item: JournalRow, max: number): O
 }
 
 /** At the model-facing boundary, use the journal name, never a human-readable title or excerpt. */
-export function withheldTool(deps: Pick<OriginalDeps, 'db'>, row: LedgerRow): { text: string; name?: string; reason: 'blocked' | 'unverified' } | undefined {
+export function withheldTool(deps: Pick<OriginalDeps, 'db'>, row: Pick<LedgerRow, 'kind' | 'ref' | 'run_id' | 'origin_engine'>): { text: string; name?: string; reason: 'blocked' | 'unverified' } | undefined {
   if (row.kind !== 'tool' && row.kind !== 'skill' && row.kind !== 'file') return undefined;
   const item = row.ref?.startsWith('item:') ? journalRow(deps.db, row.ref.slice(5)) : undefined;
   const result = item?.kind === 'tool_result' && item.run_id === row.run_id ? item : undefined;

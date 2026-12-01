@@ -38,6 +38,10 @@ export interface ContextLedger {
   record(agentId: string, conversationId: string, item: NewLedgerItem): LedgerItem;
   /** In order; `since`: items whose order is ≥ since (inclusive); `kinds`: only these. */
   items(agentId: string, conversationId: string, opts?: { since?: number; kinds?: LedgerKind[] }): LedgerItem[];
+  /** Mark ids named in the rebuild notice, newest first; hidden, unrestorable originals are not named. */
+  noticeMarks?(agentId: string, conversationId: string): Array<Pick<LedgerItem, 'itemId' | 'state'>>;
+  /** Active pins at or after the given order; no need to read the originals. */
+  pinnedIds?(agentId: string, conversationId: string, since: number): string[];
   /** Unknown ids are skipped; the subconscious never marks a pinned item; 'restore' pins for PIN_TURNS turns, or for good with keep (KEEP_PIN, within KEEP_TOKENS per agent and chat); keep: false ends a pin for good; a plain restore never shortens a longer pin. */
   mark(agentId: string, conversationId: string, marks: LedgerMark[]): void;
   /**

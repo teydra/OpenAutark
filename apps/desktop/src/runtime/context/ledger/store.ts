@@ -12,6 +12,7 @@
 
 import type { Db } from '../../db/database.ts';
 import { TRACE_CALL_PREFIX } from '../../../shared/model/subconscious.ts';
+import { CODE_EXEC, CODE_WAIT } from '../../engines/code-mode.ts';
 import { KIND_PREFIX, NESTED_CALL_PREFIX, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
 
 export interface LedgerRow {
@@ -87,6 +88,36 @@ export class LedgerStore {
       `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND "order" >= ?${kindFilter} ORDER BY "order"`,
       [agentId, conversationId, since ?? 0, ...(kinds?.length ? kinds : [])],
     );
+  }
+
+  /** Hidden rows cannot enter the view. Keep only the hidden Codex tool rows that could be the next script for a nested output. */
+  viewRows(agentId: string, conversationId: string): LedgerRow[] {
+    return this.db.all<LedgerRow>(
+      `SELECT ${COLUMNS} FROM context_items WHERE ${KEY}
+        AND (state <> 'hidden' OR CASE WHEN kind = 'tool' AND COALESCE(origin_engine, '') IN ('', 'codex') AND ref GLOB 'item:*'
+          THEN EXISTS (SELECT 1 FROM run_items WHERE id = substr(context_items.ref, 6) AND (name IN (?, ?) OR name IS NULL)) ELSE 0 END)
+        ORDER BY "order"`, [agentId, conversationId, CODE_EXEC, CODE_WAIT],
+    );
+  }
+
+  /** For the rebuild notice: only id/state, plus the provenance needed to exclude an unrestorable hidden tool. */
+  noticeRows(agentId: string, conversationId: string): Array<Pick<LedgerRow, 'item_id' | 'state' | 'kind' | 'ref' | 'run_id' | 'origin_engine'> & { result_name: string | null }> {
+    return this.db.all(
+      `SELECT item_id, state, kind, ref, run_id, origin_engine,
+         CASE WHEN state = 'hidden' AND kind IN ('tool', 'skill', 'file') AND ref GLOB 'item:*' THEN
+           (SELECT name FROM run_items WHERE id = substr(context_items.ref, 6) AND kind = 'tool_result' AND run_id = context_items.run_id)
+         END AS result_name
+       FROM context_items WHERE ${KEY} AND state <> 'keep' AND mark_reason IS NOT 'deleted by its author'
+         AND NOT (state = 'hidden' AND pruned_at IS NOT NULL) AND NOT ${NESTED}
+       ORDER BY "order" DESC`, [agentId, conversationId],
+    );
+  }
+
+  pinnedIds(agentId: string, conversationId: string, since: number, turns: number): string[] {
+    return this.db.all<{ item_id: string }>(
+      `SELECT item_id FROM context_items WHERE ${KEY} AND "order" >= ? AND pinned_until >= ?`,
+      [agentId, conversationId, since, turns],
+    ).map(({ item_id }) => item_id);
   }
 
   /** The agent's turns in the chat so far (distinct runs that captured items) – pins count in these. */

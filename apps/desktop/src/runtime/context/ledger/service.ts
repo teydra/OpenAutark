@@ -21,6 +21,7 @@
 // Never: posts, routes or rebuilds sessions itself; treats ledger text as instructions; lets a capture
 // failure reach the journal or the turn.
 
+import { legacyNativeShell } from '../../engines/rebuild-text.ts';
 import type { ContextLedger, LedgerRun, RebuildNeed, RuntimeServices } from '../../contracts.ts';
 import '../../contracts/ledger.ts';
 import {
@@ -132,6 +133,19 @@ export class ContextLedgerService implements ContextLedger {
     return this.store.rows(agentId, conversationId, opts.since, opts.kinds).map((row) => this.item(row, turns));
   }
 
+  /** A notice never reads titles or condensed text. Check provenance only where it can make a hidden row unrestorable. */
+  noticeMarks(agentId: string, conversationId: string): Array<Pick<LedgerItem, 'itemId' | 'state'>> {
+    return this.store.noticeRows(agentId, conversationId)
+      .filter((row) => row.state !== 'hidden'
+        || (row.result_name && !legacyNativeShell({ name: row.result_name }, row.origin_engine ?? undefined))
+        || !withheldTool({ db: this.s.db }, row))
+      .map((row) => ({ itemId: row.item_id, state: row.state }));
+  }
+
+  pinnedIds(agentId: string, conversationId: string, since: number): string[] {
+    return this.store.pinnedIds(agentId, conversationId, since, this.turns(agentId, conversationId));
+  }
+
   mark(agentId: string, conversationId: string, marks: LedgerMark[]): void {
     if (!marks.length) return;
     const now = this.s.clock.now();
@@ -216,7 +230,7 @@ export class ContextLedgerService implements ContextLedger {
   view(agentId: string, conversationId: string): LedgerView {
     const deps = this.viewDeps();
     const out: LedgerViewItem[] = [];
-    const rows = this.store.rows(agentId, conversationId);
+    const rows = this.store.viewRows(agentId, conversationId);
     const gone = goneWithScript(deps, rows);
     for (const row of rows) {
       if (gone.has(row.item_id)) continue;
