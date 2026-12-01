@@ -89,7 +89,8 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: |
-          & "$env:GITHUB_WORKSPACE/apps/desktop/scripts/codex-live/Test-RefusedWithoutGate.ps1" "$env:GITHUB_WORKSPACE/product/apps/desktop" $env:CODEX_VERSION
+          $check = "$env:GITHUB_WORKSPACE/apps/desktop/scripts/codex-live"
+          & "$check/Test-RefusedWithoutGate.ps1" "$env:GITHUB_WORKSPACE/product/apps/desktop" $env:CODEX_VERSION
       # Short steps: while the gate is closed the runner cannot report either.
       - name: Live check behind the egress gate
         shell: pwsh
