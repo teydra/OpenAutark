@@ -57,7 +57,7 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
     const chosen = dates.getByRole('button', { name: /Tuesday, December 1/, pressed: true });
     await chosen.waitFor({ timeout: 5000 });
     // The resize measurement must settle before inspecting the clipped date slots.
-    await page.waitForFunction(() => document.querySelectorAll('.day-line-days button').length !== 5 || document.querySelector('.day-line-days').clientWidth >= 180);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     if (evidence) {
       await fs.mkdir(evidence, { recursive: true });
       await page.screenshot({ path: path.join(evidence, `${before ? 'vorher' : 'nachher'}-${width}.png`) });
@@ -78,3 +78,4 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
     await page.close();
   }
 });
+
