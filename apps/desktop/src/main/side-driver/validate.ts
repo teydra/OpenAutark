@@ -135,6 +135,8 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
     if (requestId !== undefined) { if (!/^[\w.~-]+$/.test(requestId)) fail('requestId is not a request id from the network list.'); call.requestId = requestId; }
     if (value.pace !== undefined) { const pace = value.pace; if (typeof pace !== 'number' || !Number.isFinite(pace) || pace <= 0) fail('pace must be a positive number.'); call.pace = pace as number; }
     if (value.motion !== undefined) { if (!isMotionStyle(value.motion)) fail('motion must be instant, glide or human.'); call.motion = value.motion as MotionStyle; }
+    const until = num(value.until, 'until', 0, Number.MAX_SAFE_INTEGER);
+    if (until !== undefined) call.until = until;
     const maxEdge = num(value.maxEdge, 'maxEdge', 64, 4096, true);
     if (maxEdge !== undefined) call.maxEdge = maxEdge;
     if (value.region !== undefined) {

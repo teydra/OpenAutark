@@ -12,7 +12,7 @@ import { AUDIO_DECODE_LIMITS, IMAGE_LIMITS, KEYFRAME_LIMITS } from '../shared/ap
 import { PREVIEW_LIMITS } from '../shared/model/video-preview.ts';
 import type { AppInfo, HostOp, HostOps, HostResponse, PowerEvent } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
-import { SIDE_CALL_MAX_MS } from '../shared/model/side-browser.ts'; // B-055
+import { SIDE_ANSWER_MARGIN_MS, SIDE_CALL_MAX_MS } from '../shared/model/side-browser.ts'; // B-055
 
 /** The subset of Electron's ParentPort the bridge needs. */
 export interface ParentPortLike {
@@ -114,7 +114,8 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
       image: (input) => bridge.call('media.image', input), // B-058 G10: any stored image → JPEG/PNG ≤ maxPx
       preview: (input) => bridge.call('media.preview', input), // 17.11.2026: a video → a light H.264/MP4 copy in a temp file
     },
-    sideBrowser: (call) => bridge.call('sideBrowser', call), // B-055: main/side-driver (the person's side browser)
+    // B-055: main/side-driver (the person's side browser). An act learns until when this side waits (review of PR #69).
+    sideBrowser: (call) => bridge.call('sideBrowser', call.action === 'act' ? { ...call, until: Date.now() + SIDE_CALL_MAX_MS - SIDE_ANSWER_MARGIN_MS } : call),
     sideView: { // B-076: main/side-driver/caster.ts (a side tab watched from another PC or a phone)
       cast: (args) => bridge.call('sideCast', args), input: (args) => bridge.call('sideInput', args), nav: (args) => bridge.call('sideNav', args),
     },
