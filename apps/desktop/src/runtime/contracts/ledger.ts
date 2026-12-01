@@ -55,7 +55,7 @@ export interface ContextLedger {
    * Addition (KI-Runde 17.11.2026): the thread's chat lines in order – the others' lines and the agent's own words it posted in
    * a chat; they share one reach (context/ledger/window.ts oldChatLines).
    */
-  lines?(agentId: string, conversationId: string): LedgerItem[];
+  lines?(agentId: string, conversationId: string, options?: { visibleOnly?: boolean }): LedgerItem[];
   /** The full original (undefined: no such item). `pruned`: the original is gone – `text` is what is left (condensed text or title). */
   original(agentId: string, conversationId: string, itemId: string): { text: string; pruned: boolean; args?: string; withheld?: 'blocked' | 'unverified' } | undefined;
   /** Items in order with the marks applied – what the next native rebuild contains (hidden items left out). */

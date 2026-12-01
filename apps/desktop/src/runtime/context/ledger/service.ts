@@ -31,7 +31,7 @@ import type { Message } from '../../../shared/model/chat.ts';
 import { renderContext } from '../delta.ts';
 import { redactText, renderMessages } from '../render.ts';
 import { LedgerCapture } from './capture.ts';
-import { callArgsOf, originalOf, withheldTool } from './originals.ts';
+import { callArgsOf, originalOf, readJournal, withheldTool } from './originals.ts';
 import { forgetChat, prune, pruneAll, type RetentionDeps } from './retention.ts';
 import { forgetInLedger, type LedgerForget } from './forget.ts';
 import { LedgerStore, toItem, type LedgerRow } from './store.ts';
@@ -135,11 +135,14 @@ export class ContextLedgerService implements ContextLedger {
 
   /** A notice never reads titles or condensed text. Check provenance only where it can make a hidden row unrestorable. */
   noticeMarks(agentId: string, conversationId: string): Array<Pick<LedgerItem, 'itemId' | 'state'>> {
-    return this.store.noticeRows(agentId, conversationId)
-      .filter((row) => row.state !== 'hidden'
-        || (row.result_name && !legacyNativeShell({ name: row.result_name }, row.origin_engine ?? undefined))
-        || !withheldTool({ db: this.s.db }, row))
-      .map((row) => ({ itemId: row.item_id, state: row.state }));
+    const rows = this.store.noticeRows(agentId, conversationId);
+    const needsCheck = rows.filter((row) => row.state === 'hidden'
+      && (row.kind === 'tool' || row.kind === 'skill' || row.kind === 'file')
+      && (!row.result_name || legacyNativeShell({ name: row.result_name }, row.origin_engine ?? undefined)));
+    const db = this.s.db;
+    const journal = readJournal(db, needsCheck);
+    const omitted = new Set(needsCheck.filter((row) => withheldTool({ db, journal }, row)).map((row) => row.item_id));
+    return rows.filter((row) => !omitted.has(row.item_id)).map((row) => ({ itemId: row.item_id, state: row.state }));
   }
 
   pinnedIds(agentId: string, conversationId: string, since: number): string[] {
@@ -178,7 +181,11 @@ export class ContextLedgerService implements ContextLedger {
   }
 
   /** The thread's chat lines in order: the others' lines and the agent's own words it posted in a chat (they share one reach). */
-  lines(agentId: string, conversationId: string): LedgerItem[] {
+  lines(agentId: string, conversationId: string, options?: { visibleOnly?: boolean }): LedgerItem[] {
+    if (options?.visibleOnly) {
+      const turns = this.turns(agentId, conversationId);
+      return this.store.visibleLineRows(agentId, conversationId).map((row) => this.item(row, turns));
+    }
     const posted = this.store.postedItems(agentId, conversationId);
     const turns = this.turns(agentId, conversationId);
     return this.store.rows(agentId, conversationId, undefined, ['message', 'assistant'])
@@ -231,6 +238,8 @@ export class ContextLedgerService implements ContextLedger {
     const deps = this.viewDeps();
     const out: LedgerViewItem[] = [];
     const rows = this.store.viewRows(agentId, conversationId);
+    deps.journal = readJournal(deps.db, rows.filter((row) =>
+      row.state !== 'hidden' || (row.kind === 'tool' && !Number(row.nested))));
     const gone = goneWithScript(deps, rows);
     for (const row of rows) {
       if (gone.has(row.item_id)) continue;

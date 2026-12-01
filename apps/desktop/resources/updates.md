@@ -26,6 +26,9 @@ Agent tools: a tool call no longer ends in "ECONNRESET: The socket connection wa
 busy for a few seconds – such a call never ran. The tool connection on this PC now closes after every reply
 (`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
 
+Session rebuild checks no longer look up every hidden tool call one at a time; a trim that cannot pay does not assemble
+the notice.
+
 ## 0.3.26
 
 Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held

@@ -113,6 +113,17 @@ export class LedgerStore {
     );
   }
 
+  /** Only the lines relevant to chat reach; hidden history cannot spend this budget. */
+  visibleLineRows(agentId: string, conversationId: string): LedgerRow[] {
+    return this.db.all<LedgerRow>(
+      `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND state <> 'hidden'
+        AND (kind = 'message' OR (kind = 'assistant' AND ref LIKE 'item:%'
+          AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
+            AND (json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL))))
+        ORDER BY "order"`, [agentId, conversationId],
+    );
+  }
+
   pinnedIds(agentId: string, conversationId: string, since: number, turns: number): string[] {
     return this.db.all<{ item_id: string }>(
       `SELECT item_id FROM context_items WHERE ${KEY} AND "order" >= ? AND pinned_until >= ?`,

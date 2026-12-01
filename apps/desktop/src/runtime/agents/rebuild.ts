@@ -253,22 +253,29 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   try { read(); } catch (error) { return fallback(`ledger: ${String(error).slice(0, 120)}`); }
   if (!split.items.length) { unfold(); return undefined; } // nothing of the agent's own work to replay: today's path
   let since = need?.since ?? 0;
-  let marks = marksItem(services, agentId, conversationId, since);
-  const history = () => withMarks(split.items, marks);
-  let items = history();
-  let tokens = historyTokens(items);
   // The lean history – only the tool work of unfinished work stays in full (window.ts leanMarks); sized here, written below
   const fitKeep = keptByFit(ledger, agentId, conversationId, entries, request.runId);
   const lean: LeanMark[] = [...leanMarks(entries, leanKeep(entries, fitKeep, request.runId)), ...chatReach(ledger, agentId, conversationId, entries, fitKeep.pinned)];
   // A cold session that holds the record as the ledger has it, with nothing to set aside: starting it anew would change nothing
   if (why === 'cold' && !need && !lean.length) return undefined;
-  const whole = tokens;
-  const leaned = Math.max(0, whole - lean.reduce((sum, mark) => sum + mark.saves, 0));
-  // A warm session starts anew only when what it sheds pays for writing it again (the header's 'trim'); else nothing is written
-  const trim = why === 'trim' ? trimWeight(services, {
+  const leanSaves = lean.reduce((sum, mark) => sum + mark.saves, 0);
+  // A warm trim that cannot pay without the notice cannot pay with it: the notice can only add to the
+  // written history. On a reverting engine the price is the replayed tail, which never includes it.
+  const weigh = (tokens: number) => trimWeight(services, {
     revert: Boolean(engine.caps.revert), modelId: input.route.modelId, volatile: input.prompt.volatile, sessionKey: session?.promptKey, promptKey: input.promptKey, overhead,
-  }, entries, lean, need, leaned) : undefined;
+  }, entries, lean, need, Math.max(0, tokens - leanSaves));
+  let trim = why === 'trim' ? weigh(historyTokens(split.items)) : undefined;
   if (trim && !trim.pays) return undefined;
+  let marks = marksItem(services, agentId, conversationId, since);
+  const history = () => withMarks(split.items, marks);
+  let items = history();
+  let tokens = historyTokens(items);
+  if (trim && marks && !engine.caps.revert) {
+    trim = weigh(tokens);
+    if (!trim.pays) return undefined;
+  }
+  const whole = tokens;
+  const leaned = Math.max(0, whole - leanSaves);
   // Sized by the rebuilt history. Past the fit the engine's own count of the session calibrates that size, so the new session
   // really is under the limit: the room shrinks by how far the count lies above the ledger's estimate of what the session
   // holds – at most UNIT_DRIFT, beyond that the difference is not the unit but content a rebuild does not replay.
@@ -370,7 +377,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
 /** The view's chat lines past their reach (window.ts oldChatLines over ledger.lines – the others' lines and my own posted words), sized as the rebuilt history counts them. */
 function chatReach(ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, thread: string, entries: readonly LedgerViewItem[], pinned: ReadonlySet<string>): LeanMark[] {
   let rows: LedgerItem[] = [];
-  try { rows = ledger.lines?.(agentId, thread) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
+  try { rows = ledger.lines?.(agentId, thread, { visibleOnly: true }) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
   const shown = new Map(entries.map((entry) => [entry.itemId, entry]));
   return oldChatLines(rows, pinned).filter((mark) => shown.has(mark.itemId)).map((mark) => ({ ...mark, saves: tokensOf(shown.get(mark.itemId)!.text.length) }));
 }
