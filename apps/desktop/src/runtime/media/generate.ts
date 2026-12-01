@@ -217,12 +217,17 @@ export async function generateMedia(s: GenerateServices, target: MediaTarget, in
   const onStop = () => { controller.abort(); stopTimer = later(GRACE_MS, () => new WorkforceError('cancelled', 'Stopped.', reached('sent'))); };
   options.signal?.addEventListener('abort', onStop, { once: true });
   const deadlineMs = Date.now() + ms;
+  const liveAccount = () => {
+    const account = s.accounts.get(target.account.id);
+    if (!account) throw new WorkforceError('unavailable', 'The generation account is no longer available.');
+    return account;
+  };
   const job = Promise.resolve().then(() => {
     // right before the request: the setting and the account as they are now (a target resolved earlier is no permission)
-    assertChargeAllowed(s.settings, s.accounts.get(target.account.id) ?? target.account, lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } });
+    assertChargeAllowed(s.settings, liveAccount(), lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } });
     return target.adapter.generate(target.kind, request, { account: target.account, model: target.model, key: () => s.accounts.apiKey(target.account.id) }, {
       fetch: options.fetch ?? ((url, init) => fetch(url, init)), signal: controller.signal, deadlineMs,
-      beforeDispatch: () => assertChargeAllowed(s.settings, s.accounts.get(target.account.id) ?? target.account, lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } }),
+      beforeDispatch: () => assertChargeAllowed(s.settings, liveAccount(), lower, { now: s.clock?.now() ?? Date.now(), model: target.model, details: { fallback: true } }),
     });
   });
   job.catch(() => undefined); // a cut call ends later on its own

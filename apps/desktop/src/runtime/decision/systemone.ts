@@ -159,7 +159,9 @@ export async function tryDecisionConnection(s: Services, account: Account, fetch
   const question: DecisionRequest = { purpose: 'other', type: 'predicate', question: 'Is one plus one two?' };
   try {
     const key = await s.accounts.apiKey(account.id);
-    if (consent.allowPaid !== true && paidCause(s.accounts.get(account.id) ?? account, Date.now())) {
+    const live = s.accounts.get(account.id);
+    if (!live) return { ok: false, reason: 'error', message: `${account.label} is no longer available.` };
+    if (consent.allowPaid !== true && paidCause(live, Date.now())) {
       return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}. For this one test call accounts.try with allowPaid: true.` };
     }
     const answer = await askConnection(account, model, key, question, AbortSignal.timeout(CALL_MS), fetchFn);
