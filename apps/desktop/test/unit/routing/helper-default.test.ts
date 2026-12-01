@@ -79,6 +79,7 @@ test('the helper default runs only on a qualifying plan login, not on the primar
   // Only the API-key login lists the model: nothing runs while paid use is off (30.11.2026); with it on, no helper
   // default – the old cheapest fit decides, without a fallback note.
   const apiOnly = await make([account('acc_api', 'codex', { plan: 'api' })]);
+  apiOnly.settings.update({ routing: { allowPaidFallback: false } });
   await assert.rejects(apiOnly.router.route(helper('decision')), /paid_fallback_off/);
   apiOnly.settings.update({ routing: { allowPaidFallback: true } });
   const fallback = await apiOnly.router.route(helper('decision'));
@@ -115,6 +116,7 @@ test('helperModel: the helper default\'s pick on its plan, else the router\'s fa
   const h = await standardSetup();
   const pick = helperModel(h.services);
   assert.deepEqual([pick?.model.id, pick?.accountId], [(await routeHelper({ router: h.router, clock: h.clock }, 'decision', {})).modelId, 'acc_codex']);
+  h.settings.update({ routing: { allowPaidFallback: false } });
   // Codex on an API key, Claude on a plan: decisions run on the plan's small model, not on the key's Luna.
   h.accounts.upsert(account('acc_codex', 'codex', { plan: 'api' }), false);
   await h.catalog.refresh({ force: true });

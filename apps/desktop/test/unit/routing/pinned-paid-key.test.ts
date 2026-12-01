@@ -23,6 +23,7 @@ const PRIORS = Priors.parse({
 
 async function world(credits: boolean) {
   const h = setup({ priors: PRIORS });
+  h.settings.update({ routing: { allowPaidFallback: false } });
   h.accounts.upsert(account('acc_codex', 'codex'), false);
   h.accounts.upsert(account('acc_qwen', 'compatible', { baseUrl: 'https://token-plan.example/v1', ...(credits ? { credits: true } : {}) }), false);
   h.accounts.candidates = (engine: EngineId, model?: string) => selectCandidates(h.accounts.accounts, engine, h.clock.now(), model);

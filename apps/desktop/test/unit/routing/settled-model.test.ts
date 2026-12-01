@@ -286,6 +286,7 @@ test('a start model I set myself runs inside the band the person or my lead set,
   // the same start model set by the person runs where they put it
   const person = await w.route({ ...w.felix, modelPolicy: { pin: OPUS, pinBy: { name: 'Heike', at: 1 }, ceilingTier: 'strong' } }, { previous: { modelId: SONNET, effort: 'high' }, boundary: true });
   assert.equal(person.modelId, OPUS, person.reason);
+  w.settings.update({ routing: { allowPaidFallback: false } });
   // Opus only on a pay-per-use login while plans run: while paid use is off neither pin runs on it (30.11.2026: a pin
   // is no permission to pay – feedback 3EF84743), and the line names the setting
   w.accounts.upsert(account('acc_claude', 'claude', { plan: 'api' }), false);

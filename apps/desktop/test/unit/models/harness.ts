@@ -129,7 +129,7 @@ export function setup(options: { decisions?: DecisionService; secrets?: Record<s
   // agent work on Claude Code while its plan login is on, shared/model/model-guide.ts effectiveWorkPlan – is tested
   // in routing/model-choice.test.ts).
   const defaults = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-  let settings: Settings = { ...defaults, routing: { ...defaults.routing, work: NO_PLAN_HERE } };
+  let settings: Settings = { ...defaults, routing: { ...defaults.routing, work: NO_PLAN_HERE, allowPaidFallback: true /* legacy fake-provider tests explicitly consent */ } };
   const settingsService = {
     get: () => settings,
     update(patch: SettingsPatch) {

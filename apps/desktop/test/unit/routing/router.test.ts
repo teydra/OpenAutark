@@ -215,6 +215,7 @@ test('effort: agent policy > default (a chat\'s suggested effort is no route); c
 
 test('pay-per-use API keys run only while paid use is allowed (30.11.2026: no spill-over once plans are out)', async () => {
   const h = await standardSetup();
+  h.settings.update({ routing: { allowPaidFallback: false } });
   h.accounts.upsert(account('acc_oa', 'openai'), false);
   h.engine('openai').lists.set('openai', [{ model: 'gpt-6-astra', name: 'GPT-6 Astra', efforts: ['low', 'medium', 'high'] }]);
   await h.catalog.refresh({ force: true });
@@ -271,6 +272,7 @@ test('pins: a provider-qualified id never moves to another provider; bare ids re
   h.engine('compatible').lists.set('ollama', [{ model: 'qwen3.8:27b', name: 'qwen3.8:27b', efforts: [] }]);
   await h.catalog.refresh({ force: true });
   const pinned = (pin: string) => request({ agent: agent('ag_1', { modelPolicy: { pin } }) });
+  h.settings.update({ routing: { allowPaidFallback: false } });
   // The Codex plan pin has no Codex account any more: never the pay-per-use OpenAI key instead.
   const moved = await h.router.route(pinned('codex:gpt-6.1-sol'));
   assert.notEqual(moved.modelId, 'openai:gpt-6.1-sol');

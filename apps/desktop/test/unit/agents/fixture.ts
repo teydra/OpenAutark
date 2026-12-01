@@ -51,7 +51,7 @@ export function setup(caps: Partial<EngineCaps> = {}) {
     context,
     engines: { get: () => engine },
     accounts: { get: (id: string) => (id === acc.id ? acc : undefined), updateLimits: () => {} },
-    settings: { get: () => ({ profile: { timezone: 'UTC' } }) },
+    settings: { get: () => ({ profile: { timezone: 'UTC' }, routing: { allowPaidFallback: true /* legacy fake-provider consent */ } }) },
     paths: { workspace: 'workspace', temp: 'temp' },
     mcp: { lease: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'lease', release: () => {} }) },
     tools: { specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },

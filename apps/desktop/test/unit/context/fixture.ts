@@ -64,7 +64,7 @@ export function fixture(options: FixtureOptions = {}) {
   const fileTexts: string[] = [];
   const knowledge = new KnowledgeStore({ db: h.db, clock: h.clock });
   Object.assign(s, {
-    settings: { get: () => ({ profile, routing: { decisionBackend: 'auto' } }) as unknown as Settings, update: () => { throw new Error('read-only'); } },
+    settings: { get: () => ({ profile, routing: { decisionBackend: 'auto', allowPaidFallback: true /* legacy fake-provider consent */ } }) as unknown as Settings, update: () => { throw new Error('read-only'); } },
     knowledge,
     runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }),
     skills: { indexFor: () => options.skills ?? [], list: () => options.skills ?? [], get: () => undefined },
