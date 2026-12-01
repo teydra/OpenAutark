@@ -62,7 +62,7 @@ const STEP_PROPS = {
   // fb_1m7mtty0aszywt5y0 (17.11.2026): a point inside an element – an image CAPTCHA's tile in its iframe, a canvas, a map
   x: { type: 'number', minimum: 0, maximum: 20_000, description: 'With y: click or hover at this point, CSS px from the top-left of the element (an image tile, a canvas); without an element, in the visible page (the person’s browser).' },
   y: { type: 'number', minimum: 0, maximum: 20_000 },
-  toRef: { type: 'string', maxLength: 24, description: "For drag (the person's browser): the ref of the element where the mouse lets go; the start is ref, or x and y." },
+  toRef: { type: 'string', maxLength: 24, description: "For drag (the person's browser): the ref of the element where the mouse lets go; the start is ref (with x and y: that point in it), or x and y." },
   toX: { type: 'number', minimum: 0, maximum: 20_000, description: 'For drag: with toY, the point in the visible page where the mouse lets go.' },
   toY: { type: 'number', minimum: 0, maximum: 20_000 },
   submit: { type: 'boolean', description: 'true when it sends, posts, pays, books or signs in; journaled as an outside effect.' },
