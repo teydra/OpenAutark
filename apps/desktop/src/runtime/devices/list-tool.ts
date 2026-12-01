@@ -17,7 +17,7 @@
 // clock offset – devices/link-quality.ts); the pings above are timed for it (pingLink).
 // Owns: devices.list. Never: stores anything.
 
-import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
+import type { LinkQuality } from '../../shared/model/devices.ts';
 import { json, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { DeviceLink } from './connect-tool.ts';
@@ -26,18 +26,13 @@ import { forwardedHome } from '../tools/placement.ts';
 import { deviceLoad, loadIn, type DeviceLoad } from './load.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { linkQuality, pingLink } from './link-quality.ts';
+import { wakeSafeCaps } from './wake.ts';
 
 /** A connection as the list says it: round trip, slow, a PC's clock offset (its clock minus mine) – the time of the sample left out. */
 function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'> } {
   if (!link) return {};
   const { at: _at, ...rest } = link;
   return { link: rest };
-}
-
-/** A PC's capabilities as an agent reads them: the wake helper's key stays inside (01.12.2026, feedback 2CA54E0D) – only that it can be woken. */
-function capsOf(caps: DeviceCaps): Omit<DeviceCaps, 'wakeKey'> & { wakeable?: true } {
-  const { wakeKey, ...rest } = caps;
-  return { ...rest, ...(wakeKey ? { wakeable: true as const } : {}) };
 }
 
 /** The meeting server in one word ('error' retries, so it is still connecting) and why while it is not up. */
@@ -86,7 +81,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
           const online = thisPc || answered.has(device.id);
           const { security, otherPcs, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
           return {
-            id: device.id, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: capsOf(device.caps),
+            id: device.id, name: device.name, ...(thisPc ? { thisPc: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: wakeSafeCaps(device.caps),
             ...('runs' in load ? { load } : {}), ...(security ? { security, ...(otherPcs ? { otherPcs } : {}) } : {}),
             ...(device.personId ? { employeeOf: device.personId } : {}),
             ...(thisPc || !online ? {} : linkOf(linkQuality(device.id))),

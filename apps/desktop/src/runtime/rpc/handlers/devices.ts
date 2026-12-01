@@ -20,9 +20,10 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
-import { writeWakeFile } from '../../devices/wake.ts';
+import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
 import { fromMain } from './security.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 
 const BINDS: readonly Settings['pwa']['bind'][] = ['localhost', 'lan', 'tailscale'];
 /** B-084 (D6): device administration for my phone on a secure transport, like the PC. */
@@ -59,7 +60,15 @@ async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sl
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
-  table.add('devices.list', (_params, ctx) => ctx.services.devices.list(), DEVICE_ADMIN);
+  table.add('devices.list', (_params, ctx) => {
+    const { scope } = ctx;
+    if (scope?.kind === 'owner' && scope.agentId) {
+      throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
+    }
+    const devices = ctx.services.devices.list();
+    // The person's paired devices need the key to wake directly. An unbound CLI/token keeps the list, not the key.
+    return !scope || isPersonScope(scope) || fromMain(scope) ? devices : devices.map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
+  }, DEVICE_ADMIN);
   table.add('devices.rename', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'name']);
