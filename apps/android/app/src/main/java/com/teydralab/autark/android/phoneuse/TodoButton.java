@@ -18,15 +18,10 @@
 // Dictation (owner 20.11.2026: as good as the app's own – the phone's recognizer heard "We got to steer" for "Wie geht es
 // dir?") records the voice and the PC hears it, the same path as the app's composer (Dictation: WAV pieces,
 // files.upload, voice.transcribe in the profile's language); the words land at the end of the field once the PC has
-// heard them; without the microphone right the mic opens the app instead. Send (owner 26.11.2026, task_cxs4s3pt: asking
-// the bubble is asking the agent, not a to-do): every shot goes up (files.upload), every file of the plus menu in
-// pieces (files.uploadChunk), and one line with the text, the shots, the files and the post's client id goes into the
-// chat the head names (task_244tjyzf, BubbleTarget: "An: <chat>" in the head between the arrow and call, a tap picks
-// another; the chat last opened in the app on this phone, the PC's last chat only as a first seed; pinned as Send is
-// tapped or the hold begins – a hold names it in a toast – never a guessed or newer one; without it nothing goes out
-// and the panel says why); ✓, a toast names the agent it went to, then empty and back to the dot. The answer comes in that chat. Call (owner 19.11.2026:
-// without the app coming up): the panel folds to the dot and the call runs in the bubble (BubbleCall) – in that same
-// chat with its agent (the draft's shots go there first as a silent line), the dot
+// heard them; without the microphone right the mic opens the app instead. Send uploads explicit and automatic
+// screenshots and the draft's files, then uses the Tasks composer quick intake. The head and the hold name Tasks,
+// not a chat; failed sends keep the draft. Calls still use their selected chat (a long press on Call chooses it).
+// The panel folds to the dot for a call; the draft's files go to the call as a silent line, and the dot
 // shows the agent's initial in a live ring, and one tap on it ends the call. A failure keeps everything and says one
 // line; Send again reuses the client id. Hide (owner 19.11.2026): dragging the dot shows a ✕ at the bottom centre;
 // dropped there, the button is hidden ("hidden" in SharedPreferences "todo_button") – hidden is hidden, no tab – until
@@ -1617,6 +1612,7 @@ final class TodoButton {
         row.addView(menuItem(R.drawable.ic_todo_photo, german ? "Foto" : "Photo", german ? "Foto mit der Kamera" : "Take a photo", this::takePhoto), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(menuItem(R.drawable.ic_todo_audio, "Audio", german ? "Audio aufnehmen und mitschicken" : "Record audio to send", this::recordAudio), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(menuItem(R.drawable.ic_todo_file, german ? "Datei" : "File", german ? "Datei vom Handy anhängen" : "Attach a file from the phone", this::pickFiles), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(menuItem(R.drawable.ic_todo_paste, german ? "Einfügen" : "Paste", german ? "Bild aus der Zwischenablage einfügen" : "Paste picture from clipboard", this::pastePicture), new LinearLayout.LayoutParams(0, -2, 1));
         row.setVisibility(View.GONE);
         return row;
     }
@@ -1681,6 +1677,20 @@ final class TodoButton {
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         collapse();
         BubblePick.files(service, dp(THUMB_DP), this::picked);
+    }
+
+    /** Paste is an explicit action. Do not let a result from before Forget attach to a new company. */
+    private void pastePicture() {
+        if (busy) return;
+        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        collapse();
+        setBusy(true);
+        int epoch = draftEpoch;
+        BubblePick.clipboard(service, dp(THUMB_DP), (got, problem) -> {
+            if (closed || epoch != draftEpoch) { for (BubblePick.Got one : got) one.file.delete(); return; }
+            setBusy(false);
+            picked(got, problem);
+        });
     }
 
     /** BubblePick came back (main thread): its files join the draft, named for the agent; the panel opens with them. */

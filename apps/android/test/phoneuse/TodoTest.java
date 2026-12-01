@@ -274,7 +274,7 @@ public final class TodoTest {
         check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
-        String sendPath = button.substring(button.indexOf("private void deliver("), button.indexOf("private String[] chatTarget("));
+        String sendPath = button.substring(button.indexOf("private void deliver("), button.indexOf("private void requireTaskLink("));
         check(sendPath.indexOf("BubbleTask.PREPARE") < sendPath.indexOf("upload(link,") && sendPath.contains("BubbleTask.POST"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("chats.") && !sendPath.contains("ui.state"));
         check(button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
@@ -411,7 +411,9 @@ public final class TodoTest {
         check(panel.indexOf("R.drawable.ic_todo_call") < plusAt && !panel.contains("R.drawable.ic_todo_camera")); // the screenshot moved into the menu
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private View menuItem("));
         check(menu.contains("R.drawable.ic_todo_camera, \"Screenshot\"") && menu.contains("this::shoot") && menu.contains("this::takePhoto")
-                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("Build.VERSION.SDK_INT >= 30"));
+                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture") && menu.contains("Build.VERSION.SDK_INT >= 30"));
+        String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
+        check(pasted.contains("BubblePick.clipboard(") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
         check(audio.contains("new AudioNote(service,") && audio.contains("post.attach(item)") && audio.contains("TodoPost.Item.AUDIO"));
@@ -528,7 +530,7 @@ public final class TodoTest {
                 && button.contains("keyguard.isKeyguardLocked()") && button.contains("!power.isInteractive()") && button.contains("registerOnSharedPreferenceChangeListener(lockChoice)")
                 && button.contains("unregisterReceiver(lockChanged)") && button.contains("unregisterOnSharedPreferenceChangeListener(lockChoice)"));
         // the note: decided when the person sends (panel and hold), put into the body only through BubbleLock
-        String deliver = button.substring(button.indexOf("private void deliver("), button.indexOf("private String[] chatTarget("));
+        String deliver = button.substring(button.indexOf("private void deliver("), button.indexOf("private void requireTaskLink("));
         check(deliver.contains("if (!BubbleLock.shows(choice, wasLocked, epoch)") && deliver.contains("BubbleLock.noted(choice, wasLocked, epoch)")
                 && deliver.indexOf("BubbleLock.shows(") < deliver.indexOf("BubbleTask.PREPARE"));
         check(button.contains("FLAG_KEEP_SCREEN_ON") && button.contains("MotionEvent.ACTION_CANCEL")

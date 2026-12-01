@@ -20,9 +20,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
 
-final class ClipPicture {
+public final class ClipPicture {
     /** The answer for request `id`: a picture (name, mime, base64) or a problem. Any thread. */
     interface Reply { void answer(String id, String name, String mime, String base64, String problem); }
+
+    /** The native bubble can keep a draft file without an intermediate base64 copy. Any thread. */
+    public interface BytesReply { void answer(String name, String mime, byte[] bytes, String problem); }
 
     private static final String TAG = "Autark";
 
@@ -30,6 +33,12 @@ final class ClipPicture {
 
     /** Main thread, at the page's tap: the clipboard's picture to `reply`, read on a thread of its own. */
     static void read(Context context, String id, Reply reply) {
+        readBytes(context, (name, mime, bytes, problem) -> reply.answer(id, name, mime,
+                bytes == null ? null : Base64.encodeToString(bytes, Base64.NO_WRAP), problem));
+    }
+
+    /** Read the current clipboard after an explicit paste in a focused activity. */
+    public static void readBytes(Context context, BytesReply reply) {
         ClipData clip = null;
         try {
             ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -43,27 +52,27 @@ final class ClipPicture {
         String mime = null;
         if (uri != null && "content".equals(scheme)) {
             try { mime = named(resolver.getType(uri), clip.getDescription()); }
-            catch (RuntimeException refused) { fail(reply, id, "unreadable", "type refused " + refused.getClass().getSimpleName()); return; }
+            catch (RuntimeException refused) { fail(reply, "unreadable", "type refused " + refused.getClass().getSimpleName()); return; }
         }
         String problem = PastedPicture.clipProblem(uri != null, scheme, mime);
-        if (problem != null) { fail(reply, id, problem, "items=" + items + (mime == null ? "" : " type=" + mime)); return; }
+        if (problem != null) { fail(reply, problem, "items=" + items + (mime == null ? "" : " type=" + mime)); return; }
         Uri at = uri;
         String type = mime;
-        new Thread(() -> deliver(resolver, at, type, id, reply), "clipboard-picture").start();
+        new Thread(() -> deliver(resolver, at, type, reply), "clipboard-picture").start();
     }
 
-    private static void deliver(ContentResolver resolver, Uri uri, String named, String id, Reply reply) {
+    private static void deliver(ContentResolver resolver, Uri uri, String named, BytesReply reply) {
         byte[] bytes;
         try (InputStream in = resolver.openInputStream(uri)) {
             bytes = in == null ? new byte[0] : PastedPicture.readUpTo(in, KeyboardContent.MAX_BYTES);
-        } catch (IOException | RuntimeException failed) { fail(reply, id, "unreadable", failed.getClass().getSimpleName()); return; }
-        if (bytes == null) { fail(reply, id, "size", "over " + KeyboardContent.MAX_BYTES + " bytes"); return; }
-        if (bytes.length == 0) { fail(reply, id, "unreadable", "no bytes"); return; }
+        } catch (IOException | RuntimeException failed) { fail(reply, "unreadable", failed.getClass().getSimpleName()); return; }
+        if (bytes == null) { fail(reply, "size", "over " + KeyboardContent.MAX_BYTES + " bytes"); return; }
+        if (bytes.length == 0) { fail(reply, "unreadable", "no bytes"); return; }
         String mime = named != null ? named : PastedPicture.sniff(bytes);
-        if (mime == null) { fail(reply, id, "type", "no image type in its bytes"); return; }
-        Log.i(TAG, "clipboard picture: " + mime + " " + bytes.length + " bytes to the page");
+        if (mime == null) { fail(reply, "type", "no image type in its bytes"); return; }
+        Log.i(TAG, "clipboard picture: " + mime + " " + bytes.length + " bytes");
         String name = PastedPicture.fileName(KeyboardContent.displayName(resolver, uri), mime, System.currentTimeMillis());
-        reply.answer(id, name, mime, Base64.encodeToString(bytes, Base64.NO_WRAP), null);
+        reply.answer(name, mime, bytes, null);
     }
 
     /** The image type the provider or the clip names, the first named type when none is an image, or null for none. */
@@ -76,8 +85,8 @@ final class ClipPicture {
         return null;
     }
 
-    private static void fail(Reply reply, String id, String problem, String why) {
+    private static void fail(BytesReply reply, String problem, String why) {
         Log.i(TAG, "clipboard picture: " + problem + " (" + why + ")");
-        reply.answer(id, null, null, null, problem);
+        reply.answer(null, null, null, problem);
     }
 }
