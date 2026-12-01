@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PERSON_LINE, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
+import { T0, PERSON_LINE, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
 import { NO_MODEL_MESSAGE } from '../../../src/runtime/routing/router.ts';
 import { setPolicy } from '../../../src/runtime/routing/policies.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -264,7 +264,7 @@ test('the Work use (also set as a global default pin) stays inside the agent ban
 
 test('pins: a provider-qualified id never moves to another provider; bare ids resolve (also with a colon)', async () => {
   const h = setup();
-  h.accounts.upsert(account('acc_claude', 'claude'), false);
+  h.accounts.upsert(account('acc_claude', 'claude', { limits: { readAt: T0, windows: [{ name: 'week', usedPercent: 10 }] } }), false);
   h.accounts.upsert(account('acc_oa', 'openai'), false);
   h.accounts.upsert(account('acc_ollama', 'ollama'), false);
   h.engine('claude').lists.set('claude', [{ model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: ['low', 'medium', 'high'] }]);

@@ -10,7 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PERSON_LINE, account, agent, mode, setup } from '../models/harness.ts';
+import { T0, PERSON_LINE, account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { kindTier } from '../../../src/runtime/routing/kind.ts';
 import { leads } from '../../../src/runtime/org/standard.ts';
@@ -41,7 +41,7 @@ const PRIORS = Priors.parse({
 /** Claude Code and Codex plans with a frontier, a strong and a small tier; Konrad leads Felix. */
 async function world() {
   const h = setup({ priors: PRIORS });
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
+  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', usedPercent: 10 }] } }), false);
   h.accounts.upsert(account('acc_claude', 'claude'), false);
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high', 'xhigh'], vision: true }, { model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['low', 'medium', 'high'], vision: false }]);
   h.engine('claude').lists.set('claude', ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'].map((model) => ({ model, name: model, efforts: model.includes('haiku') ? ['low', 'medium', 'high'] as Effort[] : ALL, vision: true })));
