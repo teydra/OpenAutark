@@ -18,8 +18,10 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
       import { h, render } from 'preact';
       import './src/ui/styles/index.css';
       import { MobileShell } from './src/ui/shell/MobileShell.tsx';
+      import { watchLayout } from './src/ui/lib/platform.ts';
       import { route } from './src/ui/lib/router.ts';
       import { phoneCompanies } from './src/ui/pwa/phone-companies.ts';
+      watchLayout();
       route.value = { view: 'tasks' };
       const rows = [
         { id: 'lab', name: 'Teydra Lab', current: true },
@@ -46,9 +48,13 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
   t.after(() => browser.close());
   for (const width of [270, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 640 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.27', timezoneId: 'Europe/Vienna' });
-    await page.route('**/*', (route) => route.request().isNavigationRequest()
-      ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body></body>' })
-      : route.abort());
+    await page.route('**/*', (route) => {
+      const icon = new URL(route.request().url()).pathname.match(/^[/]icons[/]([a-z-]+[.]svg)$/);
+      if (icon) return route.fulfill({ contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon[1]) });
+      return route.request().isNavigationRequest()
+        ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body></body>' })
+        : route.abort();
+    });
     await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'));
     await page.goto('http://127.0.0.1/');
     await page.addStyleTag({ content: outputFiles.find(({ path }) => path.endsWith('.css')).text });
@@ -66,6 +72,9 @@ test('phone Tasks keeps the chosen date visible and names the active company', {
       const strip = await dates.boundingBox();
       const date = await chosen.boundingBox();
       assert.ok(date.x >= strip.x && date.x + date.width <= strip.x + strip.width, `chosen date clipped at ${width}px`);
+      const toolbar = await page.locator('.tasks-toolbar').boundingBox();
+      const month = await page.locator('.day-line-month').boundingBox();
+      assert.ok(date.y >= toolbar.y && month.y + month.height <= toolbar.y + toolbar.height, `toolbar clipped at ${width}px`);
       const title = page.locator('.mobile-top .frame-header-text');
       assert.equal(await title.textContent(), 'Tasks');
       assert.ok(await title.evaluate((el) => el.scrollWidth <= el.clientWidth), `Tasks title clipped at ${width}px`);
