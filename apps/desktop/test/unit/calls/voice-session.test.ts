@@ -27,7 +27,7 @@ function deps(engine: Engine, options: { routes?: () => Promise<RouteDecision> }
     router: { route: options.routes ?? (async () => route) } as unknown as EngineRunnerDeps['router'],
     accounts: { get: () => account, markLimited: () => {}, markUnavailable: () => {}, updateLimits: () => {} } as unknown as EngineRunnerDeps['accounts'],
     catalog: { get: () => ({ id: 'fake:fake-1', model: 'fake-1', engine: 'fake', efforts: ['low'] }) } as unknown as EngineRunnerDeps['catalog'],
-    settings: { get: () => ({ routing: { allowPaidFallback: true } }) },
+    settings: { get: () => ({ routing: { allowPaidFallback: true } }) } as unknown as EngineRunnerDeps['settings'],
     paths: { temp: process.env.TEMP ?? '/tmp' },
     clock: { now: () => 1 } as unknown as EngineRunnerDeps['clock'],
   };
@@ -101,7 +101,7 @@ function claudeDeps(h: ReturnType<typeof claudeSetup>): EngineRunnerDeps {
     router: { route: async () => claudeRoute } as unknown as EngineRunnerDeps['router'],
     accounts: { get: () => acc, markLimited: () => {}, markUnavailable: () => {}, updateLimits: () => {} } as unknown as EngineRunnerDeps['accounts'],
     catalog: { get: () => ({ id: claudeRoute.modelId, model: 'claude-haiku-5-5', engine: 'claude', efforts: ['low'] }) } as unknown as EngineRunnerDeps['catalog'],
-    settings: { get: () => ({ routing: { allowPaidFallback: true } }) },
+    settings: { get: () => ({ routing: { allowPaidFallback: true } }) } as unknown as EngineRunnerDeps['settings'],
     paths: { temp: process.env.TEMP ?? '/tmp' },
     clock: { now: () => 1 } as unknown as EngineRunnerDeps['clock'],
   };
@@ -196,7 +196,7 @@ function laneDeps(answer: (accountId: string) => EngineTurnResult, accounts: str
     } as unknown as EngineRunnerDeps['router'],
     accounts: { get: (id: string) => byId.get(id), list: () => [...byId.values()], markLimited: () => {}, markUnavailable: () => {}, updateLimits: () => {} } as unknown as EngineRunnerDeps['accounts'],
     catalog: { get: () => ({ id: 'fake:fake-1', model: 'fake-1', engine: 'fake', efforts: ['low'] }) } as unknown as EngineRunnerDeps['catalog'],
-    settings: { get: () => ({ routing: { allowPaidFallback: true } }) },
+    settings: { get: () => ({ routing: { allowPaidFallback: true } }) } as unknown as EngineRunnerDeps['settings'],
     paths: { temp: process.env.TEMP ?? '/tmp' },
     clock: { now: () => 1 } as unknown as EngineRunnerDeps['clock'],
   };
