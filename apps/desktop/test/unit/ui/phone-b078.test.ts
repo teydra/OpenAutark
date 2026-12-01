@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autarkBack, nextBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen } from '../../../src/ui/lib/back-layers.ts';
+import { route } from '../../../src/ui/lib/store.ts';
 import { isAndroidApp } from '../../../src/ui/pwa/native.ts';
 import { EDGE_PX, OWNS_SIDEWAYS, SWIPED_MESSAGE, chatSwipe, swipeTurn } from '../../../src/ui/workspace/phone-swipe.ts';
 import { readFileSync } from 'node:fs';
@@ -46,6 +47,19 @@ test('an open popover or menu is a layer of Back: one Back closes it, and gone i
   assert.equal(backLayerOpen(), false);
   const popover = readFileSync(new URL('../../../src/ui/lib/popover.tsx', import.meta.url), 'utf8');
   assert.match(popover, /useEffect\(\(\) => \(props\.open \? addBackLayer\(\{ open: \(\) => !covered\(ref\.current\), close: \(\) => close\.current\(\) \}\) : undefined\), \[props\.open\]\);/, 'the shared popover – the profile menu\'s base – registers while open; one with a popover over it waits (profile-sheet.test.ts)');
+});
+
+// task_saz6j2ds (S9, 0.3.25 – before the fix above shipped): on the Chats tab with the profile sheet open, one Back closed
+// the sheet and also went to Tasks. One Back closes only the sheet; the tab stays.
+test('on Chats with the profile sheet open one Back closes the sheet and the tab stays; the next Back goes up', () => {
+  route.value = { view: 'chats' };
+  let open = true;
+  const remove = addBackLayer({ open: () => open, close: () => { open = false; remove(); } });
+  assert.equal(autarkBack(), true);
+  assert.equal(open, false, 'the sheet closed');
+  assert.deepEqual(route.value, { view: 'chats' }, 'still on Chats');
+  assert.equal(backLayerOpen(), false);
+  assert.deepEqual(nextBack(route.value, none), { view: 'home' }, 'only the next Back leaves Chats');
 });
 
 test('a swipe counts only away from the edges, clearly sideways and long enough', () => {
