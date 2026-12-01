@@ -1,0 +1,41 @@
+# Owns: the Android host tests (apps/android/test.ps1) of one exact commit. This branch is never merged.
+# Never: signs, uploads, reads a secret or writes anything.
+name: Host tests of one commit
+
+on:
+  push:
+    branches: [felix/p22-step-result-ci]
+
+permissions:
+  contents: read
+
+env:
+  TESTED_SHA: 1019afa94193273fec82fd4f22fbf84bdbd612cb
+
+jobs:
+  host-tests:
+    name: Android host tests
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+      - name: The commit under test
+        shell: pwsh
+        run: |
+          $head = git rev-parse HEAD
+          "tested commit: $head"
+          if ($head -cne $env:TESTED_SHA) { throw 'Another commit is checked out.' }
+      - name: Use the image's JDK 17 and one Gradle home
+        shell: pwsh
+        run: |
+          "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
+          "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+      - name: Resolve the libraries the host tests read from Gradle's cache
+        shell: pwsh
+        run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
+      - name: Host tests
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File apps/android/test.ps1
