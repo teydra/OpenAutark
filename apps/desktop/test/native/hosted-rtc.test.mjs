@@ -85,6 +85,29 @@ async function pcUi(t) {
   return server.address().port;
 }
 
+/**
+ * Diagnosis (never merged): what werift itself sees at the PC, listening from the moment the channel is made – before
+ * the product listens. A "raw" message while the channel is not open yet would be one the product never hears.
+ * Kinds, states and times only: never content, an address or a key.
+ */
+async function traceWerift(state, probe) {
+  const { RTCPeerConnection } = await import('werift');
+  const real = RTCPeerConnection.prototype.createDataChannel;
+  RTCPeerConnection.prototype.createDataChannel = function (...args) {
+    const dc = real.apply(this, args);
+    const mode = state.mode;
+    const from = state.started;
+    const seen = (what) => { if (probe.length < 80) probe.push(`${mode}: ${what} +${Date.now() - from}`); };
+    seen('werift channel made');
+    let raw = 0;
+    dc.onMessage.subscribe((data) => { if (++raw <= 3) seen(`werift raw ${typeof data === 'string' ? 'text' : 'binary'} while ${dc.readyState}`); });
+    dc.stateChanged.subscribe((s) => seen(`werift channel ${s}`));
+    this.connectionStateChange.subscribe((s) => seen(`werift conn ${s}`));
+    this.iceConnectionStateChange.subscribe((s) => seen(`werift ice ${s}`));
+    return dc;
+  };
+}
+
 /** The PC: real Meeting, pairing and PhoneBridge with the WebRTC way; `pc.mode` steers what it does on B. */
 async function desk(relayUrl, uiPort) {
   const db = memoryDb();
@@ -96,6 +119,7 @@ async function desk(relayUrl, uiPort) {
   const log = { debug() {}, info: keep, warn: keep, error: keep };
   const state = { mode: 'on', started: Date.now() };
   const probe = []; // diagnosis: when the data channel opens, speaks and closes at the PC (never an address or a key)
+  await traceWerift(state, probe);
   const repo = new DevicesRepo(db);
   const mesh = new DeviceMesh({ db, identity, clock: systemClock, log: silentLog, bus, timers: realTimers, dial: async () => { throw new Error('no direct path'); } });
   const settings = { get: () => ({ pwa: { enabled: false, bind: 'localhost' } }), update: () => undefined };
@@ -347,16 +371,5 @@ test('WebKit: the same', { timeout: 240_000 }, async (t) => {
   await run(t, webkit, file);
 });
 
-// Diagnosis only, never merged (task_56298dt0): each DIAG line says what refuseKey did. D1 holds the page's first text
-// for 11 s, D2 gives the PC only .local names nobody answers, and the natural runs change nothing.
-for (const diagnose of [
-  { name: 'D1 hello held', fault: 'hello' },
-  { name: 'D2 dead .local', fault: 'mdns' },
-  ...Array.from({ length: 8 }, (_, i) => ({ name: `natural ${i + 1}`, fault: '' })),
-]) {
-  test(`Diagnosis, Chromium: ${diagnose.name}`, { timeout: 240_000 }, async (t) => {
-    const file = executable(chromium);
-    if (file === null) { t.skip('Chromium is not installed for Playwright here'); return; }
-    await run(t, chromium, file, diagnose);
-  });
-}
+// Diagnosis, second way (task_56298dt0, never merged): no forced delay. The workflow repeats the unchanged Chromium test
+// above, each time in a fresh process; a red one carries its evidence in the error.
