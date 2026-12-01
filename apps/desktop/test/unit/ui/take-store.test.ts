@@ -105,3 +105,30 @@ test('a held compact piece keeps its own type, also on a new page', async () => 
   assert.equal(heldAttachment(later).mime, 'audio/ogg');
   assert.equal((await store.hold(wav(), 'a.wav')).mime, 'audio/wav');
 });
+
+test('account wipe clears held audio, suppresses the old upload result and stops before the next old piece', async () => {
+  const storage = fakeStorage();
+  const store = new TakeStore(storage);
+  const former = await store.hold(wav(), 'old-audio.wav');
+  await store.hold(wav(), 'old-audio-2.wav');
+  assert.ok(await store.url(former.key));
+  let finish!: () => void;
+  let started!: () => void;
+  const first = new Promise<void>((resolve) => { started = resolve; });
+  const uploads: string[] = [];
+  const reported: string[] = [];
+  const round = store.flush(async (_blob, name) => {
+    uploads.push(name);
+    await new Promise<void>((resolve) => { finish = resolve; started(); });
+    return ref(name);
+  }, (held) => reported.push(held.name));
+  await first;
+  store.clearMemory();
+  storage.data.clear(); // the account wipe clears the whole IndexedDB store in production
+  finish();
+  await round;
+  assert.deepEqual(uploads, ['old-audio.wav']);
+  assert.deepEqual(reported, []);
+  assert.deepEqual(await store.list(), []);
+  assert.equal(await store.url(former.key), undefined);
+});

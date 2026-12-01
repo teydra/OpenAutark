@@ -54,6 +54,7 @@ export class TakeStore {
   private readonly dropped = new Set<string>();
   private flushing: Promise<void> | null = null;
   private seq = 0;
+  private epoch = 0;
   private readonly kv: KeyValue | null;
   private readonly now: () => number;
 
@@ -64,12 +65,23 @@ export class TakeStore {
 
   /** Holds a piece (memory at once, IndexedDB when it can). */
   async hold(blob: Blob, name: string, owner?: string): Promise<HeldTake> {
+    const epoch = this.epoch;
     const at = this.now();
     const key = `${at.toString(36)}-${(++this.seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const entry: Stored = { key, name, size: blob.size, at, ...(owner ? { owner } : {}), blob };
     this.memory.set(key, entry);
     await this.safe(() => this.kv?.set(KEY_PREFIX + key, entry));
+    if (epoch !== this.epoch) throw new DOMException('The phone account changed', 'AbortError');
     return view(entry);
+  }
+
+  /** The page's identity changed or was removed. Its whole disk store is cleared by local-wipe.ts. */
+  clearMemory(): void {
+    this.epoch++;
+    this.memory.clear();
+    this.dropped.clear();
+    for (const url of this.urls.values()) URL.revokeObjectURL(url);
+    this.urls.clear();
   }
 
   /** Every held piece, oldest first. */
@@ -79,10 +91,11 @@ export class TakeStore {
 
   /** A held piece's audio as an object URL (made once), for its chip's play button. */
   async url(key: string): Promise<string | undefined> {
+    const epoch = this.epoch;
     const known = this.urls.get(key);
     if (known) return known;
     const entry = this.memory.get(key) ?? await this.safe(async () => { const value = await this.kv?.get(KEY_PREFIX + key); return valid(value) ? value : undefined; });
-    if (!entry || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return undefined;
+    if (epoch !== this.epoch || !entry || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return undefined;
     const url = URL.createObjectURL(entry.blob);
     this.urls.set(key, url);
     return url;
@@ -99,15 +112,18 @@ export class TakeStore {
    * deleted meanwhile). The first failed upload ends the round: the link is still down. One round at a time.
    */
   flush(upload: (blob: Blob, name: string) => Promise<FileRef>, onUploaded: (held: HeldTake, ref: FileRef) => void): Promise<void> {
+    const epoch = this.epoch;
     this.flushing ??= (async () => {
       try {
         for (const entry of await this.entries()) {
+          if (epoch !== this.epoch) return;
           if (this.dropped.has(entry.key)) continue;
           let ref: FileRef;
           try { ref = await upload(entry.blob, entry.name); } catch { return; }
+          if (epoch !== this.epoch) return;
           if (this.dropped.has(entry.key)) continue;
           await this.forget(entry.key);
-          onUploaded(view(entry), ref);
+          if (epoch === this.epoch) onUploaded(view(entry), ref);
         }
       } finally {
         this.flushing = null;
@@ -117,8 +133,10 @@ export class TakeStore {
   }
 
   private async entries(): Promise<Stored[]> {
+    const epoch = this.epoch;
     const all = new Map(this.memory);
     const stored = await this.safe(() => this.kv?.values(KEY_PREFIX)) ?? [];
+    if (epoch !== this.epoch) return [];
     for (const value of stored) if (valid(value) && !all.has(value.key) && !this.dropped.has(value.key)) all.set(value.key, value);
     return [...all.values()].sort((a, b) => a.at - b.at);
   }

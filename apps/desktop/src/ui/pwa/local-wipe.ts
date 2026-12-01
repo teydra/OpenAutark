@@ -13,6 +13,7 @@
 import { batch, signal } from '@preact/signals';
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import { invalidateHeldRestore, pendingSends, removePending } from '../chat/pending-sends.ts';
+import { takeStore } from '../lib/take-store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { draftFiles, drafts, historyComplete, messages, secretDrafts } from '../lib/store.ts';
 import { idbClear } from './idb.ts';
@@ -80,6 +81,7 @@ export function accountOf(info: Pick<SessionInfo, 'kind' | 'person'> | null): st
 /** What memory still holds of the old account; true when lines waiting to be sent went with it. */
 export function forgetMemory(): boolean {
   invalidateHeldRestore();
+  takeStore.clearMemory();
   const unsent = pendingSends.peek().map((line) => line.clientId);
   batch(() => {
     for (const clientId of unsent) removePending(clientId);

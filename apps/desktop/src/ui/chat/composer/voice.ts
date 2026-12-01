@@ -13,9 +13,7 @@
 //              lasting toast with "Transcribe again" instead (offerRetry). Send while recording or transcribing (feedback
 //              FCMWNZ0H, 20.11.2026, an empty field too) stops the take, waits for its text and sends it (settleTake); it does
 //              not send a take that came back as a recording, failed or was cancelled (the composer's + turned × cancels). D13: the text goes where the caret or
-//              selection was when the mic was pressed (startDictation's target; a field that was not focused
-//              appends), edits while recording move that place along (dictation-insert.ts) and the composer gets the
-//              caret after the words (dictationCaret). A dictated draft is sent marked as spoken (draft-speech.ts).
+//              selection was when the mic was pressed; edits move it (dictation-insert.ts). The draft is marked as spoken.
 //              Dictation and conversation share the one microphone: a dictation ends every conversation first.
 // Owns: which conversation and take run and their state signals. Never: audio processing (lib/dictation.ts,
 // conversation-audio.ts) or the conversation loop (shared/voice/conversation.ts).
@@ -26,6 +24,8 @@ import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/
 import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
 import { activeConversationId, conversationMap, loaded, settings } from '../../lib/store.ts';
 import { chatTitle } from '../../lib/chat-naming.ts';
+import { platform } from '../../lib/platform.ts';
+import { checkedPhoneSession } from '../../pwa/local-wipe.ts';
 import { can } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { toAttachment, uploadRef } from '../../lib/files.ts';
@@ -40,8 +40,7 @@ import { shiftTarget, type DictationTarget } from './dictation-insert.ts';
 import { primeSpeech } from './conversation-audio.ts';
 import { fieldTake } from './field-words.ts';
 import { setCallMuted } from '../call/mute.ts';
-import { ConversationCancelled, createBrowserConversation } from './pwa-conversation.ts';
-import type { PageConversation } from './pwa-conversation.ts';
+import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
 
 export { clearDraftSpeech } from './draft-speech.ts';
 
@@ -414,8 +413,10 @@ function uploadedChip(attachment: Attachment): Attachment {
 }
 
 /** Uploads the pieces held while the link was down; each one's chip becomes the uploaded file (a field's: a toast). */
+function accountReady(): boolean { return platform === 'desktop' || checkedPhoneSession.value; }
 function flushHeld(): void {
-  void takeStore.flush((blob, name) => uploadRef(blob, name), (held, ref) => {
+  if (!accountReady()) return;
+  void takeStore.flush((blob, name) => accountReady() ? uploadRef(blob, name) : Promise.reject(new Error('Phone account not checked')), (held, ref) => {
     const attachment = toAttachment(ref);
     if (!held.owner) {
       const field = heldFields.get(held.key);
@@ -444,5 +445,5 @@ async function restoreHeld(): Promise<void> {
 
 if (typeof window !== 'undefined') {
   effect(() => { if (loaded.value) void restoreHeld(); });
-  rpc.onOpen(() => { if (loaded.peek()) flushHeld(); });
+  effect(() => { if (rpc.status.value === 'open' && loaded.value && accountReady()) flushHeld(); });
 }
