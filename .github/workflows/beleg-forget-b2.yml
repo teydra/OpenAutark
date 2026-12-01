@@ -79,17 +79,21 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           curl -fsSL --retry 3 -o "$w/dl/app.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/$APK_TAG/autark-android.apk"
           sha=$(sha256sum "$w/dl/app.apk" | cut -d' ' -f1)
-          signer=$("$tools/apksigner" verify --print-certs "$w/dl/app.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          certs=$("$tools/apksigner" verify --print-certs "$w/dl/app.apk")
+          signer=$(printf '%s\n' "$certs" | grep -i 'certificate SHA-256 digest' | grep -oiE '[0-9a-f]{64}' | sort -u | paste -sd+ -)
           {
             echo "release $APK_TAG autark-android.apk sha256 $sha"
             echo "signer certificate sha256 $signer"
             "$tools/aapt2" dump badging "$w/dl/app.apk" | sed -n "s/^package: \(.*\)$/\1/p"
           } | tee out/apk.txt
-          [ "$signer" = 2132acbbdef9e40be07647b82c2d2282f3ae04ef51e99633bb9c8d3fe2001c95 ]
+          echo "::notice title=apk $APK_TAG ${{ matrix.name }}::sha256 $sha signer $signer"
+          [ "$signer" = 2132acbbdef9e40be07647b82c2d2282f3ae04ef51e99633bb9c8d3fe2001c95 ] || { printf '%s\n' "$certs"; echo "::error::unexpected signer '$signer'"; exit 1; }
           case "$APK_TAG" in
-            v0.3.26) [ "$sha" = 76e3cfe00ca2e73a16ead02c5fb13dd8d88dd5b9c8151559e79ce3de469aac65 ] ;;
-            v0.3.24) [ "$sha" = 14a1340b0e63a4816b2ee42ed0e45da6df12dc9c4c0d7f210807b6630a8c0d7c ] ;;
+            v0.3.26) want=76e3cfe00ca2e73a16ead02c5fb13dd8d88dd5b9c8151559e79ce3de469aac65 ;;
+            v0.3.24) want=14a1340b0e63a4816b2ee42ed0e45da6df12dc9c4c0d7f210807b6630a8c0d7c ;;
+            *) want= ;;
           esac
+          [ -z "$want" ] || [ "$sha" = "$want" ] || { echo "::error::sha256 $sha is not the recorded $want"; exit 1; }
       - name: Throwaway CA and the emulator (API 34, google_apis)
         run: |
           set -euo pipefail

@@ -31,6 +31,7 @@ function log(text) {
 function check(name, status, detail = '') {
   results.checks.push({ name, status, detail: scrub(detail) });
   log(`CHECK [${status}] ${name} :: ${detail}`);
+  if (CASE.flow === 'c') console.log(`::notice title=${CASE.name} ${results.checks.length}::${scrub(`[${status}] ${name} :: ${detail}`).replace(/%/g, '%25').replace(/\r?\n/g, '%0A').slice(0, 1500)}`);
   save();
 }
 const save = () => fs.writeFileSync(path.join(OUT, 'result.json'), scrub(JSON.stringify(results, null, 1)));
@@ -524,6 +525,67 @@ async function pcDevices(pc, title) {
   check(`${pc.letter}: PC's device list ${title}`, 'info', `rpc ${JSON.stringify(rows)} db ${JSON.stringify(table)}`);
 }
 
+// ------------------------------------------------------------------ Forget in Settings > Devices, with real taps
+async function confirmForget(port) {
+  try {
+    await js(port, 'location.hash = "#/settings/devices"; true');
+    await jsWait(port, '(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Forget"); if (!b) return false; b.scrollIntoView({ block: "center" }); return true; })()', 30, 'Forget row');
+  } catch (e) {
+    log(`no way to Devices through DevTools (${e.message}); using taps`);
+    results.facts.devicesByTaps = true;
+    await openProfile(port);
+    await tapOn(/^Settings$/i, 10, 'Settings');
+    await tapOn(/^Devices$/i, 15, 'Devices');
+    for (let i = 0; i < 6 && !(await find((n) => /^forget$/i.test(n.label), 2)); i++) await sh('input swipe 500 1700 500 700 300');
+  }
+  await sleep(1000);
+  await shot('settings-devices');
+  await tapOn((n) => /^forget$/i.test(n.label), 15, 'Forget in Settings > Devices');
+  await find(/^cancel$/i, 15);
+  await shot('confirm-dialog');
+  const yes = await find((n) => /^forget$/i.test(n.label) && /Button/.test(n.class) && n.package === PKG, 10);
+  if (!yes) throw new Error('confirm dialog has no Forget button');
+  const tapped = Date.now();
+  await tapNode(yes);
+  const tapDone = Date.now();
+  log(`confirmed Forget (the tap command took ${tapDone - tapped} ms)`);
+  return { tapped, tapDone };
+}
+async function watchNote(tapped) {
+  const texts = new Set();
+  let first = [];
+  for (const at of [1, 4, 8, 14]) {
+    await sleep(Math.max(0, tapped + at * 1000 - Date.now()));
+    const seen = await shot(`after-forget-${at}s`);
+    if (at === 8) first = seen;
+    for (const t of seen) if (/did not confirm|could not be confirmed|Forgotten/i.test(t)) texts.add(t);
+  }
+  results.facts.forgetNote = [...texts];
+  check('Note shown after Forget', 'info', texts.size ? [...texts].join(' | ') : `none seen at 1, 4, 8, 14 s; screen at 8 s: ${JSON.stringify(first.slice(0, 8))}`);
+  check('Note "Your PC did not confirm it" shown', [...texts].some((t) => /did not confirm/i.test(t)) ? 'present' : 'absent', `PC ${CASE.mode}, PC source ${CASE.pc.slice(0, 8)}`);
+  const ok = await find(/^ok$/i, 2);
+  if (ok) await tapNode(ok);
+}
+
+// ------------------------------------------------------------------ flow: the PC fix's counter-check, one company
+async function cFlow(pc) {
+  await pairFirst(pc, 47920);
+  const record = await companies();
+  const row = record.list.find((r) => Number(r.port) === 47920);
+  pc.token = row.token;
+  pc.phoneDevice = row.deviceId;
+  await oldToken(pc, 'before Forget');
+  await pcDevices(pc, 'before Forget');
+  const { tapped } = await confirmForget(47920);
+  await watchNote(tapped);
+  await shot('after-forget-settled');
+  const kept = await companies();
+  check('Companies on the phone after Forget', 'info', `${kept.list.length} records`);
+  await sleep(3000);
+  await pcDevices(pc, 'after Forget');
+  await oldToken(pc, 'after Forget');
+}
+
 // ------------------------------------------------------------------ flow: Forget company A, company B stays
 async function forgetFlow(pcA, pcB) {
   await pairFirst(pcA, 47920);
@@ -573,19 +635,7 @@ async function forgetFlow(pcA, pcB) {
   await sleep(4000);
   await dismiss((await screen()).nodes);
   await shot('back-before-forget');
-  await js(47920, 'location.hash = "#/settings/devices"; true');
-  await jsWait(47920, '(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Forget"); if (!b) return false; b.scrollIntoView({ block: "center" }); return true; })()', 30, 'Forget row');
-  await sleep(1000);
-  await shot('settings-devices');
-  await tapOn((n) => /^forget$/i.test(n.label), 15, 'Forget in Settings > Devices');
-  await find(/^cancel$/i, 15);
-  await shot('confirm-dialog');
-  const yes = await find((n) => /^forget$/i.test(n.label) && /Button/.test(n.class) && n.package === PKG, 10);
-  if (!yes) throw new Error('confirm dialog has no Forget button');
-  const tapped = Date.now();
-  await tapNode(yes);
-  const tapDone = Date.now();
-  log(`confirmed Forget (the tap command took ${tapDone - tapped} ms)`);
+  const { tapped, tapDone } = await confirmForget(47920);
 
   if (CASE.mode === 'kill') {
     await sleep(250);
@@ -598,16 +648,7 @@ async function forgetFlow(pcA, pcB) {
     await dismiss((await screen()).nodes);
     await shot('after-kill-restart');
   } else {
-    const texts = new Set();
-    for (const at of [1, 4, 8, 14]) {
-      await sleep(Math.max(0, tapped + at * 1000 - Date.now()));
-      for (const t of await shot(`after-forget-${at}s`)) if (/did not confirm|could not be confirmed|Forgotten/i.test(t)) texts.add(t);
-    }
-    results.facts.forgetNote = [...texts];
-    check('Note shown after Forget', 'info', texts.size ? [...texts].join(' | ') : 'none seen at 1, 4, 8, 14 s');
-    check('Note "Your PC did not confirm it" shown', [...texts].some((t) => /did not confirm/i.test(t)) ? 'present' : 'absent', `PC ${CASE.mode}, PC source ${CASE.pc.slice(0, 8)}`);
-    const ok = await find(/^ok$/i, 2);
-    if (ok) await tapNode(ok);
+    await watchNote(tapped);
   }
   await ready(47921, 90, 'B-after-forget').catch((e) => check('B usable after Forget of A', 'fail', e.message));
   await shot('after-forget-settled');
@@ -753,13 +794,13 @@ async function main() {
     startRelay();
     await sleep(1500);
     await pcA.start();
-    await pcB.start();
+    if (CASE.flow !== 'c') await pcB.start();
     log('install: ' + (await adb('install', APK)).stdout.trim());
     await sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
     await adb('logcat', '-c');
     results.facts.package = await packageInfo();
     log(`installed ${JSON.stringify(results.facts.package)}`);
-    if (CASE.flow === 'forget') await forgetFlow(pcA, pcB); else await b2Flow(pcA, pcB);
+    if (CASE.flow === 'forget') await forgetFlow(pcA, pcB); else if (CASE.flow === 'c') await cFlow(pcA); else await b2Flow(pcA, pcB);
   } catch (e) {
     failed = e;
     check('the run itself', 'fail', e.stack ?? e.message);
