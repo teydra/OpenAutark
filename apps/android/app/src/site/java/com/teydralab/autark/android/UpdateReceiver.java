@@ -16,7 +16,8 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 
 public final class UpdateReceiver extends BroadcastReceiver {
-    private static final String CHANNEL = "updates";
+    private static final String CHANNEL = "update-installed";
+    private static final String OLD_CHANNEL = "updates";
 
     @Override public void onReceive(Context context, Intent intent) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) { installed(context); return; }
@@ -50,11 +51,15 @@ public final class UpdateReceiver extends BroadcastReceiver {
         catch (PackageManager.NameNotFoundException error) { version = null; }
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= 26) {
-            // People should see an Open target as Android closes the app. Don't reset an existing channel's settings.
-            if (manager.getNotificationChannel(CHANNEL) == null) {
+            // Android is closing the app: a banner with the way back. Installs up to 0.3.28 already have the quiet
+            // "updates" channel and an app cannot raise it, so a new one replaces it – unless the person turned that one down.
+            NotificationChannel old = manager.getNotificationChannel(OLD_CHANNEL);
+            String channel = old != null && old.getImportance() < NotificationManager.IMPORTANCE_DEFAULT ? OLD_CHANNEL : CHANNEL;
+            if (channel.equals(CHANNEL)) {
                 manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_HIGH));
+                if (old != null) manager.deleteNotificationChannel(OLD_CHANNEL);
             }
-            builder = new Notification.Builder(context, CHANNEL);
+            builder = new Notification.Builder(context, channel);
         } else {
             builder = legacyBuilder(context);
         }
