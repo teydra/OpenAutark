@@ -1,0 +1,157 @@
+// Runner only: phone operations are real PC runtime phone.* tool calls, not Android shell input.
+// The sole device is an explicitly paired, disposable release-app emulator.
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const pkg = 'com.teydralab.autark.android';
+const service = pkg + '/.phoneuse.UseService';
+const sentence = 'Synthetic runner bubble task lighthouse';
+
+export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, waitFor, log, out }, stage) {
+  const sh = (...args) => adb('shell', ...args).toString().replace(/\r/g, '');
+  const save = name => writeFileSync(join(out, name + '.png'), shot());
+  const power = () => sh('dumpsys', 'power').match(/mWakefulness=(\w+)/)?.[1];
+  const locked = () => {
+    const p = sh('dumpsys', 'window', 'policy');
+    const m = p.match(/(?:isKeyguardShowing|mKeyguardShowing)=(true|false)/) ?? p.match(/KeyguardServiceDelegate[\s\S]*?showing=(true|false)/);
+    return m ? m[1] === 'true' : null;
+  };
+  const rendered = r => (r?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
+  async function tool(name, args) {
+    const r = await pc.call('companies.tool', { name, args: name === 'phone.devices' ? args : { ...args, serial: phone.id },
+      agentId: 'ag_runnerphone', agentName: 'Runner Lab', runId: 'run_android_evidence', mode: 'general', from: 'Runner fixture' });
+    if (r?.isError) throw new Error('tool error: ' + name);
+    if (name !== 'phone.devices') log('[PC → Autark app] ' + name + ' returned');
+    return rendered(r);
+  }
+  function bounds(raw, match) {
+    for (const tag of raw.match(/<node\b[^>]+>/g) ?? []) {
+      if (!match(tag)) continue;
+      const b = tag.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+      if (b) return b.slice(1).map(Number);
+    }
+    return null;
+  }
+  const center = b => ({ x: Math.round((b[0]+b[2])/2), y: Math.round((b[1]+b[3])/2) });
+  const doc = () => { try { return xml(); } catch { return ''; } };
+  const wm = sh('wm','size').trim().match(/(\d+)x(\d+)$/);
+  assert(wm, 'screen size unavailable');
+  const [w,h] = wm.slice(1).map(Number);
+  const rec = {};
+  async function waitView(match, why, ms = 10000) {
+    return waitFor(() => bounds(doc(), match), why, ms);
+  }
+  // Test setup: enable Android accessibility only on this otherwise empty emulator.
+  // The actual app disclosure still requires the test user's affirmative button.
+  sh('settings', 'put', 'secure', 'enabled_accessibility_services', service);
+  sh('settings', 'put', 'secure', 'accessibility_enabled', '1');
+  let ready = false;
+  await waitFor(async () => {
+    const raw = doc();
+    if (clickButton(raw, 'Agree and continue')) log('[adb setup] acknowledged actual app disclosure');
+    const text = await tool('phone.devices', {});
+    ready = text.includes(phone.id + ' · device · Autark app');
+    return ready;
+  }, 'phone use not attached and ready through the Autark app', 40000);
+  log('[PC] phone.devices confirms serial + device + Autark app (no ADB transport for any measured command)');
+
+  if (stage === 'unlock') {
+    // All lock state changes below, except creating the made-up pattern and putting
+    // the screen to sleep initially, are driven solely by actual Autark app tools.
+    sh('settings', 'put', 'system', 'screen_off_timeout', '30000');
+    sh('settings', 'put', 'global', 'stay_on_while_plugged_in', '0');
+    sh('settings', 'put', 'secure', 'lock_screen_lock_after_timeout', '0');
+    const setup = sh('cmd', 'lock_settings', 'set-pattern', '14789');
+    assert(/pattern set/i.test(setup), 'emulator fixture failed to set invented pattern');
+    sh('input', 'keyevent', 'KEYCODE_SLEEP');
+    log('[adb setup] set invented pattern and slept display; remaining adb commands only observe');
+    await waitFor(() => power() !== 'Awake', 'fixture display remained awake', 7000);
+    async function wake() {
+      const t = await tool('phone.key',{key:'wakeup'});
+      assert(/pressed wakeup/i.test(t), 'phone.key did not report wakeup');
+      assert.equal(power(), 'Awake', 'app did not light display');
+    }
+    async function openGrid() {
+      for (const [a,b,d] of [[.85,.22,495],[.94,.13,650],[.8,.18,380]]) {
+        const x = Math.round(w/2);
+        await tool('phone.swipe',{ x1:x, y1:Math.round(h*a), x2:x, y2:Math.round(h*b), durationMs:d });
+        const grid = bounds(doc(), tag => tag.includes('lockPatternView'));
+        if (grid) return grid;
+      }
+      throw new Error('app swipe did not expose system pattern grid');
+    }
+    function draw(grid, points) {
+      const [x,y,x2,y2] = grid;
+      const coords = points.map(n => ({x:Math.round(x+((n-1)%3+.5)*(x2-x)/3), y:Math.round(y+(Math.floor((n-1)/3)+.5)*(y2-y)/3)}));
+      return tool('phone.swipe', { x1:coords[0].x, y1:coords[0].y, x2:coords.at(-1).x, y2:coords.at(-1).y, via:coords.slice(1,-1), durationMs:1100 });
+    }
+    await wake();
+    assert.equal(locked(), true, 'wakeup did not leave keyguard showing');
+    save('unlock-01-app-wake');
+    const grid = await openGrid();
+    save('unlock-02-grid-after-app-swipe');
+    await draw(grid,[1,2,3,6]);
+    await sleep(350);
+    save('unlock-03-wrong-locked');
+    const present = doc();
+    rec.wrongPattern = locked() === true && /wrong pattern|try again/i.test(present);
+    log('[adb observation] wrong pattern rejected by Android: ' + rec.wrongPattern);
+    await sleep(3500);
+    assert(bounds(doc(), tag => tag.includes('lockPatternView')), 'pattern grid gone after wrong attempt');
+    await draw(grid,[1,4,7,8,9]);
+    await waitFor(() => locked() === false, 'right pattern did not dismiss keyguard', 12000);
+    rec.rightPattern = true;
+    save('unlock-04-right-unlocked');
+    const off = await waitFor(() => /^(Asleep|Dozing)$/.test(power() ?? '') && Date.now(), 'screen did not time out naturally', 190000);
+    log('[adb observation] natural screen-off; no input or reconnect for the next five minutes');
+    await sleep(301000);
+    rec.offSeconds = Math.floor((Date.now() - off)/1000);
+    assert.notEqual(power(), 'Awake', 'display is already awake before five minute PC probe');
+    await wake();
+    rec.reachedSamePairedDevice = (await pc.call('devices.list')).some(d => d.id === phone.id && d.kind === 'phone');
+    save('unlock-05-app-wake-after-5min');
+    writeFileSync(join(out, 'unlock.json'), JSON.stringify(rec,null,2));
+    assert(rec.wrongPattern && rec.rightPattern && rec.reachedSamePairedDevice, 'unlock criteria not all met');
+  }
+  if (stage === 'bubble') {
+    // The scenario and pointer are synthetic. The bubble's own send captures image data; adb never supplies an image.
+    sh('input', 'keyevent', 'KEYCODE_HOME');
+    sh('settings', 'put', 'global', 'stay_on_while_plugged_in', '0');
+    sh('settings', 'put', 'system', 'screen_off_timeout', '5000');
+    const dot = () => waitView(tag => /content-desc="Autark to-do"/i.test(tag), 'bubble dot missing');
+    const p = center(await dot());
+    // Touch moves solely via the app's phone.swipe. Observe during the press, beyond normal fixture timeout.
+    const until = performance.now() + 7000;
+    const holding = tool('phone.swipe',{x1:p.x,y1:p.y,x2:p.x,y2:p.y,durationMs:9200});
+    holding.catch(() => {});
+    await sleep(Math.max(0, until - performance.now()));
+    rec.displayOnWhileHeld = power() === 'Awake';
+    save('bubble-01-display-during-hold');
+    await holding;
+    log('[adb observation] display on after >7s of hold with configured 5s timeout: ' + rec.displayOnWhileHeld);
+    sh('settings', 'put', 'system', 'screen_off_timeout', '60000');
+    if (power() !== 'Awake') await tool('phone.key',{key:'wakeup'});
+    let raw = doc();
+    if (!raw.includes('class="android.widget.EditText"')) await tool('phone.tap',center(await dot()));
+    const field = await waitView(tag => tag.includes('class="android.widget.EditText"'), 'bubble text field missing');
+    await tool('phone.tap',center(field));
+    await tool('phone.type',{text:sentence});
+    save('bubble-02-text-before-send');
+    const send = await waitView(tag => /(?:text|content-desc)="Send as a task"/i.test(tag), 'bubble Send control missing');
+    await tool('phone.tap',center(send));
+    const task = await waitFor(async () => {
+      const r = await pc.call('tasks.list', {search:sentence});
+      return (Array.isArray(r) ? r : (r?.tasks ?? [])).find(t => t.title?.includes(sentence));
+    }, 'bubble text did not become a PC task', 45000);
+    const confirmed = await pc.call('tasks.get',{id:task.id});
+    const attachments = confirmed.attachments ?? confirmed.files ?? [];
+    rec.taskId = task.id;
+    rec.imageAttached = attachments.some(a => /\.(?:png|jpe?g|webp)$/i.test(a.name ?? '') || /^image\//.test(a.mime ?? a.mimeType ?? ''));
+    save('bubble-03-after-send');
+    writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
+    log('[PC] fictional bubble text stored with task ID and attachment status: ' + JSON.stringify(rec));
+    assert(rec.displayOnWhileHeld && rec.imageAttached, 'bubble hold/image criteria not all met');
+  }
+}
