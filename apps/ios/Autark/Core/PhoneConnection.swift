@@ -16,7 +16,7 @@
 // page's PC is asked for its PC list (addresses, new PCs) after every move of the page and every check(), because iOS has no
 // phoneUse.attach.
 // W: wakePc() sends a closed PC's wake over the same meeting-server link (Wake) – it needs no PC online, only the foreground app.
-// Ported from relay/PhoneConnection.java, without WebRTC (RtcWay/PageRtc: a placeholder in Rtc.swift).
+// Ported from relay/PhoneConnection.java; no WebRTC – phones link by address or through the tunnel only (identity-sync §6 answer 4, 02.12.2026).
 // Never: stores anything itself (the caller keeps Paired), polls the PC, or talks to a PC it does not pin.
 import Foundation
 

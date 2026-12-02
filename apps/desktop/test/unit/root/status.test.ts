@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { STATUS_GATHER_MS, StatusMap, statusLines, statusText, systemLine, type StatusFacts } from '../../../src/runtime/root/status.ts';
+import { STATUS_GATHER_MS, StatusMap, statusFacts, statusLines, statusText, systemLine, type StatusFacts } from '../../../src/runtime/root/status.ts';
 import { ProblemRing } from '../../../src/runtime/system/log.ts';
 import { environmentNow } from '../../../src/runtime/context/environment.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -107,6 +107,19 @@ test('the prompt line: all ok, or the first part that is not + how many more', (
   assert.ok(many.length < 330);
 });
 
+// 02.12.2026 (no WebRTC on phones): the per-phone counters are the health signal of the phones' relay bytes.
+test('a phone past its share of the meeting server\'s daily tunnel budget: one fallback line naming every such phone', () => {
+  const phone = (name: string, relay: number, overShare?: true) => ({ deviceId: `dev_${name}`, name, direct: 0, relay, since: 0, ...(overShare ? { overShare } : {}) });
+  const facts = statusFacts(fakeServices(path.join('/nowhere', 'data'), []), {
+    relay: () => ({ status: 'connected', peersOnline: 0, relayed: [], phones: [phone('Pixel 8', 70 * 2 ** 20, true), phone('Galaxy', 5 * 2 ** 20), phone('iPhone', 90 * 2 ** 20, true)] }),
+    disk: () => undefined, problems: () => [],
+  });
+  assert.deepEqual(facts.meeting, { status: 'connected', phonesOver: [{ name: 'Pixel 8', mb: 70 }, { name: 'iPhone', mb: 90 }] });
+  const lines = statusLines(facts).filter((entry) => entry.part === 'Meeting server');
+  assert.deepEqual(lines.map((entry) => entry.word), ['ok', 'fallback']);
+  assert.match(lines[1].reason, /^Pixel 8 \(70 MB\), iPhone \(90 MB\) through its tunnel today – past 25 % of its daily budget per device \(256 MB\); a phone goes direct/);
+  assert.deepEqual(statusLines({ problems: [], meeting: { status: 'connected' } }).map((entry) => entry.word), ['ok'], 'no phone over: no line');
+});
 // ---- the writer
 
 function fakeServices(data: string, accounts: Array<{ label: string; state: string }>): RuntimeServices {

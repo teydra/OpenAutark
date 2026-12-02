@@ -8,10 +8,8 @@
 // no copy of the PC's UI) into build/generated/tour, which the main assets include. Owner 27.11.2026: the app carries its
 // own interface – build.ps1 copies apps/desktop's built app/ui into build/generated/ui/ui (assets/ui, relay/UiFiles), so
 // every flavour and build type has it; nothing of it is committed.
-// F25 stage 2 (16.11.2026): the WebRTC way to the PC (relay/WebRtc) runs on Threema's libwebrtc build, pinned exactly; the
-// APK carries its native library for arm64-v8a and armeabi-v7a only (phones; on an x86 emulator the app stays on its
-// tunnel), compressed (useLegacyPackaging: ~7.8 MB more download instead of 14.5 MB; Android unpacks it at install – its
-// arm64 ELF segments are 16 KB-aligned, as Play asks).
+// 02.12.2026 (identity-sync §6 answer 4): no WebRTC on the phone any more – the libwebrtc build (F25, 16.11.2026), its ABI
+// filter and its compressed native packaging went with it; the APK carries no native library.
 // Owner 25.11.2026 (anonymous usage count, README › What Autark counts): copyUsageReceiver puts the feedback receiver's file (project and
 // public web key of the Firestore counter, public by design – no secret) into assets/usage/receiver.json, so the phone's count reaches
 // the same counter as the PCs' (usage/UsageCount).
@@ -41,7 +39,6 @@ android {
         // 24.11.: 0.3.19 – the Tasks page's day line, month and Tasks/Calendar switch (page), sign-in work to an agent.
         versionCode = 24
         versionName = '0.3.23'
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } // F25: libwebrtc for phones only (x86 would add ~20 MB)
     }
     sourceSets { main { assets.srcDir('build/generated/tour'); assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage') } } // the feedback video page and the interface (build.ps1); the usage counter's address
     flavorDimensions = ['store']
@@ -78,7 +75,6 @@ android {
     }
     packaging {
         resources { excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF'] }
-        jniLibs { useLegacyPackaging = true } // F25: libwebrtc compressed in the APK (decision 16.11.2026: download size first)
     }
 }
 def copyUsageReceiver = tasks.register('copyUsageReceiver', Copy) {
@@ -90,7 +86,4 @@ dependencies {
     // Ed25519 and X25519 for Android 8+ (the platform has them only from Android 13); the same version Gradle already caches.
     implementation 'org.bouncycastle:bcprov-jdk18on:1.79'
     implementation 'com.google.zxing:core:3.5.3' // QR decoding for the in-app pairing scanner (pair/QrDecode), pure Java
-    // F25: WebRTC (Google's libwebrtc M149, BSD-3; Threema's build Apache-2.0/MIT) for the direct way to the PC – a data
-    // channel only, no audio or video. Exactly this version (THIRD_PARTY_NOTICE.md, assets/licenses/webrtc.txt).
-    implementation('ch.threema:webrtc-android') { version { strictly '149.0.0' } }
 }

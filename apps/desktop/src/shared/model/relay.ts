@@ -43,22 +43,22 @@ export interface RelayState {
 }
 
 /**
- * One phone's way to this PC (F29 stage 1): the bytes its channels carried straight to this PC (`direct`), over a WebRTC
- * data channel (`rtc`, F25 stage 2: also across mobile networks and NATs) and through the meeting server (`relay`, sealed
- * end to end) since `since` (ms: midnight, or this PC's start today), and the way its channel runs now (absent: not
- * connected).
+ * One phone's way to this PC (F29 stage 1): the bytes its channels carried straight to this PC (`direct`) and through
+ * the meeting server (`relay`, sealed end to end) since `since` (ms: midnight, or this PC's start today), and the way its
+ * channel runs now (absent: not connected). 02.12.2026: a phone has only these two ways (no WebRTC on phones);
+ * `overShare` – its tunnel bytes today passed its share of the server's daily budget (rendezvous/phone-traffic.ts).
  */
 export interface PhoneLink {
   deviceId: string;
   name: string;
-  via?: 'direct' | 'rtc' | 'relay';
+  via?: 'direct' | 'relay';
   direct: number;
-  rtc: number;
   relay: number;
   since: number;
+  overShare?: true;
 }
 
-/** F25 (Konrad 16.11.2026): the STUN server a new install offers phones for the WebRTC way (settings.devices.stun) –
+/** F25 (Konrad 16.11.2026): the STUN server a new install offers for the WebRTC way between PCs (settings.devices.stun) –
  * Cloudflare, which already stands in front of the meeting server, so no new party sees the devices' addresses. */
 export const DEFAULT_STUN = ['stun:stun.cloudflare.com:3478'];
 

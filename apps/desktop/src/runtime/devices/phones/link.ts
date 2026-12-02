@@ -1,6 +1,6 @@
 // A phone's link on this PC (identity-sync P8, 30.11.2026; plan §3.7): the same link as PC ↔ PC – the pinned handshake,
 // the SecureChannel, the one frame set (shared/link/frames.ts) – over whatever ways the phone runs (a meeting-server
-// tunnel, its direct socket, a WebRTC data channel; rendezvous/phone.ts accepts them). Per phone:
+// tunnel or its direct socket; rendezvous/phone.ts accepts them). Per phone:
 // - one RPC connection of the runtime's RPC server, with the scope its row gives (scope.ts – the certificate's user, no
 //   token): the page's and the app's calls are served there, their answers and the live frames (the events of the topics
 //   the phone holds) go to the phone's newest open channel; the page listens on every channel of its link, so a call
@@ -101,7 +101,7 @@ class PhoneLink {
 
   private receive(message: unknown): void {
     if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
-    if (!isReply(message)) return; // enrol, rtc and beats are other parts' (rendezvous/phone.ts)
+    if (!isReply(message)) return; // enrol and beats are other parts' (rendezvous/phone.ts); an old app's rtc hello goes unanswered
     if ('error' in message && message.error) this.calls.refuse(message.id, new WorkforceError(message.error.code ?? 'conflict', String(message.error.message ?? 'The phone refused it.'), { details: message.error.details }));
     else this.calls.answer(message.id, (message as { result?: unknown }).result);
   }

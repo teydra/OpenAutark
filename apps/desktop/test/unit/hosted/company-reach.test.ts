@@ -52,7 +52,6 @@ test('a PC that never heard of the phone takes it by the row in its hello, found
   const connection = new Connection({
     saved: { key: result.key, deviceId: result.deviceId, relay: result.relay, pcs: result.pcs.filter((pc) => pc.fingerprint !== betaFp), company: result.company },
     status: (text) => statuses.push(text),
-    rtc: null,
   });
   t.after(() => connection.stop());
   connection.start();

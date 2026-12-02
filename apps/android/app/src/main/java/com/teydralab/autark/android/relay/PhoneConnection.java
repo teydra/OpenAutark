@@ -19,10 +19,9 @@
 // the PC) answers – Route races them and falls back to the tunnel, the same handshake either way; the direct socket
 // replaces that PC's tunnel. After a resume or a network change the page's PC, if reached through the tunnel, is tried
 // directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up); the tunnel closes.
-// F25 stage 2 (16.11.2026): when the page's PC is reached through the tunnel, the phone also tries the WebRTC way to it
-// (RtcWay over that channel, A; RtcPlan says when – once per channel and after each check(), no timer loop). Once the
-// PC says ready on the data channel, that channel (B) carries the page's frames; late answers on A still arrive. A stays
-// open; when B ends, the page is back on A at once. Without an Engine (no WebRTC on this phone) nothing of this runs.
+// 02.12.2026 (identity-sync §6 answer 4): those are the only two ways – the WebRTC way (F25, 16.11.2026) is gone from the
+// phone; WebRTC stays PC ↔ PC. The PC counts this phone's tunnel bytes and says in its STATUS.md when they pass a share
+// of the meeting server's daily budget.
 // W (19.11.2026): wake() sends a closed PC's wake over the same meeting-server link (Wake) – it needs no PC online.
 // Never: stores anything itself (the caller keeps Paired), polls the PC, or talks to a PC it does not pin.
 package com.teydralab.autark.android.relay;
@@ -135,26 +134,17 @@ public final class PhoneConnection {
     /** F29: after check(), the page's PC reached through the tunnel is tried directly once. */
     private volatile boolean directNow;
     private volatile Runnable linked;
-    /** F25: the WebRTC way to the page's PC, or null when this phone has no libwebrtc. */
-    private final PageRtc rtc;
     /** P5: a phone paired before asks a PC for its certificate once (Enrol); onEnrolled hears the pairing that gives. */
     private final Enrol enrol;
     private volatile java.util.function.Consumer<Paired> enrolled;
     /** P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one). */
     private final java.util.Set<String> unwilling = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    public PhoneConnection(Paired paired, Status status) { this(paired, status, null); }
-
-    public PhoneConnection(Paired paired, Status status, RtcEngine engine) {
+    public PhoneConnection(Paired paired, Status status) {
         this.paired = paired;
         this.seed = Crypto.fromB64url(paired.seed);
         this.enrol = new Enrol(seed);
         this.status = status;
-        this.rtc = engine == null ? null : new PageRtc(engine, seed, paired.deviceId, new PageRtc.Host() {
-            @Override public void deliver(PeerChannel b, Map<String, Object> message) { pageLink.fromPc(b, message); }
-            @Override public void channelClosed(PeerChannel b) { pageLink.channelClosed(b); }
-            @Override public void nudge() { PhoneConnection.this.nudge(); }
-        });
     }
 
     /** Opens the local entrance on 127.0.0.1:`port` with the app's own interface `ui` and starts connecting; returns its origin. */
@@ -172,7 +162,6 @@ public final class PhoneConnection {
         RelayLink current = link;
         if (current != null) current.close(); // first: it ends the tunnels too and never waits for a stuck send (UI thread)
         for (PeerChannel open : links.all()) open.close();
-        if (rtc != null) rtc.stop();
         closeEntrance();
     }
 
@@ -202,7 +191,6 @@ public final class PhoneConnection {
         attempt = 0;
         links.retryNow();
         directNow = true;
-        if (rtc != null) rtc.check(); // F25: the WebRTC way gets one more try (now, or when the one standing ends)
         probe();
     }
 
@@ -262,11 +250,8 @@ public final class PhoneConnection {
     /** Open channels to PCs of the company (the page's one included). */
     public int linkedCount() { return links.live(); }
 
-    /** The channel the page's frames take now (PageLink): its PC's, B while WebRTC carries; null while there is none. Never waits. */
-    public PeerChannel used() { return viaWay(links.used()); }
-
-    /** F25: the channel the page's frames take for PC channel `a` – its WebRTC channel B while that carries, else `a`. */
-    private PeerChannel viaWay(PeerChannel a) { return rtc == null ? a : rtc.via(a); }
+    /** The channel the page's frames take now (PageLink): its PC's; null while there is none. Never waits. */
+    public PeerChannel used() { return links.used(); }
 
     private void run() {
         while (!stopped) {
@@ -294,9 +279,7 @@ public final class PhoneConnection {
                 Paired enrolledNow = update(enrol::apply); // P5: a re-enrolment's answer, kept here and stored by the caller
                 if (enrolledNow != null && enrolled != null) enrolled.accept(enrolledNow);
                 if (directNow) { directNow = false; if (tryDirect()) settle(order, current, null); }
-                long now = System.currentTimeMillis();
-                if (rtc != null && !stopped) { String fp = links.usedPc(); rtc.step(links.used(), fp == null ? null : keyOf(fp)); }
-                pause(Math.min(CHECK_MS, Math.min(links.nextRetry(now), rtc == null ? Long.MAX_VALUE : rtc.nextAgain(now))));
+                pause(Math.min(CHECK_MS, links.nextRetry(System.currentTimeMillis())));
                 current.checkAlive();
                 for (PeerChannel open : links.all()) open.checkAlive();
             } catch (IOException | RuntimeException error) {
@@ -314,7 +297,7 @@ public final class PhoneConnection {
     private void settle(List<String> order, RelayLink current, String failure) {
         PeerChannel next;
         String pc;
-        synchronized (lock) { next = viaWay(links.pick(order)); pc = links.usedPc(); lock.notifyAll(); }
+        synchronized (lock) { next = links.pick(order); pc = links.usedPc(); lock.notifyAll(); }
         if (next != null && pc != null) {
             attempt = 0;
             boolean otherPc = !pc.equals(shownPc);
@@ -363,12 +346,12 @@ public final class PhoneConnection {
         return Collections.emptyList();
     }
 
-    /** F29: the page's PC, reached through the tunnel (and not riding WebRTC), tried directly once; true when a direct
-     *  channel took its place – the tunnel's open streams run to their end there, then it closes. */
+    /** F29: the page's PC, reached through the tunnel, tried directly once; true when a direct channel took its place –
+     *  the tunnel closes (P8: the page's frames moved, the PC answers on its newest channel). */
     private boolean tryDirect() {
         String fp = links.usedPc();
         PeerChannel used = links.used();
-        if (fp == null || used == null || used.direct() || viaWay(used) != used || addressesOf(fp).isEmpty()) return false;
+        if (fp == null || used == null || used.direct() || addressesOf(fp).isEmpty()) return false;
         try { openChannel(fp, true); } catch (IOException | RuntimeException error) { return false; } // it stays on the tunnel
         used.close(); // P8: the page's frames moved to the direct channel (the PC answers on its newest one)
         return true;
@@ -399,13 +382,11 @@ public final class PhoneConnection {
             @Override public void message(Map<String, Object> message) {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
-                if (RtcSignal.mine(message)) { if (rtc != null) rtc.signal(current, message); return; } // F25: the PC's side of a try
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set
             }
             @Override public void closed() {
                 PeerChannel current = holder[0];
                 if (current != null) pageLink.channelClosed(current);
-                if (rtc != null) rtc.closed(current); // F25: a way on this channel ends with it
                 nudge();
             }
         };

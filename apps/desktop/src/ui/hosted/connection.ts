@@ -11,10 +11,9 @@
 // company's PCs; the pins grow with it.
 // A removed phone hears nothing at all (no device takes its key): after 60 s with the meeting server answering and no
 // channel, `unanswered` tells the shell, which offers Forget.
-// F25 P3 (18.11.2026): on the channel through the tunnel (A) the page also tries the direct way to that PC (rtc.ts, the
-// browser's WebRTC; RtcPlan says when), once the PC has said something on A. Once the PC says ready on the data channel
-// (B), B carries the frames; A stays open and its late answers still arrive (link.ts listens on both). When B ends (or A
-// ends), the page is back on A at once. A browser without WebRTC stays on A.
+// 02.12.2026 (identity-sync §6 answer 4): the channel through the tunnel is the page's only way – no WebRTC on phones (a
+// page served over HTTPS opens no socket of its own to a device's address). Its bytes count per phone on the PC
+// (rendezvous/phone-traffic.ts: a phone past its share of the server's daily budget is a line in STATUS.md).
 // W (19.11.2026): wake() sends a PC's wake over this same meeting-server link (wake.ts) – it needs no PC online.
 // identity-sync P5 (30.11.2026): the hello carries the phone's signed row (company.ts), so a PC that has not heard of the
 // phone yet takes it (runtime/company/trust.ts); a phone paired before (no certificate) asks once per channel with
@@ -31,7 +30,6 @@ import { b64url, fromB64url, same, type Bytes } from '../../shared/bytes.ts';
 import { dial, fingerprint, FRAMES_PROTOCOL, signerOf, type SecureChannel, type Signer } from '../../shared/link/index.ts';
 import { takeGrant, type Membership } from './company.ts';
 import { HostedLink } from './link.ts';
-import { browserRtc, RtcPlan, RtcWay, type RtcEnv } from './rtc.ts';
 import { RelayLink, type RelayCompany, type WsFactory } from './relay.ts';
 import type { Saved } from './store.ts';
 import { wakeThrough } from './wake.ts';
@@ -55,8 +53,6 @@ export interface ConnectionOptions {
   unanswered?(unanswered: boolean): void;
   unansweredMs?: number;
   now?(): number;
-  /** F25: the browser's WebRTC (default: this browser's, if it has one); null: the page stays on its tunnel. */
-  rtc?: RtcEnv | null;
 }
 
 export const UNANSWERED_MS = 60_000;
@@ -69,7 +65,7 @@ export class Connection {
   private readonly options: ConnectionOptions;
   private saved: Saved;
   private relay: RelayLink | undefined;
-  /** A: the channel through the tunnel (or to an unpinned company device). */
+  /** The channel through the tunnel (or to an unpinned company device). */
   private a: SecureChannel | undefined;
   private pcFp: string | undefined;
   private openedAt = 0;
@@ -82,12 +78,6 @@ export class Connection {
   private lastStatus = '';
   private unansweredTimer: ReturnType<typeof setTimeout> | undefined;
   private unansweredSaid = false;
-  private readonly rtcEnv: RtcEnv | undefined;
-  private readonly plan = new RtcPlan();
-  private way: RtcWay | undefined;
-  private rtcTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The channel A the PC has said something on: its rtc listener is attached. */
-  private heard: SecureChannel | undefined;
   /** An enrolled answer is being checked (one at a time). */
   private enrolling = false;
   /** P5: devices of the company (not pinned) that gave no channel on the current meeting-server link. */
@@ -96,7 +86,6 @@ export class Connection {
   constructor(options: ConnectionOptions) {
     this.options = options;
     this.saved = options.saved;
-    this.rtcEnv = options.rtc === null ? undefined : options.rtc ?? browserRtc();
     this.link = new HostedLink(this);
   }
 
@@ -112,27 +101,16 @@ export class Connection {
     this.timer = undefined;
     if (this.unansweredTimer) clearTimeout(this.unansweredTimer);
     this.unansweredTimer = undefined;
-    if (this.rtcTimer) clearTimeout(this.rtcTimer);
-    this.rtcTimer = undefined;
-    this.way?.close('closed');
     this.a?.close();
     this.relay?.close();
     this.relay = undefined;
     for (const wake of [...this.waiters]) wake();
   }
 
-  /** The channel that carries the frames now: B while the direct way does, else A; undefined without one. */
+  /** The channel that carries the frames now; undefined without one. */
   get channel(): SecureChannel | undefined {
-    const b = this.way?.carrying;
-    if (b && !b.closed) return b;
     return this.a && !this.a.closed ? this.a : undefined;
   }
-
-  /** F25: how the page reaches its PC now – 'rtc' (directly) or 'relay' (through the tunnel); undefined: not at all. */
-  get via(): 'rtc' | 'relay' | undefined { const channel = this.channel; return channel ? (channel === this.a ? 'relay' : 'rtc') : undefined; }
-
-  /** F25: how the last try or way ended (for the tests and a status line; never an address). */
-  lastRtc: string | undefined;
 
   /** The PC the channel goes to now. */
   get pc(): string | undefined { return this.channel ? this.pcFp : undefined; }
@@ -163,7 +141,6 @@ export class Connection {
   nudge(hiddenMs = 0): void {
     if (this.stopped) return;
     this.attempt = 0;
-    this.plan.check(); // a resume or a network change: the direct way is tried again at once
     if (hiddenMs > HIDDEN_REDIAL_MS || !this.relay?.isUp()) { this.drop(); this.kick(); return; }
     const relay = this.relay;
     void relay.probe(3_000).then((alive) => {
@@ -296,15 +273,12 @@ export class Connection {
       this.link.attach(channel);
       channel.onMessage((value) => {
         const message = value as Record<string, unknown> | null;
-        if (message?.t === 'rtc' && this.way?.a === channel) this.way.signal(message);
         if (message?.t === 'enrolled') void this.enrolled(message, pc);
-        if (this.heard !== channel) { this.heard = channel; this.rtcStep(); }
       });
       channel.onClose(() => {
-        if (this.way?.a === channel) this.way.close('closed');
         if (this.a !== channel) return;
         this.a = undefined;
-        if (!this.channel) this.link.lost();
+        this.link.lost();
         this.say(`Lost the connection to ${this.nameOf(fp)}.`, false);
         if ((this.options.now ?? Date.now)() - this.openedAt < SHORT_LIVED_MS) this.schedule();
         else { this.attempt = 0; this.kick(); }
@@ -324,46 +298,7 @@ export class Connection {
     } finally {
       this.running = false;
       if (this.again) { this.again = false; this.kick(); }
-      else this.rtcStep();
     }
-  }
-
-  /** F25: starts a try of the direct way on A when the plan says so, else waits for the moment it does (one timer). */
-  private rtcStep(): void {
-    if (this.rtcTimer) { clearTimeout(this.rtcTimer); this.rtcTimer = undefined; }
-    const env = this.rtcEnv;
-    const a = this.a;
-    const fp = this.pcFp;
-    if (this.stopped || !env || !a || a.closed || !fp || this.heard !== a) return;
-    if (this.way && this.way.state !== 'over') { if (this.way.a === a) return; this.way.close('moved'); }
-    const now = (this.options.now ?? Date.now)();
-    if (!this.plan.due(a, now)) {
-      const wait = this.plan.wait(a, now);
-      if (wait !== undefined) this.rtcTimer = setTimeout(() => { this.rtcTimer = undefined; this.rtcStep(); }, wait);
-      return;
-    }
-    const pc = this.saved.pcs.find((row) => row.fingerprint === fp);
-    if (!pc) return;
-    const way = new RtcWay(a, { key: this.saved.key, deviceId: this.saved.deviceId }, fromB64url(pc.publicKey), {
-      ready: (ready) => {
-        if (ready !== this.way || !ready.b || this.stopped) return;
-        this.plan.carried();
-        this.lastRtc = 'ok';
-        this.link.attach(ready.b); // B carries the frames from now; A's late answers still arrive
-        this.say(`Connected to ${this.nameOf(fp)} directly.`, true);
-      },
-      over: (ended, outcome, wasReady) => {
-        this.plan.ended(ended.a, outcome, (this.options.now ?? Date.now)());
-        this.lastRtc = outcome;
-        if (ended !== this.way) return;
-        this.way = undefined;
-        if (!this.channel) this.link.lost();
-        else if (wasReady) this.say(`Connected to ${this.nameOf(fp)}.`, true); // back on A
-        this.rtcStep();
-      },
-    }, env);
-    this.way = way;
-    way.start();
   }
 
   /** phone.pcs: the company's PCs with their keys (each key checked against its fingerprint); new ones get pinned. */

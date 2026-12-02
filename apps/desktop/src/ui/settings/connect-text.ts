@@ -205,24 +205,24 @@ export function linkHint(device: Pick<Device, 'kind' | 'status' | 'link'>, now =
 
 /** F29: "Direct · 12.4 MB direct, 310 KB via the meeting server today" – a phone's way here now and its bytes. */
 export function phoneLinkHint(link: PhoneLink, now: number, clock: (at: number) => string): string {
-  const way = link.via === 'direct' || link.via === 'rtc' ? 'Direct' : link.via === 'relay' ? 'Via the meeting server' : 'Not connected'; // F25: WebRTC is direct too
+  const way = link.via === 'direct' ? 'Direct' : link.via === 'relay' ? 'Via the meeting server' : 'Not connected';
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const period = link.since <= midnight ? 'today' : `since ${clock(link.since)}`;
-  return `${way} · ${fileSize(link.direct + link.rtc)} direct, ${fileSize(link.relay)} via the meeting server ${period}`;
+  return `${way} · ${fileSize(link.direct)} direct, ${fileSize(link.relay)} via the meeting server ${period}`;
 }
 
-/** The iPhone web app's connection row (18.11.2026, F25 P3: the web app goes direct over WebRTC too, ui/hosted/rtc.ts). */
-export const IPHONE_LINK = 'Directly to a device of the company when the network allows, else via the meeting server – encrypted end to end either way';
+/** The iPhone web app's connection row (02.12.2026: no WebRTC on phones – a browser page can open no socket of its own to a device). */
+export const IPHONE_LINK = 'Via the meeting server – encrypted end to end, the server only passes sealed data on';
 
 /**
  * 18.11.2026: the one line on how devices connect, over the Connection rows. 28.11.2026 (Mac test of 0.3.22: it said
  * "directly device to device" while the link ran through the meeting server): it names the way the links run now, from
- * what RelayState already knows – a phone's `via` ('direct'/'rtc' are direct, 'relay' is the server) and the PCs whose
+ * what RelayState already knows – a phone's `via` ('direct', or 'relay': the server) and the PCs whose
  * link is a tunnel there (`relayed`). Both ways: partly; neither known (not connected, no state yet): either.
  */
 export function connectionLine(relay: Pick<RelayState, 'relayed' | 'phones'> | undefined): string {
   const phones = relay?.phones ?? [];
-  const direct = phones.some((phone) => phone.via === 'direct' || phone.via === 'rtc');
+  const direct = phones.some((phone) => phone.via === 'direct');
   const server = (relay?.relayed.length ?? 0) > 0 || phones.some((phone) => phone.via === 'relay');
   if (direct && server) return 'End-to-end encrypted, directly device to device where the network allows – right now partly through the meeting server, which only passes sealed data on';
   if (server) return 'End-to-end encrypted. Right now your devices connect through the meeting server, which only passes sealed data on and cannot read it.';

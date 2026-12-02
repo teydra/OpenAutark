@@ -37,9 +37,7 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: npm run check # typecheck, boundaries and the unit tests
 
-      - name: Install RTC test browsers
-        run: node node_modules/playwright/cli.js install --with-deps chromium webkit
-      - name: Real RTC (Node, Chromium and WebKit)
+      - name: Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)
         run: npm run test:real-rtc
 
   native-tcp-windows:

@@ -1,11 +1,11 @@
-// F25 stage 2 (16.11.2026): a WebRTC data channel (werift, rendezvous/rtc.ts) as a SocketLike (devices/channel.ts), so the
-// phone runs the usual pinned-key handshake and SecureChannel over it a second time – DTLS is only the outer wrapper,
-// never what this PC trusts. Text messages (the handshake, ≤ 4 KiB) go as strings. A binary channel frame is cut into
+// F25 stage 2 (16.11.2026): a WebRTC data channel (werift, PC ↔ PC: pc-rtc.ts) as a SocketLike (devices/channel.ts), so
+// the two PCs run the usual pinned-key handshake and SecureChannel over it – DTLS is only the outer wrapper, never what
+// this PC trusts. Text messages (the handshake, ≤ 4 KiB) go as strings. A binary channel frame is cut into
 // pieces [flags][bytes] of 16 KiB (flag MORE: another piece follows; every piece but the last is exactly 16 KiB, which
 // fits any SCTP max-message-size) and joined again here, up to the channel's 8 MiB frame limit.
-// Until the bridge marks the socket trusted (the handshake done, PhoneBridge.acceptRtc), at most 16 KiB arrive in all and
+// Until the link marks the socket trusted (the handshake done: mesh.ts accept, reach.ts), at most 16 KiB arrive in all and
 // binary data before the first text ends it – as on a tunnel (tunnel.ts). A piece out of shape ends it, and so does a
-// send buffer past 16 MiB: that way is too slow, and the phone's tunnel takes over.
+// send buffer past 16 MiB: that way is too slow, and the mesh redials (a tunnel takes over).
 // Owns: framing, those caps and the close semantics of one data channel. Never: ICE, signalling or trust decisions.
 
 import type { SocketLike } from '../channel.ts';

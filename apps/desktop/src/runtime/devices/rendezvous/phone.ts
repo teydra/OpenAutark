@@ -12,10 +12,11 @@
 // is refused in the handshake (4003). A removed phone's channels end after the drain (prune); the key is checked again
 // when the auth arrives, so a phone removed between its hello and its auth gets no channel. A phone app below
 // FRAMES_PROTOCOL (it spoke streams) is ended at once and told nothing more: its own updater brings the new app.
-// The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices and the daily log line.
-// F25 stage 2: on a phone's tunnel channel the phone may ask for a WebRTC way (rendezvous/rtc.ts, signalling inside this
-// channel); the data channel that comes up runs the handshake again with exactly that phone's key (acceptRtc), then the
-// same frames ('rtc' in the counts) – the tunnel stays the way back.
+// The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and – a phone over
+// its daily share of the meeting server's tunnel budget – one STATUS.md line.
+// 02.12.2026 (identity-sync §6 answer 4): a phone has two ways only – direct or the tunnel; the WebRTC way on phones is
+// gone (WebRTC stays PC ↔ PC, pc-rtc.ts). A phone app from before that may still say an rtc hello: nothing answers it, and
+// its tunnel serves as before.
 // identity-sync P5: {t:'enrol'} – a phone paired before asks for its company certificate and rows; the answer is
 // {t:'enrolled', …} or {t:'enrolled', error}.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
@@ -28,8 +29,6 @@ import { fingerprintOf, fromB64url } from '../keys.ts';
 import type { DeviceRecord } from '../repo.ts';
 import type { PhoneLinks } from '../phones/link.ts';
 import { PhoneTraffic, type PhoneCount, type PhonePath } from './phone-traffic.ts';
-import { PhoneRtc, type PhoneRtcDeps } from './rtc.ts';
-import type { RtcSocket } from './rtc-socket.ts';
 
 export interface PhoneBridgeDeps {
   identity: Signer;
@@ -38,8 +37,6 @@ export interface PhoneBridgeDeps {
   links: Pick<PhoneLinks, 'add'>;
   /** The device record behind a key's fingerprint: a direct socket names its phone only in the handshake. */
   phone?(fingerprint: string): DeviceRecord | undefined;
-  /** F25: the WebRTC way (rtc.ts) – its STUN list, or off; absent, a phone's rtc hello goes unanswered. */
-  rtc?: Omit<PhoneRtcDeps, 'log'>;
   now?: () => number;
   /** identity-sync P5: a phone unknown here that shows its row signed by a device of my list (runtime/company/trust.ts). */
   admit?(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
@@ -73,12 +70,11 @@ export class PhoneBridge {
   private readonly channels = new Set<SecureChannel>();
   private readonly changes = new Set<() => void>();
   private readonly traffic: PhoneTraffic;
-  private readonly rtc?: PhoneRtc;
 
   constructor(deps: PhoneBridgeDeps) {
     this.deps = deps;
-    this.traffic = new PhoneTraffic(deps.log, deps.now);
-    if (deps.rtc) this.rtc = new PhoneRtc({ ...deps.rtc, log: deps.log });
+    // a phone over its daily share of the tunnel budget (or a new day after one was): the state goes out again (relay.updated → STATUS.md)
+    this.traffic = new PhoneTraffic(deps.log, deps.now, () => this.changed());
   }
 
   /** A tunnel a pinned phone opened: the handshake with exactly its key, then its frames. */
@@ -101,15 +97,7 @@ export class PhoneBridge {
     return this.accepted(pub) ?? (rows.length && await this.deps.admit?.(rows, Buffer.from(pub).toString('base64url'), id) ? this.accepted(pub) : undefined);
   }
 
-  /** F25: the data channel the phone with key `pub` signalled for on its tunnel – the handshake again, with exactly that
-   * key while the phone is still accepted (any other key: 4003), then its frames. */
-  async acceptRtc(socket: RtcSocket, pub: Uint8Array): Promise<SecureChannel> {
-    const channel = await this.serve(socket, 'rtc', (key) => (Buffer.compare(key, pub) === 0 ? this.accepted(key) : undefined));
-    socket.trusted();
-    return channel;
-  }
-
-  /** Bytes per phone and path today, and the way each phone's channel runs now. */
+  /** Bytes per phone and path today, the way each phone's channel runs now, and whether it is over its tunnel share. */
   counts(): PhoneCount[] { return this.traffic.list(); }
 
   /** Called when a phone channel opens or closes. */
@@ -161,8 +149,6 @@ export class PhoneBridge {
     else {
       this.enrolOn(channel);
       this.deps.links.add(channel, channel.peerId);
-      // F25: only a tunnel's channel signals a WebRTC way – never a direct socket or a data channel itself
-      if (path === 'relay') this.rtc?.attach(channel, channel.peerId, (dataChannel) => this.acceptRtc(dataChannel, channel.peerPub));
     }
     this.changed();
     return channel;

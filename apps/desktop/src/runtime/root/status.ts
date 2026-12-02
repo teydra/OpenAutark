@@ -33,6 +33,7 @@ import { BridgeRepo } from '../bridges/repo.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact } from './status-devices.ts';
 import { syncHealth } from '../devices/sync/health.ts';
+import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../devices/rendezvous/phone-traffic.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
@@ -60,7 +61,8 @@ export interface StatusFacts {
   devices?: DeviceFact[];
   /** P9: communication-only devices an agent still runs on (no turn starts for it there). */
   commOnlyHomes?: CommOnlyHome[];
-  meeting?: { status: RelayState['status']; error?: string; held?: 'quota' | 'off' };
+  /** `phonesOver` (02.12.2026): phones whose tunnel bytes today passed their share of the server's daily budget (phone-traffic.ts). */
+  meeting?: { status: RelayState['status']; error?: string; held?: 'quota' | 'off'; phonesOver?: Array<{ name: string; mb: number }> };
   phones?: Array<{ name: string; via: 'app' | 'adb'; use?: 'on' | 'off' | 'away'; pc?: string }>;
   apps?: Array<{ name: string; status: AppStatus; error?: string }>;
   bridges?: Partial<Record<BridgeStatus, number>>;
@@ -112,6 +114,14 @@ function meetingLine(meeting: NonNullable<StatusFacts['meeting']>): StatusLine {
   if (meeting.status === 'off') return line('ok', part, 'off – no address set; PCs on this network still find each other');
   if (meeting.status === 'connecting') return line('waits', part, 'connecting');
   return line('fallback', part, `not reachable${meeting.error ? ` (${meeting.error})` : ''} – it retries; links on this network go on`);
+}
+
+/** 02.12.2026 (no WebRTC on phones – the counters are the health signal of the phones' relay bytes): one line for every
+ *  phone past its share of the server's daily tunnel budget. */
+function phonesOverLine(over: NonNullable<NonNullable<StatusFacts['meeting']>['phonesOver']>): StatusLine {
+  const share = Math.round(PHONE_RELAY_SHARE * 100);
+  const budget = Math.round(RELAY_DAY_BUDGET / 2 ** 20);
+  return line('fallback', 'Meeting server', `${names(over.map((phone) => `${phone.name} (${phone.mb} MB)`))} through its tunnel today – past ${share} % of its daily budget per device (${budget} MB); a phone goes direct when it reaches an address of a device (same network, or the peer port open on the router), and past the budget a tunnel closes until 00:00 UTC`);
 }
 
 function phoneLines(phones: NonNullable<StatusFacts['phones']>): StatusLine[] {
@@ -170,6 +180,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.devices?.length || facts.commOnlyHomes?.length) out.push(...deviceLines(facts.devices ?? [], facts.commOnlyHomes));
   if (facts.sync?.length) out.push(syncLine(facts.sync));
   if (facts.meeting) out.push(meetingLine(facts.meeting));
+  if (facts.meeting?.phonesOver?.length) out.push(phonesOverLine(facts.meeting.phonesOver));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
   if (facts.apps?.length) out.push(...appLines(facts.apps));
   if (facts.bridges) out.push(...bridgeLines(facts.bridges));
@@ -260,7 +271,8 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.commOnlyHomes = quiet(() => { const homes = commOnlyHomes(s); return homes.length ? homes : undefined; });
   facts.sync = quiet(() => syncHealth(s).map((device) => ({ ...device, name: cleanLabel(device.name) }))); // identity-sync P6: who lags behind
   const relay = quiet(() => sources.relay?.());
-  if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}) };
+  const phonesOver = (relay?.phones ?? []).filter((phone) => phone.overShare).map((phone) => ({ name: cleanLabel(phone.name), mb: Math.round(phone.relay / 2 ** 20) }));
+  if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}), ...(phonesOver.length ? { phonesOver } : {}) };
   facts.phones = quiet(() => linkedPhones(s).map((phone) => ({ name: cleanLabel(phone.name), via: phone.via, ...(phone.use ? { use: phone.use } : {}), ...(phone.pc ? { pc: cleanLabel(phone.pc) } : {}) })));
   facts.apps = quiet(() => s.apps?.list().map((app) => ({ name: cleanLabel(app.name), status: app.status, ...(app.error ? { error: excerpt(app.error, 80) } : {}) })));
   facts.bridges = quiet(() => {
