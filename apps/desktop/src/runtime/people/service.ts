@@ -143,6 +143,28 @@ export class PeopleService {
     return this.emit(id);
   }
 
+  /**
+   * One company (02.12.2026): a member's device that accepts a new member makes the person there (remote/accept.ts
+   * createPerson, people.save) – but a people row never travels from a member's device (devices/sync/access.ts mayHave:
+   * people are the CEO's). The users list does (§3.2 Authority: a new user only as a member). So a CEO user's device takes
+   * each listed human member it has no row of as a person here, named as the list says, joined by that Accept; from here
+   * the row reaches every device like any person's. Returns whether it made one.
+   */
+  adopt(user: { ref: string; name: string; title?: string; addedAt?: number }): boolean {
+    if (!isPersonId(user.ref) || this.repo.get(user.ref) || !user.name.trim()) return false;
+    const now = this.deps.clock.now();
+    const name = cleanName(user.name);
+    const person: Person = {
+      id: user.ref, name, title: (user.title ?? '').slice(0, 80), avatar: defaultAvatar(user.ref, name), status: 'active', owner: false, role: 'member',
+      scopes: { ...cleanScopes({}), spaces: 'all' }, createdAt: user.addedAt || now, updatedAt: now, joinedAt: user.addedAt || now,
+    };
+    this.deps.db.tx(() => {
+      this.repo.save(person);
+      this.repo.audit(person.id, now, 'system', 'joined', { from: 'the users list – accepted on a member\'s device' });
+    });
+    this.emit(person.id);
+    return true;
+  }
   /** Ends a person's access at once: tokens, chats, open work. */
   revoke(id: string, by: string = HUMAN_ID): Person {
     const person = this.require(id);

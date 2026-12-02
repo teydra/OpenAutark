@@ -20,6 +20,7 @@
 // Owns: this wiring and the remaining catch-up order. Never: decides what a link carries (access.ts) or logs content.
 
 import type { RuntimeServices } from '../../contracts.ts';
+import type { Numbers } from '../../numbers/types.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
@@ -114,7 +115,10 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
   const wakes = new WakeHandOver(s, engine);
   engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers, (kind, key) => engine.kinds.get(kind)?.forget?.(key)); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
   // One company: the lists reach every device, a member's too – each device row takes the relation its user has to mine.
-  const settle = () => { try { settleAll(s.db, numbers); } catch (error) { s.log.warn('device relations not settled', { error: errorText(error) }); } };
+  const settle = () => {
+    try { settleAll(s.db, numbers); } catch (error) { s.log.warn('device relations not settled', { error: errorText(error) }); }
+    try { adoptMembers(s, numbers); } catch (error) { s.log.warn('listed members not adopted', { error: errorText(error) }); }
+  };
   engine.onLists = settle;
   register(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from), EVERY_LINK);
   register(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from), EVERY_LINK);
@@ -218,4 +222,13 @@ export function startSync(input: SyncInput): Sync {
   });
   refresh();
   return { engine: units?.engine, stop: () => { off(); back.stop(); online.clear(); phones.clear(); unwatch?.(); detach?.(); detach = undefined; units?.stop(); bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
+}
+
+/** On a CEO user's device: each human member the lists brought without a people row here becomes a person (people/service.ts adopt). */
+function adoptMembers(s: RuntimeServices, numbers: Numbers): void {
+  const self = numbers.self();
+  if (!s.people || !self || numbers.user(self.user)?.role !== 'ceo') return;
+  for (const user of numbers.users()) {
+    if (user.kind === 'human' && user.role === 'member' && user.status === 'active' && s.people.adopt(user)) s.log.info('a member accepted on a member\'s device is a person here', { user: user.n });
+  }
 }

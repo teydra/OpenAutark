@@ -66,7 +66,7 @@ async function serve(dir) {
 export async function serveApp(t, meetingUrl) {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'autark-site-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
-  for (const part of ['build.mjs', 'src', 'public']) await cp(path.join(website, part), path.join(temp, part), { recursive: true });
+  for (const part of ['build.mjs', 'src', 'public', 'worker']) await cp(path.join(website, part), path.join(temp, part), { recursive: true });
   const site = await serve(path.join(temp, 'dist'));
   t.after(() => site.server.close());
   const appUrl = `http://127.0.0.1:${site.port}/app`; // an origin of its own; the site's /autark/app/ only forwards
