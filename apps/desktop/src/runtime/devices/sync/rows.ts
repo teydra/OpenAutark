@@ -29,6 +29,7 @@ import { homeElsewhere, isCeoPc, linkOf, links, onEmployeePc, ownWake, selfId } 
 import { compared, placeSchedules, readRow, TABLE, TABLES, upsert, type Apply, type Wire } from './tables.ts';
 import { hashOf, wins, type Stamp, type Stamps } from './stamps.ts';
 import { handOverTargets } from './takeover.ts'; // Umzug 21.11.2026
+import { wakeOnLines } from './line-wake.ts'; // 02.12.2026
 
 /**
  * One row as it travels; `first`: part of a first link-up's history (it stays that when passed on); `origin`: the
@@ -57,7 +58,6 @@ const keyOf = (name: string) => TABLE.get(name)?.key ?? 'id';
 const MAX_CALL = 1_000_000;
 const PAGE = 200;
 const ORDER = new Map(TABLES.map((table, index) => [table.name, index]));
-
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
 function chunks(items: Item[]): Item[][] {
@@ -79,7 +79,6 @@ function valid(item: unknown): item is Item {
   return Boolean(value) && typeof value.t === 'string' && TABLE.has(value.t) && typeof value.id === 'string' && value.id.length <= 200
     && typeof value.at === 'number' && (value.gone === true || (Boolean(value.row) && typeof value.row === 'object' && value.row![keyOf(value.t)] === value.id));
 }
-
 const byOrder = (a: Item, b: Item) => (ORDER.get(a.t)! - ORDER.get(b.t)!) || (Number(a.row?.created_at ?? 0) - Number(b.row?.created_at ?? 0));
 const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin });
 
@@ -327,6 +326,7 @@ export class RowSync {
         if (message) this.s.delivery.onMessage(message);
       } catch (error) { this.s.log.warn('synced row not announced', { table: item.t, id: item.id, error: errorText(error) }); }
     }
+    if (scoped) wakeOnLines(this.s, applied); // a line a person wrote on the company's PC: delivered here like a local one (line-wake.ts)
     // A person's status change of their task – in a row that won here – runs as one from their phone: its follow-ups and wakes (employee.ts).
     for (const move of moves) if (applied.some(({ item }) => item.t === 'tasks' && item.id === move.id)) moveStatus(this.s, move, person!);
     for (const { item } of applied) this.send(scoped ? { ...item, origin: from } : item, from);
