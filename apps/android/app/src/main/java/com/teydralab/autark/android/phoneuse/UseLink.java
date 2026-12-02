@@ -5,7 +5,8 @@
 // answers with phoneUse.reply. Steps are one at a time, on a thread of its own (StepThread), with the request's agent
 // (`by`) for the bubble; the AI's question (say with ask) holds the next steps until it is answered. Every attach goes there too:
 // a change arrives on Android's main thread (service on/off, the disclosure's "Agree"), which may not write to a socket
-// (10.11.2026). Hello and subscribe go out before a listener can see the socket, so attach never comes before them.
+// (10.11.2026). The hello goes out before a listener can see the socket, the subscription right after it is seen (a frame
+// before that is dropped), and attach comes after both.
 // When phone use is off it answers 'off' and shows the enable notification; a build without phone use offers its
 // phone-use build instead (PhoneUseUpgrade).
 // The PC's 'notify' events on the same subscription become the app's own notifications (AppNotices, B-084).
@@ -85,9 +86,13 @@ public final class UseLink {
     private volatile WebSocketClient socket;
     private Channel channel; // guarded by lock
     private volatile boolean stopped;
-    // The PC pings its /ws clients every 15 s. Match its minute of tolerated silence.
-    private static final long SILENT_MS = 60_000;
+    // Longer than any deadline after which the PC, the relay or the direct channel end the link themselves; it only catches
+    // what none of them reports.
+    private static final long SILENT_MS = 120_000;
     private static final long WATCH_MS = 5_000;
+    /** The watchdog's clock (a host test sets a fake one before start()). */
+    interface Clock { long now(); }
+    volatile Clock clock = android.os.SystemClock::elapsedRealtime;
 
     /** One listener per upgrade, including a close before connect() returns. Fields guarded by lock. */
     private final class Channel implements WebSocketClient.Listener {
@@ -252,8 +257,10 @@ public final class UseLink {
                 synchronized (lock) { channel = source; }
                 WebSocketClient ws = WebSocketClient.connect(origin.replaceFirst("^http", "ws") + "/ws", source, "Cookie: " + StreamProxy.GATE_COOKIE + "=" + gate + "\r\n");
                 send(ws, Json.map("protocol", 1, "token", token, "client", "pwa", "deviceName", model()));
-                send(ws, Json.map("id", ids.getAndIncrement(), "method", "events.subscribe", "params", Json.map("topics", java.util.Collections.singletonList("system"))));
+                // Publish before subscribing: until `socket = ws` frame() drops every frame, so a notice or a ring the PC sends
+                // right after the subscription would be lost. The write stays outside the lock.
                 synchronized (lock) { if (!source.ended && !stopped) socket = ws; }
+                send(ws, Json.map("id", ids.getAndIncrement(), "method", "events.subscribe", "params", Json.map("topics", java.util.Collections.singletonList("system"))));
                 if (socket == ws) steps.post(() -> attach(ws));
                 try {
                     watch(source, ws);
@@ -274,11 +281,12 @@ public final class UseLink {
     /** Bound a silent partition even when the network never delivers the PC's close. */
     private void watch(Channel source, WebSocketClient ws) throws InterruptedException {
         synchronized (lock) {
-            long last = android.os.SystemClock.elapsedRealtime();
+            Clock time = clock;
+            long last = time.now();
             long frames = ws.frames();
             while (!stopped && !source.ended) {
                 lock.wait(WATCH_MS);
-                long now = android.os.SystemClock.elapsedRealtime();
+                long now = time.now();
                 long count = ws.frames();
                 if (count != frames) { last = now; frames = count; }
                 else if (now - last >= SILENT_MS) break;
