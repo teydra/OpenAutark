@@ -154,6 +154,9 @@ export class PhoneLinks {
     return true;
   }
 
+  /** Whether the phone's row gives it a scope here – asked in its handshake, so a phone without one (removed, or its person revoked) is refused there. */
+  may(deviceId: string): boolean { return this.deps.scope(deviceId) !== undefined; }
+
   /** True while a phone has an open channel here. */
   online(deviceId: string): boolean { return Boolean(this.links.get(deviceId)?.live); }
 

@@ -8,8 +8,9 @@
 // token). No HTTP over streams any more, no stream windows, no second socket for phone use.
 // F29 stage 1: the Android app reaches this PC directly whenever one of its addresses answers – its own socket to the
 // peer listener's /peer/phone (http/peer.ts) – with the same handshake and frames; the tunnel stays the fallback. Only
-// the key of an accepted phone (relayPhone, P5: or one its signed row admits) gets a channel; a PC key or an unknown one
-// is refused in the handshake (4003). A removed phone's channels end after the drain (prune); the key is checked again
+// the key of an accepted phone (relayPhone, P5: or one its signed row admits) whose row gives it a scope here (phones
+// `may` – 02.12.2026: a phone of a revoked person too) gets a channel; any other key is refused in the handshake (4003),
+// never closed after it. A removed phone's channels end after the drain (prune); the key is checked again
 // when the auth arrives, so a phone removed between its hello and its auth gets no channel. A phone app below
 // FRAMES_PROTOCOL (it spoke streams) is ended at once and told nothing more: its own updater brings the new app.
 // The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices and the daily log line.
@@ -34,8 +35,8 @@ import type { RtcSocket } from './rtc-socket.ts';
 export interface PhoneBridgeDeps {
   identity: Signer;
   log: Logger;
-  /** The phones' links (devices/phones): where an accepted channel serves. */
-  links: Pick<PhoneLinks, 'add'>;
+  /** The phones' links (devices/phones): where an accepted channel serves, and whether a phone's row gives it a scope (`may`). */
+  links: Pick<PhoneLinks, 'add'> & Partial<Pick<PhoneLinks, 'may'>>;
   /** The device record behind a key's fingerprint: a direct socket names its phone only in the handshake. */
   phone?(fingerprint: string): DeviceRecord | undefined;
   /** F25: the WebRTC way (rtc.ts) – its STUN list, or off; absent, a phone's rtc hello goes unanswered. */
@@ -84,7 +85,7 @@ export class PhoneBridge {
   /** A tunnel a pinned phone opened: the handshake with exactly its key, then its frames. */
   async accept(tunnel: SocketLike, record: DeviceRecord): Promise<void> {
     const expected = fromB64url(record.publicKey!);
-    await this.serve(tunnel, 'relay', (pub) => (Buffer.compare(pub, expected) === 0 ? record.id : undefined));
+    await this.serve(tunnel, 'relay', (pub) => (Buffer.compare(pub, expected) === 0 && this.deps.links.may?.(record.id) !== false ? record.id : undefined));
   }
 
   /** F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone (P5: or one its row admits); its device id. */
@@ -118,11 +119,10 @@ export class PhoneBridge {
     return () => { this.changes.delete(listener); };
   }
 
-  /** Channels of phones no longer accepted (removed, revoked) end – after the drain, so their sockets heard why. */
+  /** Channels of phones no longer accepted (removed, revoked, their person revoked) end – after the drain, so their sockets heard why. */
   prune(): void {
-    const phone = this.deps.phone;
-    if (!phone) return;
-    for (const channel of [...this.channels]) if (!relayPhone(phone(fingerprintOf(channel.peerPub)))) channel.close();
+    if (!this.deps.phone) return;
+    for (const channel of [...this.channels]) if (this.accepted(channel.peerPub) !== channel.peerId) channel.close();
   }
 
   /** The bridge stops: every phone channel ends, and the day's traffic line is written. */
@@ -131,10 +131,13 @@ export class PhoneBridge {
     this.traffic.flush();
   }
 
-  /** The device id of an accepted phone with this key. */
+  /**
+   * The device id of an accepted phone with this key – one whose row gives it a scope here (one company 02.12.2026: a phone
+   * of a revoked person is refused in its handshake, not closed after it).
+   */
   private accepted(pub: Uint8Array): string | undefined {
     const record = this.deps.phone?.(fingerprintOf(pub));
-    return relayPhone(record) && Buffer.compare(fromB64url(record.publicKey!), pub) === 0 ? record.id : undefined;
+    return relayPhone(record) && Buffer.compare(fromB64url(record.publicKey!), pub) === 0 && this.deps.links.may?.(record.id) !== false ? record.id : undefined;
   }
 
   private async serve(socket: SocketLike, path: PhonePath, trust: (pub: Uint8Array, id: string, rows: unknown[]) => string | undefined | Promise<string | undefined>): Promise<SecureChannel> {
