@@ -86,6 +86,8 @@ public final class UseLink {
     private volatile WebSocketClient socket;
     private Channel channel; // guarded by lock
     private volatile boolean stopped;
+    /** This pairing's Forget began (forgetHere): no step's result goes out any more, whatever the PC answers. Guarded by lock. */
+    private boolean forgotten;
     // The PC pings its /ws clients every 15 s. Match its minute of tolerated silence.
     private static final long SILENT_MS = 60_000;
     private static final long WATCH_MS = 5_000;
@@ -190,6 +192,7 @@ public final class UseLink {
      *  names nobody else). True only when the PC answered {ok: true} within `ms`; no socket, an error or no answer is false.
      *  A thread of the caller's own, never the main one. */
     public boolean forgetHere(long ms) throws InterruptedException {
+        synchronized (lock) { forgotten = true; }
         try {
             Object answer = request(FORGET_METHOD, Json.map(), ms);
             return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("ok"));
@@ -433,7 +436,7 @@ public final class UseLink {
         }
         // A step that began answers on the current socket, also after a reconnect; one that never began only on its own.
         WebSocketClient to;
-        synchronized (lock) { to = stopped || (!begun.get() && socket != ws) ? null : socket; }
+        synchronized (lock) { to = stopped || forgotten || (!begun.get() && socket != ws) ? null : socket; }
         if (to != null) send(to, Json.map("id", ids.getAndIncrement(), "method", "phoneUse.reply", "params", reply));
     }
 
