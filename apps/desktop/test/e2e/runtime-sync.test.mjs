@@ -1,5 +1,5 @@
-// End-to-end (B-072, linked PCs share their work): two headless runtimes on this machine. B joins A as the CEO
-// (Remote ID over loopback discovery, the person on A accepts) – then an agent, a task and a chat made on A reach
+// End-to-end (B-072, linked PCs share their work): two headless runtimes on this machine. B joins A as the CEO's device
+// (identity-sync P5: the CEO's My ID over loopback discovery, the person on A accepts) – then an agent, a task and a chat made on A reach
 // B, and B's own untouched Manager steps back (one personal manager); the agent's home is B, so A's message wakes her
 // on B only (fake engine) and her one answer shows on both. A PC that joins as an employee gets that person's chat
 // with the CEO as 'owner', and the person's reply written there reaches the CEO's PC as hers.
@@ -76,7 +76,7 @@ test('an employee\'s PC gets her chat in her ids and her reply goes back to the 
 
   const lena = await a.client.call('people.save', { name: 'Lena' });
   const eId = (await e.client.call('remote.state')).self.deviceId;
-  await e.client.call('remote.connect', { target: (await a.client.call('remote.state')).self.companyId }); // Eine-ID: the company ID makes her PC a new member
+  await e.client.call('remote.connect', { code: (await a.client.call('remote.state')).self.companyId }); // Eine-ID: the company ID makes her PC a new member
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
   await a.client.call('remote.decide', { id: incoming[0].id, accept: true, personId: lena.id });
   await until(() => a.client.call('devices.list').then((list) => list.find((device) => device.id === eId)?.status), (status) => status === 'online', 'A to list her PC online');

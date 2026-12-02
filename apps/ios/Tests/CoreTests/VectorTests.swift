@@ -123,9 +123,13 @@ final class HandshakeVectorTests: XCTestCase {
         let ephSecret = hexBytes(Json.str(v, "ephPrivate")!)
         let ephPub = Bytes((try Curve25519Helper.publicKey(ephSecret)))
         let nonce = hexBytes(Json.str(v, "nonce")!)
-        // the hello the desktop was given is exactly what the phone builds
+        // the hello the desktop was given is exactly what the phone builds – but for `p`: this app speaks link protocol 2 (streams;
+        // the desktop's vector names 3, the frames of identity-sync P8)
         let hello = PeerHandshake.hello(deviceId: Json.str(v, "phoneDeviceId")!, pub: Crypto.ed25519Public(seed: seed), eph: ephPub, nonce: nonce)
-        XCTAssertEqual(Json.write(try Json.object(Json.str(v, "hello")!)), Json.write(hello))
+        var given = try Json.object(Json.str(v, "hello")!)
+        given["p"] = PeerHandshake.linkProtocol
+        XCTAssertEqual(Json.write(given), Json.write(hello))
+        XCTAssertEqual(Json.num(hello, "p", 0), 2)
         let welcome = try Json.object(Json.str(v, "welcome")!)
         let result = try PeerHandshake.finish(seed: seed, ephSecret: ephSecret, ephPub: ephPub, nonce: nonce, welcome: welcome, pcPublicKey: hexBytes(Json.str(v, "pcPublic")!))
         XCTAssertEqual(Crypto.hex(result.sendKey), Json.str(v, "clientToServerKey"))

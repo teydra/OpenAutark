@@ -1,17 +1,18 @@
 // The PWA in a real mobile-emulated browser against the headless runtime (demo engine, temp
-// profile under test-results/): pairing through the #pair link (the QR code's link – B-075: issued only while a phone can reach
-// the PC, so phone access is on 'The same network' and the browser opens the link on localhost; one tier: the owner's phone
-// has full access), the Tasks page's For you with an answer in a to-do's detail, a chat message with the demo reply, the chat's controls on the
-// phone (details, its area of tabs above the composer, the Plus and model menus – no permission chip), Settings › Devices › Notifications on the phone,
-// the tab badge, the service worker, the offline snapshot, a runtime restart on the same address and the locked
-// state after the device is removed in Settings › Devices (B-078 D5: no Phone access switch any more). (Phone access
-// requests, To-do-only links and the phone-use stop went – Umbau Einfachheit.)
+// profile under test-results/): the page opens on localhost with the profile's own token (identity-sync P5/P8: the browser
+// pairing and phone tokens are gone – a phone joins with a code over its link, hosted-iphone.test.mjs; one tier: the
+// owner's phone has full access), the Tasks page's lists (Needs you, Yours – tasks rebuild P5) with an answer in a task's
+// view, a chat message with the demo reply, the chat's controls on the phone (details, its area of tabs above the composer,
+// the Plus and model menus – no permission chip), Settings › Devices › Notifications on the phone, the tab badge, the
+// service worker, the offline snapshot and a runtime restart on the same address (the page is handed the new process's
+// token: the person token lives in one process only). (A removed phone's locked state is the link's now: the hosted
+// shell's "This phone was removed", devices/phones.)
 // Uses an installed Chrome or Edge through playwright-core (runtime/browser/channel.ts; force one
 // with WORKFORCE_PWA_CHANNEL=msedge|chrome) and skips with a message when neither exists – it
 // never downloads a browser. WebSocket frames are tapped by an init script; any 'forbidden'
 // answer while the phone boots or tours the chat fails the test.
 // Screenshots (light/dark, 390 px) land in test-results/<date>-pwa for the design review.
-// Owns: this flow. Never: prints the pairing secret, the request ticket or the device token, touches real data.
+// Owns: this flow. Never: prints a token, touches real data.
 // Run: npm run build && node --test test/e2e/pwa-browser.test.mjs
 
 import { test } from 'node:test';
@@ -23,7 +24,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 import { countNow } from '../../src/shared/model/todo-later.ts';
-import { MESSAGE_EVENTS, startRuntime } from './lib/runtime-client.mjs';
+import { MESSAGE_EVENTS, ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shots = path.join(root, 'test-results', `${new Date().toISOString().slice(0, 10)}-pwa`);
@@ -63,7 +64,7 @@ const socketLog = (page) => page.evaluate(() => {
   return log ? { forbidden: [...log.forbidden], closes: [...log.closes] } : { forbidden: [], closes: [] };
 });
 
-/** To-do ids in this device's offline copy (IndexedDB 'workforce-pwa' / kv / 'offline', ui/pwa/offline-cache.ts), [] when none. */
+/** Task ids in this device's offline copy (IndexedDB 'workforce-pwa' / kv / 'offline', ui/pwa/device-copy.ts), [] when none. */
 const snapshotIds = (page) => page.evaluate(() => new Promise((resolve) => {
   const open = indexedDB.open('workforce-pwa', 1);
   open.onupgradeneeded = () => open.result.createObjectStore('kv');
@@ -72,7 +73,7 @@ const snapshotIds = (page) => page.evaluate(() => new Promise((resolve) => {
     const db = open.result;
     try {
       const request = db.transaction('kv', 'readonly').objectStore('kv').get('offline');
-      // Einfach-Runde 2 point 14: the copy keeps one task list (the For-you rows are computed from it).
+      // Einfach-Runde 2 point 14: the copy keeps one task list (the rows of the lists are computed from it).
       request.onsuccess = () => { db.close(); resolve((request.result?.tasks ?? []).map((item) => item.id)); };
       request.onerror = () => { db.close(); resolve([]); };
     } catch { db.close(); resolve([]); }
@@ -110,7 +111,7 @@ async function restartOnPort(dataDir, port) {
   }
 }
 
-test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snapshot, restart, locked', {
+test('PWA on a phone-sized browser: the own token, the task lists, chat, badge, offline snapshot, restart', {
   timeout: 300_000,
   skip: channel ? false : 'No installed Google Chrome or Microsoft Edge was found – this test uses an installed browser and never downloads one.',
 }, async (t) => {
@@ -127,7 +128,6 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
 
   // ---------------------------------------------------------------- owner prepares the PC
   const owner = runtime.client;
-  await owner.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
   const manager = (await owner.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await owner.call('chats.create', { title: 'Phone check', agentIds: [manager.id] });
   await owner.call('events.subscribe', { topics: ['chats', 'tasks', 'org', `chat:${chat.id}`] });
@@ -135,9 +135,9 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
     title: 'Pick a thumbnail', to: 'me', at: Date.now() - 60 * 60_000, // overdue: it needs the person now (the badge)
     widget: { type: 'choice', question: 'Which thumbnail?', options: ['Bright', 'Dark'] },
   });
-  const [note] = (await owner.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'e2e-note' })).tasks;
-  const link = await owner.call('pwa.link', { name: 'Test phone' });
-  const port = Number(new URL(link.url).port);
+  // "Only me": the person's own note under Yours (tasks P5: a typed line without it goes to their assistant)
+  const [note] = (await owner.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'e2e-note', private: true })).tasks;
+  const port = runtime.port;
 
   // ---------------------------------------------------------------- the phone
   browser = await chromium.launch({ channel, headless: true });
@@ -161,7 +161,7 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
     const { forbidden } = await socketLog(page);
     assert.deepEqual(forbidden, [], `no call is refused while the phone boots (${when})`);
   };
-  /** A to-do's row on Tasks › For you; a tap opens its detail in the list's place (`detail`, Close goes back). */
+  /** A task's row on the Tasks page (Needs you or Yours); a tap opens its view in the list's place (`detail`, Close goes back). */
   const item = (task) => page.locator(`.mobile-shell .tasks-list .todo-row[data-task-id="${task.id}"]`);
   const detail = page.locator('.mobile-shell .tasks-page .task-detail');
   const badgeMatches = async () => {
@@ -176,17 +176,17 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
     await page.screenshot({ path: path.join(shots, `${name}-${scheme}.png`) });
   };
 
-  // 1. Pairing: the link's secret becomes a stored device token; the secret leaves the URL.
-  await page.goto(`http://localhost:${port}/${new URL(link.url).hash}`); // localhost: a secure context, as over adb reverse
+  // 1. The profile's own token: kept by the page, and it leaves the URL.
+  await page.goto(ownPageUrl(runtime)); // localhost: a secure context, as over adb reverse
   await bootChecked('first open');
-  const paired = await page.evaluate(() => ({ secretInUrl: location.href.includes('pair='), token: Boolean(localStorage.getItem('wf.token')) }));
-  assert.equal(paired.secretInUrl, false, 'the pairing secret is removed from the URL');
-  assert.equal(paired.token, true, 'a device token is stored');
-  await page.evaluate(() => { location.hash = '#/tasks'; }); // the person's own to-dos: Tasks › For you
+  const kept = await page.evaluate(() => ({ tokenInUrl: location.href.includes('token='), token: Boolean(localStorage.getItem('wf.token')) }));
+  assert.equal(kept.tokenInUrl, false, 'the token is removed from the URL');
+  assert.equal(kept.token, true, 'the token is kept for the next start');
+  await page.evaluate(() => { location.hash = '#/tasks'; }); // the person's own tasks: Needs you, Yours
   await item(choice).waitFor({ timeout: 30_000 });
   await item(note).waitFor();
 
-  // 2. Service worker (localhost is a secure context); an online reload keeps the pairing and
+  // 2. Service worker (localhost is a secure context); an online reload keeps the token and
   //    lets the now-controlled page fill the worker's cache.
   await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 30_000 });
   assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.scope === `${location.origin}/`), true, 'the service worker is registered for the whole app');
@@ -199,14 +199,14 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
   await shoot('01-for-you', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // 3. For you: answering a choice in its detail resolves the to-do for the owner too; back on the list it is gone.
+  // 3. Needs you: answering a choice in its view resolves the task for the owner too; back on the list it is gone.
   await item(choice).locator('.todo-open').tap();
   await detail.locator('.todo-tool .w-option', { hasText: 'Dark' }).tap();
   const done = await owner.waitFor('task.upserted', (task) => task.id === choice.id && task.status === 'done', 30_000);
   assert.deepEqual(done.result?.answer, { choice: 'Dark' }, 'the owner sees the phone\'s answer');
   await detail.locator('.detail-top').getByRole('button', { name: 'Close' }).tap();
   await item(note).waitFor({ timeout: 15_000 });
-  assert.equal(await item(choice).count(), 0, 'answered, it left For you');
+  assert.equal(await item(choice).count(), 0, 'answered, it left the lists');
   assert.equal(await badgeMatches(), '', 'answered, it leaves the badge');
 
   // 4. Chats → the manager chat → send → the demo reply appears.
@@ -268,15 +268,14 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
   await devices.locator('.set-row', { hasText: 'Notifications' }).locator('button', { hasText: 'Turn on' }).waitFor({ timeout: 15_000 });
   await delay(500);
   assert.deepEqual([...new Set((await socketLog(page)).forbidden)], [], 'pwa.pushConfig is allowed for the phone');
-  const phones = (await owner.call('pwa.state')).devices;
-  assert.ok(phones.length > 0 && phones.every((device) => device.notifications === false), 'the owner sees: no subscription stored yet');
+  assert.equal((await owner.call('pwa.pushConfig')).subscribed, false, 'no subscription stored for this browser yet');
   await devices.scrollIntoViewIfNeeded();
   await shoot('02e-this-browser', 'light');
   await shoot('02e-this-browser', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
   clean('this browser');
 
-  // 5. Offline: the snapshot holds the open item and a snoozed one (it waits under For you's "Later"), every loaded
+  // 5. Offline: the snapshot holds the open item and a snoozed one (it waits under Yours' "Later"), every loaded
   //    asset is cached; stop the PC, reload. Round Schlank 26.11.2026: the copy is written when the page is put away or
   //    left or the connection goes, no longer while it is in use – so each look leaves the page first (pagehide).
   const nap = await owner.call('tasks.create', { title: 'Water the plants', to: 'me' });
@@ -287,14 +286,14 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
     await page.evaluate(() => { window.dispatchEvent(new Event('pagehide')); });
     const ids = await snapshotIds(page);
     return ids.includes(note.id) && ids.includes(nap.id); // the answered one may stay as a finished task; the reload below shows it is not listed
-  }, 'the offline snapshot of the For-you list');
+  }, 'the offline snapshot of the task lists');
   let missing = [];
   await until(async () => { missing = await uncachedAssets(page); return missing.length === 0; }, () => `the service worker to cache ${missing.join(', ')}`);
   online = false;
   await runtime.stop();
   runtime = undefined;
   await page.reload();
-  // 19.11.2026 (Sicher-Runde D1–D3): the whole frame comes back with the last data – For you's rows, the three tabs – and
+  // 19.11.2026 (Sicher-Runde D1–D3): the whole frame comes back with the last data – the lists' rows, the three tabs – and
   // one calm status line says the PC is away; no read-only screen, no Forget.
   await item(note).waitFor({ timeout: 30_000 });
   assert.equal(await item(choice).count(), 0, 'the answered item is not in the offline copy');
@@ -307,27 +306,16 @@ test('PWA on a phone-sized browser: pairing, For you, chat, badge, offline snaps
   await shoot('03-offline', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // 6. Restart on the same address: the phone is live again without pairing.
+  // 6. Restart on the same address: the page goes live again without a reload. Its kept token is the stopped process's
+  //    person token, which lives in that process only (runtime/cli.ts) – the new one closes it with 4404 –, so the page
+  //    is handed the new process's token where it keeps one (localStorage 'wf.token', ui/lib/rpc-token.ts reads it at
+  //    every attempt).
   runtime = await restartOnPort(dataDir, port);
-  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // skip the reconnect backoff
+  await page.evaluate((token) => { localStorage.setItem('wf.token', token); window.dispatchEvent(new Event('online')); }, runtime.token); // 'online' skips the backoff
   await bootChecked('after restart');
   await item(note).waitFor({ timeout: 30_000 });
   await page.locator('.status-note[data-notice="connection"]').waitFor({ state: 'detached', timeout: 30_000 }); // the line goes once the PC answers
   assert.deepEqual(pageErrors, [], 'no uncaught page errors (restart)');
-
-  // 7. Removed in Settings › Devices (devices.revoke, D5: access exists exactly while its accepted row exists):
-  //    the live socket closes with 4403, the reloaded page stays refused and shows "This phone was removed."
-  const row = (await runtime.client.call('devices.list')).find((device) => (device.kind === 'phone' || device.kind === 'browser') && device.status !== 'revoked');
-  assert.ok(row, 'the paired phone has its row in Settings › Devices');
-  await runtime.client.call('devices.revoke', { id: row.id });
-  await until(async () => (await socketLog(page)).closes.includes(4403), 'the runtime to close the removed phone\'s connection');
-  assert.equal((await runtime.client.call('devices.list')).some((device) => device.id === row.id && device.status !== 'revoked'), false, 'the row is gone from the list');
-  await page.reload();
-  let afterReload = { closes: [] };
-  await until(async () => { afterReload = await socketLog(page); return afterReload.closes.some((code) => code === 4401 || code === 4403); }, () => `the reloaded page to be refused (closes: ${afterReload.closes.join(', ') || 'none'})`);
-  await page.getByRole('dialog', { name: 'This phone was removed.' }).waitFor({ timeout: 30_000 });
-  assert.equal(await page.locator('.todo-row').count(), 0, 'no live To-do rows once the device is removed');
-  await shoot('04-locked', 'light');
 
   assert.deepEqual(pageErrors, [], 'no uncaught page errors');
 });

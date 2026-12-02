@@ -48,8 +48,6 @@ export function inboxImageFile(id: string, index: number, mime: FeedbackImageTyp
 export const FEEDBACK_CLIENT_MAX = 400;
 /** feedback.create `clientDiagnostics`: the writing device's own diagnostics (an Android crash report), kept to this length. */
 export const FEEDBACK_CLIENT_DIAGNOSTICS_MAX = 12_000;
-/** feedback.create `clientId`: the writing device's own id for the report – the same id returns the stored report. */
-export const FEEDBACK_CLIENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * `feedback.status`: `sending` – this build has a receiver (resources/feedback/receiver.json: the team's public key
@@ -62,7 +60,7 @@ export interface FeedbackStatus {
 }
 
 /**
- * eedback.context (owner 24.11.2026: the window sends by itself, no PC comes first): what only this runtime knows about
+ * `feedback.context` (owner 24.11.2026: the window sends by itself, no PC comes first): what only this runtime knows about
  * a report the window seals itself – its words with the vault's values blacked out, the runtime log's last warnings and
  * errors (redacted), this company's data folder. The window asks with a short timeout and sends without it when it is late.
  */

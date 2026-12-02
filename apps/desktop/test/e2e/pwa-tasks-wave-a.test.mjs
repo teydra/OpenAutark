@@ -1,4 +1,4 @@
-// The Tasks page at 360 px in a paired PWA (Mika's S9 finding, 27.11.2026): an agent's work on the list (rebuild tasks P5:
+// The Tasks page at 360 px in the phone-width PWA (Mika's S9 finding, 27.11.2026): an agent's work on the list (rebuild tasks P5:
 // under Waiting, the person's task speaking of its agent's part) and the task's view
 // say when it was created and since when it is stuck, its checklist "☑ x/y", a wait of an earlier day with its date –
 // and a long title, wait and notes (an ID, a path) wrap inside the screen instead of running off its right edge.
@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { startRuntime, MESSAGE_EVENTS } from './lib/runtime-client.mjs';
+import { ownPageUrl, startRuntime, MESSAGE_EVENTS } from './lib/runtime-client.mjs';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 
 function installedChannel() {
@@ -39,8 +39,6 @@ test('the list and the task view show age, checklist and an older wait, and wrap
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const rpc = runtime.client;
-  await rpc.call('pwa.enable', { enabled: true, bind: 'lan' });
-  const link = await rpc.call('pwa.link', { name: 'Wave A fixture' });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Wave A fixture', agentIds: [manager.id] });
   await rpc.call('events.subscribe', { topics: ['chats', 'org', `chat:${chat.id}`] });
@@ -59,7 +57,7 @@ test('the list and the task view show age, checklist and an older wait, and wrap
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
   await page.clock.setFixedTime(new Date(Date.now() + 2 * DAY + 3600_000));
-  await page.goto(`http://localhost:${new URL(link.url).port}/${new URL(link.url).hash}`);
+  await page.goto(ownPageUrl(runtime)); // identity-sync P5/P8: the profile's own token on loopback (ownPageUrl)
   await page.locator('.mobile-shell').waitFor();
   await page.evaluate(() => { location.hash = '#/tasks'; });
   const view = page.locator('.mobile-shell .tasks-page');

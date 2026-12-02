@@ -2,6 +2,13 @@
 
 > The map of the code as it is now – for every human and agent that works on it: layers, modules, data, flows and the
 > rules each part owns. The product is Autark; the code still says `workforce`. Build history: BUILD_LOG (internal).
+>
+> **Status 02.12.2026:** the identity/sync rebuild (P1–P9, `docs/plans/identity-sync.md`) and the tasks rebuild (P1–P8,
+> `docs/plans/tasks.md`) are built: users and devices by number (`runtime/numbers`), one pairing flow with the Company
+> ID and My ID (`runtime/remote`, `runtime/company`), one version-vector sync for every unit (`devices/sync`, units and
+> `kinds/*`), a phone's link with the one frame set (`devices/phones`, `shared/link/frames.ts`), tasks in their own place
+> (`runtime/tasks`, `ui/tasks/TaskView.tsx`, `TaskLists.tsx`). Where a section below still names the roster, the 2-minute
+> catch-up, phone tokens, the browser pairing, task threads in chats or "For you"/"At work", the plans and the code win.
 
 ## 1. The product in one paragraph
 
@@ -507,7 +514,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   `finish`; the tools refuse the same before any change). Nothing is hidden – it travels to every PC like any task, an
   employee's PC included (`devices/sync/employee.ts`).
 * **A task's thread** (`tasks/thread.ts`; owner: "pro einzelnen Task einen Chat … also einen Verlauf"): the history of
-  one quest or to-do is a conversation whose id IS the task id (`task_…`, `shared/model/chat.ts isTaskThread`), made on
+  one quest or to-do is a conversation whose id IS the task id (tasks rebuild P1: found by its task, not by a prefix), made on
   demand – two PCs that make it write the same id; no table, no sync change. Members: the people the task concerns, its
   agent owner as lead, the agents that made or gave it; a person's to-do that names no agent has that person's assistant
   (`day/assistant.ts`) as lead; whoever joins later reads it whole (`history: 'full'`). It is in no chat list
@@ -718,9 +725,10 @@ rewords every scheduled message – an agent's too, still posted under its name 
   "Tasks" (`ui/lib/vocab.ts`, `shell/Rail.tsx`, `shell/MobileShell.tsx`, `workspace/browser-model.ts` – a stored
   'activity', 'day' or 'work' tab reads as 'tasks'). Desktop: the quest column in the sidebar (`QuestNav.tsx`: "Quests" + `+`, with you
   · other · AI only, connected calendars on/off); the head ‹ › date · Day | Week · search (`task-search.ts`: a local stem
-  match plus `tasks.list search`); the list – the input line, **For you** (the person's own open to-dos, `ForYou.tsx`,
-  rows `TodoRow.tsx`), **Done today**, **At work** (agents', colleagues' and team work, one collapsed line, `AtWork.tsx`);
-  on the right the calendar, or the open to-do's or quest's detail in its place (the list never moves). One column (a
+  match plus `tasks.list search`); the list – the input line, then by state (tasks rebuild P5, `TaskLists.tsx`,
+  `page-model.ts pageLists`): **Needs you** (`WaitingOnYou.tsx` cards and the person's tasks that need them now),
+  **Yours** (rows `TodoRow.tsx`), **Working** and **Waiting** (everyone else's jobs, `WorkRow.tsx`), **Done today**;
+  on the right the calendar, or the open task's view (`TaskView.tsx`) in its place (the list never moves). One column (a
   phone, the side pane, a narrow window): List | Calendar, quests as chips, the detail as its own view.
 * **Each task once in the window** (Einfach-Runde 2, `ui/lib/task-map.ts`): one map by id holds every task the window knows
   – the open work, the to-dos, the finished window of today, tasks a view opened, every `task.upserted` – and nothing else is
@@ -734,7 +742,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   assistant decides; each non-empty line is its own to-do (dictation stays one line); text plus a click on a calendar
   slot = a to-do at that time. Its `+` is the Plus menu: Files…, Only me, Send to… (a colleague, agent or team –
   `target`). Enter → `tasks.addLine` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
-* **The detail** (`TodoDetail.tsx`, `QuestDetail.tsx`, `TaskEdit.tsx`, `TodoWidget.tsx`): the title edits in place, the
+* **The detail** (one view for every task, `TaskView.tsx` – it was TodoDetail and QuestDetail; `TaskEdit.tsx`, `TodoWidget.tsx`): the title edits in place, the
   time chip opens a small field with the same phrase rule, notes as Markdown, the tool (the ask widget, a mini-app, the
   recorder – its big teleprompter only while recording), and the thread (`ui/chat/TaskThread.tsx` with a slim "Write to
   <lead> about this…" line). A quest shows its lead, done-when, n of m done, "AI this week" (its agents' turn time since
@@ -1958,8 +1966,10 @@ the **Company ID** and **My ID** (the person's Personal ID; 9 digits each, 8 fro
 connected", "only this network …"); one field **"Enter a code"** (a Company ID or My ID, typed or scanned – `remote.connect
 {code}`; the first run's "Connect to an existing company" is the same field); incoming requests with their code (Accept
 names the device, for a Company ID join also the person and where they stand – `remote.decide {id, accept, name?, user?,
-personId?, newPerson?}` – or Decline; every device that may accept shows the request, below); one row per device with
-right-click Rename and Remove (a PC behind this one ends with its version, `device-version.ts`); the Connection group with one
+personId?, newPerson?}` – or Decline; every device that may accept shows the request, below); one row per device – its
+number first (the legend's, `Device.n`) and whose it is in its line (`Device.userName`, read from the numbers island when the
+row goes out, `devices/mesh.ts` view) – with right-click Rename and Remove (a PC behind this one ends with its version,
+`device-version.ts`); the Connection group with one
 row per phone (its way and bytes, below). `remote.newCompanyId` makes a new company key and ID. Connection settings
 (`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.enabled`, `pwa.bind`) are `settings.json`
 keys the AI changes. Gone with P5 (30.11.2026): Remote IDs per device and their ID trees and chains (`remote/code.ts`), the
@@ -1996,7 +2006,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
   from it only its person's own lines and task changes – `sync/access.ts`) on the CEO's PC, while the CEO's agents can use tools on it.
 * **The mesh** (`devices/mesh.ts`): one live, encrypted connection per linked PC – pinned Ed25519 keys, an X25519
-  handshake into an AES-256 channel (`handshake.ts`, `channel.ts`), JSON-RPC over it (`rpc-peer.ts`). Dialing
+  handshake into an AES-256 channel (`shared/link/handshake.ts`, `channel.ts`), JSON-RPC over it (`rpc-peer.ts`). Dialing
   (`reach.ts`) opens the stored addresses and the address the meeting server saw one after another, every 250 ms or
   when one fails (`flow/stagger.ts`; the first socket wins, a socket closed before its first frame is a lost race and
   only a debug line on the other PC, `http/peer.ts`);
@@ -3356,7 +3366,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
 | Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
-| Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TodoDetail.tsx`, `QuestDetail.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
+| Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TaskLists.tsx`, `TaskView.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer; the co-CEO's methods are the one handlers of `rpc/handlers/org.ts` and `people.ts`), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
 | Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |

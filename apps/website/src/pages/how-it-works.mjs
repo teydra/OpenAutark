@@ -197,8 +197,8 @@ ${pageHero({
           <dt>Your company</dt><dd>Chats, tasks, runs and accounts in a local database; agents, memory, settings and connectors as plain files in the data folder.${st('local')}</dd>
           <dt>Passwords, keys</dt><dd>Encrypted by your operating system. Agents use <code>secret://</code> IDs, and values stay out of prompts.${st('vault')}</dd>
           <dt>AI sign-ins</dt><dd>Kept by the official Codex and Claude Code tools, one folder per added account. The app does not read the tokens.</dd>
-          <dt>Your phone</dt><dd>The Android app joins your company by your PC’s Remote ID, in any network. An iPhone opens the web app your PC serves, over Wi-Fi or Tailscale.${st('phone')}</dd>
-          <dt>Other PCs</dt><dd>Connected by Remote ID; your own PCs mirror each other, so agents can work where the files are.${st('remote')}</dd>
+          <dt>Your phone</dt><dd>The Android app joins your company with your My ID, in any network. An iPhone adds the web app from this site to the Home Screen and joins the same way.${st('phone')}</dd>
+          <dt>Other PCs</dt><dd>Joined with your My ID; your devices are equal and each holds every change, so agents can work where the files are.${st('remote')}</dd>
           <dt>Our servers</dt><dd>None holds your data. One meeting server of ours helps your devices find each other; what passes through it is end-to-end encrypted, and devices talk directly where the network allows. You can run your own instead.</dd>
         </dl>
         <p>The exact folders are on the <a href="${root}access/#data">access page</a>: on Windows <code>${app.dataFolder.windows}</code> and <code>${app.workspace}</code>.</p>

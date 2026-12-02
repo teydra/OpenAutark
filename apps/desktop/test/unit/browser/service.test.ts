@@ -118,6 +118,10 @@ test('one persistent Edge/Chrome profile per agent, launched once and reused', a
   await browser.snapshot('ag_1');
   await browser.open('ag_2', { url: 'https://other.test/' });
   assert.equal(launches.length, 2); // a separate profile for another agent
+  // identity-sync P4: an agent made since has a stamp as its id – its profile folder is that stamp; a path never is
+  await browser.open('1.1.5', { url: 'https://other.test/' });
+  assert.equal(launches[2].dir, path.join(data, 'browser-profiles', '1.1.5'));
+  await assert.rejects(browser.open('../x', { url: 'https://other.test/' }), /Invalid agent id for a browser profile/);
   await browser.close();
   assert.equal(launches.every((launch) => launch.context.closed), true);
   assert.equal(browser.isOpen(), false);

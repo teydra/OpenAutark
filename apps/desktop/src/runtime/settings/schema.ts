@@ -183,7 +183,7 @@ export const SECTIONS: readonly SectionDef[] = [
     choice('peer', 'Where this PC listens for linked PCs: lan = every network, tailscale = the tailnet only, off = never', ['lan', 'tailscale', 'off'], 'lan'),
     int('peerPort', 'Port for linked PCs (with a router forward of it, PCs connect directly over the internet)', 0, 65535, 47812, '0 = any free port'),
     flag('findable', 'Other PCs may find this PC and ask to connect (you accept each)', true),
-    text('relay', 'Meeting server where PCs in other networks find each other by Remote ID (it only passes addresses)', '"wss://host", or "" (off); null = Autark\'s own', { default: DEFAULT_RELAY }),
+    text('relay', 'Meeting server where devices in other networks find each other by their codes (it only passes addresses)', '"wss://host", or "" (off); null = Autark\'s own', { default: DEFAULT_RELAY }),
     flag('rtc', 'Linked PCs reach each other directly over WebRTC, set up through the meeting server, when no address answers; false = then only through the meeting server\'s tunnel (phones link by address or the tunnel either way)', true),
     { key: 'stun', about: 'STUN servers this PC asks for its public address for WebRTC between PCs', type: 'array', allowed: 'up to 4 "stun:host:port" addresses; [] = none (then direct only on the same network or tailnet)', default: DEFAULT_STUN, schema: { maxItems: 4, items: { type: 'string', pattern: PATTERNS.stun } } },
     flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Wake from your phone or another PC and scheduled work start it again', true),

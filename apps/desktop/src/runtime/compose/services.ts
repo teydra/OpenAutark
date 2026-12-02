@@ -324,7 +324,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   // Every PC is home of its own data; linked PCs are peers (the mesh keeps them connected).
   // A ping answers this PC's load: free memory and the turns at work (devices/load.ts; the dispatcher exists by then), and its security mode (Umzug 21.11.2026).
-  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: dialPeer, load: () => deviceLoad(dispatcher.activity().length, s.security.current()) });
+  // identity-sync P4: each device row names its user as the legend does (Settings › Devices)
+  const userName = (n: number): string | undefined => { try { return s.numbers?.user(n)?.name; } catch { return undefined; } };
+  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: dialPeer, load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName });
   s.devices = mesh;
 
   const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate(supervisorMemory(supervisor)) });

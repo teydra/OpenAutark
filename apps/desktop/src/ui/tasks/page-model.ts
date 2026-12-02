@@ -179,7 +179,7 @@ export function pageLists(input: ListsInput): PageLists {
   return { needs: { cards: input.cards, tasks: needs, count: input.cards.filter((card) => !card.later).length + needs.length }, yours, working, waiting, done };
 }
 
-/** The assistant the input line woke for new to-dos (tasks.quickCreate's answer): who, when, which. */
+/** The assistant the input line woke for new to-dos (tasks.addLine's answer): who, when, which. */
 export interface Told { agentId: string; at: number; ids: readonly string[] }
 
 /** A small allowance for the clocks of this device and the PC that runs the agent. */

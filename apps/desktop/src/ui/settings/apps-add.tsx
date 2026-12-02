@@ -25,7 +25,7 @@ import { setUpWithAi } from '../team/set-up-with-ai.ts';
 import { ActionButton, Group, Row, Segmented, useBusy } from './controls.tsx';
 import { APP_CATALOG, catalogConnected, searchCatalog, type CatalogEntry } from './apps-catalog.ts';
 import {
-  addServers, editConnectors, entryUsesSecretReference, fileOf, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry, withToken,
+  addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
   type MailFields,
 } from './apps-files.ts';
 import type { KvRow } from './secret-groups.ts';

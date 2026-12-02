@@ -46,10 +46,10 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   assert.equal(eBefore.companyId ?? eBefore.myId, undefined, 'before its first run is done the folder is no company yet: no IDs');
   assert.equal(eBefore.findable, false, 'and nobody finds it');
   const eId = eBefore.deviceId;
-  const out = await e.client.call('remote.connect', { target: aSelf.companyId, name: 'Momo' });
-  assert.equal(out.role === undefined || out.role === 'employee', true);
+  const out = await e.client.call('remote.connect', { code: aSelf.companyId, name: 'Momo' });
+  assert.equal(out.kind === undefined || out.kind === 'company', true);
   const [ask] = await until(() => incoming(a), (list) => list.length === 1, 'the seat\'s request on A');
-  assert.equal(ask.role, 'employee', 'the company ID makes a new member');
+  assert.equal(ask.kind, 'company', 'the company ID makes a new member');
   assert.equal(ask.proposedName, 'Momo');
   await a.client.call('remote.decide', { id: ask.id, accept: true, newPerson: { name: ask.proposedName } });
   await until(() => deviceOf(a, eId).then((device) => device?.status), (status) => status === 'online', 'A to list the seat online');
@@ -64,12 +64,11 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   const l = await startRuntime({ env: L_ENV, firstRun: true }); // a 'join' start: its first run ends with the link
   t.after(() => l.stop());
   const lId = (await l.client.call('remote.state')).self.deviceId;
-  const asked = await l.client.call('remote.connect', { target: eSelf.myId });
-  assert.equal(asked.status, 'confirm', 'my own ID: the laptop says yes first (review H1)');
-  assert.equal((await incoming(e)).length, 0, 'nothing reaches the seat before the yes');
-  await l.client.call('remote.confirm');
+  // identity-sync P5: the person's own "Enter a code" goes out at once ('confirm' first is an agent's request, devices.connect)
+  const asked = await l.client.call('remote.connect', { code: eSelf.myId });
+  assert.equal(asked.status, 'waiting', 'the person typed it: no second yes');
   const [mine] = await until(() => incoming(e), (list) => list.length === 1, 'the laptop\'s request on the seat');
-  assert.equal(mine.role, 'ceo', 'my own ID makes one of my devices');
+  assert.equal(mine.kind, 'personal', 'my own ID makes one of my devices');
   await e.client.call('remote.decide', { id: mine.id, accept: true });
   await until(() => deviceOf(e, lId).then((device) => device?.status), (status) => status === 'online', 'the seat to list the laptop online');
   assert.equal((await incoming(a)).length, 0, 'the CEO was never asked about the laptop');
@@ -83,9 +82,9 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   const n = await startRuntime({ env: N_ENV, firstRun: true });
   t.after(() => n.stop());
   const nId = (await n.client.call('remote.state')).self.deviceId;
-  await n.client.call('remote.connect', { target: aSelf.companyId });
+  await n.client.call('remote.connect', { code: aSelf.companyId });
   const [join] = await until(() => incoming(e), (list) => list.length === 1, 'N\'s request on Momo\'s seat');
-  assert.equal(join.role, 'employee');
+  assert.equal(join.kind, 'company');
   await e.client.call('remote.decide', { id: join.id, accept: true, newPerson: { name: 'Lena' } });
   const lena = await until(() => a.client.call('people.list').then((list) => list.find((person) => person.name === 'Lena')), Boolean, 'Lena on A');
   await until(() => deviceOf(a, nId), (device) => device?.personId === lena.id && device.status === 'online', 'A to hold N as Lena\'s PC', 90_000);

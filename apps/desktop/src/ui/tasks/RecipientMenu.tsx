@@ -27,7 +27,7 @@ import type { Line } from './page-state.ts';
 
 const NO_PEOPLE: readonly Person[] = [];
 
-/** The people a quick task may go to on this connection: the owner's own session only (tasks.quickCreate refuses it elsewhere). */
+/** The people a quick task may go to on this connection: the owner's own session only (tasks.addLine refuses it elsewhere). */
 export function recipientPeople(offer: boolean | undefined): readonly Person[] {
   return offer && isOwner() ? peopleList.value : NO_PEOPLE;
 }

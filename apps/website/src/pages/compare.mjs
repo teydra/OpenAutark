@@ -17,7 +17,7 @@ const cats = [
 // A cell is 'yes' | 'part' | 'no', or [kind, label, note].
 // Order of `v`: same as `cats`.
 const rows = [
-  { k: 'Starts work without a prompt', us: ['yes', '', 'while your PC is on'], v: ['part', 'part', 'yes', 'part', 'yes', 'part'] },
+  { k: 'Starts work without a prompt', us: ['yes', '', 'while a computer of yours is on'], v: ['part', 'part', 'yes', 'part', 'yes', 'part'] },
   { k: 'A team with roles and delegation', us: 'yes', v: ['no', 'part', 'part', 'yes', 'part', 'part'] },
   { k: 'Humans and agents in the same chats and tasks', us: ['yes', '', 'early'], v: ['part', 'no', 'part', 'yes', 'part', 'part'] },
   { k: 'Runs on your existing ChatGPT or Claude plan', us: 'yes', v: ['yes', 'yes', 'part', 'yes', 'no', 'no'] },
@@ -112,7 +112,7 @@ ${pageHero({
         <h2 id="team-workspaces">${site.name} vs. AI team workspaces</h2>
         <p>Genspark GenTeam puts people and AI agents into shared channels and coordinates the work through Genspark’s cloud, with credit tiers. It is the closest idea to ${site.name} on this page, and it is ahead of us on two things: collaboration between many people, and maturity.</p>
         <h3>Where ${site.name} is different</h3>
-        <p>${site.name} keeps the coordination on your own PC. Chats, tasks and secrets sit on your disk. There is no account with us and no credits to buy from us: the app is a free download, and the AI work runs on your own plans, keys or local models. Colleagues you invite connect to your PC, and the data stays there. ${site.name} is also built for one person first, covering work, personal brand and private life, with a private secretary and My day next to the work.</p>
+        <p>${site.name} keeps the coordination on your own PC. Chats, tasks and secrets sit on your disk. There is no account with us and no credits to buy from us: the app is a free download, and the AI work runs on your own plans, keys or local models. Colleagues join your company with its Company ID, and the data stays on your company’s devices. ${site.name} is also built for one person first, covering work, personal brand and private life, with a private secretary and My day next to the work.</p>
         <p>One thing is not a difference: running work through local tools on the plan you already pay for. GenTeam does that too.</p>
         <h3>When to pick GenTeam instead</h3>
         <p>If many people work with agents every day, from different places, and you want a service that does not depend on your own computer being on, GenTeam is the more mature choice today.</p>
@@ -139,7 +139,7 @@ ${pageHero({
           <li><strong>Signing.</strong> Version <span data-rel="windows-v">${rel.windows.version}</span> of the Windows installer is code-signed, though SmartScreen may warn once while the new certificate builds reputation. The Mac app is not notarized, so macOS warns you and you confirm by hand. On macOS agents cannot control the computer${release.renamed ? ', and the Mac update that replaces itself has not run on a real Mac yet' : ', and updates are a manual download for now'}.</li>
           <li><strong>Guard rails are new and coarse.</strong> In Trust AI mode agents have full access and text steers them, with three switches for spending, messages and posts. Secure mode asks before commands and outside the app’s own folders, but leaves the web open by default, does not check what an allowed command touches, and has no spending limit, only a closed door. If you need fine-grained policies enforced by the tool, this is not yet the tool.</li>
           <li><strong>A vague request is still a gamble.</strong> How much an agent does on its own varies by model and by run. Sometimes it asks where it could have found out.</li>
-          <li><strong>Your PC has to be on.</strong> Agents keep working from the tray with the window closed, but only while your computer is on.</li>
+          <li><strong>One of your computers has to be on.</strong> Agents keep working from the tray with the window closed, but only while a computer of your company is on.</li>
           <li><strong>Built for one person first.</strong> You can invite colleagues, but this is early; products built for teams are further along.</li>
           <li><strong>Young open-source project.</strong> The source code is public under Apache-2.0 on <a href="${release.repoUrl}" rel="noopener">GitHub</a>, but it has no outside audit and few contributors yet.</li>
         </ul>

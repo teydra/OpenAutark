@@ -2,8 +2,8 @@
 // (PeerChannel over a pipe that answers with link-v1.json's welcome): {t:'enrol'} goes out once on the first open channel
 // and never for a phone with a certificate; one channel asked at a time; an answer from a channel not asked, an answer
 // with `error`, or an asked channel that closed: the next channel asks; the {t:'enrolled'} answer (company-v1.json's
-// certificate and row, a company and its devices) becomes the pairing with its certificate, company and PCs, once – the
-// token stays; other channel messages are not taken. Never: a network test.
+// certificate and row, a company and its devices) becomes the pairing with its certificate, company and PCs, once – its
+// id and seed stay; other channel messages are not taken. Never: a network test.
 package com.teydralab.autark.android.relay;
 
 import java.nio.charset.StandardCharsets;
@@ -32,7 +32,7 @@ public final class EnrolTest {
                 "devices", Arrays.asList(Json.map("n", 1, "user", 1, "kind", "pc", "name", "Büro-PC", "key", Json.str(keys, "pc"), "ref", "dev_pc0000000001", "addedAt", 1),
                         Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", Json.str(keys, "phone"), "ref", "dev_0123456789abcdefghij", "addedAt", 1)))));
         List<PhoneConnection.Pc> before = Collections.singletonList(new PhoneConnection.Pc(repeat('a', 64), "old", "Old PC", "dev_old"));
-        PhoneConnection.Paired paired = new PhoneConnection.Paired("wss://relay.test", Crypto.b64url(phoneSeed), "dev_phone", "tok", before);
+        PhoneConnection.Paired paired = new PhoneConnection.Paired("wss://relay.test", Crypto.b64url(phoneSeed), "dev_phone", before);
 
         Enrol enrol = new Enrol(phoneSeed);
         Rig a = new Rig(), b = new Rig();
@@ -52,7 +52,7 @@ public final class EnrolTest {
         check(next != null && next.company != null && next.company.companyId.equals(Crypto.companyId(Json.str(keys, "company"))) && next.company.user == 2 && next.company.device == 3, "the certificate and company");
         check("pkcs8-of-the-company".equals(next.company.privateKey) && "Teydra Lab".equals(next.company.companyName) && Json.str(next.company.row, "sig") != null, "the private key, name and row");
         check(next.pcs.size() == 1 && next.pcs.get(0).publicKey.equals(Json.str(keys, "pc")) && next.pcs.get(0).deviceId.equals("dev_pc0000000001"), "the company's PCs are the pins now");
-        check("tok".equals(next.token) && "dev_phone".equals(next.deviceId) && next.seed.equals(paired.seed), "token, id and seed stay");
+        check("dev_phone".equals(next.deviceId) && next.seed.equals(paired.seed), "id and seed stay");
         check(enrol.apply(paired) == null && enrol.apply(next) == null, "once");
 
         Enrol other = new Enrol(Crypto.random(32)); // an answer for another phone's key does not check out: the next channel asks again

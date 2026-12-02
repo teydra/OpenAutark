@@ -8,7 +8,7 @@
 //   (RunJournal.guestRun), with the guest as its origin and the caller's run named in its summary. The caller's own run
 //   lives on its PC or in its company and journals the call there as well; a row with that run's id here would claim a
 //   run that is not this runtime's (the context ledger copies a run with the PC it ran on, a crash check marks running
-//   ones), and a 'running' row would tell the agent's home PC it is busy here (devices/sync/ledger-settled.ts). The call's
+//   ones), and a 'running' row would tell the agent's home PC it is busy here. The call's
 //   idempotency key is that guest run and the caller's call id: a resend of the same call gets its result, and no key of
 //   this runtime's own runs is ever hit;
 // - what it may run: from a linked PC only a remote tool, never tools.find / tools.call, and only here – a `device` that

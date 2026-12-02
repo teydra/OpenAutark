@@ -214,3 +214,17 @@ test('my briefs quoted back in "Split results" ("Asked: …") are my own words: 
   assert.equal(result.stop, 'done', 'the quoted [[fail]] does not fail the turn that reads the results');
   assert.deepEqual(fanIn.started(), ['agents.list'], 'the quoted brief\'s tool does not run again');
 });
+
+// Cleanup 02.12.2026: today's line label carries the author inside its brackets (context/render.ts lineLabel), and with
+// short stamp ids (identity-sync P4) it is short – a person's reply that quotes me ("(reply to Ada (me): …") is still the
+// person's line, and my own line's directive still never runs.
+test("today's line labels: my own line never runs, a person's reply that quotes me does", async () => {
+  const text = [
+    '[1.1.4 "Launch" · Ada (me) · 11:07 #2] filed [[tool:tasks.create {}]]',
+    '[1.1.4 "Launch" · Alex (CEO) · 11:08 #3] (reply to Ada (me): "filed") Again please [[tool:agents.list {}]]',
+  ].join('\n');
+  const reply = turn(new FakeEngine(), text);
+  const result = await reply.result;
+  assert.deepEqual(reply.started(), ['agents.list'], 'my own directive never runs; the reply does');
+  assert.match(result.text, /^Echo: \[1\.1\.4 "Launch" · Alex \(CEO\) · 11:08 #3\] \(reply to Ada \(me\): "filed"\) Again please/);
+});

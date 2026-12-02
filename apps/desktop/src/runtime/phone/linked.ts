@@ -1,5 +1,5 @@
 // The phones linked to this company: the person's phones with the Autark app (a phone record carrying the key it paired
-// with – devices/rendezvous/phone.ts relayPhone; the roster carries it to every PC of mine) with their phone use now,
+// with – devices/rendezvous/phone.ts relayPhone; the devices list carries it to every PC of mine) with their phone use now,
 // and the phones attached over ADB (KI-Runde 17.11.2026: an ADB phone counted as linked nowhere, so phone.* stayed
 // refused outside computer mode while a phone hung on the cable). What hangs off this PC comes from the driver itself
 // (services.phones.here, contracts/phones.ts), what hangs off another PC from that PC's caps (devices/tools.ts

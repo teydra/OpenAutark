@@ -7,7 +7,8 @@
 //   * a mistyped code is caught before anything is sent (Join stays off, the row's line says so), a valid one nobody has
 //     says why in the same reserved line – the row does not move;
 //   * Tower enters My ID → "<Tower> asks to join" with "as <me>'s device" and the same 4-digit code big, Accept… / Decline;
-//     Accept opens the small form with the device's name prefilled; Accept there makes Tower a device row;
+//     Accept opens the small form with the device's name prefilled; Accept there makes Tower a device row – with its
+//     number before its name and its user's name in the line under it (identity-sync P4);
 //   * a device row's right-click menu: Rename (inline) saves devices.rename;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Discovery stays on loopback (WORKFORCE_DISCOVERY_TARGETS, each runtime on its own 127.0.0.x).
@@ -129,6 +130,11 @@ test('Settings › Devices: Company ID and My ID, Enter a code, a request with t
     await form.getByRole('button', { name: 'Accept', exact: true }).click();
     await request.waitFor({ state: 'detached', timeout: 15_000 });
     await linked.locator('.device-row .set-row-label', { hasText: towerName }).first().waitFor({ timeout: 30_000 });
+    // identity-sync P4: a row names its device by its number (the legend's) and says whose it is (its user's name).
+    const towerRow = linked.locator('.device-row', { hasText: towerName }).first();
+    const listed = (await rpc.call('devices.list')).find((device) => device.name === towerName);
+    assert.equal((await towerRow.locator('.device-n').textContent()).trim(), String(listed.n), 'its number before its name');
+    assert.ok(listed.userName && (await towerRow.locator('.set-row-hint').textContent()).includes(listed.userName), 'whose device it is');
   } else {
     t.diagnostic('Tower did not find this device on loopback – the request part is not run');
   }

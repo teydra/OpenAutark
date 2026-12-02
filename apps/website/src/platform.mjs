@@ -39,18 +39,18 @@ const facts = {
   android: {
     title: `${site.name} for Android`,
     h1: `${site.name} on <em>Android.</em>`,
-    lead: `Your company in your pocket. The app joins your whole company, not one PC: the same chats, tasks and notifications as every PC you linked. Agents and data stay on your PCs.`,
-    needs: ['Android 8 or newer.', `${site.name} running on at least one of your PCs. The phone finds it by its Remote ID, in any network.`],
+    lead: `Your company in your pocket. The app joins your whole company, not one device: the same chats, tasks and notifications as every device of the company. Agents and data stay on your own computers.`,
+    needs: ['Android 8 or newer.', `${site.name} running on at least one of your computers. The phone joins with your My ID or the Company ID, in any network.`],
     check: `sha256sum ${files.android}`,
-    update: 'When a new version exists, a line at the top of the app says so. Update downloads it in the app with its progress, checks it against the published SHA-256, and Android installs it over the old one after you confirm. Most changes need no new APK at all, because the interface comes from your PC.',
+    update: 'When a new version exists, a line at the top of the app says so. Update downloads it in the app with its progress, checks it against the published SHA-256, and Android installs it over the old one after you confirm. Most changes need no new APK at all, because the interface comes from your company’s devices.',
     note: 'This is a preview, signed with our own key and installed from outside the Play Store. The big button is the Lite version without phone control by agents; the full version with phone control is the small link under it. Tell us what breaks on your phone.',
   },
   iphone: {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
-    lead: `No App Store, no Apple account: ${site.name} for iPhone is a web app you add to the Home Screen. It connects to your PC by its Remote ID, in any network, end to end encrypted, and shows your PC's own screens, with notifications and the microphone.`,
-    needs: ['An iPhone or iPad with iOS 17 or newer, and Safari.', `${site.name} running on at least one of your PCs. The phone finds it by its Remote ID through the meeting server, in any network.`],
-    update: 'Nothing to update on the iPhone: the screens come from your PC, so the app always shows the version your PC runs.',
+    lead: `No App Store, no Apple account: ${site.name} for iPhone is a web app you add to the Home Screen. It joins your company with your My ID or the Company ID, in any network, end to end encrypted, and shows your company’s own screens, with notifications and the microphone.`,
+    needs: ['An iPhone or iPad with iOS 17 or newer, and Safari.', `${site.name} running on at least one of your computers. The phone finds the company’s devices by its code through the meeting server, in any network.`],
+    update: 'Nothing to update on the iPhone: the screens come from your company’s devices, so the app always shows the version they run.',
     note: `Agents cannot use other iPhone apps for you: iOS offers no way for any third-party app to do that. Chats, tasks, notifications and the microphone work. The app is new: tell us what breaks on your iPhone.`,
   },
 };
@@ -85,7 +85,7 @@ function platformPage(p, rel) {
   const v = rel[p.id];
   const description = p.file
     ? `${f.title}${v ? ` ${v.version}` : ''}: ${p.detail}${v?.sizeMb ? `, about ${v.sizeMb} MB` : ''}. Free, no account. The install steps you will see, what you need, and how to check the file.`
-    : `${site.name} on iPhone without the App Store: a web app on the Home Screen that connects to your PC by its Remote ID and shows your PC's own screens. What works, how to add it, and what iOS does not allow.`;
+    : `${site.name} on iPhone without the App Store: a web app on the Home Screen that joins your company with your My ID or the Company ID and shows your company’s own screens. What works, how to add it, and what iOS does not allow.`;
   const ld = [{
     '@type': 'HowTo', name: p.file ? `How to install ${site.name} on ${p.os}` : `How to use ${site.name} on an iPhone`, totalTime: 'PT5M',
     step: stepTexts(steps).map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })),

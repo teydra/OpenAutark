@@ -103,6 +103,8 @@
 
 /* ---------------------------------------------------------------- devices: the rename field takes the name's line */
 .device-row .set-row-label > .set-input { height: 28px; }
+/* identity-sync P4: the device's number before its name – the one the legend, the AI and its tools say */
+.device-n { display: inline-block; min-width: 1.6em; padding: 0 5px; border-radius: 6px; background: var(--hover); color: var(--secondary); font-size: 0.85em; font-variant-numeric: tabular-nums; text-align: center; }
 /* Sicher-Runde 19.11.2026: a PC row's one action slot – Update or Wake in the same box, empty when neither is offered (E1) */
 .device-slot { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; width: 92px; height: 32px; }
 .set-row .device-slot > .button.button { width: 100%; min-height: 0; height: 30px; padding-block: 0; white-space: nowrap; }

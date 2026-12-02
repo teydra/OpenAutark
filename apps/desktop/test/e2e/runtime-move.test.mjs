@@ -5,18 +5,17 @@
 // 2. Move – agents.update {patch: {deviceId: B}} on A (the app's "Works on"): B stores its own id as none; the next message
 //    runs the agent's turn on B only (a run row on B, none new on A), and only after A answered the hand-over (its leave
 //    logged done); B's record goes on after A's last ids, and that turn reads the move line.
-// 0. Homes (part 2) – each agent makes itself at home on both PCs with one call (agents.update {homes}); the row travels,
-//    and B then holds "settled" for an idle agent whose rows it has (kv sync.settled).
-// 3. Takeover – A's process gone, a message to the agent on B: after TAKEOVER_MS (120 s, no knob – the test waits) B
-//    writes itself as the agent's PC and runs the turn; the turn reads the takeover line. Part 2, in the same two minutes:
-//    Jonas is in the middle of a turn on A when A goes ([[hang:…]]) – B does not take him: his row still names A, no run
-//    of his on B, his wake waits there, one log line says why.
-// 4. Merge – B gone, A back alone (it still holds the old agents row) and runs a turn of its own; then B back: the
-//    agents row settles on one writer, the other PC's rows written while apart sit at the writer's end with fresh ids and
-//    `pc` = the PC that wrote them, nothing lost (row counts of both sides), both mirrors equal (ids, kinds, states, orders;
-//    `pc` is each PC's own "who wrote it"), and the agent reads "While … I also worked on …" and, when the writer took it
-//    over, "<PC> is reachable again" beside it. Jonas's wake that waited on B goes to A the normal way and is answered
-//    there.
+// 0. Homes (part 2) – each agent makes itself at home on both PCs with one call (agents.update {homes}); the row travels.
+//    (identity-sync P6c: no "settled" announcement any more – the record entries are units of the sync.)
+// 3. Takeover (P6c: the lease) – A's process gone, a message to the agent on B: after TAKEOVER_MS (120 s, no knob – the
+//    test waits) B, one of its homes, takes the lease – writes itself as the agent's PC ('agent lease taken') – and runs the
+//    turn; the turn reads the takeover line. Part 2, in the same two minutes: Jonas is in the middle of a turn on A when A
+//    goes ([[hang:…]]) – there is no "settled" gate: B takes his lease too and answers the line written on B; what A did
+//    meanwhile joins his record at their next link-up.
+// 4. Merge – B gone, A back alone (it still holds the old agents row) and runs a turn of its own; then B back: the agents
+//    row reaches one holder on both PCs (the version order), the record holds the work of both sides – an entry under an id
+//    the other side used moves aside to a fresh id (kinds/record.ts) –, nothing lost (row counts of both sides), none twice,
+//    both mirrors equal (ids, kinds, states, orders), and the agent reads "both ran me; my record now holds the work of both".
 // The databases are read read-only (node:sqlite, <data>/workforce.db) where no RPC shows the record. Both profiles live
 // in one temp folder that is removed at the end, also on failure.
 // Run: npm run build && node --test test/e2e/runtime-move.test.mjs   (about 8–12 minutes: two waits of 2 minutes)
@@ -32,7 +31,7 @@ import { startRuntime, connectYes } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
-/** devices/sync/takeover.ts TAKEOVER_MS. */
+/** devices/sync/home.ts TAKEOVER_MS (the lease, takeover.ts). */
 const TAKEOVER_MS = 120_000;
 
 async function until(read, ok, what, timeoutMs = 30_000, stepMs = 250) {
@@ -87,8 +86,6 @@ const repliesOn = (runtime, chatId, agentId, token) => runtime.client.call('mess
 /** The agent's final answer that echoes `token`, as `runtime` lists it. */
 const answerOn = (runtime, chatId, agentId, token, timeoutMs = 90_000) => until(() => repliesOn(runtime, chatId, agentId, token), (list) => list.length > 0, `the answer to "${token}"`, timeoutMs).then((list) => list[0]);
 /** No turn of the agent running or queued on `runtime`. */
-/** Whether that PC holds "settled" for the agent as `pc` announced it (devices/sync/ledger-settled.ts, kv sync.settled). */
-const settledOn = (dataDir, pc, agentId) => query(dataDir, 'SELECT 1 AS hit FROM kv WHERE ns = ? AND key = ?', 'sync.settled', `${pc}/${agentId}`).length > 0;
 const idle = (runtime, agentId) => until(() => runtime.client.call('agents.runs', { id: agentId, limit: 10 }),
   (runs) => Array.isArray(runs) && !runs.some((run) => run.status === 'running' || run.status === 'queued'), 'the agent idle', 60_000, 100);
 
@@ -134,18 +131,15 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
   for (const agent of [mara, ida, jonas]) await until(() => agentOn(live.b, agent.id), (row) => row?.deviceId === aId, `${agent.name} on B, working on A`);
 
   // ---- 0. Homes
-  await t.test('0 homes: each agent makes itself at home on both PCs with one call; B then holds its settled record', async () => {
+  await t.test('0 homes: each agent makes itself at home on both PCs with one call; the row travels', async () => {
     for (const agent of [mara, ida, jonas]) {
-      assert.equal(settledOn(dirB, aId, agent.id), false, `${agent.name} is at home on A only: nothing is announced`);
       await live.a.client.call('messages.send', { conversationId: chats.get(agent.id), body: `at home for ${agent.name} [[tool:agents.update {"homes":["${aId}","${bId}"]}]]` });
       await answerOn(live.a, chats.get(agent.id), agent.id, `at home for ${agent.name}`);
       await idle(live.a, agent.id);
       const row = await until(() => agentOn(live.b, agent.id), (value) => Array.isArray(value?.homes), `${agent.name}'s homes on B`);
       assert.deepEqual(row.homes, [aId, bId], 'the PC it runs on and the one it named, as ids');
+      assert.equal(row.deviceId, aId, 'it still runs on A (A holds the lease)');
     }
-    const started = Date.now();
-    for (const agent of [mara, ida, jonas]) await until(async () => settledOn(dirB, aId, agent.id), (value) => value === true, `B to hold ${agent.name}'s settled record`, 20_000, 100);
-    t.diagnostic(`0: B holds all three settled ${Date.now() - started} ms after the last turn ended`);
   });
 
   // ---- 1. Mirror
@@ -226,15 +220,11 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     }
     idaShared = await until(() => recordOf(dirB, ida.id), (rows) => equalRecords(rows, recordOf(dirA, ida.id)), 'B\'s mirror of Ida equal before the cut', 20_000);
     await until(() => live.b.client.call('messages.list', { conversationId: chatI.id }), (list) => Array.isArray(list) && list.some((message) => message.body?.includes('before the cut 2')), 'Ida\'s chat on B');
-    await until(async () => settledOn(dirB, aId, ida.id), (value) => value === true, 'B to hold Ida\'s settled record', 20_000, 100);
-    // Part 2: Jonas starts a turn on A that does not end; A says 'busy' to B before A goes.
-    await until(async () => settledOn(dirB, aId, jonas.id), (value) => value === true, 'B to hold Jonas\'s settled record first', 20_000, 100);
+    // Part 2: Jonas starts a turn on A that does not end (identity-sync P6c: no "settled" gate – B takes him all the same).
     await live.a.client.call('messages.send', { conversationId: chatJ.id, body: 'a long job for Jonas [[hang:bash {"command":"render --all"}]]' });
-    await until(async () => settledOn(dirB, aId, jonas.id), (value) => value === false, 'B to hear that Jonas is at work on A', 20_000, 50);
-    assert.equal(settledOn(dirB, aId, ida.id), true, 'Ida stays settled');
     // The turn is inside its command when A goes (journaled, so A's restart verifies it instead of starting it again).
     await until(async () => query(dirA, `SELECT 1 AS hit FROM run_items i JOIN runs r ON r.id = i.run_id WHERE r.agent_id = ? AND i.kind = 'tool_call' AND i.name = 'bash'`, jonas.id), (rows) => rows.length > 0, 'the command of Jonas to start on A', 20_000, 50);
-    // Round 2 (M1): B compares Ida's chats, tasks and files with what A named when the link goes; A names them 3 s after her last turn.
+    // A moment for the last record entries to travel (the record's change look runs every second, kinds/record.ts LOOK_MS).
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     await stop('a');
     await until(() => status(live.b, aId), (value) => value !== 'online', 'B to see A offline');
@@ -253,7 +243,8 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     const answer = await answerOn(live.b, chatI.id, ida.id, 'while A is gone');
     t.diagnostic(`3: answer ${Date.now() - offlineAt} ms after A went offline`);
     await idle(live.b, ida.id);
-    assert.match(answer.body, /has not been reachable since \d\d:\d\d; my record was complete here, so I go on on /, 'the turn read the takeover line');
+    assert.match(answer.body, /has not been reachable since \d\d:\d\d, so I go on on /, 'the turn read the takeover line');
+    assert.equal(logLines(dirB, 'agent lease taken', ida.id).length, 1, 'B took Ida\'s lease once');
     t.diagnostic(`3: move line read: ${lineWith(answer.body, /has not been reachable since/)}`);
     assert.equal(localRuns(dirB, ida.id).filter((run) => !runsB.includes(run.id)).length, 1, 'one run on B');
     idaOnB = recordOf(dirB, ida.id);
@@ -262,20 +253,19 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     // (The demo engine's fresh session on B runs the homes call of scenario 0 once more – the same two PCs, B first.)
     assert.deepEqual([...(await agentOn(live.b, ida.id)).homes].sort(), [aId, bId].sort(), 'the set of her homes stays the same');
 
-    // Part 2: the link broke in the middle of Jonas's turn – B waits for A with him.
-    const why = await until(async () => logLines(dirB, 'agent waits for its PC, its record was not complete here', jonas.id), (lines) => lines.length > 0, 'B to say that Jonas waits for his PC', 90_000, 1_000);
-    assert.equal(why.length, 1, 'one line');
-    assert.equal(await writerOn(live.b, bId, jonas.id), aId, 'Jonas\'s row still names A');
-    assert.equal(logLines(dirB, 'agent taken over', jonas.id).length, 0, 'B did not take him');
-    assert.equal(localRuns(dirB, jonas.id).length, 0, 'no run of his on B');
-    const waits = query(dirB, 'SELECT reason FROM wakes WHERE agent_id = ?', jonas.id);
-    assert.ok(waits.length > 0, 'his wake waits on B');
-    assert.equal((await repliesOn(live.b, chatJ.id, jonas.id, 'Jonas while A is gone')).length, 0, 'no answer from B');
-    t.diagnostic(`3: Jonas waits for A (${Date.now() - offlineAt} ms after A went offline; ${waits.length} wake(s) held on B)`);
+    // Part 2: the link broke in the middle of Jonas's turn – no gate: B, one of his homes, takes his lease too and runs his
+    // turn there; what A did meanwhile joins his record at their next link-up (kinds/record.ts). That turn reads the job A
+    // was in the middle of as new input – the demo engine hangs in its [[hang:…]] again (a real agent takes the job up
+    // again), so the test looks for his turn on B, not for an answer.
+    await until(() => writerOn(live.b, bId, jonas.id), (pc) => pc === bId, 'B to take Jonas too', 90_000, 1_000);
+    assert.equal(logLines(dirB, 'agent lease taken', jonas.id).length, 1, 'B took Jonas\'s lease once');
+    // (agents.runs: a turn queued for memory headroom or still routing has no engine yet, localRuns would miss it)
+    await until(() => live.b.client.call('agents.runs', { id: jonas.id, limit: 10 }), (runs) => Array.isArray(runs) && runs.some((run) => !run.startedAt || run.startedAt >= offlineAt), 'a turn of Jonas on B', 60_000, 1_000);
+    t.diagnostic(`3: B took Jonas too and runs his turn (${Date.now() - offlineAt} ms after A went offline)`);
   });
 
   // ---- 4. Merge
-  await t.test('4 merge: both went on apart – one writer, the other side appended with fresh ids, equal mirrors', async () => {
+  await t.test('4 merge: both went on apart – one holder, the work of both in one record, equal mirrors', async () => {
     assert.ok(idaShared && idaOnB, 'scenario 3 left a record on B');
     await stop('b');
     await startA();
@@ -296,50 +286,35 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     await until(() => status(live.a, bId), (value) => value === 'online', 'A to list B online again', 120_000, 500);
     await until(() => status(live.b, aId), (value) => value === 'online', 'B to list A online again', 60_000, 500);
     t.diagnostic(`4: linked again ${Date.now() - started} ms after B's start`);
-    const writer = await until(async () => [await writerOn(live.a, aId, ida.id), await writerOn(live.b, bId, ida.id)], ([x, y]) => x === y, 'one writer on both PCs', 60_000, 500).then(([x]) => x);
-    const [writerDir, loserRows, writerRows, loserName] = writer === bId ? [dirB, idaOnA, idaOnB, 'A'] : [dirA, idaOnB, idaOnA, 'B'];
-    t.diagnostic(`4: the writer is ${writer === bId ? 'B' : 'A'}`);
-    const merged = await until(() => recordOf(writerDir, ida.id), (rows) => rows.length >= idaShared.length + nA + nB && equalRecords(rows, recordOf(writer === bId ? dirA : dirB, ida.id)),
+    // The agents row is a unit: the version order leaves one holder on both PCs (P6c: the lease is the row's device).
+    const holder = await until(async () => [await writerOn(live.a, aId, ida.id), await writerOn(live.b, bId, ida.id)], ([x, y]) => x === y, 'one holder on both PCs', 60_000, 500).then(([x]) => x);
+    t.diagnostic(`4: the holder is ${holder === bId ? 'B' : 'A'}`);
+    // The record entries are units that merge by id (kinds/record.ts): an entry under an id the other side used moves aside
+    // to a fresh id – nothing lost, none twice – and both PCs end with the same record.
+    const merged = await until(() => recordOf(dirA, ida.id), (rows) => rows.length >= idaShared.length + nA + nB && equalRecords(rows, recordOf(dirB, ida.id)),
       'the merged record, equal on both PCs', 240_000, 1_000);
     t.diagnostic(`4: merged and mirrored ${Date.now() - started} ms after B's start (${merged.length} rows)`);
     assert.equal(merged.length, idaShared.length + nA + nB, 'every row of both sides, none twice');
-    assert.deepEqual(merged.slice(0, writerRows.length).map(idOf), writerRows.map(idOf), 'the writer\'s own rows first, ids kept');
-    const appended = merged.slice(writerRows.length);
-    const own = loserRows.slice(idaShared.length);
-    assert.deepEqual(appended.map(sameItem), own.map(sameItem), `${loserName}'s rows from while apart appended in their order`);
-    const top = highest(writerRows);
-    assert.ok(appended.every((row) => Number(row.ord) > top.ord), 'after the writer\'s last order');
-    assert.ok(appended.every((row) => Number(row.item_id.slice(1)) > top[counter(row)]), `fresh ids (${appended.map((row) => row.item_id).join(', ')})`);
-    // LEDGER round 3 (M3): appended rows keep the PC that wrote them (a restore of a hidden one fetches its original there).
-    const loserId = writer === bId ? aId : bId;
-    assert.ok(appended.every((row) => row.pc === loserId), `the appended rows name ${loserName} as the PC that wrote them (${JSON.stringify(appended.map((row) => row.pc))})`);
-    assert.ok(merged.slice(idaShared.length, writerRows.length).every((row) => row.pc === null), 'the writer\'s rows from while apart are its own');
-    const onLoser = recordOf(writer === bId ? dirA : dirB, ida.id);
-    assert.ok(onLoser.slice(writerRows.length).every((row) => row.pc === writer), `the loser's copies of its rows are now the writer's mirror (${JSON.stringify(onLoser.slice(writerRows.length).map((row) => row.pc))})`);
-    assert.equal(logLines(writerDir, 'record branch appended', ida.id).length, 1, 'one branch appended');
+    assert.equal(new Set(merged.map(idOf)).size, merged.length, 'every entry under an id of its own');
+    assert.deepEqual(merged.slice(0, idaShared.length).map(idOf), idaShared.map(idOf), 'the shared record first, ids kept');
+    const items = new Set(merged.map(sameItem));
+    for (const [name, rows] of [['A', idaOnA], ['B', idaOnB]]) {
+      assert.ok(rows.slice(idaShared.length).every((row) => items.has(sameItem(row))), `${name}'s rows from while apart are in the merged record`);
+    }
 
-    const writerRt = writer === bId ? live.b : live.a;
-    await writerRt.client.call('messages.send', { conversationId: chatI.id, body: 'after the merge' });
-    const answer = await answerOn(writerRt, chatI.id, ida.id, 'after the merge');
-    await idle(writerRt, ida.id);
-    assert.match(answer.body, /I also worked on/, 'the turn read the merge line');
-    t.diagnostic(`4: move lines read: ${lineWith(answer.body, /I also worked on/)} | ${lineWith(answer.body, /is reachable again/)}`);
-    // MOVE round 3 (A): lines of different kinds stand together – the writer that took Ida over also says its old PC is back.
-    if (writer === bId) assert.match(answer.body, /is reachable again; I stay on/, 'the turn read the "back" line too');
-    await until(() => recordOf(writer === bId ? dirA : dirB, ida.id), (rows) => equalRecords(rows, recordOf(writerDir, ida.id)), 'the mirrors equal after the next turn', 20_000);
+    const holderRt = holder === bId ? live.b : live.a;
+    await holderRt.client.call('messages.send', { conversationId: chatI.id, body: 'after the merge' });
+    const answer = await answerOn(holderRt, chatI.id, ida.id, 'after the merge');
+    await idle(holderRt, ida.id);
+    assert.match(answer.body, /both ran me; my record now holds the work of both/, 'the turn read the merge line');
+    t.diagnostic(`4: lines read: ${lineWith(answer.body, /both ran me/)} | ${lineWith(answer.body, /is reachable again/)}`);
+    // MOVE round 3 (A): lines of different kinds stand together – the holder that took Ida over also says its old PC is back.
+    if (holder === bId) assert.match(answer.body, /is reachable again; I stay on/, 'the turn read the "back" line too');
+    await until(() => recordOf(dirA, ida.id), (rows) => equalRecords(rows, recordOf(dirB, ida.id)), 'the mirrors equal after the next turn', 20_000);
 
-    // Part 2: A is back – the wake that waited on B for Jonas went to A, the normal path (rows.ts hand-over at link-up).
-    const wakesOf = (dir) => query(dir, 'SELECT reason, due_at, claimed_at, attempts, conversation_id FROM wakes WHERE agent_id = ?', jonas.id);
-    await until(async () => wakesOf(dirB), (rows) => rows.length === 0, 'B to hand Jonas’s wake to A', 60_000, 500);
+    // Part 2: Jonas, taken by B in the middle of A's turn – his row reaches one holder on both PCs as well, and the line
+    // written on B is in his chat on A.
+    await until(async () => [await writerOn(live.a, aId, jonas.id), await writerOn(live.b, bId, jonas.id)], ([x, y]) => x === y, 'one holder of Jonas on both PCs', 60_000, 500);
     await until(() => live.a.client.call('messages.list', { conversationId: chatJ.id }), (list) => Array.isArray(list) && list.some((message) => message.body === 'Jonas while A is gone'), 'the line written on B in Jonas’s chat on A');
-    assert.equal(await writerOn(live.b, bId, jonas.id), aId, 'Jonas still runs on A');
-    assert.equal(localRuns(dirB, jonas.id).length, 0, 'B never ran him');
-    // A answers that line: the wake comes after its line (rows.ts: a PC that lacks rows gets them before any wake), so the
-    // turn finds it behind Jonas's read mark – also when A's restart had already answered in this chat (build/READ.md).
-    const reply = await answerOn(live.a, chatJ.id, jonas.id, 'Jonas while A is gone', 30_000);
-    await idle(live.a, jonas.id);
-    assert.equal((await repliesOn(live.a, chatJ.id, jonas.id, 'Jonas while A is gone')).length, 1, 'answered once');
-    assert.deepEqual(wakesOf(dirA), [], 'and his wake on A is settled');
-    t.diagnostic(`4: Jonas's wake went from B to A and A answered the line written on B (#${reply.seq}, his runs on A ${localRuns(dirA, jonas.id).length})`);
   });
 });

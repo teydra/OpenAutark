@@ -37,7 +37,6 @@ import { interruptedNote, installReceipt, wakeInstaller } from './recover-notes.
 import { causeOf, type RestartCause } from '../agents/restart-note.ts';
 import { giveTask, pickOwner, tell } from './give.ts';
 import { handOver } from './owners.ts';
-import { KvRepo } from '../store/kv.ts';
 import { followUpPass } from './follow-up.ts';
 import { escalationPass } from './stuck-escalation.ts';
 import { MorningPass } from './morning.ts';

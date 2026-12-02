@@ -175,10 +175,18 @@ function scripted(fresh: string): unknown {
 const RECEIVED_SESSIONS = 50;
 const RECEIVED_LINES = 200;
 const HELD_NOTES = Object.values(HELD);
-// A chat line that starts an entry – "[11:05] Name: …", "· …" (render.ts escapes such body
-// lines) – and one of the agent's own ("[11:05] Vic (me): …").
+// A chat line that starts an entry and whether it is one of the agent's own: today's label "[<chat> "Title" · Vic (me) ·
+// 11:05 #57] …" (context/render.ts lineLabel – the author inside the brackets; a status line "[…] · …"), and the older
+// "[11:05] Vic (me): …" / "· …" (render.ts escapes such body lines). Cleanup 02.12.2026: with short stamp ids (identity-sync
+// P4) today's label fits the older rule's 40 characters, and a quote after it ("(reply to Vic (me): …") read as the
+// agent's own line – today's label is looked at first, and only inside its brackets.
+const OWN = OWN_LABEL.replace(/[()]/g, '\\$&');
+const LABEL = /^\[[^\]\n]* #\d+\] /;
+const OWN_LABEL_ENTRY = new RegExp(`^\\[[^\\]\\n]* ${OWN}(?: \\(quiet\\))? · [^\\]\\n]* #\\d+\\] `);
 const ENTRY = /^(?:\[[^\]\n]{1,40}\] [^:\n]*: |· )/;
-const OWN_ENTRY = new RegExp(`^(?:\\[[^\\]\\n]{1,40}\\] |· )[^:\\n]* ${OWN_LABEL.replace(/[()]/g, '\\$&')}: `);
+const OWN_ENTRY = new RegExp(`^(?:\\[[^\\]\\n]{1,40}\\] |· )[^:\\n]* ${OWN}: `);
+/** True: the line starts one of the agent's own entries; false: someone else's; undefined: it goes on the entry before. */
+const ownEntry = (line: string): boolean | undefined => (LABEL.test(line) ? OWN_LABEL_ENTRY.test(line) : ENTRY.test(line) ? OWN_ENTRY.test(line) : undefined);
 /** A stamp's date: "[20 Oct 23:59] Alex: …" after midnight is the line "[23:59] Alex: …" was. */
 const STAMP_DATE = /^\[[^\]\n]*?(\d{2}:\d{2})\] /;
 const same = (line: string) => line.trim().replace(STAMP_DATE, '[$1] ');
@@ -194,7 +202,7 @@ function cutOff(signal: AbortSignal): boolean {
 function othersOnly(lines: string[]): string[] {
   let own = false;
   return lines.filter((line) => {
-    if (ENTRY.test(line)) own = OWN_ENTRY.test(line);
+    own = ownEntry(line) ?? own;
     return !own && !line.startsWith(ASKED);
   });
 }

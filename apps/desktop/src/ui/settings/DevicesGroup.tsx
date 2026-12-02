@@ -10,7 +10,8 @@
 // CEO's device, and "Enter a code" – the same island as the first run's card – which shows this device's own request
 // while it runs (connect-rows.tsx). The nearby list, connecting by address, the phone QR of one device and the browser
 // pairing of before are gone: a device joins only with a code, through any device of the company.
-// "Devices": one row per device with a right-click / long-press menu (Rename; Communication only – devices.commOnly, no
+// "Devices": one row per device – identity-sync P4: its number first (the one the legend, the AI and its tools say) and
+// whose it is in the line under it (its user by the legend's name) – with a right-click / long-press menu (Rename; Communication only – devices.commOnly, no
 // tools, computer use or agent runs there, the runtime's refusal is the toast; Remove – devices.revoke, offered only on a
 // CEO's device, removes it from the company everywhere); on touch a visible Remove in the row's fixed slot; a PC's line
 // ends with the app version it runs (F25, device-version.ts: "0.3.6 – behind <PC> 0.3.8"), then – Fest round 22.11.2026
@@ -44,7 +45,7 @@ import { disablePush, enablePush, installAvailable, isStandalone, promptInstall,
 import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 import { forgetThisPhone, inHostedApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
-import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, loginsHint, phoneDot, pushHint } from './connect-text.ts';
+import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, pushHint } from './connect-text.ts';
 import { IdRows, JoinCode, useConnectState } from './connect-rows.tsx';
 import { IncomingRow } from './connect-incoming.tsx';
 import { ConnectionGroup } from './devices-connection.tsx';
@@ -109,11 +110,11 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
     ? <input ref={field} class="set-input" aria-label="Device name" maxLength={60} defaultValue={device.name}
       onBlur={(event) => finish(event.currentTarget.value)}
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = device.name; event.currentTarget.blur(); } }} />
-    : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.name}</>;
-  const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', versionHint(device, props.devices), linkHint(device), loginsHint(device, props.devices)];
+    : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} {device.name}</>;
+  const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', versionHint(device, props.devices), linkHint(device)];
   // B-084: on touch Remove is a visible button – always there on a removable row, so nothing shifts; the rest stays in the long-press menu
   return (
-    <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve={device.loginsRefused ? 2 : true}
+    <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve
       menu={() => [{ items: [
         ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
         ...(can('devices.commOnly') && device.status !== 'revoked' ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),

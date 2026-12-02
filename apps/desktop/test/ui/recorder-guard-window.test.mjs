@@ -1,6 +1,6 @@
 // Electron window check of the recorder's device choice and take guard (F07) with Chromium's
 // fake capture devices (four fake cameras) and the demo engine in an isolated profile:
-//   * a video record to-do on the Tasks page (For you → its detail, the tool beside the list):
+//   * a video record to-do on the Tasks page (its row → its view, the tool beside the list):
 //     "Start camera" shows the preview and a "Camera" select with every camera;
 //     picking another colour camera is remembered and the preview reopens;
 //   * Record → (time shows once the recorder really records) → Stop gives a take; five more to-dos
@@ -100,7 +100,7 @@ async function recorderCheck(run) {
   const recording = await rpc.call('tasks.create', { title: 'Record the intro video for the course', widget: { type: 'record', mode: 'video', instructions: 'Record the intro video for the course' } });
   assert.equal(recording.widget?.type, 'record');
   assert.equal(recording.widget?.mode, 'video');
-  const [other] = (await rpc.call('tasks.addLine', { text: 'Water the plants', clientId: 'ui-plants' })).tasks;
+  const [other] = (await rpc.call('tasks.addLine', { text: 'Water the plants', private: true, clientId: 'ui-plants' })).tasks; // "Only me": the person's own (tasks rebuild P5: else the assistant's)
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const row = (task) => tasksPage.locator(`.tasks-list .todo-row[data-task-id="${task.id}"]`);
@@ -108,7 +108,7 @@ async function recorderCheck(run) {
   // The record widget is the detail's tool; its own buttons are looked up there (the thread below has a composer).
   const item = detail.locator('.todo-tool');
   const playback = item.locator('video.w-record-playback');
-  /** Tasks › For you, then a click on the to-do's row: its detail. */
+  /** The Tasks page, then a click on the to-do's row: its view. */
   const open = async (task) => {
     await go('#/tasks');
     await row(task).waitFor({ timeout: 15_000 });
@@ -153,7 +153,7 @@ async function recorderCheck(run) {
   await item.getByRole('button', { name: 'Stop', exact: true }).click();
   await playback.waitFor({ timeout: 15_000 });
 
-  // Five more to-dos arrive in For you; the detail beside the list keeps the take on screen.
+  // Five more to-dos arrive on the lists; the view beside the list keeps the take on screen.
   const more = [];
   for (let i = 1; i <= 5; i++) more.push(await rpc.call('tasks.create', { conversationId: recording.conversationId, title: `Check invoice ${i}`, priority: 2 }));
   await tasksPage.locator('.todo-row', { hasText: 'Check invoice 5' }).waitFor({ timeout: 15_000 });

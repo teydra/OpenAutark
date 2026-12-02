@@ -11,7 +11,7 @@
 // page takes it as soon as it is up, not after the round's other PCs); when that PC drops, the page moves to another
 // channel at once. A PC below FRAMES_PROTOCOL (an older Autark) gives no channel: "Update Autark on <PC>". check() (resume,
 // network change) resets the backoff and probes the link at once; onLinked hears the page reach another PC, or its PC
-// again after its channel ended (the page then hears 'resume'); refused() (the PC refused the page's token) moves the
+// again after its channel ended (the page then hears 'resume'); refused() (the PC refused the page, 4401) moves the
 // page to a PC of the company that has not refused while this connection lives.
 // A better way to the same PC never cuts the page (owner 27.11.2026): its frames move to the new way – the PC answers on
 // its newest channel – and the old one closes.
@@ -54,15 +54,14 @@ public final class PhoneConnection {
         public final String relay;
         public final String seed;
         public final String deviceId;
-        public final String token;
         public final List<Pc> pcs;
         /** P5: the certificate, row and company (Membership); null for a phone paired before until it re-enrolled (Enrol). */
         public final Membership company;
 
-        public Paired(String relay, String seed, String deviceId, String token, List<Pc> pcs) { this(relay, seed, deviceId, token, pcs, null); }
+        public Paired(String relay, String seed, String deviceId, List<Pc> pcs) { this(relay, seed, deviceId, pcs, null); }
 
-        public Paired(String relay, String seed, String deviceId, String token, List<Pc> pcs, Membership company) {
-            this.relay = relay; this.seed = seed; this.deviceId = deviceId; this.token = token;
+        public Paired(String relay, String seed, String deviceId, List<Pc> pcs, Membership company) { // identity-sync P8: no token – the link names the phone
+            this.relay = relay; this.seed = seed; this.deviceId = deviceId;
             this.pcs = Collections.unmodifiableList(new ArrayList<>(pcs));
             this.company = company;
         }
@@ -81,7 +80,7 @@ public final class PhoneConnection {
         /** PCs from storage JSON or from phoneUse.attach's `pcs` (keys fingerprint, publicKey, name, deviceId); bad rows are skipped. */
         public static List<Pc> pcsOf(Object value) { return PhonePairing.pcsOf(value); }
 
-        public Paired withPcs(List<Pc> next) { return new Paired(relay, seed, deviceId, token, next, company); }
+        public Paired withPcs(List<Pc> next) { return new Paired(relay, seed, deviceId, next, company); }
     }
 
     public interface Status { void changed(String text, boolean connected); }
@@ -174,7 +173,7 @@ public final class PhoneConnection {
     /** P8: an ```app frame the page fetched over the link, served by the entrance; its path there (null: refused). */
     public String frame(String key, String html, String policy) { return entrance == null ? null : entrance.frame(key, html, policy); }
 
-    /** The page's PC refused the page's token (4401, the page's 'refused'): the page moves to the next PC of the company
+    /** The page's PC refused the page (4401, the page's 'refused'): the page moves to the next PC of the company
      *  that has not refused in this connection; when every linked PC refused, the page stays where it is ('Not paired'). */
     public void refused() {
         if (links.refuse(links.usedPc())) nudge();

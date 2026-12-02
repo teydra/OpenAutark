@@ -4,7 +4,7 @@
 // was a minute after five steps) and which one the
 // page uses (owner 27.11.2026: no PC picker, every PC is the same): the first channel that is up, in the phone's order;
 // the page stays on it for as long as it is open, and when it drops the page goes to the next open one at once. A PC
-// that refused the page's token (refuse) is passed over for as long as another linked PC has not refused – each PC
+// that refused the page (refuse) is passed over for as long as another linked PC has not refused – each PC
 // refuses at most once per connection, so the page never circles; with every linked PC refused, the page stays where
 // it is (it says 'Not paired').
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
@@ -32,7 +32,7 @@ final class PcLinks<C> {
 
     PcLinks(Predicate<C> closed) { this.closed = closed; }
 
-    /** `fp` refused the page's token; true when that is news (null: no PC, nothing changes). */
+    /** `fp` refused the page; true when that is news (null: no PC, nothing changes). */
     synchronized boolean refuse(String fp) { return fp != null && refused.add(fp); }
 
     /** A new channel to `fp`. */
@@ -85,7 +85,7 @@ final class PcLinks<C> {
 
     /** Settles the page's PC (see the header) and returns its channel, or null when none is up. */
     synchronized C pick(List<String> order) {
-        boolean willing = false; // a linked PC that has not refused the page's token
+        boolean willing = false; // a linked PC that has not refused the page
         for (String fp : order) willing |= live(fp) && !refused.contains(fp);
         if (used != null && usable(used, willing)) return channels.get(used); // the page stays on an open channel
         used = null;

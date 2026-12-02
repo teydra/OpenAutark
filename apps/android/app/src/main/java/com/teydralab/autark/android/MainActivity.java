@@ -13,7 +13,7 @@
 // Above them all, the update line (UpdateBar, UpdateCheck) when a newer Autark is there. Before everything, the last
 // start's crash report when there is one (CrashReport; its Report hands the trace to the page through NativePort); a
 // failing optional part (bar colours, the foreground service, the notification question, the update line) never keeps
-// the app from showing its screen. A PC that refused the page's token (the page's 'refused') hands the page to the
+// the app from showing its screen. A PC that refused the page (the page's 'refused', 4401) hands the page to the
 // company's next PC (CompanyLink). The old company's link closes off the main thread. Feedback 16.11.2026 (F15): the
 // feedback video over the pairing screens from their "How feedback works" only (IntroTour; owner 26.11.2026: no start of its own), and on
 // the page volume up and volume down pressed together as the feedback cell's press (VolumePair → the page's
@@ -188,8 +188,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
         web.onResume();
         resetHistory = true;
-        // The page keeps the token itself (lib/rpc-token.ts reads #token=, stores it and clears the address); a place follows in pageReady.
-        web.loadUrl(origin + "/#token=" + Uri.encode(paired.token));
+        // identity-sync P8: the page reaches the company over this app's link, which names the phone (no token); a place follows in pageReady.
+        web.loadUrl(origin + "/");
         optional(() -> AppNotices.askOnce(this, preferences));
     }
 

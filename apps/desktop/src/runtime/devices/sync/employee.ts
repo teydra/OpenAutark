@@ -32,7 +32,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Wire } from './tables.ts';
 
-/** A row as it travels (rows.ts Item). */
+/** A row as it travels (a unit of kinds/rows.ts). */
 interface Unit { t: string; id: string; row?: Wire; gone?: true }
 
 const ORIGIN = 'sync.origin';
@@ -82,7 +82,7 @@ export function asPerson<T extends Unit>(item: T, personId: string, toPerson: bo
   }
   if (item.t === 'agents' && toPerson) {
     if (!(peer && row.device_id === peer)) for (const column of SETUP) delete row[column];
-    // Schlank: SYSTEM.md is a file that goes to no employee's PC – for the agent moved to that PC it rides in its row (rows.ts writes it there).
+    // Schlank: SYSTEM.md is a file that goes to no employee's PC – for the agent moved to that PC it rides in its row (apply.ts takeSetup writes it there).
     else if (systemMd) row.instructions = systemMd(item.id);
   }
   if (item.t === 'messages') {

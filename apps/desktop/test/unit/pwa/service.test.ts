@@ -107,7 +107,7 @@ test('pushConfig (DEV5A): the VAPID key for any paired device, "subscribed" only
   assert.equal((await pwa.pushConfig(undefined)).pushReady, true, 'B-078: the old switch does not stop push');
 });
 
-test('B-087: a phone subscribed at another of my PCs is "on" here too (held through the roster), under this PC\'s own key', async () => {
+test('B-087: a phone subscribed at another of my PCs is "on" here too (held through the sync), under this PC\'s own key', async () => {
   const db = memoryDb();
   const clock = new ManualClock();
   const host = fakeHost();
@@ -120,7 +120,7 @@ test('B-087: a phone subscribed at another of my PCs is "on" here too (held thro
   const phone = pairDevice(pwa, db, 'iPhone');
   const other = pairDevice(pwa, db, 'Tablet', 'browser');
   const endpoint = 'https://web.push.apple.com/QA_iphone';
-  // PC A made it under its own key; the roster brought it here (devices/sync/roster.ts).
+  // PC A made it under its own key; the sync brought it here (devices/sync/kinds/push.ts).
   new KvRepo(db).set(SUBS_NS, endpoint, { endpoint, data: { endpoint, keys: { p256dh: 'p', auth: 'a' } }, deviceId: phone.deviceId, key: 'BKeyOfPcA' }, clock.now()); // held from my other PC (kinds/push.ts)
 
   const config = await pwa.pushConfig(pwa.authenticate(phone.token), endpoint);

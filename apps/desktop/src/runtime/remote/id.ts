@@ -2,7 +2,7 @@
 // identity-sync P5 (30.11.2026): no device has a Remote ID of its own any more – the derivation names the Company ID (the
 // company key's, runtime/company/keys.ts) and the wake helper's key (devices/wake.ts); the iPhone web app and the meeting
 // server derive the same digits (shared/company/codes.ts codeOf is the same rule on WebCrypto).
-// Owns: deriving and formatting these digits, the peer listener's default port. Never: network, storage or trust decisions.
+// Owns: deriving and formatting these digits. Never: network, storage or trust decisions.
 
 import { createHash } from 'node:crypto';
 import { luhnDigit } from '../../shared/model/remote.ts';
@@ -20,6 +20,3 @@ export function remoteIdOf(fingerprint: string): string {
 export function formatRemoteId(id: string): string {
   return id.length === REMOTE_ID_LENGTH ? `${id.slice(0, 3)} ${id.slice(3, 6)} ${id.slice(6)}` : id;
 }
-
-/** Default port of the peer listener other PCs are dialed on (http/peer-server.ts). */
-export const PEER_PORT = 47812;

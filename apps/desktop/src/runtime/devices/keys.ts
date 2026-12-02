@@ -1,11 +1,11 @@
-// Small key helpers on top of node:crypto for device identity and the peer handshake.
-// Owns: raw <-> KeyObject conversion for Ed25519/X25519, signatures, fingerprints, base64url.
+// Small key helpers on top of node:crypto for the device identity (the link's handshake and its X25519 live in
+// shared/link since identity-sync P3).
+// Owns: raw <-> KeyObject conversion for Ed25519, signatures, fingerprints, base64url.
 // Never: stores keys (identity.ts does) or logs key material.
 
-import { createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
-const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
 
 export function b64url(data: Uint8Array): string {
   return Buffer.from(data).toString('base64url');
@@ -15,7 +15,7 @@ export function fromB64url(value: string): Buffer {
   return Buffer.from(value, 'base64url');
 }
 
-/** Raw 32-byte public key of an Ed25519/X25519 KeyObject. */
+/** Raw 32-byte public key of an Ed25519 KeyObject. */
 export function rawPublic(key: KeyObject): Buffer {
   const der = key.export({ type: 'spki', format: 'der' });
   return Buffer.from(der.subarray(der.length - 32));
@@ -26,17 +26,8 @@ export function ed25519Public(raw: Uint8Array): KeyObject {
   return createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(raw)]), format: 'der', type: 'spki' });
 }
 
-export function x25519Public(raw: Uint8Array): KeyObject {
-  if (raw.length !== 32) throw new Error('Invalid X25519 public key');
-  return createPublicKey({ key: Buffer.concat([X25519_SPKI_PREFIX, Buffer.from(raw)]), format: 'der', type: 'spki' });
-}
-
 export function generateEd25519(): { privateKey: KeyObject; publicKey: KeyObject } {
   return generateKeyPairSync('ed25519');
-}
-
-export function generateX25519(): { privateKey: KeyObject; publicKey: KeyObject } {
-  return generateKeyPairSync('x25519');
 }
 
 export function exportPrivate(key: KeyObject): string {
@@ -57,10 +48,6 @@ export function verifyEd25519(publicRaw: Uint8Array, data: Uint8Array, signature
   } catch {
     return false;
   }
-}
-
-export function x25519Shared(privateKey: KeyObject, peerRaw: Uint8Array): Buffer {
-  return diffieHellman({ privateKey, publicKey: x25519Public(peerRaw) });
 }
 
 /** Device fingerprint: sha256 (hex) of the raw Ed25519 public key. */

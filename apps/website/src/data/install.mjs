@@ -34,8 +34,8 @@ export const installSteps = {
     <ol>
       <li><strong>Download</strong> <code>${files.android}</code> on the phone. Chrome may ask whether to keep the file; keep it.</li>
       <li><strong>Open it.</strong> The first time, Android asks to allow installs from your browser: choose <em>Settings</em>, turn on <em>Allow from this source</em>, go back and choose <em>Install</em>.</li>
-      <li><strong>Connect it to your company.</strong> Open ${site.name} on the phone and type your PC’s <em>Remote ID</em> (on the PC: Settings → Devices), or scan the QR code shown there. Both screens show the same short code. Choose <em>Accept</em> on the PC.</li>
-      <li><strong>Done.</strong> The phone now belongs to your company, not to one PC: the same chats, tasks and notifications as on every PC you linked. Read on one device, read everywhere.</li>
+      <li><strong>Connect it to your company.</strong> Open ${site.name} on the phone, choose <em>Enter a code</em> and type your <em>My ID</em> (on any of your devices: Settings → Devices), or scan the QR code shown there. Both screens show the same 4 digits. Choose <em>Accept</em> on that device.</li>
+      <li><strong>Done.</strong> The phone now belongs to your company, not to one device: the same chats, tasks and notifications as on every device of the company. Read on one device, read everywhere.</li>
     </ol>
     <p><strong>Updates come inside the app:</strong> a line at the top says when a new version exists. <em>Update</em> downloads it with its progress, checks it against the published SHA-256 and hands it to Android; the first time Android asks you to allow installs from ${site.name}, then you confirm the update.</p>
     <p><strong>No phone use by agents in this version:</strong> the APK behind the big button leaves out the Accessibility service that phone control needs. Chats, tasks, notifications, the microphone and the camera work as before.</p>
@@ -44,8 +44,8 @@ export const installSteps = {
     <ol>
       <li><strong>Open <a href="${appUrl}/">${appUrl.replace(/^https?:\/\//, '')}/</a> in Safari</strong> on the iPhone. There is no App Store app and no Apple account is needed.</li>
       <li><strong>Tap <em>Share</em>, then <em>Add to Home Screen</em>.</strong> Open ${site.name} from the Home Screen: the pairing and notifications live there, Safari keeps separate storage.</li>
-      <li><strong>Type your PC’s Remote ID.</strong> On the PC: Settings → Devices → Connect a phone. Scanning its QR code with the Camera shows the same ID to copy.</li>
-      <li><strong>Compare the code</strong> both screens show and <strong>accept on the PC</strong>. From then on the iPhone shows your PC’s own screens, in any network, end to end encrypted through the meeting server.</li>
+      <li><strong>Enter a code: your My ID.</strong> On any of your devices: Settings → Devices shows your My ID with its QR code. Scanning the QR code with the Camera shows the same code to copy.</li>
+      <li><strong>Compare the 4 digits</strong> both screens show and <strong>accept on that device</strong>. From then on the iPhone shows your company’s own screens, in any network, end to end encrypted through the meeting server.</li>
       <li><strong>Turn notifications on</strong> in Settings → Devices on the iPhone (iOS asks once).</li>
     </ol>
     <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks, notifications and the microphone work.</p>`,

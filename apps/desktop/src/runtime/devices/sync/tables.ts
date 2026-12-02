@@ -1,5 +1,5 @@
-// The tables linked PCs share, row by row (rows.ts moves them): stored files' metadata (their bytes: blobs.ts),
-// spaces, people, chats with their members, agents, tasks, schedules, accounts (metadata; a plan's login: logins.ts),
+// The tables linked PCs share, row by row (kinds/rows.ts moves them): stored files' metadata (their bytes: blobs.ts),
+// spaces, people, chats with their members, agents, tasks, schedules, accounts (metadata; a plan's login: kinds/logins.ts),
 // messages (a streaming answer too, with its live values), the chats' shared notes and the knowledge rows (old
 // versions of memory files; no embeddings) – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
@@ -11,9 +11,10 @@
 // A schedule's due time is set only on the PCs that fire it
 // (placeSchedules). Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
 // sessions, kv, vectors, drafts, splits, spend, bridges, the model catalog (each PC lists what its accounts run) – the
-// devices, phone tokens and push subscriptions of my own PCs travel in the roster (roster.ts). The owner's read cursor
-// travels with the chat's members as the last read message's id (B-078; a person's stays per PC). Not yet: calendar rows (the calendar service keeps its task blocks in memory),
-// the media library. Secrets travel encrypted (secrets.ts), files and settings in files.ts.
+// users and devices travel as units of their own (kinds/numbers.ts), push subscriptions too (kinds/push.ts); phones have
+// no tokens since identity-sync P8. The owner's read cursor travels with the chat's members as the last read message's id
+// (B-078; a person's stays per PC). Not yet: calendar rows (the calendar service keeps its task blocks in memory),
+// the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
 // Owns: these rules. Never: decides who wins (apply.ts, the version order) or sends anything (the engine).
 
 import path from 'node:path';
@@ -285,7 +286,7 @@ const sameLogin = (db: Db, row: Wire): boolean => db.all<{ email: string | null 
 
 const accounts: Table = {
   name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only'], soft: ['home'], retract: true,
-  // A plan's login travels (logins.ts), also one this PC found in a CLI's default home; its home on another PC is that
+  // A plan's login travels (kinds/logins.ts), also one this PC found in a CLI's default home; its home on another PC is that
   // PC's own folder for it (or the default home of a CLI with one sign-in per PC), and a login the other PC has itself
   // stays one account there. What else a PC found (an environment key, a local model server) stays on it.
   // 17.11.2026: a plan login the person kept on this PC (`this_pc_only`) never leaves it (and goes back from the other PCs when it was shared before)
@@ -354,7 +355,7 @@ const messages: Table = {
     if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
   },
   // No second delivery here: the PC where a message was written decided once whom it wakes (responders, guards),
-  // and its wakes for agents at home on another PC travel there with the rows (rows.ts hand-over).
+  // and its wakes for agents at home on another PC travel there with the rows (wakes.ts handOver).
   emit: (id, { s }, existed) => {
     const message = s.chats.message(id);
     if (!message) return;

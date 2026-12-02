@@ -5,7 +5,7 @@
 // user's Personal ID); the transcript covers that role ('company' or 'personal:<user>'); remote2 with the phone's nonce and
 // signature, the other device's nonce and signature, the 4-digit code both screens show; then remote3 waits until a person
 // accepts on a device of the company – the accepted answer carries the grant sealed under the session key (Membership:
-// certificate, row, company, its PCs; the phone's device token). Never: trusts a device whose certificate does not prove the
+// certificate, row, company, its PCs). Never: trusts a device whose certificate does not prove the
 // code, an acceptance without the session key's MAC, or a grant that does not open with that key or is not for this phone.
 package com.teydralab.autark.android.relay;
 
@@ -56,14 +56,13 @@ public final class RemotePair {
         }
     }
 
-    /** The accepted answer: the phone's id at the device, what it keeps of its company and the company's PCs (	oken: empty since P8, kept for the stored shape). */
+    /** The accepted answer: the phone's id at the device, what it keeps of its company and the company's PCs (identity-sync P8: no token – the link names the phone). */
     public static final class Accepted {
-        public final String token;
         public final String deviceId;
         public final Membership company;
         public final List<PhoneConnection.Pc> pcs;
-        Accepted(String token, String deviceId, Membership company, List<PhoneConnection.Pc> pcs) {
-            this.token = token; this.deviceId = deviceId; this.company = company; this.pcs = pcs;
+        Accepted(String deviceId, Membership company, List<PhoneConnection.Pc> pcs) {
+            this.deviceId = deviceId; this.company = company; this.pcs = pcs;
         }
     }
 
@@ -142,7 +141,7 @@ public final class RemotePair {
             String deviceId = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
             if (company == null) throw new IOException("The company's answer is not for this phone – update Autark on both devices.");
             if (deviceId == null) throw new IOException("Update Autark on the other device.");
-            return new Accepted("", deviceId, company, Membership.pcs(grant)); // identity-sync P8: no token – the link names the phone
+            return new Accepted(deviceId, company, Membership.pcs(grant));
         }
         cancel(asked);
         throw new IOException("Cancelled.");

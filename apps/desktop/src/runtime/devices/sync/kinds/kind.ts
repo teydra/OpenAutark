@@ -2,7 +2,7 @@
 // device, written when an arriving change wins, removed, announced, and which local events name a changed unit. Every
 // synced thing is a kind – users and devices (numbers.ts), the rows of the shared tables (rows.ts), the owner's read marks
 // (rows.ts 'reads'), the secrets (secrets.ts, read and written through the keychain), the settings sections
-// (settings.ts), the side pane's spaces (tabs.ts), plan readings and logins (plans.ts, logins.ts), the data files' manifest
+// (settings.ts), the side pane's spaces (tabs.ts), plan readings and logins (readings.ts, logins.ts), the data files' manifest
 // (files.ts), an agent's home projects and browser sign-ins (home.ts, browser.ts), push subscriptions and their keys
 // (push.ts) – so the engine has one way to stamp, select, send and apply them all. A kind's merge rule lives in its write
 // (Written 'kept').

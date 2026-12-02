@@ -46,8 +46,10 @@ test('lines the app and other tests rely on stay in the skills', () => {
   assert.match(body('computer-use-windows'), /"Stopped by the person"/);
   assert.match(body('import-agent-system'), /part from "## My role" on \(older files: "## Your role"\) is its own/);
   assert.match(body('money'), /`spend\.note` books what was bought/);
-  assert.match(body('phone-access'), /tailscale serve --bg --https=8443 http:\/\/127\.0\.0\.1:47811/);
-  assert.match(body('phone-access'), /tailscale serve --https=8443 off/);
+  // identity-sync P5: every phone joins with a code (Company ID or My ID) and Accept; the browser way over a tailnet went
+  assert.match(body('phone-access'), /\*\*Enter a\s+code\*\*/);
+  assert.match(body('phone-access'), /Settings › Devices › \*\*Add a device\*\*/);
+  assert.doesNotMatch(body('phone-access'), /Remote ID|roster|tailscale serve/);
   // Owner 04.11. (Nachricht 3): no "ask back only when two candidates remain" rule. Like rules.md, I list, then I do it,
   // and one line names what reaches further than the person likely sees.
   assert.doesNotMatch(body('app-guide'), /two real candidates|goes past the request/);

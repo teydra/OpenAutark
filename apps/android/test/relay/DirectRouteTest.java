@@ -53,11 +53,11 @@ public final class DirectRouteTest {
         List<PhoneConnection.Pc> pcs = PhoneConnection.Paired.pcsOf(Collections.singletonList(Json.map("fingerprint", Crypto.fingerprint(pub), "publicKey", Crypto.b64url(pub), "name", "Desk", "deviceId", "dev_desk", "addresses", given)));
         check(pcs.size() == 1 && pcs.get(0).addresses.size() == 8, "at most 8 addresses, invalid and repeated ones skipped (" + pcs.get(0).addresses + ")");
         check(pcs.get(0).addresses.get(0).equals("http://203.0.113.7:47812") && !pcs.get(0).addresses.contains("relay:abc"), "the PC's order stays");
-        PhoneConnection.Paired paired = new PhoneConnection.Paired("wss://relay.test", Crypto.b64url(Crypto.newSeed()), "dev_phone", "token", pcs);
+        PhoneConnection.Paired paired = new PhoneConnection.Paired("wss://relay.test", Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs);
         List<PhoneConnection.Pc> back = PhoneConnection.Paired.pcsOf(Json.parse(paired.pcsJson()));
         check(back.get(0).addresses.equals(pcs.get(0).addresses), "the addresses survive storage");
         PhoneConnection.Pc old = PhoneConnection.Paired.pcsOf(Collections.singletonList(Json.map("fingerprint", Crypto.fingerprint(pub), "publicKey", Crypto.b64url(pub), "name", "Desk"))).get(0);
-        check(old.addresses.isEmpty() && !Json.parse(new PhoneConnection.Paired("r", "s", "d", "t", Collections.singletonList(old)).pcsJson()).toString().contains("addresses"), "a PC without addresses stays as it was stored");
+        check(old.addresses.isEmpty() && !Json.parse(new PhoneConnection.Paired("r", "s", "d", Collections.singletonList(old)).pcsJson()).toString().contains("addresses"), "a PC without addresses stays as it was stored");
     }
 
     /**

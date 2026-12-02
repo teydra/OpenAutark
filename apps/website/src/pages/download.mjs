@@ -16,8 +16,8 @@ export default function downloadPage(rel) {
     windows: 'Code-signed. SmartScreen may still ask once: <em>More info</em> → <em>Run anyway</em>. No admin rights needed.',
     mac: 'macOS refuses once: <em>System Settings → Privacy &amp; Security → Open Anyway</em>.',
     linux: '<code>chmod +x</code> and run. Needs FUSE 2 and a system keyring.',
-    android: 'Allow installs from your browser once, then type your PC’s Remote ID.',
-    iphone: 'Open the web app in Safari, <em>Share</em> → <em>Add to Home Screen</em>, type your PC’s Remote ID. No App Store, no Apple account.',
+    android: 'Allow installs from your browser once, then <em>Enter a code</em>: your My ID.',
+    iphone: 'Open the web app in Safari, <em>Share</em> → <em>Add to Home Screen</em>, then <em>Enter a code</em>: your My ID. No App Store, no Apple account.',
   };
 
   return page({
@@ -79,7 +79,7 @@ ${rel.sums && Object.keys(rel.sums).length ? `      <table>
 
       <h2 id="updates">Updates</h2>
       <p>${site.name} checks GitHub Releases every minute while the window is open and every 15 minutes from the tray. A small icon appears only when an update exists. On Windows and Linux one click downloads it, verifies it against the SHA-512 in the update manifest, installs it, and the app opens again by itself. Your agents, chats and settings stay where they are.</p>
-      <p>On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. That path is new and has not run on a real Mac yet. The Android app shows a line at the top when a new APK exists; <em>Update</em> downloads it in the app with its progress, and Android installs it after you confirm. Most changes need none, because the interface comes from your PC.</p>
+      <p>On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. That path is new and has not run on a real Mac yet. The Android app shows a line at the top when a new APK exists; <em>Update</em> downloads it in the app with its progress, and Android installs it after you confirm. Most changes need none, because the interface comes from your company’s devices.</p>
 
       <h2 id="links">Permanent links</h2>
       <p>Use these addresses to link to ${site.name} from anywhere: in posts, docs or from the app itself. Each one opens the page for that platform here, even if the release channel moves; the file itself is on <a href="${release.releasesUrl}" rel="noopener">GitHub Releases</a>. The older <code>${site.url}/download/windows</code>, <code>/mac</code> and <code>/linux</code> addresses keep working and open the platform pages.</p>

@@ -5,7 +5,9 @@
 // 16.11.2026) and Download – never the PC's path – and Download hands over the stored bytes.
 // Uses an installed Chrome or Edge through playwright-core and skips with a message when
 // neither exists – it never downloads a browser.
-// Owns: this flow. Never: prints the pairing secret or the device token, touches real data.
+// The phone-width page opens on loopback with the profile's own token (identity-sync P5/P8: no browser pairing, no phone
+// token – lib/runtime-client.mjs ownPageUrl).
+// Owns: this flow. Never: prints a token, touches real data.
 // Run: npm run build && node --test test/e2e/pwa-agent-files.test.mjs
 
 import { test } from 'node:test';
@@ -15,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
-import { MESSAGE_EVENTS, startRuntime } from './lib/runtime-client.mjs';
+import { MESSAGE_EVENTS, ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
 
 function installedChannel() {
   try { return detectChannel(); } catch { return undefined; }
@@ -52,7 +54,6 @@ test('PWA at phone width: agent media shows by fileId, the file row offers Downl
   });
 
   const owner = runtime.client;
-  await owner.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
   const manager = (await owner.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await owner.call('chats.create', { title: 'Deliverables on the phone', agentIds: [manager.id] });
   await owner.call('events.subscribe', { topics: ['chats', `chat:${chat.id}`] });
@@ -63,12 +64,11 @@ test('PWA at phone width: agent media shows by fileId, the file row offers Downl
   const reply = await owner.waitFor(MESSAGE_EVENTS, (message) => message.conversationId === chat.id && message.authorId === manager.id
     && message.state === 'final' && message.body.includes('report.txt'), 90_000); // the file path becomes absolute (backslashes on Windows)
   assert.equal((reply.body.match(/"fileId":"[a-f0-9]{64}"/g) ?? []).length, 2, 'both blocks carry a stored file id');
-  const link = await owner.call('pwa.link', { name: 'Files phone' });
 
   browser = await chromium.launch({ channel, headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, acceptDownloads: true });
   const page = await context.newPage();
-  await page.goto(`http://localhost:${runtime.port}/${new URL(link.url).hash}`); // localhost: a secure context, as over adb reverse
+  await page.goto(ownPageUrl(runtime)); // localhost: a secure context, as over adb reverse
   await page.locator('.mobile-shell').waitFor({ timeout: 60_000 });
   await page.locator('.tab-bar .tab', { hasText: 'Chats' }).tap();
   await page.locator('.chat-row-open', { hasText: 'Deliverables on the phone' }).tap();

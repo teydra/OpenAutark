@@ -112,7 +112,18 @@ test('device hints: this PC, a phone, the CEO\'s PC and an employee\'s PC', () =
   assert.equal(deviceHint({ ...base, self: true }, () => undefined, time), 'This PC');
   assert.equal(deviceHint({ ...base, kind: 'phone', lastSeenAt: 1 }, () => undefined, time), 'Phone · Last used 14:02');
   assert.equal(deviceHint(base, () => undefined, time), 'PC · Online');
-  assert.equal(deviceHint({ ...base, personId: 'per_anna', status: 'offline', lastSeenAt: 1 }, (id) => (id === 'per_anna' ? 'Anna' : undefined), time), 'PC · Employee · Anna · Not reachable · Last seen 14:02');
+  // a row from before the numbers: an employee's PC by its person
+  assert.equal(deviceHint({ ...base, personId: 'per_anna', status: 'offline', lastSeenAt: 1 }, (id) => (id === 'per_anna' ? 'Anna' : undefined), time), 'PC · Anna · Not reachable · Last seen 14:02');
+});
+
+// identity-sync P4: each row says whose device it is – its user as the numbers island names them (the legend's name).
+test('device hints name the user a device belongs to (Device.userName), before the person of an old row', () => {
+  const base: Device = { id: 'dev_a', n: 3, user: 2, userName: 'Anna', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
+  const time = () => '09:12';
+  assert.equal(deviceHint({ ...base, lastSeenAt: 1 }, () => undefined, time), 'Phone · Anna · Last used 09:12');
+  assert.equal(deviceHint({ ...base, kind: 'pc', self: true, userName: 'Noah' }, () => undefined, time), 'This PC · Noah');
+  assert.equal(deviceHint({ ...base, kind: 'pc', personId: 'per_old' }, () => 'Old name', time), 'PC · Anna · Online', 'the numbers win over the old person link');
+  assert.equal(deviceHint({ ...base, kind: 'pc', status: 'offline', away: { reason: 'quit', at: 1 } }, () => undefined, time, 2), 'PC · Anna · App closed · 09:12');
 });
 
 // Sicher-Runde 19.11.2026: a PC that said goodbye (device.bye) reads what it is doing, not "Not reachable".

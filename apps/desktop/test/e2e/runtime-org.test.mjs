@@ -7,8 +7,9 @@
 //     reports to the person (no manager, her own root) and works in the new Private space – her
 //     own system prompt says so.
 //  3. Delegation: the Manager gives a web developer a job (tasks.add for the developer); the
-//     developer finishes it with tasks.update (status done) in its 'task' turn; the Manager is woken
-//     with reason 'child' in the chat it gave the work from (tasks/lifecycle.ts tellGiver, ledger.givenIn).
+//     developer finishes it with tasks.update (status done) in its 'task' turn; its giver hears how it
+//     ended (tasks/lifecycle.ts tellGiver) – tasks rebuild P2: the person whose chat line started it is
+//     its giver (a 'done' notice), the chat is only its origin (no 1:1 work room, no ledger.givenIn).
 //  4. Scale: 30 agents in 3 spaces under 3 managers (and the Manager above them) – org depth and
 //     counts, the identity's report list cap (15 + "and N more"), the size of agents.list for a
 //     model, the setup-facts cap, RPC and turn response times, and that hiring costs no turns
@@ -62,7 +63,7 @@ async function timed(fn) {
   return { value, ms: Date.now() - started };
 }
 
-test('hiring and delegation: the secretary at once, delegated work comes back to the Manager', { timeout: FILE_LIMIT_MS }, async (t) => {
+test('hiring and delegation: the secretary at once, delegated work comes back to its giver', { timeout: FILE_LIMIT_MS }, async (t) => {
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
   const { client } = runtime;
@@ -107,51 +108,48 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
   assert.ok(told.some((line) => line.includes('I report directly to ')), `her prompt names no manager: ${told.join(' | ')}`);
   assert.ok(told.some((line) => line.includes('My area: Private.')), told.join(' | '));
 
-  // 3. Delegation: a web developer under the Manager gets a job in a work chat and finishes it.
+  // 3. Delegation: a web developer under the Manager gets a job and finishes it.
   const dev = await client.call('agents.create', { template: 'web-developer', managerId: manager.id });
   assert.equal(dev.managerId, manager.id);
   assert.equal((await client.call('spaces.list')).find((space) => space.id === dev.spaceId)?.kind, 'company', 'the company area');
-  // A fresh chat for the brief (the first chat holds the hire directive, which a renewed session
-  // would run again) and a work chat named for the job (the person is in it, so the work lands in the Manager's 1:1 with the developer).
+  // A fresh chat for the brief (the first chat holds the hire directive, which a renewed session would run again).
   const brief = await client.call('chats.create', { title: 'Website', agentIds: [manager.id] });
-  const work = await client.call('chats.create', { title: 'Landing page', agentIds: [manager.id] });
-  await client.call('events.subscribe', { topics: [`chat:${brief.id}`, `chat:${work.id}`, `runs:${dev.id}`, `runs:${manager.id}`] });
+  await client.call('events.subscribe', { topics: ['system', `chat:${brief.id}`, `runs:${dev.id}`, `runs:${manager.id}`] });
 
-  const complete = '[[tool:tasks.update {"id":"$task","status":"done","result":"Landing page built","evidence":[{"kind":"note","label":"Landing page checked in the preview"}]}]]';
-  // The fake engine runs directives only from new input: the developer's turn reads the task's anchor line in the work
-  // chat ("[task …] <title>") as new, not the brief in its prompt – so the finishing directive rides at the end of the
-  // title, past the 120 characters its wake note and line headers quote (a cut-off directive there would swallow it).
-  const brief120 = 'Build the landing page: one screen with a headline, three short benefits, the pricing table and a sign-up form, checked in the preview.';
-  assert.ok(brief120.length > 120);
-  const job = { for: dev.id, title: `${brief120} ${complete}`, notes: 'One page; brand colours; works on phones.' };
-  // The checkpoint quotes the first 300 characters of the latest request to the developer: the
-  // brief comes first, so no complete directive of the Manager's own call reaches it.
+  // tasks.update closes the turn's own task when it names none.
+  const complete = '[[tool:tasks.update {"status":"done","result":"Built"}]]';
+  // The fake engine runs directives only from new input: the developer's turn reads the Manager's wake note ("<Manager> gave
+  // me "<title, 120 characters>"") as new – no chat line holds the task (tasks rebuild P2) – so the finishing directive
+  // stands whole in the title's characters 61–120, past the 60 its line labels quote (a cut-off directive there would swallow it).
+  const head = 'Build the landing page: headline, three benefits, a sign-up.';
+  assert.ok(head.length >= 60 && head.length + 1 + complete.length <= 120, `${head.length + 1 + complete.length} characters`);
+  const job = { for: dev.id, title: `${head} ${complete}`, notes: 'One page; brand colours; works on phones.' };
+  // The task's room quotes the person's line as a status line of 300 characters (tasks/thread.ts keepLine): the
+  // brief comes first, so no directive of the Manager's own call reaches the developer.
   const text = 'The landing page presents the product on one screen: a headline, three short benefits, the pricing table and a sign-up '
     + 'form. Keep it to a single page, use the brand colours, make it work on phones and check it in the preview before you report '
     + 'back with the file you changed. Hand this to the web developer as one bounded job.';
   assert.ok(text.length > 300);
   const doneTask = later(waitForNew(client, 'task.upserted', (task) => task.title === job.title && task.status === 'done', 30_000));
-  const childRun = later(waitForNew(client, 'run.upserted', (run) => run.agentId === manager.id && run.trigger === 'child' && run.status === 'done', 30_000));
+  const notice = later(waitForNew(client, 'notify', (note) => note.kind === 'done' && note.title.startsWith('Done: Build the landing page'), 30_000));
   const sent = await ask(client, brief.id, manager.id, `${text} [[tool:tasks.add ${hidden(job)}]]`, { pattern: /tasks\.add → / });
   const delegated = toolResult(sent.message.body, 'tasks.add');
   assert.deepEqual([delegated.ok, delegated.owner], [true, `${dev.name} (${dev.id})`], JSON.stringify(delegated));
 
   const done = await doneTask;
   assert.equal(done.id, delegated.taskId);
-  // KI-Runde 17.11. §5.6: work handed from a chat the person is in to an agent who is not in it lands in the giver's 1:1 with the receiver.
-  const room = await client.call('chats.get', { id: done.conversationId });
-  assert.equal(room.settings.direct, true, 'the work lands in a 1:1');
-  assert.deepEqual(room.members.filter((member) => !member.leftAt).map((member) => member.memberId).sort(), [manager.id, dev.id].sort(), 'the Manager\'s 1:1 with the developer');
+  // Tasks rebuild P2: a task never enters a chat – the brief chat is its origin, nobody is seated anywhere, and the person
+  // whose line started the Manager's tasks.add is its giver (no ledger.givenIn).
+  assert.deepEqual([done.conversationId, done.origin?.source, done.assignedBy], [undefined, `chat:${brief.id}`, 'human']);
   assert.deepEqual([done.assigneeId, done.createdBy, done.parentId], [dev.id, manager.id, undefined]);
-  assert.equal(done.result?.summary, 'Landing page built');
+  assert.equal(done.result?.summary, 'Built');
   assert.equal(done.result?.verification, 'claimed_by_agent');
   const runs = client.events.filter((frame) => frame.event === 'run.upserted' && frame.data.agentId === dev.id).map((frame) => frame.data);
-  assert.equal(done.ledger?.givenIn, brief.id, 'it knows the chat it was given from');
   assert.ok(runs.some((run) => run.trigger === 'task' && run.taskId === done.id), 'the developer worked on it in its task turn');
-  assert.ok(!(await client.call('chats.get', { id: work.id })).members.some((member) => member.memberId === dev.id && !member.leftAt), 'the person\'s work chat keeps its members');
+  assert.ok(!(await client.call('chats.get', { id: brief.id })).members.some((member) => member.memberId === dev.id && !member.leftAt), 'the brief chat keeps its members');
 
-  const woken = await childRun;
-  assert.equal(woken.conversationId, brief.id, 'the Manager hears back in the chat it gave the work from');
+  // Its giver hears how it ended (tasks/lifecycle.ts tellGiver): the person, with a 'done' notice on the task.
+  assert.equal((await notice).taskId, done.id);
   const tree = await client.call('agents.org');
   assert.deepEqual(tree.find((node) => node.agent.id === manager.id).reports.map((node) => node.agent.id), [dev.id]);
   assert.equal((await client.call('todos.list')).filter((task) => task.widget?.type === 'approve').length, 0, 'no approval card anywhere');

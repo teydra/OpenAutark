@@ -1,11 +1,11 @@
 // Owns: the companies this phone is paired with (B-084) – one record per company {id, name, avatar, port, relay, seed,
-// companyKey?, deviceId, token, pcs, company?} in the prefs 'companies' plus the current one; identity-sync P5: `company`
+// companyKey?, deviceId, pcs, company?} in the prefs 'companies' plus the current one; identity-sync P5: `company`
 // is what the grant or a re-enrolment gave (relay/Membership: certificate, row, company key's public half, name, Company
 // ID) and `companyKey` the company's private key, kept next to the device seed and exactly like it (app-private prefs,
 // backups off); the one-time move of 0.3.x's single 'pairing' record into c1 on port 47920 (its origin and web storage
 // stay); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin; a new
 // pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's record; the list the
-// page shows ({id, name, avatar?, current, pc?} – the company's own name when the page gave none; never a key or token).
+// page shows ({id, name, avatar?, current, pc?} – the company's own name when the page gave none; never a key).
 // Never: depends on Android (the activity hands it two string stores), connects, or deletes web storage.
 package com.teydralab.autark.android;
 
@@ -52,7 +52,7 @@ final class Companies {
             if (!pcs.isEmpty()) {
                 next = 2;
                 list.add(record("c1", FIRST_PORT, new PhoneConnection.Paired(or(pairing.get("relay"), ConnectionAddress.DEFAULT_RELAY), seed,
-                        or(pairing.get("deviceId"), ""), or(pairing.get("token"), ""), pcs)));
+                        or(pairing.get("deviceId"), ""), pcs)));
                 current = "c1";
             }
         }
@@ -159,7 +159,7 @@ final class Companies {
 
     private Map<String, Object> record(String id, int port, PhoneConnection.Paired paired) {
         Map<String, Object> row = Json.map("id", id, "name", "", "avatar", null, "port", port, "relay", paired.relay, "seed", paired.seed,
-                "deviceId", paired.deviceId, "token", paired.token, "pcs", parse(paired.pcsJson()));
+                "deviceId", paired.deviceId, "pcs", parse(paired.pcsJson()));
         put(row, paired);
         return row;
     }
@@ -176,7 +176,7 @@ final class Companies {
         List<PhoneConnection.Pc> pcs = pcs(row);
         String seed = Json.str(row, "seed");
         if (seed == null || seed.isEmpty() || pcs.isEmpty()) return null;
-        return new PhoneConnection.Paired(or(Json.str(row, "relay"), ConnectionAddress.DEFAULT_RELAY), seed, or(Json.str(row, "deviceId"), ""), or(Json.str(row, "token"), ""), pcs,
+        return new PhoneConnection.Paired(or(Json.str(row, "relay"), ConnectionAddress.DEFAULT_RELAY), seed, or(Json.str(row, "deviceId"), ""), pcs,
                 Membership.read(row.get("company"), Json.str(row, "companyKey")));
     }
 
@@ -207,7 +207,11 @@ final class Companies {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> row(Object value) { return new LinkedHashMap<>((Map<String, Object>) value); }
+    private static Map<String, Object> row(Object value) {
+        Map<String, Object> row = new LinkedHashMap<>((Map<String, Object>) value);
+        row.remove("token"); // identity-sync P8: a phone has no token – the link names it; an old record's goes at the next save
+        return row;
+    }
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> cast(Object value) { return (Map<String, Object>) value; }

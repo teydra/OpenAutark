@@ -1,6 +1,6 @@
 // Owns: executable checks of the phone's company list (B-084) with a map as the store – the 0.3.x 'pairing' move to c1
 // on port 47920, one never-reused port per company, the replace-by-PC-fingerprint rule, cards, remove and the page list
-// without keys or tokens; identity-sync P5: the company record (certificate, row, private key next to the seed), the
+// without keys; identity-sync P5: the company record (certificate, row, private key next to the seed), the
 // same-company replace and a re-enrolment's update. Never: claims SharedPreferences or WebView behaviour.
 package com.teydralab.autark.android;
 
@@ -28,16 +28,16 @@ public final class CompaniesTest {
 
         // 0.3.x: one 'pairing' record becomes c1 on the old port; gate and askedNotifications stay where they were.
         MapStore old = new MapStore(), store = new MapStore();
-        PhoneConnection.Paired first = new PhoneConnection.Paired("wss://relay.test", "seed1", "dev_1", "tok1", Arrays.asList(a));
-        old.put("relay", first.relay); old.put("seed", first.seed); old.put("deviceId", first.deviceId); old.put("token", first.token);
+        PhoneConnection.Paired first = new PhoneConnection.Paired("wss://relay.test", "seed1", "dev_1", Arrays.asList(a));
+        old.put("relay", first.relay); old.put("seed", first.seed); old.put("deviceId", first.deviceId); old.put("token", "tok1"); // 0.3.x kept a token
         old.put("pcs", first.pcsJson()); old.put("gate", "g"); old.put("askedNotifications", "true");
         Companies companies = new Companies(store, old);
         equal("c1", companies.currentId());
         equal(47920, companies.port());
         equal("seed1", companies.current().seed);
-        equal("tok1", companies.current().token);
         equal(a.fingerprint, companies.current().pcs.get(0).fingerprint);
         check(old.get("seed") == null && old.get("pcs") == null && old.get("token") == null);
+        check(!store.get("list").contains("tok1"), "identity-sync P8: no token is kept (the link names the phone)");
         equal("g", old.get("gate"));
         equal("true", old.get("askedNotifications"));
 
@@ -55,7 +55,7 @@ public final class CompaniesTest {
         check(older.get("pcFingerprint") == null);
 
         // A second company: own id and the next port; it becomes current.
-        String second = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed2", "dev_2", "tok2", Arrays.asList(b)));
+        String second = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed2", "dev_2", Arrays.asList(b)));
         equal("c2", second);
         equal(47921, companies.port());
         equal(2, companies.size());
@@ -64,7 +64,7 @@ public final class CompaniesTest {
         check(companies.setCurrent("c1"));
         companies.setCard("Teydra Lab", "data:image/jpeg;base64,AAAA");
         companies.setCurrent("c2");
-        String again = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed1b", "dev_1b", "tok1b", Arrays.asList(c, a)));
+        String again = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed1b", "dev_1b", Arrays.asList(c, a)));
         equal("c1", again);
         equal(2, companies.size());
         equal(47920, companies.port());
@@ -88,7 +88,7 @@ public final class CompaniesTest {
         check(!companies.setCurrent("c9"));
         equal("c2", companies.currentId());
 
-        // The page list: current ticked, the PC name only on the current one, never a seed or token; unnamed → first PC's name.
+        // The page list: current ticked, the PC name only on the current one, never a seed or key; unnamed → first PC's name.
         String list = companies.listJson("Büro-PC");
         @SuppressWarnings("unchecked") List<Object> rows = (List<Object>) Json.parse(list);
         equal(2, rows.size());
@@ -102,7 +102,7 @@ public final class CompaniesTest {
 
         // Remove: the first remaining one becomes current; a removed port is never handed out again.
         equal("c1", companies.remove("c2"));
-        String third = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed3", "dev_3", "tok3", Arrays.asList(pc("PC E"))));
+        String third = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed3", "dev_3", Arrays.asList(pc("PC E"))));
         equal("c3", third);
         equal(47922, companies.port());
         companies = new Companies(store, old);
@@ -117,8 +117,17 @@ public final class CompaniesTest {
         // A fresh phone starts at c1 on 47920.
         Companies fresh = new Companies(new MapStore(), new MapStore());
         check(fresh.current() == null);
-        equal("c1", fresh.add(new PhoneConnection.Paired("wss://relay.test", "s", "d", "t", Arrays.asList(a))));
+        equal("c1", fresh.add(new PhoneConnection.Paired("wss://relay.test", "s", "d", Arrays.asList(a))));
         equal(47920, fresh.port());
+
+        // identity-sync P8: a record stored with its token (before P8) loses it at the next save
+        MapStore kept = new MapStore();
+        kept.put("list", "[{\"id\":\"c1\",\"port\":47920,\"relay\":\"wss://relay.test\",\"seed\":\"s\",\"deviceId\":\"d\",\"token\":\"tok-old\",\"pcs\":"
+                + new PhoneConnection.Paired("wss://relay.test", "s", "d", Arrays.asList(a)).pcsJson() + "}]");
+        kept.put("current", "c1");
+        Companies keeping = new Companies(kept, new MapStore());
+        keeping.setCard("Kept", null);
+        check(keeping.current() != null && "d".equals(keeping.current().deviceId) && !kept.get("list").contains("tok-old"), "an old record's token goes at the next save");
         membership();
         System.out.println(assertions + " company list assertions passed.");
     }
@@ -134,23 +143,23 @@ public final class CompaniesTest {
         MapStore store = new MapStore();
         Companies companies = new Companies(store, new MapStore());
         String seed = Crypto.b64url(phoneSeed);
-        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", "tok", Arrays.asList(a), member)));
+        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a), member)));
         String saved = store.get("list");
         check(saved.contains("\"companyKey\":\"pkcs8-secret\"") && saved.indexOf("pkcs8-secret") == saved.lastIndexOf("pkcs8-secret"), "the private key is kept once, next to the seed");
         check(companies.listJson(null).contains("\"name\":\"Teydra Lab\"") && !companies.listJson(null).contains("pkcs8") && !companies.listJson(null).contains("cert"), "the list names the company, never a key");
         PhoneConnection.Paired back = new Companies(store, new MapStore()).current();
         check(back.company != null && back.company.companyId.equals(Crypto.companyId(company)) && back.company.user == 2 && "pkcs8-secret".equals(back.company.privateKey), "it reads back");
         // the same company paired again (another PC only): replaces c1
-        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p2", "tok2", Arrays.asList(b), member)));
+        equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p2", Arrays.asList(b), member)));
         equal(1, companies.size());
         // a phone paired before: a re-enrolment fills its record and its pins
         Companies old = new Companies(new MapStore(), new MapStore());
-        String id = old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", "tok", Arrays.asList(a)));
+        String id = old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a)));
         check(old.current().company == null);
-        old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", "another seed", "dev_p", "tok", Arrays.asList(b), member));
+        old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", "another seed", "dev_p", Arrays.asList(b), member));
         check(old.current().company == null, "another seed's pairing never lands in this record");
-        old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", "tok", Arrays.asList(a, b), member));
-        check(old.current().company != null && old.current().pcs.size() == 2 && "tok".equals(old.current().token), "the record has its company and pins, its token unchanged");
+        old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a, b), member));
+        check(old.current().company != null && old.current().pcs.size() == 2 && "dev_p".equals(old.current().deviceId), "the record has its company and pins, its id unchanged");
     }
 
     private static Map<String, Object> grant(byte[] companySeed, String company, String phone) {

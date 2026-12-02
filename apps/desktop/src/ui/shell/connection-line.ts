@@ -6,8 +6,8 @@
 // PC of the company that is online is linked, so there is nothing to pick (owner 27.11.2026: "Try now" mostly changed
 // nothing, "Choose PC" brought nothing – both are gone). In an open chat it is the chat header's sub line
 // (chat/ChatHeader.tsx, the line the header always reserves), so it covers nothing; elsewhere it is a quiet line of the
-// status line. What truly needs the person keeps its words and its one action: a PC that does not know this phone's token
-// (4404 – one the company's roster has not reached yet) or no longer accepts it (4401) is a line with Pair again in the
+// status line. What truly needs the person keeps its words and its one action: a PC that does not know this phone
+// (4404 – its row has not reached that PC yet) or no longer accepts it (4401) is a line with Pair again in the
 // phone apps (it pairs over this company, pwa/native.ts); the pairing screen comes only for a removed phone (4403,
 // App.tsx). A PC older than this interface works with (lib/pc-floor.ts) is the quiet state "Update Autark on <PC>" at
 // once, with no button and nothing else tried against it (lib/rpc.ts). On the desktop the line names Autark's engine. "Connection to the runtime was lost." (rpc LOST_TEXT) is never
@@ -121,7 +121,7 @@ export const connectionAway = computed(() => awayText(connectionFacts({ status: 
 
 /**
  * What a list says instead of its empty words ("Nothing for you here", "No agents yet") while no data was ever shown –
- * neither a live load nor this device's copy (pwa/offline-cache.ts): an empty list then would claim an empty company.
+ * neither a live load nor this device's copy (pwa/device-copy.ts): an empty list then would claim an empty company.
  * Null once data is shown.
  */
 export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 'down' | 'pc' | 'desktop'>): string | null {
@@ -130,7 +130,7 @@ export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 
   return `Waiting for ${facts.pc || 'your PC'}…`;
 }
 
-/** unloadedText for the lists (tasks/ForYou.tsx, tasks/AtWork.tsx, team/TeamNav.tsx), or null once data is shown. */
+/** unloadedText for the lists (tasks/TaskLists.tsx, team/TeamNav.tsx), or null once data is shown. */
 export const notLoaded = computed(() => (loaded.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
 
 /** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */

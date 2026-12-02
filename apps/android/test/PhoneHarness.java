@@ -21,7 +21,7 @@ public final class PhoneHarness {
                 PhoneConnection.Paired paired = PhoneConnection.pair(args[1], args[2], "Harness phone", new PhoneConnection.Pairing(),
                         (code, pcName, joining) -> System.out.println(Json.write(Json.map("code", code, "pcName", pcName, "joining", joining))));
                 Files.write(Paths.get(args[3]), Json.write(Json.map("relay", paired.relay, "seed", paired.seed, "deviceId", paired.deviceId,
-                        "token", paired.token, "pcs", Json.parse(paired.pcsJson()), "company", paired.company == null ? null : paired.company.json(),
+                        "pcs", Json.parse(paired.pcsJson()), "company", paired.company == null ? null : paired.company.json(),
                         "companyKey", paired.company == null ? null : paired.company.privateKey)).getBytes(StandardCharsets.UTF_8));
                 System.out.println(Json.write(Json.map("ok", true, "deviceId", paired.deviceId, "pc", paired.pcs.get(0).fingerprint, "pcName", paired.pcs.get(0).name)));
             } catch (java.io.IOException error) {
@@ -32,7 +32,7 @@ public final class PhoneHarness {
         if (args.length >= 4 && args[0].equals("run")) {
             Map<String, Object> saved = Json.object(new String(Files.readAllBytes(Paths.get(args[1])), StandardCharsets.UTF_8));
             PhoneConnection.Paired paired = new PhoneConnection.Paired(Json.str(saved, "relay"), Json.str(saved, "seed"), Json.str(saved, "deviceId"),
-                    Json.str(saved, "token"), PhoneConnection.Paired.pcsOf(saved.get("pcs")), Membership.read(saved.get("company"), Json.str(saved, "companyKey")));
+                    PhoneConnection.Paired.pcsOf(saved.get("pcs")), Membership.read(saved.get("company"), Json.str(saved, "companyKey")));
             PhoneConnection connection = new PhoneConnection(paired, (text, connected) ->
                     System.out.println(Json.write(Json.map("status", text, "connected", connected))));
             String origin = connection.start(Integer.parseInt(args[2]), args[3], new UiFiles(path -> null)); // no interface: data paths only

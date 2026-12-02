@@ -3,7 +3,7 @@
 // on Enter; no second logic anywhere, so a later change of the task system reaches every input by itself): tasks.addLine.
 // It runs the shared line rule (shared/model/task-line.ts: the time phrases in the person's zone, the one they picked or
 // the only clock time, one to-do per non-empty line, the used phrase leaving the title; a calendar slot's time for every
-// line) and makes each line exactly as tasks.quickCreate does (tasks/quick.ts quickCreate, the function – not the RPC),
+// line) and makes each line through tasks/quick.ts quickCreate (a function, no RPC door of its own),
 // the files on the first to-do only. Line n has the clientId `${clientId}:${n}`, so a retried send answers the first
 // to-dos and makes nothing twice. A line that did not stand is reported by its title in `failed`; when none stood, the
 // first error is thrown (a send that failed whole is a failed call). Files with no words make one to-do (its title is the

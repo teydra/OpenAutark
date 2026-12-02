@@ -4,7 +4,7 @@
 // opens a small field under it (on the phone too): typed words go through the input line's rule (shared/text/when.ts
 // findTimes, input-model.ts) – a single phrase with a clock time is used at once (blue, ×) and Enter sets it, a day alone
 // or two phrases are offered outlined and one click sets that one; "No time" clears it.
-// Owns: the title's editing and the time field. Never: the detail's frame (TodoDetail.tsx, QuestDetail.tsx) or the
+// Owns: the title's editing and the time field. Never: the view's frame (TaskView.tsx) or the
 // calls (page-actions.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';

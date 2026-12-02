@@ -1,18 +1,16 @@
 // Small shared pieces of every task surface: the round status glyph (spinner only for a real
-// running turn), the clamped notes (B-078; the verification mark is gone from the UI), the owner avatar (an
-// agent's rounded square, a person's round one) or "Team" badge, the thin progress bar and the phone's ⋯ menu button.
+// running turn), the clamped notes (B-078; the verification mark is gone from the UI), the thin progress bar and the
+// phone's ⋯ menu button.
 // Owns: their markup and accessible labels. Never: data loading or actions.
 
 import { useState } from 'preact/hooks';
-import type { Task, TaskStatus } from '../../shared/model/tasks.ts';
+import type { TaskStatus } from '../../shared/model/tasks.ts';
 import { Markdown } from '../blocks/markdown.tsx';
-import { AgentAvatar, HumanAvatar, Icon, IconButton, Spinner } from '../lib/ui.tsx';
+import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import type { MenuSection } from '../lib/ui.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
-import { agentName, isMobile } from '../lib/store.ts';
-import { go } from '../lib/router.ts';
+import { isMobile } from '../lib/store.ts';
 import { STATUS_LABELS, progressPercent } from './model.ts';
-import { ownerOf } from './work-model.ts';
 
 /** Notes longer than this (or than four lines) are clamped. */
 const NOTES_CLAMP_CHARS = 320;
@@ -44,40 +42,6 @@ export function NotesClamp(props: { text: string }) {
       {long && <button type="button" class="text-button inline" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show all'}</button>}
     </div>
   );
-}
-
-/**
- * Owner: agent avatar (→ agent view), a colleague's round avatar (→ their page, B-041), the human,
- * or a small "Team" badge. Pass `interactive={false}` inside row buttons (no nested buttons).
- */
-export function OwnerBadge(props: { task: Pick<Task, 'assigneeKind' | 'assigneeId'>; size?: number; working?: boolean; withName?: boolean; interactive?: boolean }) {
-  const owner = ownerOf(props.task);
-  const size = props.size ?? 22;
-  if (owner.kind === 'agent') {
-    return (
-      <span class="owner-badge" title={agentName(owner.id)}>
-        <AgentAvatar agentId={owner.id} size={size} working={props.working} onClick={props.interactive === false ? undefined : () => go.agent(owner.id)} />
-        {props.withName && <span class="owner-name">{agentName(owner.id)}</span>}
-      </span>
-    );
-  }
-  if (owner.kind === 'person') { // F-52: a colleague
-    return (
-      <span class="owner-badge" title={agentName(owner.id)}>
-        <AgentAvatar agentId={owner.id} size={size} onClick={props.interactive === false ? undefined : () => go.person(owner.id)} />
-        {props.withName && <span class="owner-name">{agentName(owner.id)}</span>}
-      </span>
-    );
-  }
-  if (owner.kind === 'human') {
-    return (
-      <span class="owner-badge" title="You">
-        <HumanAvatar size={size} />
-        {props.withName && <span class="owner-name">You</span>}
-      </span>
-    );
-  }
-  return <span class="owner-badge team" title="Team"><Icon name="users-three" size={Math.max(12, size - 8)} /><span class="owner-name">Team</span></span>;
 }
 
 /** Thin progress bar ("6 of 10" is written next to it by the caller). */

@@ -33,9 +33,9 @@ test('no "Show as" choices on cards the host bound to the person: access request
   }
 });
 
-test("a person's join request reads as one sentence wherever its to-do shows (the Tasks page, the notice band)", () => {
-  const join = { title: 'Let Laptop · Chrome join as Anna Berg · Designer?', createdBy: 'system', widget: { type: 'choice', accessRequestId: 'person_tok_9' } as never };
-  assert.equal(todo.todoLabel(join), 'Anna Berg wants to join from Laptop · Chrome', 'not "Let … join as …?" – the role stays in the question');
-  assert.equal(todo.todoLabel({ ...join, createdBy: 'ag_1' }), join.title, "an agent's to-do keeps its own title");
-  assert.equal(todo.todoLabel({ ...join, widget: { type: 'choice', accessRequestId: 'remote_rq_1' } as never }), join.title, 'only a person\'s join request');
+// identity-sync P5: a person joins with the Company ID and Accept – no join-request to-do is made, none is re-worded.
+test('a to-do reads as its title wherever it shows (the Tasks page, a chip, the notice band)', () => {
+  const old = { title: 'Let Laptop · Chrome join as Anna Berg · Designer?', createdBy: 'system', widget: { type: 'choice', accessRequestId: 'person_tok_9' } as never };
+  assert.equal(todo.todoLabel(old), old.title, 'a join-request to-do from before P5 keeps its own title');
+  assert.equal(todo.todoLabel({ ...old, createdBy: 'ag_1' }), old.title);
 });

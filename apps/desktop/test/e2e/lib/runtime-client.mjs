@@ -48,15 +48,29 @@ export async function startRuntime(options = {}) {
 }
 
 /**
- * A message as it stands now: an agent's answer is posted as a new message (chat/publish-message.ts, final, failed or
- * stopped) and may be updated later (an edit, chat/message-edits.ts) – a wait for "the final reply" takes either.
+ * identity-sync P5/P8: the browser pairing (pwa.link, pwa.exchange) and phone tokens are gone – a phone joins with a code
+ * (the Company ID or a My ID) and talks over its link (hosted-iphone.test.mjs drives that whole way). A phone-width page
+ * of the runtime's own UI opens on loopback with the token runtime-cli printed instead (`#token=`, ui/lib/rpc-token.ts –
+ * its person token, new for every process: owner scope on loopback): the same interface a phone app shows, with the
+ * owner's scope (B-084: the owner's phone has full access). localhost is a secure context, as over adb reverse; the page
+ * clears the token from its address and keeps it.
  */
+export function ownPageUrl(runtime) {
+  return `http://localhost:${runtime.port}/#token=${encodeURIComponent(runtime.token)}`;
+}
+
+/** The same for a test's RPC client: the phone page's own socket (client 'pwa') with the profile's token on loopback. */
+export function phoneClient(runtime) {
+  return connect(runtime.port, runtime.token, 'pwa');
+}
+
 /**
- * Eine-ID review 22.11.2026 (H1): connect by an ID; where the PC asked answers that this PC would become one of its
- * person's devices (status 'confirm'), this side says yes – as the person does with "Yes, add". Returns the request.
+ * identity-sync P5: "Enter a code" – this runtime asks to join the company behind `code` (a Company ID or a person's My
+ * ID); where an agent's request waits for the person's yes (status 'confirm'), this side says yes as the person does.
+ * Returns this device's request.
  */
-export async function connectYes(client, target) {
-  const out = await client.call('remote.connect', { target });
+export async function connectYes(client, code) {
+  const out = await client.call('remote.connect', { code });
   return out.status === 'confirm' ? client.call('remote.confirm') : out;
 }
 

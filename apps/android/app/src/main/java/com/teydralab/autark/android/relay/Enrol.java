@@ -1,4 +1,4 @@
-// Owns: the one-time re-enrolment of a phone paired before identity-sync P5 (30.11.2026: it has its token and pins, no
+// Owns: the one-time re-enrolment of a phone paired before identity-sync P5 (30.11.2026: it has its id and pins, no
 // certificate) – it asks on the first open channel to a PC ({t:'enrol'}, one channel asked at a time; the desktop's
 // devices/rendezvous/phone.ts answers), takes the {t:'enrolled', …} answer off that channel (never the page's) and turns
 // it, checked (Membership), into the pairing with its certificate, row, company and the company's PCs as its pins. An
@@ -43,6 +43,6 @@ final class Enrol {
         Membership company = Membership.of(answer, myPub);
         if (company == null) return null;
         List<PhoneConnection.Pc> pcs = Membership.pcs(answer);
-        return new PhoneConnection.Paired(paired.relay, paired.seed, paired.deviceId, paired.token, pcs.isEmpty() ? paired.pcs : pcs, company);
+        return new PhoneConnection.Paired(paired.relay, paired.seed, paired.deviceId, pcs.isEmpty() ? paired.pcs : pcs, company);
     }
 }

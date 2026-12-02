@@ -98,7 +98,7 @@ export interface AddLineResult {
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** 'todo': the one task door – the raw text, one task per line (each as tasks.quickCreate makes it), the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
+    /** 'todo': the one task door – the raw text, one task per line (each made by runtime/tasks/quick.ts quickCreate), the time phrase rule of the Tasks page's line (runtime/tasks/line.ts). */
     'tasks.addLine': { params: AddLineParams; result: AddLineResult };
   }
 }

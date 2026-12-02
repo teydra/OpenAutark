@@ -141,7 +141,7 @@ export class DiscoveryResponder {
     if (this.socket) return;
     const socket = (this.deps.socket ?? realSocket)();
     this.socket = socket;
-    socket.on('error', () => this.close()); // port taken or network gone: Connect still works by Remote ID or address
+    socket.on('error', () => this.close()); // port taken or network gone: joining with a code still works through the meeting server
     socket.on('message', (message, remote) => {
       if (!lanSource(remote)) return;
       const probe = parse(message);

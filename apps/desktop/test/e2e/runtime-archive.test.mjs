@@ -1,6 +1,7 @@
 // End-to-end (C2): archive keeps working, and agents manage rooms, over the real headless runtime
 // (built app/runtime-cli.mjs) with the deterministic fake engine and real WebSocket RPC.
-// Covers: in an archived chat the agent still answers and works on a task created there, and the
+// Covers: in an archived chat the agent still answers and works on a task started there (its origin
+// is the chat – tasks rebuild P2: a task never enters a chat), and the
 // chat stays archived for ordinary replies; its important message (a <chat to … push> block) brings the
 // chat back with one 'unarchived' line; the lead removes a colleague with chat.update remove, and
 // a later @mention of the removed agent starts no turn for it.
@@ -30,7 +31,7 @@ test('archived chats keep working; the lead removes a member who is then not wok
     await client.call('chats.archive', { id: chat.id });
     const sent = await client.call('messages.send', { conversationId: chat.id, body: 'Please [[tool:tasks.add {"title":"Book the venue"}]]' });
     const task = await client.waitFor('task.upserted', (item) => item.title === 'Book the venue', 90_000);
-    assert.equal(task.conversationId, chat.id);
+    assert.equal(task.origin?.source, `chat:${chat.id}`, 'started from the archived chat');
     await client.waitFor('message.created', (message) => message.conversationId === chat.id && message.authorId === manager.id && message.seq > sent.seq, 90_000);
     await client.waitFor('run.upserted', (run) => run.agentId === manager.id && run.taskId === task.id, 90_000);
     assert.ok((await client.call('chats.get', { id: chat.id })).archivedAt, 'ordinary replies keep it archived');

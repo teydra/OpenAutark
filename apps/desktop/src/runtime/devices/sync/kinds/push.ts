@@ -9,7 +9,6 @@
 // - 'vapid': one unit per key pair, keyed by its public key – the private part read and written through the keychain
 //   (sealed at rest, in kv 'pwa' for this PC's own and 'sync.vapid' for the others'), never logged; a key pair never
 //   changes, so only its presence counts.
-// Before, the roster carried both (held-push.ts); the roster itself goes with P5 (pairing).
 // Owns: these units. Never: sends a push, or logs a key or a subscription's keys.
 
 import type { RuntimeServices } from '../../../contracts.ts';

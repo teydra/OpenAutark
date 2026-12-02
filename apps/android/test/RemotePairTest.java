@@ -67,7 +67,6 @@ public final class RemotePairTest {
         equal("Joining Teydra Lab", asked.joining());
         equal("Büro-PC", asked.pcName);
         RemotePair.Accepted accepted = pair.await(asked, () -> false);
-        equal("", accepted.token); // identity-sync P8: no token – the link names the phone
         equal("dev_phone0000000000001", accepted.deviceId);
         Membership company = accepted.company;
         equal(COMPANY, company.companyPub);

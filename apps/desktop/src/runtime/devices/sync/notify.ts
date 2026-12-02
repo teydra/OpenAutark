@@ -2,11 +2,11 @@
 // to the company, not to one PC). The PC whose filters let it push (notify/service.ts) pushes it itself to every
 // subscription it holds: its own through its channel (pwa/push.ts), and those of my other PCs, which the sync brought
 // here with their keys (pwa/held.ts, units of the sync: kinds/push.ts), under the same tag and id. A service worker drops a duplicate only within its own
-// origin: the iPhone web app (one origin, one subscription) shows it once, but a browser paired by QR at two of my PCs'
-// own addresses holds two subscriptions and shows it twice (B-087: a known gap – nothing links the two origins; one
-// pairing by Remote ID avoids it). A person's device gets nothing here (pwa/person-push.ts decides theirs).
-// identity-sync P2 (30.11.2026): the old hand-over 'notify.relay' to a PC on 0.3.x without a roster went – such a PC
-// links only for its update now (devices/floor.ts).
+// origin: the iPhone web app (one origin, one subscription) shows it once, but a browser paired before identity-sync P5
+// at two of my PCs' own addresses holds two subscriptions and shows it twice (B-087: a known gap – nothing links the two
+// origins). A person's device gets nothing here (pwa/person-push.ts decides theirs).
+// identity-sync P2 (30.11.2026): the old hand-over 'notify.relay' to a PC on 0.3.x went – such a PC links only for its
+// update now (devices/floor.ts).
 // Owns: this fan-out. Never: sends to a phone that no PC of mine holds, or logs a text.
 
 import type { RuntimeServices } from '../../contracts.ts';
