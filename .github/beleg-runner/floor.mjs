@@ -124,21 +124,58 @@ try {
     const s = (await base.call('remote.state')).self;
     return s.findable && (s.myId || s.remoteId) && s;
   }, 'throwaway owner has no findable ID');
+  phase = 'relay';
+  await waitFor(async () => (await base.call('remote.relay')).status === 'connected',
+    'relay did not accept the PC connection', 50000);
+  log('[PC] relay connection reported connected before pairing');
+  // Relay registrations that follow onboarding get time to propagate before the first lookup.
+  await sleep(3500);
   phase = 'pair';
-  log('[adb setup] install unmodified APK and open normal pairing deep link');
+  log('[adb setup] install unmodified APK');
   adb('install', '-g', apk);
+  const doc = () => { try { return xml(); } catch { return ''; } };
+  const submit = () => waitFor(() => clickButton(doc(), 'Connect'), 'normal Connect button absent', 15000);
+  async function incomingFor(ms) {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      const requests = (await base.call('remote.state')).incoming;
+      const r = requests.find(r => (r.role === 'phone' || r.deviceKind === 'phone') && /sdk|pixel|google|aosp/i.test(r.name));
+      if (r) return r;
+      await sleep(450);
+    }
+    const raw = doc();
+    const relay = await base.call('remote.relay');
+    const app = /No PC with this Remote ID is online|No device with this code is online/i.test(raw) ? 'pc-not-found'
+      : /Finding the PC/i.test(raw) ? 'finding'
+      : /Accept on|Accept on your/i.test(raw) ? 'waiting-approval'
+      : /timeout|timed out|not reachable|connection failed|can.t reach/i.test(raw) ? 'connect-failed'
+      : /text="Connect"/.test(raw) ? 'back-on-code-entry' : 'other';
+    log(`[Autark pairing diagnostics] pc-relay=${relay.status}; held=${relay.held ?? 'no'}; phone=${app}`);
+    return null;
+  }
   adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `https://openautark.com/pair/#${self.myId || self.remoteId}`, '-n', activity);
-  await waitFor(() => { try { return clickButton(xml(), 'Connect'); } catch { return false; } }, 'normal Connect button absent', 15000);
-  const incoming = await waitFor(async () => {
-    const requests = (await base.call('remote.state')).incoming;
-    return requests.find(r => (r.role === 'phone' || r.deviceKind === 'phone') && /sdk|pixel|google/i.test(r.name));
-  }, 'no emulator request through relay', 65000);
+  log('[adb setup] attempt 1: normal pairing deep link');
+  await submit();
+  let incoming = await incomingFor(24000);
+  if (!incoming) {
+    // Separate normal entry path: the launcher and native code form, not the deep link.
+    // 0.3.27 understands the legacy remote ID. 0.3.28 uses its Company ID (new test user).
+    adb('shell', 'am', 'force-stop', pkg);
+    adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-n', activity);
+    const manually = stage === 'floor' ? self.remoteId || self.myId : self.companyId || self.myId;
+    log('[adb setup] attempt 2: type code into native pairing form');
+    await waitFor(() => clickButton(doc(), 'Enter the code instead'), 'manual entry button absent', 20000);
+    adb('shell', 'input', 'text', manually);
+    await submit();
+    incoming = await incomingFor(28000);
+  }
+  if (!incoming) throw new Error('no emulator request through relay after both pairing routes');
   await waitFor(() => {
-    const raw = xml();
+    const raw = doc();
     return raw.includes('Accept on') &&
       (raw.includes(incoming.code) || raw.includes(incoming.code.split('').join(' ')));
   }, 'two-screen pairing code did not match', 15000);
-  await base.call('remote.decide', { id: incoming.id, accept: true, ...(stage === 'floor' ? {} : { name: 'Disposable Pixel' }) });
+  await base.call('remote.decide', { id: incoming.id, accept: true, ...(stage === 'floor' ? {} : { name: 'Disposable Pixel', ...(incoming.kind === 'company' ? { user: self.user ?? 1 } : {}) }) });
   const phone = await waitFor(async () => {
     return (await base.call('devices.list')).find(d => d.kind === 'phone' && d.status === 'online' && d.id === incoming.deviceId);
   }, 'paired phone never online on 0.3.27');
@@ -158,7 +195,8 @@ try {
     const same = (await upgraded.call('devices.list')).some(d => d.kind === 'phone' && d.id === phone.id && d.status !== 'revoked');
     log(`[PC] upgrade preserved original phone device row: ${same}`);
     assert(same, 'migrated PC did not retain paired phone row');
-    await sleep(7000);
+    await waitFor(async () => (await upgraded.call('remote.relay')).status === 'connected', 'relay did not accept the upgraded PC connection', 50000);
+    await sleep(3000);
     phase = 'five-cold-starts';
     const measured = [];
     for (let i = 1; i <= 5; i++) {
@@ -201,7 +239,7 @@ try {
       '5/5 timed floor criterion not met');
   }
 } catch (error) {
-  const allowed = /^(RPC |two-screen |no emulator |normal Connect |paired phone |migrated PC |5\/5 |throwaway owner |phone has not |phone use not |tool error: |app swipe |wakeup |right pattern |emulator fixture |screen did not |display is |unlock criteria |bubble |0\.3\.2[78] |939be528 )/;
+  const allowed = /^(RPC |two-screen |no emulator |normal Connect |paired phone |migrated PC |5\/5 |throwaway owner |relay did not |manual entry |phone has not |phone use not |tool error: |app swipe |wakeup |right pattern |emulator fixture |screen did not |display is |unlock criteria |bubble |0\.3\.2[78] |939be528 )/;
   log(`[FAIL] phase=${phase}: ${allowed.test(error.message) ? error.message : error.name}`);
   // Before pairing completes, the display can show a transient code: never archive it.
   if (phase === 'five-cold-starts' || phase === 'unlock' || phase === 'bubble') {
