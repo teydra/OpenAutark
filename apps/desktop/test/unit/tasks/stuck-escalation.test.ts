@@ -30,7 +30,7 @@ test('a day still: the manager hears once; three days: the head above hears once
   assert.equal(h.at(DAY - HOUR), 0, 'not yet a day');
   assert.equal(h.at(DAY), 1);
   assert.deepEqual(h.stuckWakes().map((row) => [row.agent_id, row.task_id]), [['ag_tom', task.id]]);
-  assert.match(String(h.stuckWakes()[0]!.note), /Stuck for 1 day: To-do "Cut the trailer" \(task_\w+\), owner Kai/);
+  assert.match(String(h.stuckWakes()[0]!.note), /Stuck for 1 day: Task "Cut the trailer" \(task_\w+\), owner Kai/);
   assert.match(String(h.stuckWakes()[0]!.note), /Next step: Rough cut first/);
   assert.equal(h.at(DAY + 5 * HOUR), 0, 'the manager hears it once');
   assert.equal(h.at(3 * DAY), 1);

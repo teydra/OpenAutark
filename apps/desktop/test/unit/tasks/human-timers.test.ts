@@ -134,7 +134,7 @@ test('an ask block an agent posts in a <chat> block is a to-do, so "Later" works
   const [todo, inline] = uiBlocksOf(body);
   const later = h.tasks.snooze({ messageId, blockIndex: todo.index }, h.clock.now() + 20 * M);
   assert.equal(later.title, 'Bread');
-  assert.throws(() => h.tasks.snooze({ messageId, blockIndex: inline.index }, h.clock.now() + 10 * M), /To-do not found/);
+  assert.throws(() => h.tasks.snooze({ messageId, blockIndex: inline.index }, h.clock.now() + 10 * M), /Task not found/);
   assert.equal(canSnooze(inline.block, { kind: 'block', messageId, blockIndex: inline.index }), false, 'so the chat does not offer it there');
 });
 

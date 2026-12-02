@@ -58,7 +58,7 @@ function notDone(reason: string, at: string | undefined, ctx: ToolContext): Tool
 
 export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; about?: string; list?: boolean; all?: boolean; cancel?: string; notDone?: string }>({
   name: 'tasks.remind',
-  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task). notDone: I end a turn before my work is done – after handing work on, while I wait on colleagues or my parts – and get a check-in at `at` (default in 30 minutes) unless their result or a line wakes me first; I say it again in every turn that still leaves work open, as a turn that ends without it ends the check-ins.',
+  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. It arrives with the topic\'s open tasks under it. To wait until a moment: a note once, then I end my turn – it wakes me then. When I leave no note for an open topic or a standalone task, the next morning brings it up (except standalone tasks that are paused or waiting on another task). notDone: I end a turn before my work is done – after handing work on, while I wait on colleagues or my parts – and get a check-in at `at` (default in 30 minutes) unless their result or a line wakes me first; I say it again in every turn that still leaves work open, as a turn that ends without it ends the check-ins.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -66,7 +66,7 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
       notDone: { type: 'string', minLength: 1, maxLength: 300, description: 'Why my work is not done yet (what I wait for); the check-in comes at `at`, default in 30 minutes.' },
       at: { ...WHEN_PROPERTY, description: `Once, at this time (with notDone: the check-in). ${String(WHEN_PROPERTY.description)}` },
       repeat: WHEN_SCHEMA.properties.repeat,
-      about: { type: 'string', description: 'The quest or to-do it is about, or "none"; default the one my turn is about when it began in its thread or from a note or wake on it.' },
+      about: { type: 'string', description: 'The topic or task it is about, or "none"; default the one my turn is about when it began in its thread or from a note or wake on it.' },
       list: { type: 'boolean', description: 'My notes and posts that still run, and those of agents I manage.' },
       all: { type: 'boolean', description: 'With list: my paused and ended ones too – what no longer runs I see when I ask for it.' },
       cancel: { type: 'string', description: 'The id of a note or post that ends.' },

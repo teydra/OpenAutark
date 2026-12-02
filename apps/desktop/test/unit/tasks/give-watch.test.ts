@@ -59,7 +59,7 @@ test('tasks.add for a colleague: they hear it at once, it goes into the quest of
   assert.match(wake?.note ?? '', /^Ida gave me "Login-Bug nachstellen"\./);
   assert.equal(h.tasks.get(mine.id)!.status, 'open', 'giving a to-do holds my own work back in nothing');
   const live = volatileSections(h.services as RuntimeServices, { agent: h.org.get('ag_ida')!, route: {} as never }).map((section) => section.text).join('\n\n');
-  assert.match(live, new RegExp(`## My quests\\n- Montagstest · ${mine.id} · Jonas 1 · no next note`));
+  assert.match(live, new RegExp(`## My topics\\n- Montagstest · ${mine.id} · Jonas 1 · no next note`));
 });
 
 test('the giver hears the end with what it asked; the last to-do\'s end wakes the owner of its quest', async () => {
@@ -68,9 +68,9 @@ test('the giver hears the end with what it asked; the last to-do\'s end wakes th
   const out = await h.run('tasks.add', { title: 'Testdaten', for: 'ag_jonas', doneWhen: 'Zehn Konten' }, h.ctx('ag_ida', mine.id));
   const done = await h.run('tasks.update', { id: out.taskId, status: 'done', result: 'Zehn Konten angelegt' }, h.ctx('ag_jonas', out.taskId));
   assert.equal(done.status, 'done');
-  const wake = h.wakesOf('ag_ida').find((row) => row.task_id === mine.id && /a to-do of my quest/.test(row.note ?? ''));
+  const wake = h.wakesOf('ag_ida').find((row) => row.task_id === mine.id && /a task of my topic/.test(row.note ?? ''));
   assert.ok(wake, 'Ida is woken on her own quest');
-  assert.match(wake!.note ?? '', /Every to-do of "Montagstest" is done\.\nJonas finished \(claimed, not checked yet\) "Testdaten", a to-do of my quest "Montagstest"\.\nI had asked: Zehn Konten\nResult: Zehn Konten angelegt/);
+  assert.match(wake!.note ?? '', /Every task of "Montagstest" is done\.\nJonas finished \(claimed, not checked yet\) "Testdaten", a task of my topic "Montagstest"\.\nI had asked: Zehn Konten\nResult: Zehn Konten angelegt/);
   assert.match(String(await h.run('tasks.update', { id: mine.id, status: 'done' }, h.ctx('ag_ida', mine.id))), /result/, 'closing says what came out');
 });
 

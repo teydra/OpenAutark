@@ -34,7 +34,7 @@ test('a chat-free to-do: the answer is stored on the row, no receipt, the author
   assert.equal(h.messages(), before, 'no receipt posted anywhere');
   const wakes = h.wakeRows().filter((row) => row.reason === 'answer');
   assert.deepEqual(wakes.map((row) => [row.agent_id, row.conversation_id, row.task_id]), [['ag_mara', null, parent.id]], 'woken on the parent task, no chat');
-  assert.equal(wakes[0].note, 'Reply to my to-do "Approve the text":\nDone', 'no chat line: the note carries the person\'s line');
+  assert.equal(wakes[0].note, 'Reply to my task "Approve the text":\nDone', 'no chat line: the note carries the person\'s line');
   assert.equal(h.tasks.answer({ taskId: todo.id, answer: { confirmed: true }, by: HUMAN_ID })?.id, todo.id, 'a double answer is harmless');
 });
 
@@ -47,7 +47,7 @@ test('declining a chat-free to-do cancels it and wakes its author without a chat
   assert.equal(h.messages(), before);
   const wakes = h.wakeRows().filter((row) => row.reason === 'answer');
   assert.deepEqual(wakes.map((row) => [row.agent_id, row.conversation_id, row.task_id]), [['ag_mara', null, todo.id]]);
-  assert.equal(wakes[0].note, 'Reply to my to-do "Call the venue":\nI can\'t do this: No time');
+  assert.equal(wakes[0].note, 'Reply to my task "Call the venue":\nI can\'t do this: No time');
 });
 
 test('a typed line (quickCreate) has no chat; a to-do from an ask in a chat still gets its receipt there; one only started there has none', async () => {

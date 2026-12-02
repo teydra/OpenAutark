@@ -14,7 +14,7 @@ test('a to-do whole: its chat and owner, done-when as a fact, no time on agent w
   h.org.add(agent('ag_ida', 'Ida'));
   const chat = h.chats.create({ agentIds: ['ag_ida'], createdBy: HUMAN_ID });
   const todo = h.tasks.create({ conversationId: chat.id, title: 'QR-Code mit Link erzeugen', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID, at: h.clock.now() + 86_400_000 });
-  const text = renderTask(h.services as RuntimeServices, h.tasks.get(todo.id)!, 'UTC', '## Current to-do');
+  const text = renderTask(h.services as RuntimeServices, h.tasks.get(todo.id)!, 'UTC', '## Current task');
   const head = text.split('\n')[1];
   assert.equal(head, `${todo.id} · open · started from chat ${chat.id}`, 'no time on my own work; the chat it came from (rebuild tasks P2: its origin)');
   assert.ok(text.includes('Owner: Ida'), text);

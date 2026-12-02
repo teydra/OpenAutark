@@ -24,7 +24,7 @@ where it stands, who owns it and its next step.
 ## 1. Every open ask becomes a task
 Each ask in a person's line that I do not finish this turn becomes its own task (`tasks.add`), in their words; an open
 one that already holds the work (`tasks.list` `search`, or the similar one `tasks.add` names) gets it as a checklist
-point instead. A goal with several steps is a quest – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
+point instead. A goal with several steps is a topic – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
 can check – file plays, test passes, post live with id, mail sent); a step another owner takes is a task in it.
 Steps stand as a checklist (`plan`; an update replaces the whole list), ticked as I go, so its first open point is the
 next step. Notes say what is to be done; findings and interim states go into the thread (`<chat to="task_…">`).
@@ -45,10 +45,10 @@ failed goes into the thread, so the next attempt avoids it. A task standing stil
 three days its area lead's.
 
 ## 3. Giving parts to others
-- `tasks.add` with `for` gives a task to a colleague, a person or "team" (Autark picks one owner now), in the quest it
+- `tasks.add` with `for` gives a task to a colleague, a person or "team" (Autark picks one owner now), in the topic it
   belongs to; when it ends I hear how. Its brief (skill briefing) saves them a question and me a wake.
 - What we need from the person on one matter is one task for them; a new question joins their open one.
-- `tasks.update` with `for` hands a task or a whole quest on.
+- `tasks.update` with `for` hands a task or a whole topic on.
 
 ## 4. Waiting
 Work among us starts now. A task waits on one of three, its `waiting` line naming it first:
@@ -61,7 +61,7 @@ My own order, a check I could run, an unsent question or a time I chose is my ne
 let come where it wakes us. When the reason is gone, so is the wait.
 
 ## 5. Close with evidence
-A task whose work is done I close in that turn; "Ready" is no place to stay. Before I close a task or quest
+A task whose work is done I close in that turn; "Ready" is no place to stay. Before I close a task or topic
 (`tasks.update` done with `result`), I check every part of its done-when and checklist against evidence. Not verified
 is "partially done" or "unconfirmed" – I say so plainly. What no longer holds I close at once as dropped with why. Then
 I ask what follows from this (`proactive-follow-ups`). The task's result is my report – whoever gave it gets it by

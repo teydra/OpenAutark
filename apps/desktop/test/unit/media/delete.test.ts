@@ -133,5 +133,5 @@ test('usesText names what keeps a file', () => {
   assert.equal(usesText({ messages: [{ id: 'm1', conversationId: 'c' }], other: [] }), 'a message');
   assert.equal(usesText({ messages: [{ id: 'm1', conversationId: 'c' }, { id: 'm2', conversationId: 'c' }], moreMessages: true, other: ['knowledge'] }),
     'more than 2 messages and a memory');
-  assert.equal(usesText({ messages: [], other: ['task', 'chat', 'app'] }), "a task or to-do, a chat's picture and saved mini-app data");
+  assert.equal(usesText({ messages: [], other: ['task', 'chat', 'app'] }), "a task, a chat's picture and saved mini-app data");
 });

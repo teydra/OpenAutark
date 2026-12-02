@@ -97,7 +97,7 @@ export class CalendarServiceImpl implements CalendarService {
     const row = this.writable(id);
     if (row.rev !== rev) throw new WorkforceError('conflict', 'This entry changed meanwhile. Reload and try again.', { details: { id, rev: row.rev } });
     if (row.kind === 'todo') {
-      if (row.state === 'done') throw new WorkforceError('bad_request', 'A done to-do stays at the time it was done.');
+      if (row.state === 'done') throw new WorkforceError('bad_request', 'A done task stays at the time it was done.');
       const task = this.s.tasks.update(id, { at: startAt, minutes: Math.max(1, Math.round((endAt - startAt) / MIN)) }, by, rev);
       return todoRow(task, this.zone()) ?? row;
     }
@@ -137,7 +137,7 @@ export class CalendarServiceImpl implements CalendarService {
   refuseFixed(ownerId: string, span: Span, taskId?: string): void {
     const hit = conflicts(this.repo.inRange(ownerId, span.startAt, span.endAt).filter((row) => row.state !== 'done'), span, taskId)[0];
     if (hit) {
-      throw new WorkforceError('conflict', hit.kind === 'event' ? 'That time is taken by an appointment in the calendar.' : 'That time is taken by a to-do the person placed.',
+      throw new WorkforceError('conflict', hit.kind === 'event' ? 'That time is taken by an appointment in the calendar.' : 'That time is taken by a task the person placed.',
         { details: { eventId: hit.id, startAt: hit.startAt, endAt: hit.endAt } });
     }
   }

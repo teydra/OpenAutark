@@ -72,7 +72,7 @@ test('a check that meets the person\'s own sign-out while its CLI still runs cre
 
 test('the person\'s to-do says the phone works too', () => {
   const notes = humanNotes(row('acc_x', { provider: 'codex', auth: 'cli', label: 'Codex' }), 'no_account');
-  assert.match(notes, /Sign in again in Settings › Models – from your phone too; it takes a minute\. This to-do closes itself once the account works again\.$/);
+  assert.match(notes, /Sign in again in Settings › Models – from your phone too; it takes a minute\. This task closes itself once the account works again\.$/);
 });
 
 test('0.3.19: a runtime that is stopping (quit, update install) records no sign-out and reports none', async () => {

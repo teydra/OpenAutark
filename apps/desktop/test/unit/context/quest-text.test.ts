@@ -1,4 +1,4 @@
-// Quests as the agent reads them (context/quest-text.ts, Quests round 20.11.2026): "## My quests" – one line per open quest
+// Quests as the agent reads them (context/quest-text.ts, Quests round 20.11.2026): "## My topics" – one line per open quest
 // I own, hold a to-do in or gave, without a cap, a time only on the person's to-dos, my next note, then "Other:" –; the
 // quest as it stands (done-when, every owner's open to-dos with their waits, the person's done ones counted, thread lines
 // since my last line there) – also under a reminder's note (FIXREAL 5); the person's lines a turn takes and "## Related
@@ -27,14 +27,14 @@ function setup() {
   return { ...h, s, quest, sign, mine };
 }
 
-test('"## My quests": one line per quest – the person\'s next to-do with its time, mine with the wait, each colleague\'s count, my next note; no time on agent work', () => {
+test('"## My topics": one line per quest – the person\'s next to-do with its time, mine with the wait, each colleague\'s count, my next note; no time on agent work', () => {
   const h = setup();
   h.scheduler.create({ ownerId: 'ag_ida', kind: 'reminder', taskId: h.quest.id, title: 'Look', spec: { at: h.clock.now() + 24 * HOUR }, payload: { note: 'Look at Certum' } });
   const lone = h.tasks.create({ title: 'Answer the bank', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.tasks.create({ title: 'Draft the blog post', assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
   const text = myQuestsSection(h.s, 'ag_ida', 'UTC');
   const lines = text.split('\n');
-  assert.equal(lines[0], '## My quests');
+  assert.equal(lines[0], '## My topics');
   assert.equal(lines[1], `- Windows signing · ${h.quest.id} · person: 1 open (next: Sign on the phone, Sun 18 Oct 11:00) · me: 1 (1 waits, on Felix since Sat 17 Oct) · Felix 2 · next note Sun 18 Oct 09:00`);
   assert.equal(lines[2], 'Other:');
   assert.equal(lines[3], `- ${lone.id} · open since Sat 17 Oct · Answer the bank`);
@@ -42,13 +42,13 @@ test('"## My quests": one line per quest – the person\'s next to-do with its t
   assert.doesNotMatch(text, /Mon 19 Oct/, 'my own to-do\'s time is not printed');
 });
 
-test('"## My quests" has no cap: thirty quests are thirty lines; a quest I gave stands with its owner', () => {
+test('"## My topics" has no cap: thirty quests are thirty lines; a quest I gave stands with its owner', () => {
   const h = setup();
   for (let i = 0; i < 30; i++) h.tasks.create({ kind: 'quest', title: `Quest ${i}`, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   const given = h.tasks.create({ kind: 'quest', title: 'Blog relaunch', assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
   const text = myQuestsSection(h.s, 'ag_ida', 'UTC');
   assert.equal(text.split('\n').filter((line) => line.startsWith('- ')).length, 32);
-  assert.ok(text.includes(`- Blog relaunch · ${given.id} · Felix's · no open to-dos · no next note`), text);
+  assert.ok(text.includes(`- Blog relaunch · ${given.id} · Felix's · no open tasks · no next note`), text);
 });
 
 test('the snapshot\'s done-when ends with one period when it was written with one (real run 20.11.: "…ist abgegeben..")', () => {
@@ -95,8 +95,8 @@ test('the person\'s line a turn takes, and "## Related open work" names the open
 test('FIXREAL 5: a reminder\'s note carries the quest as it stands now – a to-do\'s quest, a quest itself; nothing for a task that is gone', () => {
   const h = setup();
   const onTodo = reminderSnapshot(h.s, h.mine.id, 'ag_ida', 'UTC')!;
-  assert.deepEqual(onTodo.split('\n').slice(0, 3), ['Its quest now:', `Windows signing · ${h.quest.id} – done when Every installer is signed.`, 'Person: 1 open']);
-  assert.deepEqual(onTodo.split('\n'), ['Its quest now:', ...questSnapshot(h.s, h.tasks.get(h.mine.id)!, 'ag_ida', 'UTC')], 'the snapshot as the turn\'s own section shows it');
+  assert.deepEqual(onTodo.split('\n').slice(0, 3), ['Its topic now:', `Windows signing · ${h.quest.id} – done when Every installer is signed.`, 'Person: 1 open']);
+  assert.deepEqual(onTodo.split('\n'), ['Its topic now:', ...questSnapshot(h.s, h.tasks.get(h.mine.id)!, 'ag_ida', 'UTC')], 'the snapshot as the turn\'s own section shows it');
   assert.ok(reminderSnapshot(h.s, h.quest.id, 'ag_ida', 'UTC')!.startsWith(`Now:\nWindows signing · ${h.quest.id} – done when`));
   assert.equal(reminderSnapshot(h.s, 'task_gone00000', 'ag_ida', 'UTC'), undefined);
 });

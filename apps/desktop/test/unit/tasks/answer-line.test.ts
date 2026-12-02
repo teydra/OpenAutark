@@ -80,7 +80,7 @@ test('review fixes: two asks in one message are told apart; a typed secret never
   const wakes = h.wakeRows().filter((row) => row.agent_id === 'ag_konrad');
   assert.equal(wakes.length, 1, 'woken once');
   assert.equal(wakes[0].reason, 'answer');
-  assert.match(String(wakes[0].note), /Reply to my to-do "Heute oder morgen\?":\nMorgen/);
+  assert.match(String(wakes[0].note), /Reply to my task "Heute oder morgen\?":\nMorgen/);
 });
 
 test('a block without a to-do ("todo": false) and a form read as the person\'s line too', () => {

@@ -46,7 +46,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'agents.split': 'split parallel fork worker subtask fan-out pipeline verify ultra', // B-057
   'chat.': 'chat message conversation post channel notes members invite direct dm edit delete archive reply',
   'people.': 'people person colleague employee human staff directory coworker',
-  'tasks.': 'task quest to-do todo work give delegate handoff hand over assign ask person question wait done finish drop status owner thread prepare errand',
+  'tasks.': 'task topic quest to-do todo work give delegate handoff hand over assign ask person question wait done finish drop status owner thread prepare errand',
   'tasks.remind': 'schedule later remind reminder note recurring routine repeat daily weekly timer follow-up look again wait sleep wake calendar not done check-in heartbeat',
   'knowledge.': 'memory recall note fact preference source document skill procedure instructions how-to reference style example wrote person voice tone library open load',
   'memory.': 'memory remember note fact preference pin pinned forget',

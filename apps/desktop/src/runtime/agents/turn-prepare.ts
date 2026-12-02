@@ -251,7 +251,7 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
  * Each note under the one label (note-label.ts) with its own subject: the turn's task (a reminder about a quest or to-do
  * names it), else my schedule for a schedule's note ("my check-in" for my "not done" one). `snapshot` – the task's quest as it stands now – follows the last
  * schedule's note (a reminder's), in the note's own text – buildTurn gives it when this turn's live block leaves the
- * quest's "## Current quest" out (a resumed session whose section did not change; FIXREAL 5), so it comes once.
+ * quest's "## Current topic" out (a resumed session whose section did not change; FIXREAL 5), so it comes once.
  */
 export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title'>, scheduleTitle?: string, snapshot?: string): string[] {
   const id = request.origin?.source.startsWith('schedule:') ? request.origin.source.slice('schedule:'.length) : undefined;

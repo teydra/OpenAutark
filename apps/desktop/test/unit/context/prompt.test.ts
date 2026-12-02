@@ -127,7 +127,7 @@ test('S2: a small-tier and a strong-tier route give the same agent the same stab
   assert.equal(small.stableSections?.map((section) => section.text).join('\n\n'), small.stable, 'the sections joined are the system prompt');
 });
 
-test('live part: time with zone, my chats as stable lines, "## My quests" one line per quest – the person\'s time, none on agent work, my next note', () => {
+test('live part: time with zone, my chats as stable lines, "## My topics" one line per quest – the person\'s time, none on agent work, my next note', () => {
   const f = setup();
   const now = f.clock.now();
   const quest = f.tasks.create({ kind: 'quest', title: 'Launch video', doneWhen: 'A 60 s MP4 exists', assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: 'human' });
@@ -139,9 +139,9 @@ test('live part: time with zone, my chats as stable lines, "## My quests" one li
   assert.ok(volatile.includes('I run on GPT-6.1 Sol · effort high, in Codex.'));
   assert.ok(volatile.includes(`## My chats
 ${f.chat.id} · `), 'my chats as stable lines');
-  assert.ok(volatile.includes(`## My quests
+  assert.ok(volatile.includes(`## My topics
 - Launch video · ${quest.id} · person: 1 open (next: Record the voice-over, Sat 17 Oct 12:00) · me: 1 · next note Sun 18 Oct 11:00`), volatile);
-  assert.ok(volatile.includes('## Current to-do'));
+  assert.ok(volatile.includes('## Current task'));
   assert.ok(!volatile.includes('13:00'), 'no time on my own work');
   assert.ok(!/today|(overdue)/.test(volatile), 'no clock-relative words');
   assert.ok(!/## My tasks|## Given by me|## My schedules/.test(volatile), 'one section for the work');

@@ -54,13 +54,13 @@ export async function addFromSlot(calendar: CalendarServiceImpl, input: Calendar
     if (input.clientId) remember(calendar.recentEvents, `${by}:${input.clientId}`, event.id);
     return { event };
   }
-  if (!isHumanActor(by)) throw new WorkforceError('bad_request', 'An agent gives the person a to-do with a time through its task tools.');
+  if (!isHumanActor(by)) throw new WorkforceError('bad_request', 'An agent gives the person a task with a time through its task tools.');
   const minutes = slot.endAt !== undefined ? Math.max(1, Math.round((slot.endAt - slot.startAt) / MIN)) : undefined;
   const { org, chats, wakes } = s;
   if (!org || !chats || !wakes) throw new WorkforceError('unavailable', 'The Tasks page is not available yet.');
   const { task } = await quickCreate({ ...s, org, chats, wakes }, { text, at: slot.startAt, ...(minutes !== undefined ? { minutes } : {}), ...(input.clientId ? { clientId: input.clientId } : {}) }, by);
   const event = task ? todoRow(task) : undefined;
-  if (!task || !event) throw new WorkforceError('internal', 'The to-do was not made.');
+  if (!task || !event) throw new WorkforceError('internal', 'The task was not made.');
   return { event, task };
 }
 

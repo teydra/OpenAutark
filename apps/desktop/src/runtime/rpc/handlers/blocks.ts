@@ -199,7 +199,7 @@ export function register(table: HandlerTable): void {
   // A mini-app to-do's wf.upload, after the host stored the file (files.uploadChunk).
   table.add('blocks.file', { agent: 'open', params: {
     type: 'object',
-    description: 'registers a stored file (files.uploadChunk) as handed back by block (messageId, blockIndex) – an agent\'s open mini-app to-do (its wf.upload). count and bytes are the block\'s totals (bytes include files it refused for their type or size; it…',
+    description: 'registers a stored file (files.uploadChunk) as handed back by block (messageId, blockIndex) – an agent\'s open mini-app task (its wf.upload). count and bytes are the block\'s totals (bytes include files it refused for their type or size; it…',
     properties: {
       messageId: { type: ['string', 'null'], maxLength: 128 },
       blockIndex: { type: ['integer', 'null'], minimum: 0, maximum: 9999 },

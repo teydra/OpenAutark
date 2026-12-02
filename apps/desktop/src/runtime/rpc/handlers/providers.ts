@@ -234,7 +234,7 @@ export function register(table: HandlerTable): void {
   // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits
   table.add('accounts.setupCredits', { agent: 'accounts', secure: true, params: {
     type: 'object',
-    description: '"Let the AI set it up" – the personal manager\'s to-do for a Claude plan\'s monthly API credits (one open per plan). Only the person.',
+    description: '"Let the AI set it up" – the personal manager\'s task for a Claude plan\'s monthly API credits (one open per plan). Only the person.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {

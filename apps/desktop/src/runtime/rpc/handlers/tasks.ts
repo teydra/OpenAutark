@@ -184,7 +184,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('tasks.update', { agent: 'open', params: {
     type: 'object',
-    description: '`status` \'open\': resume a paused task or reopen a finished one (a to-do of a closed quest only with its quest); `at`/`minutes` its time and `parentId` its quest (null clears).',
+    description: '`status` \'open\': resume a paused task or reopen a finished one (a task of a closed topic only with its topic); `at`/`minutes` its time and `parentId` its topic (null clears).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, rev: { type: ['integer', 'null'], minimum: 0 }, patch: {} },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -207,7 +207,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('tasks.undo', { agent: 'open', params: {
     type: 'object',
-    description: 'Ends a task: done (default; a to-do with a widget is answered) or dropped.',
+    description: 'Ends a task: done (default; a task with a widget is answered) or dropped.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, changeId: { type: ['string', 'null'], maxLength: 40 } },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -283,12 +283,12 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- human to-dos
   table.add('todos.list', { agent: 'open', params: {
     type: 'object',
-    description: 'Human to-dos: open tasks assigned to the human, across all chats.',
+    description: 'The person\'s tasks: open tasks assigned to the human, across all chats.',
     properties: { limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 } },
   } }, (params, ctx) => ctx.services.tasks.todos(optNum(input(params), 'limit', { min: 1, max: 200 }) ?? 50));
   table.add('todos.changeWidget', { agent: 'open', params: {
     type: 'object',
-    description: '"Show as" a widget type; with `repeat` (type \'timer\') the to-do repeats at its time (Repeat › Daily · Weekdays · Weekly).',
+    description: '"Show as" a widget type; with `repeat` (type \'timer\') the task repeats at its time (Repeat › Daily · Weekdays · Weekly).',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
       type: { type: ['string', 'null'], maxLength: 40 },
@@ -301,7 +301,7 @@ export function register(table: HandlerTable): void {
   // Snooze (F03): by to-do id or by the chat block it came from; minutes from now or an exact time.
   table.add('todos.snooze', { agent: 'open', params: {
     type: 'object',
-    description: 'snooze a to-do (by id or its chat block) for `minutes` or until a time (epoch ms).',
+    description: 'snooze a task (by id or its chat block) for `minutes` or until a time (epoch ms).',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
       messageId: { type: ['string', 'null'], maxLength: 128 },
@@ -327,7 +327,7 @@ export function register(table: HandlerTable): void {
   // to-dos the person added.
   table.add('todos.decline', { agent: 'open', params: {
     type: 'object',
-    description: '"Can\'t do this…": the person declines a to-do (dropped with the reason; its author is woken). Not for host approvals.',
+    description: '"Can\'t do this…": the person declines a task (dropped with the reason; its author is woken). Not for host approvals.',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
       reason: { type: ['string', 'null'] },
@@ -343,7 +343,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('todos.remove', { agent: 'open', params: {
     type: 'object',
-    description: 'removes a to-do the person added (agents\' to-dos are declined instead).',
+    description: 'removes a task the person added (agents\' tasks are declined instead).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => {
     removeTodo(ctx.services.tasks, taskOrThrow(ctx.services, id(input(params))).id);

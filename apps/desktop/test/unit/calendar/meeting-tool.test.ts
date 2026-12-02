@@ -139,7 +139,7 @@ test('calendar.meeting refuses: no id, an unknown id, the app\'s own calendar, a
   assert.match((await w.call('calendar.meeting', { action: 'change', title: 'x' })).text, /Give id/);
   assert.equal((await w.call('calendar.meeting', { action: 'cancel', id: 'nope' })).text, 'No calendar entry with this id (calendar.list shows them).');
   for (const action of ['change', 'cancel']) {
-    assert.match((await w.call('calendar.meeting', { action, id: 'cev_local' })).text, /^This entry is in Autark's own calendar: a to-do with a time moves with tasks\.update/, action);
+    assert.match((await w.call('calendar.meeting', { action, id: 'cev_local' })).text, /^This entry is in Autark's own calendar: a task with a time moves with tasks\.update/, action);
     assert.equal((await w.call('calendar.meeting', { action, id: 'cev_link' })).text, 'This calendar is read only (added by link).', action);
     assert.equal((await w.call('calendar.meeting', { action, id: 'cev_other' })).text, "This is someone else's meeting: answer it (action answer).", action);
   }

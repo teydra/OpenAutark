@@ -150,7 +150,7 @@ export class SchedulerImpl implements Scheduler {
     if (error) throw new WorkforceError('bad_request', error);
     // B-054: only a scheduled message posts into a chat; a reminder needs none.
     if (input.kind === 'message' && !input.conversationId) throw new WorkforceError('bad_request', 'A scheduled message is posted in a chat: pass chatId.');
-    if (input.kind === 'reminder' && input.ownerId === HUMAN_ID) throw new WorkforceError('bad_request', 'Reminders belong to agents; the person keeps a time as a to-do (its at).');
+    if (input.kind === 'reminder' && input.ownerId === HUMAN_ID) throw new WorkforceError('bad_request', 'Reminders belong to agents; the person keeps a time as a task (its at).');
     if (input.ownerId !== HUMAN_ID && this.repo.activeCount(input.ownerId) >= this.o.maxAgentSchedules) throw new WorkforceError('conflict', 'Too many active schedules for this agent.');
     const schedule: Schedule = {
       // identity-sync P4: a new schedule's id is this device's next stamp of its owner (runtime/numbers syncedId)

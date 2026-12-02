@@ -94,7 +94,7 @@ export function resolveChat(ctx: ToolContext, chatId: string | undefined, option
 }
 
 /** resolveChat's error for a run in no chat (B-054): what to do instead – chat tools need a chat, work does not. */
-export const NO_CHAT_TEXT = 'This run is in no chat. Pass chatId for a chat tool. To write to someone: a <chat> block into my 1:1 with them (chat.direct finds or opens it). Tasks and to-dos need no chat.';
+export const NO_CHAT_TEXT = 'This run is in no chat. Pass chatId for a chat tool. To write to someone: a <chat> block into my 1:1 with them (chat.direct finds or opens it). Tasks need no chat.';
 
 /**
  * B-054: the chat a task, to-do or routine is started from, if any – a task's origin (rebuild tasks P2: it never enters

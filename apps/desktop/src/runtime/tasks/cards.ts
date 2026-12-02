@@ -143,13 +143,13 @@ export function laterCard(t: TaskServiceImpl, ids: readonly string[], until: num
   return tasks.flatMap((task) => { const view = t.get(task.id); return view ? [view] : []; });
 }
 
-const QUEST_CLOSED = 'Quest closed: ';
+const QUEST_CLOSED = /^(?:Topic|Quest) closed: /; // tasks/quests.ts; "Quest closed: " on rows from before 0.3.29
 
 /** An ask to a person that ended dropped without their word (by an agent, not a quest's close). */
 export function droppedAsk(task: Task, by: string): boolean {
   if (task.status !== 'dropped' || task.kind === 'quest' || task.assigneeKind !== 'human') return false;
   if (isHumanActor(task.createdBy) || isHumanActor(by)) return false; // the person's own to-do, or their own word (a decline says why)
-  if (by === SYSTEM_ID && task.result?.summary.startsWith(QUEST_CLOSED)) return false; // its quest's owner closed the quest
+  if (by === SYSTEM_ID && QUEST_CLOSED.test(task.result?.summary ?? '')) return false; // its quest's owner closed the quest
   return task.result?.answer === undefined;
 }
 
@@ -174,7 +174,7 @@ export function askDropped(t: TaskServiceImpl, task: Task, by: string): void {
     const onQuest = who === questOwner && quest;
     tell(t.s, who, {
       reason: 'child', taskId: onQuest ? quest.id : task.id, key: `asked:${task.id}`,
-      note: who === task.createdBy ? line : line.replace(/^My ask/, 'An ask in my quest'),
+      note: who === task.createdBy ? line : line.replace(/^My ask/, 'An ask in my topic'),
     });
   }
 }

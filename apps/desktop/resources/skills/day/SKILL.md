@@ -24,7 +24,7 @@ is "Only me" – what an agent can do becomes that agent's task (`tasks.update` 
 the task's log, with their Undo for a day.
 
 ## Changing tasks in place
-- `tasks.list` with "person" as who lists their open tasks by quest; with an id it shows one whole with its thread.
+- `tasks.list` with "person" as who lists their open tasks by topic; with an id it shows one whole with its thread.
 - New words: `tasks.update` with title and notes. The title says in a few words what is to be done now, in the person's
   language; the notes say what is to be done now and nothing else.
 - Done, or no longer needed: `tasks.update` with status done or dropped and a result the person takes in at one glance.

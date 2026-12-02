@@ -142,7 +142,7 @@ export const SECTIONS: readonly SectionDef[] = [
       allowed: `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default", or [] (none)`, default: [],
       schema: { maxItems: DECLINED_LOGINS_MAX, items: { type: 'string', minLength: 1, maxLength: DECLINED_LOGIN_CHARS } } },
   ] },
-  { key: 'notifications', title: 'Notifications (to-dos for you, blockers and important messages always arrive)', keys: [
+  { key: 'notifications', title: 'Notifications (tasks for you, blockers and important messages always arrive)', keys: [
     flag('enabled', 'Desktop notifications for replies and finished work (the ones that always arrive are not affected)', true),
     flag('sound', 'A sound with each notification (one for a burst, also while the window has focus)', true),
     flag('computerUse', 'A line at the bottom while an agent uses the screen, mouse or keyboard of this PC, with Watch to open the screen (off: it stays quiet, the screen tab opens from an agent or the chat)', false),

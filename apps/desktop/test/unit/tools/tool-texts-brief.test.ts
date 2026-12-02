@@ -47,8 +47,8 @@ test('tasks: an effort and no model on add and update; at is the person\'s time;
     assert.match(String(prop(name, 'at').description), /^When the person does it, as their own words or their assistant set it; work among agents starts now\./, name); // FIXREAL 1
     assert.ok(!props(name).includes('dueAt'), name);
   }
-  assert.match(String(prop('tasks.add', 'quest').description), /"new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks\.add \{quest: <its id>\}/); // FIXREAL 2
-  assert.match(def('tasks.add').description, /An ask I answer with questions is unfinished: its to-do waits on the person\./); // FIXREAL2 4 (REAL-2: six questions, nothing stored)
+  assert.match(String(prop('tasks.add', 'quest').description), /"new" makes this item itself the topic: its title is the goal, not a step, it holds no time, and its tasks follow with further tasks\.add \{quest: <its id>\}/); // FIXREAL 2
+  assert.match(def('tasks.add').description, /An ask I answer with questions is unfinished: its task waits on the person\./); // FIXREAL2 4 (REAL-2: six questions, nothing stored)
   assert.ok(validate({ title: 'x', model: 'cheap' }, def('tasks.add').inputSchema).length > 0, 'a model is refused');
   for (const key of ['for', 'status', 'waiting', 'result', 'quest', 'after']) assert.ok(props('tasks.update').includes(key), key);
   assert.match(def('tasks.update').description, /the moment it stops being true I change it/);

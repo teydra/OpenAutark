@@ -29,7 +29,7 @@ export const AGENT_TIME = "My work and my colleagues' start now; a time belongs 
 /** The refusal of a time on a person's to-do that neither their words nor their assistant gave (it would ring). */
 export const PERSON_TIME = 'A time on their list comes from their words or their assistant; my suggestion goes into the notes.';
 /** The refusal of a time on a quest. */
-export const QUEST_TIME = 'A quest is a goal and holds no time; I put the time on the to-do it belongs to.';
+export const QUEST_TIME = 'A topic is a goal and holds no time; I put the time on the task it belongs to.';
 /** The refusal of a length on a day without a clock (it would make a slot at 00:00 that rings at midnight). */
 export const DAY_LENGTH = 'A day without a clock has no length; I give a length with a clock time.';
 
@@ -82,13 +82,13 @@ function myOpenWork(ctx: ToolContext): string {
 }
 
 /** The line of a call without an id in a turn about no task of its own (a chat line's turn – turnTask). */
-export const NO_TURN_TASK = 'This turn is about no quest or to-do of its own, so I name one by its id.';
+export const NO_TURN_TASK = 'This turn is about no topic or task of its own, so I name one by its id.';
 
 /** The task an id names; a miss – or no id in a turn about none – names my open work. */
 export function requireTask(ctx: ToolContext, id: string | undefined): TaskView {
   const task = id ? ctx.services.tasks.get(id.trim()) : undefined;
   if (task) return task;
-  throw new WorkforceError('not_found', id ? `No quest or to-do "${id}" for me. ${myOpenWork(ctx)}` : askForId(ctx));
+  throw new WorkforceError('not_found', id ? `No topic or task "${id}" for me. ${myOpenWork(ctx)}` : askForId(ctx));
 }
 
 /** What a call without an id answers in a turn about no task of its own: that line and my open work. */

@@ -99,7 +99,7 @@ change settings rows.
   name or a settings page (General, Models, Voice, Calendar, Secrets, Apps, Skills & memory, Devices, Feedback, About); I check the highlighted row in the tree, then
   `enter`. The page's address (the document's value in the UI tree, where shown) ends in the
   route, which tells me where I am:
-  `#/tasks` (the Tasks page; `#/tasks/<taskId>` opens a task or quest), `#/chat/<chatId>`,
+  `#/tasks` (the Tasks page; `#/tasks/<taskId>` opens a task or topic), `#/chat/<chatId>`,
   `#/team/<agentId>` (an agent's page), `#/team/person/<personId>`,
   `#/settings/<group>` with group `models`, `abilities`, `voice`, `devices` or `advanced`.
 - My own tools come first where they exist (chats, tasks, settings, schedules): they are faster than

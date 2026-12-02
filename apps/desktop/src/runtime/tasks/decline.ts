@@ -64,10 +64,10 @@ export interface DeclineContext {
 /** The person declines the to-do (see the header). */
 export function declineTodo(t: TaskServiceImpl, at: DeclineContext, decline: DeclineAnswer): TaskView {
   const task = at.task;
-  if (!task) throw new WorkforceError('bad_request', 'Only a to-do can be declined.');
+  if (!task) throw new WorkforceError('bad_request', 'Only a task can be declined.');
   if (task.status === 'dropped' && declineOf(task.result?.answer)) return t.views([task])[0]; // a repeated decline
-  if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only to-dos can be declined.');
-  if (isFinished(task.status)) throw new WorkforceError('conflict', 'This to-do is already finished.');
+  if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only the person\'s tasks can be declined.');
+  if (isFinished(task.status)) throw new WorkforceError('conflict', 'This task is already finished.');
   const summary = decline.reason ? `${DECLINED}: ${excerpt(decline.reason, 200)}` : DECLINED;
   const s = t.s;
   s.db.tx(() => {
@@ -94,9 +94,9 @@ function markParent(t: TaskServiceImpl, todo: Task, decline: DeclineAnswer, by: 
 /** Remove: only a to-do the person added; agents' and the host's to-dos are declined instead. */
 export function removeTodo(tasks: Pick<TaskService, 'get' | 'remove'>, id: string): void {
   const task = tasks.get(id);
-  if (!task) throw new WorkforceError('not_found', 'To-do not found.', { details: { taskId: id } });
+  if (!task) throw new WorkforceError('not_found', 'Task not found.', { details: { taskId: id } });
   if (task.assigneeKind !== 'human' || task.createdBy !== HUMAN_ID) {
-    throw new WorkforceError('forbidden', "Only to-dos you added can be removed. Use \"Can't do this…\" for the others.", { details: { taskId: id } });
+    throw new WorkforceError('forbidden', "Only tasks you added can be removed. Use \"Can't do this…\" for the others.", { details: { taskId: id } });
   }
   tasks.remove(id, HUMAN_ID);
 }

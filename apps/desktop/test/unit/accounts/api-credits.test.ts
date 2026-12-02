@@ -89,7 +89,7 @@ test('"Let the AI set it up": one to-do for the personal manager, as the person\
   assert.match(first.task.notes, /credits: true/);
   assert.match(first.task.notes, /Only a step only I can do/);
   // task_52zcqqxn: before every step that cannot be undone – still open? the plan's own account signed in? else stop and ask
-  assert.match(first.task.notes, /Before every step that cannot be undone \("Link organization", creating the key\), check that this to-do is still open \(tasks\.list\) and that claude\.ai and the Console are signed in as plan@example\.invalid\. If the to-do is no longer open or another account is signed in, stop and ask me instead of going on\./);
+  assert.match(first.task.notes, /Before every step that cannot be undone \("Link organization", creating the key\), check that this task is still open \(tasks\.list\) and that claude\.ai and the Console are signed in as plan@example\.invalid\. If the task is no longer open or another account is signed in, stop and ask me instead of going on\./);
   assert.match(first.task.notes, /stored login of plan@example\.invalid .* if no such login is stored, ask me rather than using another account\./);
   assert.equal(setupCredits(h.services, 'acc_c').task.id, first.task.id, 'a second click finds the open one');
   assert.throws(() => setupCredits(h.services, 'acc_x'), /Only a Claude Code plan/);

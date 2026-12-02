@@ -18,7 +18,7 @@
 //   `[[prompt:<text>]]`      → (O8) quotes each line of the stable prompt and the live context
 //                              containing <text> as "prompt → <line>", or says that none does,
 //   "$task" in tool args     → (O8) the turn's current task id (the volatile prompt's
-//                              "## Current quest" / "## Current to-do"), so a scripted handoff can finish it,
+//                              "## Current topic" / "## Current task"), so a scripted handoff can finish it,
 //   `[[structured:{json}]]`  → (X08) with an output schema, that JSON is the structured answer
 //                              (unparsable JSON: { ok: true }, the answer of every other schema
 //                              turn), e.g. a scripted helper answer,
@@ -275,7 +275,7 @@ export function fakeModels(value: string | undefined): EngineModel[] {
 
 const SIZE = /\[\[size:([a-zA-Z0-9_.-]+)\s*(\{[\s\S]*?\})?\]\]/g;
 const PROMPT = /\[\[prompt:([^\]\n]+)\]\]/g;
-const CURRENT_TASK = /(?:^|\n)## Current (?:quest|to-do)\n(\S+)/; // context/quest-text.ts: the heading, then a line that starts with the id
+const CURRENT_TASK = /(?:^|\n)## Current (?:topic|task)\n(\S+)/; // context/quest-text.ts: the heading, then a line that starts with the id
 
 /** `"$task"` (a whole JSON string) → the turn's current task id; unchanged when the turn has none. */
 function withTask(raw: string, input: EngineTurnInput): string {

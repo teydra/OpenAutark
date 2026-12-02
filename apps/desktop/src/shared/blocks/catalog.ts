@@ -125,7 +125,7 @@ export const CATALOG: readonly BlockSpec[] = [
   { type: 'timer', kind: 'ask', tier: 'full', doc: 'Reminder or countdown for the human.',
     signature: 'timer{label,at?|duration?,repeat?:daily|weekdays|weekly}',
     props: { label: { type: 'string', required: true }, at: { type: 'string' }, duration: { type: 'string' },
-      repeat: { type: 'string', values: TODO_REPEATS, doc: 'a preset: its to-do stores it as its schedule at the timer\'s time (rebuild tasks P8, runtime/tasks/timers.ts)' } },
+      repeat: { type: 'string', values: TODO_REPEATS, doc: 'a preset: its task stores it as its schedule at the timer\'s time (rebuild tasks P8, runtime/tasks/timers.ts)' } },
     answer: 'their line "Done" (or "Snoozed", "Missed")' },
   { type: 'record', kind: 'ask', tier: 'lite', doc: 'Recorder; with "script" a teleprompter, with "video" (+ "cues") a voice-over.',
     signature: 'record{mode:audio|video|screen,script?,bullets?,instructions?,maxSeconds?,camera?:front|back|any,video?:path|fileId,cues?:[{text,start,end}]}',

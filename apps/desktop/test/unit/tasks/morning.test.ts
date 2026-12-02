@@ -46,7 +46,7 @@ test('the morning pass wakes an agent with eligible standalone to-dos even witho
   assert.equal(wake.agent_id, 'ag_ida');
   assert.equal(wake.reason, 'schedule');
   const note = String(wake.note);
-  assert.match(note, /^These to-dos of mine have no quest and no next note:/);
+  assert.match(note, /^These tasks of mine have no topic and no next note:/);
   assert.ok(note.includes(`Review draft · ${open.id} · open since`));
   assert.match(note, /Wait for courier .* · waits on .*Courier must deliver the proofs/);
   assert.match(note, /Get an answer .* · waits on .*Person must choose a format/);
@@ -67,8 +67,8 @@ test('the morning pass puts quests and standalone to-dos in separate blocks of o
   h.clock.set(h.seven + 60_000);
   assert.equal(h.morning.run(), 1);
   assert.equal(h.wakeRows().length, 1);
-  const [quests, todos] = String(h.wakeRows()[0].note).split('\n\nThese to-dos of mine have no quest and no next note:\n\n');
-  assert.match(quests, /^These quests of mine have no next note:/);
+  const [quests, todos] = String(h.wakeRows()[0].note).split('\n\nThese tasks of mine have no topic and no next note:\n\n');
+  assert.match(quests, /^These topics of mine have no next note:/);
   assert.ok(quests.includes(quest.id));
   assert.ok(quests.includes(child.id));
   assert.ok(!quests.includes(loose.id));

@@ -43,7 +43,7 @@ function chosen(ctx: ToolContext, args: SignInArgs): Account | undefined {
 
 const signIn = defineTool<SignInArgs>({
   name: 'accounts.sign_in',
-  description: "Starts the official sign-in of a signed-out model account on this PC. It opens in this PC's browser, where I finish it with screen tools; a password or code becomes a to-do for the person.",
+  description: "Starts the official sign-in of a signed-out model account on this PC. It opens in this PC's browser, where I finish it with screen tools; a password or code becomes a task for the person.",
   inputSchema: {
     type: 'object',
     properties: { accountId: { type: 'string', minLength: 1, maxLength: 80, description: 'Default the one that needs it.' } },
@@ -71,7 +71,7 @@ const signIn = defineTool<SignInArgs>({
     return text([
       `Started the official ${pick.provider} sign-in for ${label(pick)} on this PC.`,
       started.url ? `Sign-in page: ${started.url}` : 'It opens the sign-in page in this PC\'s default browser (or a terminal window for CLIs that sign in there).',
-      'I finish it there with my screen tools or a colleague in browser or computer mode: a stored login from the secrets catalog goes in by its handle, a 2FA code from the authenticator app on the linked phone where allowed; only a step only the person can do becomes a prepared to-do for them, with what I already tried.',
+      'I finish it there with my screen tools or a colleague in browser or computer mode: a stored login from the secrets catalog goes in by its handle, a 2FA code from the authenticator app on the linked phone where allowed; only a step only the person can do becomes a prepared task for them, with what I already tried.',
       'The account is checked automatically when the sign-in ends (within 5 minutes); its sign-in task closes itself once it works.',
     ].join('\n'));
   },

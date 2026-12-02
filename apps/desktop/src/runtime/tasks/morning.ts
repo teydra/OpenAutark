@@ -76,8 +76,8 @@ export class MorningPass {
         return snapshots.length ? [heading, ...snapshots].join('\n') : '';
       };
       const note = [
-        snapshotBlock('These quests of mine have no next note:', quests),
-        snapshotBlock('These to-dos of mine have no quest and no next note:', todos),
+        snapshotBlock('These topics of mine have no next note:', quests),
+        snapshotBlock('These tasks of mine have no topic and no next note:', todos),
       ].filter(Boolean).join('\n\n');
       if (!note) continue;
       this.s.wakes.wake({ agentId: agent.id, reason: 'schedule', note, coalesceKey: 'morning', dueAt: now });

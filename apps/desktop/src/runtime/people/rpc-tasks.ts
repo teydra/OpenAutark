@@ -162,7 +162,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     const owned = task.assigneeKind === 'human' && task.assigneeId === person.id;
     const ceo = person.role === 'ceo'; // F13: like the owner – done for anything but another human's to-do
     if (status === 'done' ? !(owned || (ceo && task.assigneeKind !== 'human')) : !(ceo || mayChange(person.id, task))) {
-      throw new WorkforceError('forbidden', 'Only your own to-dos and tasks can be finished here.', { details: { taskId: task.id } });
+      throw new WorkforceError('forbidden', 'Only your own tasks can be finished here.', { details: { taskId: task.id } });
     }
     capJson('answer', o.answer, 256 * 1024);
     const note = optText(o, 'note', { max: 2000, multiline: true });
@@ -183,7 +183,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     const o = input(params);
     onlyKeys(o, ['id', 'reason', 'clientId']);
     const task = readable(ctx, person, id(o));
-    if (task.assigneeId !== person.id || !task.widget) throw new WorkforceError('forbidden', 'Only your own to-dos can be declined.', { details: { taskId: task.id } });
+    if (task.assigneeId !== person.id || !task.widget) throw new WorkforceError('forbidden', 'Only your own tasks can be declined.', { details: { taskId: task.id } });
     const reason = optText(o, 'reason', { max: MAX_DECLINE_REASON, allowEmpty: true });
     const view = ctx.services.tasks.answer({ taskId: task.id, answer: declineAnswer(reason), by: person.id, clientId: optText(o, 'clientId', { max: 100 }), decline: true });
     return viewTaskFor(ctx.services, person.id, view ?? readable(ctx, person, task.id));

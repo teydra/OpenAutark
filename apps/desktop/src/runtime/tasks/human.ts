@@ -131,7 +131,7 @@ export class HumanTodos {
     const s = this.t.s;
     let task: Task | undefined = input.taskId ? this.t.repo.get(input.taskId) : undefined;
     if (!task && input.messageId && input.blockIndex !== undefined) task = blockTodo(s, input.messageId, input.blockIndex);
-    if (input.taskId && !task) throw new WorkforceError('not_found', 'To-do not found.', { details: { taskId: input.taskId } });
+    if (input.taskId && !task) throw new WorkforceError('not_found', 'Task not found.', { details: { taskId: input.taskId } });
     if (!task && !input.messageId) throw new WorkforceError('bad_request', 'An answer needs a taskId or a messageId.');
     if (task?.status === 'done' && task.result?.answer !== undefined) return this.t.views([task])[0]; // double answer
     const approval = task ? approvalIdOf(s.db, task.id) : undefined; // a security request: its answer goes to the service, no chat line
@@ -208,11 +208,11 @@ export class HumanTodos {
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView {
     const s = this.t.s;
     const found = typeof ref === 'string' ? this.t.repo.get(ref) : blockTodo(s, ref.messageId, ref.blockIndex);
-    if (!found) throw new WorkforceError('not_found', 'To-do not found.');
+    if (!found) throw new WorkforceError('not_found', 'Task not found.');
     const task = found;
     const id = task.id;
-    if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only to-dos can be snoozed.');
-    if (isFinished(task.status)) throw new WorkforceError('conflict', 'This to-do is already finished.');
+    if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only the person\'s tasks can be snoozed.');
+    if (isFinished(task.status)) throw new WorkforceError('conflict', 'This task is already finished.');
     const now = s.clock.now();
     if (!Number.isFinite(until) || until < now + 60_000 || until > now + 30 * DAY_MS) throw new WorkforceError('bad_request', 'Snooze for at least a minute and at most 30 days.');
     return this.t.update(id, { at: until }, HUMAN_ID);
@@ -221,7 +221,7 @@ export class HumanTodos {
   /** "Stop repeating": the repeating timer ends and the to-do is done. */
   stopRepeating(id: string, by: string): TaskView {
     const task = this.t.require(id);
-    if (task.assigneeKind !== 'human' || !repeats(task.widget)) throw new WorkforceError('bad_request', 'This to-do does not repeat.');
+    if (task.assigneeKind !== 'human' || !repeats(task.widget)) throw new WorkforceError('bad_request', 'This task does not repeat.');
     const { repeat: _ended, ...widget } = task.widget!;
     this.t.mutate(id, (draft) => { draft.widget = widget as UiBlock; });
     return this.t.finish(id, { status: 'done', summary: 'Stopped repeating', evidence: [{ kind: 'note', label: 'Stopped repeating' }] }, by);
@@ -232,8 +232,8 @@ export class HumanTodos {
    *  as its schedule (prepareWidget, one repeat form – P8). */
   changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView {
     const task = this.t.require(id);
-    if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only human to-dos have a widget.');
-    if (appWidgetOf(task.widget)) throw new WorkforceError('bad_request', 'A mini-app to-do keeps its mini-app.');
+    if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only the person\'s tasks have a widget.');
+    if (appWidgetOf(task.widget)) throw new WorkforceError('bad_request', 'A mini-app task keeps its mini-app.');
     if (repeat && type !== 'timer') throw new WorkforceError('bad_request', 'Only a timer repeats.', { details: { type } });
     let block: UiBlock;
     try { block = widgetOfType(type, task.title, task.widget); } catch {

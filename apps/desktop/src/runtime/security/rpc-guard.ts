@@ -71,7 +71,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   const agentId = ctx.scope.agentId;
   const p = params && typeof params === 'object' && !Array.isArray(params) ? params as Record<string, unknown> : {};
   if (method === 'companies.tool') return companyTool(ctx);
-  if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This to-do is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);
+  if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This task is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);
   const need = resolveNeed(declared, p, agentId);
   if (need.kind === 'open') return;
   const taken = agentId ? takenTurnLine(ctx.services, agentId) : undefined; // task_52zcqqxn: no outside step after its task was taken

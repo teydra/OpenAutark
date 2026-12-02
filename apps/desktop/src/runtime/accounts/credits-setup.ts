@@ -37,10 +37,10 @@ export function setupNotes(account: { id: string; label: string; plan?: string; 
     monthly
       ? 'At claude.ai › Settings › Billing › API credits, "Link organization" links a Console organization (once; a change goes through Anthropic support). In that organization at platform.claude.com › API keys, create a key named "Autark".'
       : 'At platform.claude.com › API keys, create a key named "Autark".',
-    `Before every step that cannot be undone ${steps}, check that this to-do is still open (tasks.list) and that claude.ai and the Console are signed in as ${who}. If the to-do is no longer open or another account is signed in, stop and ask me instead of going on.`,
+    `Before every step that cannot be undone ${steps}, check that this task is still open (tasks.list) and that claude.ai and the Console are signed in as ${who}. If the task is no longer open or another account is signed in, stop and ask me instead of going on.`,
     `Store the key straight from the page into the secrets catalog with browser.save_secret, so its value never appears in plain text. Sign in with the stored login of ${who} and the 2FA code from the authenticator app on my phone; if no such login is stored, ask me rather than using another account.`,
     `Then add it: accounts.add {provider: "anthropic", label: "${keyName}", apiKey: "secret://<its id>"}${monthly ? ', and switch on its plan credits (accounts.update {credits: true})' : ''}.`,
-    'Only a step only I can do becomes a short to-do for me, with what you already tried.',
+    'Only a step only I can do becomes a short task for me, with what you already tried.',
   ].join('\n');
 }
 

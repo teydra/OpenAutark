@@ -128,6 +128,6 @@ test('a part\'s thread from before one log stays as its earlier lines: nothing i
     agent: h.org.get('ag_max')!, runId: 'run_max', mode: 'general', services: h.s, signal: new AbortController().signal, status: () => {},
   } as ToolContext);
   const text = String((listed.content[0] as { text?: string }).text);
-  assert.match(text, new RegExp(`Thread of its quest ${h.job.id} \\(<chat to="${h.sign.id}"> writes there\\):`));
+  assert.match(text, new RegExp(`Thread of its topic ${h.job.id} \\(<chat to="${h.sign.id}"> writes there\\):`));
   assert.match(text, /Earlier lines \(its own thread before one log\):[\s\S]*Started on the signing script\./);
 });

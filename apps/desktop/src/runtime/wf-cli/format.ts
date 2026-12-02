@@ -162,7 +162,7 @@ export function formatTasks(tasks: readonly TaskView[], name: NameOf, now: numbe
   return tasks.map((task) => {
     const parts = [`${task.status.padEnd(width)}  ${task.title}`, assignee(task, name)];
     if (task.conversationTitle) parts.push(task.conversationTitle);
-    if (task.progress.total) parts.push(`${task.progress.done}/${task.progress.total} to-dos`);
+    if (task.progress.total) parts.push(`${task.progress.done}/${task.progress.total} tasks`);
     if (task.running) parts.push('running');
     if (task.at) parts.push(`at ${clock(task.at, now)}`);
     parts.push(task.id);
