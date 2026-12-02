@@ -14,7 +14,8 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { Logger, Paths, RuntimeServices } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { Bus } from '../bus.ts';
-import { openDatabase, upgradePending } from '../db/upgrade.ts';
+import { migrateLegacySecurity } from '../settings/legacy-security.ts';
+import { openDatabase, UpgradeError, upgradePending } from '../db/upgrade.ts';
 import { systemClock } from '../system/clock.ts';
 import { databasePath, enginePromptDir } from '../system/paths.ts';
 import { Supervisor } from '../system/supervisor.ts';
@@ -154,6 +155,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     db.close();
     throw error;
   });
+  // The old profile keys have to be consumed before SettingsStore loads (and can rewrite) its file.
+  try { migrateLegacySecurity(paths.data, paths.resources, log); } catch (error) {
+    db.close();
+    throw new UpgradeError('migration_failed', 'The old security settings could not be moved. Check that the data folder is writable and try again.', { cause: error });
+  }
   const bus = new Bus((error, event) => log.warn('bus listener failed', { event, error: String(error) }));
 
   // The shared record every module sees. Filled below; getters read it lazily.

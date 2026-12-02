@@ -1,10 +1,10 @@
 // The baseline (db/migrations/113-baseline.ts, round Schlank 26.11.2026): it is pinned to the schema the old chain
 // 001–113 left behind (the fingerprint was proved once against that chain, with every table's columns, keys, indexes and
-// rows); a new database takes it and every migration above it once; data below it (written before 0.3.18) is refused by
+// rows); a new database takes it and every migration above it once; data below the supported floor (written before 0.3.9) is refused by
 // the start path without a copy, and by migrate() too – with the release that updates it and where to get it; so is a
 // first start in "Autark" while the old name's folder still holds the data (no empty database is made there); the
 // streaming rows' index serves its reads; the split tables keep their keys; a table rebuild step (foreignKeysOff, through
-// migrate()'s `more` since no listed step is one) that leaves a broken reference rolls back and turns foreign keys on again.
+// migrate()'s `more` with a deliberately broken step) that leaves a broken reference rolls back and turns foreign keys on again.
 // Owns: these checks. Never: the steps above 113 (their own tests).
 
 import { test } from 'node:test';
@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
-import { BASELINE, migrate, OLD_CHAIN_RELEASE, OLD_FOLDER, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
+import { BASELINE, MIN_UPGRADE_SCHEMA, migrate, OLD_CHAIN_RELEASE, OLD_FOLDER, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
 import { isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 
 const T = 1_700_000_000_000;
@@ -48,27 +48,27 @@ test('a new database takes the baseline and every migration above it, once', () 
 /** The refusal's text for data at `schema`: the release that updates it and where it is. */
 const refusal = (at: number) => new RegExp(`This data is from an older Autark \\(schema ${at}\\)\\. Install Autark ${OLD_CHAIN_RELEASE.replace(/\./g, '\\.')} first \\(https://github\\.com/teydra/OpenAutark/releases/tag/v${OLD_CHAIN_RELEASE.replace(/\./g, '\\.')}\\) and start it once`);
 
-test('data from before 0.3.18 (below the baseline) is refused with the release that updates it; nothing is copied or changed; from there on it updates', (t) => {
+test('data from before 0.3.9 is refused with the release that updates it; nothing is copied or changed; from there on it updates', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-baseline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   assert.equal(BASELINE, 113);
   assert.equal(OLD_CHAIN_RELEASE, '0.3.20');
   const file = path.join(dir, 'workforce.db');
   const old = new Db(file);
-  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '110');
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '102');
             CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO agents VALUES ('ag_1', 'Mira');`);
-  const text = refusal(110);
+  const text = refusal(MIN_UPGRADE_SCHEMA - 1);
   assert.throws(() => migrate(old), text);
-  assert.equal(schema(old), 110);
+  assert.equal(schema(old), MIN_UPGRADE_SCHEMA - 1);
   old.close();
 
   assert.equal(upgradePending(file), false, 'no update notice for data this version refuses');
   assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.3.21' }),
-    (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed' && error.dataSchema === 110 && text.test(error.message));
+    (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed' && error.dataSchema === MIN_UPGRADE_SCHEMA - 1 && text.test(error.message));
   assert.deepEqual(listUpgradeBackups(dir), [], 'no pre-update copy');
   const again = new Db(file);
   try {
-    assert.equal(storedSchema(again), 110);
+    assert.equal(storedSchema(again), MIN_UPGRADE_SCHEMA - 1);
     assert.equal(again.get<{ name: string }>(`SELECT name FROM agents WHERE id = 'ag_1'`)?.name, 'Mira');
     assert.equal(again.get(`SELECT 1 AS hit FROM sqlite_master WHERE name = 'conversations'`), undefined, 'not migrated');
   } finally { again.close(); }
@@ -78,7 +78,7 @@ test('data from before 0.3.18 (below the baseline) is refused with the release t
   migrate(at, { until: BASELINE });
   at.run(`INSERT INTO kv (ns, key, value, updated_at) VALUES ('system', 'version', '"0.3.18"', ?)`, [T]);
   at.close();
-  assert.equal(upgradePending(ok), BASELINE < SCHEMA_VERSION, 'data from 0.3.18 on updates');
+  assert.equal(upgradePending(ok), BASELINE < SCHEMA_VERSION, 'data at the compact baseline updates');
   const opened = openDatabase({ file: ok, dataDir: dir, version: '0.3.21' });
   try { assert.equal(storedSchema(opened), SCHEMA_VERSION); } finally { opened.close(); }
 });

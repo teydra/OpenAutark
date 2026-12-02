@@ -219,15 +219,15 @@ vector_chunks (the vectors, §5.3), context_items (the transcript's items, §5.5
 people, media (+FTS), files, bridges, split_groups and splits, calendar_events and calendar_sources, spend, kv.
 A message's `meta` carries the values every device renders (B-075): `live` while a run's row streams, `ms` and `lines`
 on its finished answer (§4.2), `call` on a call's own row and on each line said in it (§9).
-Migrations (round Schlank 26.11.2026, `db/migrate.ts`): the list starts at the **baseline** `113-baseline.ts` – the
-schema the old chain 001–113 left (the old chain against the baseline gave the same `sqlite_master`, column, key and
-index lists and rows at 113 and, with `114`, at 114; its fingerprint is pinned in `test/unit/db/baseline.test.ts`) in
-one step for a new database –, then `114…`, only ever appended. Data below the baseline (written before Autark 0.3.18)
-is refused before anything is copied or changed (`db/upgrade.ts`; the repair screen shows `olderData`: "Install Autark
-0.3.20 first … then this version opens it", with the release link `OLD_CHAIN_URL`) – the old chain and the one-time
-conversions up to 0.3.18 live in that release, not here; a first start in "Autark" while the old name's folder still
-holds the data is refused the same way (`olderFolder`: install 0.3.14, which moves the folder, then 0.3.20) and makes no
-empty database, because 0.3.14 moves that folder only while "Autark" holds no database. The baseline keeps the table `settings` and the columns
+Migrations (`db/migrate.ts`): a new database starts at the **baseline** `113-baseline.ts` – the
+schema the old chain 001–113 left (fingerprint pinned in `test/unit/db/baseline.test.ts`). Existing data from
+Autark 0.3.9 (schema 103) through 112 takes the original 0.3.20 steps to 113 instead
+(`db/legacy-migrations.ts`); both paths then run `114…`. Before the settings store opens, old profile security
+rules go into the security settings and their topic files (`settings/legacy-security.ts`). Data below 103 is
+refused before migration or backup (`db/upgrade.ts`); the repair screen points to the intermediary 0.3.20 for
+the older schema chain (`olderData`). A first start in "Autark" while the old product-name folder still holds the
+data is refused the same way (`olderFolder`) and makes no empty database: 0.3.14 moves that folder only while
+"Autark" holds no database. The baseline keeps the table `settings` and the columns
 `agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
 `embedding_profile` that nothing reads, so a new and an updated database have one shape; dropping them is a step of
 its own. Before migrating older data one pre-update copy is made (`VACUUM INTO`). Repositories live next to their service

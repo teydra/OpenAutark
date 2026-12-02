@@ -1,7 +1,7 @@
 // Migration 113, the baseline (round Schlank 26.11.2026): the schema a new install had after the chain 001–113 of
 // 0.3.2 … 0.3.18 – every table, index, trigger and FTS5 table in sqlite_master's own words and in its order (FTS5 and
 // AUTOINCREMENT make their own tables), plus the one row of context_seq. test/unit/db/baseline.test.ts pins it. Data
-// written before 0.3.18 is not updated here (db/migrate.ts olderData).
+// below 113 takes the incremental legacy chain in db/legacy-migrations.ts instead.
 // Kept although nothing reads them, so that a new and an updated database have one shape (dropping them is a step of
 // its own): the table settings; agents.budget, variant, based_on; secrets and secret_groups agents, domains;
 // knowledge.embedding, embedding_profile.

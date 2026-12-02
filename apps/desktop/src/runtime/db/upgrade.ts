@@ -6,7 +6,7 @@
 // renamed, only with enough free disk space) and then migrates; a finished migration stamps the
 // copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
 // Pruning keeps the newest KEEP_BACKUPS copies and always the newest clean (not partial) one – the
-// real rollback point a released version can open. Data older than this version updates (migrate.ts BASELINE) is
+// real rollback point a released version can open. Data older than this version updates (migrate.ts MIN_UPGRADE_SCHEMA) is
 // refused before any copy, with the release that updates it and where to get it (olderData); so is a first start in "Autark"
 // while the folder of the old name still holds the data (it never moved – olderFolder): no empty database is made here,
 // because the release that moves that folder leaves it where it is once "Autark" holds a database.
@@ -23,7 +23,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
 import type { Logger } from '../contracts.ts';
 import { Db } from './database.ts';
-import { BASELINE, migrate, OLD_FOLDER, olderData, olderFolder, SCHEMA_VERSION } from './migrate.ts';
+import { MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, olderFolder, SCHEMA_VERSION } from './migrate.ts';
 
 export type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';
 
@@ -113,7 +113,7 @@ export function openDatabase(options: OpenOptions): Db {
     closeQuietly(db);
     throw new UpgradeError('schema_newer', `The data was saved by a newer version of Autark (schema ${from}; this version knows ${SCHEMA_VERSION}).`, { dataSchema: from });
   }
-  if (from > 0 && from < BASELINE) { // older than this version updates: the release that updates it comes first, nothing is copied or changed here
+  if (from > 0 && from < MIN_UPGRADE_SCHEMA) { // older than this version updates: the release that updates it comes first, nothing is copied or changed here
     closeQuietly(db);
     throw new UpgradeError('migration_failed', olderData(from), { dataSchema: from });
   }
@@ -147,7 +147,7 @@ export function upgradePending(file: string): boolean {
     raw = new DatabaseSync(file, { readOnly: true });
     const row = raw.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value?: string } | undefined;
     const schema = Number(row?.value ?? 0);
-    return schema >= BASELINE && schema < SCHEMA_VERSION;
+    return schema >= MIN_UPGRADE_SCHEMA && schema < SCHEMA_VERSION;
   } catch {
     return false;
   } finally {

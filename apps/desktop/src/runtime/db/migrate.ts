@@ -1,10 +1,8 @@
 // Schema migrations: ordered, forward-only, each in its own transaction.
-// The list starts at the baseline (113, round Schlank 26.11.2026): a new database gets the schema the chain 001–113 left
-// behind in one step, then the migrations above it. Data below the baseline (written before 0.3.18) is refused with the
-// release that updates it and where to get it (olderData): that release carries the old chain and the one-time
-// conversions of the rounds up to 0.3.18 – the data updates there first and then here. db/upgrade.ts refuses it before
-// anything is copied or changed; migrate() refuses it too, since no step of its list fits. Data still in the folder of
-// the product's old name gets the release that moves it (olderFolder), before an empty database here would bar that move.
+// A new database starts at the 113 baseline. Existing databases from 0.3.9 (103)
+// through 112 take the original incremental steps to 113 instead; both paths then
+// run the same newer migrations. db/upgrade.ts backs up the old database before
+// any migration and refuses anything below the supported floor or in the old folder.
 // An entry is SQL, or a `run(db)` step for one that must read the schema first.
 // `foreignKeysOff` (B-054): a table rebuild runs with foreign keys OFF – the pragma is a no-op inside a transaction, so it
 // is set before it – and must leave no new foreign_key_check row.
@@ -12,6 +10,7 @@
 // imports or one-time conversions of rows (bridges, runtime/bridge/*).
 
 import type { Db } from './database.ts';
+import { LEGACY_MIGRATIONS } from './legacy-migrations.ts';
 import { sql as baseline } from './migrations/113-baseline.ts';
 import { sql as managedPaths } from './migrations/114-managed-paths.ts';
 import { sql as splitPick } from './migrations/115-split-pick.ts';
@@ -43,15 +42,17 @@ export interface Migration {
   foreignKeysOff?: boolean;
 }
 
-/** The baseline's version: the first step of the list (a new database starts here) and the oldest data this app updates (see the header). */
+/** The compact baseline used only for a fresh database. */
 export const BASELINE = 113;
-/** The release that updates data from any older schema (it carries the chain 001–114 and the one-time conversions up to 0.3.18). */
+/** Schema of v0.3.9, the oldest data this app upgrades directly. */
+export const MIN_UPGRADE_SCHEMA = 103;
+/** The release that updates data from the previous baseline (91) and newer schemas up to 114. */
 export const OLD_CHAIN_RELEASE = '0.3.20';
 /** Where a release is (the releases the updater reads, main/updates/release.ts RELEASE_URL). */
 const releaseUrl = (version: string): string => `https://github.com/teydra/OpenAutark/releases/tag/v${version}`;
 export const OLD_CHAIN_URL = releaseUrl(OLD_CHAIN_RELEASE);
 
-/** Why data below the baseline is not updated here, and what updates it. */
+/** Why data below the supported floor is not updated here, and what updates it. */
 export function olderData(schema: number): string {
   return `This data is from an older Autark (schema ${schema}). Install Autark ${OLD_CHAIN_RELEASE} first (${OLD_CHAIN_URL}) and start it once – it updates the data – then this version opens it.`;
 }
@@ -66,8 +67,8 @@ export function olderFolder(): string {
   return `Your data is still in the folder of the old name "${OLD_FOLDER}". Install Autark ${FOLDER_RELEASE} first (${releaseUrl(FOLDER_RELEASE)}) and start it once – it moves the data – then Autark ${OLD_CHAIN_RELEASE} the same way; then this version opens it.`;
 }
 
-const MIGRATIONS: Migration[] = [
-  { version: BASELINE, name: 'baseline', sql: baseline }, // Schlank 26.11.2026: the schema of 001–113 in one step (migrations/113-baseline.ts)
+const FRESH: Migration = { version: BASELINE, name: 'baseline', sql: baseline };
+const AFTER_BASELINE: Migration[] = [
   { version: 114, name: 'managed-paths', sql: managedPaths }, // 0.3.19 masked engine shell: managed_paths (where Autark left a native session, this PC only), catalog_epoch
   { version: 115, name: 'split-pick', sql: splitPick }, // 29.11.2026: splits.pick – what a fork part's copy of the record starts without
   { version: 116, name: 'calendar-meeting', sql: calendarMeeting }, // 29.11.2026 every kind of calendar: calendar_events.meeting (place, join link, people, the person's answer)
@@ -83,11 +84,11 @@ const MIGRATIONS: Migration[] = [
   { version: 127, name: 'one-company', sql: oneCompanyColumns, run: oneCompany }, // one company 02.12.2026: users.facts (names where the record lives elsewhere), token-only browsers and person phones in the devices list
 ];
 
-export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
+export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;
 
 /**
  * `until` (tests): stop after that version, to build the schema an older app left behind (the baseline at least).
- * `more` (tests): steps after the list – the runner's `run` and `foreignKeysOff` paths have no listed step right now.
+ * `more` (tests): steps after the list, to test the runner.
  */
 export function migrate(db: Db, options: { until?: number; more?: Migration[] } = {}): { from: number; to: number } {
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;');
@@ -96,8 +97,9 @@ export function migrate(db: Db, options: { until?: number; more?: Migration[] } 
   if (from > SCHEMA_VERSION) {
     throw new Error(`Database schema ${from} is newer than this app (${SCHEMA_VERSION}). Update the app.`);
   }
-  if (from > 0 && from < BASELINE) throw new Error(olderData(from));
-  for (const migration of options.more ? [...MIGRATIONS, ...options.more] : MIGRATIONS) {
+  if (from > 0 && from < MIN_UPGRADE_SCHEMA) throw new Error(olderData(from));
+  const prefix = from === 0 ? [FRESH] : from < BASELINE ? LEGACY_MIGRATIONS : [];
+  for (const migration of [...prefix, ...AFTER_BASELINE, ...(options.more ?? [])]) {
     if (migration.version <= from) continue;
     if (options.until !== undefined && migration.version > options.until) break;
     if (migration.foreignKeysOff) withForeignKeysOff(db, () => apply(db, migration));
