@@ -15,6 +15,11 @@
 // PC went offline hides with nothing live to write), and only when something it keeps changed since the last write; a chat's
 // lines a moment after they changed (gathered for WRITE_AFTER_MS) and when the page hides. A phone a PC removed (4403) drops
 // everything and writes nothing.
+// phone-local 02.12.2026 – one store in a phone app: there the chats, their lines, the tasks, the agents and the people are the
+// units of its window (pwa/units.ts), which the page reads (pwa/local-page.ts) – so this copy keeps only what no unit carries
+// (the session, settings, the PC's system info, accounts, drafts, the calendar window): no chat list, no agents, no tasks and no
+// chat lines are written there, the restore at start reads the units into the page (and the rest from the snapshot), and the
+// 4403 handler forgets the units with everything else. A browser outside a phone app keeps its copy as before.
 // Owns: the copy's shapes and their check on reading, applying them to the signals and keeping them current. Never: holds tokens
 // or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files, who works
 // (agent.activity is live only: an offline phone never shows "working" from an old copy), or writes while the shown data is
@@ -37,6 +42,8 @@ import {
 } from '../lib/store.ts';
 import { heldTasks, replaceTasks, taskRows } from '../lib/task-map.ts';
 import { heldDrafts, seedDrafts } from '../chat/composer/draft.ts';
+import { readLocal, readsLocal } from '../lib/local-store.ts';
+import { localPage, type LocalPage } from './local-page.ts';
 import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
 
 /** Bumped when any shape changes: an older record is then not used (and is removed). 5: Einfach-Runde 2 (30.11.2026) – one task
@@ -83,11 +90,12 @@ export interface ChatCopy {
 
 /** What the signals hold now, as a snapshot written at `at`. */
 export function currentCopy(at: number): AppCopy {
+  const local = readsLocal(); // a phone app: its chats, agents and tasks are its units, never copied
   return {
     v: COPY_VERSION, at,
     session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
-    conversations: conversations.peek(), agents: allAgents.peek(),
-    tasks: heldTasks(TASKS_KEEP), accounts: accounts.peek(),
+    conversations: local ? [] : conversations.peek(), agents: local ? [] : allAgents.peek(),
+    tasks: local ? [] : heldTasks(TASKS_KEEP), accounts: accounts.peek(),
     ...heldDrafts(), calendarWindow: calendarWindow.peek(),
   };
 }
@@ -143,9 +151,11 @@ export function applyCopy(copy: AppCopy): boolean {
     session.value = copy.session;
     settings.value = copy.settings;
     systemInfo.value = copy.systemInfo;
-    conversations.value = copy.conversations.map(({ last: _last, ...row }) => row); // a copy of an older shape may carry a line; its lines are the chats'
-    allAgents.value = copy.agents;
-    replaceTasks([copy.tasks], false);
+    if (!readsLocal()) { // a phone app's are its units (pwa/local-page.ts)
+      conversations.value = copy.conversations.map(({ last: _last, ...row }) => row); // a copy of an older shape may carry a line; its lines are the chats'
+      allAgents.value = copy.agents;
+      replaceTasks([copy.tasks], false);
+    }
     accounts.value = copy.accounts;
     seedDrafts(copy); // a draft changed on this page meanwhile stays
     calendarWindow.value = copy.calendarWindow;
@@ -179,7 +189,13 @@ export const idbCopyStore: CopyStore = {
  * At start (main.tsx, before a PC answers): the snapshot and the chats written last come back into the store, never over what is
  * live or a chat's list that has lines. A record of another version is removed. Never throws. Returns what came back.
  */
-export async function restoreDeviceCopy(store: CopyStore = idbCopyStore): Promise<{ app: boolean; chats: number }> {
+export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage()): Promise<{ app: boolean; chats: number }> {
+  if (phone) { // a phone app: the page reads its units – the snapshot brings only the rest
+    readLocal();
+    const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), phone.start().catch(() => 0)]);
+    void store.readChats().then((old) => { for (const [key] of old) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined); }, () => undefined); // a browser's chat copies: the units hold the lines
+    return { app: app ? applyCopy(app) : false, chats };
+  }
   const [app, entries] = await Promise.all([
     store.readApp().then(readAppCopy, () => null),
     store.readChats().catch(() => [] as Array<[string, unknown]>),
@@ -200,6 +216,8 @@ export async function restoreDeviceCopy(store: CopyStore = idbCopyStore): Promis
 export interface KeepOptions {
   store?: CopyStore;
   now?: () => number;
+  /** A phone app's store, forgotten with everything else on 4403. */
+  phone?: LocalPage;
 }
 
 /** Keeps the copy current: the live data's changes are gathered and written when the page goes to the background or the connection
@@ -207,6 +225,8 @@ export interface KeepOptions {
 export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   const store = options.store ?? idbCopyStore;
   const now = options.now ?? Date.now;
+  const phone = 'phone' in options ? options.phone : localPage();
+  const local = readsLocal(); // a phone app: no lists and no chat lines in the copy (they are its units)
   let changed = false;
   const dirty = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -236,13 +256,12 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   };
 
   const stopData = effect(() => {
-    void [session.value, settings.value, systemInfo.value, conversations.value, allAgents.value,
-      taskRows.value, accounts.value, heldDrafts(), calendarWindow.value,
-      loaded.value, cachedAt.value, rpc.status.value];
+    void [session.value, settings.value, systemInfo.value, accounts.value, heldDrafts(), calendarWindow.value, loaded.value, cachedAt.value, rpc.status.value];
+    if (!local) void [conversations.value, allAgents.value, taskRows.value];
     if (fromPc() && rpc.status.peek() === 'open') changed = true;
     else saveApp(); // the connection went: the PC's last data is kept now – a phone put away after that has nothing new to write
   });
-  const stopLines = onListChange((id) => {
+  const stopLines = local ? () => undefined : onListChange((id) => {
     dirty.add(id);
     timer ??= setTimeout(flushChats, WRITE_AFTER_MS);
   });
@@ -252,6 +271,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
     changed = false;
     dirty.clear();
     void store.forget().catch(() => undefined);
+    void phone?.units.forget().catch(() => undefined); // the units of the window too: one store
   });
   const hidden = () => { if (document.visibilityState === 'hidden') leave(); };
   const leave = () => { saveApp(); flushChats(); };

@@ -166,6 +166,7 @@ export function registerMessages(table: HandlerTable): void {
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       beforeSeq: { type: ['integer', 'null'], minimum: 0 },
+      before: { type: ['string', 'null'], maxLength: 128 },
       limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 },
     },
   } }, (params, ctx) => {
@@ -173,7 +174,11 @@ export function registerMessages(table: HandlerTable): void {
     const who = actorOf(ctx);
     const { chat, from } = who.reads(id(o, 'conversationId'));
     const page = pageRule(ctx);
-    return linesBefore(ctx.services, chat.id, optNum(o, 'beforeSeq', { min: 0 }), optNum(o, 'limit', { min: 1, max: page.max }) ?? page.size, page.settled)
+    // phone-local 02.12.2026: a phone that reads its local store names its oldest line by id (its seqs are its own) – this PC's seq of it
+    const before = optId(o, 'before');
+    const at = before === undefined ? undefined : ctx.services.chats.message(before);
+    if (before !== undefined && at?.conversationId !== chat.id) notFound('Line');
+    return linesBefore(ctx.services, chat.id, at ? at.seq : optNum(o, 'beforeSeq', { min: 0 }), optNum(o, 'limit', { min: 1, max: page.max }) ?? page.size, page.settled)
       .filter((message) => message.createdAt >= from).map(who.message);
   });
   addKeysSaved(table, 'messages.send', SEND_PARAMS, (params, ctx) => {

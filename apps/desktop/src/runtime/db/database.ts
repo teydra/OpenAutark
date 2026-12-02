@@ -87,17 +87,13 @@ export class Db {
   }
 }
 
-/** Parses a JSON column; returns `fallback` for null/invalid values. */
-export function json<T>(value: unknown, fallback: T): T {
-  if (typeof value !== 'string' || value === '') return fallback;
-  try { return JSON.parse(value) as T; } catch { return fallback; }
-}
+/** Parses a JSON column; returns `fallback` for null/invalid values (and reads 0/1 as a boolean) – the readers every device uses. */
+export { bool, json } from '../../shared/model/from-row.ts';
 
 /** Serializes a value for a JSON column. */
 export function toJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-/** SQLite has no booleans: 0/1 helpers. */
-export const bool = (value: unknown): boolean => value === 1 || value === 1n || value === true;
+/** SQLite has no booleans: 0/1 for a parameter. */
 export const int = (value: boolean): number => (value ? 1 : 0);

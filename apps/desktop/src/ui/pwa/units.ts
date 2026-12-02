@@ -9,8 +9,10 @@
 // its actions are calls the PC stamps – so it claims nothing (a windowed device forwards only its own entries) and has no
 // lists of its own to give (an empty answer: the PC takes nothing). Lines that fell out of the window go at the next
 // batch (WINDOW_MS); a removed device's page clears everything (device-copy.ts's 4403 handler calls forget()).
-// Seam (P8 ↔ P6): the device lists, chats and tasks of this store are what the page reads once the chat design reads units
-// (device-copy.ts grows into it); today the page still loads them by call and keeps its copy (device-copy.ts).
+// phone-local 02.12.2026: this store is what the page reads – pwa/local-page.ts reads its units into the page's signals at start
+// and applies each change a batch or a pruning makes (onChange: every unit that changed, a removal or a unit that left the window
+// as null), so the page loads no chat, line or task by call and keeps no second copy of them (pwa/device-copy.ts keeps only what
+// no unit carries).
 // Owns: the phone's units, its vector and those four answers. Never: decides what it may have (the sender does), sends a
 // unit, or reads a token.
 
@@ -27,6 +29,8 @@ const UNIT = 'unit:';
 export interface UnitWire { k: string; id: string; v: Stamp; at: number; s: Record<string, unknown> | null; f?: 1; o?: string }
 export interface Held { v: Stamp; at: number; s: Record<string, unknown> | null }
 export type Vector = Record<string, number>;
+/** A unit that changed here: its state now, null when it went (removed, or out of the window). */
+export interface UnitChange { k: string; id: string; s: Record<string, unknown> | null }
 
 /** The key/value store underneath (pwa/idb.ts in the page, a map in tests). */
 export interface UnitBackend {
@@ -58,7 +62,7 @@ function vectorOf(value: unknown): Vector {
 export class PhoneUnits {
   private readonly backend: UnitBackend;
   private readonly now: () => number;
-  private readonly listeners = new Set<(kinds: ReadonlySet<string>) => void>();
+  private readonly listeners = new Set<(changes: readonly UnitChange[]) => void>();
   /** One batch at a time: the vector is read and raised in order. */
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -80,8 +84,8 @@ export class PhoneUnits {
     return out;
   }
 
-  /** Called with the kinds that changed after each batch. */
-  onChange(listener: (kinds: ReadonlySet<string>) => void): () => void {
+  /** Called with the units that changed after each batch or pruning. */
+  onChange(listener: (changes: readonly UnitChange[]) => void): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
@@ -97,7 +101,7 @@ export class PhoneUnits {
       const batch = (params ?? {}) as { units?: unknown; seen?: unknown };
       const units = Array.isArray(batch.units) ? batch.units.slice(0, MAX_UNITS) : [];
       const now = this.now();
-      const changed = new Set<string>();
+      const changed: UnitChange[] = [];
       const failed: Array<{ k: string; id: string; why: string }> = [];
       const lowest = new Map<string, number>(); // a source a unit could not be kept for is not raised past it
       for (const raw of units) {
@@ -106,9 +110,9 @@ export class PhoneUnits {
         try {
           const here = await this.backend.get(key) as Held | undefined;
           if (here && compareVersions(here, raw) >= 0) continue; // the same or a newer version is here
-          if (!inWindow(raw.k, raw.s, now)) { if (here) await this.backend.delete(key); changed.add(raw.k); continue; }
+          if (!inWindow(raw.k, raw.s, now)) { if (here) { await this.backend.delete(key); changed.push({ k: raw.k, id: raw.id, s: null }); } continue; }
           await this.backend.set(key, { v: raw.v, at: raw.at, s: raw.s } satisfies Held);
-          changed.add(raw.k);
+          if (raw.s || here?.s) changed.push({ k: raw.k, id: raw.id, s: raw.s });
         } catch (error) {
           failed.push({ k: raw.k, id: raw.id, why: String((error as Error)?.message ?? error).slice(0, 120) });
           const parts = parseStamp(raw.v);
@@ -124,7 +128,7 @@ export class PhoneUnits {
         if (cap > (seen[source] ?? 0)) { seen[source] = cap; raised = true; }
       }
       if (raised) await this.backend.set(SEEN, seen);
-      if (changed.size) for (const listener of [...this.listeners]) listener(changed);
+      this.tell(changed);
       return { seen, ...(failed.length ? { failed } : {}) };
     });
   }
@@ -133,14 +137,15 @@ export class PhoneUnits {
   prune(): Promise<number> {
     return this.queue(async () => {
       const now = this.now();
-      let gone = 0;
+      const gone: UnitChange[] = [];
       for (const [key, value] of await this.backend.entries(UNIT)) {
         const kind = key.slice(UNIT.length, key.indexOf('/'));
         if (inWindow(kind, (value as Held)?.s ?? null, now)) continue;
         await this.backend.delete(key);
-        gone++;
+        gone.push({ k: kind, id: key.slice(key.indexOf('/') + 1), s: null });
       }
-      return gone;
+      this.tell(gone);
+      return gone.length;
     });
   }
 
@@ -150,6 +155,13 @@ export class PhoneUnits {
       for (const [key] of await this.backend.entries(UNIT)) await this.backend.delete(key);
       await this.backend.delete(SEEN);
     });
+  }
+
+  private tell(changes: UnitChange[]): void {
+    if (!changes.length) return;
+    for (const listener of [...this.listeners]) {
+      try { listener(changes); } catch (error) { console.error('[units] a reader of the changes failed', error); }
+    }
   }
 
   private queue<T>(step: () => Promise<T>): Promise<T> {

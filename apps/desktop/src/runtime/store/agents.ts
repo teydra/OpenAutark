@@ -11,44 +11,14 @@
 // Umzug 21.11.2026: `homes` (migration 113, a JSON list of PC ids, default '[]') reads as Agent.homes – absent when empty.
 // Never: validation, org rules or events (org/service.ts).
 
-import { json, toJson, type Db, type Row } from '../db/database.ts';
+import { toJson, type Db } from '../db/database.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import { compact, nul, opt, optNumber } from './rows.ts';
+import { nul } from './rows.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
-
-function toAgent(row: Row): Agent {
-  return compact({
-    id: String(row.id),
-    name: String(row.name),
-    role: String(row.role ?? ''),
-    avatar: json<Agent['avatar']>(row.avatar, { kind: 'initials', value: '?', color: 0 }),
-    spaceId: opt<string>(row.space_id),
-    managerId: opt<string>(row.person_manager_id) ?? opt<string>(row.manager_id), // F-52: a person, else an agent
-    team: opt<string>(row.team),
-    mode: String(row.mode),
-    skills: json<string[]>(row.skills, []),
-    modelPolicy: json<Agent['modelPolicy']>(row.model_policy, {}),
-    deviceId: opt<string>(row.device_id),
-    homes: homesOf(row.homes),
-    status: row.status === 'paused' ? 'paused' : 'idle',
-    template: opt<string>(row.template),
-    voice: opt<string>(row.voice),
-    createdBy: String(row.created_by),
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
-    archivedAt: optNumber(row.archived_at),
-  });
-}
+import { toAgent } from '../../shared/model/from-row.ts'; // the one reading of a row every device uses
 
 const COLUMNS = `id, name, role, avatar, space_id, manager_id, team, mode, skills, model_policy,
   device_id, status, template, created_by, created_at, updated_at, archived_at, voice, homes`;
-
-/** The stored list of PC ids; undefined when it is empty or unreadable. */
-function homesOf(value: unknown): string[] | undefined {
-  const list = json<unknown>(value, []);
-  const ids = Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
-  return ids.length ? ids : undefined;
-}
 
 export class AgentRepo {
   private readonly db: Db;

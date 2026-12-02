@@ -8,6 +8,9 @@
 // chats and step – into `activity`, the one source for the live bar, the chat list, Team, tasks and the work stop
 // (F10: with the runs of the person's other PCs, each with its deviceId); never with a chat's summary. F25: a start notice
 // saying an update did not install stays until Dismiss.
+// phone-local 02.12.2026: inside a phone app (lib/local-store.ts) a chat, a line, a task and an agent are its local store's – their
+// stored-data events change nothing there (the same change arrives as a unit, pwa/local-page.ts), and only the open chat's topic is
+// held (its notes, files and mentions); what is live only (who works, notices, calls, settings, accounts) still comes as events.
 // Never: fetches big snapshots on every event (only on reconnect, see store.loadAll).
 
 import { effect } from '@preact/signals';
@@ -25,6 +28,7 @@ import { dismissToastsWhere, toastNotification, toastStartNotice } from './toast
 import { wirePeople } from './people.ts';
 import { wireDay } from './day-store.ts';
 import { wireSplits } from '../splits/split-model.ts';
+import { readsLocal } from './local-store.ts';
 
 /** The most chat topics this page holds for the chat list (the PC refuses more than 256 topics per connection). */
 const CHAT_TOPICS = 200;
@@ -82,26 +86,28 @@ export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
   rpc.onOpen(() => { void loadAll(); });
 
-  // chats / messages
-  rpc.on('conversation.upserted', (chat) => { upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
-  rpc.on('conversation.removed', ({ id }) => { removeById(conversations, id); forgetChat(id); });
-  rpc.on('message.created', (message) => putMessage(message, true));
-  rpc.on('message.updated', (message) => putMessage(message));
-  rpc.on('message.removed', ({ id, conversationId }) => dropMessage(conversationId, id));
+  // chats / messages – a phone app's are its local store's (pwa/local-page.ts)
+  const stored = (): boolean => !readsLocal();
+  rpc.on('conversation.upserted', (chat) => { if (stored()) upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
+  rpc.on('conversation.removed', ({ id }) => { if (stored()) { removeById(conversations, id); forgetChat(id); } });
+  rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
+  rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });
+  rpc.on('message.removed', ({ id, conversationId }) => { if (stored()) dropMessage(conversationId, id); });
 
   // tasks
   rpc.on('task.upserted', (task) => {
-    putTask(task); // the window's one task map (task-map.ts): the list, the detail and the chat read it
     if (task.status === 'done' || task.status === 'dropped') dismissToastsWhere((toast) => toast.taskId === task.id); // answered elsewhere (phone, an agent): its toast goes
+    if (!stored()) return;
+    putTask(task); // the window's one task map (task-map.ts): the list, the detail and the chat read it
     const room = conversationMap.peek().get(task.id); // its room arrived before it (a sync batch): it is a task's room now (rebuild tasks P1)
     if (room && !room.task) upsertById(conversations, { ...room, task: true });
   });
-  rpc.on('task.removed', ({ id }) => { dropTask(id); dismissToastsWhere((toast) => toast.taskId === id); });
+  rpc.on('task.removed', ({ id }) => { if (stored()) dropTask(id); dismissToastsWhere((toast) => toast.taskId === id); });
   wireDay(); // B-041: calendar.upserted/removed and the day clock
 
   // org
-  rpc.on('agent.upserted', (agent) => upsertById(allAgents, agent)); // one list: archived or restored is its `archivedAt`
-  rpc.on('agent.removed', ({ id }) => removeById(allAgents, id));
+  rpc.on('agent.upserted', (agent) => { if (stored()) upsertById(allAgents, agent); }); // one list: archived or restored is its `archivedAt`
+  rpc.on('agent.removed', ({ id }) => { if (stored()) removeById(allAgents, id); });
   rpc.on('agent.activity', ({ active }) => { activity.value = active; });
   wirePeople(); // F-52: person.upserted
   wireSplits(); // B-057: split.upserted, and an agent's groups read again when its split runs start or end
@@ -141,7 +147,7 @@ export function wireEvents(): void {
     const open = activeConversationId.value;
     const wanted = new Set<Topic>();
     if (open) wanted.add(`chat:${open}`);
-    const newest = conversations.value.slice().sort((a, b) => (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt));
+    const newest = readsLocal() ? [] : conversations.value.slice().sort((a, b) => (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt)); // a phone app's lines come as units
     for (const chat of newest) {
       if (wanted.size >= CHAT_TOPICS) break;
       wanted.add(`chat:${chat.id}`);

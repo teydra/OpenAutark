@@ -3,41 +3,15 @@
 // linked PCs (read cursors by message id).
 // Never: emits events, wakes agents or decides policy (that is chat/service.ts).
 
-import { bool, int, json, toJson, type Db } from '../db/database.ts';
-import { compact, nul, opt, optNumber } from '../store/rows.ts';
-import type { Conversation, ConversationSettings, Member } from '../../shared/model/chat.ts';
+import { int, json, toJson, type Db } from '../db/database.ts';
+import { compact, nul } from '../store/rows.ts';
+import type { Conversation, Member } from '../../shared/model/chat.ts';
+import { toConversation, toMember } from '../../shared/model/from-row.ts';
 
 type Row = Record<string, unknown>;
 
-export function toConversation(row: Row): Conversation {
-  return {
-    id: String(row.id),
-    title: String(row.title),
-    titleNamed: bool(row.title_named),
-    spaceId: opt<string>(row.space_id),
-    createdBy: String(row.created_by),
-    pinned: bool(row.pinned),
-    settings: json<ConversationSettings>(row.settings, {}),
-    lastMessageAt: optNumber(row.last_message_at),
-    lastSeq: Number(row.last_seq),
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
-    archivedAt: optNumber(row.archived_at),
-  };
-}
-
-export function toMember(row: Row): Member {
-  const member: Member = {
-    conversationId: String(row.conversation_id),
-    memberId: String(row.member_id),
-    kind: String(row.kind) as Member['kind'],
-    role: String(row.role) as Member['role'],
-    readSeq: Number(row.read_seq),
-    joinedAt: Number(row.joined_at),
-  };
-  if (row.left_at !== null && row.left_at !== undefined) member.leftAt = Number(row.left_at);
-  return member;
-}
+/** A row as its model – the one reading every device uses (shared/model/from-row.ts). */
+export { toConversation, toMember };
 
 export class ConversationRepo {
   private readonly db: Db;
