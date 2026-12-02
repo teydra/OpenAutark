@@ -15,6 +15,14 @@ export function newestStoredSeq(list: readonly Message[]): number {
   return 0;
 }
 
+/**
+ * A line's place on a phone that reads its local store (lib/local-store.ts, phone-local 02.12.2026): a PC's seq is that PC's
+ * own (the sync leaves it behind), so there a line's seq is its time – which a run's answer gets again when it ends (B-080),
+ * so it moves to the end as on the PC. One rule for every line that enters a list there: a unit, an action's answer, an
+ * older page – and the read mark is the read line's place (pwa/unit-views.ts).
+ */
+export const placedLocally = (message: Message): Message => (message.seq === message.createdAt ? message : { ...message, seq: message.createdAt });
+
 /** Seq order, lines on their way last (stable among themselves). */
 export const byPlace = (a: Message, b: Message): number => Number(isSending(a)) - Number(isSending(b)) || a.seq - b.seq;
 

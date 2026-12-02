@@ -99,11 +99,13 @@ export interface Methods {
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
   'chats.archive': { params: { id: string }; result: { ok: true } };
   'chats.delete': { params: { id: string }; result: { ok: true } };
-  'chats.markRead': { params: { id: string; seq: number }; result: { ok: true } };
+  /** Up to `seq` – or, from a phone that reads its local store (its seqs are its own), up to the line `messageId` (phone-local 02.12.2026). */
+  'chats.markRead': { params: { id: string; seq?: number; messageId?: string }; result: { ok: true } };
   'chats.search': { params: { text: string; conversationId?: string; limit?: number }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
   'chats.direct': { params: { memberId: string }; result: ConversationSummary }; // B-050 K1: the caller's default 1:1 with memberId (agent, person or the owner), created on first open
   'chats.export': { params: { conversationIds: string[]; dir?: string }; result: { dir: string; chats: number; messages: number; files: number } }; // B-050 K8 (b): chat folders and their files
-  'messages.list': { params: { conversationId: string; beforeSeq?: number; limit?: number }; result: Message[] };
+  /** The newest page, or the one before `beforeSeq` – or, from a phone that reads its local store, before the line `before` (its id). */
+  'messages.list': { params: { conversationId: string; beforeSeq?: number; before?: string; limit?: number }; result: Message[] };
   'messages.send': { params: SendMessageInput; result: Message };
   'messages.edit': { params: { id: string; body: string }; result: Message };
   'messages.delete': { params: { id: string }; result: { ok: true } };

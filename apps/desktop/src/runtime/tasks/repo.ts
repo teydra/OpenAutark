@@ -5,63 +5,17 @@
 // too when it brings none. A row an older PC sends with only a chat reads that chat as its origin (rebuild tasks P2).
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
-import { json, toJson, type Db } from '../db/database.ts';
-import { nul, opt, optNumber } from '../store/rows.ts';
+import { toJson, type Db } from '../db/database.ts';
+import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
-import type { UiBlock } from '../../shared/blocks/catalog.ts';
-import type { Attachment } from '../../shared/model/chat.ts';
-import { isPaused, type Task, type TaskFilter, type TaskLedger, type TaskResult } from '../../shared/model/tasks.ts';
-import { chatOrigin, type Origin } from '../../shared/model/origin.ts';
+import { isPaused, type Task, type TaskFilter } from '../../shared/model/tasks.ts';
+import { toTask } from '../../shared/model/from-row.ts';
 import { readableTasksSql } from '../people/access.ts';
 
 type Row = Record<string, unknown>;
 
-export function toTask(row: Row): Task {
-  const task: Task = {
-    id: String(row.id),
-    kind: row.kind === 'quest' ? 'quest' : 'todo',
-    title: String(row.title),
-    notes: String(row.notes),
-    status: String(row.status) as Task['status'],
-    assigneeKind: String(row.assignee_kind) as Task['assigneeKind'],
-    createdBy: String(row.created_by),
-    priority: Number(row.priority) as Task['priority'],
-    ledger: json<TaskLedger>(row.ledger, {}),
-    sort: Number(row.sort),
-    rev: Number(row.rev),
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
-  };
-  const set = <K extends keyof Task>(key: K, value: Task[K] | undefined) => { if (value !== undefined) task[key] = value; };
-  set('conversationId', opt<string>(row.conversation_id));
-  set('spaceId', opt<string>(row.space_id));
-  set('origin', originOf(row));
-  set('messageId', opt<string>(row.message_id));
-  set('parentId', opt<string>(row.parent_id));
-  set('assigneeId', opt<string>(row.assignee_id));
-  set('at', optNumber(row.at));
-  set('minutes', optNumber(row.minutes));
-  set('doneWhen', opt<string>(row.done_when));
-  set('widget', row.widget === null ? undefined : json<UiBlock | undefined>(row.widget, undefined));
-  set('waitingOn', row.waiting_on === null ? undefined : json<Task['waitingOn']>(row.waiting_on, undefined));
-  set('result', row.result === null ? undefined : json<TaskResult | undefined>(row.result, undefined));
-  set('completedAt', row.completed_at === null || row.completed_at === undefined ? undefined : Number(row.completed_at));
-  set('assignedBy', opt<string>(row.assigned_by));
-  if (Number(row.private) === 1) task.private = true; // 0 = absent (compact rows)
-  const after = json<string[]>(row.depends_on, []);
-  if (after.length) task.dependsOn = after; // [] = absent (compact rows)
-  const files = json<Attachment[]>(row.files, []);
-  if (Array.isArray(files) && files.length) task.files = files; // [] or no column = absent
-  return task;
-}
-
-/** The stored origin (source_label falls back to the source); a row with only its chat (an older PC's) came from that chat. */
-function originOf(row: Row): Origin | undefined {
-  const source = opt<string>(row.source);
-  if (source !== undefined) return { source: String(source), label: String(opt<string>(row.source_label) ?? source) };
-  const chat = opt<string>(row.conversation_id);
-  return chat === undefined ? undefined : chatOrigin(String(chat));
-}
+/** A row as its Task – the one reading every device uses (shared/model/from-row.ts). */
+export { toTask };
 
 /** The own-place columns (migration 082) at insert: space_id, source, source_label. */
 const ownValues = (t: Task) => [nul(t.spaceId), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined)];

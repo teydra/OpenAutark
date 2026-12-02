@@ -1,0 +1,171 @@
+// The page reads only its local store (phone-local 02.12.2026; identity-sync §3.7 and the owner's chat design: "views read only
+// the device's local store"). Inside a phone app the store's units (pwa/units.ts – the window a device of the company syncs to
+// this phone) are read into the page's signals at start – the chats with their summaries, each chat's lines, the tasks, the
+// agents, the people (pwa/unit-views.ts, per kind) – and every change a sync batch or a pruning makes is applied as it comes; a
+// chat's summary is made again when its row, its read mark, its lines or its tasks change. So a reload shows everything without
+// a call, a line that arrived while the page was closed is there, and nothing is kept twice. Lines on their way (the outbox's)
+// stand in the same lists; the PC's row with the same id replaces them when its unit (or the send's answer) comes. A member's
+// phone gets no read marks (they stay on the person's PC): its chats count no unread lines.
+// Owns: reading the store into the signals and keeping them current; a phone app's one store. Never: writes a unit (the PC
+// stamps every action), calls the PC, or runs outside a phone app.
+
+import { batch, effect } from '@preact/signals';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { Message } from '../../shared/model/chat.ts';
+import type { Person } from '../../shared/model/people.ts';
+import type { TaskView } from '../../shared/model/tasks.ts';
+import { activity, allAgents, conversations, removeById, upsertById } from '../lib/store.ts';
+import { dropMessage, forgetChat, messages, onListChange, putMessage, restoreList } from '../lib/chat-lines.ts';
+import { isSending } from '../lib/chat-order.ts';
+import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
+import { takePeople } from '../lib/people.ts';
+import { session } from '../lib/session.ts';
+import { idbUnitBackend, PhoneUnits, type UnitChange } from './units.ts';
+import { PAGE_KINDS, agentOf, chatOf, chatTitleOf, lineOf, marksOf, personOf, taskOf } from './unit-views.ts';
+import { onPhoneLink } from './phone-link.ts';
+
+type Row = Record<string, unknown>;
+
+export class LocalPage {
+  readonly units: PhoneUnits;
+  private readonly chats = new Map<string, Row>();
+  /** Per chat: member → the last line they read (its 'reads' unit). */
+  private readonly marks = new Map<string, Map<string, string>>();
+  private readonly people = new Map<string, Person>();
+  /** A line's chat (a removal names only the line). */
+  private readonly lineChat = new Map<string, string>();
+  /** Chats whose summary is made again at the next flush. */
+  private readonly dirty = new Set<string>();
+  private applying = false;
+  private queued = false;
+  private ready = false;
+  private early: UnitChange[] = [];
+  private readonly stops: Array<() => void> = [];
+  private readonly title = (id: string) => chatTitleOf(this.chats.get(id));
+
+  constructor(units: PhoneUnits) {
+    this.units = units;
+  }
+
+  /** At start: what fell out of the window goes, the rest is read into the signals, and every later change is applied. Returns the chats with lines. */
+  async start(): Promise<number> {
+    this.stops.push(this.units.onChange((changes) => { if (this.ready) this.apply(changes); else this.early.push(...changes); }));
+    await this.units.prune().catch(() => 0);
+    const chats = await this.read().catch((error: unknown) => { console.warn('[local] the store could not be read', error); return 0; }); // its changes still come: the page fills as units arrive
+    this.ready = true;
+    const early = this.early.splice(0);
+    if (early.length) this.apply(early);
+    this.stops.push(onListChange((id) => this.touch(id)));
+    // Who works is live: the running task ids lie over the stored rows (lib/task-map.ts).
+    this.stops.push(effect(() => { runningIds.value = new Set(activity.value.flatMap((run) => (run.taskId ? [run.taskId] : []))); }));
+    // Whose device this is decides whether read marks reach it (a person's phone gets none): every summary again when it is known.
+    this.stops.push(effect(() => { void session.value?.kind; if (this.ready) { for (const id of this.chats.keys()) this.dirty.add(id); this.flush(); } }));
+    return chats;
+  }
+
+  stop(): void {
+    for (const stop of this.stops.splice(0)) stop();
+    runningIds.value = null;
+  }
+
+  /** Every unit the page reads, into the signals at once. */
+  private async read(): Promise<number> {
+    const [people, chats, agents, tasks, lines, reads] = await Promise.all(PAGE_KINDS.map((kind) => this.units.read(kind)));
+    const byChat = new Map<string, Message[]>();
+    for (const unit of lines) {
+      const line = lineOf(unit.s!);
+      this.lineChat.set(line.id, line.conversationId);
+      const list = byChat.get(line.conversationId);
+      if (list) list.push(line); else byChat.set(line.conversationId, [line]);
+    }
+    batch(() => {
+      for (const unit of chats) { this.chats.set(unit.id, unit.s!); this.dirty.add(unit.id); }
+      for (const unit of reads) this.marks.set(unit.id, marksOf(unit.s));
+      for (const unit of people) this.people.set(unit.id, personOf(unit.s!));
+      if (this.people.size) takePeople([...this.people.values()]);
+      allAgents.value = agents.map((unit) => agentOf(unit.s!));
+      putTasks(tasks.map((unit) => taskOf(unit.s!, this.title)));
+      for (const [id, list] of byChat) this.setLines(id, list);
+      this.flush();
+    });
+    return byChat.size;
+  }
+
+  /** A chat's lines from the store: its list as a whole, or line by line into one that holds a PC's rows already. */
+  private setLines(id: string, list: Message[]): void {
+    if (messages.get(id)?.peek().some((line) => !isSending(line))) for (const line of list) putMessage(line, true, false);
+    else restoreList(id, list);
+  }
+
+  /** The changes of a batch or a pruning, into the signals. */
+  apply(changes: readonly UnitChange[]): void {
+    this.applying = true;
+    try {
+      batch(() => {
+        let people = false;
+        const put: TaskView[] = [];
+        for (const { k, id, s } of changes) {
+          if (k === 'messages') {
+            if (s) { const line = lineOf(s); this.lineChat.set(id, line.conversationId); putMessage(line, true, false); } // the chat's summary follows (touch)
+            else { const chat = this.lineChat.get(id); this.lineChat.delete(id); if (chat) dropMessage(chat, id); }
+          } else if (k === 'conversations') {
+            if (s) { this.chats.set(id, s); this.dirty.add(id); }
+            else { this.chats.delete(id); this.marks.delete(id); removeById(conversations, id); forgetChat(id); }
+          } else if (k === 'reads') {
+            this.marks.set(id, marksOf(s));
+            this.dirty.add(id);
+          } else if (k === 'tasks') {
+            const before = taskViews.peek().get(id)?.conversationId;
+            if (before) this.dirty.add(before);
+            if (this.chats.has(id)) this.dirty.add(id); // a task's room
+            if (s) { const view = taskOf(s, this.title); put.push(view); if (view.conversationId) this.dirty.add(view.conversationId); } else dropTask(id);
+          } else if (k === 'agents') {
+            if (s) upsertById(allAgents, agentOf(s)); else removeById(allAgents, id);
+          } else if (k === 'people') {
+            if (s) this.people.set(id, personOf(s)); else this.people.delete(id);
+            people = true;
+          }
+        }
+        if (put.length) putTasks(put);
+        if (people) takePeople([...this.people.values()]);
+        this.flush();
+      });
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  /** A chat's lines changed (a unit, a line on its way, an action's answer, an older page): its summary follows. */
+  private touch(id: string): void {
+    if (!this.chats.has(id)) return;
+    this.dirty.add(id);
+    if (this.applying || this.queued) return;
+    this.queued = true;
+    queueMicrotask(() => { this.queued = false; this.flush(); });
+  }
+
+  /** The summaries of the chats that changed, made again from their rows and what the store holds. */
+  private flush(): void {
+    if (!this.dirty.size) return;
+    const views = taskViews.peek();
+    const open = new Map<string, number>();
+    for (const task of views.values()) if (!task.parentId && isOpenTask(task) && task.conversationId) open.set(task.conversationId, (open.get(task.conversationId) ?? 0) + 1);
+    const marks = session.peek()?.kind !== 'person';
+    const next = new Map(conversations.peek().map((chat) => [chat.id, chat]));
+    for (const id of this.dirty) {
+      const row = this.chats.get(id);
+      if (row) next.set(id, chatOf(row, { lines: messages.get(id)?.peek() ?? [], readId: this.marks.get(id)?.get(HUMAN_ID), marks, openTasks: open.get(id) ?? 0, task: views.has(id) }));
+    }
+    this.dirty.clear();
+    conversations.value = [...next.values()];
+  }
+}
+
+let page: LocalPage | undefined;
+
+/** A phone app's one store – its units and the page that reads them; undefined outside a phone app. */
+export function localPage(): LocalPage | undefined {
+  if (!onPhoneLink()) return undefined;
+  page ??= new LocalPage(new PhoneUnits(idbUnitBackend));
+  return page;
+}

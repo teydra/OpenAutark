@@ -2,7 +2,7 @@
 // (the chat's area when open – ChatArea.tsx, its tabs –, message list, the important-question strip – AskStrip.tsx,
 // B-078 –, the live bar of who works for the chat – LiveBar.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
-// (lib/store.ts – on a phone its own copy, pwa/device-copy.ts), loads the newest page on open and marks the chat read
+// (lib/store.ts – in a phone app its local store, pwa/local-page.ts), loads the newest page on open (not in a phone app) and marks the chat read
 // while visible. Chats the list leaves out (agent-only rooms, the To-do chat) are
 // fetched on demand. Before the first markRead it captures the person's read cursor (catch-up.ts), so
 // the list can show the "New messages" divider.
@@ -10,7 +10,7 @@
 
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { conversationMap, ensureConversation, listIsLive, loadMessages, messagesFor } from '../lib/store.ts';
+import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
@@ -70,7 +70,7 @@ export function ChatView(props: { conversationId: string }) {
   const live = !loading.value && listIsLive(conversationId);
   useEffect(() => {
     if (!chat || !lastSeq || !live) return;
-    const read = () => { if (chat.unread > 0) void rpc.call('chats.markRead', { id: conversationId, seq: lastSeq }).catch(() => undefined); };
+    const read = () => { if (chat.unread > 0) void markRead(conversationId).catch(() => undefined); }; // the one door (lib/chat-lines.ts)
     if (document.visibilityState === 'visible') read();
     const shown = () => { if (document.visibilityState === 'visible') read(); };
     document.addEventListener('visibilitychange', shown);

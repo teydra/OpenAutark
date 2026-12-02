@@ -7,7 +7,7 @@
 
 import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import { conversationMap, ensureConversation, loadMessages, messagesFor } from '../lib/store.ts';
+import { conversationMap, ensureConversation, loadMessages, markRead, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { toastError } from '../lib/toasts.ts';
@@ -40,7 +40,7 @@ export function ThreadPanel(props: { threadId: string; slim?: boolean }) {
   const lastSeq = list.value.length ? list.value[list.value.length - 1].seq : 0;
   useEffect(() => {
     if (!thread || !lastSeq || !(thread.unread > 0) || document.visibilityState !== 'visible') return;
-    void rpc.call('chats.markRead', { id: threadId, seq: lastSeq }).catch(() => undefined);
+    void markRead(threadId).catch(() => undefined); // the one door (lib/chat-lines.ts)
   }, [threadId, lastSeq, thread?.unread]);
 
   if (!thread) return <div class="chat-missing">{gone.value ? <EmptyState>This thread is no longer available.</EmptyState> : <Spinner />}</div>;

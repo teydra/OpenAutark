@@ -12,7 +12,7 @@ import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { isPersonSession } from '../lib/people.ts';
-import { activeConversationId, conversations, messages, removeById } from '../lib/store.ts';
+import { activeConversationId, conversations, markRead, messages, removeById } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { openPath } from '../blocks/host.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
@@ -118,7 +118,7 @@ export function chatMenu(chat: ConversationSummary, options: { open?: boolean } 
   const first: MenuItem[] = [
     ...(options.open ? [{ label: 'Open', onSelect: () => navigate({ view: 'chat', id: chat.id }) }] : []),
     ...(editable ? [{ label: chat.pinned ? 'Unpin' : 'Pin', onSelect: () => void update(chat, { pinned: !chat.pinned }) }] : []),
-    ...(chat.unread > 0 ? [{ label: 'Mark read', onSelect: () => void rpc.call('chats.markRead', { id: chat.id, seq: chat.lastSeq }).catch((error: unknown) => toastError(error)) }] : []),
+    ...(chat.unread > 0 ? [{ label: 'Mark read', onSelect: () => void markRead(chat.id, chat.lastSeq).catch((error: unknown) => toastError(error)) }] : []),
     ...(editable ? [{ label: muted ? 'Unmute' : 'Mute', onSelect: () => void update(chat, { settings: { notifications: muted ? 'default' : 'off' } }) }] : []),
   ];
   const edit: MenuItem[] = editable ? [

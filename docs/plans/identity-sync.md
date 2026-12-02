@@ -443,6 +443,19 @@ Android: `relay/PageLink` routes page, app (negative ids) and device on one chan
 own UI and frames, `phoneuse/UseLink` on PageLink (no second socket). Not built: the page reading only its units (the chat
 design – rows → views); WebRTC stays on phones (answer 4: the counters are per PC, in memory and one log line a day – no
 week of data to decide on here).
+*Built 02.12.2026 (phone-local):* the page reads only its local store. A row is read the same on every device
+(`shared/model/from-row.ts`: the PC's repositories and the phone read messages, chats, members, tasks, agents and people with
+it); `ui/pwa/unit-views.ts` is the per-kind step from a unit to a view (a chat's summary is made on the phone from what it
+holds: the newest line's time, unread after the line the 'reads' unit names, open tasks, a task's room); `ui/pwa/local-page.ts`
+reads the units into the page's signals at start and applies every change a batch or a pruning makes. Inside a phone app
+(`ui/lib/local-store.ts`) `loadAll` asks only for what no unit carries, a chat opens without a page, the chats', lines',
+tasks' and agents' events change nothing (the units do), and the device copy keeps only the rest – one store, forgotten as
+one on 4403. A PC's seq is that PC's own, so a line's place on the phone is its time (`chat-order.ts placedLocally`, the time
+a run's answer gets again when it ends); the two calls that named a seq take a line's id from a phone: `messages.list
+{before}` (older lines outside the window) and `chats.markRead {messageId}` (the one door `chat-lines.ts markRead`). The
+desktop window and a browser outside a phone app load by call as before. Not built: a member's phone counts no unread lines
+(read marks go to the owner's own devices only and a person's cursor is per PC), and its people come by call (its window
+carries no people rows); the devices list stays a call (it carries live link states).
 **P9 AI facts, communication only, taking over** – goal: the AI knows the devices and sets up its own fallback. Areas:
 prompt legend + one STATUS.md line per link state (`root/status.ts`), `devices.list` (numbers, `commOnly`, homes, lease),
 tool gate for `commOnly`, skill text "devices": when an agent's only home is a PC that may go off, add a second home or ask

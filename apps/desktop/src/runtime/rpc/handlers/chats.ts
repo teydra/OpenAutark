@@ -174,11 +174,14 @@ export function register(table: HandlerTable): void {
     ctx.services.chats.remove(conversationId);
     return { ok: true };
   });
-  table.add('chats.markRead', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, seq: { type: ['integer', 'null'], minimum: 0 } } } }, (params, ctx) => {
+  table.add('chats.markRead', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, seq: { type: ['integer', 'null'], minimum: 0 }, messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
     const { chat, member } = who.reads(id(o));
-    if (!who.person || member) ctx.services.chats.markRead(chat.id, who.id, num(o, 'seq', { min: 0 })); // F13: a CEO reading a company chat they are not in keeps no cursor there
+    // phone-local 02.12.2026: a phone that reads its local store names the newest line it read by id (its seqs are its own) – this PC's seq of it; a line not here (yet) moves nothing
+    const line = optId(o, 'messageId');
+    const read = line === undefined ? num(o, 'seq', { min: 0 }) : ctx.services.chats.message(line)?.conversationId === chat.id ? ctx.services.chats.message(line)!.seq : undefined;
+    if (read !== undefined && (!who.person || member)) ctx.services.chats.markRead(chat.id, who.id, read); // F13: a CEO reading a company chat they are not in keeps no cursor there
     rememberConversation(ctx, chat.id);
     return { ok: true };
   });

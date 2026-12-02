@@ -1,6 +1,7 @@
 // Tiny IndexedDB key/value store shared by the PWA page, the desktop window and the service worker.
-// Owns: the 'workforce-pwa' database with one 'kv' object store – this device's copy (device-copy.ts: the
-// app snapshot 'offline' and each chat's newest lines 'chat-lines:<id>') and the page's one
+// Owns: the 'workforce-pwa' database with one 'kv' object store – this device's one store (in a phone app the units of
+// its window, units.ts: 'unit:<kind>/<key>' and 'units.seen', which the page reads – local-page.ts; device-copy.ts: the app
+// snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it – and
 // (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
 // TAKE_MAX_AGE_MS).

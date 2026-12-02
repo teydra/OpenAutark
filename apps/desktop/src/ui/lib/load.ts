@@ -16,7 +16,8 @@
 // the agent-only "Team activity" rooms, the archived chats and the app-owned system chats, which the
 // views sort with shared/text/chat-sections.ts and chat/archive.ts – so team rooms survive a reload
 // and Home links to them. Einfach-Runde 2 (point 14): with `finishedSince` (the Tasks page's day, lib/task-map.ts) what
-// finished since then comes in the same load – one reload for the window's one task map.
+// finished since then comes in the same load – one reload for the window's one task map. phone-local 02.12.2026: with `local` (a
+// phone app reads its chats, agents and tasks from its own store, lib/local-store.ts) those are not asked for – empty lists.
 // Owns: which snapshots exist, their kind, and how a refused, skipped or failed one is treated.
 // Never: writes store signals (store.loadAll applies the result), retries, or reaches the
 // transport itself – `call` is injected (rpc.call in the app, a fake in unit tests).
@@ -84,6 +85,8 @@ export interface LoadOptions {
   scoped?(method: ScopedSnapshot): boolean;
   /** Also what finished (done or dropped) since then, steps included (0 or omitted: not asked for). */
   finishedSince?: number;
+  /** A phone app: chats, agents and tasks are its local store's – not asked for (empty lists, no finished window). */
+  local?: boolean;
 }
 
 /** An RPC refusal (RpcError code 'forbidden'), checked by shape so this module stays pure. */
@@ -119,14 +122,16 @@ export async function loadSnapshots(options: LoadOptions): Promise<Snapshots> {
   // Started together with the other calls; allSettled never rejects, so a refusal (or a failed
   // call that ends the load early) leaves no unhandled rejection behind.
   const optional = Promise.allSettled([ask(options, 'accounts.list'), ask(options, 'usage.list')]);
-  const since = options.finishedSince ?? 0;
+  const local = options.local === true;
+  const since = local ? 0 : options.finishedSince ?? 0;
+  const none = <T>(): Promise<T[]> => Promise.resolve([]);
   const [settings, chats, agents, activity, todos, tasks, uiState, finished] = await Promise.all([
     call('settings.get'),
-    scoped(options, 'chats.list', CHAT_LIST),
-    call('agents.list', { includeArchived: true }),
+    local ? none<ConversationSummary>() : scoped(options, 'chats.list', CHAT_LIST),
+    local ? none<Agent>() : call('agents.list', { includeArchived: true }),
     scoped(options, 'agents.activity', undefined),
-    call('todos.list', { limit: TODO_LIMIT }),
-    scoped(options, 'tasks.list', { status: OPEN_STATUSES }),
+    local ? none<TaskView>() : call('todos.list', { limit: TODO_LIMIT }),
+    local ? none<TaskView>() : scoped(options, 'tasks.list', { status: OPEN_STATUSES }),
     call('ui.state'),
     since > 0 ? scoped(options, 'tasks.list', { status: ['done', 'dropped'], completedSince: since, includeSteps: true, limit: 500 }) : undefined,
   ]);

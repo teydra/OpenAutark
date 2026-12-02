@@ -2,7 +2,9 @@
 // on a person's device, the directory (ids from the person's side: 'human' = them, 'owner' = the
 // CEO). Loaded on every (re)connect when this connection may read it, kept fresh by
 // `person.upserted` and (F14) `person.removed`. Views name and draw a chat member, a message author or a task owner that is
-// not an agent from here (store.agentName, avatar.tsx).
+// not an agent from here (store.agentName, avatar.tsx). phone-local 02.12.2026: a phone app whose local store holds people (a CEO
+// user's phone: the people rows are units of its window) reads them from there (pwa/local-page.ts takePeople) – no call, no event;
+// a member's phone, whose window carries no people rows, loads them by call as before (the fallback).
 // Owns: the people signal, its loader and name lookups. Never: changes people (the Team view calls
 // people.* itself) or polls.
 
@@ -30,7 +32,17 @@ export function colleagues(): Person[] {
   return people.value.filter((person) => person.status !== 'revoked' && person.id !== 'human' && !person.fromEmployer).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** True once a phone app's local store gave the people (pwa/local-page.ts): then they are its, not a call's or an event's. */
+let fromStore = false;
+
+/** The people as this device's local store holds them (a phone app). */
+export function takePeople(list: Person[]): void {
+  fromStore = true;
+  people.value = list;
+}
+
 export async function loadPeople(): Promise<void> {
+  if (fromStore) return;
   if (!can('people.list')) { people.value = []; return; }
   try { people.value = await rpc.call('people.list'); } catch { /* keep what is shown; the next connect loads again */ }
 }
@@ -48,6 +60,6 @@ export function dropPerson(id: string): void {
 
 /** Called once from store-events.ts: loads after each connect (once session.info is known) and applies changes. */
 export function wirePeople(): void {
-  rpc.on('person.upserted', upsertPerson);
-  rpc.on('person.removed', ({ id }) => dropPerson(id));
+  rpc.on('person.upserted', (person) => { if (!fromStore) upsertPerson(person); });
+  rpc.on('person.removed', ({ id }) => { if (!fromStore) dropPerson(id); });
 }

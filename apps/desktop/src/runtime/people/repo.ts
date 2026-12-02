@@ -7,47 +7,14 @@
 // Owns: SQL for these two tables. Never: tokens (people/tokens.ts), events or policy.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { DEFAULT_PERSON_SCOPES, type Person, type PersonAudit, type PersonScopes, type PersonStatus } from '../../shared/model/people.ts';
-import type { Avatar } from '../../shared/model/org.ts';
+import type { Person, PersonAudit } from '../../shared/model/people.ts';
 import { json, toJson, type Db } from '../db/database.ts';
+import { cleanScopes, toPerson } from '../../shared/model/from-row.ts';
 
 type Row = Record<string, unknown>;
 
-const STATUSES: readonly PersonStatus[] = ['invited', 'active', 'revoked'];
-
-/** Stored scopes → a complete, known set (unknown keys dropped, missing ones defaulted). */
-export function cleanScopes(value: unknown): PersonScopes {
-  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  const spaces = raw.spaces === 'all' ? 'all'
-    : Array.isArray(raw.spaces) ? [...new Set(raw.spaces.filter((id): id is string => typeof id === 'string' && id.length <= 64))].slice(0, 50)
-    : DEFAULT_PERSON_SCOPES.spaces;
-  return {
-    spaces,
-    startChats: typeof raw.startChats === 'boolean' ? raw.startChats : DEFAULT_PERSON_SCOPES.startChats,
-    assignAgents: typeof raw.assignAgents === 'boolean' ? raw.assignAgents : DEFAULT_PERSON_SCOPES.assignAgents,
-  };
-}
-
-function toPerson(row: Row): Person {
-  const id = String(row.id);
-  const scopes = json<{ role?: unknown } | null>(row.scopes, {});
-  const person: Person = {
-    id,
-    name: String(row.name),
-    title: String(row.title ?? ''),
-    avatar: json<Avatar>(row.avatar, { kind: 'initials', value: '' }),
-    status: (STATUSES as readonly string[]).includes(String(row.status)) ? row.status as PersonStatus : 'revoked',
-    owner: id === HUMAN_ID,
-    role: id === HUMAN_ID || scopes?.role === 'ceo' ? 'ceo' : 'member',
-    scopes: cleanScopes(scopes),
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
-  };
-  if (row.manager_id !== null && row.manager_id !== undefined) person.managerId = String(row.manager_id);
-  if (row.joined_at !== null && row.joined_at !== undefined) person.joinedAt = Number(row.joined_at);
-  if (row.revoked_at !== null && row.revoked_at !== undefined) person.revokedAt = Number(row.revoked_at);
-  return person;
-}
+/** Stored scopes as a complete set, and a row as its Person – the one reading every device uses (shared/model/from-row.ts). */
+export { cleanScopes, toPerson };
 
 /** True when `id` is a person who has not been revoked (an agent's or person's manager may be one). */
 export function activePerson(db: Db, id: string): boolean {

@@ -76,7 +76,7 @@ test('F13/F14 wiring: Add › Person is a page (a pushed screen on the phone), a
   assert.match(menus, /rpc\.call\('people\.remove', \{ id: person\.id \}\)/);
   assert.match(read('team/org-state.ts'), /peopleOrg\(split\.value\.members, /);
   assert.match(read('team/PersonNew.tsx'), /navigate\(\{ view: 'team', personId: person\.id \}, \{ replace: true \}\)/, 'Add opens their page');
-  assert.match(read('lib/people.ts'), /rpc\.on\('person\.removed', \(\{ id \}\) => dropPerson\(id\)\)/);
+  assert.match(read('lib/people.ts'), /rpc\.on\('person\.removed', \(\{ id \}\) => \{ if \(!fromStore\) dropPerson\(id\); \}\)/); // phone-local: a phone app's people are its store's
 });
 
 test('identity-sync P5: no invite on a person\'s page or menu – a device joins with a code and Accept names whose it is', () => {

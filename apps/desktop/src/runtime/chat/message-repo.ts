@@ -13,11 +13,12 @@
 
 import { createHash } from 'node:crypto';
 import { sentBefore } from '../bridge/message-client-id.ts';
-import { bool, int, json, toJson, type Db } from '../db/database.ts';
-import { nul, opt, optNumber } from '../store/rows.ts';
+import { int, toJson, type Db } from '../db/database.ts';
+import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import { isId, newId } from '../../shared/ids.ts';
-import type { Attachment, Message, MessageMeta } from '../../shared/model/chat.ts';
+import type { Message } from '../../shared/model/chat.ts';
+import { toMessage } from '../../shared/model/from-row.ts';
 
 type Row = Record<string, unknown>;
 
@@ -32,33 +33,8 @@ export function messageIdFor(conversationId: string, clientId: string | undefine
   return `msg_${createHash('sha256').update(`${conversationId}\n${clientId}`).digest('hex').slice(0, 32)}`;
 }
 
-export function toMessage(row: Row): Message {
-  const message: Message = {
-    id: String(row.id),
-    conversationId: String(row.conversation_id),
-    seq: Number(row.seq),
-    authorId: String(row.author_id),
-    authorKind: String(row.author_kind) as Message['authorKind'],
-    kind: String(row.kind) as Message['kind'],
-    body: String(row.body),
-    attachments: json<Attachment[]>(row.attachments, []),
-    mentions: json<string[]>(row.mentions, []),
-    priority: String(row.priority) as Message['priority'],
-    state: String(row.state) as Message['state'],
-    silent: bool(row.silent),
-    meta: json<MessageMeta>(row.meta, {}),
-    createdAt: Number(row.created_at),
-  };
-  const replyTo = opt<string>(row.reply_to);
-  const runId = opt<string>(row.run_id);
-  const taskId = opt<string>(row.task_id);
-  const editedAt = optNumber(row.edited_at);
-  if (replyTo) message.replyTo = replyTo;
-  if (runId) message.runId = runId;
-  if (taskId) message.taskId = taskId;
-  if (editedAt !== undefined) message.editedAt = editedAt;
-  return message;
-}
+/** A row as its Message – the one reading every device uses (shared/model/from-row.ts). */
+export { toMessage };
 
 /** Text that goes into the FTS index (folded); status lines and rows still streaming (B-075) are not indexed. */
 function indexText(message: Pick<Message, 'kind' | 'body' | 'attachments' | 'state'>): string {
