@@ -105,6 +105,18 @@ def stroke(points, centres):
     log('adb', f'stroke through grid points {points} at {xy}')
 
 
+def open_bouncer():
+    """The swipe up that opens the pattern view; tries slower and longer swipes, then the menu key. Returns the cell centres."""
+    for how in ('input swipe 540 1900 540 500 600', 'input swipe 540 2100 540 300 900', 'input keyevent KEYCODE_MENU', 'input swipe 540 1800 540 400 400'):
+        shell(how)
+        log('adb', f'open pattern view with: {how}')
+        time.sleep(2.5)
+        centres = grid()
+        if centres is not None:
+            return centres
+    return None
+
+
 def wake_up():
     """Screen off, then on (the key the app's phone.key wakeup stands for)."""
     shell('input keyevent KEYCODE_SLEEP')
@@ -140,9 +152,7 @@ try:
     # Step 1: wake, swipe, WRONG pattern
     wake_up()
     shot('01-locked-after-wake', dump=False)
-    shell('input swipe 540 2000 540 700 250')
-    time.sleep(2)
-    centres = grid()
+    centres = open_bouncer()
     before = shot('02-pattern-before')
     if centres is None:
         result('wrong-pattern', 'OFFEN', {'why': 'pattern view not found on the lock screen', 'screen': before[:10]})
@@ -159,9 +169,7 @@ try:
     # Step 2: wake again, swipe, CORRECT pattern
     time.sleep(8)  # the lock screen asks for a calm moment after a wrong try
     wake_up()
-    shell('input swipe 540 2000 540 700 250')
-    time.sleep(2)
-    centres = grid() or centres
+    centres = open_bouncer() or centres
     shot('04-pattern-before-correct')
     stroke([int(c) for c in PATTERN], centres)
     time.sleep(3)
