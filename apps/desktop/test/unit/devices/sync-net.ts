@@ -18,6 +18,7 @@ import { answerDigest, DIGEST_METHOD } from '../../../src/runtime/devices/sync/d
 import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/kinds/index.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
+import { flushers } from '../../../src/runtime/devices/sync/ledger.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { sweepTombstones } from '../../../src/runtime/devices/sync/tombstones.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
@@ -157,6 +158,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   const kinds = syncKinds(h.services, numbers, options);
   const engine = new SyncEngine(h.services, numbers, kinds, { flushMs, tellMs: 0, retry: { first: 20, max: 80 } });
   engines.add(engine);
+  flushers.set(h.db, () => engine.flush()); // a leave waits for its record's push, as service.ts sets it (ledger.ts flushLedger)
   const wakes = new WakeHandOver(h.services, engine);
   engine.onSeen = () => { sweepTombstones(engine.units, engine.vectors, numbers, (kind, key) => engine.kinds.get(kind)?.forget?.(key)); };
   handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
