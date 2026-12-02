@@ -89,6 +89,7 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
     }
     await wake();
     assert.equal(locked(), true, 'wakeup did not leave keyguard showing');
+    log('[adb observation] App wake: display awake, Android keyguard still shown');
     save('unlock-01-app-wake');
     const grid = await openGrid();
     save('unlock-02-grid-after-app-swipe');
@@ -103,6 +104,7 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
     await draw(grid,[1,4,7,8,9]);
     await waitFor(() => locked() === false, 'right pattern did not dismiss keyguard', 12000);
     rec.rightPattern = true;
+    log('[adb observation] right pattern dismissed Android keyguard');
     save('unlock-04-right-unlocked');
     const off = await waitFor(() => /^(Asleep|Dozing)$/.test(power() ?? '') && Date.now(), 'screen did not time out naturally', 190000);
     log('[adb observation] natural screen-off; no input or reconnect for the next five minutes');

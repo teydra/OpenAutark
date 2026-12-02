@@ -25,8 +25,15 @@ mkdirSync(out, { recursive: true });
 const log = (s) => { console.log(s); appendFileSync(join(out, 'steps.log'), s + '\n'); };
 
 function adb(...args) {
-  const cmd = execFileSync('adb', ['-s', 'emulator-5554', ...args], { timeout: 25000, stdio: ['ignore', 'pipe', 'pipe'] });
-  return cmd;
+  try {
+    return execFileSync('adb', ['-s', 'emulator-5554', ...args],
+      { timeout: 25000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (error) {
+    // The full-size PNG of Android's photographic lock screen can exceed Node's default 1 MiB.
+    const action = args[0] === 'exec-out' && args[1] === 'screencap' ? 'screencap' : args[0];
+    const reason = typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code : `exit-${error.status ?? 'unknown'}`;
+    throw new Error(`emulator observation/setup ${action}: ${reason}`);
+  }
 }
 function xml() {
   adb('shell', 'rm', '-f', '/data/local/tmp/evidence-window.xml');
@@ -73,7 +80,7 @@ async function pc(root, name) {
   const child = spawn(process.execPath, ['app/runtime-cli.mjs', '--data', data, '--workspace', lab + '/workspace', '--peer', 'lan', '--port', '0', '--fake', '--log'], {
     cwd: join(root, 'apps/desktop'),
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { HOME: home, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', WORKFORCE_DISCOVERY_TARGETS: '127.0.0.77' },
+    env: { HOME: home, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', WORKFORCE_DISCOVERY_TARGETS: '127.0.0.77', WORKFORCE_ADB: 'none' },
   });
   procs.add(child);
   let ready;
@@ -270,7 +277,7 @@ try {
       '5/5 timed floor criterion not met');
   }
 } catch (error) {
-  const allowed = /^(RPC |two-screen |no emulator |normal Connect |paired phone |migrated PC |5\/5 |throwaway owner |relay did not |manual entry |phone has not |phone use not |tool error: |app swipe |wakeup |right pattern |emulator fixture |screen did not |display is |unlock criteria |bubble |0\.3\.2[78] |939be528 )/;
+  const allowed = /^(RPC |two-screen |no emulator |normal Connect |paired phone |migrated PC |5\/5 |throwaway owner |relay did not |manual entry |phone has not |phone use not |tool error: |app swipe |wakeup |right pattern |emulator fixture |emulator observation\/setup |screen did not |display is |unlock criteria |bubble |0\.3\.2[78] |939be528 )/;
   log(`[FAIL] phase=${phase}: ${allowed.test(error.message) ? error.message : error.name}`);
   // Before pairing completes, the display can show a transient code: never archive it.
   if (phase === 'five-cold-starts' || phase === 'unlock' || phase === 'bubble') {
