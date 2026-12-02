@@ -136,6 +136,7 @@ export function removeConversation(core: ChatCore, id: string): void {
     core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IN (SELECT value FROM json_each(?))`, [id, list]);
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
+    core.s.db.run('DELETE FROM kv WHERE ns = ? AND key = ?', ['chat.title-ask', id]); // the title model's one-ask marker (title-fallback.ts)
     core.convs.delete(id);
   });
   queueReclaim(core.s.files, takes);
