@@ -13,6 +13,9 @@
 //   ending or removing a task stops a turn still running on it.
 // 02.12.2026 (task_52zcqqxn): a colleague or Autark ending, removing or giving away an agent's task tells that agent's
 //   running turn at once instead of nothing (stopRuns); a person's end stops a to-do's turn inside a quest too.
+// 02.12.2026 (Konrad): a turn that has not ended 2 minutes after that note is interrupted hard, like a person's drop
+//   (TAKEN_GRACE_MS) – the engine's own bash bypasses the tool registry, and the block on the agent's other runs is
+//   limited to those 2 minutes.
 // Owns: picking the successor / responsible manager, moving the work's chat, and the pause rules.
 // Never: archives agents (org/service.ts does, then emits 'agent.removed'), finishes a task, or hands work to an
 // archived agent.
@@ -294,5 +297,30 @@ function tellRuns(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServices['d
     dispatcher.tell(run.agentId, run.runId, takenLine(t.s, now ?? task, taken), lost).catch((error: unknown) => {
       t.s.log?.warn('telling the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
     });
+    cutAfterGrace(t, dispatcher, task.id, run.agentId, run.runId);
+  }
+}
+
+/** Konrad 02.12.2026: how long a turn may go on after the note that its task was taken away – then it is cut hard. */
+export const TAKEN_GRACE_MS = 2 * 60_000;
+
+/** After TAKEN_GRACE_MS the same run, still on the same task, is interrupted like a person's drop would; an ended run is left. */
+function cutAfterGrace(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServices['dispatcher']>, taskId: string, agentId: string, runId: string): void {
+  try {
+    const handle = setTimeout(() => {
+      try {
+        const run = dispatcher.activity().find(item => item.agentId === agentId && item.runId === runId && item.taskId === taskId);
+        if (!run) return; // the turn ended in time
+        t.s.log?.warn('the turn on a taken task did not end in time – interrupting it', { taskId, agentId, runId });
+        dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
+          t.s.log?.warn('interrupting the turn on a taken task failed', { taskId, agentId, error: String(error) });
+        });
+      } catch (error) {
+        t.s.log?.warn('checking the turn on a taken task failed', { taskId, agentId, error: String(error) });
+      }
+    }, TAKEN_GRACE_MS);
+    (handle as { unref?: () => void }).unref?.();
+  } catch (error) {
+    t.s.log?.warn('arming the grace check for a taken task failed', { taskId, agentId, error: String(error) });
   }
 }
