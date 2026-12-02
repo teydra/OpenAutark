@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { claudePlan, parseClaudeStatus } from '../../../src/runtime/accounts/cli.ts';
 import { planLabel } from '../../../src/ui/settings/providers.ts';
-import { apiCreditsView, creditsKeyLabel, creditsKeyOf } from '../../../src/ui/settings/api-credits.ts';
+import { apiCreditsView, creditsKeyLabel, creditsKeyOf, dropCreditsSecret } from '../../../src/ui/settings/api-credits.ts';
 import { CREDITS_SUFFIX as RUNTIME_SUFFIX, setupCredits } from '../../../src/runtime/accounts/credits-setup.ts';
 import { CREDITS_SUFFIX } from '../../../src/ui/settings/api-credits.ts';
 import { setupConfirm } from '../../../src/ui/settings/credits-confirm.ts';
@@ -105,4 +105,30 @@ test('task_52zcqqxn (Mika): "Let the AI set it up" asks first – what happens, 
   const reserve = setupConfirm({ email: 'plan@example.invalid' }, false);
   assert.doesNotMatch(reserve.body, /link/i, 'a plan without monthly credits links no organisation');
   assert.equal(reserve.careful, true);
+});
+
+// 02.12.2026 (task_9bx9swwf, Konrad #1451): Remove and Replace take the key's catalog secret with them.
+test('Remove and Replace delete the key\'s secret; one another account still names stays; a secret already gone is no failure', async () => {
+  const key = (id: string, secretId?: string) => plan({ id, provider: 'anthropic', auth: 'api_key', secretId });
+  const vault = new Set(['sec_old', 'sec_new', 'sec_shared']);
+  const call = async (id: string) => { if (!vault.delete(id)) throw new Error('unknown secret'); };
+  // Remove: the secret goes (the account list is the one from before accounts.remove)
+  const old = key('acc_k1', 'secret://sec_old');
+  await dropCreditsSecret(call, old, [old, plan({})]);
+  assert.ok(!vault.has('sec_old'), 'Remove deletes the secret');
+  // Replace: the new key has its own secret, the old one is gone, the new one stays
+  const first = key('acc_k2', 'secret://sec_new');
+  const second = key('acc_k3', 'secret://sec_fresh');
+  vault.add('sec_fresh');
+  await dropCreditsSecret(call, first, [first, second]);
+  assert.deepEqual([...vault].sort(), ['sec_fresh', 'sec_shared'], 'Replace leaves no old secret behind, the new one stays');
+  // a secret another account still names stays
+  const mine = key('acc_k4', 'secret://sec_shared');
+  await dropCreditsSecret(call, mine, [mine, key('acc_other', 'secret://sec_shared')]);
+  assert.ok(vault.has('sec_shared'));
+  // already gone: no throw; no secret named: no call
+  await dropCreditsSecret(call, key('acc_k5', 'secret://sec_old'), []);
+  let calls = 0;
+  await dropCreditsSecret(async () => { calls++; }, key('acc_k6'), []);
+  assert.equal(calls, 0);
 });

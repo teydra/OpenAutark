@@ -3,6 +3,7 @@
 // account (accounts.add; the field empties at once, the key is never shown again – only "Key stored ✓", Replace and Remove), and
 // "Let the AI set it up", which gives the personal manager a to-do (accounts.setupCredits) – 02.12.2026 (task_52zcqqxn): only
 // after the person's yes to what it does and with which account (credits-confirm.ts).
+// 02.12.2026 (task_9bx9swwf): Remove and Replace also delete the key's catalog secret (api-credits.ts dropCreditsSecret).
 // Owns: this block. Never: shows, logs or keeps a key after it was handed over.
 
 import { useState } from 'preact/hooks';
@@ -13,8 +14,10 @@ import { accounts } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { useBusy } from './controls.tsx';
-import { apiCreditsView, creditsKeyLabel, creditsKeyOf, SETUP_LABEL } from './api-credits.ts';
+import { apiCreditsView, creditsKeyLabel, creditsKeyOf, dropCreditsSecret, SETUP_LABEL } from './api-credits.ts';
 import { setupConfirm } from './credits-confirm.ts';
+
+const dropSecret = (removed: Account, before: readonly Account[]) => dropCreditsSecret((id) => rpc.call('secrets.delete', { id }), removed, before);
 
 export function ApiCredits(props: { account: Account }) {
   const { account } = props;
@@ -29,9 +32,11 @@ export function ApiCredits(props: { account: Account }) {
     setKey(''); // out of the field at once – it lives only in the catalog from here on
     if (!apiKey) return;
     void run(async () => {
+      const before = accounts.value;
       if (stored) await rpc.call('accounts.remove', { id: stored.id });
       const added = await rpc.call('accounts.add', { provider: 'anthropic', label: creditsKeyLabel(account), apiKey });
       if (view.monthly) await rpc.call('accounts.update', { id: added.id, credits: true });
+      if (stored) await dropSecret(stored, before); // 02.12.2026 (task_9bx9swwf): the old key leaves the catalog only after the new one is stored
       setReplacing(false);
       pushToast({ title: 'API key stored', body: 'It is kept encrypted and never shown again.' });
     });
@@ -39,7 +44,8 @@ export function ApiCredits(props: { account: Account }) {
   const remove = async () => {
     if (!stored) return;
     if (await confirm({ title: `Remove the API key of ${account.label}?`, body: 'The key leaves this company. The plan itself stays.', confirmLabel: 'Remove', danger: true })) {
-      await run(() => rpc.call('accounts.remove', { id: stored.id }));
+      const before = accounts.value;
+      await run(async () => { await rpc.call('accounts.remove', { id: stored.id }); await dropSecret(stored, before); });
     }
   };
   const setup = () => void run(async () => {

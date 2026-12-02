@@ -57,3 +57,17 @@ export function apiCreditsView(account: Plan, stored: boolean): ApiCreditsView |
 
 /** The manager's to-do from "Let the AI set it up" (runtime accounts.setupCredits writes it; the words live here for the test). */
 export const SETUP_LABEL = 'Let the AI set it up';
+
+/**
+ * 02.12.2026 (task_9bx9swwf, Konrad #1451): Remove and Replace take the key out of the catalog too – the block promises "The key leaves
+ * this company". Call after accounts.remove succeeded: deletes the secret the removed account named, unless another account still
+ * names it; a secret already gone is no failure. others is the accounts list as it was before the removal.
+ */
+export async function dropCreditsSecret(
+  call: (id: string) => Promise<unknown>, removed: Pick<Account, 'id' | 'secretId'>, others: readonly Pick<Account, 'id' | 'secretId'>[],
+): Promise<void> {
+  const bare = (value?: string) => value?.trim().replace(/^secret:\/\//, '');
+  const id = bare(removed.secretId); // a handle (settings.json connection) or a plain vault id
+  if (!id || others.some((other) => other.id !== removed.id && bare(other.secretId) === id)) return;
+  try { await call(id); } catch { /* already gone – the key left all the same */ }
+}
