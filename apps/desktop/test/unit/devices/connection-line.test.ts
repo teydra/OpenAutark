@@ -33,7 +33,7 @@ test('the privacy notice links the meeting server section', () => {
 test('the meeting server row says when its fallback is at today’s limit or paused', () => {
   const base = { status: 'connected' as const, peersOnline: 1, relayed: [] };
   assert.equal(relayLine(base, 'wss://x'), 'Connected · 1 linked PC online there');
-  assert.match(relayLine({ ...base, held: 'quota' }, 'wss://x'), /^Connected · 1 linked PC online there · fallback at today’s limit, direct only until \S+ at the latest$/);
+  assert.match(relayLine({ ...base, held: 'quota' }, 'wss://x'), /^Connected · 1 linked PC online there · fallback at today’s limit, direct only until \d{1,2}[:.]\d{2}(?:\s?[AaPp]\.?[Mm]\.?)? at the latest$/);
   assert.equal(relayLine({ ...base, held: 'off' }, 'wss://x'), 'Connected · 1 linked PC online there · fallback paused, direct only');
   assert.equal(heldLine(undefined), '');
 });
