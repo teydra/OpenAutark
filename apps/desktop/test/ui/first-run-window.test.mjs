@@ -90,7 +90,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.waitForSelector('.shell', { timeout: 60_000 });
+  await page.waitForSelector('.shell, .repair-card', { timeout: 60_000 });
+  assert.equal(await page.locator('.repair-card').count(), 0, 'First-run test needs a working desktop: ' + (await page.locator('.repair-card').allTextContents()).join(' '));
   await page.addInitScript(PLAN_FAKE); // off until the plan flow's part
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
@@ -315,7 +316,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
   const start = about.getByRole('button', { name: 'Start' });
   const company = about.getByLabel('Company', { exact: true });
-  assert.equal(await company.getAttribute('required'), '', 'Company is marked required');
+  assert.ok(await company.evaluate((input) => input.required), 'Company is marked required');
   assert.equal(await start.isDisabled(), true, 'Start waits for a company');
   // Name and company only: typing moves nothing.
   await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => {
