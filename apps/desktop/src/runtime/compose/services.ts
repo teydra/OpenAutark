@@ -23,6 +23,7 @@ import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
+import { rewrapFixedKeyBlobs } from '../secrets/rewrap.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
 import { vaultRefusal } from '../security/policy.ts';
@@ -170,12 +171,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
+  const linuxKeyring = host.kind === 'electron' && process.platform === 'linux';
   const secrets = new SecretVault({
     db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined), // Secure mode: no card data for agents
     // task_e0x770nd: Linux secrets stored with Chromium's fixed key (no keyring) are encrypted anew once the keyring gives a key
-    ...(host.kind === 'electron' && process.platform === 'linux' ? { staleCipher: fixedKeyCipher } : {}),
+    ...(linuxKeyring ? { staleCipher: fixedKeyCipher } : {}),
   });
   await secrets.init();
+  // task_8jj4eycy: the same for the device key, the web-push keys and the shared browser states (secrets/rewrap.ts)
+  if (linuxKeyring) await rewrapFixedKeyBlobs({ db, host, clock, log, dataDir: paths.data });
   // 28.11.2026: this runtime's owner token, every company's runtime.json token and wake key on this PC are masked like stored values (secrets/runtime-values.ts)
   secrets.maskRuntimeValues({ dataDir: paths.data, companies: host.app.companies, launchToken: options.launchToken, readWakePrivateKey: () => readWakePrivateKey(db) });
   s.secrets = secrets;
