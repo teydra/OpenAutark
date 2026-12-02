@@ -50,6 +50,14 @@ export function readWsFrame(data: Buffer): { opcode: number; payload: Buffer; si
   return { opcode: data[0]! & 0x0f, payload, size };
 }
 
+/** A text frame's JSON as a call, or null. */
+function callOf(payload: Buffer): { id?: unknown; method?: unknown } | null {
+  try {
+    const value: unknown = JSON.parse(payload.toString('utf8'));
+    return value && typeof value === 'object' ? value as { id?: unknown; method?: unknown } : null;
+  } catch { return null; }
+}
+
 type Channel = Pick<SecureChannel, 'send' | 'onMessage' | 'onClose' | 'close' | 'closed'>;
 interface Stream { head: Buffer; ws: Buffer | null }
 
@@ -91,8 +99,7 @@ export function serveLegacyPhone(channel: Channel, options: { app?: string; idle
       if (frame.opcode === 0x8) { out(s, wsFrame(0x8, Buffer.from([0x03, 0xe8]))); return end(s, true); }
       if (frame.opcode === 0x9) { out(s, wsFrame(0xa, frame.payload)); continue; }
       if (frame.opcode !== 0x1) continue;
-      let call: { id?: unknown; method?: unknown } | null = null;
-      try { call = JSON.parse(frame.payload.toString('utf8')) as typeof call; } catch { /* not a call */ }
+      const call = callOf(frame.payload);
       if (typeof call?.id !== 'number' || call.method !== 'system.info') continue;
       out(s, wsFrame(0x1, Buffer.from(JSON.stringify({ id: call.id, result: { version: '0.0.0', deviceName: LEGACY_DEVICE_NAME } }))));
       out(s, wsFrame(0x8, Buffer.from([0x03, 0xe8])));
