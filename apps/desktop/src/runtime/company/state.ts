@@ -103,8 +103,10 @@ export class CompanyState {
   }
 
   /**
-   * The sender's key: on an employee's PC from before, its employer's key always (the company's); from an employee's PC
-   * only while I have none; a new Company ID (a higher generation than mine) only from a CEO user's device; else the rule.
+   * The sender's key: on an employee's PC from before, its employer's key always (the company's); from a device that is no
+   * CEO user's – an employee's PC, or (one company, 02.12.2026) a member's own PC that has not switched yet and still holds
+   * its old company's key – only while I have none; a new Company ID (a higher generation than mine) only from a CEO user's
+   * device; else the rule.
    */
   private async takeKey(numbers: Numbers, value: unknown, from: string): Promise<boolean> {
     const grant = value as { gen?: unknown } | undefined;
@@ -112,7 +114,7 @@ export class CompanyState {
     const gen = Number.isSafeInteger(grant.gen) ? grant.gen as number : 0;
     const kind = this.deps.linkKind(from);
     const has = this.deps.keys.has();
-    if (kind === 'colleague' || (kind === 'employee' && has)) return false;
+    if (kind === 'colleague' || (has && kind !== 'employer' && !isCeoDevice(numbers, from))) return false;
     if (has && kind !== 'employer' && gen > this.deps.keys.gen() && !isCeoDevice(numbers, from)) return false;
     try { return await this.deps.keys.take(value, kind === 'employer'); } catch (error) {
       this.deps.log.warn('company key from a linked device not kept', { error: errorText(error) });

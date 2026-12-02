@@ -15,7 +15,10 @@
 //   (receipts.ts); vectors are passed on ('sync.seen', merged by max) so a device that is not linked here still shows,
 //   and tombstones go once every device passed them (tombstones.ts).
 // No rhythm, no cursors, no "version changed, start from zero": a link that breaks (a call fails) ends its queue and
-// links up again from the vectors (againIn, PACE.link) while the mesh still says it is online.
+// links up again from the vectors (againIn, PACE.link) while it is online; the units of the call that broke it go again
+// in calls of their own, half as many each, down to the one that does it, held out and answered as failed (isolate.ts).
+// One company (owner 02.12.2026): every link is one company's – a member's PC like a CEO's, access by user (access.ts);
+// an employee's PC from before takes the company's lists first (switch.ts).
 // Owns: stamping, the links' queues, the link-up, the live push and the vectors' passing. Never: decides access (access.ts),
 // writes units (apply.ts, the kinds) or hands out numbers (runtime/numbers).
 
@@ -23,21 +26,25 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
 import { DevicesRepo } from '../repo.ts';
-import { linkOf, selfId } from './home.ts';
+import { selfId } from './home.ts';
 import { claimable, mayHave, reached, shapeOut, whole, windowed, type Self } from './access.ts';
+import { Isolate } from './isolate.ts';
+import { needsSwitch } from './switch.ts';
 import { hashOf, PAGE, Units, type Indexed, type Range } from './units.ts';
 import { LEAF, reconcile } from './digest.ts';
 import { covers, deviceOfSource, only, Vectors, type Vector } from './vector.ts';
 import { sourceOf } from '../../../shared/stamp.ts';
-import { chunks, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
+import type { Kind, Peer, State, Wire } from './kinds/kind.ts';
 import { attachBackfill, backfill, backfillRecords } from './backfill.ts';
 import { Gossip } from './gossip.ts';
 import { changed, stampExisting, stampLater, stampNow, unitOf } from './local.ts';
-import { takeLists } from './lists.ts';
+import { switchTo, takeLists } from './lists.ts';
 import { LINKED_NS } from './health.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { newLink, type Link } from './link.ts';
 
 export { SEEN_METHOD, TELL_MS } from './gossip.ts';
+export type { Link } from './link.ts';
 
 /** How long local changes gather before they go (one call per device, each unit once in its latest state). */
 export const FLUSH_MS = 300;
@@ -46,30 +53,6 @@ export const RETRIES = 5;
 
 export const HAVE_METHOD = 'sync.have';
 export const UNITS_METHOD = 'sync.units';
-
-/** One linked device: its queue (every call to it in order), what it holds as far as known, and whether it is steady. */
-export interface Link {
-  peer: Peer;
-  alive: boolean;
-  /** Its link-up's claim reached it: every later push carries a claim. */
-  steady: boolean;
-  /** Its vector as known here (its link-up and its answers). */
-  theirs: Vector;
-  /** Changes gathered for its next push, by kind/key (the latest state of each). */
-  pending: Map<string, Wire>;
-  chain: Promise<unknown>;
-  /** The last claim it got (a push with nothing for it sends a claim only when this grew). */
-  claimed?: string;
-  /** Units pushed live while its link-up runs (kind/key → stamp): the link-up's pages leave them out. */
-  pushed: Map<string, string>;
-  /** Settles once its link-up is complete (true) or the link broke before (false): what goes after the units waits for it. */
-  ready: Promise<boolean>;
-  settle(ok: boolean): void;
-  /** Units it could not apply (kind/key), sent again after a pause (retry); how often on this link so far. */
-  again: Set<string>;
-  tries: number;
-  retrying?: boolean;
-}
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
@@ -97,8 +80,10 @@ export class SyncEngine {
   onSteady?: (peer: string) => void;
   /** Called after the vectors grew (tombstones, receipts). */
   onSeen?: () => void;
-  /** What another company sent, kept here under this device's stamp (kind/key → that stamp and the sender): its link-up never sends it back. */
-  readonly fromAbroad = new Map<string, { v: string; peer: string }>();
+  /** Called after the numbers lists changed by an exchange, a join or an entry (lists.ts): each device row's relation follows them. */
+  onLists?: () => void;
+  /** Units whose call broke the link, cut down to the one that does it and held out (isolate.ts). */
+  readonly isolate: Isolate;
   /** Counts the renumberings (lists.ts): a link-up that saw one look at its numbers again. */
   epoch = 0;
   /** Passing the vectors on (gossip.ts). */
@@ -110,6 +95,8 @@ export class SyncEngine {
   private readonly retryPace: Pace;
   private flushing?: ReturnType<typeof setTimeout>;
   private readonly tries = new Map<string, number>();
+  /** Employers' PCs a switch is on its way with (switch.ts). */
+  private readonly switching = new Set<string>();
   private warned = false;
 
   constructor(s: RuntimeServices, numbers: Numbers, kinds: Kind[], options: EngineOptions = {}) {
@@ -122,6 +109,7 @@ export class SyncEngine {
     this.flushMs = options.flushMs ?? FLUSH_MS;
     this.retryPace = options.retry ?? PACE.send;
     this.gossip = new Gossip(this, options.tellMs);
+    this.isolate = new Isolate(s.log);
   }
 
   // ---------------------------------------------------------------- who is who
@@ -138,24 +126,19 @@ export class SyncEngine {
     return { id: selfId(this.s.db), device, user };
   }
 
-  /** A linked device by its mesh id: its number (by its key, numbers.deviceByKey) and user; undefined when removed or unknown. */
+  /**
+   * A linked device by its mesh id: its number (by its key, numbers.deviceByKey) and its user in the one numbers list –
+   * every device of the company alike, a member's PC as much as a CEO's; undefined when removed or unknown here (an
+   * employer's PC an employee's PC from before has no number for yet: the switch comes first, switch.ts).
+   */
   peer(id: string): Peer | undefined {
     const record = new DevicesRepo(this.s.db).get(id);
     const device = record?.publicKey ? this.numbers.deviceByKey(record.publicKey) : undefined;
     if (!device || device.removedAt !== undefined) return undefined;
-    const link = linkOf(record);
-    // Another company's device (an employee's link – P5 left it one): the person it belongs to here, or – on the member's side – the company.
-    if (link?.kind === 'employer') return { id, device, user: { n: 0, kind: 'human', name: 'the company', role: 'ceo', ref: 'owner', status: 'active' }, foreign: true, asMember: true };
-    const user = link?.kind === 'employee' ? this.numbers.userOf(link.personId) ?? this.numbers.user(device.user) : this.numbers.user(device.user);
+    const user = this.numbers.user(device.user);
     if (!user || user.status === 'removed') return undefined;
-    return link?.kind === 'employee' ? { id, device, user, foreign: true } : { id, device, user };
+    return { id, device, user };
   }
-
-  /** This device as it stands toward `peer`: the member's side of a link to the company is a member there. */
-  toward(self: Self, peer: Peer): Self { return peer.asMember ? { ...self, user: { ...self.user, role: 'member' } } : self; }
-
-  /** Where what this device holds of `peer`'s changes is kept: its own vector – or, for another company's device, a vector of that company's stamps of its own (key -n). */
-  holdsOf(peer: Peer, self: Self): number { return peer.foreign ? -peer.device.n : self.device.n; }
 
   /** This device's own vector. */
   own(self = this.self()): Vector { return self ? this.vectors.of(self.device.n) : {}; }
@@ -223,7 +206,7 @@ export class SyncEngine {
 
   /** This device's vector as a claim to `link`: only the sources it may vouch for there (access.ts claimable). */
   private claimFor(link: Link, self: Self): Vector {
-    return only(this.own(self), claimable(this.toward(self, link.peer), link.peer));
+    return only(this.own(self), claimable(self, link.peer));
   }
 
   // ---------------------------------------------------------------- links
@@ -232,17 +215,34 @@ export class SyncEngine {
   online(id: string, look = true): void {
     const peer = this.peer(id);
     const self = this.self();
+    if (!peer && self && needsSwitch(this, id)) { this.switchFirst(id, look); return; } // switch.ts: an employee's PC from before takes the company's lists first
     if (!peer || !self || peer.device.n === self.device.n) {
       if (!peer) this.s.log.info('sync skips a device without a number', { peer: id });
       return;
     }
     const before = this.links.get(id);
     if (before) { before.alive = false; before.settle(false); } // its calls in flight end; the new link starts over from the vectors
-    let settle: (ok: boolean) => void = () => {};
-    const ready = new Promise<boolean>((resolve) => { settle = resolve; });
-    const link: Link = { peer, alive: true, steady: false, theirs: {}, pending: new Map(), pushed: new Map(), chain: Promise.resolve(), ready, settle, again: new Set(), tries: 0 };
+    const link = newLink(peer);
     this.links.set(id, link);
     void this.linkUp(link, self, look);
+  }
+
+  /** The switch with the employer's PC `id` (lists.ts switchTo), then its link-up; tried again with a growing pause while it is online. */
+  private switchFirst(id: string, look: boolean): void {
+    if (this.switching.has(id)) return;
+    this.switching.add(id);
+    void switchTo(this, id).then((joined) => {
+      this.switching.delete(id);
+      if (joined) { this.tries.delete(id); this.online(id, look); } else this.later(id, look);
+    });
+  }
+
+  /** `id` links up again after a growing pause, while it is online and not linked (a broken link, a switch not done yet). */
+  private later(id: string, look = true): void {
+    const tries = (this.tries.get(id) ?? 0) + 1;
+    this.tries.set(id, tries);
+    const timer = setTimeout(() => { if (!this.links.has(id) && this.s.devices.online(id)) this.online(id, look); }, againIn(tries, PACE.link));
+    (timer as { unref?: () => void }).unref?.();
   }
 
   /** A device's link went: its queue ends (what it lacks goes at its next link-up). */
@@ -265,18 +265,19 @@ export class SyncEngine {
       stampNow(this); // a row written without its event since (a repair, an import) travels too
       // What this link-up covers – the claim it ends with: this device's vector now.
       let before = this.own(self);
-      let claim = only(before, claimable(this.toward(self, link.peer), link.peer));
+      let claim = only(before, claimable(self, link.peer));
       const stamping = this.stampLater(look); // the kinds read through the keychain (secrets): after the snapshot, before their pages
-      // The numbers lists first, one company only (lists.ts); a number that moved here moved our stamps too: look again.
+      // The numbers lists first (lists.ts) – an employee's PC from before joins them there (switch.ts); a number that moved
+      // here moved our stamps too: look again.
       const epoch = this.epoch;
-      if (!link.peer.foreign) await this.enqueue(link, () => takeLists(this, link));
+      await this.enqueue(link, () => takeLists(this, link));
       if (this.epoch !== epoch) { // here or by the other side's call
         self = this.self() ?? self;
         link.peer = this.peer(link.peer.id) ?? link.peer;
         start = before = this.own(self);
-        claim = only(before, claimable(this.toward(self, link.peer), link.peer));
+        claim = only(before, claimable(self, link.peer));
       }
-      const have = link.peer.foreign ? { seen: this.vectors.of(this.holdsOf(link.peer, self)) } : { seen: this.own(self), all: this.vectors.all() };
+      const have = { seen: this.own(self), all: this.vectors.all() };
       const answer = await this.enqueue(link, async () => (await this.s.devices.call(link.peer.id, HAVE_METHOD, have)) as { seen?: unknown; all?: unknown });
       this.gossip.heard(link, answer);
       this.gossip.merge(answer?.all, self);
@@ -297,7 +298,7 @@ export class SyncEngine {
       link.settle(true);
       this.tries.delete(link.peer.id);
       this.s.log.info('linked device caught up', { peer: link.peer.id, device: link.peer.device.n });
-      if (!link.peer.foreign) new KvRepo(this.s.db).set(LINKED_NS, String(link.peer.device.n), this.s.clock.now(), this.s.clock.now()); // STATUS.md: its last complete link-up (health.ts)
+      new KvRepo(this.s.db).set(LINKED_NS, String(link.peer.device.n), this.s.clock.now(), this.s.clock.now()); // STATUS.md: its last complete link-up (health.ts)
       this.onSteady?.(link.peer.id);
       this.flush(); // what gathered meanwhile goes now, with a claim
       backfill(this, link, undefined, fresh); // a member's chats it may lack from before it was in them (a fresh device just got them all)
@@ -309,7 +310,7 @@ export class SyncEngine {
     }
   }
 
-  /** The units of `kind` (in `range`, of `keys`) `link`'s vector lacks, page by page – but what went live already or is another company's own change kept here. */
+  /** The units of `kind` (in `range`, of `keys`) `link`'s vector lacks, page by page – but what went live already. */
   private async sendLacking(link: Link, self: Self, kind: string, history: (unit: Indexed) => boolean, range?: Range, keys?: ReadonlySet<string>): Promise<void> {
     for (let after: Indexed | undefined; link.alive;) {
       const page = this.units.lacking(kind, link.theirs, after, PAGE, range);
@@ -319,8 +320,6 @@ export class SyncEngine {
         if (keys && !keys.has(unit.key)) return false; // the other holds it the same (digest.ts)
         const key = `${unit.kind}/${unit.key}`;
         if (link.pushed.get(key) === unit.v) return false; // it went live already
-        const abroad = this.fromAbroad.get(key);
-        if (abroad?.v === unit.v && abroad.peer === link.peer.id) return false; // that company's own change, kept here
         if (link.pending.get(key)?.v === unit.v) link.pending.delete(key); // it goes with this page, not again with the next push
         return true;
       });
@@ -341,20 +340,27 @@ export class SyncEngine {
     return [{ k: unit.kind, id: unit.key, v: unit.v, at: unit.at, s: state, ...(first ? { f: 1 as const } : {}) }];
   }
 
-  /** Sends units (in calls of at most MAX_CALL characters) and the claim with the last; each answer is a receipt. */
+  /**
+   * Sends units (in calls of at most MAX_CALL characters – isolate.ts cuts them) and the claim with the last, cut below a
+   * unit held out there; each answer is a receipt. A call that fails ends the link (the next link-up sends again from the
+   * vectors) and its units go in smaller calls of their own then, down to the one unit that breaks it (isolate.ts).
+   */
   private async post(link: Link, self: Self, wires: Wire[], claim?: Vector): Promise<void> {
-    const as = this.toward(self, link.peer);
-    const out = wires.filter((wire) => mayHave(this.s, wire, as, link.peer)).map((wire) => shapeOut(this.s, wire, as, link.peer));
-    const calls = chunks(out);
-    if (!calls.length && claim) calls.push([]);
+    const peer = link.peer.id;
+    const out = wires.filter((wire) => !this.isolate.held(peer, wire) && mayHave(this.s, wire, self, link.peer)).map((wire) => shapeOut(this.s, wire, self, link.peer));
+    const calls = this.isolate.calls(peer, out);
+    const seen = claim && this.isolate.cut(peer, claim);
+    if (!calls.length && seen) calls.push([]);
     for (let index = 0; index < calls.length; index++) {
       const last = index === calls.length - 1;
-      const answer = await this.s.devices.call(link.peer.id, UNITS_METHOD, { units: calls[index], ...(last && claim ? { seen: claim } : {}) });
+      let answer: unknown;
+      try { answer = await this.s.devices.call(peer, UNITS_METHOD, { units: calls[index], ...(last && seen ? { seen } : {}) }); } catch (error) { this.isolate.broke(peer, calls[index]); throw error; }
+      this.isolate.took(peer, calls[index]);
       this.gossip.heard(link, answer as { seen?: unknown; failed?: unknown });
     }
     if (claim) link.claimed = JSON.stringify(claim);
     if (!link.steady) for (const wire of wires) link.pushed.set(`${wire.k}/${wire.id}`, wire.v);
-    if (out.length) reached(this.s, out, as, link.peer);
+    if (out.length) reached(this.s, out, self, link.peer);
   }
 
   /** Units for `link` now, after what is queued for it (no claim: a backfill, backfill.ts); false when they did not arrive. */
@@ -426,10 +432,7 @@ export class SyncEngine {
     this.s.log.info('sync link broke', { peer: id, error: errorText(error) });
     if (this.links.get(id) !== link) return;
     this.links.delete(id);
-    const tries = (this.tries.get(id) ?? 0) + 1;
-    this.tries.set(id, tries);
-    const timer = setTimeout(() => { if (!this.links.has(id) && this.s.devices.online(id)) this.online(id); }, againIn(tries, PACE.link));
-    (timer as { unref?: () => void }).unref?.();
+    this.later(id);
   }
 
   /** A call to `link`'s device after what is queued for it (vectors passed on, gossip.ts). */

@@ -30,6 +30,7 @@ import { defaultHome, homeKey, loginFiles, ownHomes, sharedLogins, signedOut } f
 import { identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
+import '../../../contracts/numbers.ts'; // services.numbers (module augmentation)
 
 const LOGINS = ROOTS.logins;
 
@@ -64,6 +65,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   /** The CLI plans whose login is a file this PC knows (17.11.2026: never one kept on this PC). */
   const plans = () => s.accounts.list().filter((account) => account.auth === 'cli' && !account.thisPcOnly && loginFiles(account.provider, platform).length > 0);
   const homeOf = (account: Account) => account.home ?? defaultHome(account.provider, deps.env ?? process.env, deps.homeDir ?? os.homedir());
+  /** This device's user is a CEO (the numbers list): only between CEO users' PCs may a login find another plan of the same login. */
+  const selfCeo = (): boolean => { const me = s.numbers?.self(); return me !== undefined && s.numbers?.user(me.user)?.role === 'ceo'; };
   let applying: Promise<unknown> = Promise.resolve();
 
   /** Another home of the provider here that holds the refresh token of `file` (a plan's of this company, or any in this PC's logins folder). */
@@ -122,7 +125,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   const targetOf = (id: string, login: Login, ctx: Ctx): Account | undefined => {
     const all = s.accounts.list().filter((account) => account.auth === 'cli' && account.provider === login.provider);
     const same = all.find((account) => account.id === id);
-    if (ctx.from.foreign || ctx.from.user.role !== 'ceo') return same; // from a member's PC (or the company toward a member) only that very plan
+    if (ctx.from.user.role !== 'ceo' || !selfCeo()) return same; // from a member's PC (or the company toward a member) only that very plan
     return same ?? all.find((account) => !ownHomes(account.provider) || (Boolean(login.email) && account.email === login.email));
   };
 

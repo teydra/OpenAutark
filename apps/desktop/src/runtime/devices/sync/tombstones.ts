@@ -5,13 +5,13 @@
 // whenever the vectors grew (engine onSeen), never on a timer.
 // Owns: that rule. Never: removes a unit's state (the kinds did, when the removal won) or decides who is removed (numbers).
 
-import type { DeviceEntry, Numbers } from '../../numbers/types.ts';
+import type { Numbers } from '../../numbers/types.ts';
 import type { Units } from './units.ts';
 import type { Vectors } from './vector.ts';
 
 /** Forgets every tombstone all devices passed; returns how many went. */
-export function sweepTombstones(units: Units, vectors: Vectors, numbers: Pick<Numbers, 'devices'>, counts: (device: DeviceEntry) => boolean = () => true): number {
-  const devices = numbers.devices().filter(counts).map((device) => device.n); // another company's device (counts false) keeps its own tombstones
+export function sweepTombstones(units: Units, vectors: Vectors, numbers: Pick<Numbers, 'devices'>): number {
+  const devices = numbers.devices().map((device) => device.n);
   if (!devices.length) return 0;
   let gone = 0;
   for (const tombstone of units.tombstones()) {

@@ -25,16 +25,12 @@ export interface Wire {
   s: State | null;
   /** Part of a device's first link-up history (it counts as read there, wakes nobody). */
   f?: 1;
-  /** The company a unit came from, passed between a person's own devices (access.ts, until one company per device). */
+  /** The company device a unit came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
   o?: string;
 }
 
-/**
- * A linked device as the sync sees it: its mesh id, its number and its user. `foreign`: a device of another company (an
- * employee's link, P5 left it one – its numbers and stamps are of its own company's lists: no lists exchanged, its stamps never
- * mixed with ours, engine.ts); `asMember`: this device is the member's side of that link (the other side is the company).
- */
-export interface Peer { id: string; device: DeviceEntry; user: UserEntry; foreign?: true; asMember?: true }
+/** A linked device as the sync sees it: its mesh id, its number and its user – one company's, whoever they are. */
+export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 
 /**
  * How a winning change is written: `first` – part of a first link-up's history; `from` – the device it came from; `at`
@@ -89,22 +85,7 @@ export interface Kind {
 }
 
 /** Characters of one call (the channel takes frames up to 8 MiB). */
-const MAX_CALL = 1_000_000;
-
-/** Units split into calls of at most MAX_CALL characters, in their order. */
-export function chunks(wires: Wire[]): Wire[][] {
-  const out: Wire[][] = [];
-  let current: Wire[] = [];
-  let size = 0;
-  for (const wire of wires) {
-    const length = JSON.stringify(wire).length;
-    if (current.length && size + length > MAX_CALL) { out.push(current); current = []; size = 0; }
-    current.push(wire);
-    size += length;
-  }
-  if (current.length) out.push(current);
-  return out;
-}
+export const MAX_CALL = 1_000_000;
 
 /** A unit from before the sync, for its first stamping. */
 export interface Existing { key: string; state: State }

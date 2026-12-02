@@ -6,7 +6,8 @@
 // without talking: users – the owner first, then people and agents by creation time (ties: id); devices – the PCs by the
 // time in their id (a PC's id is made at its first start, shared/ids.ts newId('dev'), so the company's first PC is 1), then
 // phones and browsers by pairing time. Removed devices without a number get none, and so does a PC this device joined as an
-// employee (`joinedAs: 'employee'` – the employer's PC, another company's; P5 gives cross-company links their own form).
+// employee (`joinedAs: 'employee'` – the employer's PC): it gets the company's number when this PC switches to the company's
+// lists (devices/sync/switch.ts, numbers.join).
 // Whatever two devices still number differently is settled by merge.ts at their first link.
 // Owns: that order and its one transaction. Never: changes a number that is given, or any id.
 

@@ -26,9 +26,12 @@ import { commOnlyDevice } from '../comm-only.ts';
 
 export type Link = { kind: 'ceo' } | { kind: 'employee'; personId: string } | { kind: 'employer' };
 
-/** What the link to `record` carries; undefined for this PC, a phone, a removed or half-paired PC. */
+/**
+ * What the link to `record` carries; undefined for this PC, a phone, a removed or half-paired PC, and another member's PC
+ * (a colleague's – in the lists since they travel to every device of the company, never linked: company/rules.ts).
+ */
 export function linkOf(record: Device | undefined): Link | undefined {
-  if (!record || record.kind !== 'pc' || record.self || record.revokedAt || record.status === 'revoked' || record.status === 'pairing') return undefined;
+  if (!record || record.kind !== 'pc' || record.self || record.revokedAt || record.status === 'revoked' || record.status === 'pairing' || record.joinedAs === 'colleague') return undefined;
   if (record.personId) return { kind: 'employee', personId: record.personId };
   return record.joinedAs === 'employee' ? { kind: 'employer' } : { kind: 'ceo' };
 }

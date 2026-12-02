@@ -58,7 +58,7 @@ const RACE_MS = 10_000;
 /** The longest a single liveness ping waits for its answer (devices.list, list-tool.ts); it never cuts a link. */
 export const PROBE_MS = 5_000;
 export const ADDRESSES_METHOD = 'device.addresses';
-const kindOf = (record: DeviceRecord | undefined): LinkKind => (record?.personId ? 'employee' : record?.joinedAs === 'employee' ? 'employer' : 'ceo');
+const kindOf = (record: DeviceRecord | undefined): LinkKind => (record?.personId || record?.joinedAs === 'colleague' ? 'employee' : record?.joinedAs === 'employee' ? 'employer' : 'ceo'); // a colleague's PC (never dialed) reaches only what every link does
 /** What a dial to a (valid) address reaches: scheme, host and port (compose/peer-dial.ts sets the path itself). */
 const originOf = (address: string): string => new URL(address).origin;
 

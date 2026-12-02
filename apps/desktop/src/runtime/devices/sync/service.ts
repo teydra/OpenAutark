@@ -23,7 +23,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
 import type { PeerHandler } from '../rpc-peer.ts';
-import { linkOf, links } from './home.ts';
+import { links } from './home.ts';
 import { RemotePaths } from './paths.ts';
 import { tabPositions } from './positions.ts';
 import { placeSchedules } from './tables.ts';
@@ -50,6 +50,7 @@ import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
 import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { sweepTombstones } from './tombstones.ts';
 import { DevicesRepo } from '../repo.ts';
+import { settleAll } from '../../company/rows.ts';
 
 export interface SyncInput {
   s: RuntimeServices;
@@ -115,12 +116,15 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
   const engine = new SyncEngine(s, numbers, syncKinds(s, numbers, { files: { tap }, note: noteMove }));
   flushers.set(s.db, () => engine.flush()); // a leave: what changed in a record goes now (ledger.ts flushLedger)
   const wakes = new WakeHandOver(s, engine);
-  engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers, (device) => { const kind = device.ref ? linkOf(new DevicesRepo(s.db).get(device.ref))?.kind : undefined; return kind !== 'employee' && kind !== 'employer'; }); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
+  engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
+  // One company: the lists reach every device, a member's too – each device row takes the relation its user has to mine.
+  const settle = () => { try { settleAll(s.db, numbers); } catch (error) { s.log.warn('device relations not settled', { error: errorText(error) }); } };
+  engine.onLists = settle;
   register(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from), EVERY_LINK);
   register(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from), EVERY_LINK);
   register(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from), EVERY_LINK);
   register(DIGEST_METHOD, (params, from) => answerDigest(engine, params, from), EVERY_LINK); // ranges before states (digest.ts; whole links only, it decides)
-  register(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from), ['ceo']); // one company's devices only
+  register(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
   register(WAKES_METHOD, async (params, from) => wakes.receive(params, from), EVERY_LINK);
   register('sync.file', (params, from) => servePiece(s, params, from)); // the data files' and stored files' pieces (kinds/files.ts)
   let detach: (() => void) | undefined;
@@ -137,6 +141,7 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
     }
   };
   const offNumbers = s.bus.on('numbers.changed', ({ list, n }) => {
+    settle(); // an entry that arrived or changed (a device's user, a user's role): the relations follow
     if (list !== 'devices') return;
     refresh();
     const device = numbers.device(n);

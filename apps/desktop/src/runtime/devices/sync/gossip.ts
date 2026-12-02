@@ -29,7 +29,8 @@ export class Gossip {
   heard(link: Link, answer: { seen?: unknown; failed?: unknown } | undefined): void {
     const seen = vectorOf(answer?.seen);
     for (const [source, counter] of Object.entries(seen)) if ((link.theirs[source] ?? 0) < counter) link.theirs[source] = counter;
-    if (!link.peer.foreign) { this.mine(seen); if (this.engine.vectors.raise(link.peer.device.n, seen)) this.grew(); } // another company's answer counts in its own numbers
+    this.mine(seen);
+    if (this.engine.vectors.raise(link.peer.device.n, seen)) this.grew();
     if (Array.isArray(answer?.failed) && answer.failed.length) {
       this.engine.s.log.warn('sync units not applied there', { peer: link.peer.id, failed: answer.failed.slice(0, 5) });
       this.engine.retry(link, answer.failed); // they go again after a pause
@@ -64,7 +65,7 @@ export class Gossip {
     this.telling = setTimeout(() => {
       this.telling = undefined;
       const all = engine.vectors.all();
-      for (const link of engine.links.values()) if (link.steady && link.alive && !link.peer.foreign) void engine.call(link, SEEN_METHOD, { all }).catch(() => undefined);
+      for (const link of engine.links.values()) if (link.steady && link.alive) void engine.call(link, SEEN_METHOD, { all }).catch(() => undefined);
       engine.onSeen?.();
     }, this.tellMs);
     (this.telling as { unref?: () => void }).unref?.();
