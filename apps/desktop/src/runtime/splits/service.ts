@@ -37,6 +37,7 @@ import { workerNotes } from './results.ts';
 import { RESTART_NOTE, reconcileSplits, type SplitRecovery } from './reconcile.ts';
 import { groupView, groupViews } from './views.ts';
 import type { SplitWaited } from './wait.ts';
+import { onPaidSwitchedOn } from '../accounts/paid-lock.ts';
 
 export type { SplitServiceDeps } from './core.ts';
 

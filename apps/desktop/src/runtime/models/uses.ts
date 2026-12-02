@@ -33,7 +33,7 @@ import type { GenerationKind } from '../media/providers/types.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { isDecisionModelName } from './catalog-merge.ts';
 import { LOCAL_EMBEDDING_NAME, LocalEmbedder } from '../vectors/local-model.ts';
-import { embeddingChoice } from './embeddings.ts';
+import { embeddingChoice, embeddingLockNote } from './embeddings.ts';
 import { functionStatus } from './functions.ts';
 
 type Resolved = Omit<UseNow, 'use' | 'stored' | 'state'>;
@@ -152,7 +152,8 @@ function embeddingsUse(s: RuntimeServices, stored: string): Resolved {
     const modelId = `${account ? modelOwner(account, quiet(() => s.settings.get().providers, undefined)) : choice.provider}:${choice.model}`;
     return { kind: 'model', accountId: choice.accountId, modelId, name: choice.model, thisPc: possible };
   }
-  return { ...NONE, thisPc: possible, gone: stored };
+  const locked = quiet(() => embeddingLockNote(s, possible), undefined);
+  return { ...NONE, thisPc: possible, gone: stored, ...(locked ? { note: locked } : {}) };
 }
 
 const STATE_OF: Readonly<Record<UseNow['kind'], UseNow['state']>> = { model: 'ready', plan: 'ready', 'this-pc': 'ready', off: 'off', none: 'setup' };

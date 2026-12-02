@@ -6,6 +6,11 @@
 // its own (StepThread), with the request's agent (`by`) for the bubble; the AI's question (say with ask) holds the next
 // steps until it is answered. Every attach goes there too: a change arrives on Android's main thread (service on/off, the
 // disclosure's "Agree"), which may not write to the network (10.11.2026).
+// Main 4bd9f24a (phone use status honest on connection loss), in the P8 shape: the bubble hears this link's own owner
+// object (stable while the link object lives) go up at each attach answer and down when the link to every device ends, so
+// a redraw never shows a lost link as working; 'done' is taken at once, never queued behind the run's own steps, and the
+// steps of that run still waiting are refused instead of reviving it (StepOrder, cleared when the link ends); a step
+// starts only while no silent update is being handed to Android (UpdatePhoneGate).
 // When phone use is off it answers 'off' and shows the enable notification; a build without phone use offers its
 // phone-use build instead (PhoneUseUpgrade).
 // The device's 'notify' live frames on the 'system' topic become the app's own notifications (AppNotices, B-084).
@@ -24,6 +29,7 @@ import android.os.Build;
 import android.util.DisplayMetrics;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.PhoneUseUpgrade;
+import com.teydralab.autark.android.UpdatePhoneGate;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -79,9 +85,18 @@ public final class UseLink {
     private final Runnable onService = this::changed;
     private volatile boolean stopped;
     private volatile Events events;
+    /** Who the bubble's status belongs to: this link object (UseService.link / finished / beginStep). */
+    private final Object owner = new Object();
+    /** Steps received but not yet admitted, per run (done refuses that run's waiting ones); guarded by lock. */
+    private final StepOrder order = new StepOrder();
+    private final Object lock = new Object();
+    private static final String FINISHED = "This phone-use job finished before the step could run.";
 
     /** The company this link goes to (its local origin, no secret): what a value read from the PC belongs to. */
     String origin() { return origin; }
+
+    /** This phone's device id in the paired company: the bubble keeps its recipient per company under it (BubbleTarget). */
+    String deviceId() { return deviceId; }
 
     /** The running link of the paired company, or null (not paired, or between two companies). */
     public static UseLink linked() { return linked; }
@@ -106,10 +121,10 @@ public final class UseLink {
 
     public void start() {
         UseService.onChange(onService);
-        link.serve("phoneUse.request", (params, reply) -> steps.post(() -> handle(params, reply))); // P8: the device's call on the one link
+        link.serve("phoneUse.request", this::received); // P8: the device's call on the one link
         link.onLive(this::live);
         link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
-        link.onUnlinked(() -> { Events ear = events; if (ear != null) ear.closed(); });
+        link.onUnlinked(this::unlinked);
         if (link.linked()) steps.post(this::attach);
         linked = this;
         tellLinked();
@@ -117,10 +132,12 @@ public final class UseLink {
 
     /** Any thread (a company switch stops the old link on a thread of its own, CompanyLink.stop). */
     public void stop() {
-        stopped = true;
+        synchronized (lock) { stopped = true; order.clear(); }
         UseService.dropChange(onService);
         steps.stop();
         deadline.stop();
+        UseService service = UseService.current();
+        if (service != null) service.link(owner, false);
         if (linked == this) { linked = null; tellLinked(); }
     }
 
@@ -148,6 +165,21 @@ public final class UseLink {
         if (error.get() != null) throw new Refused(error.get(), false, code.get());
         return result.get();
     }
+
+    /** task_7h78g0xj: "Forget this phone" – the device the link is on ends this phone's own row (phone.forget over the
+     *  link, no params: a device names nobody else; it answers before that ends the link). True only when the device
+     *  answered {ok: true} within `ms`; no link, an error or no answer is false. A thread of the caller's own, never the main one. */
+    public boolean forgetHere(long ms) throws InterruptedException {
+        try {
+            Object answer = request(FORGET_METHOD, Json.map(), ms);
+            return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("ok"));
+        } catch (Refused refused) {
+            return false;
+        }
+    }
+
+    /** The PC's method by which a paired phone removes itself (apps/desktop runtime/rpc/handlers/phone-use.ts). */
+    static final String FORGET_METHOD = "phone.forget";
 
     /** STIMME 21.11.2026: the phone's own dictation hearing (PlanHearing) with the plan login this PC hands to this phone
      *  (voice.planLogin, proven with the device key `seed` – only this native side has it; `fresh` after the plan refused
@@ -187,6 +219,10 @@ public final class UseLink {
         call("phoneUse.attach", Json.map("model", model(), "ready", UseService.current() != null && UseConsent.agreed(context),
                 "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels)), new Answer() {
             @Override public void result(Object result) {
+                synchronized (lock) {
+                    UseService service = UseService.current();
+                    if (!stopped && service != null) service.link(owner, true); // back: the AI's bubble drops its "no connection"
+                }
                 if (result instanceof Map) {
                     List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(((Map<?, ?>) result).get("pcs"));
                     if (!list.isEmpty()) pcs.changed(list);
@@ -204,13 +240,60 @@ public final class UseLink {
         if (ear != null) ear.event(event, data);
     }
 
-    private void handle(Map<String, Object> request, PageLink.Reply reply) {
+    /** The device's phoneUse.request (the link's thread): 'done' at once, every other step in order on the step thread. */
+    private void received(Map<String, Object> request, PageLink.Reply reply) {
         String op = Json.str(request, "op");
         if (op == null) { reply.error("bad_request", "No step."); return; }
+        String job = Json.str(request, "job");
+        if ("done".equals(op)) { finish(job, reply); return; }
+        synchronized (lock) {
+            if (stopped) { reply.error("cancelled", "Phone use stopped on the phone."); return; }
+            StepOrder.Ticket ticket = order.received(job);
+            if (!steps.post(() -> {
+                try { handle(request, op, ticket, reply); }
+                finally { synchronized (lock) { order.take(ticket); } }
+            })) { order.take(ticket); reply.error("cancelled", "Phone use stopped on the phone."); }
+        }
+    }
+
+    /** The run `job` is over: its waiting steps are refused, the bubble of exactly this run goes (the person's Pause and ✕ stay). */
+    private void finish(String job, PageLink.Reply reply) {
+        synchronized (lock) {
+            order.finished(job);
+            UseService service = UseService.current();
+            if (!stopped && service != null && UseConsent.agreed(context)) service.finished(owner, job);
+        }
+        reply.result(Json.map());
+    }
+
+    /** One step's admission and run (the deadline's worker): refused once its run finished or the service changed meanwhile. */
+    private Object runStep(UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by) throws UseService.UseError {
+        if (!UpdatePhoneGate.beginStep())
+            throw new UseService.UseError("unavailable", "Autark is installing its update. Try again when the phone reconnects.");
+        try {
+            UseService.Step step;
+            synchronized (lock) {
+                if (stopped || service != UseService.current()) throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
+                if (!UseConsent.agreed(context)) throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
+                if (!order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
+                step = service.beginStep(owner, op, params, ticket.job, by);
+            }
+            return step.run();
+        } finally { UpdatePhoneGate.endStep(); }
+    }
+
+    private void handle(Map<String, Object> request, String op, StepOrder.Ticket ticket, PageLink.Reply reply) {
         Object args = request.get("args");
         @SuppressWarnings("unchecked") Map<String, Object> params = args instanceof Map ? (Map<String, Object>) args : Json.map();
         UseService service = UseService.current();
-        if (service == null || !UseConsent.agreed(context)) {
+        boolean ready = service != null && UseConsent.agreed(context);
+        boolean cancelled;
+        synchronized (lock) {
+            cancelled = !order.waiting(ticket);
+            if (!ready) order.take(ticket);
+        }
+        if (cancelled) { reply.error("cancelled", FINISHED); return; }
+        if (!ready) {
             EnablePrompt.show(context);
             PhoneUseUpgrade.prompt(context);
             reply.error("off", offText(service != null));
@@ -218,11 +301,22 @@ public final class UseLink {
         }
         // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
         long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
-        try { reply.result(deadline.run(() -> service.run(op, params, Json.str(request, "job"), Json.str(request, "by")), limit)); }
+        try { reply.result(deadline.run(() -> runStep(service, op, params, ticket, Json.str(request, "by")), limit)); }
         catch (StepDeadline.Late late) { reply.error("timeout", StepDeadline.lateMessage(op, late.ms)); }
         catch (UseService.UseError error) { reply.error(error.code, String.valueOf(error.getMessage())); }
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply.error("cancelled", "Phone use stopped on the phone."); }
         catch (Exception error) { reply.error("conflict", "The step failed on the phone: " + error.getClass().getSimpleName()); }
+    }
+
+    /** The link to every device ended: the bubble's call hears it, the bubble's status of this link goes down, waiting steps go. */
+    private void unlinked() {
+        synchronized (lock) {
+            order.clear();
+            UseService service = UseService.current();
+            if (service != null) service.link(owner, false);
+        }
+        Events ear = events;
+        if (ear != null) ear.closed();
     }
 
     /** The 'off' answer the AI reads: what this phone has and what I do next. */
@@ -233,7 +327,10 @@ public final class UseLink {
         return "This app build (from Google Play) carries no phone use and cannot add it by itself.";
     }
 
-    /** One RPC call over the running link (any thread: it goes out on the step thread); false without a link. The answer is not awaited. */
+    /**
+     * One RPC call over the running link (any thread: it goes out on the step thread); false without a link to a device
+     * right now (p22: a Decline then keeps its notice ringing instead of looking sent). The answer is not awaited.
+     */
     public static boolean call(String method, Map<String, Object> params) {
         UseLink running = linked;
         return running != null && running.link.linked() && running.steps.post(() -> running.link.appCall(method, params, null));

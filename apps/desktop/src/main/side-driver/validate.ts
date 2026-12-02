@@ -10,8 +10,8 @@ export const TAB_ID = /^web-[a-zA-Z0-9-]{1,80}$/;
 export const REF = /^s\d{1,12}$/;
 const ACTIONS = ['tabs', 'open', 'close', 'snapshot', 'find', 'act', 'screenshot', 'text', 'console', 'network', 'eval', 'wait'];
 const STEPS: readonly SideStepAction[] = ['click', 'double_click', 'right_click', 'hover', 'fill', 'type', 'press', 'select', 'check', 'uncheck',
-  'scroll', 'scroll_into_view', 'back', 'forward', 'reload'];
-const POINT = ['click', 'double_click', 'right_click', 'hover'];
+  'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag'];
+const POINT = ['click', 'double_click', 'right_click', 'hover', 'drag'];
 const NEEDS_REF = ['fill', 'select', 'check', 'uncheck', 'scroll_into_view'];
 const COORD_MAX = 100_000;
 
@@ -60,6 +60,17 @@ function step(value: unknown, index: number): SideActStep {
   const y = num(value.y, `${at} y`, 0, COORD_MAX);
   if ((x === undefined) !== (y === undefined)) fail(`${at}: give both x and y.`);
   if (x !== undefined && y !== undefined) { out.x = x; out.y = y; }
+  const toRef = text(value.toRef, `${at} toRef`, 14);
+  if (toRef !== undefined) {
+    if (!REF.test(toRef)) fail(`${at}: toRef ${JSON.stringify(toRef)} is not a side-browser ref (they look like s123 – take a snapshot or use find).`);
+    out.toRef = toRef;
+  }
+  const toX = num(value.toX, `${at} toX`, 0, COORD_MAX);
+  const toY = num(value.toY, `${at} toY`, 0, COORD_MAX);
+  if ((toX === undefined) !== (toY === undefined)) fail(`${at}: give both toX and toY.`);
+  if (toX !== undefined && toY !== undefined) { out.toX = toX; out.toY = toY; }
+  if (action === 'drag' && !out.toRef && out.toX === undefined) fail(`${at}: drag needs a place to let go: toRef, or toX and toY.`);
+  if (action !== 'drag' && (out.toRef !== undefined || out.toX !== undefined)) fail(`${at}: toRef, toX and toY belong to drag.`);
   const val = text(value.value, `${at} value`, 20_000);
   if (val !== undefined) out.value = val;
   if (value.values !== undefined) {
@@ -121,6 +132,7 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
     if (limit !== undefined) call.limit = limit;
     const requestId = text(value.requestId, 'requestId', 120, { min: 1 });
     if (requestId !== undefined) { if (!/^[\w.~-]+$/.test(requestId)) fail('requestId is not a request id from the network list.'); call.requestId = requestId; }
+    if (value.pace !== undefined) { const pace = value.pace; if (typeof pace !== 'number' || !Number.isFinite(pace) || pace <= 0) fail('pace must be a positive number.'); call.pace = pace as number; }
     if (value.motion !== undefined) { if (!isMotionStyle(value.motion)) fail('motion must be instant, glide or human.'); call.motion = value.motion as MotionStyle; }
     const maxEdge = num(value.maxEdge, 'maxEdge', 64, 4096, true);
     if (maxEdge !== undefined) call.maxEdge = maxEdge;

@@ -154,7 +154,14 @@ export class PhoneBridge {
     meter.id = channel.peerId;
     this.traffic.add(channel.peerId, path, meter.early);
     const closed = this.traffic.opened(channel.peerId, path);
-    const end = () => { this.channels.delete(channel); closed(); this.changed(); };
+    const started = (this.deps.now ?? Date.now)();
+    const end = () => {
+      this.channels.delete(channel);
+      closed();
+      // F25 p13 (29.11.2026): how long each phone channel lived – a storm shows as many short ones on one path
+      this.deps.log.info('phone channel ended', { deviceId: channel.peerId, path, ms: (this.deps.now ?? Date.now)() - started });
+      this.changed();
+    };
     this.channels.add(channel);
     channel.onClose(end);
     if (channel.closed) end(); // it ended before it was here: its close listeners never run

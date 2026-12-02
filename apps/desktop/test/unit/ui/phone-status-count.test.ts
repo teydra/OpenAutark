@@ -19,6 +19,14 @@ test('an app from before 0.3.20 sends no counts: the PC\'s name as before; link 
   assert.equal(statusLine('Teydra Lab', null), 'Connecting…');
 });
 
+test('Konrad #1425: the app\'s daily-limit end comes through as a whole positive ms time, anything else is dropped', () => {
+  const until = Date.UTC(2026, 11, 3);
+  assert.equal(parseStatus({ t: 'status', connected: false, pc: 'Desk', limit: until }).limit, until);
+  for (const bad of [0, -5, 1.5, '1', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal('limit' in parseStatus({ t: 'status', connected: false, limit: bad }), false, String(bad));
+  }
+});
+
 test('counts that make no sense are ignored (more online than paired, none paired, not whole numbers)', () => {
   for (const bad of [{ online: 4, total: 3 }, { online: 0, total: 0 }, { online: 1.5, total: 3 }, { online: -1, total: 3 }, { online: '2', total: '3' }, { online: 2 }, { total: 3 }]) {
     assert.equal(statusLine('Teydra Lab', parseStatus({ t: 'status', connected: true, pc: 'Desk', ...bad })), 'Teydra Lab · Desk', JSON.stringify(bad));

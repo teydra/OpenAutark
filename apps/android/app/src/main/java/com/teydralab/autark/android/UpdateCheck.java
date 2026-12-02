@@ -125,7 +125,7 @@ final class UpdateCheck {
             return;
         }
         preferences.edit().putLong("autoCode", Json.num(release, "versionCode", -1)).putLong("autoAt", now).apply();
-        SelfUpdate.start(activity, release, bar::step, UpdateCheck::again);
+        SelfUpdate.startAutomatically(activity, release, bar::step, UpdateCheck::again);
     }
 
     /** True when Android already lets Autark install packages ("Install unknown apps" for Autark, allowed once). */

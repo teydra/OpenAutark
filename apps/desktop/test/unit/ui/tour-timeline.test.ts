@@ -232,3 +232,16 @@ test('the desktop bubble tour moves the handle to the drop point and keeps it th
   assert.deepEqual(end.bubble, tour.layout.drop);
   assert.ok(tour.captions.some(caption => caption.text.includes('mouse')));
 });
+
+test('the bubble tours: the pointer never jumps either – the way to the round icon is the longest of the scene', () => {
+  for (const tour of [ANDROID_TOUR, DESKTOP_BUBBLE_TOUR]) {
+    let previous = tour.stateAt(0).pointer;
+    for (const t of frames(tour)) {
+      const { pointer } = tour.stateAt(t);
+      const step = Math.hypot(pointer.x - previous.x, pointer.y - previous.y);
+      assert.ok(step < 40, `${tour.layout.variant}: ${step.toFixed(1)} units in the frame at ${Math.round(t)} ms`);
+      previous = pointer;
+    }
+    assert.ok(tour.duration <= 45_000, `duration ${tour.duration} ms`);
+  }
+});

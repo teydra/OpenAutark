@@ -55,7 +55,7 @@ function setup(options: SetupOptions = {}) {
     : { id: 'acc_l', provider: 'ollama', label: 'Ollama', auth: 'none', baseUrl: 'http://127.0.0.1:11434/v1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
   const listening = { id: `${hearer.provider}:gemini-3-flash`, provider: hearer.provider, model: 'gemini-3-flash', name: 'Gemini', engine: 'compatible', efforts: [], caps: { audioIn: true }, tier: 'strong', strengths: {}, available: true, accounts: ['acc_l'] };
   const models = [...(options.endpoint ? [sttModel] : []), ...(options.listener ? [listening] : [])];
-  const settings = { profile: { language: options.profile ?? 'de-DE' }, voice: { vocabulary: [], localStt: CANARY.id, ...options.voice }, routing: { functions: {}, allowPaidFallback: false, ...(options.stt ? { stt: options.stt } : {}) } };
+  const settings = { profile: { language: options.profile ?? 'de-DE' }, voice: { vocabulary: [], localStt: CANARY.id, ...options.voice }, routing: { functions: {}, allowPaidFallback: !!options.endpoint /* fake paid service only; listener-only remains locked */, ...(options.stt ? { stt: options.stt } : {}) } };
   const decoded: unknown[] = [];
   const host = options.hostDecode ? { media: { audio: async (input: unknown) => { decoded.push(input); return { sampleRate: 16_000, pcm: wav.subarray(44), durationMs: 1000, startMs: 0, partial: false }; } } } : { media: {} };
   const services = {

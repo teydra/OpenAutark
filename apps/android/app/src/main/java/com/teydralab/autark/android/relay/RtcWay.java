@@ -7,8 +7,8 @@
 // the pinned handshake runs again over it (RtcPipe, PeerChannel.connect with this phone's key; the PC must prove its own
 // key once more – DTLS is only the wrapper); the PC's ready {id} on that channel (B) makes it the page's channel. It
 // ends – and the page is back on A at once – when the PC says end, the data channel closes, ICE fails or stays
-// disconnected for 5 s, B breaks, or nothing comes: 5 s without an answer to hello (an older PC), 15 s from the offer to
-// ready. A log line per try carries the outcome, the time and the candidate types, never an address.
+// disconnected for 5 s, B breaks, or nothing comes: 10 s without an answer to hello (an older PC – or one that hangs for
+// seconds: RtcPlan tries once more), 15 s from the offer to ready. A log line per try carries the outcome, the time and the candidate types, never an address.
 // Never: opens A, decides when to try (RtcPlan) or which channel the page uses (PhoneConnection), or tries again itself.
 package com.teydralab.autark.android.relay;
 
@@ -31,7 +31,7 @@ public final class RtcWay {
         void over(RtcWay way, String outcome, boolean wasReady);
     }
 
-    static final long HELLO_MS = 5_000;
+    static final long HELLO_MS = 10_000;
     static final long TRY_MS = 15_000;
     static final long LOST_MS = 5_000;
     private static final Set<String> NO = new HashSet<>(java.util.Arrays.asList("off", "busy", "full", "refused", "version", "later"));

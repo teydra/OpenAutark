@@ -1,0 +1,69 @@
+# Owns: once a day (and by hand) comparing npm's `latest` of @openai/codex with CODEX_VERIFIED and opening one issue
+# labelled codex-watch for a version that is not on it (apps/desktop/scripts/codex-watch.mjs). A pull request that
+# touches the watch or the list runs the same script read-only.
+# Never: changes CODEX_VERIFIED or any file, installs or starts Codex, uses a secret beyond the run's own GITHUB_TOKEN,
+# or lets a pull request write an issue.
+name: Codex version watch
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/codex-watch.yml
+      - apps/desktop/scripts/codex-watch.mjs
+      - apps/desktop/scripts/codex-watch.d.mts
+      - apps/desktop/test/unit/scripts/codex-watch.test.ts
+      - apps/desktop/src/runtime/engines/managed-path.ts
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    # Writes only from main: a dispatch on another branch or tag would run that ref's script with issues: write.
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    # One at a time: two runs side by side could both miss the issue and open it twice.
+    concurrency:
+      group: codex-watch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Compare npm latest with CODEX_VERIFIED
+        working-directory: apps/desktop
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/codex-watch.mjs
+
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Compare npm latest with CODEX_VERIFIED (read-only)
+        working-directory: apps/desktop
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/codex-watch.mjs --dry-run

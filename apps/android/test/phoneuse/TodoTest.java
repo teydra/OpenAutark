@@ -165,6 +165,9 @@ public final class TodoTest {
         check(!TodoPlace.dragged(3, 4, 8) && TodoPlace.dragged(6, 7, 8) && !TodoPlace.dragged(0, 8, 8)); // the slop is a tap
         check(TodoPlace.clamp(-20, 100, 1080) == 0 && TodoPlace.clamp(1000, 100, 1080) == 980 && TodoPlace.clamp(500, 100, 1080) == 500);
         check(TodoPlace.clamp(10, 2000, 1080) == 0); // wider than the screen: at its start
+        // task_244tjyzf: the open panel starts below the AI's pill (its bottom at 180) so the pill covers none of its buttons
+        check(TodoPlace.below(40, 600, 180, 2400) == 180 && TodoPlace.below(400, 600, 180, 2400) == 400 && TodoPlace.below(40, 600, 0, 2400) == 40);
+        check(TodoPlace.below(40, 2300, 180, 2400) == 100); // too tall to fit below it: whole on the screen first
         check(TodoPlace.droppedAtEdge(10, 1080, 42) && TodoPlace.droppedAtEdge(1050, 1080, 42) && !TodoPlace.droppedAtEdge(540, 1080, 42) && !TodoPlace.droppedAtEdge(43, 1080, 42));
         check(TodoPlace.left(100, 120, 1080) && !TodoPlace.left(900, 120, 1080) && !TodoPlace.left(480, 120, 1080));
         check(TodoPlace.sideX(true, 30, 1080) == 0 && TodoPlace.sideX(false, 30, 1080) == 1050);
@@ -316,7 +319,8 @@ public final class TodoTest {
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
         // The AI's screenshot and the button's both go through capture(), which hides the bubble and the button for the frame.
-        check(service.contains("if (!bubble.hideForShot() || (button != null && !button.hideForShot())) return null;"));
+        // (29.11.2026: a hide that ran late is logged, no longer "no screenshot" – ShotWaitTest pins that.)
+        check(service.contains("bubble.hideForShot()") && service.contains("button.hideForShot()") && service.indexOf("button.hideForShot()") < service.indexOf("takeScreenshot("));
         check(service.contains("full = capture();") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
@@ -341,13 +345,15 @@ public final class TodoTest {
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
         // chats.list only feeds the quick area (BubbleQuick), never a send or the call's chat
-        check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 2 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\""));
+        check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
+                && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\"")); // and the call's chat chooser (task_244tjyzf)
         check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1], german);"));
         // only the call looks a chat up (BubbleCall's route): ui.state and chats.get stay there
         String target = button.substring(button.indexOf("private String[] chatTarget("), button.indexOf("private List<String[]> uploadDraft("));
-        check(target.contains("answer(link, \"ui.state\"") && target.contains("answer(link, \"chats.get\"") && target.contains("throw new Failed(") && target.contains("Nicht gesendet – kein offener Chat"));
+        check(!target.contains("\"ui.state\"") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\"") && target.contains("throw new Failed(") && target.contains("Nicht gesendet – der Chat für den Anruf")); // task_244tjyzf: the head's chat, never ui.state
         String route = button.substring(button.indexOf("private String[] route("), button.indexOf("private void keepSaid("));
-        check(route.contains("chatTarget(link)") && route.contains("BubbleChat.shotsLine(target[0], shots, post.clientId())") && !route.contains("deliver("));
+        check(route.contains("chatTarget(link, to)") && route.contains("BubbleChat.shotsLine(target[0], shots, post.clientId())") && !route.contains("deliver("));
+        check(BubbleChat.destination(false).equals("To: Your tasks") && BubbleChat.destination(true).equals("An: Deine Aufgaben") && button.contains("headLabel.setText(BubbleChat.destination(german));")); // main 94892f5b: the head names Tasks
         check(button.contains("sentTo(taken.get(i))") && button.contains("BubbleChat.shotName(attachments.size() + 1)") && button.contains("BubbleChat.shotName(parts.size() + 1)"));
         // no user-facing string of the bubble says "PC" (the company is a set of equal devices): every string literal of the files
         for (String file : new String[] {"TodoButton", "Dictation", "BubbleCall", "UseLink"}) {
@@ -360,8 +366,10 @@ public final class TodoTest {
         }
         check(link.contains("UNLINKED = PageLink.UNLINKED;") && com.teydralab.autark.android.relay.PageLink.UNLINKED.equals("Autark is not reachable right now.")); // the line names Autark, never "the PC"
         check(button.contains("HOLD_MS = 350") && button.contains("if (held) { holdRelease(); return true; }")); // the hold is the quick task
-        // the only strings kept: the profile's language tag and the PC it came from (a value read from the PC belongs to that PC)
-        check(!button.replace("putString(\"speech_lang\", found).putString(\"speech_lang_origin\", origin)", "").replace("putString(BubbleLock.KEY, value)", "").contains("putString(")
+        // the only strings kept: the profile's language tag and the PC it came from (a value read from the PC belongs to that PC), and
+        // (task_244tjyzf) the recipient's chat id and title per company – never the person's words
+        check(!button.replace("putString(\"speech_lang\", found).putString(\"speech_lang_origin\", origin)", "").replace("putString(BubbleLock.KEY, value)", "")
+                .replace("putString(idKey, chat).putString(nameKey, title)", "").replace("putString(nameKey, title)", "").replace("putString(idKey, id).putString(BubbleTarget.nameKey(device), title)", "").contains("putString(")
                 && !button.matches("(?s).*Log\\.[a-z]\\([^;]*text[^;]*\\);.*"));
         // Owner 20.11.2026 ("We got to steer" for "Wie geht es dir?"): the panel's mic and the hold record, and the PC hears
         // the take in the profile's language – the phone's SpeechRecognizer is gone from the bubble.
@@ -400,7 +408,8 @@ public final class TodoTest {
                 && button.contains("touched(); // typing into the field")
                 && button.contains("params.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
                 && button.contains("params.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
-                && button.contains("awake.on(SystemClock.elapsedRealtime(), hold.active() && !hold.released())")
+                && button.contains("boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing) || recording != null;")
+                && button.contains("awake.on(SystemClock.elapsedRealtime(), holding)") && !button.contains("updateAwake") && !button.contains("bubbleTouch")
                 && button.contains("main.postDelayed(awakeCheck, ScreenAwake.CHECK_MS)") && button.contains("main.removeCallbacks(awakeCheck); dropDictation();"));
         // A hold cut off without a lift (the screen went off, the touch was cancelled, or the lift never came before the next
         // touch) neither sends nor drops: its take goes on as the panel's take, the panel opens; no screenshot is taken.
@@ -497,7 +506,9 @@ public final class TodoTest {
         check(panel.indexOf("R.drawable.ic_todo_call") < plusAt && !panel.contains("R.drawable.ic_todo_camera")); // the screenshot moved into the menu
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private View menuItem("));
         check(menu.contains("R.drawable.ic_todo_camera, \"Screenshot\"") && menu.contains("this::shoot") && menu.contains("this::takePhoto")
-                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("Build.VERSION.SDK_INT >= 30"));
+                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture") && menu.contains("Build.VERSION.SDK_INT >= 30"));
+        String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
+        check(pasted.contains("BubblePick.clipboard(") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
         check(audio.contains("new AudioNote(service,") && audio.contains("post.attach(item)") && audio.contains("TodoPost.Item.AUDIO"));
@@ -659,12 +670,13 @@ public final class TodoTest {
 
     /** phone.key wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */
     private static void wakeWiring(String service, String manifest) {
-        String wake = service.substring(service.indexOf("private String wake()"), service.indexOf("private static void waitInteractive("));
+        String wake = service.substring(service.indexOf("private String wake(UseState.Run step)"), service.indexOf("private static void waitInteractive("));
         int activity = wake.indexOf("new Intent(this, WakeActivity.class)");
         int lock = wake.indexOf("wakeByLock(power)");
         int error = wake.indexOf("Android did not turn the screen on.");
         check(activity >= 0 && lock > activity && error > lock);
         check(wake.contains("!power.isInteractive() && Build.VERSION.SDK_INT < 34"));
+        check(wake.contains("state.presenting(step)) hold.keepLit();"));
         String byLock = service.substring(service.indexOf("private static void wakeByLock("), service.indexOf("private static final long WAKE_ON_MS = 3_000;"));
         check(byLock.contains("SCREEN_BRIGHT_WAKE_LOCK") && byLock.contains("ACQUIRE_CAUSES_WAKEUP") && byLock.contains("ON_AFTER_RELEASE")
                 && byLock.contains("on.acquire(WAKE_ON_MS)") && !byLock.contains("on.acquire()"));

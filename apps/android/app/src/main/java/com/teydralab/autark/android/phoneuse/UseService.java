@@ -27,6 +27,7 @@ package com.teydralab.autark.android.phoneuse;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Path;
@@ -43,7 +44,9 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -73,7 +76,7 @@ public final class UseService extends AccessibilityService {
     private final Random random = new Random();
     private final UseState state = new UseState();
     private final TypeTarget target = new TypeTarget();
-    private UseBubble bubble;
+    private volatile UseBubble bubble;
     /** The running question's answer (phone.say ask), for a tap on its notification; null while none runs. */
     private volatile Consumer<String> asking;
     private volatile TodoButton todo;
@@ -82,6 +85,13 @@ public final class UseService extends AccessibilityService {
 
     /** The service while it is on (Accessibility settings), else null. */
     public static UseService current() { return current; }
+
+    /** Main thread: protect the AI's run/question and the person's bubble (including a hidden draft). */
+    public static boolean updateBusy() {
+        UseService service = current;
+        return service != null && (service.asking != null || service.state.inSession()
+                || service.todo != null && service.todo.updateBusy());
+    }
 
     /** The Autark app's main screen is in front (MainActivity tells; the main thread): read when the to-do button appears. */
     private static volatile boolean appFront;
@@ -96,8 +106,42 @@ public final class UseService extends AccessibilityService {
 
     static boolean appFront() { return appFront; }
 
+    /** task_7h78g0xj – "Forget this phone" (MainActivity, main thread): the to-do bubble's draft and its outbox entries for the
+     *  company at `origin` were written for the company the phone forgets; they go with it (the Forget dialog says so) instead
+     *  of going out to a company paired later on that origin. */
+    public static void forgetDraft(Context context, String origin) {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.forgetDraft(origin);
+        else new Outbox(new File(context.getFilesDir(), Outbox.FOLDER)).forget(origin); // no bubble running: its entries on the disk go
+    }
+
     /** The AI's bubble or its question is on the screen (main thread). */
     boolean agentShows() { return (bubble != null && bubble.showing()) || asking != null; }
+
+    /** A validated completion may end only the run presented by this same PC. No ownership change. */
+    void finished(Object owner, String job) {
+        state.finished(new UseState.Run(owner, job), () -> {
+            UseBubble shown = bubble;
+            if (shown != null) shown.finished();
+            Awake hold = awake;
+            if (hold != null) {
+                try { hold.done(); }
+                catch (RuntimeException error) { Log.w("autark", "phone-use wake release failed: " + error.getClass().getSimpleName()); }
+            }
+        });
+    }
+
+    /** The socket that sent steps ended, or its replacement answered attach (any thread). */
+    void link(Object owner, boolean up) {
+        state.link(owner, () -> {
+            UseBubble shown = bubble;
+            if (shown != null) shown.linkLost(!up);
+        });
+    }
+
+    /** task_244tjyzf (S9 B1): where the AI's bubble ends on the screen (0: none), so the person's open panel lies below it (main thread). */
+    int agentBottom() { return bubble == null ? 0 : bubble.bottomOnScreen(); }
 
     /** The person's to-do button while the service is on (BubblePull: the app's pull brings it out). Main thread. */
     TodoButton todo() { return todo; }
@@ -123,9 +167,9 @@ public final class UseService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         bubble = new UseBubble(this, new UseBubble.Person() {
-            @Override public void pause() { if (state.pause()) show(); }
-            @Override public void resume() { if (state.resume()) show(); }
-            @Override public void end() { state.end(); bubble.close(); }
+            @Override public void pause() { synchronized (state) { if (state.pause()) show(); } }
+            @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
+            @Override public void end() { synchronized (state) { state.end(); bubble.close(); } }
         });
         current = this;
         awake = new Awake(this);
@@ -142,8 +186,10 @@ public final class UseService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         current = null;
-        if (awake != null) { awake.close(); awake = null; }
-        if (bubble != null) bubble.close();
+        synchronized (state) {
+            if (awake != null) { awake.close(); awake = null; }
+            if (bubble != null) bubble.close();
+        }
         if (todo != null) { todo.close(); todo = null; }
         Runnable listener = changed;
         if (listener != null) listener.run();
@@ -163,21 +209,41 @@ public final class UseService extends AccessibilityService {
 
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
-    /** One step (off the main thread) of the PC's run `job` for the agent `by` (null: unnamed);
-     *  the result as phoneUse.reply's `result`. */
-    public Object run(String op, Map<String, Object> args, String job, String by) throws UseError {
-        Awake hold = awake;
-        if ("done".equals(op)) { bubble.finished(job); if (hold != null) hold.done(); return Json.map(); } // no step: nothing is touched
-        if (!UseConsent.agreed(this)) throw new UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
-        if (hold != null) hold.step();
-        UseState.Refusal refused = state.step(job);
-        if ("say".equals(op)) {
-            boolean ask = Boolean.TRUE.equals(args.get("ask"));
-            return say(job, by, Json.str(args, "text"), SayChoices.of(args.get("buttons"), ask), SayChoices.asks(args.get("buttons"), ask), refused);
+    interface Step { Object run() throws UseError; }
+
+    /** Admit a step while UseLink still holds its channel lock. Only short state/UI updates here, never wait on Android. */
+    Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by) throws UseError {
+        boolean say = "say".equals(op);
+        boolean ask = say && Boolean.TRUE.equals(args.get("ask"));
+        List<String> buttons = say ? SayChoices.of(args.get("buttons"), ask) : Collections.emptyList();
+        boolean question = say && SayChoices.asks(args.get("buttons"), ask);
+        String line = say ? sayLine(Json.str(args, "text")) : null;
+        UseState.Run step = new UseState.Run(owner, job);
+
+        synchronized (state) {
+            UseState.Refusal refused = state.step(step);
+            if (refused != null && !question && !(say && "paused".equals(refused.code))) {
+                if ("paused".equals(refused.code)) show();
+                if (say) throw new UseError("ended", "The person ended my phone use for this task with ✕, so the bubble stays closed for it; I tell them in the chat.");
+                throw new UseError(refused.code, refused.message);
+            }
+            state.present(step, sameJob -> bubble.stepFrom(by, sameJob));
+            Awake hold = awake;
+            if (hold != null) hold.step();
+            if (say) {
+                if (question) return beginAsk(step, line, buttons);
+                bubble.said(line);
+                show();
+                return () -> Json.map("ok", true);
+            }
+            show();
         }
-        if (refused != null) { show(); throw new UseError(refused.code, refused.message); }
-        bubble.who(by, job);
-        show();
+        return () -> runStep(step, op, args, job);
+    }
+
+    private Object runStep(UseState.Run step, String op, Map<String, Object> args, String job) throws UseError {
+        TodoButton button = todo;
+        if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         try {
             switch (op) {
                 case "ui_tree": return tree(job);
@@ -185,12 +251,12 @@ public final class UseService extends AccessibilityService {
                 case "tap": tap(job, num(args, "x"), num(args, "y")); return Json.map();
                 case "swipe": swipe(num(args, "x1"), num(args, "y1"), num(args, "x2"), num(args, "y2"), (long) num(args, "durationMs"), args.get("via")); return Json.map();
                 case "type": { String now = type(job, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
-                case "key": return Json.map("key", key(Json.str(args, "key")));
+                case "key": return Json.map("key", key(step, Json.str(args, "key")));
                 case "open": return Json.map("opened", open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app")));
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
         } finally {
-            show();
+            synchronized (state) { if (state.presenting(step)) show(); }
         }
     }
 
@@ -203,27 +269,37 @@ public final class UseService extends AccessibilityService {
         }
     }
 
-    /** phone.say: the AI's line in the bubble, or as a question (`ask`) with its buttons until one is tapped, ✕ or ASK_MS
-     *  (the step thread waits); the answer is SayChoices.answer of the tapped label, "none" without one. */
-    private Map<String, Object> say(String job, String by, String text, List<String> buttons, boolean ask, UseState.Refusal refused) throws UseError {
+    private static String sayLine(String text) throws UseError {
         String line = text == null ? "" : text.replaceAll("\\s+", " ").trim();
         if (line.isEmpty()) throw new UseError("bad_request", "phone.say needs a text.");
-        if (line.length() > 120) line = line.substring(0, 119) + "…";
-        if (!ask && refused != null && "ended".equals(refused.code)) {
-            throw new UseError("ended", "The person ended my phone use for this task with ✕, so the bubble stays closed for it; I tell them in the chat.");
-        }
-        bubble.who(by, job);
-        if (!ask) { bubble.said(line); show(); return Json.map("ok", true); }
+        return line.length() > 120 ? line.substring(0, 119) + "…" : line;
+    }
+
+    /** Enqueue the question at admission, then wait outside both the channel and the state locks. */
+    private Step beginAsk(UseState.Run step, String line, List<String> buttons) {
         AtomicReference<String> answer = new AtomicReference<>();
         CountDownLatch done = new CountDownLatch(1);
         Consumer<String> reply = (label) -> { if (answer.compareAndSet(null, SayChoices.answer(label))) done.countDown(); };
         asking = reply;
         bubble.ask(line, buttons, reply);
-        AskNotice.show(this, line, buttons);
-        try { await(done, ASK_MS); }
-        finally { asking = null; AskNotice.cancel(this); answer.compareAndSet(null, "none"); bubble.askDone("yes".equals(answer.get())); }
-        if ("yes".equals(answer.get())) { state.agreed(job); show(); }
-        return Json.map("answer", answer.get());
+        return () -> {
+            try {
+                synchronized (state) { if (asking == reply) AskNotice.show(this, line, buttons); }
+                await(done, ASK_MS);
+            } finally {
+                answer.compareAndSet(null, "none");
+                synchronized (state) {
+                    if (asking == reply) {
+                        asking = null;
+                        AskNotice.cancel(this);
+                        boolean agreed = "yes".equals(answer.get()) && state.presenting(step);
+                        bubble.askDone(agreed);
+                        if (agreed) { state.agreed(step); show(); }
+                    }
+                }
+            }
+            return Json.map("answer", answer.get());
+        };
     }
 
     /** The label the person tapped on the question's notification (AskNotice), as if tapped in the bubble. */
@@ -272,16 +348,25 @@ public final class UseService extends AccessibilityService {
     Bitmap capture(long deadline, boolean waitForKeyboard) throws InterruptedException {
         if (Build.VERSION.SDK_INT < 30) return null;
         synchronized (shooting) {
-            while (waitForKeyboard && keyboardVisible()) {
-                if (SystemClock.elapsedRealtime() >= deadline) return null;
-                Thread.sleep(16);
+            if (waitForKeyboard) {
+                boolean waited = false;
+                // The keyboard of the person's typing closes (ShotWait.KEYBOARD_MS at most); still up after that, the page is
+                // taken with it – a picture with the keyboard in it, not "no screenshot" (the first Send tap, 29.11.2026).
+                while (keyboardVisible() && !ShotWait.keyboardWaitOver(SystemClock.elapsedRealtime(), deadline)) {
+                    waited = true;
+                    Thread.sleep(16);
+                }
+                if (waited) Thread.sleep(ShotWait.KEYBOARD_SETTLE_MS); // the page below lays itself out again
             }
             if (SystemClock.elapsedRealtime() >= deadline) return null;
             AtomicReference<Bitmap> shot = new AtomicReference<>();
             CountDownLatch done = new CountDownLatch(1);
             TodoButton button = todo;
             try {
-                if (!bubble.hideForShot() || (button != null && !button.hideForShot())) return null;
+                // A hide that did not finish in time never costs the picture (it is taken, a bubble in it at worst): the person
+                // asked for a screenshot of the page (Stanislaus 25.11.2026), and "no screenshot" helps nobody.
+                if (!bubble.hideForShot()) Log.w("autark", "the AI's bubble did not hide in time for a screenshot");
+                if (button != null && !button.hideForShot()) Log.w("autark", "the to-do button did not hide in time for a screenshot");
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) return null;
                 takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
                     @Override public void onSuccess(ScreenshotResult result) {
@@ -351,7 +436,7 @@ public final class UseService extends AccessibilityService {
      * started but the screen stayed dozing) gets a short wake lock that turns it on (wakeByLock); from Android 14 on that
      * flag needs a permission apps do not get, so there the activity is the only way.
      */
-    private String wake() throws UseError {
+    private String wake(UseState.Run step) throws UseError {
         android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
         if (!power.isInteractive()) {
             RuntimeException blocked = null;
@@ -369,8 +454,10 @@ public final class UseService extends AccessibilityService {
             }
             SystemClock.sleep(1_000); // the activity leaves and the lock screen draws
         }
-        Awake hold = awake;
-        if (hold != null) hold.keepLit();
+        synchronized (state) {
+            Awake hold = awake;
+            if (hold != null && state.presenting(step)) hold.keepLit();
+        }
         return "wakeup";
     }
 
@@ -442,11 +529,11 @@ public final class UseService extends AccessibilityService {
         return ok;
     }
 
-    private String key(String name) throws UseError {
+    private String key(UseState.Run step, String name) throws UseError {
         String key = name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
         int action;
         switch (key) {
-            case "wakeup": return wake();
+            case "wakeup": return wake(step);
             case "back": action = GLOBAL_ACTION_BACK; break;
             case "home": action = GLOBAL_ACTION_HOME; break;
             case "recents": case "app_switch": action = GLOBAL_ACTION_RECENTS; break;
@@ -456,11 +543,15 @@ public final class UseService extends AccessibilityService {
                 AccessibilityNodeInfo root = root();
                 AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
                 if (field == null) throw new UseError("conflict", "No text field has the focus for Enter.");
+                notLate(); // p22: a step the deadline gave up on presses nothing afterwards
+                if (!state.acting()) throw interrupted();
                 enter(field);
                 return "enter";
             }
             default: throw new UseError("bad_request", "Through the Autark app the keys are wakeup, back, home, recents, notifications, quick_settings and enter.");
         }
+        notLate(); // p22: a step the deadline gave up on presses nothing afterwards
+        if (!state.acting()) throw interrupted();
         if (!performGlobalAction(action)) throw new UseError("conflict", "Android did not press " + key + ".");
         return key;
     }
@@ -515,7 +606,7 @@ public final class UseService extends AccessibilityService {
         AccessibilityNodeInfo front = front(); // an app already in front brings no new window: its own window counts
         String now = front == null ? null : str(front.getPackageName());
         if (pkg.equals(now) || pkg.equals(cameUp)) return;
-        throw new UseError("conflict", AppNames.notInFront(shown, pkg, now != null && !now.isEmpty() ? now : cameUp, OPEN_WAIT_MS));
+        throw new UseError("conflict", AppNames.notInFront(shown, pkg, now != null && !now.isEmpty() ? now : cameUp, OPEN_WAIT_MS, Build.VERSION.SDK_INT >= 30));
     }
 
     /** StepDeadline gave up on this step (its worker was interrupted): no tap, text or app start may follow late. */

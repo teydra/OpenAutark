@@ -42,6 +42,23 @@ export const PHONE_PEER_PATH = '/peer/phone';
 /** The meeting server pings a phone every 30 s; its direct socket gets the same pace. */
 export const PHONE_KEEPALIVE_MS = 30_000;
 
+/**
+ * 29.11.2026: a dial names the PC it means (`?to=<fingerprint>`, compose/peer-dial.ts, the Android app's DirectPipe). Several
+ * companies on one PC each have a peer listener; an address that leads to another company's is refused before the
+ * upgrade with 421 Misdirected Request – the socket never opens, so the dial's race (devices/reach.ts firstOpen, the
+ * phone's Route.first) takes the next address instead of a handshake the wrong company refuses with 4003 ("unlinked").
+ */
+export const MISDIRECTED_STATUS = 421;
+
+/** True when the upgrade names another PC than this one (no `to`, or this PC's own fingerprint unknown: not misdirected). */
+export function misdirected(url: URL, pairing: PairingHttp): boolean {
+  const to = url.searchParams.get('to');
+  if (!to) return false;
+  let own: unknown;
+  try { own = (pairing.wellKnown() as { fingerprint?: unknown } | null)?.fingerprint; } catch { return false; }
+  return typeof own === 'string' && own !== '' && to.toLowerCase() !== own.toLowerCase();
+}
+
 /** The phone bridge's side of /peer/phone (devices/rendezvous/phone.ts): the device id of an accepted phone, else it throws. */
 export interface PhoneAccept {
   acceptDirect(socket: SocketLike): Promise<string>;
@@ -218,6 +235,10 @@ export class PeerRoutes {
     const phones = info.url.pathname === PHONE_PEER_PATH ? this.deps.phones : undefined;
     if (info.url.pathname !== '/peer' && !phones) return rejectUpgrade(socket, 404);
     if (this.refuse(req, info, mode, true)) return rejectUpgrade(socket, 403);
+    if (misdirected(info.url, this.deps.pairing)) {
+      this.deps.log().debug('peer dial for another PC refused (another company on this PC?)', { remote: info.remote, path: info.url.pathname });
+      return rejectUpgrade(socket, MISDIRECTED_STATUS);
+    }
     if (this.peers.size >= MAX_PEERS || (this.handshakes.get(info.remote) ?? 0) >= MAX_HANDSHAKES_PER_ADDRESS) return rejectUpgrade(socket, 503);
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       this.peers.add(ws);

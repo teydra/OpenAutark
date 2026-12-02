@@ -81,6 +81,7 @@ export class OpenAiEngine extends HttpEngine {
     if (input.outputSchema) body.text = { format: { type: 'json_schema', name: 'result', schema: input.outputSchema, strict: false } };
 
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
+      input.beforeDispatch?.();
       const response = await postJson(this.fetchFn, `${base}/responses`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, input: items }, input.signal);
       let text = '';
       let final: Record<string, unknown> | undefined;

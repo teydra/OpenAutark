@@ -8,6 +8,11 @@
 //   sends in the old words reads the same, shared/model/tasks.ts isPaused); their line in the task's room, an answer
 //   to an ask of the task, Resume, or giving it on ends the pause; a line of the person or colleague a task waits on opens
 //   it (onPersonLine). The person ending or removing a task stops a turn still running on it.
+// 02.12.2026 (task_52zcqqxn): a colleague or Autark ending, removing or giving away an agent's task tells that agent's
+//   running turn at once instead of nothing (stopRuns); a person's end stops a to-do's turn inside a quest too.
+// 02.12.2026 (Konrad): a turn that has not ended 2 minutes after that note is interrupted hard, like a person's drop
+//   (TAKEN_GRACE_MS) – the engine's own bash bypasses the tool registry, and the block on the agent's other runs is
+//   limited to those 2 minutes.
 // Owns: picking the successor / responsible manager and the pause rules.
 // Never: archives agents (org/service.ts does, then emits 'agent.removed'), finishes a task, or hands work to an
 // archived agent.
@@ -18,10 +23,11 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
 import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { giveTask, nameOf, tell } from './give.ts';
+import { takenFrom, takenLine, type Taken } from './taken.ts';
 
 
 type OrgView = Pick<OrgService, 'get' | 'list' | 'managers'>;
@@ -159,16 +165,67 @@ export function onPersonLine(t: TaskServiceImpl, message: Message): void {
   }
 }
 
-/** The person ended a task (drop, finish, remove): a turn still running on it stops now, its split groups too. */
+/**
+ * A task ended (drop, finish, remove) or was given away by someone. A person (the owner or a `per_…` colleague) stops a
+ * turn still running on it now, its split groups too – a to-do inside a quest as well (task_52zcqqxn, Konrad 02.12.2026:
+ * the old exception for to-dos was a relic of steps that ran inside their parent's turn; runs are matched by the to-do's
+ * own id). Anyone else – a colleague agent or Autark itself – never cuts another agent's turn: that turn gets a note at
+ * once (takenLine), and the tool boundary refuses its further outside steps (tools/task-taken.ts). The one who made the
+ * change hears nothing of its own change.
+ */
 export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   const dispatcher = t.s.dispatcher;
-  if (by !== HUMAN_ID || task.parentId || typeof dispatcher?.activity !== 'function') return;
-  try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
+  if (typeof dispatcher?.activity !== 'function') return;
+  if (!isHumanActor(by)) { tellRuns(t, dispatcher, task, by); return; }
   let running: Array<{ agentId: string; conversationId?: string }>;
+  try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
   try { running = dispatcher.activity().filter(run => run.taskId === task.id); } catch { return; }
   for (const run of running) {
     dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
       t.s.log?.warn('stopping the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
     });
+  }
+}
+
+/** task_52zcqqxn: a colleague or Autark ended or moved the task – each turn of its former owner on it hears it now. */
+function tellRuns(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServices['dispatcher']>, task: Task, by: string): void {
+  if (typeof dispatcher.tell !== 'function') return;
+  let running: Array<{ agentId: string; runId: string }>;
+  try { running = dispatcher.activity().filter(run => run.taskId === task.id && run.agentId !== by); } catch { return; }
+  let now: Task | undefined;
+  try { now = running.length ? t.repo.get(task.id) : undefined; } catch { return; } // no store to read: nothing to tell
+  for (const run of running) {
+    const owned = task.assigneeKind === 'agent' && task.assigneeId === run.agentId; // removed: the row is gone
+    const taken: Taken | undefined = now ? takenFrom(now, run.agentId) : owned ? { by, how: 'removed', at: t.s.clock.now() } : undefined;
+    if (!taken) continue; // not its own work, or it moved it itself
+    const lost = () => t.s.log?.warn('the note that the task was taken did not reach the turn', { taskId: task.id, agentId: run.agentId, runId: run.runId });
+    dispatcher.tell(run.agentId, run.runId, takenLine(t.s, now ?? task, taken), lost).catch((error: unknown) => {
+      t.s.log?.warn('telling the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
+    });
+    cutAfterGrace(t, dispatcher, task.id, run.agentId, run.runId);
+  }
+}
+
+/** Konrad 02.12.2026: how long a turn may go on after the note that its task was taken away – then it is cut hard. */
+export const TAKEN_GRACE_MS = 2 * 60_000;
+
+/** After TAKEN_GRACE_MS the same run, still on the same task, is interrupted like a person's drop would; an ended run is left. */
+function cutAfterGrace(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServices['dispatcher']>, taskId: string, agentId: string, runId: string): void {
+  try {
+    const handle = setTimeout(() => {
+      try {
+        const run = dispatcher.activity().find(item => item.agentId === agentId && item.runId === runId && item.taskId === taskId);
+        if (!run) return; // the turn ended in time
+        t.s.log?.warn('the turn on a taken task did not end in time – interrupting it', { taskId, agentId, runId });
+        dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
+          t.s.log?.warn('interrupting the turn on a taken task failed', { taskId, agentId, error: String(error) });
+        });
+      } catch (error) {
+        t.s.log?.warn('checking the turn on a taken task failed', { taskId, agentId, error: String(error) });
+      }
+    }, TAKEN_GRACE_MS);
+    (handle as { unref?: () => void }).unref?.();
+  } catch (error) {
+    t.s.log?.warn('arming the grace check for a taken task failed', { taskId, agentId, error: String(error) });
   }
 }

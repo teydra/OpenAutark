@@ -1,15 +1,15 @@
 # Autark website
 
-The static product website for Autark. No framework, no dependencies: one Node script writes finished HTML to `dist/`. All content is in the HTML; JavaScript only adds animations and the live version from GitHub.
+The static product website for Autark. The build uses only Node and checked-in inputs: one script writes finished HTML to `dist/`. JavaScript adds interactivity; it does not overwrite the website release from GitHub. Wrangler is used only to preview or deploy the Worker.
 
 ## Commands (in `apps/website`)
 
 | Command | What it does |
 |---|---|
-| `node build.mjs` | builds `dist/` (reads version, size and changelog from GitHub; `OFFLINE=1` skips that) |
+| `node build.mjs` | builds `dist/` from the checked-in release snapshot, without network access |
 | `SITE_URL=https://example.com node build.mjs` | builds for another address; the path of `SITE_URL` is the base path (canonical links, internal links, sitemap, llms.txt, redirects and social cards follow it) |
 | `APP_URL=https://app.example.com/app node build.mjs` | sets where the hosted iPhone web app lives; the build refuses an app address that shares its origin with the site, because the app keeps the phone's key in that origin's storage |
-| `node --test test/site.test.mjs` | the site's tests (an offline build into a temp folder) |
+| `npm test` | site and Worker tests |
 | `node scripts/render-images.mjs` | renders the PNGs again: social card, app icon, browser icons (uses Playwright's Chromium from `apps/desktop`) |
 | `node scripts/qa.mjs` | checks every page on phone and desktop width: JS errors, horizontal overflow, broken internal links, exactly one h1 (needs a server on port 4321) |
 | `node scripts/fetch-fonts.mjs` | downloads the fonts once (self-hosted, visitors never call Google) |
@@ -31,7 +31,7 @@ For AI crawlers the build writes `llms.txt`, `llms-full.txt`, `facts.json`, `rob
 
 ## Download links
 
-Release files carry no version number, so `https://github.com/teydra/OpenAutark/releases/latest/download/<file>` always gives the newest one. The site offers platform pages (`/download/windows/` …) and fixed file addresses (`/get/windows`, `/get/mac`, `/get/linux`, `/get/android`, `/get/checksums`) that redirect to the newest file. On openautark.com the Cloudflare worker in worker/ makes /get/<id> a real 302 to the newest release file (the platform pages' buttons use it: one click downloads); other hosts get the small page that leads to the platform page.
+On openautark.com the Cloudflare Worker streams the checked-in release map's R2 objects at stable `/get/<id>` URLs. The build returns the matching download copy and checksums from source. Staging instructions are in [worker/README.md](worker/README.md).
 
 ## Hosting
 

@@ -35,12 +35,15 @@ function rig(agents: number | string[] = ['ag_tom']) {
   const state = { accounts: [] as Account[], models: [model('claude:sonnet', 'claude', 'claude-sonnet-5'), model('codex:sol', 'codex', 'gpt-6.1-sol')] };
   h.services.accounts = { list: () => state.accounts } as unknown as AccountService;
   h.services.catalog = { list: () => state.models } as unknown as ModelCatalog;
+  // The fake plans carry no quota reading: these tests consent to paid use; the cost lock's own test switches it off.
+  const paid = { allowed: true };
+  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, routing: { allowPaidFallback: paid.allowed } }) } as unknown as typeof h.services.settings;
   const gateTimers = new FakeTimers();
   const dispatcher = new DispatcherImpl({ services: () => h.services, executor: h.executor, timers: gateTimers });
   h.services.dispatcher = dispatcher;
   /** A monitor reading or a sign-in: the account changed. */
   const upsert = (next: Account[]) => { state.accounts = next; for (const item of next) h.bus.emit('account.upserted', item); };
-  return { ...h, ids, state, gateTimers, dispatcher, upsert };
+  return { ...h, ids, state, gateTimers, dispatcher, upsert, paid };
 }
 
 test('company-2: the 11-agent morning round on a used-up plan starts no turn before the lock ends or an account event', async () => {
@@ -244,6 +247,25 @@ test('a services record without accounts or a catalog never holds (tests, a runt
   h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
   await flush();
   assert.equal(h.executor.calls.length, 1);
+  h.executor.last().finish();
+  await flush();
+  await h.dispatcher.stop();
+});
+
+test('the cost lock (main 0.3.27): while paid use is off a used-up plan with only a pay-per-use key holds the agent; switching paid use on hands it back', async () => {
+  const h = rig(['ag_tom']);
+  h.paid.allowed = false;
+  h.state.models.push(model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5'));
+  h.state.accounts = [account('acc_cc', 'claude', usedUp(h.clock.now() + 10 * HOUR)), account('acc_key', 'anthropic')];
+  h.dispatcher.start();
+  h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
+  await flush();
+  assert.equal(h.executor.calls.length, 0, 'the key would only be refused (paid_fallback_off): no turn, the wake stays due');
+  assert.equal(h.dispatcher.accountsUsable('ag_tom'), false);
+  h.paid.allowed = true;
+  h.bus.emit('settings.updated', {} as never);
+  await flush();
+  assert.equal(h.executor.calls.length, 1, 'paid use switched on: the held agent runs at once');
   h.executor.last().finish();
   await flush();
   await h.dispatcher.stop();

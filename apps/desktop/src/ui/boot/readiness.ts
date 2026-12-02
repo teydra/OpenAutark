@@ -17,6 +17,17 @@ export function isRestartReady(facts: ReadinessFacts): boolean {
   return facts.view !== 'settings' && !facts.overlayOpen && !facts.composerDirty && !facts.listening;
 }
 
+export interface PhoneUpdateFacts extends ReadinessFacts {
+  /** Native Activity also checks its own lifecycle; an unknown or visible page does not grant consent. */
+  hidden: boolean;
+  /** A kept (possibly unsent) recording, upload, send, or transcription. */
+  unfinishedWork: boolean;
+}
+
+export function isPhoneUpdateReady(facts: PhoneUpdateFacts): boolean {
+  return facts.hidden && !facts.unfinishedWork && isRestartReady(facts);
+}
+
 /** Calls `send` only when the value differs from the last one sent (main wants changes only). */
 export function changeNotifier(send: (ready: boolean) => void): (ready: boolean) => void {
   let last: boolean | undefined;

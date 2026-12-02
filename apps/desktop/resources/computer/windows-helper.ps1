@@ -827,6 +827,33 @@ namespace WorkforceHelper
             return steps;
         }
 
+        const int MaxWheelPulses = 200;
+
+        /// Optional wheel impulses: flat t, dx, dy (ms after the dwell, whole notches), at most MaxWheelPulses, 50 notches each, within 30 s.
+        static int[] Pulses(Dictionary<string, object> a)
+        {
+            List<object> raw = Args.List(a, "wheel");
+            if (raw == null) return null;
+            if (raw.Count == 0 || raw.Count % 3 != 0 || raw.Count > MaxWheelPulses * 3)
+                throw new HelperException("bad_request", "wheel must be 1 to " + MaxWheelPulses + " impulses of t, dx, dy.");
+            int[] p = new int[raw.Count];
+            int lastT = 0;
+            for (int i = 0; i < raw.Count; i++)
+            {
+                if (!(raw[i] is double)) throw new HelperException("bad_request", "wheel must be numbers.");
+                double d = (double)raw[i];
+                if (double.IsNaN(d) || double.IsInfinity(d) || Math.Abs(d) > 1000000) throw new HelperException("bad_request", "wheel must be finite numbers.");
+                p[i] = (int)Math.Round(d);
+                if (i % 3 == 0)
+                {
+                    if (p[i] < lastT || p[i] > 30000) throw new HelperException("bad_request", "wheel: t must never fall and stay within 30 s.");
+                    lastT = p[i];
+                }
+                else if (Math.Abs(p[i]) > 50) throw new HelperException("bad_request", "wheel: at most 50 notches per impulse.");
+            }
+            return p;
+        }
+
         static void WaitUntil(System.Diagnostics.Stopwatch clock, long t)
         {
             long wait = t - clock.ElapsedMilliseconds;
@@ -955,6 +982,7 @@ namespace WorkforceHelper
             }
             if (end != "none" && end != "wheel") throw new HelperException("bad_request", "end must be none, click, drag or wheel.");
             Native.POINT at = Start(a);
+            int[] pulses = end == "wheel" ? Pulses(a) : null;
             Native.timeBeginPeriod(1);
             try
             {
@@ -964,7 +992,19 @@ namespace WorkforceHelper
                     // Wheel steps press nothing, so they need no clearance on a Workforce window either.
                     Thread.Sleep(Args.Clamp(Args.Int(a, "dwellMs", 20), 0, 1000));
                     Interrupted(at, false);
-                    Input.Wheel(Args.Clamp(Args.Int(a, "dx", 0), -50, 50), Args.Clamp(Args.Int(a, "dy", 0), -50, 50));
+                    if (pulses == null)
+                        Input.Wheel(Args.Clamp(Args.Int(a, "dx", 0), -50, 50), Args.Clamp(Args.Int(a, "dy", 0), -50, 50));
+                    else
+                    {
+                        // The person moving the mouse stops the series at once; what was turned stays turned, nothing is retried.
+                        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+                        for (int i = 0; i < pulses.Length; i += 3)
+                        {
+                            WaitUntil(clock, pulses[i]);
+                            Interrupted(at, false);
+                            Input.Wheel(pulses[i + 1], pulses[i + 2]);
+                        }
+                    }
                 }
             }
             finally { Native.timeEndPeriod(1); }

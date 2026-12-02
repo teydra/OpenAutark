@@ -134,6 +134,7 @@ export class CompatibleEngine extends HttpEngine {
     if (input.outputSchema) body.response_format = { type: 'json_schema', json_schema: { name: 'result', schema: input.outputSchema } };
 
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
+      input.beforeDispatch?.();
       const response = await postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal);
       let text = '';
       let finish: string | undefined;

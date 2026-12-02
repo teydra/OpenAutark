@@ -78,7 +78,7 @@ export interface VoiceSettings {
 /**
  * settings.json "Models": which model each use takes (shared/model/models-uses.ts – 'auto', a model id
  * '<provider>:<model>', for work also a plan's provider id, for the media uses also 'off'), how 'auto' picks and
- * whether pay-per-use keys may take over.
+ * whether anything billed beyond a plan may run.
  */
 export interface RoutingSettings {
   work: string;
@@ -94,7 +94,7 @@ export interface RoutingSettings {
   sound: string;
   embeddings: string;
   costMode: 'economy' | 'balanced' | 'best';
-  allowPaidFallback: boolean; // may spill over to pay-per-use API keys
+  allowPaidFallback: boolean; // false: a hard lock on paid use (runtime/accounts/paid-lock.ts); true: paid accounts compete with plans
 }
 
 /**
@@ -125,6 +125,8 @@ export interface Settings {
   devices: DeviceSettings;
   /** B-078: the public skill library; absent in settings read before it existed (then publish counts as on). */
   library?: LibrarySettings;
+  /** How fast the agent's pointer moves in the person's own style (shared/model/pointer-pace.ts); absent = each way's default. */
+  pointer?: { pace?: number };
   /** 25.11.2026: the anonymous usage count; absent in settings read before it existed (then it counts as on). */
   usage?: UsageSettings;
   /** The API connections, by id (shared/model/provider-entries.ts); absent while there are none. */

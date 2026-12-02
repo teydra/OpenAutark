@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
-import { CHUNK_BYTES, PHONE_DOWNLOAD_MAX, safeName, saveToPhone } from '../../../src/ui/pwa/phone-download.ts';
+import { CHUNK_BYTES, PHONE_DOWNLOAD_MAX, askPhoneToSave, safeName, saveToPhone } from '../../../src/ui/pwa/phone-download.ts';
 import { toBase64 } from '../../../src/ui/lib/files.ts';
 import { parseShare, shareWhat, withShared } from '../../../src/ui/pwa/share.ts';
 
@@ -63,6 +63,23 @@ test('over 25 MB: false, nothing sent (the caller downloads as before)', async (
   const huge = { size: PHONE_DOWNLOAD_MAX + 1, type: '' } as Blob;
   assert.equal(await saveToPhone(huge, 'big.bin'), false);
   assert.equal(sent.length, 0);
+  resetNativePort();
+});
+
+test('an app whose status says save:true is asked to fetch the stored file; an older app or a browser is not', () => {
+  const url = `http://127.0.0.1:47800/files/${'a'.repeat(64)}?token=t0k`;
+  resetNativePort();
+  assert.equal(askPhoneToSave(url, 'a.bin', 'application/octet-stream'), false, 'no port');
+  const port = { postMessage: (data: unknown) => sent.push(JSON.parse(String(data))), close: () => undefined, onmessage: null as ((event: MessageEvent) => void) | null };
+  const sent: unknown[] = [];
+  adoptPort(port as unknown as MessagePort);
+  const status = (extra: object) => port.onmessage!({ data: JSON.stringify({ t: 'status', connected: true, ...extra }) } as MessageEvent);
+  status({ wake: true, hear: true });
+  assert.equal(askPhoneToSave(url, 'a.bin', 'application/octet-stream'), false, 'an app from before 1.12.2026');
+  assert.equal(sent.length, 0);
+  status({ save: true });
+  assert.equal(askPhoneToSave(url, 'folder/a.bin', 'application/pdf'), true);
+  assert.deepEqual(sent, [{ t: 'save', url, name: 'a.bin', mime: 'application/pdf' }]);
   resetNativePort();
 });
 

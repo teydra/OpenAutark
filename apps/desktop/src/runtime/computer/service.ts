@@ -111,6 +111,7 @@ export class ComputerService {
     this.input = new PointerInput({
       host: deps.host, helper: () => this.helper(), activity: this.activity, lease: this.lease, windows: this.windowMemory, pointers: this.pointers,
       now: () => this.now(), canControl: () => this.canControl(), requireControl: (feature) => this.requireWindows(feature),
+      pace: () => deps.services?.().settings.get().pointer?.pace,
     });
     try { const services = deps.services?.(); if (services) bindComputerActivity(services, this.activity); } catch { /* bound by registerDeviceHandlers */ }
     try { const services = deps.services?.(); if (services) registerWindowApps(services, () => this.windows()); } catch { /* Settings › Security lists no apps then */ }

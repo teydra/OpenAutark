@@ -15,6 +15,8 @@ import { findInCatalog, openHint } from '../../knowledge/find.ts';
 import { noteKey } from '../../knowledge/search.ts';
 import { MAX_K } from '../../vectors/files.ts';
 import { NO_MODEL } from '../../vectors/meaning.ts';
+import { embeddingLockNote } from '../../models/embeddings.ts';
+import { LocalEmbedder } from '../../vectors/local-model.ts';
 import { placePath, vectorEmbed } from './vector-embed.ts';
 import '../../contracts/vectors.ts';
 
@@ -46,6 +48,13 @@ async function searchOnce(services: RuntimeServices, viewer: Agent | undefined, 
   return { hits: hits.sort((a, b) => b.score - a.score).slice(0, k), ...(found?.note ? { note: found.note } : {}), files: found?.searched.embeddedFiles ?? 0 };
 }
 
+/** Why no model ranks: the chosen one costs money while paid use is off (30.11.2026), else none is chosen. */
+function noModelNote(services: RuntimeServices): string {
+  let possible = false;
+  try { possible = new LocalEmbedder({ dataDir: services.paths.data }).possible(); } catch { /* this PC runs none */ }
+  try { return embeddingLockNote(services, possible) ?? NO_MODEL; } catch { return NO_MODEL; }
+}
+
 /** The best `k` hits for the query in the places, and with hops what lies close to the best ones (a path scores the product of its steps). */
 export async function searchByMeaning(services: RuntimeServices, viewer: Agent | undefined, input: VectorSearchInput): Promise<VectorSearchResult> {
   const places = input.in.map((place) => place.trim()).filter(Boolean);
@@ -68,7 +77,7 @@ export async function searchByMeaning(services: RuntimeServices, viewer: Agent |
     hits.push(...next);
     frontier = next.sort((a, b) => b.score - a.score);
   }
-  const notes = [first.note, services.vectors.available() ? undefined : NO_MODEL].filter(Boolean);
+  const notes = [first.note, services.vectors.available() ? undefined : noModelNote(services)].filter(Boolean);
   return { hits: hits.sort((a, b) => b.score - a.score).slice(0, k), searched: { places, embeddedFiles: first.files }, ...(notes.length ? { note: notes.join(' ') } : {}) };
 }
 

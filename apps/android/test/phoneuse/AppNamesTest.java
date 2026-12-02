@@ -43,10 +43,13 @@ public final class AppNamesTest {
         String none = AppNames.missing(apps, "Telegram");
         check(none.contains("No app named \"Telegram\"") && none.contains("Wispr Flow"), "none fits: the phone's apps: " + none);
         // 27.11.2026: started, but another app stayed in front – never "opened", always what is there and the way on
-        String late = AppNames.notInFront("SimplySign", "com.assecods.certum.simplysign", "com.sec.android.app.launcher", 6_000);
+        String late = AppNames.notInFront("SimplySign", "com.assecods.certum.simplysign", "com.sec.android.app.launcher", 6_000, true);
         check(late.contains("start SimplySign (com.assecods.certum.simplysign)") && late.contains("within 6 s – com.sec.android.app.launcher is in front")
-                && late.contains("phone.key home") && !late.contains("opened"), "not in front: " + late);
-        check(AppNames.notInFront(null, "de.bank.one", null, 6_000).contains("start de.bank.one, but") && AppNames.notInFront("", "x.y", "", 6_000).contains("no readable app is in front"), "without a name or a front app");
+                && late.contains("phone.key home") && late.contains("phone.screenshot") && !late.contains("opened"), "not in front: " + late);
+        check(AppNames.notInFront(null, "de.bank.one", null, 6_000, true).contains("start de.bank.one, but") && AppNames.notInFront("", "x.y", "", 6_000, true).contains("no readable app is in front"), "without a name or a front app");
+        // task_244tjyzf: Android 10 (S9) takes no screenshots through the app – the way to look is phone.ui_tree there
+        String ten = AppNames.notInFront("Chrome", "com.android.chrome", "com.sec.android.app.launcher", 6_000, false);
+        check(ten.contains("phone.ui_tree reads the screen") && !ten.contains("phone.screenshot") && ten.contains("phone.key home"), "Android 10: " + ten);
         System.out.println("AppNamesTest: " + assertions + " assertions passed");
     }
 }

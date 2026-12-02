@@ -35,7 +35,42 @@ public final class DirectRouteTest {
         fallsBack();
         handshakeOverDirectPipe();
         refusedAndSilent();
+        otherCompany();
         System.out.println(assertions + " direct route assertions passed.");
+    }
+
+    /**
+     * 29.11.2026: the dial names the PC meant (?to=<fingerprint>); another company's listener on that PC answers 421
+     * before the upgrade (http/peer.ts misdirected), so its address never opens and the right company's wins the race.
+     */
+    private static void otherCompany() throws Exception {
+        String fp = Crypto.fingerprint(Crypto.ed25519Public(Crypto.newSeed()));
+        check(("ws://192.168.1.20:47812/peer/phone?to=" + fp).equals(DirectPipe.url("http://192.168.1.20:47812", fp.toUpperCase(java.util.Locale.ROOT))), "the PC meant rides along as ?to=<fingerprint>");
+        check("ws://192.168.1.20:47812/peer/phone".equals(DirectPipe.url("http://192.168.1.20:47812", "no fingerprint")) && DirectPipe.url("relay:abc", fp) == null, "no usable fingerprint: the plain address; no address: none");
+        try (ServerSocket other = new ServerSocket(); FakeWs mine = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
+            other.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0));
+            BlockingQueue<String> asked = new ArrayBlockingQueue<>(8);
+            Thread company = new Thread(() -> {
+                try {
+                    for (;;) {
+                        try (Socket socket = other.accept()) {
+                            asked.offer(new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII)).readLine());
+                            socket.getOutputStream().write("HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                        }
+                    }
+                } catch (IOException closing) { /* test ends */ }
+            }, "other-company");
+            company.setDaemon(true);
+            company.start();
+            long start = System.currentTimeMillis();
+            boolean refused = false;
+            try { DirectPipe.open(DirectPipe.url("http://127.0.0.1:" + other.getLocalPort(), fp)); } catch (IOException expected) { refused = true; }
+            check(refused && System.currentTimeMillis() - start < 1_000, "the other company's 421 fails that address at once");
+            check(("GET /peer/phone?to=" + fp + " HTTP/1.1").equals(asked.poll(2, TimeUnit.SECONDS)), "the request names the PC meant");
+            Pipe won = Route.first(DirectPipe.openers(Arrays.asList("http://127.0.0.1:" + other.getLocalPort(), "http://127.0.0.1:" + mine.server.getLocalPort()), fp), 1_500);
+            check(won != null && !won.isClosed(), "the right company's address wins although the other one answered too");
+            if (won != null) won.close();
+        }
     }
 
     private static void urls() {

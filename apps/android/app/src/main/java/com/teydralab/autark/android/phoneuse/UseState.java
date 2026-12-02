@@ -11,8 +11,11 @@
 // Never: lets a step run while paused or ended, or lifts the person's Pause or ✕ by itself.
 package com.teydralab.autark.android.phoneuse;
 
+import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 final class UseState {
     enum Mode { ACTIVE, PAUSED, ENDED }
@@ -33,23 +36,60 @@ final class UseState {
     static final String ENDED = "The person ended my phone use for this task with ✕; this step did not run, and the phone "
             + "stays theirs for this task. I finish it another way, or tell them in the chat what is left on the phone.";
 
+    /** Job ids belong to the PC that sent them (main 4bd9f24a: a Run is the link's owner plus its job). No job id is not a
+     *  wildcard: it is one job of its own (Einfach-Runde 2 point 30 – no per-session job for PCs without ids). */
+    static final class Run {
+        final Object link;
+        final String job;
+
+        Run(Object link, String job) {
+            this.link = link;
+            this.job = job != null && !job.isEmpty() ? job : null;
+        }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof Run)) return false;
+            Run run = (Run) other;
+            return link == run.link && Objects.equals(job, run.job);
+        }
+
+        @Override public int hashCode() { return 31 * System.identityHashCode(link) + Objects.hashCode(job); }
+    }
+
     private Mode mode = Mode.ACTIVE;
-    private String job;
-    private final Set<String> endedJobs = new LinkedHashSet<>();
+    private Run job;
+    private final Set<Run> endedJobs = new LinkedHashSet<>();
+    // The shown bubble names the latest agent; previous agents can still have outstanding phone jobs (their update hold).
+    private final Set<Run> updateJobs = new HashSet<>();
+    // Each admitted step has its own Run instance, even within the same job. Old workers may not redraw.
+    private Run presented;
 
     synchronized Mode mode() { return mode; }
 
-    /** The job a step names ("" for none: every supported PC names one, so that is one job of its own). */
-    private static String key(String job) { return job == null ? "" : job; }
+    /** A run between two steps (including Pause) is not idle: a silent update waits (UpdateIdle). */
+    synchronized boolean inSession() { return !updateJobs.isEmpty(); }
 
-    /** Before each step of `job`: null lets it run; else why not. */
-    synchronized Refusal step(String job) {
-        String key = key(job);
-        if (endedJobs.contains(key)) return new Refusal("ended", ENDED);
+    /** Before each step: null lets it run; else why not. */
+    synchronized Refusal step(Run run) {
+        if (endedJobs.contains(run)) return new Refusal("ended", ENDED);
         if (mode == Mode.ENDED) mode = Mode.ACTIVE; // a new job: the ✕ was for the one before
-        this.job = key;
+        job = run;
         if (mode == Mode.PAUSED) return new Refusal("paused", PAUSED_PERSON);
+        updateJobs.add(run);
         return null;
+    }
+
+    /** Set the visible owner and publish its UI transition under the same lock as completion and link events. */
+    synchronized void present(Run run, Consumer<Boolean> display) {
+        boolean sameJob = run.equals(presented);
+        presented = run;
+        display.accept(sameJob);
+    }
+
+    synchronized boolean presenting(Run step) { return presented == step; }
+
+    synchronized void link(Object link, Runnable change) {
+        if (presented != null && presented.link == link) change.run();
     }
 
     /** The person's Pause in the bubble: it holds until Continue. */
@@ -60,11 +100,19 @@ final class UseState {
     }
 
     /** The person's ✓ to the AI's question for `job`: phone use is active for that job, after a Pause or ✕ too. */
-    synchronized void agreed(String job) {
-        String key = key(job);
-        endedJobs.remove(key);
-        this.job = key;
+    synchronized void agreed(Run run) {
+        endedJobs.remove(run);
+        job = run;
         mode = Mode.ACTIVE;
+        updateJobs.add(run);
+    }
+
+    /** A past run may release only its own update hold. The current owner and job must both match to report done. */
+    synchronized void finished(Run run, Runnable report) {
+        updateJobs.remove(run);
+        if (!run.equals(presented)) return;
+        presented = null;
+        report.run();
     }
 
     /** The person's Continue: the AI may go on with the same job. */
@@ -78,8 +126,13 @@ final class UseState {
     synchronized boolean end() {
         if (mode == Mode.ENDED) return false;
         mode = Mode.ENDED;
-        endedJobs.add(key(job));
-        if (endedJobs.size() > ENDED_KEPT) endedJobs.remove(endedJobs.iterator().next());
+        if (presented != null) job = presented;
+        presented = null;
+        if (job != null) {
+            updateJobs.remove(job);
+            endedJobs.add(job);
+            if (endedJobs.size() > ENDED_KEPT) endedJobs.remove(endedJobs.iterator().next());
+        }
         return true;
     }
 

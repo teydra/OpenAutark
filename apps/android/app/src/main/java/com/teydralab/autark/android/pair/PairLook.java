@@ -87,6 +87,8 @@ final class PairLook {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.TOP);
+        // Not by baseline: that moved the sentence down past the row's measured height and cut its last line (S9, 30.11.2026).
+        row.setBaselineAligned(false);
         row.setPadding(dp(12), dp(8), dp(12), dp(8));
         row.setBackground(round(card, 12, line));
         CheckBox box = new CheckBox(activity);
@@ -97,6 +99,7 @@ final class PairLook {
         row.addView(box, new LinearLayout.LayoutParams(-2, -2));
         TextView words = text(title + " – " + text, 13, muted, false);
         words.setGravity(Gravity.START);
+        words.setPadding(0, Math.max(0, (dp(32) - words.getLineHeight()) / 2), 0, 0); // the first line beside the 32 dp box's middle
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         row.setOnClickListener(clicked -> box.toggle());
         return row;

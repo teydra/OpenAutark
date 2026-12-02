@@ -1,8 +1,8 @@
 // Owns: the person's small to-do button over every app (an accessibility overlay of UseService: no extra permission),
 // shown while this phone is paired (UseLink.linked()), also while the Autark app is closed. Three looks in one window:
 // the dot (40 dp, the Autark mark, see-through; a drag beyond the touch slop moves it, a tap opens the panel, a drop
-// with the finger at a side edge – or an accessibility long-click – turns it into the tab), the tab (10 × 36 dp at the nearest side edge; a
-// tap brings the dot back) and the panel beside the dot (opaque – nothing below shows through): call and close (back to the dot) at its top, a strip of what
+// with the finger at a side edge – or an accessibility long-click – turns it into the tab), the tab (a 24 × 56 dp touch area
+// at the nearest side edge with an opaque strip, task_fcse84jh; a tap brings the dot back) and the panel beside the dot (opaque – nothing below shows through): call and close (back to the dot) at its top, a strip of what
 // goes along (shots and photos as small pictures, recordings and files as chips; a tap removes one), the input line as
 // in a chat (owner 24.11.2026, task_r0y9wcex: "hinter einem Plus-Symbol … in eine Eingabezeile … Rechts … den
 // Senden-Button") – [+] [text field, 1 line up to 4] [mic: dictate] [send] – and one short status line. The plus opens a
@@ -10,7 +10,11 @@
 // Photo (the camera app through BubblePick; the panel folds to the dot meanwhile and comes back with the photo), Audio
 // (AudioNote records the sound as a file – sent as audio, never transcribed; the plus turns into a red stop, which
 // attaches it) and File (Android's picker through BubblePick, several at once). Opening does not capture the screen;
-// Send captures the current screen (UseService.capture hides both overlays) before any task can go out.
+// Send captures the current screen (UseService.capture hides both overlays) before any task can go out. Paste (task_zz5dc291)
+// attaches the clipboard's picture like a photo (BubblePick.clipboard). 28.11.2026 (task_ce8270pp, "Include phone audio": a
+// row of the quick area switches it, PhoneAudio): the panel's mic then first asks Android for the take (PhoneAudioAsk, the
+// panel folds to the dot meanwhile) and records from MixedMic – the microphone with other apps' sound; without the yes the
+// microphone alone, with one line why. The dot's hold stays microphone only (a question would break the gesture).
 // Dictation (owner 20.11.2026: as good as the app's own – the phone's recognizer heard "We got to steer" for "Wie geht es
 // dir?") records the voice and Autark hears it, the same path as the app's composer (Dictation: WAV pieces,
 // files.upload, voice.transcribe in the profile's language); the words land at the end of the field once Autark has
@@ -27,9 +31,11 @@
 // once more without it – Outbox.deliver) – again after Again.againIn(tries, Again.SEND) and whenever the link stands
 // again; ✓, a toast names the task and who got it – "✓ Task “…” → Mia": its agent owner, else the assistant that sorts
 // it (BubbleChat.receiverId, agents.get), else "✓ Task “…” added"; an entry Autark refuses for good (a result with
-// every title in `failed` too) comes back into the panel with its words and why. No chat is looked up for a send. Call (owner 19.11.2026:
-// without the app coming up): the panel folds to the dot and the call runs in the bubble (BubbleCall) – in that same
-// chat with its agent (the draft's shots go there first as a silent line), the dot
+// every title in `failed` too) comes back into the panel with its words and why. No chat is looked up for a send: the head
+// says "To: Your tasks" (BubbleChat.destination). Call (owner 19.11.2026: without the app coming up): the panel folds to the
+// dot and the call runs in the bubble (BubbleCall) – in the call's own chat (task_244tjyzf, BubbleTarget: the chat last
+// opened in the app on this phone or picked with a long press on Call, kept per company; the PC's last chat only seeds it
+// once), with its agent (the draft's shots go there first as a silent line), the dot
 // shows the agent's initial in a live ring, and one tap on it ends the call. A failure keeps everything and says one
 // line. Hide (owner 19.11.2026): dragging the dot shows a ✕ at the bottom centre;
 // dropped there, the button is hidden ("hidden" in SharedPreferences "todo_button") – hidden is hidden, no tab – until
@@ -42,8 +48,10 @@
 // above the window it types into, and an accessibility overlay sits above the navigation bar); the field shows the
 // words as they come. Every touch outside the dot, the tab or the panel reaches the app.
 // The screen stays on while the person uses the bubble (owner 29.11.2026: on the lock screen it went off 3 s after a
-// touch): ScreenAwake says when – 15 s after the last touch or key, and while the finger holds the dot – and the window
-// carries it as FLAG_KEEP_SCREEN_ON (keepAwake). The panel's mic, a send and a call go on with the screen dark.
+// touch): ScreenAwake says when – 15 s after the last touch or key, and while the finger holds the dot, a dictation take
+// records or an audio recording runs – and the window carries it as FLAG_KEEP_SCREEN_ON (keepAwake). The open panel can be
+// dragged (FCMWUW6A); pushed back onto the app's header icon the dot parks (bubble.park); the send button stays where it is
+// when the panel grows (keepSend). The panel's mic, a send and a call go on with the screen dark.
 // A hold cut off without a lift (the screen went off anyway, Android took the touch, or the lift never came) sends nothing
 // and loses nothing (holdCut): its take goes on as the panel's take and the panel opens, so with the screen back the
 // person ends it with the mic (the words land in the field) or sends it.
@@ -75,6 +83,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjection;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -119,15 +128,19 @@ final class TodoButton {
     private enum Look { DOT, TAB, PANEL }
 
     private static final int DOT_DP = 40;
-    private static final int TAB_W_DP = 10;
-    private static final int TAB_H_DP = 36;
+    /** The tab's touch area (task_fcse84jh, S9: 10 × 36 dp at 60 % was hard to find and to hit); a transparent area wider
+     *  than this at the edge would swallow the app's own taps there. The strip that shows in it: TAB_BAR_…. */
+    private static final int TAB_W_DP = 24;
+    private static final int TAB_H_DP = 56;
+    private static final int TAB_BAR_W_DP = 12;
+    private static final int TAB_BAR_H_DP = 48;
     private static final int PANEL_DP = 264;
     private static final int ICON_DP = 36;
     private static final int THUMB_DP = 34;
     /** A drop with the finger this close to a side edge makes the tab. */
     private static final int EDGE_DP = 14;
     private static final long FRAME_MS = 32;
-    private static final long WAIT_MS = 300;
+    private static final long WAIT_MS = 1_000;
     /** How long one upload or call may take before the panel says it failed. */
     private static final long CALL_MS = 60_000;
     private static final long DONE_MS = 900;
@@ -173,6 +186,8 @@ final class TodoButton {
     /** The hide target while the dot is dragged, and whether the finger is over it. */
     private TextView bin;
     private boolean overBin;
+    /** The dragged dot sits on the app's header icon (BubblePull.homeNear): the lift parks it. */
+    private boolean onHome;
     /** A manual screenshot is on its way. */
     private boolean shooting;
     /** DotDodge: the app is in front; the resting dot lies at the side as the tab now (stored place untouched); the person
@@ -187,6 +202,8 @@ final class TodoButton {
     private Look look = Look.DOT;
     private View dot;
     private View tab;
+    /** The tab's visible strip inside its touch area (task_fcse84jh): at the screen's edge on the tab's side. */
+    private View tabBar;
     private LinearLayout panel;
     private EditText field;
     private LinearLayout strip;
@@ -202,6 +219,8 @@ final class TodoButton {
     /** The panel's dictation take, or null; whether the PC hears it now; whether Send waits for its words. */
     private Dictation dictation;
     private boolean transcribing;
+    /** Android's question for a take with the phone's sound is open (PhoneAudioAsk). */
+    private boolean asking;
     private FutureTask<TodoPost.Shot> sendAfter;
     private GradientDrawable dotRound;
     private ImageView dotMark;
@@ -238,6 +257,13 @@ final class TodoButton {
     /** The text while the window is gone (the link paused); never stored anywhere else. */
     private String draft = "";
     private boolean closed;
+
+    /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden. */
+    boolean updateBusy() {
+        return look == Look.PANEL || calling != null || shooting || recording != null || dictation != null
+                || transcribing || asking || hold.active() || holdTake != null || busy
+                || !draft.isEmpty() || field != null && field.length() != 0 || !post.bare();
+    }
     /** The panel's y before the keyboard moved it up (-1: not moved); whether the person types in it now (BubbleTyping). */
     private int yBeforeKeyboard = -1;
     private boolean typing;
@@ -261,7 +287,20 @@ final class TodoButton {
      *  preferences keep only a weak reference to it. */
     private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice = (preferences, key) -> {
         if (BubbleLock.KEY.equals(key)) main.post(this::lockChoiceChanged);
+        if (key != null && key.startsWith("target.")) main.post(this::refreshHead); // a call chat opened in the app or picked here
     };
+    /** task_244tjyzf (BubbleTarget): the recipient the head shows – its chat id, its title (null while unknown), whether the
+     *  PC said it is gone – for the company of `headDevice`; the head's words and the chooser that opens under them. */
+    private String headId;
+    private String headTitle;
+    private boolean headGone;
+    private String headDevice;
+    private int headRound;
+    private TextView headLabel;
+    private LinearLayout pick;
+    private int pickRound;
+    private View callIcon;
+    private volatile int draftEpoch; // invalidated by Forget and service close
     /** The quick area above the panel (BubbleQuick): its view, its arrow, the first question and what it shows now. */
     private static final String QUICK_OPEN = "quick_open";
     private static final long QUICK_MS = 10_000;
@@ -289,7 +328,7 @@ final class TodoButton {
         this.german = UiLang.german(profileLanguage);
         this.keyguard = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
         this.power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
-        this.outbox = new Outbox(new File(service.getFilesDir(), "bubble-outbox"));
+        this.outbox = new Outbox(new File(service.getFilesDir(), Outbox.FOLDER));
     }
 
     /** Shows while this phone is paired, from now on (the main thread). */
@@ -317,6 +356,7 @@ final class TodoButton {
         quickWork.shutdownNow();
         main.post(() -> {
             closed = true;
+            draftEpoch++;
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
             stopAudio(false); main.removeCallbacks(outboxRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
@@ -348,12 +388,30 @@ final class TodoButton {
         main.post(() -> {
             if (root == null) { hidden.countDown(); return; }
             root.setAlpha(0f); // keep the live touch target attached during a PC screenshot
-            root.postOnAnimation(() -> main.postDelayed(hidden::countDown, FRAME_MS));
+            ShotHide.afterFrame(root, main, hidden::countDown); // the frame without it has reached the screen (ShotHide)
         });
         return hidden.await(WAIT_MS, TimeUnit.MILLISECONDS);
     }
 
     void showAfterShot() { main.post(() -> { if (root != null) root.setAlpha(1f); }); }
+
+    /** task_244tjyzf (S9 B1): the screen y the open panel stays below – the AI's bubble's end and a small gap – or 0 (main thread). */
+    private int agentFloor() {
+        int bottom = service.agentBottom();
+        return bottom > 0 ? bottom + dp(4) : 0;
+    }
+
+    /** The AI's bubble came up (any thread): an open panel moves below it once it is laid out, so its buttons stay reachable. */
+    void clearAgent() {
+        main.postDelayed(() -> {
+            if (closed || root == null || params == null || look != Look.PANEL) return;
+            int y = TodoPlace.below(params.y, panelHeight(), agentFloor(), screen()[1]);
+            if (y == params.y) return;
+            params.y = y;
+            update();
+            spotHeight = panelHeight(); spotBelow = belowSend();
+        }, FRAME_MS * 3);
+    }
 
     // ------------------------------------------------------------------ window
 
@@ -465,7 +523,9 @@ final class TodoButton {
      *  asked again every CHECK_MS while it is on, so a hold that ends without a touch lets the screen go by itself. */
     private void keepAwake() {
         main.removeCallbacks(awakeCheck);
-        boolean on = !closed && awake.on(SystemClock.elapsedRealtime(), hold.active() && !hold.released());
+        // main 0.3.24: a dictation take that records (not yet transcribing) and an audio recording hold it like a finger on the dot
+        boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing) || recording != null;
+        boolean on = !closed && awake.on(SystemClock.elapsedRealtime(), holding);
         if (params != null && ((params.flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0) != on) {
             if (on) params.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
             else params.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
@@ -554,6 +614,12 @@ final class TodoButton {
         if (next == Look.TAB) {
             boolean left = tabLeft(screen);
             params.x = TodoPlace.sideX(left, dp(TAB_W_DP), screen[0]);
+            View bar = tabBar;
+            if (bar != null) { // the strip at the screen's edge of its touch area
+                FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) bar.getLayoutParams();
+                int side = (left ? Gravity.START : Gravity.END) | Gravity.CENTER_VERTICAL;
+                if (at.gravity != side) { at.gravity = side; bar.setLayoutParams(at); }
+            }
             params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(TAB_H_DP), screen[1]);
         } else if (next == Look.DOT) {
             params.x = TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), dp(DOT_DP), screen[0]);
@@ -561,13 +627,16 @@ final class TodoButton {
         } else {
             int[] at = TodoPlace.panel(params.x, params.y, dp(DOT_DP), dp(PANEL_DP), panelHeight(), screen[0], screen[1]);
             params.x = at[0];
-            params.y = at[1];
+            params.y = TodoPlace.below(at[1], panelHeight(), agentFloor(), screen[1]);
         }
         if (next != Look.PANEL) endTyping();
         if (next != Look.PANEL) showMenu(false);
-        if (next != Look.PANEL) { quick.setVisibility(View.GONE); ask.setVisibility(View.GONE); }
+        if (next != Look.PANEL) { quick.setVisibility(View.GONE); ask.setVisibility(View.GONE); pick.setVisibility(View.GONE); }
+        if (next == Look.PANEL) refreshHead(); // task_244tjyzf: update the separate call target
         yBeforeKeyboard = -1;
         update();
+        spotHeight = -1; // the panel starts standing; keepSend measures it now and every change after that moves its top
+        keepSend();
         if (next == Look.PANEL) root.post(this::fitPanel);
     }
 
@@ -588,6 +657,42 @@ final class TodoButton {
     private int panelHeight() {
         panel.measure(View.MeasureSpec.makeMeasureSpec(dp(PANEL_DP), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
         return panel.getMeasuredHeight();
+    }
+
+    /** What lies below the send button's row once the panel is measured (panelHeight): the status line with its margin and the panel's padding. */
+    private int belowSend() {
+        int below = panel.getPaddingBottom();
+        if (line != null && line.getVisibility() != View.GONE) {
+            below += line.getMeasuredHeight() + ((LinearLayout.LayoutParams) line.getLayoutParams()).topMargin;
+        }
+        return below;
+    }
+
+    /** The panel's height and what lies below the send row, as they were when the panel last stood still (-1: not measured). */
+    private int spotHeight = -1;
+    private int spotBelow;
+
+    /**
+     * The send button stays where it is (Mika, 29.11.2026: "das Layout verschiebt die Sendetaste" – a second text line, the
+     * status line or the strip moved it, and a tap aimed at it missed). The panel hangs from its top, so anything that gets
+     * taller above or in the send row (text lines, the strip, the plus menu, the quick area) now moves the top up by exactly
+     * that much (TodoPlace.keepSend); the status line below it only grows downwards. Called after each such change; the
+     * panel stays whole on the screen.
+     */
+    private void keepSend() {
+        if (look != Look.PANEL || params == null || panel == null) { spotHeight = -1; return; }
+        int height = panelHeight();
+        int below = belowSend();
+        if (spotHeight >= 0) {
+            int y = TodoPlace.keepSend(params.y, spotHeight, spotBelow, height, below, screen()[1]);
+            if (y != params.y) {
+                if (yBeforeKeyboard >= 0) yBeforeKeyboard = Math.max(0, yBeforeKeyboard + (y - params.y)); // the place to return to moves along
+                params.y = y;
+                update();
+            }
+        }
+        spotHeight = height;
+        spotBelow = below;
     }
 
     /** The person tapped into the field: the panel moves above the keyboard and the words come through BubbleTyping
@@ -690,7 +795,7 @@ final class TodoButton {
                     case MotionEvent.ACTION_DOWN:
                         downX = event.getRawX(); downY = event.getRawY();
                         startX = params.x; startY = params.y;
-                        dragging = false; held = false;
+                        dragging = false; held = false; onHome = false;
                         if (hold.active() && !hold.released()) { holdCut(); return true; } // the last hold's lift never came: its take goes on in the panel
                         if (calling == null) main.postDelayed(threshold, HOLD_MS); // during a call every tap ends it, however slow
                         return true;
@@ -702,6 +807,9 @@ final class TodoButton {
                             int[] screen = screen();
                             params.x = TodoPlace.clamp(startX + Math.round(dx), dp(DOT_DP), screen[0]);
                             params.y = TodoPlace.clamp(startY + Math.round(dy), dp(DOT_DP), screen[1]);
+                            int[] home = !appFront ? null : BubblePull.homeNear(Math.round(event.getRawX()), Math.round(event.getRawY()), dp(DOT_DP) * 3 / 4);
+                            onHome = home != null;
+                            if (onHome) { params.x = home[0] - dp(DOT_DP) / 2; params.y = home[1] - dp(DOT_DP) / 2; } // sits exactly on the app's icon: the lift clicks it in
                             update();
                             nearBin(event.getRawX(), event.getRawY());
                         }
@@ -713,6 +821,7 @@ final class TodoButton {
                         boolean hide = dragging && overBin;
                         removeBin();
                         if (hide) { hide(startX, startY); return true; }
+                        if (dragging && onHome) { onHome = false; park(); return true; }
                         if (dragging) {
                             int screenWidth = screen()[0];
                             place.edit().putInt("x", params.x).putInt("y", params.y).apply();
@@ -734,13 +843,65 @@ final class TodoButton {
         return view;
     }
 
+    /** The open panel's drag (FCMWUW6A): it follows the finger beyond the touch slop and stays whole on the screen. */
+    private View.OnTouchListener panelDrag() {
+        float slop = ViewConfiguration.get(service).getScaledTouchSlop();
+        return new View.OnTouchListener() {
+            private float downX, downY;
+            private int startX, startY;
+            private boolean dragging;
+
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (params == null || root == null || look != Look.PANEL) return false;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX(); downY = event.getRawY();
+                        startX = params.x; startY = params.y;
+                        dragging = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
+                        if (!dragging && TodoPlace.dragged(dx, dy, slop)) dragging = true;
+                        if (dragging) {
+                            int[] screen = screen();
+                            int[] at = TodoPlace.movePanel(startX, startY, dx, dy, Math.max(root.getWidth(), dp(PANEL_DP)), root.getHeight(), screen[0], screen[1]);
+                            params.x = at[0];
+                            params.y = TodoPlace.below(at[1], root.getHeight(), agentFloor(), screen[1]);
+                            yBeforeKeyboard = -1; // where the person put it is where it stays when the keyboard goes
+                            update();
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (dragging) fitPanel();
+                        dragging = false;
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        };
+    }
+
+    /** task_fcse84jh: the tab – a transparent touch area (TAB_W_DP × TAB_H_DP) with an opaque strip at the screen's edge,
+     *  dark with a light rim and a light grip, so it shows on a dark home screen and a dark app as on a light one. */
     private View makeTab() {
-        View view = new View(service);
+        FrameLayout view = new FrameLayout(service);
+        FrameLayout bar = new FrameLayout(service);
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(BG);
-        shape.setCornerRadius(dp(5));
-        view.setBackground(shape);
-        view.setAlpha(0.6f);
+        shape.setColor(PANEL_BG);
+        shape.setStroke(Math.max(1, dp(1)), Color.argb(200, 255, 255, 255));
+        shape.setCornerRadius(dp(6));
+        bar.setBackground(shape);
+        View grip = new View(service);
+        GradientDrawable gripShape = new GradientDrawable();
+        gripShape.setColor(Color.argb(220, 255, 255, 255));
+        gripShape.setCornerRadius(dp(1));
+        grip.setBackground(gripShape);
+        bar.addView(grip, new FrameLayout.LayoutParams(Math.max(2, dp(2)), dp(20), Gravity.CENTER));
+        view.addView(bar, new FrameLayout.LayoutParams(dp(TAB_BAR_W_DP), dp(TAB_BAR_H_DP), Gravity.END | Gravity.CENTER_VERTICAL));
+        tabBar = bar;
         view.setContentDescription(german ? "Autark-Aufgabe zeigen" : "Show Autark to-do");
         view.setOnClickListener((v) -> {
             if (dodging) { dodgeTouched = true; show(Look.DOT); return; } // the app's dodge: the dot comes back and stays this visit, nothing stored
@@ -812,6 +973,12 @@ final class TodoButton {
         Toast.makeText(service, german ? "Blase aus – zieh sie in der Autark-App aus dem runden Symbol oben wieder heraus." : "Bubble hidden – pull it out again from the round icon at the top of the Autark app.", Toast.LENGTH_LONG).show();
     }
 
+    /** Pushed back onto the app's icon: the bubble goes where it was before the pull (no toast – the icon is right there). */
+    void park() {
+        place.edit().putBoolean(HIDDEN, true).apply();
+        sync();
+    }
+
     // ------------------------------------------------------------------ the app's pull (BubblePull)
 
     /** Whether the button is on the screen now (the app's header icon shows it quietly then). */
@@ -859,6 +1026,8 @@ final class TodoButton {
                 if (take.start()) {
                     holdTake = take;
                     dotRound.setStroke(dp(3), RED);
+                    keepAwake();
+                    Toast.makeText(service, BubbleChat.destination(german), Toast.LENGTH_SHORT).show();
                 } else {
                     take.cancel();
                     holdProblem = german ? "Das Mikrofon ging nicht auf." : "The microphone did not open.";
@@ -886,6 +1055,7 @@ final class TodoButton {
         if (holdTake == null) return;
         holdHeld = holdTake.held();
         holdTake = null;
+        keepAwake();
         holdWords = text.trim();
         holdProblem = problem;
         if (hold.released()) holdDone();
@@ -929,6 +1099,7 @@ final class TodoButton {
         holdShot = null;
         holdHeld = null;
         hold.reset();
+        keepAwake();
         if (dotRound != null) dotRound.setStroke(0, Color.TRANSPARENT);
     }
 
@@ -1017,16 +1188,40 @@ final class TodoButton {
         LinearLayout.LayoutParams quickAt = new LinearLayout.LayoutParams(-1, -2);
         quickAt.topMargin = dp(2);
         view.addView(quick, quickAt);
-        // the head: the quick area's arrow, call and collapse
+        pick = new LinearLayout(service); // the recipient's chooser (task_244tjyzf), one part above the head like the quick area
+        pick.setOrientation(LinearLayout.VERTICAL);
+        pick.setPadding(dp(4), dp(2), dp(4), dp(2));
+        GradientDrawable pickBox = new GradientDrawable();
+        pickBox.setColor(Color.argb(40, 255, 255, 255));
+        pickBox.setCornerRadius(dp(10));
+        pick.setBackground(pickBox);
+        pick.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pickAt = new LinearLayout.LayoutParams(-1, -2);
+        pickAt.topMargin = dp(2);
+        view.addView(pick, pickAt);
+        // the head: the quick area's arrow, the recipient, call and collapse
         LinearLayout head = new LinearLayout(service);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         quickArrow = icon(R.drawable.ic_todo_up, german ? "Wichtiges und Aufgaben zeigen" : "Show what matters and tasks", this::toggleQuick);
         head.addView(quickArrow);
-        head.addView(new View(service), new LinearLayout.LayoutParams(0, 1, 1));
-        head.addView(icon(R.drawable.ic_todo_call, german ? "Anrufen" : "Call", this::call));
+        // Send goes to Tasks; the separate call button has its own chat picker.
+        headLabel = new TextView(service);
+        headLabel.setTextColor(Color.WHITE);
+        headLabel.setTextSize(13);
+        headLabel.setSingleLine(true);
+        headLabel.setEllipsize(TextUtils.TruncateAt.END);
+        headLabel.setPadding(dp(4), dp(6), dp(4), dp(6));
+        head.addView(headLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        callIcon = icon(R.drawable.ic_todo_call, german ? "Anrufen" : "Call", this::call);
+        callIcon.setOnLongClickListener((v) -> { if (!busy) togglePick(); return true; });
+        head.addView(callIcon);
         head.addView(icon(R.drawable.ic_todo_close, german ? "Zuklappen" : "Collapse", this::collapse));
         view.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        // FCMWUW6A 30.11.2026: the open panel moves too – a finger on its head or any free spot of it drags it (buttons and the field keep their touches)
+        View.OnTouchListener drag = panelDrag();
+        head.setOnTouchListener(drag);
+        view.setOnTouchListener(drag);
         // what goes along: shots, photos, recordings, files
         stripScroll = new HorizontalScrollView(service);
         stripScroll.setHorizontalScrollBarEnabled(false);
@@ -1045,7 +1240,7 @@ final class TodoButton {
         // the input line as in a chat: [+] [text] [mic] [send]
         LinearLayout input = new LinearLayout(service);
         input.setOrientation(LinearLayout.HORIZONTAL);
-        input.setGravity(Gravity.CENTER_VERTICAL);
+        input.setGravity(Gravity.BOTTOM); // plus, mic and send sit on the row's last line whatever the text's height (keepSend holds that line still)
         plus = icon(R.drawable.ic_todo_plus, german ? "Anhängen" : "Attach", this::plusTapped);
         input.addView(plus);
         field = new EditText(service);
@@ -1067,6 +1262,12 @@ final class TodoButton {
         });
         field.setText(draft);
         draft = "";
+        // a line more or less of text moves the panel's top, not the send button (keepSend)
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable now) { keepSend(); }
+        });
         input.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
         mic = icon(R.drawable.ic_todo_mic, german ? "Diktieren" : "Dictate", this::dictate);
         input.addView(mic);
@@ -1081,6 +1282,7 @@ final class TodoButton {
         view.addView(line, lineAt);
         renderStrip();
         say(null);
+        renderHead();
         return view;
     }
 
@@ -1149,9 +1351,10 @@ final class TodoButton {
         if (look != Look.PANEL || params == null) return;
         int after = panelHeight();
         int y = Math.max(0, params.y - (after - before));
-        params.y = TodoPlace.clamp(y, after, screen()[1]);
+        params.y = TodoPlace.below(y, after, agentFloor(), screen()[1]);
         if (yBeforeKeyboard >= 0) yBeforeKeyboard = Math.max(0, yBeforeKeyboard - (after - before));
         update();
+        spotHeight = after; spotBelow = belowSend(); // the send row did not move: this is the new standing place
     }
 
     /** The arrow: up while the area is closed, down while it is open. */
@@ -1168,10 +1371,156 @@ final class TodoButton {
         if (quick == null) return;
         boolean on = quick.getVisibility() != View.VISIBLE;
         place.edit().putBoolean(QUICK_OPEN, on).apply();
-        if (on) grow(ask, false); // one part at a time above the head
+        if (on) { grow(ask, false); grow(pick, false); } // one part at a time above the head
         grow(quick, on);
         renderArrow();
         if (on) loadQuick();
+    }
+
+    // ------------------------------------------------------------------ the recipient (task_244tjyzf, BubbleTarget)
+
+    /** Whether nothing is in the draft (no words, shots or files): only then does the head follow a newer target. */
+    private boolean draftEmpty() {
+        return (field != null ? field.length() == 0 : draft.isEmpty()) && post.bare();
+    }
+
+    /** The phone's own target for the linked company, or null. */
+    private String phoneTarget(String device) {
+        String key = BubbleTarget.idKey(device);
+        return key == null ? null : place.getString(key, null);
+    }
+
+    /**
+     * Main thread: what the head shows now (BubbleTarget.head – a draft keeps its recipient, else the phone's target, else
+     * the PC's last chat once as a seed that is then kept on the phone) and its title from the PC (its own thread). The PC's
+     * last chat is asked for only while the phone has no target; a late answer for another chat changes nothing.
+     */
+    private void refreshHead() {
+        if (closed) return;
+        UseLink link = UseLink.linked();
+        String device = link == null ? null : link.deviceId();
+        if (device != null && !device.equals(headDevice)) { headDevice = device; headId = null; headTitle = null; headGone = false; } // another company: never its recipient
+        String idKey = BubbleTarget.idKey(device), nameKey = BubbleTarget.nameKey(device);
+        String phone = phoneTarget(device);
+        String next = BubbleTarget.head(headId, draftEmpty(), phone, null);
+        if (next == null || !next.equals(headId)) { headId = next; headTitle = null; headGone = false; }
+        if (headId != null && headTitle == null && headId.equals(phone)) headTitle = place.getString(nameKey, null);
+        renderHead();
+        if (link == null || idKey == null) return;
+        boolean seed = headId == null && BubbleTarget.needsSeed(phone);
+        String asked = headId;
+        if (!seed && asked == null) return;
+        int round = ++headRound;
+        try {
+            quickWork.execute(() -> {
+                try {
+                    String chat = seed ? BubbleChat.lastChatId(link.request("ui.state", Json.map(), QUICK_MS)) : asked;
+                    if (chat == null) return;
+                    Object summary = link.request("chats.get", Json.map("id", chat), QUICK_MS);
+                    boolean usable = BubbleTarget.sendTo(chat, summary) != null;
+                    String title = BubbleTarget.title(summary);
+                    if (seed) { // kept on the phone: the PC's later chats never move it (the listener shows it)
+                        if (usable && phoneTarget(device) == null) place.edit().putString(idKey, chat).putString(nameKey, title).apply();
+                        return;
+                    }
+                    main.post(() -> {
+                        if (round != headRound || closed || !chat.equals(headId)) return;
+                        headTitle = title;
+                        headGone = !usable;
+                        if (title != null && chat.equals(phoneTarget(device))) place.edit().putString(nameKey, title).apply();
+                        renderHead();
+                    });
+                } catch (UseLink.Refused refused) {
+                    /* not reached: the head keeps what it knows, a send asks the PC again */
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException error) {
+                    android.util.Log.w("autark", "bubble head failed: " + error.getClass().getName());
+                }
+            });
+        } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    private void renderHead() {
+        if (headLabel == null) return;
+        headLabel.setText(BubbleChat.destination(german));
+        headLabel.setContentDescription(BubbleChat.destination(german));
+        if (callIcon != null) callIcon.setContentDescription(headTitle == null || headGone
+                ? (german ? "Chat für Anruf wählen" : "Choose chat for call")
+                : (german ? "Anrufen: " : "Call: ") + headTitle);
+    }
+
+    /** Why a call cannot start in the selected chat yet. */
+    private String headProblem() {
+        if (headId == null) return german ? "Noch kein Chat für den Anruf – wähle ihn hier." : "No chat for the call yet – pick it here.";
+        if (headGone) return german ? "Der Chat für den Anruf ist nicht mehr da – wähle einen anderen." : "The chat for the call is gone – pick another.";
+        if (headTitle == null) return german ? "Der Chat für den Anruf lädt noch – gleich noch mal." : "The chat for the call is still loading – try again in a moment.";
+        return null;
+    }
+
+    /** The call button's chat chooser; task sends never use it. */
+    private void togglePick() {
+        if (pick == null) return;
+        boolean on = pick.getVisibility() != View.VISIBLE;
+        if (on) { grow(ask, false); grow(quick, false); renderArrow(); }
+        grow(pick, on);
+        if (on) loadPick();
+    }
+
+    private void loadPick() {
+        int round = ++pickRound;
+        renderPick(null, null);
+        UseLink link = UseLink.linked();
+        if (link == null) { renderPick(null, german ? "Autark ist gerade nicht verbunden." : UseLink.UNLINKED); return; }
+        try {
+            quickWork.execute(() -> {
+                List<String[]> rows = null;
+                String problem = null;
+                try {
+                    rows = BubbleTarget.pickable(link.request("chats.list", Json.map(), QUICK_MS), BubbleTarget.PICK_MAX);
+                } catch (UseLink.Refused refused) {
+                    problem = refused.late ? (german ? "Autark hat nicht geantwortet." : "Autark did not answer.") : refused.getMessage();
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (RuntimeException error) {
+                    problem = german ? "Ging gerade nicht." : "Not available right now.";
+                }
+                List<String[]> found = rows;
+                String line = problem;
+                main.post(() -> { if (round == pickRound && !closed) renderPick(found, line); });
+            });
+        } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    private void renderPick(List<String[]> rows, String problem) {
+        if (pick == null) return;
+        int before = pick.getVisibility() == View.VISIBLE ? panelHeight() : -1;
+        pick.removeAllViews();
+        pick.addView(quickHeading(german ? "Chat für Anruf" : "Chat for call"));
+        if (problem != null) pick.addView(quickRow(problem, null, false));
+        else if (rows == null) pick.addView(quickRow(german ? "Lädt …" : "Loading …", null, false));
+        else if (rows.isEmpty()) pick.addView(quickRow(german ? "Kein Chat mit einem Agenten." : "No chat with an agent.", null, false));
+        else for (String[] row : rows) {
+            String id = row[0], title = row[1];
+            pick.addView(quickRow((id.equals(headId) ? "✓ " : "") + title, () -> choose(id, title), true));
+        }
+        if (before >= 0) moveBy(before);
+    }
+
+    /** The person picked `id`: it is the phone's target from now on (the draft goes with it) and the head says so. */
+    private void choose(String id, String title) {
+        UseLink link = UseLink.linked();
+        String device = link == null ? null : link.deviceId();
+        headDevice = device;
+        headId = id;
+        headTitle = title;
+        headGone = false;
+        String idKey = BubbleTarget.idKey(device);
+        if (idKey != null) place.edit().putString(idKey, id).putString(BubbleTarget.nameKey(device), title).apply();
+        grow(pick, false);
+        renderHead();
+        say(null);
     }
 
     /**
@@ -1254,7 +1603,18 @@ final class TodoButton {
         }
         quick.addView(quickLink(german ? "Aufgaben" : "Tasks", () -> openRoute("#/tasks")));
         quick.addView(quickLink(BubbleLock.row(lockChoiceNow(), german), this::lockSettings));
+        // 28.11.2026 "Include phone audio": a tap switches it; where Android cannot, the row only says so (greyed)
+        if (PhoneAudio.available()) quick.addView(quickRow(PhoneAudioText.row(PhoneAudio.on(service), german), this::togglePhoneAudio, true));
+        else quick.addView(quickRow(PhoneAudioText.row(false, german) + " · " + PhoneAudioText.unavailable(german), null, false));
         if (before >= 0) moveBy(before);
+    }
+
+    /** The phone-audio row: on or off for the next dictation take (the app's Settings show the same switch); on says what it means. */
+    private void togglePhoneAudio() {
+        boolean on = !PhoneAudio.on(service);
+        PhoneAudio.set(service, on);
+        renderQuick();
+        say(on ? PhoneAudioText.sentence(german) : null); // the panel's line: a toast would cut the calls' half-sentence after two lines
     }
 
     private TextView quickHeading(String text) {
@@ -1345,6 +1705,7 @@ final class TodoButton {
         row.addView(menuItem(R.drawable.ic_todo_photo, german ? "Foto" : "Photo", german ? "Foto mit der Kamera" : "Take a photo", this::takePhoto), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(menuItem(R.drawable.ic_todo_audio, "Audio", german ? "Audio aufnehmen und mitschicken" : "Record audio to send", this::recordAudio), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(menuItem(R.drawable.ic_todo_file, german ? "Datei" : "File", german ? "Datei vom Handy anhängen" : "Attach a file from the phone", this::pickFiles), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(menuItem(R.drawable.ic_todo_paste, german ? "Einfügen" : "Paste", german ? "Bild aus der Zwischenablage einfügen" : "Paste picture from clipboard", this::pastePicture), new LinearLayout.LayoutParams(0, -2, 1));
         row.setVisibility(View.GONE);
         return row;
     }
@@ -1392,13 +1753,8 @@ final class TodoButton {
         keepWhole();
     }
 
-    /** A taller panel stays whole on the screen. */
-    private void keepWhole() {
-        if (look == Look.PANEL && params != null) {
-            int y = TodoPlace.clamp(params.y, panelHeight(), screen()[1]);
-            if (y != params.y) { params.y = y; update(); }
-        }
-    }
+    /** A taller panel stays whole on the screen, and its send button where it was (keepSend). */
+    private void keepWhole() { keepSend(); }
 
     /** Photo: the camera app gets the screen (the panel folds to the dot) and the panel comes back with the photo. */
     private void takePhoto() {
@@ -1414,6 +1770,20 @@ final class TodoButton {
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         collapse();
         BubblePick.files(service, dp(THUMB_DP), this::picked);
+    }
+
+    /** Paste is an explicit action. Do not let a result from before Forget attach to a new company. */
+    private void pastePicture() {
+        if (busy) return;
+        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        collapse();
+        setBusy(true);
+        int epoch = draftEpoch;
+        BubblePick.clipboard(service, dp(THUMB_DP), (got, problem) -> {
+            if (closed || epoch != draftEpoch) { for (BubblePick.Got one : got) one.file.delete(); return; }
+            setBusy(false);
+            picked(got, problem);
+        });
     }
 
     /** BubblePick came back (main thread): its files join the draft, named for the agent; the panel opens with them. */
@@ -1456,6 +1826,7 @@ final class TodoButton {
         AudioNote note = new AudioNote(service, () -> stopAudio(true));
         if (!note.start()) { say(german ? "Das Mikrofon ging nicht auf." : "The microphone did not open."); return; }
         recording = note;
+        keepAwake();
         showMenu(false);
         plus.setRotation(0f);
         plus.setImageResource(R.drawable.ic_todo_stop);
@@ -1480,6 +1851,7 @@ final class TodoButton {
         AudioNote note = recording;
         if (note == null) return false;
         recording = null;
+        keepAwake();
         main.removeCallbacks(recordTick);
         if (plus != null) {
             plus.setImageResource(R.drawable.ic_todo_plus);
@@ -1530,6 +1902,7 @@ final class TodoButton {
         if (line == null) return;
         line.setText(text == null ? "" : text);
         line.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
+        keepSend(); // the line lies below the send row: it grows downwards and the button stays
     }
 
     private void setBusy(boolean on) {
@@ -1589,11 +1962,17 @@ final class TodoButton {
 
     /** Queue before dictation finishes or the link is probed. No delayed retry on a later page. */
     private FutureTask<TodoPost.Shot> captureAtSend() {
-        long deadline = SystemClock.elapsedRealtime() + 650;
+        // The keyboard of the person's typing closes first (it is not part of the page); the deadline gives it ShotWait.KEYBOARD_MS.
+        // 650 ms for everything were too short for that: the first Send tap with the keyboard open said "no screenshot" (29.11.2026).
         boolean keyboardWasOurs = typing;
+        long deadline = ShotWait.deadline(SystemClock.elapsedRealtime(), keyboardWasOurs);
         endTyping();
         FutureTask<TodoPost.Shot> picture = new FutureTask<>(() -> {
             Bitmap full = service.capture(deadline, keyboardWasOurs);
+            if (full == null) { // Android hands out one picture per second (and may fail once): once more, as the manual shot does
+                Thread.sleep(1_100);
+                full = service.capture(SystemClock.elapsedRealtime() + ShotWait.HIDE_MS, false);
+            }
             if (full == null) return null;
             byte[] jpeg = shotJpeg(scaleShot(full));
             return jpeg == null ? null : new TodoPost.Shot(jpeg);
@@ -1618,8 +1997,9 @@ final class TodoButton {
         // Android 8–10 (minSdk 26) cannot take a screenshot at all: the words go out without one and say so (deliver),
         // instead of a bubble that never sends there (Felix, S9 on Android 10, 27.11.2026).
         if (Build.VERSION.SDK_INT < 30) return null;
-        throw new Failed(german ? "Nicht gesendet – kein Screenshot möglich. Prüfe die Bildschirmfreigabe für Autark und tippe erneut auf Senden."
-                : "Not sent – no screenshot available. Check Autark’s screen access and tap Send again.");
+        // (There is no screen sharing on this path – the accessibility service takes the picture –, so the line names none.)
+        throw new Failed(german ? "Nicht gesendet – kein Screenshot möglich. Tippe noch mal auf Senden."
+                : "Not sent – no screenshot possible. Tap Send again.");
     }
 
     /** The thumbnails, in the order of post.shots(). */
@@ -1695,7 +2075,7 @@ final class TodoButton {
 
     /** The mic: a tap records (the mic orange), the next tap hands the take to the PC; its words land at the end of the field. */
     private void dictate() {
-        if (busy) return;
+        if (busy || asking) return;
         if (dictation != null) { finishDictation(); return; } // a second tap ends the take
         stopAudio(true); // one microphone at a time: a running recording is attached first
         if (!Mic.allowed(service)) {
@@ -1706,19 +2086,38 @@ final class TodoButton {
         UseLink link = UseLink.linked();
         if (link == null) { say(german ? "Gerade nicht mit Autark verbunden." : UseLink.UNLINKED); return; }
         endTyping();
+        if (!PhoneAudio.on(service)) { startDictation(link, null, null); return; }
+        // 28.11.2026 "Include phone audio": Android asks for this take first (the panel folds to the dot meanwhile, as for a photo)
+        collapse();
+        asking = true;
+        PhoneAudioAsk.ask(service, this::finishDictation, (projection, why) -> {
+            asking = false;
+            if (root == null || closed || dictation != null || UseLink.linked() != link) { PhoneAudio.release(service, projection); return; }
+            if (look != Look.PANEL) show(Look.PANEL);
+            startDictation(link, projection, why);
+        });
+    }
+
+    /** Records a take: the microphone alone, or with the phone's sound over `projection`; `why`: why it is alone although wanted. */
+    private void startDictation(UseLink link, MediaProjection projection, String why) {
         Dictation[] mine = new Dictation[1];
-        mine[0] = new Dictation(service, link, language(), (text, problem) -> dictated(mine[0], text, problem), this::finishDictation);
-        if (!mine[0].start()) { say(german ? "Das Mikrofon ging nicht auf." : "The microphone did not open."); return; }
+        MicSource source = projection == null ? new Mic(service)
+                : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason, german)); }));
+        mine[0] = new Dictation(service, link, language(), (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
+        if (!mine[0].start()) { source.stop(); say(german ? "Das Mikrofon ging nicht auf." : "The microphone did not open."); return; }
         dictation = mine[0];
         transcribing = false;
-        mic.setColorFilter(ORANGE); // Autark orange while it records
-        say(german ? "Ich höre … tippe nochmal zum Beenden." : "Listening … tap again to finish.");
+        keepAwake();
+        if (mic != null) mic.setColorFilter(ORANGE); // Autark orange while it records
+        String alone = PhoneAudioText.line(why, german);
+        say(alone != null ? alone : german ? "Ich höre … tippe nochmal zum Beenden." : "Listening … tap again to finish.");
     }
 
     /** The take goes to the PC (a second mic tap, Collapse, Send); the mic is dimmed until the words are there. */
     private void finishDictation() {
         if (dictation == null || transcribing) return;
         transcribing = true;
+        keepAwake();
         if (mic != null) { mic.clearColorFilter(); mic.setAlpha(0.4f); }
         say(german ? "Wird geschrieben …" : "Transcribing …");
         dictation.finish();
@@ -1729,6 +2128,7 @@ final class TodoButton {
         if (dictation != take) return;
         dictation = null;
         transcribing = false;
+        keepAwake();
         if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
         boolean window = root != null && field != null; // gone (the lock hid the bubble while the take ran): the draft holds the words
         if (!text.isEmpty()) {
@@ -1779,6 +2179,7 @@ final class TodoButton {
         if (dictation != null) { keepAudio(dictation.held()); dictation.cancel(); } // what nobody heard yet stays with the draft
         dictation = null;
         transcribing = false;
+        keepAwake();
         if (sendAfter != null) { sendAfter.cancel(true); setBusy(false); }
         sendAfter = null;
         if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
@@ -1943,14 +2344,18 @@ final class TodoButton {
                 : "🕓 Kept on the phone – it goes out by itself as soon as Autark is reachable.";
     }
 
-    /** The chat the person used last and its agent {chatId, agentId}, for the call in the bubble only (a send is a task, no
-     *  chat is looked up for it); no such chat: Failed, nothing sent (no other chat is guessed). */
-    private String[] chatTarget(UseLink link) throws Failed, InterruptedException {
+    /** task_244tjyzf: for the call in the bubble only (a send is a task, no chat is looked up for it) – the chat the head
+     *  showed when the call began (`to`) and its agent {chatId, agentId}, never ui.state's last chat or any newer target;
+     *  gone, archived or without an agent: Failed, nothing sent (no other chat is guessed). */
+    private String[] chatTarget(UseLink link, String to) throws Failed, InterruptedException {
         if (link == null) throw new Unreachable(german ? "Gerade nicht mit Autark verbunden." : UseLink.UNLINKED);
-        String chatId = BubbleChat.lastChatId(answer(link, "ui.state", Json.map()));
-        String[] target = chatId == null ? null : BubbleChat.target(chatId, answer(link, "chats.get", Json.map("id", chatId)));
-        if (target == null) throw new Failed(german ? "Nicht gesendet – kein offener Chat mit einem Agenten. Öffne in Autark den Chat, in den das soll, und sende noch mal."
-                : "Not sent – no open chat with an agent. Open the chat it is for in Autark and send again.");
+        if (to == null) throw new Failed(german ? "Kein Chat für den Anruf – halte Anrufen gedrückt und wähle den Chat." : "No chat for the call – hold Call and pick the chat.");
+        String[] target = BubbleTarget.sendTo(to, answer(link, "chats.get", Json.map("id", to)));
+        if (target == null) {
+            main.post(() -> { if (to.equals(headId)) { headGone = true; renderHead(); } });
+            throw new Failed(german ? "Nicht gesendet – der Chat für den Anruf ist nicht mehr da oder hat keinen Agenten. Halte Anrufen gedrückt und wähle einen anderen."
+                    : "Not sent – the chat for the call is gone or has no agent. Hold Call and pick another.");
+        }
         return target;
     }
 
@@ -2020,6 +2425,23 @@ final class TodoButton {
         main.postDelayed(() -> { setBusy(false); say(null); if (look == Look.PANEL) collapse(); }, DONE_MS);
     }
 
+    /** task_7h78g0xj (main thread): the phone forgot the company at `origin` this draft was for – a running take or
+     *  recording ends unkept, the words, shots and files go (their copies too) and so do its outbox entries not taken yet,
+     *  so nothing of it reaches a company paired later on that origin. */
+    void forgetDraft(String origin) {
+        draftEpoch++;
+        outbox.forget(origin);
+        showClock();
+        stopAudio(false);
+        dropDictation();
+        dropHold();
+        headId = null; // task_244tjyzf: that company's recipient goes with its draft
+        headTitle = null;
+        headDevice = null;
+        setBusy(false);
+        draftSent();
+    }
+
     /** The draft went out: no text, no shots, no files (their copies on the phone go too) – the next opening starts a new draft. */
     private void draftSent() {
         for (TodoPost.Item item : post.files()) new File(item.path).delete();
@@ -2029,6 +2451,7 @@ final class TodoButton {
         draft = "";
         if (field != null) setText("");
         if (strip != null) renderStrip();
+        refreshHead(); // no draft now: the head follows the phone's call target again
     }
 
     // ------------------------------------------------------------------ the call in the bubble (BubbleCall)
@@ -2049,11 +2472,14 @@ final class TodoButton {
         stopAudio(true); // the call needs the microphone; what was recorded goes with the draft
         UseLink link = UseLink.linked();
         if (link == null) { say(german ? "Gerade nicht mit Autark verbunden." : UseLink.UNLINKED); return; }
+        String problem = headProblem(); // task_244tjyzf: the call runs only in the chat the head names
+        if (problem != null) { say(problem); if (pick.getVisibility() != View.VISIBLE) togglePick(); return; }
+        String to = headId;
         String typed = field.getText().toString().trim();
         post.clientId(); // a retry after a failure sends the same one
         collapse();
         calling = new BubbleCall(service, link, language(), new BubbleCall.Host() {
-            @Override public String[] route(String text) throws Exception { return TodoButton.this.route(link, text); }
+            @Override public String[] route(String text) throws Exception { return TodoButton.this.route(link, text, to); }
             @Override public void look(String initial, boolean hearing) { callLook(initial, hearing); }
             @Override public void over(String line) { callOver(line); }
             @Override public void note(String line) { if (line != null && !line.isEmpty()) Toast.makeText(service, line, Toast.LENGTH_SHORT).show(); }
@@ -2061,14 +2487,14 @@ final class TodoButton {
         calling.start(typed);
     }
 
-    /** BubbleCall's worker (task_cxs4s3pt): the call runs in the chat the person used last, with its agent (only the call
-     *  looks a chat up – a send is a task, see deliver).
+    /** BubbleCall's worker (task_cxs4s3pt): the call runs in the chat the head named when it began (`to`, task_244tjyzf),
+     *  with its agent (only the call looks a chat up – a send is a task, see put).
      *  The draft's shots go there first as one silent line (the agent sees them with the call's first spoken line, which
      *  BubbleCall sends); the draft empties once they are in. {chatId, agentId}; no such chat: Failed, nothing sent. */
-    private String[] route(UseLink link, String text) throws Failed, InterruptedException {
+    private String[] route(UseLink link, String text, String to) throws Failed, InterruptedException {
         String[] target;
         try {
-            target = chatTarget(link);
+            target = chatTarget(link, to);
             List<String[]> shots = uploadDraft(link); // the draft's files go with its shots
             if (!shots.isEmpty() && BubbleChat.messageId(answer(link, "messages.send", BubbleChat.shotsLine(target[0], shots, post.clientId()))) == null) {
                 throw new Failed(german ? "Autark hat die Screenshots nicht angenommen." : "Autark did not take the screenshots.");

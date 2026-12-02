@@ -134,3 +134,43 @@ test('routes and tags: chosen automatically, named routes and tags are cleaned, 
   assert.equal((old as { domains?: unknown }).domains, undefined);
   assert.equal(await vault.use(old.id, 'ag_any', 'https://elsewhere.example/'), '4111111111111234');
 });
+
+// task_e0x770nd (Konrad 29.11.2026): Linux values stored with Chromium's fixed key ('v10') stay readable; the next start with a
+// keyring ('v11') writes them anew. Without a keyring the runtime never starts (repair page) and nothing is deleted.
+test('a value stored with the fixed key is encrypted anew with the keyring at the next start, once, and never lost', async () => {
+  const { fixedKeyCipher } = await import('../../../src/runtime/secrets/service.ts');
+  const sealed = (tag: string) => async (plain: string) => Uint8Array.from([...Buffer.from(tag), ...Buffer.from(plain, 'utf8').map(byte => byte ^ 0x5a)]);
+  const open = async (cipher: Uint8Array) => {
+    const tag = Buffer.from(cipher.subarray(0, 3)).toString();
+    if (tag !== 'v10' && tag !== 'v11') throw new Error('unknown key');
+    return Buffer.from(Uint8Array.from(cipher.subarray(3), byte => byte ^ 0x5a)).toString('utf8');
+  };
+  const db = new Db(':memory:');
+  migrate(db);
+  const before = new SecretVault({ db, host: { encrypt: sealed('v10'), decrypt: open }, clock: new ManualClock() }); // 0.3.23 without a keyring
+  const key = await before.save({ label: 'OpenAI key', kind: 'api_key', value: 'sk-fixed-key-123' });
+  const login = await before.saveGroup({ label: 'Shop login', kind: 'login', fields: [{ field: 'password', kind: 'password', value: 'hunter2-long' }] });
+  db.run(`INSERT INTO secrets (id, label, kind, cipher, agents, domains, created_at) VALUES ('broken', 'Broken', 'password', ?, '["*"]', '[]', 1)`, [Uint8Array.from(Buffer.from('v10'))]);
+  const cipherOf = (id: string) => Buffer.from(db.get<{ cipher: Uint8Array }>('SELECT cipher FROM secrets WHERE id = ?', [id])!.cipher);
+  const ids = [key.id, login.fields[0].id];
+  for (const id of ids) assert.ok(fixedKeyCipher(cipherOf(id)), 'written with the fixed key');
+
+  const stillNoKeyring = new SecretVault({ db, host: { encrypt: sealed('v10'), decrypt: open }, clock: new ManualClock(), staleCipher: fixedKeyCipher });
+  const untouched = ids.map(cipherOf);
+  await stillNoKeyring.init();
+  assert.deepEqual(ids.map(cipherOf), untouched, 'no keyring key yet: the old bytes stay as they are');
+
+  let encrypted = 0;
+  const keyring = { encrypt: async (plain: string) => { encrypted++; return sealed('v11')(plain); }, decrypt: open };
+  const after = new SecretVault({ db, host: keyring, clock: new ManualClock(), staleCipher: fixedKeyCipher });
+  await after.init();
+  for (const id of ids) assert.equal(cipherOf(id).subarray(0, 3).toString(), 'v11', 'encrypted anew with the keyring');
+  assert.equal(await after.use(key.id, 'human'), 'sk-fixed-key-123');
+  assert.equal(await after.use(login.fields[0].id, 'human'), 'hunter2-long');
+  assert.equal(cipherOf('broken').toString(), 'v10', 'an unreadable value is kept, never deleted');
+  assert.equal(encrypted, 2);
+  await new SecretVault({ db, host: keyring, clock: new ManualClock(), staleCipher: fixedKeyCipher }).init();
+  assert.equal(encrypted, 2, 'the next start has nothing left to do');
+  assert.equal(fixedKeyCipher(Buffer.from('v11abc')), false);
+  assert.equal(fixedKeyCipher(Buffer.from('v10')), false, 'a bare prefix is no value');
+});

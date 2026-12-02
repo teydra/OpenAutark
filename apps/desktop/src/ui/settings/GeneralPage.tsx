@@ -10,12 +10,15 @@
 // also edits profile and day, and (owner 12.11.2026) the PC's own start at login, marked as changing the PC (the automatic
 // update download sits in About, beside the version, on every device); colleagues and plain-LAN devices do not.
 // 16.11.2026: last, the companies on this PC like accounts – export, import, leave, delete (CompaniesGroup.tsx).
+// 28.11.2026: inside the Android app, Behavior also shows the phone's own "Include phone audio" (lib/phone-audio.ts – the
+// app keeps it, not settings.json).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
 import { HumanAvatar } from '../lib/avatar.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
+import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
@@ -25,6 +28,7 @@ import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
 
 const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
+const PACES = [{ value: 'default', label: 'Default' }, { value: '0.5', label: 'Fast' }, { value: '0.7', label: 'Quick' }, { value: '1', label: 'Like you' }, { value: '1.5', label: 'Slow' }] as const;
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
 
 export function GeneralPage() {
@@ -45,6 +49,7 @@ export function GeneralPage() {
   const start = pcOs === 'windows' ? 'Start with Windows' : 'Start at login';
   const remote = !bridge && !locked; // my secure phone changes the PC's behaviour from here
   const onPc = (hint: string) => (remote ? `On your PC: ${hint}` : hint);
+  const phoneAudio = usePhoneAudio();
 
   const pickPhoto = () => {
     if (!canUploadOwnerPhoto()) return;
@@ -100,6 +105,14 @@ export function GeneralPage() {
         {(bridge || remote) && (
           <Row label="Keep this PC awake" hint={onPc('Stays awake on mains power; on battery only for active turns or queued night work. The screen may turn off.')}>
             <Toggle label="Keep this PC awake" checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
+          </Row>
+        )}
+        <Row label="Pointer speed" hint={locked ? lockNote : onPc('How fast the agents move the mouse in your style: Like you = the speed of your recorded hand; Default: 1 in the browsers, 0.5 for this PC')}>
+          <Segmented label="Pointer speed" value={String(value.pointer?.pace ?? 'default')} options={[...PACES]} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
+        </Row>
+        {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
+          <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
+            <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />
           </Row>
         )}
         {bridge && ( // 26.11.2026, Stanislaus: no "Enter sends" on the phone – it is a keyboard setting of the PC

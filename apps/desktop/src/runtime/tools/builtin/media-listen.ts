@@ -21,7 +21,7 @@ import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { MediaInfo } from '../../../shared/model/media.ts';
 import { encodeWav } from '../../../shared/voice/wav.ts';
-import { createListener, listenOptions, type Heard, type ListenOptions } from '../../decision/listener.ts';
+import { PAID_OFF, createListener, listenOptions, type Heard, type ListenOptions } from '../../decision/listener.ts';
 import { pcmOf } from '../../media/hear-any.ts';
 import { soundsText, soundTagger, timeText, type SoundReport } from '../../media/sounds.ts';
 import { formatMoney } from '../../spend/ledger.ts';
@@ -182,6 +182,8 @@ export const listen = defineTool<{ fileId: string; question: string; start?: num
     const choice = optionsOf(ctx);
     if (ctx.signal.aborted) return failure(STOPPED);
     if (!choice?.models.length) return localHearing(ctx, info, planned, question); // G9: heard on this PC
+    // 30.11.2026: only paid use could listen and it is off – heard on this PC instead, saying why (accounts/paid-lock.ts)
+    if (!choice.free && !choice.mayPay && choice.paid.length) return localHearing(ctx, info, planned, question, PAID_OFF);
     const gate = planned.original ? undefined : hearsHere(ctx, info);
     if (gate && !gate.ok) return failure(gate.reason);
     const usd = choice.mayPay ? listenUsd(planned.seconds) : undefined;

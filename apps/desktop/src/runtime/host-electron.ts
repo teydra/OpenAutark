@@ -14,7 +14,7 @@ import type { AppInfo, HostOp, HostOps, HostResponse, PowerEvent } from '../shar
 import { WorkforceError } from '../shared/errors.ts';
 import { pendingCalls } from '../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from './flow/timers.ts';
-import { SIDE_WAIT_MAX_MS } from '../shared/model/side-browser.ts'; // B-055
+import { SIDE_CALL_MAX_MS } from '../shared/model/side-browser.ts'; // B-055
 
 /** The subset of Electron's ParentPort the bridge needs. */
 export interface ParentPortLike {
@@ -33,7 +33,7 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
   openPath: 10 * 60_000, // B-080: Windows answers an open once its app chooser or the app's first start is done (an editor took 29 s)
   'media.analyze': ANALYZER_MS, 'media.audio': ANALYZER_MS, 'media.image': ANALYZER_MS,
   'media.preview': (PREVIEW_LIMITS.waiting + 1) * PREVIEW_LIMITS.jobMs + 15_000, // 17.11.2026: its own queue, every job at its own time
-  sideBrowser: SIDE_WAIT_MAX_MS + 15_000, // B-055: a browser.wait or a 20-step batch in the side browser
+  sideBrowser: SIDE_CALL_MAX_MS, // B-055: a browser.wait or a 20-step batch in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
 };
 
 export class HostBridgeClient {

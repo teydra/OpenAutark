@@ -18,6 +18,7 @@ public final class UseLinkThreadTest {
 
     public static void main(String[] args) throws Exception {
         steps();
+        queuedCompletion();
         wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
         restricted();
         System.out.println(assertions + " phone-use thread, wiring and off-text assertions passed.");
@@ -58,8 +59,86 @@ public final class UseLinkThreadTest {
         check(!after.contains("pending") && after.contains("interrupted"));
     }
 
+    private static void queuedCompletion() throws Exception {
+        StepThread worker = new StepThread(line -> { throw new AssertionError(line); });
+        StepOrder channel = new StepOrder();
+        StepOrder otherPc = new StepOrder();
+        StepOrder replacement = new StepOrder();
+        Object lock = new Object();
+        CountDownLatch blocked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch handled = new CountDownLatch(1);
+        List<String> presented = new CopyOnWriteArrayList<>();
+        try {
+            check(worker.post(() -> {
+                blocked.countDown();
+                try { release.await(5, TimeUnit.SECONDS); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            }));
+            check(blocked.await(5, TimeUnit.SECONDS));
+            Object pc = new Object();
+            UseState ui = new UseState();
+            java.util.concurrent.atomic.AtomicReference<StepOrder.Ticket> afterDone = new java.util.concurrent.atomic.AtomicReference<>();
+            synchronized (lock) {
+                StepOrder.Ticket cancelled = channel.received("one");
+                StepOrder.Ticket alsoCancelled = channel.received("one");
+                StepOrder.Ticket unrelated = channel.received("two");
+                StepOrder.Ticket foreign = otherPc.received("one");
+                StepOrder.Ticket legacy = channel.received(null);
+                StepOrder.Ticket onNewSocket = replacement.received("one");
+                check(worker.post(() -> {
+                    synchronized (lock) {
+                        if (channel.take(cancelled)) {
+                            UseState.Run late = new UseState.Run(pc, cancelled.job);
+                            ui.step(late);
+                            ui.present(late, same -> presented.add("late active"));
+                        }
+                        if (channel.take(alsoCancelled)) presented.add("late active again");
+                        if (channel.take(unrelated)) presented.add("different job");
+                        if (otherPc.take(foreign)) presented.add("other PC");
+                        if (channel.take(legacy)) presented.add("legacy");
+                        if (replacement.take(onNewSocket)) presented.add("replacement channel");
+                        if (channel.take(afterDone.get())) presented.add("after idle-done");
+                    }
+                    handled.countDown();
+                }));
+                channel.finished("one");
+                ui.finished(new UseState.Run(pc, "one"), () -> presented.add("done without a presented step"));
+                check(!channel.waiting(cancelled) && !channel.waiting(alsoCancelled));
+                afterDone.set(channel.received("one")); // later request can follow idle-done
+            }
+            release.countDown();
+            check(handled.await(5, TimeUnit.SECONDS));
+            check(presented.equals(List.of("different job", "other PC", "legacy", "replacement channel", "after idle-done")));
+            check(!ui.inSession());
+            StepOrder.Ticket legacy = channel.received(null);
+            StepOrder.Ticket named = channel.received("named");
+            channel.finished("");
+            check(!channel.take(legacy) && channel.take(named)); // missing/empty id is not a wildcard
+            StepOrder.Ticket abandoned = channel.received("one");
+            channel.clear();
+            check(!channel.take(abandoned));
+        } finally {
+            release.countDown();
+            worker.stop();
+        }
+    }
+
     private static void wiring(String link) {
         check(!link.contains("onChange(this::attach)")); // the main thread's change never writes to the network itself
+        // main 4bd9f24a in the P8 shape: a step is received in order, 'done' refuses its run's waiting steps before the
+        // bubble's end, and admission takes the ticket before the service begins the step.
+        int received = link.indexOf("private void received(");
+        int finish = link.indexOf("private void finish(");
+        int admit = link.indexOf("private Object runStep(");
+        check(received > 0 && finish > received && admit > finish
+                && link.substring(received, finish).contains("order.received(job);")
+                && link.indexOf("order.received(job);", received) < link.indexOf("steps.post(", received));
+        check(link.indexOf("order.finished(job);", finish) < link.indexOf("service.finished(owner, job)", finish));
+        check(link.substring(admit, link.indexOf("private void handle(", admit))
+                .contains("if (!order.take(ticket)) throw new UseService.UseError(\"cancelled\", FINISHED);\n                step = service.beginStep"));
+        check(link.contains("UpdatePhoneGate.beginStep()") && link.contains("UpdatePhoneGate.endStep()")); // no step while a silent update is handed over
+        check(link.contains("service.link(owner, true)") && link.contains("service.link(owner, false)")); // the bubble's status follows this link
         check(link.contains("private final Runnable onService = this::changed;") && link.contains("UseService.onChange(onService)"));
         // 16.11.2026: the old company's link stops on its own thread, maybe after the next one started – it drops only its own listener.
         check(link.contains("UseService.dropChange(onService)") && !link.contains("UseService.onChange(null)"));
@@ -67,7 +146,8 @@ public final class UseLinkThreadTest {
         check(link.contains("link.onLinked(() -> steps.post(this::attach));")); // every link to a device attaches there, on the step thread
         check(!link.contains(" attach();") && !link.contains("{attach();")); // no direct attach() left anywhere
         // identity-sync P8: no second socket – the app's calls and the device's phoneUse.request go over the page's link
-        check(!link.contains("WebSocketClient") && !link.contains("\"token\"") && link.contains("link.serve(\"phoneUse.request\", (params, reply) -> steps.post(() -> handle(params, reply)));"));
+        check(!link.contains("WebSocketClient") && !link.contains("\"token\"") && link.contains("link.serve(\"phoneUse.request\", this::received);"));
+        check(link.contains("return running != null && running.link.linked() && running.steps.post(")); // p22: no link, no "sent" – Decline keeps ringing
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // every call goes through PageLink (its writes leave on its own thread)
         check(link.contains("if (stopped || !link.linked()) return;")); // a step for a link that ended sends nothing        // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
@@ -87,7 +167,7 @@ public final class UseLinkThreadTest {
     }
 
     private static String source(String path) throws Exception {
-        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), path)), StandardCharsets.UTF_8);
+        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), path)), StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private static void check(boolean value) { assertions++; if (!value) throw new AssertionError("Unexpected result " + assertions); }

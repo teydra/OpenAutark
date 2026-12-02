@@ -24,7 +24,7 @@ import { TokenService } from '../pwa/tokens.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
-import { embeddingChoice } from '../models/embeddings.ts';
+import { embeddingChoice, embeddingLockNote } from '../models/embeddings.ts';
 import { helperModel } from '../routing/helper-default.ts';
 import { resolvePin } from '../routing/pins.ts';
 import { factsLine } from '../routing/model-facts.ts';
@@ -92,6 +92,7 @@ function searchWords(services: RuntimeServices): string {
   const choice = embeddingChoice(services, possible);
   if (choice?.kind === 'local') return `${LOCAL_EMBEDDING_NAME} on this PC`;
   if (choice) return onAccount(services, choice.model, choice.accountId, choice.provider);
+  if (quiet(() => embeddingLockNote(services, possible), undefined)) return `${stored} is not used while paid use is off`;
   return `${stored === USE_LOCAL ? LOCAL_EMBEDDING_NAME : stored} is not available now`;
 }
 
@@ -246,7 +247,7 @@ function lines(facts: SetupFacts): string[] {
       : `Strong model: none usable${other.length ? ` (usable: ${other.join(', ')})` : ' (no model usable)'}`);
   }
   if (facts.uses) add(300, usesText(facts.uses));
-  if (facts.routing) add(70, `Routing: cost mode ${facts.routing.costMode} · paid API fallback ${facts.routing.paidFallback ? 'on' : 'off'}`);
+  if (facts.routing) add(70, `Routing: cost mode ${facts.routing.costMode} · paid use ${facts.routing.paidFallback ? 'on' : 'off'}`);
   if (facts.linkedPcs) out.push(listLine('- Linked PCs: ', facts.linkedPcs.map((pc) => `${name(pc.name)} (${pc.online ? 'online' : 'offline'})`), 130));
   if (facts.phones) {
     const phones = facts.phones;

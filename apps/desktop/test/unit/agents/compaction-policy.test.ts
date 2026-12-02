@@ -40,7 +40,8 @@ function setup(options: { caps?: Partial<EngineCaps>; catalogWindow?: number } =
     caps: options.catalogWindow ? { contextTokens: options.catalogWindow } : {},
   };
   const route: RouteDecision = { modelId: opus.id, engine: 'claude', accountId: 'acc_claude', effort: 'medium', category: 'chat', reason: 'test', by: 'rules', alternatives: [] };
-  const acc = account('acc_claude', 'claude');
+  // Session policy is tested on an included plan with quota available.
+  const acc = account('acc_claude', 'claude', { limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: 0 } });
   Object.assign(s, {
     router: { route: async () => route },
     engines: { get: () => engine },

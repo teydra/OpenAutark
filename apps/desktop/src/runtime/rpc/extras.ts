@@ -25,7 +25,7 @@ export interface PwaApi {
   qr(text: string): Promise<string>;
   /** True for the token of a removed phone/browser (closed with 4403, not 4401). */
   revoked?(token: string): boolean;
-  revoke(deviceId: string): Promise<void>;
+  revoke(deviceId: string, beforeDisconnect?: () => void): Promise<void>;
   pushSubscribe(subscription: unknown, scope?: ClientScope): void;
   /** Push readiness, the VAPID key and whether the caller's subscription is stored. */
   pushConfig(scope: ClientScope | undefined, endpoint?: string): Promise<PushConfig>;

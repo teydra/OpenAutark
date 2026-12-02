@@ -34,16 +34,22 @@ $libs = "$($bc.FullName);$($zx.FullName);$((Resolve-Path $rtcJar).Path)"
 # relay/ is pure Java except NetworkWake (Android's network callback) and WebRtc (libwebrtc's native side), which a phone exercises.
 $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/relay') -Filter '*.java' | Where-Object Name -notin 'NetworkWake.java', 'WebRtc.java' | ForEach-Object FullName) +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/ConnectionAddress.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/FileFetch.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/Companies.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/ForgetJournal.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CssColor.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PastedPicture.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/VolumePair.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PhoneUseAskRule.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdateIdle.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdatePhoneGate.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PhoneRoutes.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Again.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ScreenTree.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Gestures.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/DisclosureText.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/StepThread.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/StepOrder.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/TypedText.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/UseState.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SayChoices.java') +
@@ -54,14 +60,18 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpeechLang.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/TodoPost.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleChat.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTarget.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleLock.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleQuick.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/AppNames.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/StepDeadline.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/EndSignal.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/DotDodge.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ShotWait.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenAudio.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenPieces.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/PhoneMix.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/PhoneAudioText.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/PlanHearing.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/HeldAudio.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java') +
@@ -84,7 +94,7 @@ $classpath = "$out;$libs"
 # (company-v1.json: the codes, the certificate, the sealed grant, the roles, the hello's row) against Crypto, Proofs and PeerChannel, the re-enrolment (Enrol)
 # and the protocol-2 registration with the company's presence (RelayLink, Presence, PhonePairing.order); P8: the one frame set
 # (frames-v1.json) through PeerChannel and PageLink.
-foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairTest', 'relay.LinkVectorsTest', 'relay.FrameVectorsTest', 'relay.CompanyVectorsTest', 'relay.EnrolTest', 'relay.CompanyRelayTest', 'phoneuse.ScreenTreeTest', 'phoneuse.DisclosureTest', 'phoneuse.UseLinkThreadTest', 'phoneuse.TypedTextTest', 'phoneuse.UseStateTest', 'phoneuse.SayChoicesTest', 'phoneuse.TypeTargetTest', 'phoneuse.TodoTest', 'phoneuse.AgainTest', 'phoneuse.AppNamesTest', 'phoneuse.StepDeadlineTest', 'phoneuse.EndSignalTest', 'phoneuse.DotDodgeTest', 'phoneuse.SpokenAudioTest', 'phoneuse.SpokenPiecesTest', 'phoneuse.PlanHearingTest', 'phoneuse.HeldAudioTest', 'phoneuse.OutboxTest', 'UpdateReleaseTest', 'pair.QrDecodeTest', 'CompaniesTest', 'CssColorTest', 'relay.ReconnectTest', 'relay.LinksTest', 'relay.OwnUiTest', 'relay.UiUpdateTest', 'relay.DirectRouteTest', 'relay.RtcSignalTest', 'relay.RtcWayTest', 'relay.WakeTest', 'PhoneRoutesTest', 'ShellWiringTest', 'VolumePairTest', 'PhoneUseAskRuleTest', 'usage.UsageCounterTest') {
+foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairTest', 'relay.LinkVectorsTest', 'relay.FrameVectorsTest', 'relay.CompanyVectorsTest', 'relay.EnrolTest', 'relay.CompanyRelayTest', 'phoneuse.ScreenTreeTest', 'phoneuse.DisclosureTest', 'phoneuse.UseLinkThreadTest', 'phoneuse.TypedTextTest', 'phoneuse.UseStateTest', 'phoneuse.SayChoicesTest', 'phoneuse.TypeTargetTest', 'phoneuse.TodoTest', 'phoneuse.BubbleTargetTest', 'phoneuse.AgainTest', 'phoneuse.AppNamesTest', 'phoneuse.StepDeadlineTest', 'phoneuse.EndSignalTest', 'phoneuse.DotDodgeTest', 'phoneuse.ShotWaitTest', 'phoneuse.SpokenAudioTest', 'phoneuse.SpokenPiecesTest', 'phoneuse.PlanHearingTest', 'phoneuse.HeldAudioTest', 'phoneuse.OutboxTest', 'phoneuse.PanelDragTest', 'phoneuse.PhoneMixTest', 'UpdateReleaseTest', 'UpdateIdleTest', 'pair.QrDecodeTest', 'CompaniesTest', 'CssColorTest', 'relay.ReconnectTest', 'relay.LinksTest', 'relay.OwnUiTest', 'relay.UiUpdateTest', 'relay.DirectRouteTest', 'relay.RtcSignalTest', 'relay.RtcWayTest', 'relay.WakeTest', 'PhoneRoutesTest', 'ShellWiringTest', 'VolumePairTest', 'PhoneUseAskRuleTest', 'usage.UsageCounterTest', 'KeyboardContentTest', 'ClipPictureTest', 'ForgetWipeTest', 'ForgetJournalTest', 'FileFetchTest') {
     # autark.android: UpdateReleaseTest reads UpdateCheck/SelfUpdate's wiring from the sources.
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }

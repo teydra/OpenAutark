@@ -1,6 +1,6 @@
 // Owns: the prominent disclosure screen for phone use – shown inside the app before Android's Accessibility settings are
 // opened (the enable notification and a service the person switched on by hand both lead here first). "Agree and continue"
-// stores the agreement (UseConsent) and opens Accessibility settings; "Not now" stores nothing, and if the service is
+// stores the agreement (UseConsent) and opens Accessibility settings unless the service is already on; "Not now" stores nothing, and if the service is
 // already on it is switched off again. Someone who agreed before (the service off again, e.g. the app's pull) goes
 // straight on to the settings with a toast that says what to switch there (S9 check 27.11.2026: no silent jump).
 // Wording: DisclosureText. Never: opens settings without the tap, or reads anything.
@@ -58,22 +58,41 @@ public final class UseDisclosure extends Activity {
             restricted.setPadding(0, 0, 0, pad / 2);
             column.addView(restricted);
         }
+        // task_244tjyzf (S9, 270 dp: the text ran 3.6 screens with the buttons only at its end): the text scrolls with its
+        // bar always shown, the two buttons stay fixed below it
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.VERTICAL);
+        buttons.setPadding(pad, pad / 2, pad, pad / 2);
+        buttons.setBackgroundColor(Color.rgb(0xF4, 0xF4, 0xF4));
         Button agree = new Button(this);
         agree.setText(DisclosureText.agree(german));
         agree.setAllCaps(false);
-        agree.setOnClickListener(view -> { UseConsent.agree(this); UseService.notifyChanged(); openSettings(); finish(); });
-        column.addView(agree, new LinearLayout.LayoutParams(-1, (int) (52 * density)));
+        // the service already on (switched on by hand, then here): agreeing is all – no settings jump
+        agree.setOnClickListener(view -> { UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish(); });
+        buttons.addView(agree, new LinearLayout.LayoutParams(-1, (int) (52 * density)));
         Button decline = new Button(this);
         decline.setText(DisclosureText.decline(german));
         decline.setAllCaps(false);
         decline.setOnClickListener(view -> { UseService.turnOff(); finish(); });
-        column.addView(decline, new LinearLayout.LayoutParams(-1, (int) (52 * density)));
+        buttons.addView(decline, new LinearLayout.LayoutParams(-1, (int) (52 * density)));
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.WHITE);
         scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
         scroll.addView(column);
-        setContentView(scroll);
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setBackgroundColor(Color.WHITE);
+        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        screen.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
+        setContentView(screen);
     }
+
+    // task_244tjyzf: the resting to-do dot steps aside while this screen is in front, as in the app (DotDodge), so it
+    // covers none of the words
+    @Override protected void onResume() { super.onResume(); UseService.appFront(true); }
+    @Override protected void onPause() { UseService.appFront(false); super.onPause(); }
 
     /** Accessibility settings, asked to scroll to and mark Autark's row (the keys Android's Settings app reads for a
      *  search hit; one that does not know them just opens the list). */

@@ -44,7 +44,7 @@ function setup(sessions = true) {
   } as unknown as Engine;
   const models = new Map<string, ModelInfo>([['codex:sol', model('codex:sol', 'frontier', 'GPT Sol')]]);
   const route: RouteDecision = { modelId: 'codex:sol', engine: 'codex', accountId: 'acc_codex', effort: 'medium', category: 'chat', reason: 'test', by: 'rules', alternatives: [] };
-  const acc = account('acc_codex', 'codex');
+  const acc = account('acc_codex', 'codex', { limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: Date.now() } });
   Object.assign(s, {
     modes: { get: (key: string) => { if (key !== GENERAL_MODE.key) throw new Error(`unknown mode ${key}`); return GENERAL_MODE; }, list: () => [GENERAL_MODE] },
     router: { route: async () => route },
@@ -152,3 +152,4 @@ test('B-080: Codex code mode\'s script wrapper is no work in itself – the call
   assert.equal(effectful({ name: 'tasks.update', native: false, category: 'think' }), true, 'task work stays work (tasks.*)');
   assert.equal(effectful({ name: 'exec', native: false, category: 'write_local' }), true, 'only the native wrapper name');
 });
+

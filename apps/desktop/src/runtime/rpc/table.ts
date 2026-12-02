@@ -67,6 +67,8 @@ export interface HandlerContext {
   topics: Set<Topic>;
   /** Aborted when the connection closes (long calls may observe it). */
   signal: AbortSignal;
+  /** Send this request's result now, if its next synchronous step will disconnect the caller. */
+  replyNow?(result: unknown): void;
   /** Set by the server: owner, or a device on a secure transport. Absent counts as not secure. */
   secure?: boolean;
 }

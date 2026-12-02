@@ -2,9 +2,10 @@
 // tunnel channel to that PC, and one more after each check() (the app came back, the network changed); a try that fails
 // waits for the next of those, never for a timer. A way that carried the page and then ended is tried again after the SEND
 // pace of the one waiting rule (phoneuse/Again: 5 s doubling to 60 s, as the iPhone web app's RtcPlan in ui/hosted/rtc.ts;
-// Einfach-Runde 2 point 27, was 30 s, 2 min, 10 min) – check() starts that over. A PC that says no (off, another version), that never answers a
-// hello (an older PC) or that ends the try before any offer (it could not guard its WebRTC) gets no further try on that
-// channel; a refusal of this phone's key on the data channel ends the tries for the whole connection.
+// Einfach-Runde 2 point 27, was 30 s, 2 min, 10 min) – check() starts that over. A PC that does not answer hello in time
+// (RtcWay.HELLO_MS; one that hangs for seconds looks like an older one) gets one more try a moment later (the second step
+// of the LINK pace, 2 s – main 6d2d9591), then none on that channel; a PC that says no (off, another version) or that
+// ends the try before any offer (it could not guard its WebRTC) gets no further try at once on that channel; a refusal of this phone's key on the data channel ends the tries for the whole connection.
 // Never: starts a try itself (PhoneConnection does), keeps a timer, or knows a PC beyond its channel.
 package com.teydralab.autark.android.relay;
 
@@ -14,6 +15,7 @@ final class RtcPlan {
     private boolean refused;
     private Object triedOn;
     private Object declinedOn;
+    private Object oldOn;
     private boolean checked;
     private long againAt;
     private int lost;
@@ -35,6 +37,7 @@ final class RtcPlan {
     /** The try or way on `a` ended with `outcome` (RtcWay's words); `wasReady` when it had carried the page. */
     synchronized void ended(Object a, String outcome, boolean wasReady, long now) {
         if ("refused".equals(outcome)) { refused = true; return; }
+        if ("old".equals(outcome) && a == triedOn && a != oldOn) { oldOn = a; againAt = now + Again.againIn(2, Again.LINK); return; } // a hang of seconds: once more soon
         if ("off".equals(outcome) || "version".equals(outcome) || "old".equals(outcome) || "nooffer".equals(outcome)) { declinedOn = a; return; }
         if (wasReady && a == triedOn) againAt = now + Again.againIn(++lost, Again.SEND);
     }

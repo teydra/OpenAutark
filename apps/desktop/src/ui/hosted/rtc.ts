@@ -7,7 +7,10 @@
 // list – only the bundled STUN endpoint if offered, otherwise no iceServers) or no {why}; the answer (≤ 16 KiB,
 // without candidates) and this phone's candidates as cand messages (UDP only, ≤ 32, the names the PC takes), then done;
 // end either way. When the PC's data channel "autark" opens, the pinned handshake runs again over it with this phone's
-// own key, and the PC must prove the key pinned for it – DTLS is only the wrapper, never the trust. The PC's ready {id}
+// own key, and the PC must prove the key pinned for it – DTLS is only the wrapper, never the trust. Its hello goes again
+// every second until the PC answers, at most 4 copies (Fest 02.12.2026: Chromium can drop what the side that did not
+// create a channel sends right at open; the PC passes over the identical copy, shared/link/dial.ts – every PC at the link
+// floor does). The PC's ready {id}
 // on that channel (B) makes B the page's (connection.ts moves new streams there). The way ends – and the page is back on
 // A at once – when the PC says end, the data channel closes, ICE fails or stays disconnected for 5 s, B breaks, or
 // nothing comes: 5 s without an answer to hello (an older PC), 15 s from the offer to ready.
@@ -28,6 +31,8 @@ import { candidatesOf, MAX_CANDIDATES, MAX_SDP, ownCandidate, readOffer, RTC_VER
 export const HELLO_MS = 5_000;
 export const TRY_MS = 15_000;
 export const LOST_MS = 5_000;
+/** The handshake's hello on B goes again after this long without an answer. */
+export const HELLO_AGAIN_MS = 1_000;
 /** A handshake on B that broke waits this long for the PC's end on A, which says why (refused: no more tries). */
 export const WORD_MS = 1_000;
 /** Bytes of a frame per piece on the data channel. */
@@ -161,6 +166,7 @@ export interface RtcEnv {
   helloMs?: number;
   tryMs?: number;
   lostMs?: number;
+  helloAgainMs?: number;
 }
 
 /** This browser's WebRTC, or undefined when it has none (the page stays on its tunnel). */
@@ -314,11 +320,22 @@ export class RtcWay {
     else channel.onopen = () => void this.shake(pipe);
   }
 
-  /** This phone's key, and the PC must prove the key pinned for it – the same as on A, never one from the offer. */
+  /**
+   * This phone's key, and the PC must prove the key pinned for it – the same as on A, never one from the offer. The
+   * hello goes again every HELLO_AGAIN_MS until the PC answers, at most 4 copies (the PC passes over an identical one):
+   * Chromium, as the side that did not create the channel, can drop what is sent right at open – accepted, never sent
+   * (messagesSent 0) – and the PC would wait its 10 s for nothing.
+   */
   private async shake(pipe: RtcPipe): Promise<void> {
     let channel: SecureChannel;
+    const pace = this.env.helloAgainMs ?? HELLO_AGAIN_MS;
+    const again = (send: () => void) => {
+      let copies = 0; // at most 4: the PC takes 16 KiB in all before its handshake is done (rtc-socket.ts MAX_EARLY)
+      const timer = setInterval(() => { if (copies++ < 4) send(); }, pace);
+      return () => clearInterval(timer);
+    };
     try {
-      channel = await dial(pipe, signerOf(this.self.key, this.self.deviceId), { expect: (pub) => same(pub, this.pcPub), signal: AbortSignal.timeout(15_000) });
+      channel = await dial(pipe, signerOf(this.self.key, this.self.deviceId), { expect: (pub) => same(pub, this.pcPub), signal: AbortSignal.timeout(TRY_MS), again });
     } catch {
       this.broke();
       return;

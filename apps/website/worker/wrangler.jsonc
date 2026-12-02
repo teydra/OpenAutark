@@ -1,10 +1,10 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
+  "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "openautark",
   "main": "./worker.mjs",
   "compatibility_date": "2026-09-17",
   "assets": {
-    "directory": "./dist",
+    "directory": "../dist",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
     "html_handling": "auto-trailing-slash",
@@ -14,5 +14,6 @@
     { "pattern": "openautark.com", "custom_domain": true },
     { "pattern": "www.openautark.com", "custom_domain": true }
   ],
-  "observability": { "enabled": true }
+  "r2_buckets": [ { "binding": "DOWNLOADS", "bucket_name": "openautark-downloads" } ],
+  "observability": { "enabled": false }
 }

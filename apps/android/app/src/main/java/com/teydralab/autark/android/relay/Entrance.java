@@ -66,7 +66,10 @@ public final class Entrance {
 
     public int port() { return server.getLocalPort(); }
 
-    public String origin() { return "http://127.0.0.1:" + port(); }
+    public String origin() { return originOf(port()); }
+
+    /** The origin of the entrance on `port` (task_7h78g0xj: Forget knows a company's origin while its entrance is closed). */
+    public static String originOf(int port) { return "http://127.0.0.1:" + port; }
 
     public void close() {
         closed = true;

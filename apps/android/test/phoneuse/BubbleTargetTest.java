@@ -1,0 +1,129 @@
+// Owns: host checks of BubbleTarget (task_244tjyzf, Mika's S9 check 1.12.2026: the bubble named no recipient, opening a chat
+// on the phone did not make it the target, and the PC moved the shared ui.lastConversationId unseen) – a chat opened in
+// the app becomes the phone's target per company, the PC's last chat only seeds it while the phone has none, a draft keeps
+// its recipient, a send goes only to the pinned chat (never another, never a gone one), the chooser's rows – and the
+// wiring read from the sources (the page tells the activity every address, the activity stores the chat, the bubble pins
+// the head's chat at Send, at the hold and at the call, and asks ui.state only for the seed). Never: a device test.
+package com.teydralab.autark.android.phoneuse;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class BubbleTargetTest {
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    private static Map<String, Object> map(Object... pairs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < pairs.length; i += 2) out.put((String) pairs[i], pairs[i + 1]);
+        return out;
+    }
+
+    private static Map<String, Object> chat(String id, String title, Object lastMessageAt, boolean agent) {
+        List<Object> members = new ArrayList<>();
+        members.add(map("kind", "human", "memberId", "per_1"));
+        if (agent) members.add(map("kind", "agent", "memberId", "ag_" + id, "role", "lead"));
+        return map("id", id, "title", title, "members", members, "lastMessageAt", lastMessageAt);
+    }
+
+    private static String source(String path) throws java.io.IOException {
+        return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
+
+    /** The body of the method whose declaration starts with `head` (up to the next blank line at its indentation). */
+    private static String method(String text, String head) {
+        int at = text.indexOf(head);
+        check(at >= 0, "method present: " + head);
+        int end = text.indexOf("\n    }\n", at);
+        return text.substring(at, end < 0 ? text.length() : end);
+    }
+
+    public static void main(String[] args) throws Exception {
+        // 1 · opening a chat on the phone makes it the target
+        check("ch_b".equals(BubbleTarget.openedChat("http://127.0.0.1:47900/#/chat/ch_b")), "the page's chat address names the chat");
+        check("ch_b".equals(BubbleTarget.openedChat("http://127.0.0.1:47900/index.html#/chat/ch_b?call=1")), "a call's query does not hide the chat");
+        check(BubbleTarget.openedChat("http://127.0.0.1:47900/#/chats") == null, "the chat list is no chat");
+        check(BubbleTarget.openedChat("http://127.0.0.1:47900/#/tasks/task_1") == null, "Tasks is no chat");
+        check(BubbleTarget.openedChat("http://127.0.0.1:47900/#/chat/task_1") == null, "a task's own thread opens the task, not a chat to write into");
+        check(BubbleTarget.openedChat("http://127.0.0.1:47900/#/chat/ch_a%27;alert(1)") == null, "an odd address names nothing");
+        check(BubbleTarget.openedChat(null) == null && BubbleTarget.openedChat("http://127.0.0.1:47900/") == null, "no hash, no chat");
+        check("ch_b".equals(BubbleTarget.head(null, true, "ch_b", "ch_a")), "the chat opened on the phone, not the PC's last chat");
+        check("ch_b".equals(BubbleTarget.head("ch_a", true, "ch_b", null)), "with nothing in the draft the head follows a chat opened later");
+
+        // 2 · what the PC does moves nothing on the phone
+        check("ch_b".equals(BubbleTarget.head("ch_b", true, "ch_b", "ch_pc")), "the PC's newer last chat does not move the phone's target");
+        check(!BubbleTarget.needsSeed("ch_b"), "while the phone has a target, ui.state is not even asked");
+        check(BubbleTarget.needsSeed(null) && BubbleTarget.needsSeed(""), "only a phone without a target takes the PC's last chat as a seed");
+        check("ch_pc".equals(BubbleTarget.head(null, true, null, "ch_pc")), "the seed shows in the head before anything goes there");
+        check(BubbleTarget.head(null, true, null, null) == null, "nothing known: no recipient (the head asks to choose)");
+        check(!BubbleTarget.idKey("dev_a").equals(BubbleTarget.idKey("dev_b")) && BubbleTarget.idKey(null) == null && BubbleTarget.idKey("") == null, "one target per paired company");
+        check(BubbleTarget.isTargetKey(BubbleTarget.idKey("dev_a")) && BubbleTarget.isTargetKey(BubbleTarget.nameKey("dev_a")) && !BubbleTarget.isTargetKey("lock_screen") && !BubbleTarget.isTargetKey(null), "a Forget finds every recipient key and nothing else");
+
+        // 3 · a send goes to the chat the head showed, and nowhere else
+        check(Arrays.equals(new String[] { "ch_a", "ag_ch_a" }, BubbleTarget.sendTo("ch_a", chat("ch_a", "Anton", 5, true))), "the pinned chat with its agent");
+        check(BubbleTarget.sendTo("ch_a", chat("ch_b", "Felix", 9, true)) == null, "an answer for another chat sends nothing");
+        Map<String, Object> archived = chat("ch_a", "Anton", 5, true);
+        archived.put("archivedAt", 7);
+        check(BubbleTarget.sendTo("ch_a", archived) == null, "a deleted (archived) chat sends nothing – no fallback");
+        check(BubbleTarget.sendTo("ch_a", chat("ch_a", "Anton", 5, false)) == null, "a chat without an agent sends nothing");
+        check(BubbleTarget.sendTo(null, chat("ch_a", "Anton", 5, true)) == null, "no pinned chat: nothing goes out");
+        check(BubbleTarget.sendTo("ch_a", null) == null, "no answer from the PC: nothing goes out");
+
+        // 4 · a draft keeps its recipient
+        check("ch_a".equals(BubbleTarget.head("ch_a", false, "ch_b", "ch_pc")), "words, shots or files keep the chat they were shown with");
+        check("ch_b".equals(BubbleTarget.head(null, false, "ch_b", null)), "a draft without a shown recipient takes the phone's target");
+
+        // the head's words
+        check("An: Anton".equals(BubbleTarget.label("ch_a", " Anton ", true)) && "To: Anton".equals(BubbleTarget.label("ch_a", "Anton", false)), "the head names the chat");
+        check("An: …".equals(BubbleTarget.label("ch_a", null, true)), "a title still loading shows as …");
+        check("An: Chat wählen".equals(BubbleTarget.label(null, null, true)) && "To: choose a chat".equals(BubbleTarget.label(null, null, false)), "no recipient: the head asks for one");
+        check(BubbleTarget.says("ch_a", "Anton", true).endsWith("tippen zum Wechseln"), "a screen reader hears that a tap changes it");
+        check("Anton".equals(BubbleTarget.title(chat("ch_a", "Anton", 1, true))) && BubbleTarget.title(map("title", " ")) == null && BubbleTarget.title(null) == null, "a summary's title");
+
+        // the chooser
+        List<Object> list = new ArrayList<>();
+        list.add(chat("ch_old", "Alt", 1, true));
+        list.add(chat("ch_new", "Neu", 9, true));
+        list.add(chat("ch_none", "Ohne Agent", 10, false));
+        list.add(chat("task_x", "Thread", 11, true));
+        list.add(archived);
+        list.add(chat("ch_mid", "", 5, true));
+        list.add("noise");
+        List<String[]> rows = BubbleTarget.pickable(list, 8);
+        check(rows.size() == 3, "only chats with an agent, not archived, no task thread: " + rows.size());
+        check("ch_new".equals(rows.get(0)[0]) && "ch_mid".equals(rows.get(1)[0]) && "ch_old".equals(rows.get(2)[0]), "newest first");
+        check("ch_mid".equals(rows.get(1)[1]), "a chat without a title shows its id");
+        check(BubbleTarget.pickable(list, 2).size() == 2 && BubbleTarget.pickable(null, 8).isEmpty(), "at most max rows; nothing from no answer");
+
+        // wiring
+        String nav = source("app/src/main/java/com/teydralab/autark/android/PhoneNavigation.java");
+        check(nav.contains("public void doUpdateVisitedHistory(WebView view, String url, boolean isReload)") && nav.contains("host.visited(url)"), "every page address (hash routes too) reaches the activity");
+        String main = source("app/src/main/java/com/teydralab/autark/android/MainActivity.java");
+        String visited = method(main, "@Override public void visited(String url)");
+        check(visited.contains("BubbleTarget.openedChat(url)") && visited.contains("BubbleTarget.idKey(paired.deviceId)") && visited.contains("putString(key, chat)"), "the activity stores a chat opened here as this company's target");
+        check(method(main, "private static void forgetKept(").contains("BubbleTarget.isTargetKey(key)"), "a Forget drops the recipients");
+        String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
+        String target = method(button, "private String[] chatTarget(UseLink link, String to)");
+        check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");
+        check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
+        String submit = method(button, "    private void submit() {");
+        check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
+        check(button.contains("headLabel.setText(BubbleChat.destination(german))"), "the visible send target is Tasks");
+        check(method(button, "private boolean holdStart()").contains("Toast.makeText(service, BubbleChat.destination(german)"), "the hold shows the task destination while pressed");
+        check(button.contains("TodoButton.this.route(link, text, to)") && button.contains("target = chatTarget(link, to);"), "the call runs in the head's chat");
+        String head = method(button, "private void refreshHead()");
+        check(head.contains("BubbleTarget.needsSeed(phone)") && head.contains("seed ? BubbleChat.lastChatId(link.request(\"ui.state\""), "ui.state is asked only for the seed");
+        check(head.contains("phoneTarget(device) == null) place.edit().putString(idKey, chat)"), "the seed is kept on the phone, so the PC's later chats never move it");
+        check(button.contains("if (next == Look.PANEL) refreshHead();"), "every way into the panel shows the recipient");
+        check(button.contains("key.startsWith(\"target.\")) main.post(this::refreshHead)"), "a chat opened in the app updates the head at once");
+
+        System.out.println("BubbleTargetTest: " + assertions + " assertions passed");
+    }
+}

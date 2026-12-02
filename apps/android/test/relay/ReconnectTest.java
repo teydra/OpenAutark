@@ -36,8 +36,19 @@ public final class ReconnectTest {
             check(text.startsWith("This device is not online right now."), "a device that is off says so (" + code + ")");
             check(!text.contains("(" + code + ")"), "no raw code in the sentence (" + code + ")");
         }
-        String other = RelayLink.refusal("quota");
-        check(other.contains("(quota)") && other.contains("Try again"), "an unknown refusal keeps its code and says what to do");
+        String other = RelayLink.refusal("busy");
+        check(other.contains("(busy)") && other.contains("Try again"), "an unknown refusal keeps its code and says what to do");
+        // Konrad #1425: the daily limit is named, with when it works normally again – never "(quota)", never only "try again"
+        String quota = RelayLink.refusal("quota");
+        check(quota.startsWith("The meeting server's daily limit is used up.") && quota.contains("at the latest") && !quota.contains("(quota)"), "the daily limit in words: " + quota);
+        check(quota.matches(".* by \\d\\d:\\d\\d at the latest\\."), "its end as HH:MM: " + quota);
+        long day = 86_400_000L;
+        long dec2 = 20_424L * day; // 2025-12-02T00:00Z
+        check(RelayLink.limitEnds(dec2) == dec2 + day, "seen at 00:00 UTC: the next 00:00 UTC");
+        check(RelayLink.limitEnds(dec2 + day - 30_000) == dec2 + day, "seen at 23:59:30 UTC: the next 00:00 UTC");
+        check(PhoneConnection.limitUntil(0, dec2) == 0, "never seen: none");
+        check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + 7_200_000) == dec2 + day, "seen today: until the next 00:00 UTC");
+        check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + day) == 0, "past 00:00 UTC: over");
     }
 
     /** identity-sync P1 (30.11.2026): the meeting server's text beat is echoed as is – inbound data that keeps its host awake. */

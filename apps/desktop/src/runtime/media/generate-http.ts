@@ -142,6 +142,7 @@ export async function mediaExchange(ctx: GenerationContext, request: MediaReques
   try {
     let response: Response;
     const method = request.method ?? 'POST';
+    if (method === 'POST') ctx.beforeDispatch?.();
     try {
       const json = request.json !== undefined;
       const dispatcher = mediaDispatcher();

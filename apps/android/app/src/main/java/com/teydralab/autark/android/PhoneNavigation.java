@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
@@ -22,6 +23,8 @@ final class PhoneNavigation extends WebViewClient {
         void pageReady(WebView view, String url, boolean newDocument);
         /** The renderer is gone: drop this WebView and open a new one on the same place. */
         void rendererGone(WebView view);
+        /** task_244tjyzf: the page's address changed (an in-page route too) – the bubble's target follows a chat opened here. */
+        void visited(String url);
     }
 
     static final String FORGET = "autark-app:forget";
@@ -39,6 +42,13 @@ final class PhoneNavigation extends WebViewClient {
         return true;
     }
 
+    /** task_7h78g0xj: the empty page on a forgotten origin while its wipe runs (PhoneWeb.forgetPage) – answered here, so the
+     *  wipe needs neither the company's entrance nor its PC; every other request goes its way. */
+    @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        WebResourceResponse forgetting = PhoneWeb.forgetPage(request.getUrl());
+        return forgetting != null ? forgetting : super.shouldInterceptRequest(view, request);
+    }
+
     @Override public void onPageStarted(WebView view, String url, Bitmap favicon) { newDocument = true; }
 
     @Override public void onPageFinished(WebView view, String url) {
@@ -47,6 +57,11 @@ final class PhoneNavigation extends WebViewClient {
         boolean fresh = newDocument;
         newDocument = false;
         host.pageReady(view, url, fresh);
+    }
+
+    /** Every main-frame address the page reaches, hash routes included (the router's pushState and hashchange). */
+    @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+        if (host.sameOrigin(url)) host.visited(url);
     }
 
     @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {

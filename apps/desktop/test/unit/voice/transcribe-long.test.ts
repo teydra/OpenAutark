@@ -55,7 +55,7 @@ function setup(options: Options) {
   const cached: string[] = [];
   const decode = options.host;
   const host = decode ? { media: { audio: async (input: unknown) => { decoded.push(input); return { sampleRate: 16_000, pcm: encodeWav(decode.samples, 16_000).subarray(44), durationMs: decode.durationMs, startMs: 0, partial: decode.partial }; } } } : { media: {} };
-  const settings = { profile: { language: 'de-DE' }, voice: { vocabulary: [], ...(options.local ? { localStt: CANARY.id } : {}) }, routing: { functions: {} } };
+  const settings = { profile: { language: 'de-DE' }, voice: { vocabulary: [], ...(options.local ? { localStt: CANARY.id } : {}) }, routing: { functions: {}, allowPaidFallback: true /* fake paid transcription service */ } };
   const services = {
     paths: { data: data.dir, temp: data.dir },
     log: quietLog,

@@ -119,9 +119,15 @@ test('compact desktop windows keep caption controls beside the draggable top row
   assert.ok(palette, 'the palette stays below the native controls on every desktop OS');
   assert.match(palette[1], /margin-top:\s*var\(--header-h\)/);
   // the status line takes its own place in the flow between the top row and the body (28.11.2026): no overlay, its text wraps
-  assert.match(css, /\.mobile-shell > \.status-host\s*\{[^}]*position:\s*static/);
-  assert.match(css, /\.mobile-shell > \.status-host \.status-text\s*\{[^}]*white-space:\s*normal/);
+  assert.match(css, /\.mobile-shell > \.status-host(?:,[^{]*)?\{[^}]*position:\s*static/);
+  assert.match(css, /\.mobile-shell > \.status-host \.status-text(?:,[^{]*)?\{[^}]*white-space:\s*normal/);
   assert.doesNotMatch(css, /--notice-h/, 'no reserved notice line in the stack');
+  // task_3dasz6cc (S9 at 270 px): a long notice scrolls inside its note past a fifth of the screen, all lines past a third
+  // (a fifth during a call), so the chat's header with End voice and the call card with Hang up keep their room
+  assert.match(css, /\.mobile-shell > \.status-host \.status-text(?:,[^{]*)?\{[^}]*max-height:\s*20dvh;[^}]*overflow-y:\s*auto/, 'a long note scrolls inside itself');
+  assert.match(css, /\.mobile-shell > \.status-host(?:, [^{]*)?\{[^}]*max-height:\s*33dvh;[^}]*overflow-y:\s*auto/, 'the lines take at most a third');
+  assert.match(css, /\.mobile-shell:has\(\.call-card\) > \.status-host\s*\{[^}]*max-height:\s*20dvh/, 'during a call at most a fifth');
+  assert.match(css, /\.mobile-shell > \.status-host > \.status-note(?:,[^{]*)?\{\s*flex:\s*none;?\s*\}/, 'no note is squeezed');
 });
 
 test('the chat panel overlays exactly when the chat view has no room for the chat + the panel minimum', () => {

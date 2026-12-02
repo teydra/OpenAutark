@@ -30,6 +30,8 @@
 // learns why a dictation came back marked (ui/lib/dictation.ts). The earlier extra text-model "correction" of a local
 // dictation (16.11.2026) is gone: a model that hears transcribes by itself, the local model only when the person chose it
 // (or as the last way), never both against each other.
+// 30.11.2026 (feedback 3EF84743): while paid use is off a speech-to-text model on an account billed per use serves no
+// take, chosen in Settings or not (accounts/paid-lock.ts), checked again right before each request.
 // Owns: the chain and its order, the one job with its stored text and user-safe errors. Never: logs or returns the key or
 // the provider's raw error body, or sends audio anywhere but the one endpoint or listener.
 
@@ -45,6 +47,7 @@ import { markUncertainWords } from '../../shared/voice/marks.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { functionStatus } from '../models/functions.ts';
+import { assertChargeAllowed, paidOffError } from '../accounts/paid-lock.ts';
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import { planHears, USE_LOCAL, useValue } from '../../shared/model/models-uses.ts';
@@ -187,7 +190,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
 
   /**
    * 24.11.2026: a WAV take without voice (shared/voice/voiced.ts – the pause before Stop, a tap, room noise) goes to no
-   * recognizer: one wrote the ChatGPT login's name ("Colearning Salzburg") for such a piece. False when it holds voice,
+   * recognizer: one wrote the ChatGPT login's name ("Muster Werkstatt") for such a piece. False when it holds voice,
    * is no WAV (a compressed piece: the page checked it before encoding) or cannot be read – then it is heard as before.
    * Einfach-Runde 29.11.2026: the one place this is checked, at the start of hearFile.
    */
@@ -278,6 +281,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
       if (last) throw last.error;
       if (status.off) throw new WorkforceError('unavailable', 'Speech to text is turned off (routing.stt in settings.json).');
       if (choice === USE_LOCAL) throw new WorkforceError('unavailable', LOCAL_MISSING);
+      if (status.locked) throw paidOffError(`speech to text here (routing.stt in settings.json) runs only on an account billed per use`, { purpose: 'transcription' });
       throw new WorkforceError('unavailable', status.settingUnavailable
         ? 'The chosen speech-to-text model is not available. Connect its account again or choose another one (routing.stt in settings.json).'
         : NOT_SET_UP);
@@ -303,13 +307,16 @@ export class Transcriber implements VoiceApi, SpeechToText {
       throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'The transcription account has no valid server URL.');
     }
     const way = uploadWay(s, ref); // as it is, or decoded (over 25 MB, a format the endpoint does not take)
+    // the setting and the account as they are right before each request; first before the key is read
+    const check = () => assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'transcription', { now: s.clock?.now() ?? Date.now(), model: choice.model });
+    check();
     let key: string | undefined;
     try { key = await s.accounts.apiKey(account.id); } catch { key = undefined; }
     let prompt: string | undefined;
     try { prompt = vocabularyPrompt(s.settings.get().voice?.vocabulary, undefined, this.accountTerms(s)); } catch { prompt = undefined; }
     try {
       const upload = await uploadOf(s, ref, way, this.deps.pieceMs);
-      return await endpointHeard({ url, key, model: choice.model, language, prompt, dictation, fetch: this.deps.fetch ?? fetch, timeoutMs: this.deps.timeoutMs ?? 120_000 }, upload);
+      return await endpointHeard({ url, key, model: choice.model, language, prompt, dictation, fetch: this.deps.fetch ?? fetch, timeoutMs: this.deps.timeoutMs ?? 120_000, before: check }, upload);
     } catch (error) {
       if (error instanceof WorkforceError) throw error;
       throw new WorkforceError('unavailable', 'The transcription failed.');

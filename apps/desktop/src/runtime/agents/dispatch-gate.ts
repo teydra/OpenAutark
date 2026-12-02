@@ -14,11 +14,16 @@
 // the models updated, or the one timer at the moment the first account is free again by itself (turnAccountFreeAt) – every
 // held agent that can run then is handed back to the dispatcher at once (it pumps it and fires the split lanes).
 // A services record without accounts or a catalog (a test harness, a runtime still building) never holds.
+// The cost lock (accounts/paid-lock.ts, main 0.3.27): while paid use is off, a pay-per-use key or a plan past its included
+// quota is no account here, as in the pool – the turn would only be refused – so the agent is held; switching paid use on
+// (settings.updated) and a new reading that shows included quota again (account.upserted) end that wait. It replaces the
+// paid-on hooks main gave the chat redelivery, the task watcher's retry wakes and the split holds, which all wait here now.
 // Owns: the held agents, that listener and timer. Never: claims or changes a wake, routes, writes into a chat, or polls.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
+import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { companyPlansOnly } from '../routing/company-plans.ts';
 import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../flow/timers.ts';
@@ -60,7 +65,7 @@ export class AccountGate {
     if (this.offs.length) return;
     const { bus } = this.services();
     const check = () => this.check();
-    this.offs = [bus.on('account.upserted', check), bus.on('account.removed', check), bus.on('models.updated', check)];
+    this.offs = [bus.on('account.upserted', check), bus.on('account.removed', check), bus.on('models.updated', check), bus.on('settings.updated', check)];
   }
 
   stop(): void {
@@ -73,7 +78,10 @@ export class AccountGate {
   usable(agentId: string): boolean {
     const s = this.services();
     const read = reading(s, agentId);
-    return !read || turnAccountUsable(read.accounts, s.clock.now(), read.models);
+    if (!read) return true;
+    const now = s.clock.now();
+    const free = paidAllowed(s.settings);
+    return turnAccountUsable(read.accounts, now, read.models, (account, model) => free || paidCause(account, now, model) === undefined);
   }
 
   /** May `agentId` start a turn now? False holds it: its wakes stay due, and it is handed back once an account can run it. */

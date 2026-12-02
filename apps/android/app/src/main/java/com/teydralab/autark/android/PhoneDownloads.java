@@ -1,9 +1,11 @@
 // Owns: saving a file from the page into the phone's Downloads (B-084 decision 11) – the port's 'download' chunks
-// (base64, in seq order, ≤ 25 MB) collected in a cache file, and the same-origin /files/<sha256> links the WebView hands
-// its DownloadListener, fetched from the local entrance with the WebView's own cookie (the gate). The finished file goes
-// to MediaStore Downloads (Android 10+, no permission) or the app's Downloads folder (8–9), then one short toast
-// "Saved to Downloads: <name>" and the 'saved' answer to the page. Never: fetches another origin, keeps a copy in the
-// cache, or asks for a storage permission.
+// (base64, in seq order, ≤ 25 MB) collected in a cache file, and the PC's stored files (a same-origin /files/<sha256>
+// address the page asks for with the port's 'save', or the WebView hands its DownloadListener), fetched from the local
+// entrance with the WebView's own cookie (the gate) by FileFetch, which goes on by itself after a lost connection. The
+// finished file goes to MediaStore Downloads (Android 10+, no permission) or the app's Downloads folder (8–9), then one
+// short toast "Saved to Downloads: <name>" and the 'saved' answer to the page; a fetched file says "Saving <name>…" at
+// the tap ("Already saving <name>…" while it runs). Never: fetches another origin, saves a part of a file, keeps a copy
+// in the cache, or asks for a storage permission.
 package com.teydralab.autark.android;
 
 import android.app.Activity;
@@ -23,10 +25,12 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 final class PhoneDownloads {
     /** The file is in Downloads under this name (main thread). */
@@ -35,6 +39,10 @@ final class PhoneDownloads {
     static final long LIMIT = 25L * 1024 * 1024;
     private static final String TAG = "AutarkDownloads";
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
+    /** The fetches' tries and the pauses between them: a stalled one never holds up DISK. */
+    private static final ScheduledExecutorService NET = Executors.newScheduledThreadPool(4);
+    private static final FileFetch FETCH = new FileFetch(LIMIT, () -> System.nanoTime() / 1_000_000,
+            (delay, task) -> NET.schedule(task, delay, TimeUnit.MILLISECONDS));
     private final Activity activity;
     private final Saved saved;
     private File part;
@@ -71,33 +79,35 @@ final class PhoneDownloads {
         });
     }
 
-    /** A same-origin /files/ link from the WebView's DownloadListener: fetched with the WebView's cookie. False when it is not one. */
+    /** A link from the WebView's DownloadListener, named by what the PC says about it. False when it is no stored file here. */
     static boolean fetch(Activity activity, String origin, String url, String disposition, String mime, Saved saved) {
-        Uri uri = Uri.parse(url);
-        if (origin == null || !ConnectionAddress.sameOrigin(origin, url) || uri.getPath() == null || !uri.getPath().matches("/files/[0-9a-f]{64}")) return false;
-        String name = URLUtil.guessFileName(url, disposition, mime);
-        String cookie = CookieManager.getInstance().getCookie(url);
-        DISK.execute(() -> {
-            File part = null;
-            try {
-                HttpURLConnection http = (HttpURLConnection) new URL(url).openConnection();
-                http.setConnectTimeout(15_000); http.setReadTimeout(30_000);
-                if (cookie != null) http.setRequestProperty("Cookie", cookie);
-                if (http.getResponseCode() != 200) throw new IOException("The PC answered HTTP " + http.getResponseCode() + ".");
-                if (http.getContentLengthLong() > LIMIT) throw new IOException("The file is larger than 25 MB.");
-                part = File.createTempFile("download", ".part", activity.getCacheDir());
-                try (InputStream in = http.getInputStream(); OutputStream file = new FileOutputStream(part)) { copy(in, file, LIMIT); }
-                finally { http.disconnect(); }
-                finish(activity, part, name, mime == null || mime.isEmpty() ? http.getContentType() : mime, saved);
-            } catch (IOException error) {
-                if (part != null && !part.delete()) Log.w(TAG, "cache file left");
-                failed(activity, error);
+        return save(activity, origin, url, URLUtil.guessFileName(url, disposition, mime), mime, saved);
+    }
+
+    /** Saves the stored file at the same-origin address `url` (/files/<sha256>) as `name` (main thread); false when it is not one. */
+    static boolean save(Activity activity, String origin, String url, String name, String mime, Saved saved) {
+        String path = url == null ? null : Uri.parse(url).getPath();
+        if (origin == null || path == null || !ConnectionAddress.sameOrigin(origin, url) || !path.matches("/files/[0-9a-f]{64}")) return false;
+        URL address;
+        try { address = new URL(url); } catch (MalformedURLException error) { return false; }
+        String shown = clean(name);
+        boolean started = FETCH.start(address, path.substring("/files/".length()), () -> CookieManager.getInstance().getCookie(url),
+                activity.getCacheDir(), (line) -> Log.i(TAG, line), new FileFetch.End() {
+            @Override public void whole(File file, String type, Runnable release) {
+                DISK.execute(() -> {
+                    try { finish(activity, file, shown, mime == null || mime.isEmpty() ? type : mime, saved); }
+                    catch (IOException | RuntimeException error) { failed(activity, error); }
+                    finally { release.run(); }
+                });
             }
+            @Override public void refused(String reason) { toast(activity, "The file was not saved. " + reason, Toast.LENGTH_SHORT); }
+            @Override public void lost() { toast(activity, "Not saved: " + shown + ". The connection to Autark was lost. Tap the file to try again.", Toast.LENGTH_LONG); }
         });
+        toast(activity, (started ? "Saving " : "Already saving ") + shown + "…", Toast.LENGTH_SHORT);
         return true;
     }
 
-    /** Ends a half-received file (page reloaded, port closed). */
+    /** Ends a half-received file of the port's chunks (page reloaded, port closed); a fetch goes on without the page. */
     void cancel() { DISK.execute(this::drop); }
 
     private void drop() {
@@ -145,10 +155,19 @@ final class PhoneDownloads {
         });
     }
 
-    private static void failed(Activity activity, IOException error) {
+    private static void failed(Activity activity, Exception error) {
         Log.w(TAG, "download failed", error);
         String reason = error.getMessage() == null ? "" : " " + error.getMessage();
-        activity.runOnUiThread(() -> Toast.makeText(activity, "The file was not saved." + reason, Toast.LENGTH_SHORT).show());
+        toast(activity, "The file was not saved." + reason, Toast.LENGTH_SHORT);
+    }
+
+    /** The page asked for a file this phone cannot fetch now (no PC, another address): the person hears it, not nothing. */
+    static void notSaved(Activity activity) {
+        toast(activity, "The file was not saved. Tap the file to try again.", Toast.LENGTH_SHORT);
+    }
+
+    private static void toast(Activity activity, String text, int length) {
+        activity.runOnUiThread(() -> Toast.makeText(activity, text, length).show());
     }
 
     private static void copy(InputStream in, OutputStream out, long limit) throws IOException {

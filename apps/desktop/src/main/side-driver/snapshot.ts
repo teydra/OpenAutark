@@ -93,8 +93,8 @@ function states(p: Map<string, unknown>): string {
 }
 
 /**
- * The tree as lines. `secret`: backend node ids of password inputs (their values are hidden like
- * every field named like a secret); `origin`: the page's own (its links show as paths).
+ * The tree as lines. `secret`: backend node ids of password, one-time-code and card inputs (their values are
+ * hidden like every field named like a secret); `origin`: the page's own (its links show as paths).
  */
 export function snapshotLines(nodes: readonly AXNode[], options: { origin?: string; secret?: ReadonlySet<number>; max?: number } = {}): Snapshot {
   const byId = new Map<string, AXNode>();

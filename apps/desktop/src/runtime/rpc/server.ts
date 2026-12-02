@@ -166,15 +166,22 @@ export class RpcServer {
     client.inflight++;
     const before = request.method === 'events.subscribe' ? new Set(client.topics) : undefined;
     let reply: RpcResponse;
+    let replied = false;
     try {
-      const result = await this.dispatch(request.method, request.params, this.context(client.scope, client.topics, client.abort.signal));
+      const ctx = this.context(client.scope, client.topics, client.abort.signal);
+      ctx.replyNow = (result) => {
+        if (replied) return;
+        replied = true;
+        this.send(client, { id: request.id, result: result ?? null });
+      };
+      const result = await this.dispatch(request.method, request.params, ctx);
       reply = { id: request.id, result: result ?? null };
     } catch (error) {
       reply = { id: request.id, error: this.errorData(error, typeof request.method === 'string' ? request.method : '?') };
     } finally {
       client.inflight--;
     }
-    if (client.closed) return;
+    if (replied || client.closed) return;
     this.send(client, reply);
     if (before) this.sendKept(client, before);
   }

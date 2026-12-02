@@ -10,6 +10,7 @@
 // `holdPicking` lets main's own input through to the page while it goes in (an agent's act batch, a watcher's input).
 // Owns: the per-tab state and the person/agent/watcher input split. Never: decides what an agent may do (driver.ts).
 
+import { HiddenFields, readHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
 import { pagePick, type PickedElement } from '../../shared/model/page-pick.ts';
 import type { PointerAction } from '../../shared/model/pointers.ts';
 import type { Point } from '../../shared/model/pointer-motion.ts';
@@ -41,6 +42,7 @@ export class SideTab {
   readonly guard: SideGuard;
   readonly console = new ConsoleLog();
   readonly network = new NetworkLog();
+  readonly hidden = new HiddenFields();
   /** Counts main-frame documents: refs and looks belong to one. */
   doc = 0;
   /** A main-frame load runs; `domReady`: its document is parsed (DOMContentLoaded, load, or loading stopped). */
@@ -117,6 +119,17 @@ export class SideTab {
 
   get contents(): ContentsLike { return this.cdp.contents; }
 
+  /** The isolated driver reports edits; sample every live frame as well, including out-of-process frames. */
+  async refreshHidden(): Promise<void> {
+    const frames = this.contents.mainFrame?.framesInSubtree;
+    const reads = frames?.length ? frames.map(async (frame) => frame.executeJavaScript(readHiddenFieldsScript)) : [this.cdp.inWorld(readHiddenFieldsScript)];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, 750); timer.unref?.(); });
+    try {
+      await Promise.race([Promise.all(reads.map((read) => read.then((values) => this.hidden.learn(values), () => {}))), late]);
+    } finally { clearTimeout(timer); }
+  }
+
   /** Something happened in the page (wakes waits). */
   private kick(): void { for (const wake of [...this.waiters]) wake(); }
 
@@ -127,9 +140,12 @@ export class SideTab {
   onMutation(wake: () => void): () => void { this.mutations.add(wake); return () => { this.mutations.delete(wake); }; }
 
   private binding(p: { name?: string; payload?: string; executionContextId?: number }): void {
-    if (p.name !== BINDING || typeof p.payload !== 'string' || p.payload.length > 4000) return;
+    if (p.name !== BINDING || typeof p.payload !== 'string') return;
+    const hidden = p.payload.startsWith('{"k":"hidden",');
+    if (p.payload.length > (hidden ? 1_000_000 : 4000)) { if (hidden) this.hidden.learn(null); return; }
     let data: Record<string, unknown>;
     try { data = JSON.parse(p.payload) as Record<string, unknown>; } catch { return; }
+    if (data.k === 'hidden') { this.hidden.learn(data.values); return; }
     if (data.k === 'mut') { for (const wake of [...this.mutations]) wake(); this.kick(); return; }
     const top = typeof p.executionContextId === 'number' && this.cdp.isTopWorld(p.executionContextId) && data.frame !== 1;
     if (data.k === 'pick') { if (top) this.picked(data); return; }

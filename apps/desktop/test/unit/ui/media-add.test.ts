@@ -64,10 +64,11 @@ test('one failing file is reported and the others still go up', async () => {
   assert.deepEqual(media.uploads, ['a.jpg']);
 });
 
-function saver(options: { port?: boolean; app?: boolean; url?: string | null; browser?: boolean } = {}) {
+function saver(options: { port?: boolean; app?: boolean; url?: string | null; browser?: boolean; fetches?: boolean } = {}) {
   const log: string[] = [];
   const deps: SaveDeps = {
     url: (id) => (options.url === undefined ? `https://pc.local/files/${id}?token=t0k` : options.url),
+    askPhone: (url, file) => { if (options.fetches) log.push(`ask ${url} ${file.name} ${file.mime}`); return options.fetches ?? false; },
     port: () => options.port ?? false,
     blobs: () => options.browser ?? false,
     fetchBlob: async (url) => { log.push(`fetch ${url}`); return new Blob(['bytes']); },
@@ -82,6 +83,16 @@ test('download link: the stream URL plus download=1', () => {
   assert.equal(downloadUrl(ID, (id) => `https://pc.local/files/${id}?token=t`), `https://pc.local/files/${ID}?token=t&download=1`);
   assert.equal(downloadUrl(ID, (id) => `/files/${id}`), `/files/${ID}?download=1`);
   assert.equal(downloadUrl(ID, () => null), null);
+});
+
+test('Save to phone: an app that can fetches the file itself, the page fetches nothing; too large stays with the link', async () => {
+  const id = ref('photo.jpg').id;
+  const { deps, log } = saver({ port: true, fetches: true });
+  assert.equal(await saveFile(ref('photo.jpg'), deps), 'phone');
+  assert.deepEqual(log, [`ask https://pc.local/files/${id}?token=t0k photo.jpg image/jpeg`]);
+  const big = saver({ port: true, fetches: true });
+  assert.equal(await saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), big.deps), 'link');
+  assert.deepEqual(big.log, [`link https://pc.local/files/${id}?token=t0k&download=1 photo.jpg`]);
 });
 
 test('Save to phone: the app takes the bytes over its port', async () => {

@@ -43,7 +43,15 @@ export interface RelayEvents {
   presence(fp: string, online: boolean): void;
   /** The connection ended. */
   down(reason: string): void;
+  /**
+   * Konrad #1425: the server's daily tunnel budget was seen used up now (`at`: a signalling tunnel only, a refused open
+   * or a tunnel it closed with 'quota'), or – null – a full tunnel opened again.
+   */
+  limit?(at: number | null): void;
 }
+
+/** What a person reads when the server refuses an open for its daily limit (still "refused": probe() counts it as an answer). */
+export const LIMIT_REFUSED = 'The meeting server refused this: its daily limit for connections through it is used up.';
 
 /** A device found under a code: its key, its box key (signed by that key), and – protocol 2 – its certificate and `as`. */
 export interface Found { fp: string; pub: Bytes; box: string; cert?: unknown; as?: number }
@@ -185,6 +193,8 @@ export class RelayLink {
     const reply = await this.ask({ t: 'open', to: fp, e, es }, 10_000);
     const tid = reply.tid;
     if (reply.t !== 'opened' || typeof tid !== 'number' || !Number.isInteger(tid) || tid < 0) throw new Error('The meeting server did not open a tunnel.');
+    if (reply.held === 'quota') this.events.limit?.(Date.now()); // a signalling tunnel: enough to agree on a direct way, no more
+    else if (reply.held === undefined) this.events.limit?.(null);
     const tunnel = new Tunnel(tid, fp, {
       send: (frame) => {
         const ws = this.socket;
@@ -207,6 +217,7 @@ export class RelayLink {
         clearTimeout(timer);
         this.pending.delete(ref);
         if (!reply) reject(new Error('The meeting server connection ended.'));
+        else if (reply.t === 'error' && reply.code === 'quota') { this.events.limit?.(Date.now()); reject(new Error(LIMIT_REFUSED)); }
         else if (reply.t === 'error') reject(new Error(`The meeting server refused this (${String(reply.code)}).`));
         else resolve(reply);
       });
@@ -249,6 +260,7 @@ export class RelayLink {
         }
         return;
       case 'closed': {
+        if (frame.code === 'quota') this.events.limit?.(Date.now());
         const tunnel = typeof frame.tid === 'number' ? this.tunnels.get(frame.tid) : undefined;
         if (tunnel) { this.tunnels.delete(tunnel.tid); tunnel.ended(); }
         return;

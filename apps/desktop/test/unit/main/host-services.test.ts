@@ -29,6 +29,7 @@ function harness(overrides: Partial<HostServicesDeps> = {}) {
     safeStorage: {
       isAsyncEncryptionAvailable: async () => available,
       getSelectedStorageBackend: () => backend,
+      isEncryptionAvailable: () => true,
       encryptStringAsync: async plain => Buffer.from(`enc:${plain}`),
       decryptStringAsync: async cipher => ({ result: cipher.toString().replace(/^enc:/, '') }),
     },
@@ -214,6 +215,7 @@ test('storage.ready checks availability without encrypting or reading any value'
   const h = harness({ safeStorage: {
     isAsyncEncryptionAvailable: async () => available,
     getSelectedStorageBackend: () => backend,
+    isEncryptionAvailable: () => true,
     encryptStringAsync: () => assert.fail('the boot probe never encrypts anything'),
     decryptStringAsync: () => assert.fail('the boot probe never decrypts anything'),
   } });
@@ -223,4 +225,46 @@ test('storage.ready checks availability without encrypting or reading any value'
   backend = 'gnome_libsecret';
   available = false;
   assert.deepEqual(await h.call('storage.ready', {}), { available: false });
+});
+
+// task_e0x770nd (29.11.2026): Linux without a Secret Service (no D-Bus session). Measured with Electron 45.4.1 in the AppImage
+// CI run of 24.11.: isEncryptionAvailable() false, isAsyncEncryptionAvailable() true, backend still 'gnome_libsecret' – the
+// async encryptor then works with Chromium's fixed key ('v10'), which protects nothing. Autark refuses and shows the repair page.
+test('Linux without a keyring: the fixed-key fallback of the async encryptor is refused (repair page, no secret written)', async () => {
+  let syncAvailable: boolean | undefined = false;
+  const writes: string[] = [];
+  const safeStorage = {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => 'gnome_libsecret',
+    isEncryptionAvailable: () => syncAvailable!,
+    encryptStringAsync: async (plain: string) => { writes.push(plain); return Buffer.from(`v10${plain}`); },
+    decryptStringAsync: async (cipher: Buffer) => ({ result: cipher.toString().slice(3) }),
+  };
+  const linux = harness({ platform: 'linux', safeStorage } as Partial<HostServicesDeps>);
+  assert.deepEqual(await linux.call('storage.ready', {}), { available: false }, 'the boot probe sends the runtime to keyring_unavailable');
+  await rejectsWith(linux.call('encrypt', { plain: 'sk-secret' }), 'unavailable');
+  await rejectsWith(linux.call('decrypt', { cipher: new Uint8Array(Buffer.from('v10sk-secret')) }), 'unavailable');
+  assert.deepEqual(writes, [], 'nothing is encrypted with the fixed key');
+
+  syncAvailable = true; // gnome-keyring or KWallet installed and unlocked
+  assert.deepEqual(await linux.call('storage.ready', {}), { available: true });
+  assert.deepEqual(await linux.call('decrypt', { cipher: new Uint8Array(Buffer.from('v10sk-secret')) }), { plain: 'sk-secret' }, 'a value written with the fixed key stays readable');
+
+  delete (safeStorage as { isEncryptionAvailable?: unknown }).isEncryptionAvailable; // an Electron without the synchronous check
+  assert.deepEqual(await linux.call('storage.ready', {}), { available: false }, 'Linux cannot verify the keyring: refused, never assumed');
+});
+
+test('the synchronous keyring check is Linux-only (macOS: no second Keychain read; Windows: DPAPI)', async () => {
+  for (const platform of ['win32', 'darwin'] as const) {
+    let asked = 0;
+    const h = harness({ platform, safeStorage: {
+      isAsyncEncryptionAvailable: async () => true,
+      getSelectedStorageBackend: () => 'unknown',
+      isEncryptionAvailable: () => { asked++; return false; },
+      encryptStringAsync: async plain => Buffer.from(`enc:${plain}`),
+      decryptStringAsync: async cipher => ({ result: cipher.toString().replace(/^enc:/, '') }),
+    } } as Partial<HostServicesDeps>);
+    assert.deepEqual(await h.call('storage.ready', {}), { available: true }, platform);
+    assert.equal(asked, 0, platform);
+  }
 });

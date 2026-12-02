@@ -121,7 +121,7 @@ test('a chosen image model that cannot serve: the plan stands in, the choice is 
 });
 
 test('routesFor: a value naming the free route takes it first, whatever else is connected', () => {
-  const account = { id: 'acc_plan', provider: 'codex', enabled: true, state: 'ok', auth: 'cli', plan: 'plus' };
+  const account = { id: 'acc_plan', provider: 'codex', enabled: true, state: 'ok', auth: 'cli', plan: 'plus', limits: { readAt: Date.now(), windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } };
   const services = {
     settings: { get: () => ({ routing: { image: 'codex', tts: 'local', allowPaidFallback: false } }) },
     accounts: { candidates: () => [account], get: () => account },

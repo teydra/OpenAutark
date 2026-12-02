@@ -20,10 +20,10 @@ class FakeIo(object):
     def __init__(self, start=(0, 0), person_after=None, pointer=True):
         self.at, self.person_after, self.has_pointer = start, person_after, pointer
         self.moves, self.person, self.push_in, self.events, self.guarded = 0, None, 0, [], []
-        self.t0 = time.monotonic()
+        self.t0 = time.perf_counter()  # monotonic ticks in 16 ms steps on Windows
 
     def now(self):
-        return int(round((time.monotonic() - self.t0) * 1000))
+        return int(round((time.perf_counter() - self.t0) * 1000))
 
     def move(self, x, y):
         self.moves += 1
@@ -45,7 +45,10 @@ class FakeIo(object):
         return self.person or self.at
 
     def wheel(self, x, y, dx, dy):
+        self.moves += 1
         self.events.append(['wheel', x, y, dx, dy, self.now()])
+        if self.person_after is not None and self.moves == self.person_after:
+            self.push_in = 2
 
     def guard(self, points):
         self.guarded.append([list(p) for p in points])
@@ -67,6 +70,11 @@ case('person moved before', lambda io: linux_path.run({'steps': line, 'end': 'cl
 case('drag cut by the person', lambda io: linux_path.run({'steps': [0, 0, 0], 'end': 'drag', 'drag': [10, 0, 10, 20, 0, 20, 30, 0, 30], 'dwellMs': 0, 'downMs': 0, 'settleMs': 0}, io), FakeIo(person_after=2))
 case('drag', lambda io: linux_path.run({'steps': [0, 0, 0], 'end': 'drag', 'button': 'right', 'drag': [10, 0, 10, 30, 0, 20], 'dwellMs': 0, 'downMs': 0, 'settleMs': 0}, io), FakeIo())
 case('wheel at the end', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'dy': 3, 'dwellMs': 0}, io), FakeIo())
+case('wheel impulses', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'dwellMs': 0, 'wheel': [0, 0, 2, 30, 0, 1, 60, 0, -1]}, io), FakeIo())
+case('wheel impulses cut by the person', lambda io: linux_path.run({'steps': [0, 0, 0], 'end': 'wheel', 'dwellMs': 0, 'wheel': [0, 0, 1, 10, 0, 1, 20, 0, 1]}, io), FakeIo(person_after=2))
+case('wheel t falls', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'wheel': [20, 0, 1, 10, 0, 1]}, io), FakeIo())
+case('wheel too many notches', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'wheel': [0, 0, 51]}, io), FakeIo())
+case('wheel too many impulses', lambda io: linux_path.run({'steps': line, 'end': 'wheel', 'wheel': [0, 0, 1] * 201}, io), FakeIo())
 case('no pointer reads', lambda io: linux_path.run({'steps': line, 'end': 'none', 'from': [500, 500]}, io), FakeIo(pointer=False))
 case('t falls', lambda io: linux_path.run({'steps': [0, 0, 10, 5, 5, 5], 'end': 'none'}, io), FakeIo())
 case('not numbers', lambda io: linux_path.run({'steps': [0, 'x', 0], 'end': 'none'}, io), FakeIo())

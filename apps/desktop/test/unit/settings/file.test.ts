@@ -103,7 +103,7 @@ test('round trip: settings → text → the same settings and the same text', ()
 
 test('the meeting server: Autark\'s own by default (null in the file too), "" turns it off, a test profile skips the default (B-072)', async () => {
   const { DEFAULT_RELAY } = await import('../../../src/shared/model/relay.ts');
-  const { meetingAddress } = await import('../../../src/runtime/devices/connect.ts');
+  const { meetingAddress } = await import('../../../src/runtime/devices/meeting-address.ts');
   const pc = { language: 'en', timezone: 'Europe/Vienna' };
   const defaults = defaultSettings(pc);
   assert.equal(defaults.devices.relay, DEFAULT_RELAY);

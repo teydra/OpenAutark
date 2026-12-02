@@ -1,0 +1,364 @@
+# Owns: the two website APKs of Autark for Android (full and lite). One job builds them unsigned from the checked-out
+# commit (apps/android/build.ps1 -Release -Unsigned -Lite, the same packaging as a local release build). On a dispatch,
+# a second job behind the protected environment android-release signs exactly those files, writes their update feeds,
+# wipes the key and adds the four files straight to the unpublished draft of the tag. On a pull request the same signing
+# and checking scripts run with a throwaway key made on the spot, and nothing is written to any release.
+# Never: creates or publishes a release, changes a published one, keeps a signed APK in a (public) Actions artifact,
+# runs repository code, npm or Gradle in a job that holds the key or a write token, or writes SHA256SUMS.txt or
+# release.json (whoever completes the draft does).
+#
+# Once, by the repository owner, BEFORE the first run (a job that names a missing environment creates it unprotected):
+#   Settings > Environments > android-release: a required reviewer; deployment branches and tags: only the tag rule v*
+#   (the preflight demands vX.Y.Z); environment secrets ANDROID_KEYSTORE_B64 (the release keystore file, base64),
+#   ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD (the same value for our PKCS12 keystore) and ANDROID_KEY_ALIAS.
+# Per release, with the tag vX.Y.Z on main and its draft release present:
+#   gh workflow run android-release.yml --repo teydra/OpenAutark --ref vX.Y.Z
+# then approve the waiting "Sign" job after comparing its commit with the tag's.
+name: Android release
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-release.yml'
+      - 'apps/android/**'
+      - 'apps/desktop/assets/**'
+      - 'apps/desktop/package.json'
+      - 'apps/desktop/package-lock.json'
+      - 'apps/desktop/resources/feedback/**'
+      - 'apps/desktop/scripts/**'
+      - 'apps/desktop/src/ui/tour/**'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ANDROID_PACKAGE: com.teydralab.autark.android
+  # SHA-256 of the release certificate every installed Autark phone app takes its updates from. It never changes.
+  ANDROID_SIGNER_SHA256: 2132acbbdef9e40be07647b82c2d2282f3ae04ef51e99633bb9c8d3fe2001c95
+
+jobs:
+  preflight:
+    name: Tag on main, draft and version
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'teydra/OpenAutark'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # GitHub lists an unpublished draft only for a token that may write; this job only reads.
+    outputs:
+      release_id: ${{ steps.check.outputs.release_id }}
+      version_code: ${{ steps.check.outputs.version_code }}
+      version_name: ${{ steps.check.outputs.version_name }}
+    steps:
+      - id: check
+        name: Check the tag ref, main, the existing draft and the version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $env:GITHUB_REPOSITORY; $tag = $env:GITHUB_REF_NAME; $sha = $env:GITHUB_SHA
+          if ($env:GITHUB_REF_TYPE -cne 'tag' -or $tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $env:GITHUB_REF -cne "refs/tags/$tag") {
+            throw 'Run this from a release tag: gh workflow run android-release.yml --ref vX.Y.Z'
+          }
+          $object = (gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json).object
+          if ($object.type -ceq 'tag') { $object = (gh api "repos/$repo/git/tags/$($object.sha)" | ConvertFrom-Json).object }
+          if ($object.type -cne 'commit' -or $object.sha -cne $sha) { throw "Tag $tag does not point to the commit of this run." }
+          $compare = gh api "repos/$repo/compare/$sha...main" --jq '{status, base: .merge_base_commit.sha}' | ConvertFrom-Json
+          if ($compare.status -cnotin @('ahead', 'identical') -or $compare.base -cne $sha) { throw "The tagged commit is not on main ($($compare.status))." }
+          $releases = @(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | {id, draft}" | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($releases.Count -ne 1 -or $releases[0].draft -ne $true) { throw "Needs exactly one release for $tag, an unpublished draft; found $($releases.Count)." }
+          $gradle = (gh api "repos/$repo/contents/apps/android/app/build.gradle?ref=$sha" -H 'Accept: application/vnd.github.raw') -join "`n"
+          if ($gradle -cnotmatch '(?m)^\s*versionCode = (\d+)\s*$') { throw 'versionCode not found in build.gradle.' }
+          $code = [int]$Matches[1]
+          if ($gradle -cnotmatch "(?m)^\s*versionName = '([^']+)'\s*$") { throw 'versionName not found in build.gradle.' }
+          $name = $Matches[1]
+          if ($name -cne $tag.Substring(1)) { throw "apps/android has versionName $name, the tag is $tag." }
+          # Installed apps take an update only with a higher versionCode than the published one.
+          $published = (gh release download --repo $repo --pattern latest-android.json --output -) -join "`n" | ConvertFrom-Json
+          if ($code -le [int]$published.versionCode) { throw "versionCode $code is not above the published $($published.versionCode)." }
+          "release_id=$($releases[0].id)", "version_code=$code", "version_name=$name" >> $env:GITHUB_OUTPUT
+
+  build:
+    name: Build the unsigned APKs
+    needs: preflight
+    # A pull request skips the preflight and still builds; a dispatch builds only after the preflight passed.
+    if: ${{ !cancelled() && (needs.preflight.result == 'success' || (github.event_name == 'pull_request' && needs.preflight.result == 'skipped')) }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      full_sha256: ${{ steps.stage.outputs.full_sha256 }}
+      lite_sha256: ${{ steps.stage.outputs.lite_sha256 }}
+      version_code: ${{ steps.stage.outputs.version_code }}
+      version_name: ${{ steps.stage.outputs.version_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false # no cache feeds a release
+      - name: Install the interface's pinned packages
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the interface build needs no Electron
+        run: npm ci --no-fund --no-audit
+      - name: Use the image's JDK 17 and one Gradle home
+        shell: pwsh
+        run: |
+          "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
+          "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+      - name: Resolve the libraries the host tests read from Gradle's cache
+        shell: pwsh
+        run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
+      - name: Host tests, interface, both website APKs without a key
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1 -Release -Unsigned -Lite
+      - id: stage
+        name: Stage the unsigned APKs with their hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $staged = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'unsigned')).FullName
+          $files = [ordered]@{ full_sha256 = 'autark-android-unsigned.apk'; lite_sha256 = 'autark-android-lite-unsigned.apk' }
+          foreach ($key in $files.Keys) {
+            $target = Join-Path $staged $files[$key]
+            Copy-Item -LiteralPath (Join-Path 'apps/android/app/build/outputs/apk/release' $files[$key]) -Destination $target
+            "$key=$((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          }
+          $gradle = Get-Content -LiteralPath apps/android/app/build.gradle -Raw
+          if ($gradle -cnotmatch '(?m)^\s*versionCode = (\d+)\s*$') { throw 'versionCode not found in build.gradle.' }
+          "VERSION_CODE=$($Matches[1])" >> $env:GITHUB_ENV
+          "version_code=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          if ($gradle -cnotmatch "(?m)^\s*versionName = '([^']+)'\s*$") { throw 'versionName not found in build.gradle.' }
+          "VERSION_NAME=$($Matches[1])" >> $env:GITHUB_ENV
+          "version_name=$($Matches[1])" >> $env:GITHUB_OUTPUT
+      # The two signing jobs run this same step before they touch a key.
+      - &check_unsigned
+        name: Check package, version, manifest variant and contents of both unsigned APKs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
+          $aapt = Join-Path $tools ($IsWindows ? 'aapt2.exe' : 'aapt2')
+          $apksigner = Join-Path $tools ($IsWindows ? 'apksigner.bat' : 'apksigner')
+          $zipalign = Join-Path $tools ($IsWindows ? 'zipalign.exe' : 'zipalign')
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($lite in $false, $true) {
+            $name = $lite ? 'autark-android-lite-unsigned.apk' : 'autark-android-unsigned.apk'
+            $apk = Join-Path $env:RUNNER_TEMP 'unsigned' $name
+            $badging = @(& $aapt dump badging $apk)
+            if ($LASTEXITCODE) { throw "aapt2 cannot read $name." }
+            $package = @($badging -cmatch '^package: ')
+            $expected = "^package: name='$([regex]::Escape($env:ANDROID_PACKAGE))' versionCode='$([int]$env:VERSION_CODE)' versionName='$([regex]::Escape($env:VERSION_NAME))' "
+            if ($package.Count -ne 1 -or $package[0] -cnotmatch $expected) { throw "$name has another package, versionCode or versionName: $package" }
+            if ($badging -cmatch '^application-debuggable') { throw "$name is debuggable." }
+            $manifest = @(& $aapt dump xmltree --file AndroidManifest.xml $apk)
+            if ($LASTEXITCODE) { throw "aapt2 cannot read the manifest of $name." }
+            if (-not ($manifest -cmatch 'REQUEST_INSTALL_PACKAGES') -or -not ($manifest -cmatch 'UpdateReceiver')) { throw "$name lacks its own updater." }
+            if ($lite) {
+              if ($manifest -match 'BIND_ACCESSIBILITY_SERVICE|accessibilityservice|UseService|UseDisclosure') { throw "$name declares phone use." }
+            } elseif (-not ($manifest -cmatch 'BIND_ACCESSIBILITY_SERVICE')) { throw "$name lacks phone use." }
+            $zip = [IO.Compression.ZipFile]::OpenRead($apk)
+            try { $entries = @($zip.Entries.FullName) } finally { $zip.Dispose() }
+            foreach ($asset in 'assets/tour.html', 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json') {
+              if ($entries -cnotcontains $asset) { throw "$name lacks $asset." }
+            }
+            & $zipalign -c -P 16 4 $apk
+            if ($LASTEXITCODE) { throw "$name is not zip-aligned." }
+            & $apksigner verify $apk *> $null
+            if ($LASTEXITCODE -eq 0) { throw "$name already carries a signature." }
+            Write-Output "OK $name"
+          }
+          exit 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-unsigned
+          path: ${{ runner.temp }}/unsigned/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  rehearse:
+    name: Sign with a throwaway key (pull requests)
+    needs: build
+    # Not the default success(): on a pull request the preflight further up is skipped.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      VERSION_CODE: ${{ needs.build.outputs.version_code }}
+      VERSION_NAME: ${{ needs.build.outputs.version_name }}
+    steps:
+      - &download_unsigned
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-unsigned
+          path: ${{ runner.temp }}/unsigned
+      - &check_hashes
+        name: Check these are the files the build job made
+        shell: pwsh
+        env:
+          FULL_SHA256: ${{ needs.build.outputs.full_sha256 }}
+          LITE_SHA256: ${{ needs.build.outputs.lite_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($pair in @(@{ file = 'autark-android-unsigned.apk'; sha = $env:FULL_SHA256 }, @{ file = 'autark-android-lite-unsigned.apk'; sha = $env:LITE_SHA256 })) {
+            $actual = (Get-FileHash -LiteralPath (Join-Path $env:RUNNER_TEMP 'unsigned' $pair.file) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($pair.sha -cnotmatch '^[0-9a-f]{64}$' -or $actual -cne $pair.sha) { throw "$($pair.file) is not the file the build job hashed." }
+          }
+      - *check_unsigned
+      - id: fixture
+        name: Make a throwaway key (valid two days, never the release key)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $keytool = Join-Path $env:JAVA_HOME_17_X64 'bin' ($IsWindows ? 'keytool.exe' : 'keytool')
+          $store = Join-Path $env:RUNNER_TEMP 'fixture.p12'
+          $certificate = Join-Path $env:RUNNER_TEMP 'fixture.cer'
+          $env:FIXTURE_PASSWORD = [guid]::NewGuid().ToString('N')
+          & $keytool -genkeypair -storetype PKCS12 -keystore $store -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Fixture, O=CI' -storepass:env FIXTURE_PASSWORD -keypass:env FIXTURE_PASSWORD
+          if ($LASTEXITCODE) { throw 'keytool could not make the fixture key.' }
+          & $keytool -exportcert -keystore $store -alias fixture -storepass:env FIXTURE_PASSWORD -file $certificate
+          if ($LASTEXITCODE) { throw 'keytool could not export the fixture certificate.' }
+          "keystore=$([Convert]::ToBase64String([IO.File]::ReadAllBytes($store)))" >> $env:GITHUB_OUTPUT
+          "password=$env:FIXTURE_PASSWORD" >> $env:GITHUB_OUTPUT
+          "signer=$((Get-FileHash -LiteralPath $certificate -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Sign both APKs (throwaway key)
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_B64: ${{ steps.fixture.outputs.keystore }}
+          ANDROID_STORE_PASSWORD: ${{ steps.fixture.outputs.password }}
+          ANDROID_KEY_PASSWORD: ${{ steps.fixture.outputs.password }}
+          ANDROID_KEY_ALIAS: fixture
+        run: &sign_apks |
+          $ErrorActionPreference = 'Stop'
+          foreach ($secret in 'ANDROID_KEYSTORE_B64', 'ANDROID_STORE_PASSWORD', 'ANDROID_KEY_PASSWORD', 'ANDROID_KEY_ALIAS') {
+            if (-not [Environment]::GetEnvironmentVariable($secret)) { throw "No $secret (a secret of the environment android-release)." }
+          }
+          $apksigner = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0' ($IsWindows ? 'apksigner.bat' : 'apksigner')
+          $signed = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'signed')).FullName
+          $keystore = Join-Path $env:RUNNER_TEMP "release-$([guid]::NewGuid().ToString('N')).keystore"
+          try {
+            New-Item -ItemType File -Path $keystore | Out-Null
+            if (-not $IsWindows) { chmod 600 $keystore; if ($LASTEXITCODE) { throw 'chmod failed.' } }
+            [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_B64))
+            Remove-Item Env:ANDROID_KEYSTORE_B64
+            foreach ($name in 'autark-android', 'autark-android-lite') {
+              # Passwords reach apksigner through the environment, never a command line. v2 alone, as every release so far.
+              & $apksigner sign --ks $keystore --ks-key-alias $env:ANDROID_KEY_ALIAS --ks-pass env:ANDROID_STORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD `
+                --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false `
+                --out (Join-Path $signed "$name.apk") (Join-Path $env:RUNNER_TEMP 'unsigned' "$name-unsigned.apk")
+              if ($LASTEXITCODE) { throw "apksigner could not sign $name.apk." }
+            }
+          } finally {
+            if (Test-Path -LiteralPath $keystore) { Remove-Item -LiteralPath $keystore -Force }
+          }
+      - name: Check the signer and write the update feeds (throwaway certificate)
+        shell: pwsh
+        env:
+          ANDROID_SIGNER_SHA256: ${{ steps.fixture.outputs.signer }}
+        run: &check_signed |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
+          $apksigner = Join-Path $tools ($IsWindows ? 'apksigner.bat' : 'apksigner')
+          $zipalign = Join-Path $tools ($IsWindows ? 'zipalign.exe' : 'zipalign')
+          $signed = Join-Path $env:RUNNER_TEMP 'signed'
+          $signer = $env:ANDROID_SIGNER_SHA256
+          $code = [int]$env:VERSION_CODE; $version = $env:VERSION_NAME
+          foreach ($lite in $false, $true) {
+            $base = $lite ? 'autark-android-lite' : 'autark-android'
+            $apk = Join-Path $signed "$base.apk"
+            $check = @(& $apksigner verify --verbose --print-certs $apk 2>&1 | ForEach-Object { "$_" })
+            if ($LASTEXITCODE) { throw "$base.apk fails apksigner verify." }
+            if ($check -cnotcontains 'Number of signers: 1') { throw "$base.apk does not have exactly one signer." }
+            if ($check -cnotcontains "Signer #1 certificate SHA-256 digest: $signer") { throw "$base.apk is not signed with the expected certificate." }
+            if ($check -cnotcontains 'Verified using v2 scheme (APK Signature Scheme v2): true') { throw "$base.apk lacks the v2 signature." }
+            & $zipalign -c -P 16 4 $apk
+            if ($LASTEXITCODE) { throw "$base.apk lost its zip alignment." }
+            $sha = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+            $bytes = (Get-Item -LiteralPath $apk).Length
+            # The update feed installed apps read (UpdateRelease.java).
+            $feed = [ordered]@{
+              versionCode = $code; versionName = $version
+              url = "https://github.com/teydra/OpenAutark/releases/download/v$version/$base.apk"
+              sha256 = $sha; bytes = $bytes; signer = $signer
+            }
+            if ($lite) { $feed.channel = 'lite' }
+            $file = Join-Path $signed ($lite ? 'latest-android-lite.json' : 'latest-android.json')
+            [IO.File]::WriteAllText($file, ($feed | ConvertTo-Json -Compress) + "`n", [Text.UTF8Encoding]::new($false))
+            Write-Output "$base.apk  $bytes  $sha  versionName $version versionCode $code"
+          }
+          exit 0
+      - id: refuse
+        name: The release certificate check must refuse the throwaway key
+        continue-on-error: true
+        shell: pwsh
+        run: *check_signed
+      - name: Fail if it accepted the throwaway key
+        if: steps.refuse.outcome != 'failure'
+        shell: pwsh
+        run: throw 'The signer check accepted a certificate that is not the release certificate.'
+
+  sign:
+    name: Sign and add to the draft
+    needs: [preflight, build]
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'teydra/OpenAutark'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release # the key's secrets exist only here, after the reviewer's approval
+    permissions:
+      contents: write # for the upload alone: that step gets the token after the key is wiped; nothing is checked out
+    env:
+      VERSION_CODE: ${{ needs.preflight.outputs.version_code }}
+      VERSION_NAME: ${{ needs.preflight.outputs.version_name }}
+    steps:
+      - *download_unsigned
+      - *check_hashes
+      - *check_unsigned
+      - name: Sign both APKs with the release key
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: *sign_apks
+      - name: Check the release certificate and write the update feeds
+        shell: pwsh
+        run: *check_signed
+      - name: Upload into the same unpublished draft and read the digests back
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.preflight.outputs.release_id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $env:GITHUB_REPOSITORY; $tag = $env:GITHUB_REF_NAME
+          # The approval may have waited: tag and draft must still be the ones the preflight saw.
+          $object = (gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json).object
+          if ($object.type -ceq 'tag') { $object = (gh api "repos/$repo/git/tags/$($object.sha)" | ConvertFrom-Json).object }
+          if ($object.type -cne 'commit' -or $object.sha -cne $env:GITHUB_SHA) { throw "Tag $tag moved; nothing uploaded." }
+          $releases = @(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | {id, draft}" | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($releases.Count -ne 1 -or $releases[0].draft -ne $true -or "$($releases[0].id)" -cne $env:RELEASE_ID) { throw "The draft of $tag changed or is published; nothing uploaded." }
+          # APKs first: a feed never names a file the draft does not hold yet.
+          $files = 'autark-android.apk', 'autark-android-lite.apk', 'latest-android.json', 'latest-android-lite.json'
+          $paths = @($files | ForEach-Object { Join-Path $env:RUNNER_TEMP 'signed' $_ })
+          gh release upload $tag --repo $repo --clobber @paths
+          $assets = @(gh api --paginate "repos/$repo/releases/$env:RELEASE_ID/assets?per_page=100" --jq '.[] | {name, digest}' | ForEach-Object { $_ | ConvertFrom-Json })
+          foreach ($path in $paths) {
+            $file = Split-Path $path -Leaf
+            $sha = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            $asset = @($assets | Where-Object { $_.name -ceq $file })
+            if ($asset.Count -ne 1 -or $asset[0].digest -cne "sha256:$sha") { throw "The draft does not hold $file as signed." }
+            "$sha  $file" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }

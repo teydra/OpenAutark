@@ -12,7 +12,9 @@ import type os from 'node:os';
 import WebSocket from 'ws';
 import { Bus } from '../../../src/runtime/bus.ts';
 import type { SocketLike } from '../../../src/runtime/devices/channel.ts';
-import { PeerServer, hasLinkedPc, type PeerMode, type PeerServerDeps } from '../../../src/runtime/http/peer-server.ts';
+import { dialPeer } from '../../../src/runtime/compose/peer-dial.ts';
+import { firstOpen } from '../../../src/runtime/devices/reach.ts';
+import { DEFAULT_PEER_PORT, PeerServer, hasLinkedPc, readPeerFallback, type PeerMode, type PeerServerDeps } from '../../../src/runtime/http/peer-server.ts';
 import type { PairingHttp } from '../../../src/runtime/http/types.ts';
 import { globalIpv6, peerAddresses } from '../../../src/runtime/pwa/urls.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
@@ -31,7 +33,7 @@ const device = (patch: Partial<Device>): Device => ({
   id: 'dev_other00000001', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'ab', addresses: [], caps: {}, status: 'offline', self: false, ...patch,
 });
 
-function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; hosts?: string[] | null; interfaces?: Interfaces; remembered?: number; pairing?: () => PairingHttp; portmap?: PeerServerDeps['portmap'] } = {}) {
+function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; hosts?: string[] | null; interfaces?: Interfaces; remembered?: number; pairing?: () => PairingHttp; portmap?: PeerServerDeps['portmap']; phones?: PeerServerDeps['phones'] } = {}) {
   const config = { mode: options.mode ?? 'lan', port: options.port ?? 0 };
   let linked = options.linked ?? false;
   let hostCalls = 0;
@@ -57,6 +59,7 @@ function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; ho
     remember: { get: () => remembered.at(-1), set: (port) => { stored.push(port); remembered.push(port); } },
     fallbackAddresses: () => ['http://10.9.9.9:47811'],
     ...(options.portmap ? { portmap: options.portmap } : {}),
+    ...(options.phones ? { phones: options.phones } : {}),
   });
   const states: string[] = [];
   server.onChange((state) => states.push(state.status));
@@ -231,6 +234,80 @@ test('a taken port falls back to another free port and remembers it; a remembere
   } finally {
     await new Promise<void>((resolve) => blocker.close(() => resolve()));
   }
+});
+
+test('29.11.2026 two companies on one PC keep their own peer port whichever starts first', async () => {
+  const configured = await freePort(); // both companies have the same configured port (47812 by default)
+  const first = fixture({ port: configured, linked: true });
+  const second = fixture({ port: configured, linked: true });
+  await first.server.start();
+  await second.server.start();
+  const fallback = second.server.port()!;
+  assert.equal(first.server.port(), configured);
+  assert.ok(fallback > 0 && fallback !== configured);
+  assert.deepEqual(second.stored, [fallback], 'the second company remembers its fallback');
+  await second.server.close();
+  await first.server.close();
+
+  // The restart in the other order (an update starts the companies as they come): each keeps its port, so the phone or
+  // PC that stored `fallback` reaches the second company again, never the first one's listener.
+  const secondAgain = fixture({ port: configured, linked: true, remembered: fallback });
+  const firstAgain = fixture({ port: configured, linked: true });
+  await secondAgain.server.start();
+  await firstAgain.server.start();
+  try {
+    assert.equal(secondAgain.server.port(), fallback, 'the second company keeps its fallback although the configured port was free');
+    assert.equal(firstAgain.server.port(), configured, 'the first company keeps the configured port');
+    assert.deepEqual([...secondAgain.stored, ...firstAgain.stored], [], 'nothing new to remember');
+  } finally {
+    await firstAgain.server.close();
+    await secondAgain.server.close();
+  }
+});
+
+test('29.11.2026 a dial meant for another company on this PC is refused before the upgrade (421), so the race takes the right one', async () => {
+  const fp = (c: string) => c.repeat(64);
+  const company = (fingerprint: string): PairingHttp => ({ wellKnown: () => ({ app: 'workforce', protocol: 1, fingerprint }), handle: async () => ({ ok: true }) });
+  const phoneCalls: string[] = [];
+  const phones = (name: string) => ({ acceptDirect: async () => { phoneCalls.push(name); return 'dev_phone0000001'; } });
+  const configured = await freePort();
+  const other = fixture({ port: configured, linked: true, pairing: () => company(fp('a')), phones: phones('other') });
+  const mine = fixture({ port: configured, linked: true, pairing: () => company(fp('b')), phones: phones('mine') });
+  await other.server.start();
+  await mine.server.start();
+  try {
+    const wrong = other.server.port()!;
+    const right = mine.server.port()!;
+    assert.notEqual(wrong, right);
+    await assert.rejects(openSocket(`ws://127.0.0.1:${wrong}/peer?to=${fp('b')}`), /status 421/, 'a linked PC that meant the other company');
+    await assert.rejects(openSocket(`ws://127.0.0.1:${wrong}/peer/phone?to=${fp('b')}`), /status 421/, 'a phone that meant the other company');
+    assert.deepEqual({ accepted: other.accepted.length, phones: phoneCalls }, { accepted: 0, phones: [] }, 'the other company never runs a handshake (no 4003 "unlinked")');
+
+    // A linked PC dials every stored address at once (devices/reach.ts firstOpen): the other company's never opens.
+    for (const order of [[wrong, right], [right, wrong]]) {
+      const socket = await firstOpen(order.map((port) => () => dialPeer(`http://127.0.0.1:${port}`, 2_000, fp('B')))); // hex in either case
+      socket.close();
+    }
+    assert.deepEqual({ other: other.accepted.length, mine: mine.accepted.length }, { other: 0, mine: 2 });
+
+    const phone = await openSocket(`ws://127.0.0.1:${right}/peer/phone?to=${fp('b')}`);
+    phone.close();
+    assert.deepEqual(phoneCalls, ['mine'], 'the phone reaches the company it meant');
+    const older = await openSocket(`ws://127.0.0.1:${wrong}/peer`); // an older app names no PC: as before
+    older.close();
+    assert.equal(other.accepted.length, 1);
+  } finally {
+    await mine.server.close();
+    await other.server.close();
+  }
+});
+
+test('the remembered fallback belongs to the configured port it stood in for', () => {
+  assert.equal(readPeerFallback({ port: 63140, configured: 47812 }, 47812), 63140);
+  assert.equal(readPeerFallback({ port: 63140, configured: 47812 }, 50000), undefined, 'the person set another port: theirs counts');
+  assert.equal(readPeerFallback(63140, DEFAULT_PEER_PORT), 63140, 'a plain number (before 0.3.24) stood in for the default port');
+  assert.equal(readPeerFallback(63140, 50000), undefined);
+  for (const bad of [undefined, null, 0, 70_000, 1.5, 'x', { port: 0, configured: 47812 }, { port: 63140 }]) assert.equal(readPeerFallback(bad, 47812), undefined, JSON.stringify(bad));
 });
 
 test('a bind error is reported with its code and retried only on refresh; no tailnet → NO_TAILNET', async () => {

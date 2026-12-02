@@ -16,6 +16,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  desktop-release-snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the release guard syntax and archive the tracked desktop tree
+        run: |
+          bash -n .github/release-ci/check-desktop-draft.sh
+          python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop.zip"
+          python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop-copy.zip"
+          cmp "$RUNNER_TEMP/desktop.zip" "$RUNNER_TEMP/desktop-copy.zip"
   check:
     runs-on: ubuntu-24.04
     # 30 was enough until the runners' Ubuntu mirror slowed down (24.11.2026: playwright's --with-deps took 22 min for its

@@ -24,6 +24,7 @@ import com.teydralab.autark.android.relay.UiFiles;
 import com.teydralab.autark.android.relay.WebRtc;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 final class CompanyLink {
     /** What the link reports (any thread). */
@@ -62,13 +63,24 @@ final class CompanyLink {
         return new Companies.Store() {
             @Override public String get(String key) { return prefs.getString(key, null); }
             @Override public void put(String key, String value) { if (value == null) prefs.edit().remove(key).apply(); else prefs.edit().putString(key, value).apply(); }
+            @Override public boolean putNow(Map<String, String> values) { // a Forget's removal: on the disk before its journal ends (B2)
+                SharedPreferences.Editor edit = prefs.edit();
+                for (Map.Entry<String, String> entry : values.entrySet()) {
+                    if (entry.getValue() == null) edit.remove(entry.getKey()); else edit.putString(entry.getKey(), entry.getValue());
+                }
+                return edit.commit();
+            }
         };
     }
 
     /** Starts the company's connection on its own port (an IOException when that stays taken) and its phone-use socket. */
     static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events) throws IOException {
         Context app = context.getApplicationContext();
-        PhoneConnection connection = new PhoneConnection(paired, events::status, new WebRtc(app)); // F25: WebRTC way
+        PhoneConnection.Status status = new PhoneConnection.Status() {
+            @Override public void changed(String text, boolean connected) { events.status(text, connected); }
+            @Override public void log(String line) { android.util.Log.i("AutarkRelay", line); } // F25 p14: why and when a link or channel ended
+        };
+        PhoneConnection connection = new PhoneConnection(paired, status, new WebRtc(app)); // F25: WebRTC way
         connection.onLinked(events::linked);
         connection.onEnrolled(next -> events.enrolled(company, next));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
@@ -94,6 +106,22 @@ final class CompanyLink {
         closer.start();
     }
 
+    /** task_7h78g0xj (Konrad 1.12.2026): "Forget this phone" asks the device the link is on to remove this phone's row
+     *  (phone.forget over the link – UseLink on PageLink, identity-sync P8; a device ends only the caller's own row, and it
+     *  answers before that ends the link) on a thread of its own – network never on the main thread; `done` hears true once
+     *  the device confirmed, false when it refused, was not reached or not within `ms`. */
+    void forgetOnPc(long ms, java.util.function.Consumer<Boolean> done) {
+        Thread asker = new Thread(() -> {
+            boolean revoked = false;
+            try { revoked = use.forgetHere(ms); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+            catch (RuntimeException error) { android.util.Log.w("Autark", "forget on the PC failed: " + error.getClass().getName()); }
+            done.accept(revoked);
+        }, "autark-forget");
+        asker.setDaemon(true);
+        asker.start();
+    }
+
     /** The page's PC refused its token: the page goes to the next PC of the company that has not refused in this link. */
     void refused() { connection.refused(); }
 
@@ -114,4 +142,7 @@ final class CompanyLink {
     /** How many of the company's PCs have a channel now, and how many are paired. */
     int online() { return connection.linkedCount(); }
     int total() { return connection.pcs().size(); }
+
+    /** Konrad #1425: when the meeting server's daily limit ends at the latest while it holds, else 0. */
+    long limitUntil() { return connection.limitUntil(); }
 }

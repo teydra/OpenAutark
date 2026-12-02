@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Preflight for the TestFlight workflow (.github/workflows/testflight.yml), run on a cheap Linux runner before any macOS minute.
 
-It asks the App Store Connect API, with the same key the macOS job signs with, what Xcode cannot fix by itself:
+It asks the App Store Connect API, with the key the build is later uploaded with (role Developer is meant to be enough):
   1. the key works (401 = wrong key ID / issuer / file, 403 = role too low or an agreement is not accepted yet),
-  2. the app record for the bundle ID exists (the API cannot create it: that is a step on the website),
-  3. (no device check any more: the release archive is ad hoc signed and App Store profiles need no device; registered
-     devices are only counted and reported),
-  4. which build number comes next (one above the highest CFBundleVersion App Store Connect has for this app).
-It prints the bundle IDs already registered (Xcode registers the missing ones itself) and writes app_id and build_number to
-$GITHUB_OUTPUT. Nothing is created or changed. Only dependency: `cryptography` (ES256 for the token).
+  2. the app record for the bundle ID exists (created once on the website),
+  3. which build number comes next (one above the highest CFBundleVersion App Store Connect has for this app).
+It reads apps and builds only (GET), never certificates, profiles, identifiers or devices, and writes app_id and build_number
+to $GITHUB_OUTPUT. Nothing is created or changed. Only dependency: `cryptography` (ES256 for the token).
 
 Usage: asc_preflight.py --key-file AuthKey_X.p8 --key-id X --issuer-id UUID --bundle-id com.teydralab.autark
                         [--build-number N] [--github-output FILE]
@@ -74,7 +72,7 @@ def explain(error: ApiError) -> str:
         details = error.body[:300]
     hint = {
         401: "the key is not accepted – check ASC_KEY_ID, ASC_ISSUER_ID and that ASC_KEY_P8_BASE64 is the base64 of that key's .p8 file",
-        403: "the key may not do this – it needs the Admin role (cloud signing), and every agreement in App Store Connect "
+        403: "the key may not do this – it needs at least the Developer role, and every agreement in App Store Connect "
              "(Business) must be accepted by the Account Holder",
     }.get(error.status, "App Store Connect answered with an error")
     return f"{hint} ({error}; {details})"
@@ -96,21 +94,6 @@ def preflight(get, bundle_id: str, build_number: str) -> tuple[dict[str, str], l
     else:
         outputs["app_id"] = app["id"]
         notes.append(f"app record: {app['attributes'].get('name')} (Apple ID {app['id']}, SKU {app['attributes'].get('sku')})")
-
-    try:
-        devices = get("/v1/devices", {"filter[platform]": "IOS", "filter[status]": "ENABLED", "limit": "200",
-                                      "fields[devices]": "deviceClass"}).get("data", [])
-        notes.append(f"registered iOS devices: {len(devices)} (not needed: the release archive is ad hoc signed and App Store "
-                     "profiles carry no devices)")
-    except ApiError as error:
-        notes.append("devices could not be listed (not needed): " + explain(error))
-
-    try:
-        ids = get("/v1/bundleIds", {"filter[identifier]": bundle_id, "limit": "200", "fields[bundleIds]": "identifier"}).get("data", [])
-        known = sorted(b["attributes"]["identifier"] for b in ids if b.get("attributes", {}).get("identifier", "").startswith(bundle_id))
-        notes.append("bundle IDs registered: " + (", ".join(known) if known else "none yet (Xcode registers them while archiving)"))
-    except ApiError as error:
-        notes.append("bundle IDs could not be listed: " + explain(error))
 
     if "app_id" in outputs:
         highest = 0

@@ -82,11 +82,11 @@ export class ClaudeKept {
   }
 
   /** One line on the kept process: written as one user message, answered by the next result. */
-  say(ref: string, content: Array<Record<string, unknown>>, emit: (event: EngineEvent) => void, signal: AbortSignal): Promise<KeptLine> {
+  say(ref: string, content: Array<Record<string, unknown>>, emit: (event: EngineEvent) => void, signal: AbortSignal, beforeDispatch?: () => void): Promise<KeptLine> {
     const proc = this.procs.get(ref);
     const parser = new ClaudeStreamParser(emit, this.deps.now);
     if (!proc || proc.dead) return Promise.resolve({ parser, interrupted: false, broken: true });
-    const run = proc.queue.then(() => this.line(proc, parser, content, signal));
+    const run = proc.queue.then(() => this.line(proc, parser, content, signal, beforeDispatch));
     proc.queue = run.catch(() => undefined);
     return run;
   }
@@ -104,9 +104,10 @@ export class ClaudeKept {
     for (const proc of [...this.procs.values()]) if (!accountId || proc.accountId === accountId) this.close(proc.ref);
   }
 
-  private async line(proc: Proc, parser: ClaudeStreamParser, content: Array<Record<string, unknown>>, signal: AbortSignal): Promise<KeptLine> {
+  private async line(proc: Proc, parser: ClaudeStreamParser, content: Array<Record<string, unknown>>, signal: AbortSignal, beforeDispatch?: () => void): Promise<KeptLine> {
     if (proc.dead) return { parser, interrupted: false, broken: true };
     if (signal.aborted) return { parser, interrupted: true, broken: false };
+    beforeDispatch?.();
     const held = proc.idle.hold();
     let interrupted = false;
     let stopTimer: ReturnType<typeof setTimeout> | undefined;

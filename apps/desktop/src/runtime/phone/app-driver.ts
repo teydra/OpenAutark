@@ -51,8 +51,42 @@ export interface AppPhonesDeps {
 }
 
 interface Attached { model?: string; screen?: { width: number; height: number }; ready: boolean; sockets: number }
-/** What a step waiting for its phone keeps: the phone asked (only it may answer) and the run it belongs to. */
-interface Step { deviceId: string; job?: string }
+/**
+ * What a step waiting for its phone keeps: the phone asked (only it may answer), the run it belongs to, how many of that
+ * phone's sockets had ended when it went out (a timeout then names a drop meanwhile) and whether it changes the phone.
+ */
+interface Step { deviceId: string; job?: string; drops: number; acts: boolean }
+
+/** Steps that only read the phone: repeating one changes nothing on it. */
+const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot']);
+
+/** After a step was sent and no answer came (task_cjh2j9p3, 0.3.28): the PC cannot tell whether the phone ran it, so an
+ *  acting step says it may have run and to look before repeating it – a second tap or a second typed text is real. */
+const MAY_HAVE_RUN = 'The step was sent, so it may have run: look at the phone with phone.ui_tree or phone.screenshot before repeating it.';
+
+/** What I read when a step got no answer in `ms` (task_fcse84jh, S9 01.12.2026: the link dropped while the app was in
+ *  front and the screen on, yet the line guessed "closed by the system, or the screen locked"): a socket of that phone
+ *  that ended while the step waited is named as the likely cause; without one, the connection comes first among the guesses.
+ *  `acts` (default): the step changes the phone (tap, type, open …) – it was sent, so it may have run (task_cjh2j9p3). */
+export function phoneLate(ms: number, dropped: boolean, acts = true): string {
+  const s = Math.round(ms / 1000);
+  const why = dropped
+    ? `The phone did not answer within ${s} s: its connection to this PC dropped while the step waited.`
+    : `The phone did not answer within ${s} s: its connection may have dropped, or the system closed the app, or the screen is locked.`;
+  return acts
+    ? `${why} ${MAY_HAVE_RUN} phone.devices shows whether it is connected.`
+    : `${why} phone.devices shows whether it is connected; then I read it again.`;
+}
+
+/** What I read when the phone's last socket ended while a step of it waited (task_cjh2j9p3). */
+export function phoneGone(acts = true): string {
+  return acts
+    ? `The phone went offline before it answered this step. ${MAY_HAVE_RUN} phone.devices shows when it is back.`
+    : 'The phone went offline before it answered this step. phone.devices shows when it is back; then I read it again.';
+}
+
+/** Appended where the PC refuses before anything left for the phone. */
+const NOT_SENT = 'The step was not sent.';
 
 /** Without a phone step of its run for this long (and none waiting), the phone hears 'done' – the AI is thinking or finished (owner 24.11.2026). */
 export const PHONE_IDLE_MS = 15_000;
@@ -68,13 +102,15 @@ export class AppPhones implements PhoneDriver {
   /** Runs that sent a step, and the phones they used: each hears 'done' when its run ends. */
   private readonly jobs = new Map<string, Set<string>>();
   private readonly idle = new Map<string, unknown>();
+  /** How often a socket of each phone ended (task_fcse84jh): a step that sees the count change while it waits names the drop. */
+  private readonly drops = new Map<string, number>();
   private readonly offs: Array<() => void>;
 
   constructor(deps: AppPhonesDeps) {
     this.deps = deps;
     this.steps = pendingCalls<Step>({
       timers: deps.timers ?? realTimers,
-      timeout: (_step, ms) => new WorkforceError('timeout', `The phone did not answer within ${Math.round(ms / 1000)} s (the app may be closed by the system, or the screen locked).`),
+      timeout: (step, ms) => new WorkforceError('timeout', phoneLate(ms, (this.drops.get(step.deviceId) ?? 0) !== step.drops, step.acts)),
       settled: ({ job }) => { if (job) this.idleSoon(job); },
     });
     this.offs = [
@@ -177,13 +213,13 @@ export class AppPhones implements PhoneDriver {
 
   private pick(serial: string | undefined): string {
     if (serial) {
-      if (!this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now.`);
+      if (!this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now. ${NOT_SENT}`);
       return serial;
     }
     const all = this.serials();
     if (all.length === 1) return all[0];
     if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass serial.`);
-    throw new WorkforceError('unavailable', 'No phone is connected through the Autark app right now.');
+    throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now. ${NOT_SENT}`);
   }
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
@@ -193,7 +229,7 @@ export class AppPhones implements PhoneDriver {
       if (step?.job) { this.used(step.job, deviceId); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}) });
     }, {
-      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}) },
+      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, acts: !READS.has(op) },
       deadline: limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
     });
   }
@@ -251,9 +287,10 @@ export class AppPhones implements PhoneDriver {
     if (!event.on) {
       if (!current) return;
       current.sockets--;
+      this.drops.set(event.deviceId, (this.drops.get(event.deviceId) ?? 0) + 1); // a waiting step's timeout names the drop
       if (current.sockets > 0) return;
       this.attached.delete(event.deviceId);
-      this.steps.close(new WorkforceError('unavailable', 'The phone went offline.'), (step) => step.deviceId === event.deviceId);
+      this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId);
       return;
     }
     this.attached.set(event.deviceId, {

@@ -43,7 +43,7 @@ function keyWorld(script: (input: EngineTurnInput) => EngineTurnResult) {
   const engines = { get: () => ({ run: async (input: EngineTurnInput) => { runs.push(input); return script(input); } }) } as unknown as EngineRegistry;
   const catalog = { get: (id: string) => ({ id, model: 'm', efforts: ['low', 'medium'] }) } as never;
   const { info, log } = lines();
-  const runner = createEngineRunner({ engines, router, accounts: h.accounts, catalog, paths: { temp: TEMP.dir }, clock: h.clock, log });
+  const runner = createEngineRunner({ engines, router, accounts: h.accounts, settings: h.settings, catalog, paths: { temp: TEMP.dir }, clock: h.clock, log });
   return { h, runner, runs, routes, info };
 }
 
@@ -81,7 +81,7 @@ test('the chosen decision model cools: it is skipped without a call, and it is t
   h.settings.update({ routing: { decision: 'claude:claude-haiku-5-5' } } as never);
   const runs: EngineTurnInput[] = [];
   const engines = { get: () => ({ run: async (input: EngineTurnInput) => { runs.push(input); return ANSWER; } }) } as unknown as EngineRegistry;
-  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
+  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, settings: h.settings, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
 
   await runner({ purpose: 'decision', system: 'D', prompt: 'P', schema: { type: 'object' } });
   assert.equal(runs.at(-1)?.account.id, 'acc_claude', 'the person\'s choice first');

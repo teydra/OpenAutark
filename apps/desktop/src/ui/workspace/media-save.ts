@@ -1,19 +1,23 @@
-// B-084 (decision 12) MediaView › "Save to phone" / "Download" off the desktop: inside the Android app with its port the
-// bytes (≤ 25 MB) are fetched from this page's own /files route and handed to the app (pwa/phone-download.ts), which
-// writes them to the phone's Downloads; in a plain browser a file of that size goes through a blob: link, so the
-// browser's download list never keeps the device token of the /files URL; otherwise, or when that fails, a same-origin
-// link to the same route with `download=1` (runtime/http/files.ts answers `attachment` with the stored name), which the
-// browser or the app's DownloadListener saves. The desktop's "Save" is files.open with reveal (MediaView), not here.
+// B-084 (decision 12) MediaView › "Save to phone" / "Download" off the desktop: an Android app that can is asked to
+// fetch the file (≤ 25 MB) from this page's own /files route itself, so a lost connection to the PC does not lose it
+// (1.12.2026, pwa/phone-download.ts askPhoneToSave); inside an older app with its port the page fetches the bytes and
+// hands them over, and the app writes them to the phone's Downloads; in a plain browser a file of that size goes through
+// a blob: link, so the browser's download list never keeps the device token of the /files URL; otherwise, or when that
+// fails, a same-origin link to the same route with `download=1` (runtime/http/files.ts answers `attachment` with the
+// stored name), which the browser or the app's DownloadListener saves. The desktop's "Save" is files.open with reveal
+// (MediaView), not here.
 // Owns: that choice and the link. Never: builds a URL for anything but a stored blob (lib/media-stream.ts streamUrl).
 
 import type { FileRef } from '../../shared/model/system.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort } from '../pwa/native-port.ts';
-import { PHONE_DOWNLOAD_MAX, saveToPhone } from '../pwa/phone-download.ts';
+import { PHONE_DOWNLOAD_MAX, askPhoneToSave, saveToPhone } from '../pwa/phone-download.ts';
 
 export interface SaveDeps {
   url(fileId: string): string | null;
+  /** True when the phone app took over: it fetches `url` itself. */
+  askPhone(url: string, file: FileRef): boolean;
   port(): boolean;
   /** False inside the Android app: its WebView saves no blob: download. */
   blobs(): boolean;
@@ -40,6 +44,7 @@ function followLink(url: string, name: string): void {
 
 const PAGE: SaveDeps = {
   url: streamUrl,
+  askPhone: (url, file) => askPhoneToSave(url, file.name, file.mime),
   port: hasNativePort,
   blobs: () => !isAndroidApp(),
   fetchBlob: async (url) => {
@@ -60,6 +65,7 @@ const PAGE: SaveDeps = {
 export async function saveFile(file: FileRef, deps: SaveDeps = PAGE): Promise<'phone' | 'link'> {
   const url = deps.url(file.id);
   if (!url) throw new Error("This file can't be saved here.");
+  if (file.size <= PHONE_DOWNLOAD_MAX && deps.askPhone(url, file)) return 'phone';
   if (file.size <= PHONE_DOWNLOAD_MAX && (deps.port() || deps.blobs())) {
     const blob = await deps.fetchBlob(url);
     if (deps.port() && await deps.toPhone(blob, file.name)) return 'phone';

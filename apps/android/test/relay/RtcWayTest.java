@@ -29,6 +29,7 @@ public final class RtcWayTest {
         whole();
         noes();
         silentAndUnoffered();
+        slowPc();
         badOffers();
         timeout();
         pcEnds();
@@ -81,7 +82,7 @@ public final class RtcWayTest {
         check("o".equals(rig.pcB.next(null).get("t")), "and the phone's reach the PC over B");
         check(rig.wireA.plainFree(), "still nothing in the clear on A");
         rig.way.close("moved");
-        check("end".equals(rig.pcA.next("end").get("op")) && answer.peer.closed && b.isClosed(), "the connection ends it: end on A, peer and B closed");
+        check("end".equals(rig.pcA.next("end").get("op")) && peerClosed(answer.peer) && b.isClosed(), "the connection ends it: end on A, peer and B closed");
         Over over = rig.owner.over();
         check(over.outcome.equals("moved") && over.wasReady, "over: moved, after it carried");
         check(LOG.stream().anyMatch((line) -> line.startsWith("rtc ok") && line.contains("local=host remote=srflx") && line.contains("net=wifi")), "the ok line names types and the network (" + LOG + ")");
@@ -95,6 +96,20 @@ public final class RtcWayTest {
             Over over = rig.owner.over();
             check(over.outcome.equals(why.equals("whatever") ? "no" : why) && !over.wasReady && rig.engine.calls == 0, "no " + why + ": over, libwebrtc never asked");
         }
+    }
+
+    /** 29.11.2026: a PC that hangs for seconds under load still gets its offer through (production deadline, real time). */
+    private static void slowPc() throws Exception {
+        check(RtcWay.HELLO_MS >= 10_000, "hello waits at least 10 s (" + RtcWay.HELLO_MS + " ms)");
+        Rig.Wired wired = Rig.wire(false);
+        Rig rig = new Rig(false);
+        wired.way = RtcWay.start(wired.channel, rig.engine, PHONE_SEED, "dev_phone", PC_PUB, rig.owner);
+        wired.pc.next("hello");
+        Thread.sleep(7_000);
+        wired.pc.send(Json.map("t", "rtc", "v", 1, "op", "offer", "id", "slow1", "sdp", OFFER_SDP, "ice", Collections.emptyList()));
+        Answer answer = rig.engine.next();
+        check(answer != null && !wired.way.over(), "an offer after 7 s of silence is taken (not 'old')");
+        wired.way.close("closed");
     }
 
     private static void silentAndUnoffered() throws Exception {
@@ -123,7 +138,7 @@ public final class RtcWayTest {
         fat.offer(Collections.emptyList());
         Answer answer = fat.engine.next();
         check(answer.stun.isEmpty(), "an empty ice list: libwebrtc gets no server");
-        check("failed".equals(fat.pcA.next("end").get("why")) && answer.peer.closed, "our own answer past 16 KiB never goes out: end failed, peer closed");
+        check("failed".equals(fat.pcA.next("end").get("why")) && peerClosed(answer.peer), "our own answer past 16 KiB never goes out: end failed, peer closed");
     }
 
     private static void timeout() throws Exception {
@@ -133,7 +148,7 @@ public final class RtcWayTest {
         Answer answer = rig.engine.next();
         rig.pcA.next("answer");
         Map<String, Object> end = rig.pcA.next("end");
-        check("timeout".equals(end.get("why")) && rig.owner.over().outcome.equals("timeout") && answer.peer.closed, "no ready within the try's time: end timeout, peer closed");
+        check("timeout".equals(end.get("why")) && rig.owner.over().outcome.equals("timeout") && peerClosed(answer.peer), "no ready within the try's time: end timeout, peer closed");
     }
 
     private static void pcEnds() throws Exception {
@@ -146,7 +161,7 @@ public final class RtcWayTest {
             rig.pcA.send(Json.map("t", "rtc", "v", 1, "op", "end", "id", "someone-else", "why", "failed"));
             rig.pcA.send(Json.map("t", "rtc", "v", 1, "op", "end", "id", id, "why", why));
             Over over = rig.owner.over();
-            check(over.outcome.equals(why.equals("odd") ? "failed" : why) && answer.peer.closed, "the PC's end " + why + " (another id ignored)");
+            check(over.outcome.equals(why.equals("odd") ? "failed" : why) && peerClosed(answer.peer), "the PC's end " + why + " (another id ignored)");
             check(rig.pcA.quiet("end"), "no end back to the PC that ended it");
         }
     }
@@ -158,7 +173,7 @@ public final class RtcWayTest {
         Answer a1 = failed.engine.next();
         failed.pcA.next("answer");
         a1.events.ice("failed");
-        check("failed".equals(failed.pcA.next("end").get("why")) && a1.peer.closed, "ICE failed: end failed");
+        check("failed".equals(failed.pcA.next("end").get("why")) && peerClosed(a1.peer), "ICE failed: end failed");
         Rig away = new Rig();
         away.pcA.next("hello");
         away.offer(Collections.emptyList());
@@ -263,7 +278,13 @@ public final class RtcWayTest {
         Answer second = rig.engine.next();
         rig.pcA.next("answer");
         page.stop();
-        check("p2".equals(rig.pcA.next("end").get("id")) && second.peer.closed, "stop() ends it: the PC hears end, the peer closes");
+        check("p2".equals(rig.pcA.next("end").get("id")) && peerClosed(second.peer), "stop() ends it: the PC hears end, the peer closes");
+    }
+
+    /** The way says end on A first and closes libwebrtc's peer right after: under load the test sees end before the close. */
+    private static boolean peerClosed(FakePeer peer) throws InterruptedException {
+        for (int i = 0; i < 200 && !peer.closed; i++) Thread.sleep(10);
+        return peer.closed;
     }
 
     private static void check(boolean condition, String what) {

@@ -129,7 +129,7 @@ export function setup(options: { decisions?: DecisionService; secrets?: Record<s
   // agent work on Claude Code while its plan login is on, shared/model/model-guide.ts effectiveWorkPlan – is tested
   // in routing/model-choice.test.ts).
   const defaults = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-  let settings: Settings = { ...defaults, routing: { ...defaults.routing, work: NO_PLAN_HERE } };
+  let settings: Settings = { ...defaults, routing: { ...defaults.routing, work: NO_PLAN_HERE, allowPaidFallback: true /* legacy fake-provider tests explicitly consent */ } };
   const settingsService = {
     get: () => settings,
     update(patch: SettingsPatch) {
@@ -200,8 +200,9 @@ export function setup(options: { decisions?: DecisionService; secrets?: Record<s
 /** Two plan accounts with two models each (the common "Codex + Claude Code" setup). */
 export async function standardSetup(options: Parameters<typeof setup>[0] = {}) {
   const h = setup(options);
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
-  h.accounts.upsert(account('acc_claude', 'claude'), false);
+  // Standard plans report remaining quota; lock tests that exercise unknown quota provide their own accounts.
+  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
+  h.accounts.upsert(account('acc_claude', 'claude', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.engine('codex').lists.set('codex', [
     { model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium', vision: true },
     { model: 'gpt-6-luna', name: 'gpt-6-luna', efforts: ['none', 'low', 'medium', 'high'], vision: false },

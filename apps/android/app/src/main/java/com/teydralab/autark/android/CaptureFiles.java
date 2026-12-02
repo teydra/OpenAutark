@@ -41,6 +41,12 @@ public final class CaptureFiles extends ContentProvider {
     /** The file behind one of my addresses (the bubble's photo reads what the camera app wrote), or null. */
     public static File fileOf(Context context, Uri uri) { return file(context, uri); }
 
+    /** task_7h78g0xj: "Forget this phone" – every capture goes now (they were taken for the company on screen, the one forgotten). */
+    static void clear(Context context) {
+        File[] files = dir(context).listFiles();
+        if (files != null) for (File file : files) file.delete();
+    }
+
     private static File dir(Context context) { return new File(context.getCacheDir(), "capture"); }
 
     /** The file behind one of my addresses, or null for anything else. */

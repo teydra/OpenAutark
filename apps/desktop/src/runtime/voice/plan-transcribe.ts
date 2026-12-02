@@ -33,6 +33,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { defaultHome } from '../accounts/cli-homes.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { endpointHeard, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
 
 export const PLAN_TRANSCRIBE_URL = 'https://chatgpt.com/backend-api/transcribe';
@@ -125,6 +126,8 @@ export const planTranscribe: PlanTranscription = async (s, ref, language, fetchF
       return await endpointHeard({
         url: PLAN_TRANSCRIBE_URL, key: login.token, ...(login.accountId ? { headers: { 'ChatGPT-Account-Id': login.accountId } } : {}),
         ...(language ? { language } : {}), dictation: true, fetch: fetchUsed, timeoutMs: PLAN_TRANSCRIBE_MS,
+        // 30.11.2026: the cost lock without the Codex readings – this is no Codex turn, a used-up window costs it nothing (above)
+        before: () => assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'dictation', { now: Date.now() }),
       }, upload);
     } catch (error) {
       const rejected = error instanceof WorkforceError && error.details?.status === 401;

@@ -6,6 +6,9 @@
 // Any non-empty answer counts. A failure says what it says about the account through accounts/failure.ts
 // like an agent turn's (cooling, needs_login with the one sign-in to-do, error), so the account's state
 // follows; the answer names the reason in plain words (missing, signed_out, plan, limit, error).
+// 30.11.2026 (feedback 3EF84743, accounts/paid-lock.ts): a turn that costs money while paid use is off runs only with the
+// person's yes for exactly this test (allowPaid, kept nowhere); without it the account is only checked for free – its
+// models listed, no turn, no retry.
 // Owns: the model pick for this check, the one turn and its mapping to AccountTry.
 // Never: routing (no policy, setting or catalog outcome changes, no failover to another account),
 // tools, sessions, or the account's e-mail or plan details in a message.
@@ -23,6 +26,7 @@ import { PROVIDER_LABELS } from './service-shape.ts';
 import { HELPER_DIR } from '../decision/engine-runner.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { accountPaidError, paidCause, paidOffText, paidSince, type PaidCause } from './paid-lock.ts';
 
 export const TRY_SYSTEM = 'I am a connection check.';
 export const TRY_INPUT = 'Reply with the single word OK.';
@@ -85,8 +89,16 @@ export async function pickTarget(deps: Pick<TryDeps, 'catalog' | 'engines'>, acc
   return { id: `${account.provider}:${pick.model.model}`, model: pick.model.model, engine, effort: lightEffort(pick.model.efforts, pick.model.defaultEffort) };
 }
 
-/** Runs the check turn on account `id`; never throws for the account's own failures. */
-export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry> {
+/** The check without a turn, for one that would cost money: the account's models are listed, which providers do not bill. */
+async function freeCheck(deps: Pick<TryDeps, 'engines'>, account: Account, label: string, engine: EngineId): Promise<AccountTry> {
+  const found = await deps.engines.get(engine).listModels(account).then(
+    (models) => `Checked for free: ${models.length} models listed.`,
+    (error: unknown) => `The free check failed: ${firstLine(error instanceof Error ? error.message : undefined) || 'no model list'}.`);
+  return fail('paid', `${paidOffText(`a test turn on ${label} costs money, so none ran`)}. ${found} For this one test call accounts.try with allowPaid: true.`);
+}
+
+/** Runs the check turn on account `id`; never throws for the account's own failures. `allowPaid`: the person's yes for this one. */
+export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid?: boolean } = {}): Promise<AccountTry> {
   const account = deps.accounts.get(id);
   if (!account) return fail('error', 'This account does not exist.');
   if (!account.enabled || account.state === 'disabled') return fail('error', 'This account is switched off.');
@@ -96,30 +108,46 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
   const target = await pickTarget(deps, account);
   if (!target) return fail('error', `No model of ${label} is known yet – try again in a moment.`);
   const timeoutMs = deps.timeoutMs ?? TRY_TIMEOUT_MS;
-  const signal = AbortSignal.timeout(timeoutMs);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  // The cost lock, with the setting and the account's reading as they are now; a reading during the turn that shows paid
+  // extra usage cuts it.
+  const now = () => deps.accounts.get(account.id) ?? account;
+  const costs = () => consent.allowPaid !== true && paidCause(now(), deps.clock.now(), target.model) !== undefined;
+  const beforeDispatch = () => {
+    const cause = consent.allowPaid === true ? undefined : paidCause(now(), deps.clock.now(), target.model);
+    if (cause) throw accountPaidError(now(), cause, 'test turn', { now: deps.clock.now(), model: target.model });
+  };
+  const cut = new AbortController();
+  let overPaid: PaidCause | undefined;
+  const signal = AbortSignal.any([timeout, cut.signal]);
   const onEvent = (event: EngineEvent) => {
     if (event.type !== 'limits') return;
+    if (consent.allowPaid !== true) overPaid ??= paidSince(undefined, now(), event.limits, { now: deps.clock.now(), model: target.model });
     try { deps.accounts.updateLimits(account.id, event.limits); } catch { /* bookkeeping only */ }
+    if (overPaid) cut.abort();
   };
   const started = deps.clock.now();
   let result: EngineTurnResult;
   try {
     const cwd = path.join(deps.paths.temp, HELPER_DIR);
     await (deps.mkdir ?? ((dir: string) => mkdir(dir, { recursive: true, mode: 0o700 }).then(() => undefined)))(cwd); // temp is scratch: the folder may be gone
+    if (costs()) return await freeCheck(deps, account, label, target.engine); // right before the turn
     result = await deps.engines.get(target.engine).run({
       runId: newId('run', deps.clock.now()), agentId: SYSTEM_ID, account, model: target.model, effort: target.effort,
       system: { stable: TRY_SYSTEM, volatile: '' }, input: [{ type: 'text', text: TRY_INPUT }],
       tools: [], callTool: async () => ({ content: [{ type: 'text', text: 'No tools in this call.' }], isError: true }),
-      cwd, readOnly: true, onEvent, signal,
+      cwd, readOnly: true, onEvent, beforeDispatch, signal,
     });
   } catch (error) {
     // An engine that throws instead of answering: its own words when they are user-safe.
     const data = error instanceof WorkforceError ? error.toData() : undefined;
     result = { text: '', stop: 'error', error: data ?? { code: 'internal', message: 'The test turn could not start.' } };
   }
+  if (result.error?.details?.reason === 'paid_fallback_off') return freeCheck(deps, account, label, target.engine);
   const ms = Math.max(0, deps.clock.now() - started);
+  if (overPaid) return fail('paid', accountPaidError(now(), overPaid, 'test turn', { now: deps.clock.now(), model: target.model }).message);
   if (result.stop === 'done' && result.text.trim()) return { ok: true, ms, model: target.id };
-  if (signal.aborted) return fail('error', `${label} did not answer within ${Math.max(1, Math.round(timeoutMs / 1000))} s – try again in a moment.`);
+  if (timeout.aborted) return fail('error', `${label} did not answer within ${Math.max(1, Math.round(timeoutMs / 1000))} s – try again in a moment.`);
   if (result.stop === 'done') return fail('error', `${label} answered with nothing – try again in a moment.`);
   return explain(deps, account, label, target.model, result);
 }

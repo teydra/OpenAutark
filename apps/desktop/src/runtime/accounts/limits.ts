@@ -103,10 +103,15 @@ export function normalizeClaudeUsage(value: unknown, now: number): { limits?: Ac
   return { limits: windows.length ? { windows, readAt: now } : undefined, plan };
 }
 
+/** 30.11.2026: how long a report of extra usage holds when the event names no reset (the shortest plan window). */
+const OVERAGE_HOLD_MS = 5 * 3_600_000;
+
 /**
  * Claude stream-json `rate_limit_event` (shape not officially documented):
- * `{type:'rate_limit_event', rate_limit_info:{status:'allowed'|'allowed_warning'|'rejected', resetsAt (unix s), utilization?, rateLimitType?}}`.
- * Utilization units are disputed (0..1 or 0..100); values ≤ 1 are treated as fractions.
+ * `{type:'rate_limit_event', rate_limit_info:{status:'allowed'|'allowed_warning'|'rejected', resetsAt (unix s), utilization?, rateLimitType?,
+ * isUsingOverage?, overageInUse?}}`. Utilization units are disputed (0..1 or 0..100); values ≤ 1 are treated as fractions.
+ * 30.11.2026 (feedback 3EF84743): isUsingOverage (Claude Code's own schema: the plan's window is rejected and extra usage
+ * serves) or overageInUse puts `overageUntil` on the reading – calls cost money now, also under a window name unknown here.
  */
 export function parseClaudeRateLimitEvent(value: unknown, now: number): { rejected: boolean; resetsAt?: number; limits?: AccountLimits } {
   const info = isRecord(value) && isRecord(value.rate_limit_info) ? value.rate_limit_info : undefined;
@@ -127,6 +132,9 @@ export function parseClaudeRateLimitEvent(value: unknown, now: number): { reject
       const used = rejected ? 100 : Math.min(scaled, 99);
       limits = { windows: [{ name: windowName(minutes, known?.[2]), windowMinutes: minutes, usedPercent: used, resetsAt }], readAt: now, partial: true };
     }
+  }
+  if (info.isUsingOverage === true || info.overageInUse === true) {
+    limits = { ...(limits ?? { windows: [], readAt: now, partial: true }), overageUntil: resetsAt !== undefined && resetsAt > now ? resetsAt : now + OVERAGE_HOLD_MS };
   }
   return { rejected, resetsAt, limits };
 }
@@ -161,7 +169,9 @@ export function mergeLimits(previous: AccountLimits | undefined, next: AccountLi
   const byName = new Map(previous.windows.filter((w) => !whole || windowScope(w.name)).map((w) => [w.name, w]));
   for (const w of next.windows) byName.set(w.name, w);
   const resets = mergeResets(previous.resets, next);
-  return { windows: [...byName.values()], readAt: next.readAt, ...(resets ? { resets } : {}) };
+  // 30.11.2026: a report of extra usage outlives later one-window readings until its time; a whole reading replaces it.
+  const overageUntil = next.overageUntil ?? (partial && (previous.overageUntil ?? 0) > next.readAt ? previous.overageUntil : undefined);
+  return { windows: [...byName.values()], readAt: next.readAt, ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
 }
 
 /** The unnamed weekly window (never a 5h/session window). */

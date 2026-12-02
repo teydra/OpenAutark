@@ -18,11 +18,15 @@ settings:
     # DEVELOPMENT_TEAM (secret APPLE_TEAM_ID) on the command line; the Simulator builds set CODE_SIGNING_ALLOWED=NO and need none.
     CODE_SIGN_STYLE: Automatic
   configs:
+    # The Push environment the app claims (App.entitlements): the App Store profile of the Release build allows "production" only.
+    Debug:
+      AUTARK_APS_ENVIRONMENT: development
     # The App Store build (archive = Release; Debug stays for the Simulator tests and the E2E run) does not fetch its interface:
     # Autark/Core/UiUpdate.swift has no key and no address under APP_STORE, so no ui.json is ever asked for and no download of an
     # older build is read (App Review Guideline 2.5.2; Konrad 28.11.2026). Tools/verify-archive.sh proves it in the archive.
     Release:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: APP_STORE
+      AUTARK_APS_ENVIRONMENT: production
 targets:
   # The platform-independent core (relay, pairing, peer channel, local entrance): one framework, shared by the app and the tests.
   AutarkCore:
@@ -61,8 +65,8 @@ targets:
         com.apple.security.application-groups:
           - group.com.teydralab.autark
         # Push capability on the App ID, so the first signed build can already receive APNs once AutarkPushEnabled is on.
-        # Xcode writes "production" into the App Store export by itself. Ignored by the unsigned Simulator build.
-        aps-environment: development
+        # Manual signing takes the value as it stands, so it follows the configuration. Ignored by the unsigned Simulator build.
+        aps-environment: $(AUTARK_APS_ENVIRONMENT)
     info:
       path: Autark/Info.plist
       properties:

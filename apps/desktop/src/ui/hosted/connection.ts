@@ -27,6 +27,7 @@
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
+import { relayLimitEnds } from '../../shared/model/relay.ts';
 import { b64url, fromB64url, same, type Bytes } from '../../shared/bytes.ts';
 import { dial, fingerprint, FRAMES_PROTOCOL, signerOf, type SecureChannel, type Signer } from '../../shared/link/index.ts';
 import { takeGrant, type Membership } from './company.ts';
@@ -133,6 +134,16 @@ export class Connection {
 
   /** F25: how the last try or way ended (for the tests and a status line; never an address). */
   lastRtc: string | undefined;
+
+  /** When the meeting server last said its daily tunnel budget is used up (relay.ts RelayEvents.limit). */
+  private limitSeenAt: number | undefined;
+
+  /** Konrad #1425: while the server's daily limit holds, when it is whole again at the latest (ms; ui/pwa/hosted.ts `limit`). */
+  get limitUntil(): number | undefined {
+    if (this.limitSeenAt === undefined) return undefined;
+    const until = relayLimitEnds(this.limitSeenAt);
+    return until > (this.options.now ?? Date.now)() ? until : undefined;
+  }
 
   /** The PC the channel goes to now. */
   get pc(): string | undefined { return this.channel ? this.pcFp : undefined; }
@@ -264,6 +275,7 @@ export class Connection {
           events: {
             presence: (_fp, online) => { if (online && relay === this.relay) this.kick(); },
             down: () => { if (relay === this.relay) { this.relay = undefined; this.schedule(); } },
+            limit: (at) => { this.limitSeenAt = at ?? undefined; }, // kept across links: a new link learns it again on its first open
           },
         });
         this.relay = relay;

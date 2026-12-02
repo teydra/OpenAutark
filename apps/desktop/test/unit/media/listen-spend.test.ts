@@ -13,6 +13,7 @@ import { account, call, listenSetup, listenTool, model, textOf } from './listen-
 
 const QUESTION = { question: 'What happens in the recording?' };
 const paidListener = {
+  allowPaid: true, // These tests exercise booking and interruption of a fake paid provider.
   accounts: (base: string) => [account('acc_or', 'openrouter', 'api_key', base)],
   models: () => [model('openrouter:google/gemini-3.8-flash', 'acc_or', { tier: 'small' })],
 };
@@ -77,7 +78,13 @@ test('media.listen: a paid listen stopped mid-call is unknown, and booked when t
       const running = new Promise<void>((resolve) => { started = resolve; });
       const stop = new AbortController();
       const pending = call({ fileId: song.id, ...QUESTION }, t.ctx('ag_ada', stop.signal));
-      await running;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([running, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Fake paid engine did not start')), 5000); })]);
+      } catch (error) {
+        stop.abort();
+        throw error;
+      } finally { if (timer) clearTimeout(timer); }
       stop.abort();
       const { out } = await pending;
       const bookedBefore = t.spends.length;
@@ -101,6 +108,7 @@ test('media.listen: a paid listen stopped mid-call is unknown, and booked when t
 
 test('media.listen: with several pay-per-use providers the call names them all and no single target', async () => {
   const t = await listenSetup({
+    allowPaid: true, // Fake providers: exercise multi-provider spend reporting.
     accounts: (base) => [account('acc_or', 'openrouter', 'api_key', base), account('acc_oai', 'openai', 'api_key', base)],
     models: () => [model('openrouter:google/gemini-3.8-flash', 'acc_or', { tier: 'small' }), model('openai:gpt-4o-audio-preview', 'acc_oai', { tier: 'strong', relCost: 0.4 })],
   });

@@ -212,6 +212,7 @@ test('the right phone: offer and answer inside its tunnel, the handshake again o
     return way;
   });
   assert.deepEqual(way.offer.ice, [], 'the offer names exactly the STUN list of the settings: none here');
+  assert.equal(way.offer.repeat, true, 'the offer says the phone may send its hello on B again (Chromium can drop the first)');
   assert.equal(way.ready?.id, way.offer.id, 'ready on B names the try');
   assert.equal(connections(), 1, 'exactly the one stream reached the runtime port');
 

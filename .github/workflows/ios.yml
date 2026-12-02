@@ -204,5 +204,5 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
-  # Signing and TestFlight: not here. .github/workflows/testflight.yml archives, signs (automatic, App Store Connect API key,
-  # cloud-managed distribution certificate) and uploads; it runs only when started by hand. Steps and secrets: apps/ios/SIGNING.md.
+  # Signing and TestFlight: not here. .github/workflows/testflight.yml signs manually with an existing certificate and the three
+  # App Store profiles, changes nothing at Apple and uploads; it runs only when started by hand. Steps and secrets: apps/ios/SIGNING.md.

@@ -66,6 +66,7 @@ import type { SpanMark } from '../../shared/voice/marks.ts';
 import { markAt } from './composer/draft-marks.ts';
 import { MarkLayer } from './composer/MarkLayer.tsx';
 import { MarkMenu } from './composer/MarkMenu.tsx';
+import { requestClipPicture } from '../pwa/clip-picture.ts';
 
 /** Preview only this take: another chat can start recording before the last piece comes back. */
 function dictationPreview(chatId: string): (() => string) | undefined {
@@ -166,6 +167,13 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
       return;
     }
     void pickFiles({ multiple: true, ...(images ? { accept: 'image/*,video/*' } : {}) }).then(addFiles);
+  };
+
+  // task_zz5dc291: Plus › Paste picture from clipboard (the Android app reads its clipboard at the tap) attaches like a photo.
+  const pasteClipPicture = async () => {
+    const got = await requestClipPicture();
+    if (typeof got === 'string') pushToast({ title: got, tone: 'info' }, 5000);
+    else void addFiles([got]);
   };
 
   // The whole draft goes out – files, secrets, reply – also at another level (composer/send.ts).
@@ -329,6 +337,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
           <PlusMenu chat={chat} actions={{
             pickFiles: () => void pickAttachments(false),
             pickImages: () => void pickAttachments(true),
+            pastePicture: () => void pasteClipPicture(),
             secret: secrets.length < 20 ? () => setSecretOpen(true) : undefined,
             makeTask: () => void makeTask(),
             ...record.actions,

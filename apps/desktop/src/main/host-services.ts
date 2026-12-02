@@ -27,6 +27,11 @@ import type { SideBrowserCall, SideBrowserResult } from '../shared/model/side-br
 export interface SafeStorageLike {
   isAsyncEncryptionAvailable(): Promise<boolean>;
   getSelectedStorageBackend?(): string;
+  /**
+   * Linux only (task_e0x770nd, 29.11.2026): whether the OS keyring gave a key. Without a Secret Service the async encryptor still
+   * answers true and encrypts with Chromium's fixed key ('v10', measured with Electron 45.4.1), so this is the keyring check there.
+   */
+  isEncryptionAvailable?(): boolean;
   encryptStringAsync(plain: string): Promise<Uint8Array>;
   decryptStringAsync(cipher: Buffer): Promise<{ result: string }>;
 }
@@ -76,6 +81,8 @@ export interface HostServicesDeps extends TimerHooks {
   install?(installer: string): Promise<void>;
   /** 19.11.2026: this PC's Update button pressed from another of the owner's PCs (updates-wiring.ts updateNow): its updater's verdict (E4). */
   update?(): Promise<HostOps['app.update']['result']>;
+  /** Default process.platform (tests set it). */
+  platform?: NodeJS.Platform;
 }
 
 /** The runtime waits up to 10 min for `notify`; answer "not clicked" before that. */
@@ -179,9 +186,16 @@ export class HostServices {
     } catch { return 'Secure storage is not available on this system.'; }
     let backend: string | undefined;
     try { backend = this.deps.safeStorage.getSelectedStorageBackend?.(); } catch { backend = undefined; }
+    const linux = (this.deps.platform ?? process.platform) === 'linux';
+    const noKeyring = 'No system keyring is available, so secrets cannot be stored safely.';
     // Linux without a verifiable keyring: never accept Chromium's fixed-key fallback.
-    if (backend === 'basic_text' || (process.platform === 'linux' && (!backend || backend === 'unknown'))) {
-      return 'No system keyring is available, so secrets cannot be stored safely.';
+    if (backend === 'basic_text' || (linux && (!backend || backend === 'unknown'))) return noKeyring;
+    // task_e0x770nd: without D-Bus the backend still names gnome_libsecret and the async encryptor falls back to the fixed key;
+    // only the synchronous check sees the missing keyring. Linux only – on macOS it would read the Keychain a second time.
+    if (linux) {
+      let keyring = false;
+      try { keyring = this.deps.safeStorage.isEncryptionAvailable?.() === true; } catch { keyring = false; }
+      if (!keyring) return noKeyring;
     }
     return undefined;
   }

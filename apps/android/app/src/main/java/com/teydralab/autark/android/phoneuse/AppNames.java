@@ -43,12 +43,15 @@ final class AppNames {
     /**
      * What I read when Android was asked to start `pkg` but it did not come to the front within `ms` (27.11.2026: an open
      * said "opened" while the app never showed): which app is in front instead, and the way on – never "opened".
+     * `screenshots`: this phone takes them through the app (Android 11+); on Android 10 phone.screenshot answers "need
+     * Android 11 or newer", so the way to look is phone.ui_tree (task_244tjyzf, S9 SM-G960U).
      */
-    static String notInFront(String shown, String pkg, String front, long ms) {
+    static String notInFront(String shown, String pkg, String front, long ms, boolean screenshots) {
         String name = shown == null || shown.trim().isEmpty() ? pkg : shown.trim() + " (" + pkg + ")";
         String instead = front == null || front.isEmpty() ? "no readable app is in front" : front + " is in front";
+        String look = screenshots ? "phone.screenshot shows the screen" : "phone.ui_tree reads the screen";
         return "Android was asked to start " + name + ", but it did not come to the front within " + (ms / 1000) + " s – " + instead
-                + ". phone.screenshot shows the screen; phone.key home, then phone.open again starts it fresh.";
+                + ". " + look + "; phone.key home, then phone.open again starts it fresh.";
     }
 
     /** The apps of that name; else those whose name starts with it; else those whose name contains it. */

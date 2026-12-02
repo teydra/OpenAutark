@@ -1,0 +1,108 @@
+// Owns: what "Forget this phone" still owes on this phone when the screen that started it is gone or the process ended
+// (task_7h78g0xj, Konrad 1.12.2026: the phone forgets locally even when no PC answers): the company whose Forget began and
+// its origin (a Forget that did not end finishes at the next start), the origins whose page storage – localStorage,
+// sessionStorage, Cache Storage, which WebStorage.deleteOrigin leaves – is not proven empty yet (wiped at the next start),
+// and what the person still has to hear (the PC did not confirm; the deletion is not proven).
+// Never: depends on Android, deletes anything itself, or hands out an origin a paired company still uses.
+package com.teydralab.autark.android;
+
+import com.teydralab.autark.android.relay.Json;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
+final class ForgetJournal {
+    static final String COMPANY = "forget.company";
+    static final String ORIGIN = "forget.origin";
+    static final String WIPE = "forget.wipe";
+    static final String NOTE = "forget.note";
+    /** The person still has to hear: the PC did not confirm the sign-out. */
+    static final String NOTE_PC = "pc";
+    /** The person still has to hear: the company's page storage on this phone is not proven empty. */
+    static final String NOTE_WIPE = "wipe";
+
+    private final Companies.Store store;
+
+    /** The app hands a store that writes at once (SharedPreferences.commit): a process may end right after a step. */
+    ForgetJournal(Companies.Store store) { this.store = store; }
+
+    /** The person confirmed: from now on the company is forgotten, also when the screen or the process goes before the end. */
+    void begin(String company, String origin) {
+        addWipe(origin); // first: an origin is never left unlisted while its company is already gone
+        store.put(ORIGIN, origin);
+        store.put(COMPANY, company);
+    }
+
+    /** The company of a Forget that began and did not end (the process ended between), else null. */
+    String leftover() { return store.get(COMPANY); }
+
+    /** That Forget's origin, or null. */
+    String leftoverOrigin() { return store.get(ORIGIN); }
+
+    /** The pairing is gone here: `revoked` the PC confirmed, `wiped` the page storage was proven empty (else it stays listed). */
+    void ended(String company, String origin, boolean revoked, boolean wiped) {
+        if (company != null && company.equals(store.get(COMPANY))) { store.put(COMPANY, null); store.put(ORIGIN, null); }
+        if (wiped) wiped(origin);
+        if (!revoked) note(NOTE_PC);
+        if (!wiped) note(NOTE_WIPE);
+    }
+
+    /** Every origin whose page storage is still to be wiped. */
+    List<String> wipes() {
+        List<String> out = new ArrayList<>();
+        Object saved = parse(store.get(WIPE));
+        if (saved instanceof List) for (Object item : (List<?>) saved) if (item instanceof String && !out.contains(item)) out.add((String) item);
+        return out;
+    }
+
+    /**
+     * The origins to wipe now: not `running` (a Forget of this process still works on it), and never one that `live` (the
+     * origins of the companies still paired) holds – that one leaves the list unwiped, its company's data stays (ports are
+     * never reused, so only a hand-edited list gets there).
+     */
+    List<String> due(Collection<String> live, String running) {
+        List<String> out = new ArrayList<>();
+        for (String origin : wipes()) {
+            if (origin.equals(running)) continue;
+            if (live.contains(origin)) { wiped(origin); continue; }
+            out.add(origin);
+        }
+        return out;
+    }
+
+    /** The page storage of `origin` was proven empty. */
+    void wiped(String origin) {
+        List<String> left = wipes();
+        if (!left.remove(origin)) return;
+        store.put(WIPE, left.isEmpty() ? null : Json.write(left));
+    }
+
+    /** A wipe at a start did not succeed either: the person hears it again. */
+    void unproven() { note(NOTE_WIPE); }
+
+    /** What the person still has to hear (NOTE_PC, NOTE_WIPE, comma-separated), once; null when nothing. */
+    String takeNote() {
+        String note = store.get(NOTE);
+        if (note != null) store.put(NOTE, null);
+        return note;
+    }
+
+    private void note(String what) {
+        String note = store.get(NOTE);
+        if (note == null || note.isEmpty()) store.put(NOTE, what);
+        else if (!(',' + note + ',').contains(',' + what + ',')) store.put(NOTE, note + ',' + what);
+    }
+
+    private void addWipe(String origin) {
+        if (origin == null || origin.isEmpty()) return;
+        List<String> left = wipes();
+        if (left.contains(origin)) return;
+        left.add(origin);
+        store.put(WIPE, Json.write(left));
+    }
+
+    private static Object parse(String text) {
+        if (text == null) return null;
+        try { return Json.parse(text); } catch (IllegalArgumentException error) { return null; }
+    }
+}

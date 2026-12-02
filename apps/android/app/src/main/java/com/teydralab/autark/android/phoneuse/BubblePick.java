@@ -35,6 +35,7 @@ import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
+import com.teydralab.autark.android.ClipPicture;
 import com.teydralab.autark.android.CaptureFiles;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -73,23 +74,28 @@ public final class BubblePick extends Activity {
     private static final long KEEP_MS = 3L * 24 * 60 * 60_000;
     private static final int CAMERA = 61, FILES = 62, ASK = 63;
     private static Done waiting;
-    private static boolean wantPhoto;
+    private enum Action { CAMERA, FILES, CLIPBOARD }
+    private static Action wanted;
     private static int thumbPx = 96;
     private boolean german; // set in onCreate: the profile language, read once the activity has its context
     private final Handler main = new Handler(Looper.getMainLooper());
     private Done done;
-    private boolean photo;
+    private Action action;
+    private boolean clipboardStarted;
     private File captured;
 
     /** The camera app; the photo comes back to `to`. `thumb`: the small picture's height in px. */
-    static void photo(Context context, int thumb, Done to) { start(context, thumb, to, true); }
+    static void photo(Context context, int thumb, Done to) { start(context, thumb, to, Action.CAMERA); }
 
     /** The phone's file picker; the files come back to `to`. */
-    static void files(Context context, int thumb, Done to) { start(context, thumb, to, false); }
+    static void files(Context context, int thumb, Done to) { start(context, thumb, to, Action.FILES); }
 
-    private static void start(Context context, int thumb, Done to, boolean photo) {
+    /** Clipboard paste needs a focused Android window; the overlay intentionally never takes focus. */
+    static void clipboard(Context context, int thumb, Done to) { start(context, thumb, to, Action.CLIPBOARD); }
+
+    private static void start(Context context, int thumb, Done to, Action action) {
         waiting = to;
-        wantPhoto = photo;
+        wanted = action;
         thumbPx = Math.max(16, thumb);
         Intent intent = new Intent(context, BubblePick.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
@@ -120,7 +126,7 @@ public final class BubblePick extends Activity {
         german = UiLang.german(this);
         done = waiting;
         waiting = null;
-        photo = wantPhoto;
+        action = wanted;
         if (done == null) { finish(); return; } // recreated by Android without a bubble asking
         overridePendingTransition(0, 0);
         Window window = getWindow();
@@ -133,9 +139,42 @@ public final class BubblePick extends Activity {
         at.height = BubbleTyping.SIZE;
         at.gravity = Gravity.TOP | Gravity.START;
         window.setAttributes(at);
-        if (!photo) openFiles();
+        if (action == Action.CLIPBOARD) {
+            main.postDelayed(() -> {
+                if (!clipboardStarted && done != null) end(Collections.emptyList(),
+                        german ? "Zwischenablage nicht erreichbar." : "Clipboard not available.");
+            }, 1_500);
+        } else if (action == Action.FILES) openFiles();
         else if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[] { Manifest.permission.CAMERA }, ASK);
         else openCamera();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused || done == null || action != Action.CLIPBOARD || clipboardStarted) return;
+        clipboardStarted = true;
+        ClipPicture.readBytes(this, (name, mime, bytes, problem) -> {
+            File cached = null;
+            Got got = null;
+            if (bytes != null) {
+                try {
+                    cached = newFile(this, "paste", "bin");
+                    try (OutputStream out = new FileOutputStream(cached)) { out.write(bytes); }
+                    got = new Got(TodoPost.Item.FILE, cached, name, mime, imageThumb(cached));
+                } catch (IOException | RuntimeException error) {
+                    if (cached != null) cached.delete();
+                }
+            }
+            Got result = got;
+            main.post(() -> {
+                if (done == null) { if (result != null) result.file.delete(); return; }
+                String line = "empty".equals(problem) || "type".equals(problem)
+                        ? (german ? "Kein Bild in der Zwischenablage." : "No picture in the clipboard.")
+                        : "size".equals(problem) ? (german ? "Das Bild ist größer als 15 MB." : "The picture is larger than 15 MB.")
+                        : (german ? "Das Bild konnte nicht gelesen werden." : "Could not read the picture.");
+                end(result == null ? Collections.emptyList() : Collections.singletonList(result), result == null ? line : null);
+            });
+        });
     }
 
     private void openCamera() {

@@ -5,6 +5,104 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.27
+
+Masking: the agent's device list shows whether a PC can be woken, not its wake helper's key. Named agent sessions use
+the tool instead of the device-list RPC; an unbound CLI gets the list without the wake key. The person's desktop and
+paired devices can still wake PCs. The runtime also masks its private wake key from the database, before a wake file
+exists.
+
+The own browser keeps a slow payment frame from lifting the masks of other frames. Both browsers mask password and
+payment values they observe, also when a page repeats them in extracted text, console messages or network output.
+The side browser paints over sensitive fields before handing out a screenshot and covers frames it cannot inspect.
+Ambiguous short PIN or CVC matches near a label are masked without naming a secret. Clearly assigned values are still
+masked under their name.
+
+Limits: these masks protect against accidental disclosure, not arbitrary page scripts. Browser eval is not a sandbox;
+values that never reach a recognised field, values not observed before the field goes away, and transformed copies
+may still show. Engine-native file tools that do not pass through Autark's output redactor are not covered. The update
+does not rewrite old transcripts.
+
+Agent tools: a tool call no longer ends in "ECONNRESET: The socket connection was closed unexpectedly" when Autark is
+busy for a few seconds – such a call never ran. The tool connection on this PC now closes after every reply
+(`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
+
+Paid fallback: with `routing.allowPaidFallback` off, Autark does not automatically start work on a pay-per-use key.
+It tries an eligible included plan or local model instead, or explains why work is waiting. Testing an account that
+can incur a fee requires approval for that test alone. A stored key or pinned model is not approval. A plan starts only when its latest quota reading
+shows included quota left; a key that can also spend paid credits stays locked. Gemini CLI, GitHub Copilot and Kimi cannot start automatically without a reliable included-quota reading.
+
+A native provider may bill extra usage even on the first call if the quota reading is stale, and a request already in
+progress may cross onto extra usage before Autark receives new quota data. This switch cannot guarantee a spending cap; set spending or overage limits with the provider.
+To avoid all paid extra usage, turn off Usage credits at claude.ai → Settings → Usage (web only). For ChatGPT/Codex, turn off auto-reload and buy no credits in Settings → Usage (Usage & Billing in Codex); existing credits are used automatically after the plan allowance. Business/Enterprise admins can set the overage limit to 0 in Admin Console → Billing.
+
+Session rebuild checks no longer look up every hidden tool call one at a time; a trim that cannot pay does not assemble
+the notice. The optional warm trim reads a long ledger on a separate read-only connection, so it no longer holds up
+the runtime at a turn's start; any write meanwhile drops that read and the trim waits for a later turn (`runtime.log`:
+"ledger trim deferred"). Cold turns after an hour's rest, a window overflow and an engine switch still read
+synchronously. No schema change, nothing to repair.
+
+Phones (Android): a PC on 0.3.27 answers "Forget this phone" before it closes the phone's connections, so the phone no
+longer says "Your PC did not confirm it" when the PC did remove it. The "This phone was removed" screen leads on to
+another company the phone is still paired with. The bubble sends a draft the way the Tasks field does; on a 0.3.27
+phone this needs a PC that has this update too – with an older PC the phone shows "Not sent – update Autark. Your
+draft is kept." Plus › Paste picture from clipboard attaches the phone's clipboard picture like a photo, and a call the
+PC ended while the phone was away ends on the phone too. Phone use: the status stays honest when the connection drops,
+the phone reconnects by itself after two minutes without any sign from its PC, and a notice or call the PC sends right
+after the phone connects is no longer lost. Nothing to repair; update the PC before or together with its phones.
+
+## 0.3.26
+
+Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held
+along the path and wheel turns as a series of impulses. Settings › General › Pointer speed (`pointer.pace`, 0.25–4)
+sets the tempo; unset, browsers run at 1.0 and computer use at 0.5. An act in the person's side browser starts no new
+step after 35 s and returns which steps ran (`timeUp`), and the runtime waits up to 120 s for it; once a submit step
+ran in a batch that stopped later, its effect is reported as unknown, not failed, so nothing is sent twice.
+
+Phones (Android): "Forget this phone" removes the company from the phone, asks its PC to take the phone's token back
+and clears the page storage; it finishes at the next start if the app ended half way, and forgets locally even when no
+PC answers. A download that broke off resumes where it stopped; a file that cannot be saved says so. Narrow screens
+(about 270 px) show the pairing, update and feedback-video lines whole; the bubble shows which chat a line goes to, and
+the phone-use bar is readable and honest about "Offline". The silent update only runs where Android allows it.
+
+Nothing needs repair on an older install. Check that a phone app on 0.3.26 reaches a PC on 0.3.25 over the relay.
+
+## 0.3.25
+
+Chat blocks: text an agent wrote mid-turn that comes back only as the API's summary is told to the running turn, once
+per attempt, else to the next turn, so a lost block is written again in the final text; nothing is ever posted from a
+summary. A turn that did not end done keeps its delivery notes for the next one, a block cut off mid-way included, and
+a done turn without any text while a person's line awaits it tells the next turn. A to-do step that fails after the
+send is logged instead of told as a block that did not arrive. Secrets: a short value such as a CVC or PIN is masked
+only where it stands as the value of its label; numbers near it, as in a numbered list, stay readable.
+
+Phones (Android): after its own new sign-in at the relay the phone keeps its pause for a PC whose tunnel keeps
+dropping, instead of reopening it within half a second and loading the page again each time. The phone logs under
+AutarkRelay how long its relay connection and channel lived and why they ended; the PC logs the phone at the meeting
+server.
+
+Nothing needs repair on an older install. Check that a phone app on 0.3.25 reaches a PC on 0.3.24 over the relay.
+
+## 0.3.24
+
+Agents can be paused: the team menu offers Pause and Resume, and agents.update takes the status 'paused' or 'idle'. A
+running turn ends normally; a paused agent starts no new turn, and its waiting work starts again after Resume. Chat
+blocks: a to= without straight quotes is told to the agent instead of dropped, a block that failed is posted when the
+agent writes it again (chats it already reached do not get it twice), and one chat that fails no longer keeps a block
+from its other chats. Two bold ticks show on an own line once an agent had it in a model call. Each company keeps its
+own peer port; a dial meant for another company is refused. On macOS only one bubble runs per person, held by a lock
+the system frees on quit or crash. On Linux the fixed-key fallback of safeStorage is refused without a keyring, and
+secrets stored with it are encrypted again with the keyring at the next start.
+
+Phones (Android): a dictation take that could not be transcribed stays in the draft as audio instead of being lost;
+"Include phone audio" lets dictation hear other apps besides the microphone. A picture from the keyboard's clipboard
+row attaches in the chat. A line sent offline goes by itself, once, when the PC is back. The bubble's first Send with
+the keyboard open takes its screenshot, and the send button stays in place while the panel grows. The connection
+waits longer for a PC that hangs for seconds, and a tunnel that dies right after opening backs off. The pairing code
+level and "Connect to your PC" scroll and fit large display sizes; the browser sheet no longer covers its tabs.
+
+Nothing needs repair on an older install. On Linux, check after the first start that secrets still open. Check that a phone app on 0.3.24 reaches a PC on 0.3.23.
+
 ## 0.3.23
 
 Agents get the CPU they wait on: the supervisor no longer starts engine CLIs, probes, MCP servers and the computer helper

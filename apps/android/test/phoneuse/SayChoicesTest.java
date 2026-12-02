@@ -13,6 +13,8 @@ import java.util.List;
 
 public final class SayChoicesTest {
     private static int assertions;
+    private static final Object PC = new Object();
+    private static UseState.Run run(String job) { return new UseState.Run(PC, job); }
 
     private static void check(boolean ok, String what) {
         assertions++;
@@ -53,25 +55,26 @@ public final class SayChoicesTest {
         check(SayChoices.answer("Später").equals("Später"), "any other label answers itself");
     }
 
-    /** A run's end ('done') changes nothing in who has the phone (Einfach-Runde 2 point 30: it only ended an older PC's session). */
+    /** A run's end ('done') changes nothing in who has the phone; it only releases that run's own update hold and bubble (main 4bd9f24a). */
     private static void finished() throws Exception {
         UseState s = new UseState();
-        check(s.step("run_a") == null, "a first step runs");
-        check(s.mode() == UseState.Mode.ACTIVE, "phone use stays active");
+        check(s.step(run("run_a")) == null, "a first step runs");
+        s.finished(run("run_b"), () -> {});
+        s.finished(run("run_a"), () -> {});
+        check(s.mode() == UseState.Mode.ACTIVE, "a run's end leaves phone use active");
         UseState held = new UseState();
-        held.step("run_a");
+        held.step(run("run_a"));
         held.pause();
+        held.finished(run("run_a"), () -> {});
         check(held.mode() == UseState.Mode.PAUSED, "the person's Pause stays");
-        check(!source("UseService.java").contains("state.finished("), "done touches no state");
     }
 
     private static void wiring() throws Exception {
         String service = source("UseService.java");
         String bubble = source("UseBubble.java");
-        check(service.contains("\"done\".equals(op)") && service.indexOf("\"done\".equals(op)") < service.indexOf("state.step(job"), "done is no step: it comes before the step check");
-        check(service.contains("bubble.finished(job)"), "done takes the bubble away");
-        check(bubble.contains("EndSignal.on(forJob, job, question != null, view != null)")
-                && EndSignal.on("run_a", "run_a", true, true) == EndSignal.Outcome.IGNORE, "a waiting question keeps the bubble");
+        check(service.contains("state.finished(new UseState.Run(owner, job)") && service.contains("shown.finished()"), "done goes through the owner check, not through step");
+        check(bubble.contains("endSignal.ending(question != null, view != null, confirmed)")
+                && EndSignal.on(true, true, true) == EndSignal.Outcome.IGNORE, "a waiting question keeps the bubble");
         check(bubble.contains("setMaxLines(3)"), "the line grows to three lines");
         check(bubble.contains("HIDE_AFTER_MS = 2 * 60_000"), "without the PC's word the bubble goes within two minutes");
     }

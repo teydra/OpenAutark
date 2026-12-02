@@ -21,6 +21,9 @@ import { sttSetup, transcriptResponse } from './stt-fixture.ts';
 /** What an agent asks of hearFile: the plain text of a file. */
 const FILE = { purpose: 'file' as const };
 
+/** How long the slow-transcription test waits for the recognizer's first call before it fails. */
+const START_LIMIT_MS = 10_000;
+
 const tool = mediaTools.find((entry) => entry.name === 'media.look')!;
 type Setup = ReturnType<typeof sttSetup>;
 type Summary = { note: string; media: { fileId: string; kind: string }; durationMs: number; video: { width: number; height: number }; frames: Array<{ frame: number; at: string; atMs: number; scene: boolean; width: number; height: number }>; transcript?: string; transcriptNote?: string };
@@ -135,7 +138,9 @@ test('media.look: a slow transcription gets 15 s after the frames, then keeps ru
     watchingHost(s);
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const running = tool.run({ fileId: clip.id }, ctxFor(s, 'ag_ada'));
-    for (let i = 0; i < 500 && s.calls.count === 0; i++) await new Promise((resolve) => setImmediate(resolve));
+    // the start waits on a real file read: real time bounds it (performance.now is not mocked), not a number of event loop rounds
+    const asked = performance.now();
+    while (s.calls.count === 0 && performance.now() - asked < START_LIMIT_MS) await new Promise((resolve) => setImmediate(resolve));
     assert.equal(s.calls.count, 1, 'the transcription started with the frames');
     t.mock.timers.tick(TRANSCRIPT_WAIT_MS);
     const summary = (await running).structured as Summary;

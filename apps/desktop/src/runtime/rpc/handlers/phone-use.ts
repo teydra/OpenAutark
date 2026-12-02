@@ -77,15 +77,18 @@ export function register(table: HandlerTable): void {
   });
 
   // "Forget this phone" in the phone app: its own row ends like Remove on the PC (token, push subscriptions, the pin;
-  // the roster carries the revoked row to my other PCs). The answer still reaches the phone: the pin drains for a moment.
+  // the sync carries the revoked row to the other devices). The answer goes out before the revocation closes the phone's
+  // connection (main e9807285, replyNow: rpc/server.ts sends it at once, the link's frames carry it before the channel ends).
   table.add('phone.forget', { agent: 'setup', params: {
     type: 'object',
-    description: 'The paired phone itself ("Forget this phone"): its own row, token and push subscriptions end, on every PC of the roster.',
+    description: 'The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company.',
     properties: {},
     additionalProperties: false,
-  } }, async (params, ctx) => {
+  } }, async (_params, ctx) => {
     const deviceId = deviceOf(ctx);
-    await ctx.extras.pwa.revoke(deviceId);
-    return { ok: true as const };
+    const result = { ok: true as const };
+    const { replyNow } = ctx;
+    await ctx.extras.pwa.revoke(deviceId, replyNow && (() => replyNow(result)));
+    return result;
   });
 }

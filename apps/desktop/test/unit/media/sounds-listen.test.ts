@@ -107,7 +107,7 @@ test('media.listen\'s local report: a stop during the sound tagging fails clearl
 
 test('media.listen with a listener: a video\'s asked span goes out as a 16 kHz WAV no longer than judged, with the local tags', async () => {
   const t = await listenSetup(listening);
-  const paid = await listenSetup({ accounts: (base) => [account('acc_or', 'openrouter', 'api_key', base)], models: () => [model('openrouter:google/gemini-3.8-flash', 'acc_or', { tier: 'small' })] });
+  const paid = await listenSetup({ allowPaid: true, accounts: (base) => [account('acc_or', 'openrouter', 'api_key', base)], models: () => [model('openrouter:google/gemini-3.8-flash', 'acc_or', { tier: 'small' })] });
   const data = path.join(t.temp.dir, 'data');
   const tagger = useTagger(data, () => [{ name: 'Music', prob: 0.9 }], true);
   const sound = toneThenSilence(8, 0);

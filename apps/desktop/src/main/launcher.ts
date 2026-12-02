@@ -28,12 +28,16 @@
 // IgnoreNew policy never swallows the crash event of a running app.
 // The boot journal (runtime/repair/journal.ts) is not touched: a launcher start that quits never starts
 // the runtime, one that goes on is an ordinary start – no double count.
+// 02.12.2026 (task_gvdwtm49): while an update installs (the install helper's lock folder, younger than 10 minutes) a
+// launcher start ends before anything else – no handoff, no sibling company, no wake helper (installHoldOff, index.ts):
+// on 01.12.2026 restarts from the install folder held its files and the setup ended with exit code 2.
 // Owns: the run-state file, the launch decision and the quit marks. Never: imports electron (index.ts
 // and desktop.ts pass values in) or registers anything with the OS (launcher-tasks.ts, launcher-windows.ts).
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { NEXT_DUE_FILE, RUN_STATE_FILE, type NextDue, type QuitBy, type RunState } from '../shared/model/launch.ts';
+import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, type NextDue, type QuitBy, type RunState } from '../shared/model/launch.ts';
 
 export const LAUNCHER_FLAG = '--launcher';
 export const BACKGROUND_FLAG = '--background';
@@ -100,6 +104,22 @@ function decide(input: LaunchInput): LaunchDecision {
   if (previous.by === 'update' || previous.by === 'system') return { start: true, reason: 'resume', write: running };
   if (input.source === 'task' && (now - previous.at >= QUIT_SETTLE_MS || previous.at < input.bootAt)) return { start: true, reason: 'signin', write: running };
   return { start: false, reason: 'quit' };
+}
+
+/**
+ * 02.12.2026 (task_gvdwtm49): whether a launcher start holds off because an update installs right now – the install lock
+ * (`lockMtimeMs`: its folder's time; undefined: none) is younger than INSTALL_LOCK_STALE_MS. A lock from the future by
+ * more than a minute (a clock change) or an older one holds nothing, so a helper that never ended blocks no start for long.
+ */
+export function installHoldOff(lockMtimeMs: number | undefined, now: number): boolean {
+  if (lockMtimeMs === undefined || !Number.isFinite(lockMtimeMs)) return false;
+  const age = now - lockMtimeMs;
+  return age >= -60_000 && age < INSTALL_LOCK_STALE_MS;
+}
+
+/** The install lock folder's time in the person's temp folder, or undefined when there is none. */
+export function installLockTime(dir: string = os.tmpdir()): number | undefined {
+  try { return statSync(path.join(dir, INSTALL_LOCK)).mtimeMs; } catch { return undefined; }
 }
 
 function readJson(file: string): unknown {

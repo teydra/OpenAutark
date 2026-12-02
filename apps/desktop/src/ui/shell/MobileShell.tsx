@@ -106,6 +106,7 @@ function PhonePane() {
   return (
     <section class="phone-pane" aria-label="Workspace" id="workspace">
       <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" />
+      <StatusLine /> {/* the sheet covers the shell's own line: this one sits in its flow under its row, so the tabs stay free (task_73gq3c97) */}
       <WorkspacePane space={GLOBAL_SPACE} />
     </section>
   );

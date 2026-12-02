@@ -22,7 +22,7 @@ export const SPOTLIGHT_STEPS: readonly SpotlightStep[] = [
   { selector: '[data-cell="workspace"]', title: 'Side pane', body: 'A real browser, notes and files in tabs. Your agents work in the same tabs.' },
   { selector: '.composer .composer-plus', title: 'Add', body: 'Add files, hand over a secret, or make your message a task.' },
   { selector: '.composer .send-button', title: 'Send options', body: 'Right-click Send (or press and hold) to send it as important, silently or at a set time.' },
-  { selector: '.status-note .status-action', text: 'Security settings', title: 'Secure mode', body: 'Your team works freely in its own folders, and the app asks you before anything else. Choose what is open in Settings › Security.' },
+  { selector: '.status-note .status-action', text: 'Security settings', title: 'Secure mode', body: 'Your team works freely in its own folders; for most other things the app asks you first. Choose what is open in Settings › Security.' },
 ];
 
 export interface Box { left: number; top: number; width: number; height: number }

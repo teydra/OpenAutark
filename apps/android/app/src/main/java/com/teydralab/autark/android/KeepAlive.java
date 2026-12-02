@@ -21,8 +21,12 @@
 // call keeps hearing with the screen off; where Android refuses that type, the plain type stays (foreground()) and the
 // call says so once the microphone goes silent. End ends it. What the page and the bubble want is kept in static fields that
 // voice() and bubbleCall() always set and the created service follows (apply), so an 'off' that comes before the
-// service exists is never lost.
-// Never: connects, reads or sends anything, records itself, or posts its plain notice again while nothing changed.
+// service exists is never lost. 28.11.2026 (task_ce8270pp, "Include phone audio"): while a dictation take hears the
+// phone's sound (phoneAudio(), from phoneuse/PhoneAudioAsk right after the person's yes, while it is in front) the
+// service is also of type mediaProjection – Android hands out a MediaProjection only to such a service – and of type
+// microphone, its notice "Recording" with End (the take's own end); the type goes with the take (PhoneAudio.stop). Below
+// Android 14 the manifest's types hold anyway.
+// Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
 import com.teydralab.autark.android.phoneuse.UiLang;
@@ -63,10 +67,15 @@ public final class KeepAlive extends Service {
     private static boolean pageVoice;
     private static String pageKind;
     private static Runnable bubbleEnd;
+    /** A take with the phone's sound runs (its End), or null. */
+    private static Runnable phoneEnd;
     private boolean live;
     private String kind;
     /** The foreground type includes the microphone (the page's voice and the bubble's call). */
     private boolean mic;
+    /** The mediaProjection type is wanted, and whether the running foreground has it. */
+    private boolean projection;
+    private boolean projecting;
     private long since;
     private PowerManager.WakeLock awake;
     private AudioFocusRequest focus;
@@ -100,6 +109,20 @@ public final class KeepAlive extends Service {
         follow(context);
     }
 
+    /** A take with the phone's sound starts (`end`: what the notice's End does; PhoneAudioAsk, in front, right after the
+     *  person's yes) or ended (null). Main thread. True when the service now runs with the mediaProjection type (or the
+     *  take ended); false when there is no service yet or Android refused the type – the take then hears the microphone alone. */
+    public static boolean phoneAudio(Context context, Runnable end) {
+        phoneEnd = end;
+        KeepAlive created = service;
+        if (created == null) { phoneEnd = null; return end == null; } // a projection needs the running service now
+        created.apply();
+        if (end == null || created.projecting) return true;
+        phoneEnd = null;
+        created.apply();
+        return false;
+    }
+
     private static void follow(Context context) {
         KeepAlive created = service;
         if (created != null) { created.apply(); return; }
@@ -115,6 +138,8 @@ public final class KeepAlive extends Service {
         if (intent != null && END.equals(intent.getAction())) {
             Runnable bubble = bubbleEnd;
             if (bubble != null) bubble.run(); // the bubble's call ends (and says so through bubbleCall)
+            Runnable phone = phoneEnd;
+            if (phone != null) phone.run(); // a take with the phone's sound ends (its PhoneAudio.stop says so through phoneAudio)
             MainActivity shown = MainActivity.shown();
             if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; } // no page to ask: the notice goes by itself
             apply();
@@ -131,6 +156,8 @@ public final class KeepAlive extends Service {
         hold(false);
         live = false;
         mic = false;
+        projection = false;
+        projecting = false;
         running = false;
         if (service == this) service = null;
         super.onDestroy();
@@ -138,29 +165,39 @@ public final class KeepAlive extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    /** Follows what is wanted: voice live while the page's voice or the bubble's call runs (a call when the page has
-     *  none); the microphone type for both. */
+    /** Follows what is wanted: voice live while the page's voice, the bubble's call or a take with the phone's sound runs
+     *  (a call when the page has none and the bubble calls); the microphone type for all, mediaProjection for the last. */
     private void apply() {
-        boolean on = pageVoice || bubbleEnd != null;
-        String what = pageVoice ? pageKind : on ? "call" : null;
-        if (on == live && Objects.equals(what, kind) && on == mic) return;
+        boolean on = pageVoice || bubbleEnd != null || phoneEnd != null;
+        String what = pageVoice ? pageKind : bubbleEnd != null ? "call" : on ? "dictation" : null;
+        boolean project = phoneEnd != null;
+        if (on == live && Objects.equals(what, kind) && on == mic && project == projection) return;
         if (on && !live) since = System.currentTimeMillis();
         live = on;
         kind = what;
         mic = on;
+        projection = project;
         hold(on);
         foreground();
     }
 
-    /** Into the foreground with the notice and type of now; a refused microphone type keeps the plain type. */
+    /** Into the foreground with the notice and types of now; a refused mediaProjection or microphone type keeps the plainer ones. */
     private void foreground() {
         Notification notice = live ? voiceNotice() : notification(this);
+        projecting = false;
         try {
-            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (live && mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0));
-            else startForeground(ID, notice); // below 14: the manifest's types, microphone included
+            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (live && mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)
+                    | (projection ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
+            else startForeground(ID, notice); // below 14: the manifest's types, microphone and mediaProjection included
             running = true;
+            projecting = projection;
         } catch (RuntimeException refused) {
-            // Android 14+ refuses the microphone type without the microphone permission or from the background.
+            // Android 14+ refuses mediaProjection without the person's yes just before, and the microphone type without
+            // the microphone permission or from the background.
+            if (projection && Build.VERSION.SDK_INT >= 34) {
+                try { startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (live && mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)); running = true; return; }
+                catch (RuntimeException alsoRefused) { /* below */ }
+            }
             if (live && mic && Build.VERSION.SDK_INT >= 34) {
                 try { startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING); running = true; return; }
                 catch (RuntimeException alsoRefused) { /* below */ }

@@ -22,7 +22,9 @@ import { computed, effect, signal } from '@preact/signals';
 import { LOST_TEXT, rpc } from '../lib/rpc.ts';
 import type { ConnectionStatus } from '../lib/rpc.ts';
 import type { Refusal } from '../lib/refusal.ts';
-import { logTime } from '../lib/format.ts';
+import { logTime, time } from '../lib/format.ts';
+import { relayLimitText } from '../../shared/model/relay.ts';
+import { hostedLimit } from '../pwa/hosted.ts';
 import { platform } from '../lib/platform.ts';
 import { activeConversationId, cachedAt, loadError, loaded, systemInfo } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
@@ -64,6 +66,12 @@ export interface ConnectionFacts {
   /** Text of a lost connection (rpc LOST_TEXT): never a line of its own. */
   lostText: string;
   now: number;
+  /**
+   * Konrad #1425: the meeting server's daily limit holds for this phone until then at the latest (ms, next 00:00 UTC; the
+   * Android app's status or the web app's shell, pwa/hosted.ts hostedLimit) – the away line names it instead of
+   * "reconnecting by itself". Absent or null: none.
+   */
+  limit?: number | null;
 }
 
 export interface ConnectionActions { pairAgain(): unknown }
@@ -76,7 +84,8 @@ export function awayText(facts: ConnectionFacts): string | null {
   if (!facts.desktop && (facts.refused === 4401 || facts.refused === 4404)) return null; // it needs the person: connectionLine says it
   if (facts.desktop) return facts.loaded ? 'Autark’s engine is not answering · reconnecting by itself' : 'Autark’s engine is starting…';
   const asOf = facts.cachedAt ?? (facts.loaded ? facts.downSince : null);
-  return `${facts.pc || 'Your PC'} not reachable · reconnecting by itself${asOf ? ` · as of ${logTime(asOf, facts.now)}` : ''}`;
+  const why = facts.limit && facts.limit > facts.now ? relayLimitText(facts.limit, time) : 'reconnecting by itself';
+  return `${facts.pc || 'Your PC'} not reachable · ${why}${asOf ? ` · as of ${logTime(asOf, facts.now)}` : ''}`;
 }
 
 /** The status line's line, or null while all is well, within the grace, or while an open chat's header says it. */
@@ -108,9 +117,11 @@ function pcName(): string {
 /** What the line needs beyond the status line's own state, read from the signals (reactive inside a provider). */
 export function connectionFacts(state: Pick<ConnectionFacts, 'status' | 'loaded' | 'loadError'>): ConnectionFacts {
   const desktop = platform === 'desktop';
+  const now = Date.now();
   return {
+    limit: desktop ? null : phoneStatus.value?.limit ?? hostedLimit(now),
     ...state, refused: desktop ? null : rpc.refused.value, down: down.value, downSince: downSince.value, cachedAt: cachedAt.value,
-    pc: desktop ? '' : pcName(), outdated: desktop ? null : rpc.outdated.value, desktop, phoneApp: isPhoneApp(), chatOpen: activeConversationId.value !== null, lostText: LOST_TEXT, now: Date.now(),
+    pc: desktop ? '' : pcName(), outdated: desktop ? null : rpc.outdated.value, desktop, phoneApp: isPhoneApp(), chatOpen: activeConversationId.value !== null, lostText: LOST_TEXT, now,
   };
 }
 

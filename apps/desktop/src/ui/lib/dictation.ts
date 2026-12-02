@@ -22,7 +22,7 @@
 // so once per take in the status line (fallbackNote) – marked words then come from that way. F23: `heardPieces` gives the
 // latest take's pieces as each is heard (its words or why not) – the live words while recording (blocks/ui/live-words.ts,
 // a Dictation of its own on the recorder's stream, with its short `cutter`). Owner 19.11.2026: `dictationLive` says whether any
-// take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden.
+// take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden. 28.11.2026: with "Include phone audio" the Android app's mix of microphone and other apps' sound is the take's one source (phone-audio.ts).
 // Owns: the take's microphone lifetime, its pieces and their format, the "can this page dictate" note and the take's
 // fallback notice. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
 // app's port (dictation-direct.ts) or this page's held pieces, a mic left open after finish/keep/cancel, a voiceless piece to a recognizer.
@@ -45,6 +45,7 @@ import { uploadRef } from './files.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone, SampleListener } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
+import { withPhoneAudio } from './phone-audio.ts';
 import { RpcError, rpc } from './rpc.ts';
 import { blockedNote } from './session.ts';
 import { models, settings } from './store.ts';
@@ -94,7 +95,7 @@ export class DictationCancelled extends Error {
 export interface DictationDeps {
   /** Why this page cannot record (no microphone API, plain http), or undefined. */
   problem(): string | undefined;
-  openMicrophone(onSamples: SampleListener): Promise<Microphone>;
+  openMicrophone(onSamples: SampleListener): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
   upload(blob: Blob, name: string): Promise<FileRef>;
   transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string }): Promise<ResultOf<'voice.transcribe'>>;
   now(): number;
@@ -144,7 +145,7 @@ interface TakeFile { blob: Blob; name: string }
 interface TakePiece { file: TakeFile; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'> }
 
 interface Take {
-  mic: Microphone | null;
+  mic: Pick<Microphone, 'close'> | null;
   encoder: Pcm16Encoder | null;
   cutter: Cutter;
   pieces: TakePiece[];
@@ -191,7 +192,7 @@ export class Dictation {
     this.heardTake = take;
     this.heardPieces.value = [];
     dictationLevels.clear();
-    let mic: Microphone;
+    let mic: Pick<Microphone, 'close'>;
     try {
       mic = await this.deps.openMicrophone((samples, rate) => this.heard(take, samples, rate));
     } catch (error) {
@@ -402,7 +403,7 @@ export function dictationNote(): string | undefined {
 /** This page's dictation: the browser's microphone, the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
   problem: recordingProblem,
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true }),
+  openMicrophone: (onSamples) => withPhoneAudio(onSamples, () => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true })),
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),

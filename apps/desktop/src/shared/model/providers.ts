@@ -69,6 +69,9 @@ export interface AccountLimits {
   /** 21.11.2026: a reading of one window only (Claude's rate_limit_event) – merging keeps the others; any other reading
    *  lists every account-wide window the plan has, so one it no longer sends (a plan without a 5-hour limit) is gone. Never stored. */
   partial?: true;
+  /** 30.11.2026 (feedback 3EF84743): the provider said calls run on paid extra usage (Claude Code: isUsingOverage) – until
+   *  then (the window's reset, else five hours). With paid use off the plan waits (runtime/accounts/paid-lock.ts). */
+  overageUntil?: number;
 }
 
 export interface Account {

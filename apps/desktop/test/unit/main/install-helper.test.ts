@@ -2,7 +2,10 @@
 // script and its positional arguments, the quitAndInstall override (helper started → quit; failed → the library's own
 // call), one real run of the sh script where a shell exists (a stand-in AppImage, no install), and the install lock
 // (one install at a time on a PC: a second company's helper waits and starts its company, really run in a test folder).
-// Owns: these assertions only. Never: runs an installer, starts Autark or touches the real updater cache.
+// 02.12.2026 (task_gvdwtm49): every really run Windows helper gets an empty fake process list and a kill file (noProcesses);
+// an installer exit code other than 0 is INSTALL FAILED. The hung-quit case ends its own fixture tree (taskkill): CI only.
+// Owns: these assertions only. Never: runs an installer, starts Autark, touches the real updater cache or lets the
+// helper's stop pass list or end the PC's processes.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -24,6 +27,16 @@ const INSTALLER = 'C:\\Users\\Jürgen Ä\\AppData\\Local\\autark-updater\\pendin
 const EXE = 'C:\\Users\\Jürgen Ä\\AppData\\Local\\Programs\\Autark\\Autark.exe';
 const LOG = 'C:\\Users\\Jürgen Ä\\AppData\\Roaming\\Autark\\logs\\update-helper.log';
 
+/**
+ * 02.12.2026 (task_gvdwtm49): the helper's stop pass reads this empty process list and writes ids to the kill file
+ * instead of listing and ending the PC's processes – a really run helper here never touches a real process that way.
+ */
+function noProcesses(dir: string) {
+  const list = path.join(dir, 'processes.csv');
+  writeFileSync(list, 'ProcessId,Name,ExecutablePath,CommandLine\r\n', 'ascii');
+  return { list, kills: path.join(dir, 'kills.txt') };
+}
+
 test('Windows: a plain-ASCII cmd script beside the installer, values through the environment, CRLF lines', () => {
   const launch = windowsHelper({ pid: 4242, installer: INSTALLER, exe: EXE, logFile: LOG });
   const dir = 'C:\\Users\\Jürgen Ä\\AppData\\Local\\autark-updater\\pending';
@@ -39,6 +52,7 @@ test('Windows: a plain-ASCII cmd script beside the installer, values through the
   assert.deepEqual(env, {
     AUTARK_UPDATE_MAIN_LOG: path.win32.join(path.win32.dirname(LOG), 'main.log'),
     AUTARK_UPDATE_PID: '4242', AUTARK_UPDATE_INSTALLER: INSTALLER, AUTARK_UPDATE_EXE: EXE,
+    AUTARK_UPDATE_SETUP: 'C:\\Users\\Jürgen Ä\\AppData\\Local\\autark-updater\\pending\\autark-update-setup.exe',
     AUTARK_UPDATE_DIR: 'C:\\Users\\Jürgen Ä\\AppData\\Local\\Programs\\Autark', AUTARK_UPDATE_LOG: LOG, AUTARK_UPDATE_ARGS: '',
     AUTARK_UPDATE_LOCK: path.win32.join(os.tmpdir(), LOCK_NAME),
   });
@@ -47,7 +61,7 @@ test('Windows: a plain-ASCII cmd script beside the installer, values through the
   assert.match(text, /^@echo off\r\n/);
   assert.equal(text.replace(/\r\n/g, '').includes('\n'), false, 'every line ends with CRLF');
   assert.equal(/^[\x00-\x7f]*$/.test(text), true, 'no path inside: the script is ASCII');
-  assert.match(text, /start "" \/wait "%AUTARK_UPDATE_INSTALLER%" --updated \/S\r\n/);
+  assert.match(text, /start "" \/wait "%AUTARK_UPDATE_SETUP%" --updated \/S\r\n/);
   assert.doesNotMatch(text, /--force-run/, 'the helper starts the app, not NSIS through Explorer');
   assert.match(text, /start "" \/D "%AUTARK_UPDATE_DIR%" "%AUTARK_UPDATE_EXE%" --updated %AUTARK_UPDATE_ARGS%\r\n/);
   assert.match(text, /"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoProfile -NonInteractive/);
@@ -192,7 +206,7 @@ test('Windows helper, really run through spawnHelper: waits for the process, the
   let appEnded = false;
   app.once('exit', () => { appEnded = true; });
   const lock = path.join(dir, LOCK_NAME);
-  const launch = windowsHelper({ pid: app.pid!, installer, exe: path.join(dir, 'missing', 'Autark.exe'), logFile, lock });
+  const launch = windowsHelper({ pid: app.pid!, installer, exe: path.join(dir, 'missing', 'Autark.exe'), logFile, lock, processes: noProcesses(dir) });
   process.env.AUTARK_UPDATE_AFTER = '1'; // what an app started by a waiting helper carries: it must not reach this helper
   try {
     await new Promise<void>((resolve, reject) => spawnHelper(launch, dir, { started: resolve, failed: reject, ended: () => undefined }));
@@ -202,16 +216,18 @@ test('Windows helper, really run through spawnHelper: waits for the process, the
   assert.equal(existsSync(lock), true, 'this company holds the install lock while its helper waits and installs');
   const read = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').trim().split(/\r?\n/) : []);
   let sawEnd = false;
-  for (let i = 0; i < 120 && read().length < 4; i++) {
+  for (let i = 0; i < 120 && read().length < 6; i++) {
     if (!sawEnd && read().some(line => line.includes('app ended'))) { sawEnd = true; assert.equal(appEnded, true, 'the installer starts only after the app ended'); }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   const lines = read();
-  assert.equal(lines.length, 4, lines.join('\n'));
+  assert.equal(lines.length, 6, lines.join('\n'));
   assert.match(lines[0], new RegExp(`waiting for the app \\(pid ${app.pid}\\) to end$`));
   assert.match(lines[1], /app ended; installer starts$/);
-  assert.match(lines[2], /installer ended \(exit code 1\)$/);
-  assert.match(lines[3], /the app file is missing after the install; nothing to start$/);
+  assert.match(lines[2], /the installer runs as autark-update-setup\.exe$/);
+  assert.match(lines[3], /installer ended \(exit code 1\)$/);
+  assert.match(lines[4], /INSTALL FAILED: the setup ended with exit code 1; the installed version starts again$/);
+  assert.match(lines[5], /the app file is missing after the install; nothing to start$/);
   assert.equal(existsSync(lock), false, 'freed once the installer ended');
 });
 
@@ -250,7 +266,7 @@ test('one install at a time, really run: a second company\'s helper runs no inst
   const lock = path.join(dir, LOCK_NAME);
   mkdirSync(lock); // the first company's helper installs right now
   const app = await startNaturallyExitingApp(1000);
-  const launch = windowsHelper({ pid: app.pid!, installer, exe: path.join(dir, 'missing', 'Autark.exe'), logFile, lock, args: ['--company=company-2'] });
+  const launch = windowsHelper({ pid: app.pid!, installer, exe: path.join(dir, 'missing', 'Autark.exe'), logFile, lock, args: ['--company=company-2'], processes: noProcesses(dir) });
   await new Promise<void>((resolve, reject) => spawnHelper(launch, dir, { started: resolve, failed: reject, ended: () => undefined }));
   const read = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').trim().split(/\r?\n/) : []);
   const until = async (count: number) => { for (let i = 0; i < 120 && read().length < count; i++) await new Promise(resolve => setTimeout(resolve, 250)); };
@@ -304,7 +320,7 @@ test('Windows hung quit: only a matching drain marker authorizes the original PI
     await until(() => childPid > 0 && alive(sibling.pid!) && alive(childPid));
     const run = async (name: string, marker: 'stale' | 'current', wrongStart = false) => {
       const logFile = path.join(dir, name + '.log');
-      const launch = windowsHelper({ pid: old.pid!, installer, exe, logFile, lock: path.join(dir, 'lock'), args: ['--company=company-2'] });
+      const launch = windowsHelper({ pid: old.pid!, installer, exe, logFile, lock: path.join(dir, 'lock'), args: ['--company=company-2'], processes: noProcesses(dir) });
       launch.script!.text = launch.script!.text.replace('WaitForExit(' + WAIT_SECONDS * 1000 + ')', 'WaitForExit(50)');
       if (wrongStart) launch.env.AUTARK_UPDATE_REQUESTED_AT = '0'; // same PID / image, wrong lifetime
       const line = marker === 'current' ? launch.quitReadyLine : 'runtime stopped; update quitting: a-previous-attempt';
@@ -320,7 +336,7 @@ test('Windows hung quit: only a matching drain marker authorizes the original PI
         await new Promise<void>((resolve, reject) => spawnHelper(launch, dir, { started: resolve, failed: reject, ended: () => undefined }));
       }
       const read = () => existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
-      await until(() => /left for the next try|new version started/.test(read()));
+      await until(() => /left for the next try|new version started|did not land/.test(read()));
       return read();
     };
     for (const log of [await run('stale', 'stale'), await run('reused', 'current', true)]) {
@@ -329,7 +345,10 @@ test('Windows hung quit: only a matching drain marker authorizes the original PI
       assert.ok(alive(old.pid!) && alive(childPid) && alive(sibling.pid!));
     }
     const recovered = await run('recovered', 'current');
-    assert.match(recovered, /process tree was stopped[\s\S]*app ended; installer starts[\s\S]*new version started/);
+    // 02.12.2026 (task_gvdwtm49): the stand-in installer ends with exit code 1, so the helper says so, not "new version started".
+    assert.match(recovered, /process tree was stopped[\s\S]*app ended; installer starts[\s\S]*INSTALL FAILED[\s\S]*the update did not land/);
+    assert.doesNotMatch(recovered, /new version started|stopped .* from the install folder/);
+    assert.equal(existsSync(path.join(dir, 'kills.txt')), false, 'a folder that is no installed app: the stop pass ends nothing');
     await until(() => !alive(old.pid!) && !alive(childPid));
     assert.ok(alive(sibling.pid!), 'an independent instance of the same executable is untouched');
   } finally {

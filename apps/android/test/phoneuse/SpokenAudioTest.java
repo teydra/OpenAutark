@@ -91,7 +91,7 @@ public final class SpokenAudioTest {
         check(!hum.speaking(), "reset forgets the line");
     }
 
-    /** 24.11.2026 ("Colearning Salzburg" at the end of a dictation): a piece without voice goes to no recognizer, one with
+    /** 24.11.2026 ("Muster Werkstatt" at the end of a dictation): a piece without voice goes to no recognizer, one with
      *  voice is heard from just before its first to just after its last voiced moment – not through its pause before Stop. */
     private static void voiced() {
         short[] silence = new short[SpokenAudio.samples(8_000)];

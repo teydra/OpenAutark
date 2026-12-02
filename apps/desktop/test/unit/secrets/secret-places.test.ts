@@ -44,6 +44,25 @@ test('a short value is replaced right after a secret label, not in running text'
   assert.equal(maskInPlaces(`PIN ${'x'.repeat(200)} 737`, keys, mark), `PIN ${'x'.repeat(200)} 737`, 'too far from its label');
 });
 
+test('a number that only equals a short secret near a label stays: a numbered code list never names the CVC (Rosa 30.11.2026)', () => {
+  const keys = new Map([['737', 'cvc'], ['1028', 'expiry']]);
+  const listing = ['   735→  // check the PIN before the card', '   736→  const pin = readPin();', '   737→  if (!pin) return;',
+    '   738→  // CVC:', '   739→  verify(pin);'].join('\n');
+  assert.equal(maskInPlaces(listing, keys, mark), listing);
+  const numbered = ['1. Ask for the PIN:', '737. Check the CVC field', '738. Done (ablauf am Ende)', '1028 Zeilen'].join('\n');
+  assert.equal(maskInPlaces(numbered, keys, mark), numbered);
+  assert.equal(maskInPlaces('PIN tries: 3 of 737', keys, mark), 'PIN tries: 3 of 737', 'only the first value after a label');
+  assert.equal(maskInPlaces('CVC:\n   737→ x', keys, mark), 'CVC:\n   737→ x', 'a line number is no value');
+});
+
+test('the value of a label is still replaced: same line, past snapshot attributes, or the next line after a colon', () => {
+  const keys = new Map([['737', 'cvc']]);
+  assert.equal(maskInPlaces('+ textbox "CVV2/CVC2 code" [active] [ref=f14e33]: "737"', keys, mark), '+ textbox "CVV2/CVC2 code" [active] [ref=f14e33]: "secret://cvc"');
+  assert.equal(maskInPlaces('+ textbox "Sicherheitscode" [ref=f10e114]:\n+ text: "737"', keys, mark), '+ textbox "Sicherheitscode" [ref=f10e114]:\n+ text: "secret://cvc"');
+  assert.equal(maskInPlaces('--pin 737 --verbose', keys, mark), '--pin secret://cvc --verbose');
+  assert.equal(maskInPlaces('PIN=737', keys, mark), 'PIN=secret://cvc');
+});
+
 test('the Windows UI tree shows a card or code field without its value; other fields and a month list stay (live 21.11.)', () => {
   const card = nodeLine({ d: 1, p: 0, rid: '1', role: 'edit', name: 'Card Number *', aid: 'input-creditCardNumber', value: '5555 5555 5555 4444' }, 'e401');
   assert.match(card, /= "•••• 4444"/);
@@ -52,4 +71,17 @@ test('the Windows UI tree shows a card or code field without its value; other fi
   assert.match(cvv, /= "•••• \(3 characters\)"/);
   assert.match(nodeLine({ d: 1, p: 0, rid: '3', role: 'edit', name: 'Name', value: 'Max Muster' }, 'e403'), /= "Max Muster"/);
   assert.match(nodeLine({ d: 1, p: 0, rid: '4', role: 'combobox', name: 'Expiration Date *', value: '10' }, 'e404'), /= "10"/);
+});
+
+test('PIN and CVC name a secret only at a clear assignment; ambiguous matches still hide the digits', () => {
+  const pin = new Map([['737', 'pin']]);
+  const cvc = new Map([['737', 'cvc']]);
+  const first = maskInPlaces('Die PIN-Abfrage ist aus, danach wurden 737 Dateien kopiert.', pin, mark);
+  const second = maskInPlaces('warn: please pin the dependency, build 737 failed', pin, mark);
+  assert.equal(first, 'Die PIN-Abfrage ist aus, danach wurden ‹secret› Dateien kopiert.');
+  assert.equal(second, 'warn: please pin the dependency, build ‹secret› failed');
+  assert.equal(maskInPlaces('CVC: 737', cvc, mark), 'CVC: secret://cvc');
+  assert.equal(maskInPlaces('Die PIN ist 737.', pin, mark), 'Die PIN ist secret://pin.');
+  assert.equal(maskInPlaces('pin 737 dependencies', pin, mark), 'pin ‹secret› dependencies');
+  assert.equal(maskInPlaces('PIN [build] 737 failed', pin, mark), 'PIN [build] ‹secret› failed');
 });

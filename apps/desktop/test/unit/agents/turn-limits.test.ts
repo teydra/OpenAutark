@@ -52,6 +52,8 @@ function limitSetup(options: { provider?: ProviderId & EngineId } = {}) {
   h.state.script = (input) => { calls.push(input.account.id); return (scripts[input.account.id] ?? (async () => ({ text: 'Done.', stop: 'done' })))(input); };
   Object.assign(h.services, {
     accounts: service,
+    // 30.11.2026: a pay-per-use provider's account runs only with paid use allowed
+    settings: { get: () => ({ profile: { timezone: 'UTC' }, routing: { allowPaidFallback: true } }) },
     router: {
       route: async (request: RouteRequest) => {
         const pick = state.pin ?? service.candidates(provider, state.model).find((item) => !request.exclude?.includes(item.id))?.id;

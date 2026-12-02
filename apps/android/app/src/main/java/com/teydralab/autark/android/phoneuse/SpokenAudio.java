@@ -36,7 +36,7 @@ final class SpokenAudio {
 
     private SpokenAudio() {}
 
-    /** Voice in a piece (24.11.2026, owner: "Colearning Salzburg" stood at the end of a dictation he never said – the plan
+    /** Voice in a piece (24.11.2026, owner: "Muster Werkstatt" stood at the end of a dictation he never said – the plan
      *  login's name, written by the ChatGPT recognizer for the pause before Stop): the rule of shared/voice/voiced.ts with
      *  the same numbers – high-passed at VOICE_HIGH_PASS_HZ, 32 ms frames, a frame is voice at VOICE_MIN_LEVEL and
      *  VOICE_FLOOR_RATIO over the piece's floor (its 20th percentile) or VOICE_LOUD outright; VOICE_MIN_MS of it is voice. */

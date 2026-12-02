@@ -47,6 +47,8 @@ export interface HttpEmbedderOptions {
   sendDimensions: boolean;
   apiKey: () => Promise<string | undefined>;
   fetch?: EmbedFetch;
+  /** Live permission check before every send, including retries. */
+  beforeDispatch?: () => void;
   /** What a call used, as the server says it (OpenRouter `cost`, DeepInfra `estimated_cost`): the spend journal's input. */
   onUsage?: (use: { tokens: number; costUsd?: number }) => void;
 }
@@ -88,6 +90,7 @@ export class HttpEmbedder implements Embedder {
   private async post(url: string, headers: Record<string, string>, body: string): ReturnType<EmbedFetch> {
     const send = this.options.fetch ?? fetch;
     for (let attempt = 1; ; attempt++) {
+      this.options.beforeDispatch?.();
       try {
         return await send(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error' });
       } catch (error) {

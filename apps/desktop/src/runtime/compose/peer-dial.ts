@@ -13,20 +13,21 @@ const CONNECT_TIMEOUT_MS = 10_000;
 /** One interval for every socket this process dialed (armed only while one is open). */
 const keepalive = new Keepalive(KEEPALIVE_MS, Date.now, markSilent);
 
-export function peerUrl(address: string): string {
+/** `to`: the fingerprint of the PC meant (`?to=`): another company's listener on that PC answers 421 (http/peer.ts). */
+export function peerUrl(address: string, to?: string): string {
   const url = new URL(address);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.pathname = '/peer';
-  url.search = '';
+  url.search = to ? `?to=${encodeURIComponent(to)}` : '';
   url.hash = '';
   return url.toString();
 }
 
 /** `timeoutMs`: shorter while a relay can take over (devices/rendezvous). */
-export function dialPeer(address: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<SocketLike> {
+export function dialPeer(address: string, timeoutMs = CONNECT_TIMEOUT_MS, to?: string): Promise<SocketLike> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const ws = new WebSocket(peerUrl(address), { maxPayload: 8 * 1024 * 1024, handshakeTimeout: timeoutMs });
+    const ws = new WebSocket(peerUrl(address, to), { maxPayload: 8 * 1024 * 1024, handshakeTimeout: timeoutMs });
     const fail = (error: unknown) => {
       if (settled) return;
       settled = true;

@@ -98,8 +98,10 @@ test('automatic speech-to-text pick: free server before an API key, keys only as
   assert.deepEqual(stt(), { modelId: 'compatible:Systran/faster-whisper-large-v3', accountId: 'acc_lan', provider: 'compatible', model: 'Systran/faster-whisper-large-v3', source: 'auto' });
   h.settings.update({ routing: { allowPaidFallback: true } });
   assert.equal(stt()?.accountId, 'acc_lan', 'paid fallback allowed: free still comes first');
-  // The person's choice keeps its API key.
+  // A pin is not permission to spend: while off the free endpoint remains.
   h.settings.update({ routing: { allowPaidFallback: false, stt: 'openai:gpt-4o-mini-transcribe' } });
+  assert.equal(stt()?.accountId, 'acc_lan');
+  h.settings.update({ routing: { allowPaidFallback: true } });
   assert.deepEqual([stt()?.accountId, stt()?.source], ['acc_openai', 'settings']);
   // Nothing free left: the API key is the spill-over.
   h.settings.update({ routing: { stt: 'auto', image: 'auto', work: 'auto' } });

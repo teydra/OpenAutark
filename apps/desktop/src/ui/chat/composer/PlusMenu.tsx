@@ -1,4 +1,5 @@
-// Composer Plus menu: Files & folders, Photos & videos, Take photo (a phone: the camera app), Record audio and Record
+// Composer Plus menu: Files & folders, Photos & videos, Take photo (a phone: the camera app), Paste picture from clipboard
+// (task_zz5dc291: the Android app reads its clipboard at the tap – pwa/clip-picture.ts), Record audio and Record
 // video (F23: composer/RecordBar.tsx above the field; a phone's video is the camera app's), Secret (the composer's
 // secret mode, settings/SecretRows.tsx), Task (turns the draft into a task; an empty field gets "/task " to write it),
 // and how the draft goes out – "Send as important", "Send silently" and "Schedule…" (which switches the composer into schedule mode, composer/ScheduleBar.tsx;
@@ -16,6 +17,7 @@ import { can } from '../../lib/session.ts';
 import { sendMenuItems, type SendActions } from './slash.ts';
 import { PlusCancel } from './PlusCancel.tsx';
 import { takeCancel } from './voice.ts';
+import { clipPictureAvailable } from '../../pwa/clip-picture.ts';
 
 export interface PlusActions extends SendActions {
   secret?: () => void;
@@ -26,6 +28,8 @@ export interface PlusActions extends SendActions {
   recordVideo: () => void;
   /** Where the camera app takes the photo (a phone); the desktop's camera bar has Photo. */
   takePhoto?: () => void;
+  /** task_zz5dc291: the phone's clipboard picture – shown only in the Android app that reads it (pwa/clip-picture.ts). */
+  pastePicture?: () => void;
   makeTask: () => void;
 }
 
@@ -37,6 +41,7 @@ export function PlusMenu(props: { chat: ConversationSummary; actions: PlusAction
     { label: 'Files & folders', onSelect: actions.pickFiles },
     { label: 'Photos & videos', onSelect: actions.pickImages },
     ...(actions.takePhoto ? [{ label: 'Take photo', onSelect: actions.takePhoto }] : []),
+    ...(actions.pastePicture && clipPictureAvailable() ? [{ label: 'Paste picture from clipboard', onSelect: actions.pastePicture }] : []),
     { label: 'Record audio', onSelect: actions.recordAudio },
     { label: 'Record video', onSelect: actions.recordVideo },
     ...(can('secrets.capture') && actions.secret ? [{ label: 'Secret', onSelect: actions.secret }] : []),

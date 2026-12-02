@@ -25,6 +25,7 @@ export interface ImageLike {
 /** The part of a WebContents the driver uses. */
 export interface ContentsLike {
   readonly debugger: DebuggerLike;
+  readonly mainFrame?: { readonly framesInSubtree: ReadonlyArray<{ executeJavaScript(code: string): Promise<unknown> }> };
   isDestroyed(): boolean;
   getURL(): string;
   getTitle(): string;

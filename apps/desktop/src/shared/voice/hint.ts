@@ -1,7 +1,7 @@
-// 25.11.2026 (owner: "Colearning Salzburg" stood in dictated messages he never said – the name of a found plan login):
+// 25.11.2026 (owner: "Muster Werkstatt" stood in dictated messages he never said – the name of a found plan login):
 // what a recognizer is given as a hint – the learned words, the chat's last agent message, the text heard before –
 // never carries an account's address or name. A recognizer writes a hint it finds no speech for (the pause before Stop),
-// and an agent's chat line about found logins ("salzburgcolearning@… is a Claude Code login") or a learned word taken
+// and an agent's chat line about found logins ("werkstattmuster@example.com is a Claude Code login") or a learned word taken
 // from it would hand it one. Only names of people, agents and the company's own vocabulary are meant to go there.
 // Owns: taking addresses and the given account terms out of a hint text, and the account terms of a list of accounts.
 // Never: reads accounts itself or decides who is allowed in a hint beyond that.

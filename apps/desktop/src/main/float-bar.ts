@@ -186,9 +186,10 @@ export class FloatBar {
   /**
    * 0.3.20 (owner 24.11.2026): the round icon in the app's left rail. `pull` brings the bubble out as the dot under the
    * pointer (also a hidden one), `move` keeps it under the pointer, `drop` leaves it where it is and keeps that place;
-   * `press` (a click without a drag) brings a hidden bubble back to its last place. Main reads the pointer itself.
+   * `park` (the drag ends on the icon's own place) hides it again; `press` (a click without a drag) brings a hidden bubble back to its last place. Main reads the pointer itself.
    */
-  handle(step: 'pull' | 'move' | 'drop' | 'press'): void {
+  handle(step: 'pull' | 'move' | 'drop' | 'park' | 'press'): void {
+    if (step === 'park') { if (this.pulling) this.setHidden(true); return; } // lifted on the icon's own place (owner 26.11.2026): it clicks in, the bubble is off like with Hide
     if (step === 'press') { if (this.hidden) this.setHidden(false); return; }
     if (step === 'pull') {
       if (this.hidden) { this.hidden = false; this.deps.shownChanged?.(true); }

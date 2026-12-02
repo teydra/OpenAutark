@@ -304,3 +304,22 @@ test('B-080: files.open opens once – a failed open is that failure, never a se
   await f.owner.request('files.open', { id: ref.id, reveal: true });
   assert.deepEqual(calls.map((call) => call.reveal), [true], 'showing it in its folder is asked for on its own');
 });
+
+test('the phone bubble gives its draft through the one task door: the Tasks field\'s line rule, files on the first, a retry makes nothing twice', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const text = 'Call the dentist tomorrow at 9:00\nBuy a stamp';
+  const before = await f.todo.call<TaskView[]>('todos.list');
+  const image = await f.phone.call<FileRef>('files.upload', { name: 'screen.png', dataBase64: b64('test attachment') });
+  const send = { text, clientId: 'bubble', attachments: [{ fileId: image.id }], from: 'phone' };
+  const { tasks: [task, another] } = await f.phone.call<AddLineResult>('tasks.addLine', send);
+  assert.equal(task.title, 'Call the dentist');
+  assert.equal(typeof task.at, 'number');
+  assert.equal(another.title, 'Buy a stamp');
+  assert.equal(task.conversationId, undefined);
+  assert.equal(task.files?.[0]?.fileId, image.id);
+  assert.ok(!another.files?.length);
+  const again = (await f.phone.call<AddLineResult>('tasks.addLine', send)).tasks;
+  assert.deepEqual(again.map((made) => made.id), [task.id, another.id], 'the same clientId answers the first tasks');
+  assert.equal((await f.todo.call<TaskView[]>('todos.list')).length, before.length + 2);
+});

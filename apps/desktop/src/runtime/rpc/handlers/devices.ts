@@ -19,9 +19,10 @@ import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
-import { writeWakeFile } from '../../devices/wake.ts';
+import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
 import { fromMain } from './security.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 
 const BINDS: readonly Settings['pwa']['bind'][] = ['localhost', 'lan', 'tailscale'];
 
@@ -73,7 +74,15 @@ async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sl
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
-  table.add('devices.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.devices.list());
+  table.add('devices.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
+    const { scope } = ctx;
+    if (scope?.kind === 'owner' && scope.agentId) {
+      throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
+    }
+    const devices = ctx.services.devices.list();
+    // main 63d926cd: the person's devices need the key to wake directly; an unbound CLI/token keeps the list, not the key.
+    return !scope || isPersonScope(scope) || fromMain(scope) ? devices : devices.map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
+  });
   table.add('devices.rename', { agent: 'setup', secure: true, params: {
     type: 'object',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, name: { type: ['string', 'null'], maxLength: 60 } },

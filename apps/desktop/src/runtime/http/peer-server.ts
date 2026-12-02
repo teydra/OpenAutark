@@ -10,7 +10,7 @@
 // tailnet addresses (re-read on every trigger), 'off' never opens. A PC behind a router is reached
 // from outside when this port is forwarded: B-078 maps it itself while open in 'lan' mode (NAT-PMP or
 // UPnP, http/portmap.ts) and advertises the outside address first. Nothing here adds firewall rules.
-// Owns: when and where it listens (configured port → remembered fallback → any free port) and
+// Owns: when and where it listens (remembered fallback → configured port → any free port) and
 // its state. Never: client routes (/rpc, /ws, /mcp, /files, the UI), or cutting established peer
 // sockets when the listener closes (only shutdown closes them).
 
@@ -46,8 +46,8 @@ export interface PeerServerDeps {
   wanted?: () => boolean;
   /** device.upserted / settings.updated re-check whether the listener is needed. */
   bus?: Pick<Bus, 'on'>;
-  /** The port chosen when the configured one was taken (other PCs stored it at pairing). */
-  remember?: { get(): number | undefined; set(port: number): void };
+  /** The port chosen when `configured` was taken (other PCs and phones stored it); it comes first from then on. */
+  remember?: { get(configured: number): number | undefined; set(port: number, configured: number): void };
   /** Listen addresses per mode (default 0.0.0.0, or this PC's tailnet IPv4 addresses). Tests: 127.0.0.1. */
   hosts?: (mode: PeerListenMode) => string[];
   interfaces?: InterfacesFn;
@@ -84,17 +84,26 @@ export function hasLinkedPc(devices: readonly Device[]): boolean {
   return devices.some((device) => device.kind === 'pc' && !device.self && device.status !== 'revoked');
 }
 
-/** The fallback peer port kept in kv, so linked PCs find this PC again after a restart. */
+const validPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536;
+
+/**
+ * The remembered fallback port in kv, for the configured port it stands in for: `{ port, configured }` (a plain number,
+ * as before 0.3.24, stood in for the default port). Another configured port (the person changed it) remembers nothing.
+ */
+export function readPeerFallback(value: unknown, configured: number): number | undefined {
+  if (validPort(value)) return configured === DEFAULT_PEER_PORT ? value : undefined;
+  const entry = value as { port?: unknown; configured?: unknown } | null;
+  return entry && typeof entry === 'object' && validPort(entry.port) && entry.configured === configured ? entry.port : undefined;
+}
+
+/** The fallback peer port kept in kv, so linked PCs and phones find this company again after a restart. */
 export function rememberedPeerPort(services: () => RuntimeServices): NonNullable<PeerServerDeps['remember']> {
   return {
-    get: () => {
-      try {
-        const value = new KvRepo(services().db).get<number>('http', 'peerFallbackPort');
-        return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536 ? value : undefined;
-      } catch { return undefined; }
+    get: (configured) => {
+      try { return readPeerFallback(new KvRepo(services().db).get<unknown>('http', 'peerFallbackPort'), configured); } catch { return undefined; }
     },
-    set: (port) => {
-      try { const s = services(); new KvRepo(s.db).set('http', 'peerFallbackPort', port, s.clock.now()); } catch { /* best effort */ }
+    set: (port, configured) => {
+      try { const s = services(); new KvRepo(s.db).set('http', 'peerFallbackPort', { port, configured }, s.clock.now()); } catch { /* best effort */ }
     },
   };
 }
@@ -253,10 +262,15 @@ export class PeerServer {
     }
   }
 
-  /** Configured port, then the remembered fallback, then any free port; further hosts share it. */
+  /**
+   * The remembered fallback first, then the configured port, then any free port; further hosts share it. 29.11.2026: the
+   * fallback first – like the runtime port (listen.ts) –, so each company on one PC keeps its own port whichever starts
+   * first; configured first had the companies swap 47812 and their fallbacks on every restart, and a phone or PC dialing
+   * the port it stored reached another company's listener.
+   */
   private async bind(hosts: string[], configured: number, mode: PeerListenMode): Promise<{ servers: Server[]; port: number }> {
-    const remembered = configured > 0 ? this.deps.remember?.get() : undefined;
-    const ports = [...new Set([configured, remembered ?? configured, configured > 0 ? 0 : configured])];
+    const remembered = configured > 0 ? this.deps.remember?.get(configured) : undefined;
+    const ports = [...new Set([remembered ?? configured, configured, configured > 0 ? 0 : configured])];
     let first: { server: Server; port: number } | undefined;
     let lastError: unknown;
     for (const port of ports) {
@@ -266,7 +280,7 @@ export class PeerServer {
       }
     }
     if (!first) throw lastError;
-    if (configured > 0 && first.port !== configured && first.port !== remembered) this.deps.remember?.set(first.port);
+    if (configured > 0 && first.port !== configured && first.port !== remembered) this.deps.remember?.set(first.port, configured);
     const servers = [first.server];
     for (const host of hosts.slice(1)) {
       const server = this.routes.createServer(mode);

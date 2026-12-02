@@ -81,7 +81,7 @@ test('packaging awaits plugin preparation before importing builder; outer PE end
   assert.match(signing, /await bindInstaller/);
 });
 
-const realProject = new URL('../../../../../../../apps/desktop/', import.meta.url);
+const realProject = new URL('../../', import.meta.url);
 test('RealProjectPreflightFixture: actual package config and actual installer include, mocked tools and inspector, no Azure', async t => {
   const options = await fixture(t);
   const { fileURLToPath } = await import('node:url');
@@ -101,7 +101,8 @@ test('reviewed include accepts exact bytes; mutation, wrong path, nested sources
     else {
       await assert.rejects(prepareNsisTools({ ...options, config: { ...options.config, nsis: { include: 'elsewhere.nsh' } } }), /explicit plugin coverage/);
       await mkdir(path.join(options.root, 'assets/x86-ansi'));
-      await assert.rejects(prepareNsisTools(options), /explicit coverage/);
+      // exact bytes pass the include gate and reach the broker check; a mocked valid broker lets the plugin root gate decide
+      await assert.rejects(prepareNsisTools({ ...options, inspector: async () => ({ status: 'Valid', mock: true }) }), /explicit coverage/);
     }
   }
 });

@@ -1,0 +1,29 @@
+name: Website
+on:
+  pull_request:
+    paths:
+      - 'apps/website/**'
+      - 'apps/desktop/resources/feedback/**'
+      - 'apps/desktop/src/ui/feedback/**'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: apps/website
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - run: npm test
+      - run: npm run build
