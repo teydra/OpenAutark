@@ -2,6 +2,9 @@
 // transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (devices/channel.ts:
 // [u64 counter][ciphertext‖tag], counters strictly increasing), over one LinkPipe: a meeting-server tunnel or a direct socket. Ported from
 // relay/PeerChannel.java.
+// identity-sync P8 (cleanup 02.12.2026): this app still speaks the streams of link protocol 2 (HTTP over streams, the /ws Hello),
+// so its hello names p 2 – a PC of protocol 3 (frames only, shared/link/frames.ts) ends such a channel instead of reading streams
+// as frames – and a welcome that names p 3 or more is not taken: the status says why (the iPhone web app is the iPhone's way in).
 // Never: accepts a PC key other than the paired one, or a text frame after the handshake.
 import Foundation
 
@@ -43,6 +46,7 @@ public final class PeerChannel: PipeListener {
             throw AutarkError("Your PC did not answer the handshake.")
         }
         guard let welcome = try? Json.object(welcomeText) else { tunnel.close(); throw AutarkError("Bad handshake answer.") }
+        if Json.num(welcome, "p", 1) > PeerHandshake.linkProtocol { tunnel.close(); throw AutarkError(PeerHandshake.tooOld) }
         let result: PeerHandshake.Result
         do { result = try PeerHandshake.finish(seed: seed, ephSecret: eph.secret, ephPub: eph.pub, nonce: nonce, welcome: welcome, pcPublicKey: pcPublicKey) }
         catch { tunnel.close(); throw error }
@@ -134,8 +138,14 @@ enum PeerHandshake {
         let hash: Bytes
     }
 
+    /// The link protocol this app speaks: 2, the streams (the desktop's LINK_PROTOCOL is 3 since identity-sync P8 – frames only).
+    static let linkProtocol = 2
+
+    /// What the status says when Autark there speaks a newer link than this app.
+    static let tooOld = "Autark on this company's devices is newer than this app. Use the iPhone web app from openautark.com (Share › Add to Home Screen)."
+
     static func hello(deviceId: String, pub: Bytes, eph: Bytes, nonce: Bytes) -> JSONObject {
-        ["t": "hello", "v": 1, "p": 3, "id": deviceId, "pub": Crypto.b64url(pub), "eph": Crypto.b64url(eph), "n": Crypto.b64url(nonce)]
+        ["t": "hello", "v": 1, "p": linkProtocol, "id": deviceId, "pub": Crypto.b64url(pub), "eph": Crypto.b64url(eph), "n": Crypto.b64url(nonce)]
     }
 
     private static func key32(_ value: String?) -> Bytes? {
