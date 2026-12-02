@@ -10,6 +10,8 @@
 // Fest 22.11.2026 (two PCs' links died ~19 s after a send, 1006 on both sides): a socket error hands its cause along with
 // the 1006 (`CloseWhy`: the error's code and syscall, whether this side's address is still on this PC – never the address –, the
 // socket's age, bytes waiting to go), so the mesh's close line tells a vanished address from a peer that stopped answering.
+// Fest 02.12.2026: while it waits for the auth, the listening side passes over a text identical to the hello – the phone's
+// web app sends it again on a data channel until the welcome comes (Chromium can drop the first one; ui/hosted/rtc.ts).
 // Never: decides which devices are trusted (callers pass `trust`) or interprets payloads.
 
 import { createCipheriv, createDecipheriv } from 'node:crypto';
@@ -161,7 +163,8 @@ export class SecureChannel {
   }
 }
 
-function nextText(socket: SocketLike, timeoutMs: number): Promise<unknown> {
+/** The next text frame as JSON (`raw` gets its text); a text exactly `skip` (the hello once more, see acceptSecure) is passed over. */
+function nextText(socket: SocketLike, timeoutMs: number, skip?: string, raw?: (text: string) => void): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let done = false;
     const timer = setTimeout(() => finish(new Error('Handshake timed out')), timeoutMs);
@@ -175,7 +178,10 @@ function nextText(socket: SocketLike, timeoutMs: number): Promise<unknown> {
     socket.onMessage((data, isText) => {
       if (done) return;
       if (!isText || data.length > 4096) return finish(new Error('Handshake: unexpected frame'));
-      try { finish(undefined, JSON.parse(data.toString('utf8'))); } catch { finish(new Error('Handshake: invalid JSON')); }
+      const text = data.toString('utf8');
+      if (skip !== undefined && text === skip) return;
+      raw?.(text);
+      try { finish(undefined, JSON.parse(text)); } catch { finish(new Error('Handshake: invalid JSON')); }
     });
     socket.onClose(() => finish(new Error('Handshake: socket closed')));
   });
@@ -200,7 +206,8 @@ export async function connectSecure(socket: SocketLike, self: Signer, expectFing
 
 /** Listening side. `trust` maps the peer's public key to a known device id (or rejects). */
 export async function acceptSecure(socket: SocketLike, self: Signer, trust: (peerPub: Buffer, claimedId: string) => string | undefined, timeoutMs = 10_000): Promise<SecureChannel> {
-  const hello = (await nextText(socket, timeoutMs)) as HelloMessage;
+  let helloText: string | undefined;
+  const hello = (await nextText(socket, timeoutMs, undefined, (text) => { helloText = text; })) as HelloMessage;
   const server = serverWelcome(self, hello);
   if (server.peerPub.equals(self.publicKey)) {
     // B-087: my own dial came back (an address of another PC that leads here) – 4000, so my dial falls through, unrefused
@@ -212,7 +219,9 @@ export async function acceptSecure(socket: SocketLike, self: Signer, trust: (pee
     socket.close(REFUSED_CLOSE, 'unknown device');
     throw new Error('Unknown device');
   }
-  const authPromise = nextText(socket, timeoutMs);
+  // The phone's web app sends its hello again, identical, until our welcome arrives (Chromium can drop the first one on a
+  // data channel, ui/hosted/rtc.ts); a copy that crossed our welcome is passed over, anything else is still the auth.
+  const authPromise = nextText(socket, timeoutMs, helloText);
   // Frames the client sends right after its auth message may arrive before we build the channel.
   const early: Buffer[] = [];
   let ready = false;

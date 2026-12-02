@@ -129,7 +129,8 @@ export const withoutCandidates = (sdp: string): string =>
 /** The candidate lines of an SDP (without "a="). */
 export const candidatesOf = (sdp: string): string[] => sdp.split(/\r?\n/).filter((line) => line.startsWith('a=candidate:')).map((line) => line.slice(2));
 
-export interface Offer { id: string; sdp: string; candidates: string[]; mid: string; stun: string[]; dropped: number }
+/** `repeat`: the PC ignores an identical second hello on B, so the page may send it again (rtc.ts HELLO_AGAIN_MS). */
+export interface Offer { id: string; sdp: string; candidates: string[]; mid: string; stun: string[]; dropped: number; repeat: boolean }
 
 export const validId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
@@ -144,5 +145,5 @@ export function readOffer(message: Record<string, unknown>): Offer | undefined {
     else dropped++;
   }
   const mid = /^a=mid:(\S{1,32})$/m.exec(sdp.replace(/\r/g, ''))?.[1] ?? '0';
-  return { id, sdp: withoutCandidates(sdp), candidates, mid, stun: stunOf(message.ice), dropped };
+  return { id, sdp: withoutCandidates(sdp), candidates, mid, stun: stunOf(message.ice), dropped, repeat: message.repeat === true };
 }

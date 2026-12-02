@@ -7,7 +7,9 @@
 // list – only the bundled STUN endpoint if offered, otherwise no iceServers) or no {why}; the answer (≤ 16 KiB,
 // without candidates) and this phone's candidates as cand messages (UDP only, ≤ 32, the names the PC takes), then done;
 // end either way. When the PC's data channel "autark" opens, the pinned handshake runs again over it with this phone's
-// own key, and the PC must prove the key pinned for it – DTLS is only the wrapper, never the trust. The PC's ready {id}
+// own key, and the PC must prove the key pinned for it – DTLS is only the wrapper, never the trust. Its hello goes again
+// every second until the PC answers when the offer says repeat (Fest 02.12.2026: Chromium can drop what the side that did
+// not create a channel sends right at open; the PC ignores the identical copy). The PC's ready {id}
 // on that channel (B) makes B the page's (connection.ts moves new streams there). The way ends – and the page is back on
 // A at once – when the PC says end, the data channel closes, ICE fails or stays disconnected for 5 s, B breaks, or
 // nothing comes: 5 s without an answer to hello (an older PC), 15 s from the offer to ready.
@@ -27,6 +29,8 @@ import { candidatesOf, MAX_CANDIDATES, MAX_SDP, ownCandidate, readOffer, RTC_VER
 export const HELLO_MS = 5_000;
 export const TRY_MS = 15_000;
 export const LOST_MS = 5_000;
+/** The handshake's hello on B goes again after this long without an answer (only to a PC whose offer said `repeat`). */
+export const HELLO_AGAIN_MS = 1_000;
 /** A handshake on B that broke waits this long for the PC's end on A, which says why (refused: no more tries). */
 export const WORD_MS = 1_000;
 /** Pauses before the next try after a failed try or a lost way (a resume or a network change starts over). */
@@ -164,6 +168,7 @@ export interface RtcEnv {
   helloMs?: number;
   tryMs?: number;
   lostMs?: number;
+  helloAgainMs?: number;
 }
 
 /** This browser's WebRTC, or undefined when it has none (the page stays on its tunnel). */
@@ -204,6 +209,8 @@ export class RtcWay {
   private readonly env: RtcEnv;
   private id: string | undefined;
   private mid = '0';
+  /** The PC's offer said a repeated hello on B is fine. */
+  private repeat = false;
   private peer: PeerLike | undefined;
   private pipe: RtcPipe | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -246,6 +253,7 @@ export class RtcWay {
       if (!offer) { if (validId(message.id)) this.id = message.id; this.over('failed', true); return; }
       this.id = offer.id;
       this.mid = offer.mid;
+      this.repeat = offer.repeat;
       this.dropped += offer.dropped;
       this.state = 'answering';
       clearTimeout(this.timer);
@@ -317,11 +325,16 @@ export class RtcWay {
     else channel.onopen = () => void this.shake(pipe);
   }
 
-  /** This phone's key, and the PC must prove the key pinned for it – the same as on A, never one from the offer. */
+  /**
+   * This phone's key, and the PC must prove the key pinned for it – the same as on A, never one from the offer. The
+   * hello goes again every HELLO_AGAIN_MS until the PC answers, when its offer said `repeat` (it ignores a second identical
+   * hello): Chromium, as the side that did not create the channel, can drop what is sent right at open – accepted,
+   * never sent (messagesSent 0) – and the PC would wait its 10 s for nothing.
+   */
   private async shake(pipe: RtcPipe): Promise<void> {
     let channel: SecureChannel;
     try {
-      channel = await connectChannel(pipe, this.self, this.pcPub);
+      channel = await connectChannel(pipe, this.self, this.pcPub, TRY_MS, this.repeat ? (this.env.helloAgainMs ?? HELLO_AGAIN_MS) : undefined);
     } catch {
       this.broke();
       return;

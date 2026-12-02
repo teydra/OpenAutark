@@ -2,7 +2,8 @@
 // (runtime/devices/handshake.ts – ephemeral X25519, both device keys sign the transcript, HKDF into one AES-256-GCM key
 // per direction) and the encrypted JSON channel after it (devices/channel.ts: [u64 counter][ciphertext‖tag], counters
 // strictly increasing), over one meeting-server tunnel – as Android's relay/PeerChannel.java does it – or (F25 P3) over a
-// WebRTC data channel (rtc.ts), where the same handshake runs again with the same pinned PC key. Sends and opens run
+// WebRTC data channel (rtc.ts), where the same handshake runs again with the same pinned PC key (there its hello may go
+// again, identical, until the PC answers). Sends and opens run
 // through ordered queues (WebCrypto is asynchronous); a message that arrives before anyone listens waits for the first
 // listener. Owns: the handshake and the framing. Never: accepts a PC key other than the paired one, or a text frame after
 // the handshake.
@@ -109,8 +110,12 @@ function key32(value: unknown): Bytes | undefined {
   }
 }
 
-/** Runs the handshake as the dialing side over `tunnel`; the PC must prove the key `pcPub`. */
-export async function connectChannel(tunnel: Wire, self: { key: DeviceKey; deviceId: string }, pcPub: Uint8Array, timeoutMs = 15_000): Promise<SecureChannel> {
+/**
+ * Runs the handshake as the dialing side over `tunnel`; the PC must prove the key `pcPub`. With `repeatMs` the identical
+ * hello goes again at that pace until an answer comes, at most 4 times (only to a PC that ignores the copy: the data
+ * channel, rtc.ts).
+ */
+export async function connectChannel(tunnel: Wire, self: { key: DeviceKey; deviceId: string }, pcPub: Uint8Array, timeoutMs = 15_000, repeatMs?: number): Promise<SecureChannel> {
   let channel: SecureChannel | undefined;
   let answer: ((text: string | undefined) => void) | undefined;
   const reply = new Promise<string | undefined>((resolve) => { answer = resolve; });
@@ -123,10 +128,14 @@ export async function connectChannel(tunnel: Wire, self: { key: DeviceKey; devic
   if (tunnel.closed) throw new Error('The tunnel closed.');
   const eph = await newX25519();
   const n = random(16);
-  void tunnel.sendText(JSON.stringify({ t: 'hello', v: 1, id: self.deviceId, pub: b64url(self.key.pub), eph: b64url(eph.pub), n: b64url(n) }));
+  const hello = JSON.stringify({ t: 'hello', v: 1, id: self.deviceId, pub: b64url(self.key.pub), eph: b64url(eph.pub), n: b64url(n) });
+  void tunnel.sendText(hello);
   const timer = setTimeout(() => answer?.(undefined), timeoutMs);
+  let copies = 0; // at most 4: the PC takes 16 KiB in all before its handshake is done (rtc-socket.ts MAX_EARLY)
+  const again = repeatMs ? setInterval(() => { if (!tunnel.closed && copies++ < 4) void tunnel.sendText(hello); }, repeatMs) : undefined;
   const text = await reply;
   clearTimeout(timer);
+  clearInterval(again);
   const fail = (message: string): never => { tunnel.close(); throw new Error(message); };
   if (text === undefined) return fail('Your PC did not answer the handshake.');
   let welcome: Record<string, unknown>;

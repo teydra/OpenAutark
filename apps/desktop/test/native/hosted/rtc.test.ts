@@ -2,7 +2,7 @@
 // address filter (never stricter than the PC needs for the phone's own candidates, as strict as Android for the PC's),
 // the STUN list (only the built-in endpoint if offered, an empty list stays empty), the offer limits (SDP ≤ 16 KiB, ≤ 32 candidates), the data channel's
 // framing against the PC's own RtcSocket (pieces of exactly 16 KiB, the pinned handshake over it, broken pieces, a full
-// send buffer), the plan (30 s → 2 min → 10 min, at once after a resume, never after refused), the try's answers on A
+// send buffer, a dropped hello sent again and the PC passing over its copies), the plan (30 s → 2 min → 10 min, at once after a resume, never after refused), the try's answers on A
 // (no answer = older PC, no, end before an offer, an offer past the limit), and one whole run with werift standing in
 // for the browser's RTCPeerConnection against the real PhoneBridge: ready on B, the page's streams there (counted rtc),
 // the WebSocket moved, and the way's end when the PC stops (the page's move back to A: test/native/hosted-rtc.test.mjs).
@@ -79,6 +79,9 @@ test('an offer: SDP ≤ 16 KiB, an id, the version; its candidates through the f
   assert.equal(offer.mid, '0');
   assert.ok(!offer.sdp.includes('a=candidate') && !offer.sdp.includes('end-of-candidates'), 'the browser gets the SDP without them');
   assert.deepEqual(offer.stun, []);
+  assert.equal(offer.repeat, false, 'an older PC: no repeat');
+  assert.equal(readOffer({ t: 'rtc', v: 1, op: 'offer', id: 'abc', sdp: head, repeat: true })!.repeat, true);
+  assert.equal(readOffer({ t: 'rtc', v: 1, op: 'offer', id: 'abc', sdp: head, repeat: 'yes' })!.repeat, false, 'only true is a yes');
   assert.equal(readOffer({ t: 'rtc', v: 1, op: 'offer', id: 'abc', sdp: head + 'a=x:' + 'y'.repeat(MAX_SDP) }), undefined, 'past 16 KiB');
   assert.equal(readOffer({ t: 'rtc', v: 2, op: 'offer', id: 'abc', sdp: head }), undefined, 'another version');
   assert.equal(readOffer({ t: 'rtc', v: 1, op: 'offer', id: 'a b', sdp: head }), undefined, 'a strange id');
@@ -252,6 +255,71 @@ test('an offer past 16 KiB ends the try with end on A; a good one: the browser g
     assert.equal(good.ends[0].outcome, 'timeout');
     assert.deepEqual(good.sent.at(-1), { t: 'rtc', v: 1, op: 'end', id: 'abc', why: 'timeout' });
   }
+});
+
+// Fest 02.12.2026 (the refuseKey flake of hosted-rtc.test.mjs): Chromium, as the side that did not create the channel,
+// can drop what it sends right at open – accepted, never sent (its stats: messagesSent 0) – and the PC waited its 10 s.
+test('the hello on B goes again only when the offer says repeat, every helloAgainMs, at most 4 copies, until the answer', async () => {
+  for (const repeat of [true, false, undefined]) {
+    let peer: PeerLike | undefined;
+    const { w, sent } = await way({ peer: () => (peer = fakePeer()), tryMs: 5_000, helloAgainMs: 20 });
+    w.signal({ t: 'rtc', v: 1, op: 'offer', id: 'abc', sdp: 'v=0\r\na=mid:0\r\n', ice: [], ...(repeat === undefined ? {} : { repeat }) });
+    await until(() => sent.some((m) => m.op === 'answer'), Boolean, 'the answer');
+    const onB: string[] = [];
+    const channel: DataChannelLike = {
+      label: 'autark', readyState: 'open', bufferedAmount: 0, binaryType: 'blob', onopen: null, onmessage: null, onclose: null,
+      send(data) { onB.push(typeof data === 'string' ? data : 'binary'); },
+      close() {},
+    };
+    peer!.ondatachannel!({ channel });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(JSON.parse(onB[0]).t, 'hello');
+    assert.ok(onB.every((text) => text === onB[0]), 'every copy identical');
+    assert.equal(onB.length, repeat === true ? 5 : 1, `repeat ${repeat}: ${onB.length} hellos`);
+    w.close('closed');
+  }
+});
+
+test('a hello the browser dropped goes again; the PC passes over copies that crossed its welcome and takes the auth', async () => {
+  const desk = await pcIdentity('Desk');
+  const key = await phoneKey();
+  const trust = (pub: Buffer) => (Buffer.compare(pub, Buffer.from(key.pub)) === 0 ? 'dev_phone0000000001' : undefined);
+  for (const fault of ['first dropped', 'slow welcome'] as const) {
+    const { browser, pc, toPc } = channels();
+    const send = browser.send.bind(browser);
+    let dropped = false;
+    if (fault === 'first dropped') browser.send = (data) => { if (!dropped) { dropped = true; return; } send(data); };
+    const pcSend = pc.send.bind(pc);
+    if (fault === 'slow welcome') pc.send = (data) => { setTimeout(() => pcSend(data), 70); }; // copies reach the PC before its welcome is back
+    const pipe = new RtcPipe(browser);
+    const socket = new RtcSocket(pc);
+    const accepted = acceptSecure(socket, desk, trust);
+    const phone = await connectChannel(pipe, { key, deviceId: 'dev_phone0000000001' }, desk.publicKey, 5_000, 20);
+    const atPc = await accepted;
+    socket.trusted();
+    const hellos = toPc.filter((data) => typeof data === 'string' && JSON.parse(data).t === 'hello'); // the dropped one is not among them
+    assert.ok(fault === 'first dropped' ? dropped && hellos.length >= 1 : hellos.length >= 2, `${fault}: the hello went again (${hellos.length})`);
+    const got = new Promise<unknown>((resolve) => atPc.onMessage(resolve));
+    void phone.send({ after: fault });
+    assert.deepEqual(await got, { after: fault }, `${fault}: B carries`);
+    phone.close();
+    await until(() => atPc.closed, Boolean, 'closed');
+  }
+});
+
+test('after its welcome the PC passes over only the exact hello: another hello there is read as the auth and refused', async () => {
+  const desk = await pcIdentity('Desk');
+  const key = await phoneKey();
+  const { browser, pc } = channels();
+  const socket = new RtcSocket(pc);
+  const started = Date.now();
+  const atPc = acceptSecure(socket, desk, () => 'dev_phone0000000001', 3_000);
+  const hello = (n: number) => JSON.stringify({ t: 'hello', v: 1, id: 'dev_phone0000000001', pub: b64url(Buffer.from(key.pub)), eph: b64url(Buffer.alloc(32, 9)), n: b64url(Buffer.alloc(16, n)) });
+  browser.onmessage = () => { browser.onmessage = null; browser.send(hello(1)); browser.send(hello(2)); }; // at the welcome
+  browser.send(hello(1));
+  await assert.rejects(atPc);
+  assert.ok(Date.now() - started < 2_000, 'refused at once, not timed out');
+  assert.equal(socket.code, 4003);
 });
 
 // ---------------------------------------------------------------- a whole run, werift as the browser

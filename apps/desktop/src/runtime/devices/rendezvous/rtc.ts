@@ -5,7 +5,8 @@
 // ciphertext and no new frame type. Over the data channel that comes up (werift in plain Node, no window) the phone runs
 // the pinned handshake again (rtc-socket.ts, PhoneBridge.acceptRtc: exactly the key of the phone that signalled on A,
 // while it is still accepted); its streams then run there (B), and A stays open and idle as the way back.
-// Messages on A, v 1: phone hello {net?} → PC offer {id, sdp, ice} (ice = settings.devices.stun) or no {why}; phone
+// Messages on A, v 1: phone hello {net?} → PC offer {id, sdp, ice, repeat} (ice = settings.devices.stun; repeat: the
+// phone may send its hello on B again until the welcome, 02.12.2026) or no {why}; phone
 // answer {id, sdp}; phone cand {id, c: RTCIceCandidateInit} … cand {id, done: true}; either side end {id, why}. On B the
 // PC sends ready {id} once the handshake is done – from then on the phone moves its streams there.
 // Limits (Noah 16.11.2026): one try per phone at a time and at most 6 in 10 minutes (no {why: 'later'}), ≤ 8 peer
@@ -232,7 +233,8 @@ export class PhoneRtc {
       return;
     }
     if (!sdp || Buffer.byteLength(sdp) > MAX_SDP) { this.finish(t, 'failed'); return; }
-    t.say({ op: 'offer', id: t.id, sdp, ice: stun.length ? [{ urls: [...stun] }] : [] });
+    // repeat: acceptSecure passes over an identical second hello, so the phone may send it again (Chromium can drop its first)
+    t.say({ op: 'offer', id: t.id, sdp, ice: stun.length ? [{ urls: [...stun] }] : [], repeat: true });
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
