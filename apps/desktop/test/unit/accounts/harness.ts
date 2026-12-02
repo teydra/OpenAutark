@@ -76,6 +76,7 @@ export function harness(options: HarnessOptions = {}) {
     save: async (input: { value: string }) => { const id = `sec_${vault.size + 1}`; vault.set(id, input.value); return { id }; },
     read: async (id: string) => vault.get(id),
     remove: (id: string) => { vault.delete(id); },
+    has: (id: string) => vault.has(id),
   };
   const checks: string[] = [];
   /** Plan answers per account id (default: signed in). */

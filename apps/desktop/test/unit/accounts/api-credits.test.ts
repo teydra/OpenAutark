@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { claudePlan, parseClaudeStatus } from '../../../src/runtime/accounts/cli.ts';
 import { planLabel } from '../../../src/ui/settings/providers.ts';
-import { apiCreditsView, creditsKeyLabel, creditsKeyOf, dropCreditsSecret } from '../../../src/ui/settings/api-credits.ts';
+import { apiCreditsView, creditsKeyLabel, creditsKeyMissing, creditsKeyOf, dropCreditsSecret, KEY_MISSING } from '../../../src/ui/settings/api-credits.ts';
+import { engineFor } from '../../../src/runtime/accounts/candidates.ts';
 import { CREDITS_SUFFIX as RUNTIME_SUFFIX, setupCredits } from '../../../src/runtime/accounts/credits-setup.ts';
 import { CREDITS_SUFFIX } from '../../../src/ui/settings/api-credits.ts';
 import { setupConfirm } from '../../../src/ui/settings/credits-confirm.ts';
@@ -131,4 +132,40 @@ test('Remove and Replace delete the key\'s secret; one another account still nam
   let calls = 0;
   await dropCreditsSecret(async () => { calls++; }, key('acc_k6'), []);
   assert.equal(calls, 0);
+});
+
+// 02.12.2026 (Konrad #1453): Demo Workshop kept "Key stored ✓" after the entry was deleted by hand, and a route could still pick it.
+test('a key account whose catalog entry is gone: signed out, no route takes it, the block asks for a key again; the entry back checks it', async () => {
+  const h = harness();
+  const owner = plan({ plan: 'ultra' });
+  const added = await h.service.add({ provider: 'anthropic', label: creditsKeyLabel(owner), apiKey: 'sk-ant-api03-TESTKEY-not-real-0123456789' });
+  await h.settle();
+  const engine = engineFor('anthropic')!;
+  assert.ok(h.service.candidates(engine).some((a) => a.id === added.id), 'with its key it is a candidate');
+  assert.equal(creditsKeyMissing(creditsKeyOf(owner, h.repo.list())), false);
+  const id = h.repo.get(added.id)!.secretId!.replace(/^secret:\/\//, '');
+  const value = h.vault.get(id)!;
+  h.vault.delete(id); // deleted by hand (secrets.delete); the catalog tells secrets.changed
+  h.bus.emit('secrets.changed', {});
+  assert.equal(h.repo.get(added.id)!.state, 'needs_login');
+  assert.ok(!h.service.candidates(engine).some((a) => a.id === added.id), 'no route takes it');
+  assert.equal(creditsKeyMissing(creditsKeyOf(owner, h.repo.list())), true, 'the block shows the field again, with Remove');
+  assert.doesNotMatch(KEY_MISSING, /\.$/, 'a one-sentence hint has no final period');
+  h.vault.set(id, value);
+  h.bus.emit('secrets.changed', {});
+  await h.settle();
+  assert.equal(h.repo.get(added.id)!.state, 'ok', 'the entry back: checked again');
+  assert.ok(h.service.candidates(engine).some((a) => a.id === added.id));
+  await h.service.dispose();
+});
+
+test('Konrad #1453: at the start, a key account whose entry went while the app was closed is signed out', async () => {
+  const first = harness();
+  const added = await first.service.add({ provider: 'anthropic', label: 'Reserve key', apiKey: 'sk-ant-api03-TESTKEY-not-real-0123456789' });
+  await first.settle();
+  assert.notEqual(first.repo.get(added.id)!.state, 'needs_login');
+  await first.service.dispose();
+  const next = harness({ db: first.db }); // the next start: its catalog no longer holds the entry
+  assert.equal(next.repo.get(added.id)!.state, 'needs_login');
+  await next.service.dispose();
 });

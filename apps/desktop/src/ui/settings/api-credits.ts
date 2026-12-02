@@ -55,6 +55,17 @@ export function apiCreditsView(account: Plan, stored: boolean): ApiCreditsView |
     : 'This plan includes no monthly API credits: a Console API key here is used only once every plan is used up, billed per use' };
 }
 
+/**
+ * Konrad #1453 (02.12.2026): the key account is signed out – its catalog entry is gone (the runtime marks it so and every route
+ * passes over it) or Anthropic rejected the key. The block then shows the field again instead of "Key stored ✓".
+ */
+export function creditsKeyMissing(stored: Pick<Account, 'state'> | undefined): boolean {
+  return stored?.state === 'needs_login';
+}
+
+/** The line under the block while its key is missing (creditsKeyMissing). */
+export const KEY_MISSING = 'The stored key is gone from the secrets catalog or Anthropic rejected it – paste a key again, or remove it';
+
 /** The manager's to-do from "Let the AI set it up" (runtime accounts.setupCredits writes it; the words live here for the test). */
 export const SETUP_LABEL = 'Let the AI set it up';
 
