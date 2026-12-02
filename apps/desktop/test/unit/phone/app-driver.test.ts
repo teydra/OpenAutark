@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AppPhones, FIELD_MAX, OLD_APP_OPEN, OLD_APP_SAY, PHONE_USE_OFF, phoneLate, safeNode } from '../../../src/runtime/phone/app-driver.ts';
+import { AppPhones, FIELD_MAX, OLD_APP_OPEN, OLD_APP_SAY, PHONE_USE_OFF, phoneGone, phoneLate, safeNode } from '../../../src/runtime/phone/app-driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -96,6 +96,40 @@ test('a phone that goes offline ends its open steps and leaves the list', async 
   await assert.rejects(shot, /went offline/);
   assert.deepEqual(await phones.devices(), []);
   await assert.rejects(phones.tap(undefined, 1, 1), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable');
+});
+
+// task_cjh2j9p3 (0.3.28): after a sent step got no answer the agent must not repeat a tap or a typed text blindly.
+test('a sent step that times out or loses its phone says it may have run and to look before repeating; a read step only says to read again', async () => {
+  const mayHaveRun = /The step was sent, so it may have run: look at the phone with phone\.ui_tree or phone\.screenshot before repeating it\./;
+  const { bus, phones, timers } = rig(1_000_000);
+  const late = phones.tap(undefined, 1, 1);
+  await tick();
+  timers.fire(20_000);
+  await assert.rejects(late, (error: unknown) => error instanceof WorkforceError && error.code === 'timeout' && mayHaveRun.test(error.message));
+
+  bus.emit('phoneUse.attached', { deviceId: 'dev_phone0000001', on: true, ready: true }); // a second socket
+  const dropped = phones.type(undefined, 'Hallo');
+  await tick();
+  bus.emit('phoneUse.attached', { deviceId: 'dev_phone0000001', on: false });
+  timers.fire(20_000);
+  await assert.rejects(dropped, (error: unknown) => error instanceof WorkforceError && /dropped while the step waited/.test(error.message)
+    && mayHaveRun.test(error.message) && !/may not have run/.test(error.message));
+
+  const read = phones.uiTree();
+  await tick();
+  timers.fire(20_000);
+  await assert.rejects(read, (error: unknown) => error instanceof WorkforceError && error.code === 'timeout' && !mayHaveRun.test(error.message) && /read it again/.test(error.message));
+
+  const gone = phones.open(undefined, { package: 'com.example.notes' });
+  await tick();
+  bus.emit('phoneUse.attached', { deviceId: 'dev_phone0000001', on: false });
+  await assert.rejects(gone, (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /went offline/.test(error.message) && mayHaveRun.test(error.message));
+  assert.equal(phoneGone(false).includes('may have run'), false);
+  assert.equal(phoneLate(6_000, true, false).includes('may have run'), false);
+
+  // nothing left for the phone: the PC says so
+  await assert.rejects(phones.tap(undefined, 1, 1), (error: unknown) => error instanceof WorkforceError && /The step was not sent\./.test(error.message));
+  await assert.rejects(phones.tap('dev_gone00000001', 1, 1), (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && /The step was not sent\./.test(error.message));
 });
 
 test('drivers: a step without a serial goes to the app phone while ADB has none ready; a serial picks its phone', async () => {
