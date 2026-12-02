@@ -17,9 +17,9 @@ final class AutarkE2EUITests: XCTestCase {
         try readConfig()
         let pc = try readPcJson()
         let relay = try XCTUnwrap(pc["relay"] as? String, "pc.json has no relay")
-        let remoteId = try XCTUnwrap(pc["remoteId"] as? String, "pc.json has no remoteId")
+        let code = try XCTUnwrap(pc["code"] as? String, "pc.json has no code (the person's My ID)")
         let chatId = try XCTUnwrap(pc["chatId"] as? String, "pc.json has no chatId")
-        print("AUTARK-E2E PC relay \(relay) remote id \(remoteId) chat \(chatId)")
+        print("AUTARK-E2E PC relay \(relay) code \(code) chat \(chatId)")
         let statusFile = shots + "/app-status.json"
         try? FileManager.default.removeItem(atPath: statusFile)
         try? FileManager.default.removeItem(atPath: statusFile + ".go")
@@ -31,7 +31,7 @@ final class AutarkE2EUITests: XCTestCase {
         }
 
         app = XCUIApplication()
-        app.launchArguments = ["-AutarkRelay", relay, "-AutarkConnect", remoteId, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile,
+        app.launchArguments = ["-AutarkRelay", relay, "-AutarkConnect", code, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile,
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 

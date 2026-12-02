@@ -1,5 +1,5 @@
 // Owns: what the iPhone's quick ways in (App Intents "Screenshot an Autark senden" / "Antwort an Autark senden" / "Diktat an Autark",
-// the share extension, the Control Center button) send to the PC, as pure frames over the app's own socket (UseLink, a RpcCaller):
+// the share extension, the Control Center button) send to the company, as the app's own calls on the one link (UseLink over PageLink, a RpcCaller):
 // the chat list for the pick (`chats.list` → ChatRef: not archived, no threads, pinned first, then the newest), a file up (`files.upload`
 // for up to 2 MiB, else `files.uploadChunk` in 2 MiB pieces of one upload id "up_…", as the web composer does), and then either a
 // task or a chat line. Einfach-Runde 2 point 23 (30.11.2026): a quick way in without a chosen chat – the dictation, a screenshot –
@@ -198,7 +198,7 @@ public struct SharedPost: Codable, Equatable, Identifiable {
 public final class ShareInbox {
     public let folder: URL
     private let fm = FileManager.default
-    /// One sendAll at a time (the socket coming up and a quick way in may both start one).
+    /// One sendAll at a time (the link coming up and a quick way in may both start one).
     private static let sending = NSLock()
 
     public init(folder: URL) { self.folder = folder }

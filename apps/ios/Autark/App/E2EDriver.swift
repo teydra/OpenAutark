@@ -126,7 +126,6 @@ final class E2EDriver {
             notReachable: (document.body?.innerText || '').toLowerCase().includes('not reachable'),
             waitingFor: (document.body?.innerText || '').includes('Waiting for'),
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
-            tokenPending: location.hash.startsWith('#token='),
             atChat, composer: canType, connectCard, sendReady, sent: s.sent,
             halloVisible: texts.includes('Hallo'),
             echoVisible: texts.some(t => t.startsWith('Echo:') && t.endsWith('Hallo'))

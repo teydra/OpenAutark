@@ -123,13 +123,10 @@ final class HandshakeVectorTests: XCTestCase {
         let ephSecret = hexBytes(Json.str(v, "ephPrivate")!)
         let ephPub = Bytes((try Curve25519Helper.publicKey(ephSecret)))
         let nonce = hexBytes(Json.str(v, "nonce")!)
-        // the hello the desktop was given is exactly what the phone builds – but for `p`: this app speaks link protocol 2 (streams;
-        // the desktop's vector names 3, the frames of identity-sync P8)
+        // the hello the desktop was given is exactly what the phone builds (link protocol 3: the one frame set of identity-sync P8)
         let hello = PeerHandshake.hello(deviceId: Json.str(v, "phoneDeviceId")!, pub: Crypto.ed25519Public(seed: seed), eph: ephPub, nonce: nonce)
-        var given = try Json.object(Json.str(v, "hello")!)
-        given["p"] = PeerHandshake.linkProtocol
-        XCTAssertEqual(Json.write(given), Json.write(hello))
-        XCTAssertEqual(Json.num(hello, "p", 0), 2)
+        XCTAssertEqual(Json.write(try Json.object(Json.str(v, "hello")!)), Json.write(hello))
+        XCTAssertEqual(Json.num(hello, "p", 0), 3)
         let welcome = try Json.object(Json.str(v, "welcome")!)
         let result = try PeerHandshake.finish(seed: seed, ephSecret: ephSecret, ephPub: ephPub, nonce: nonce, welcome: welcome, pcPublicKey: hexBytes(Json.str(v, "pcPublic")!))
         XCTAssertEqual(Crypto.hex(result.sendKey), Json.str(v, "clientToServerKey"))
@@ -149,7 +146,7 @@ final class HandshakeVectorTests: XCTestCase {
         let ephPub = try Curve25519Helper.publicKey(ephSecret)
         XCTAssertThrowsError(try PeerHandshake.finish(seed: seed, ephSecret: ephSecret, ephPub: ephPub, nonce: hexBytes(Json.str(v, "nonce")!),
                                                      welcome: try Json.object(Json.str(v, "welcome")!), pcPublicKey: Crypto.ed25519Public(seed: Bytes(repeating: 9, count: 32)))) { error in
-            XCTAssertEqual((error as? AutarkError)?.message, "This is not the paired PC.")
+            XCTAssertEqual((error as? AutarkError)?.message, "This is not the paired device.")
         }
         // a welcome with a tampered signature
         var welcome = try Json.object(Json.str(v, "welcome")!)
@@ -157,7 +154,7 @@ final class HandshakeVectorTests: XCTestCase {
         sig[3] ^= 0x40
         welcome["sig"] = Crypto.b64url(sig)
         XCTAssertThrowsError(try PeerHandshake.finish(seed: seed, ephSecret: ephSecret, ephPub: ephPub, nonce: hexBytes(Json.str(v, "nonce")!), welcome: welcome, pcPublicKey: hexBytes(Json.str(v, "pcPublic")!))) { error in
-            XCTAssertEqual((error as? AutarkError)?.message, "The PC's signature is not valid.")
+            XCTAssertEqual((error as? AutarkError)?.message, "The device's signature is not valid.")
         }
     }
 

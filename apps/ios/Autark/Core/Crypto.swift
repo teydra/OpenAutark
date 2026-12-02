@@ -1,7 +1,8 @@
 // Owns: the exact primitives Autark's PCs use for the meeting server and the peer channel (Ed25519 device keys,
 // X25519, HKDF-SHA256, AES-256-GCM with counter nonces, base64url without padding), byte for byte as
 // the desktop's link core apps/desktop/src/shared/link (crypto, handshake, channel, seal) – ported from
-// apps/android/.../relay/Crypto.java. Never: stores keys or logs them.
+// apps/android/.../relay/Crypto.java – and the two codes of identity-sync P5 (shared/company/codes.ts: the Company ID and a
+// user's Personal ID, 9 digits with a Luhn check digit; vectors: Tests/CoreTests/CompanyVectors.swift). Never: stores keys or logs them.
 import Foundation
 #if canImport(CryptoKit)
 import CryptoKit
@@ -33,7 +34,7 @@ public enum Crypto {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    /// Standard base64 with padding (the PC's stream bytes).
+    /// Standard base64 with padding (file pieces of the quick sends, files.upload).
     public static func b64Std(_ data: Bytes) -> String { Data(data).base64EncodedString() }
 
     public static func fromB64Std(_ text: String) -> Bytes? { Data(base64Encoded: text).map { Bytes($0) } }
@@ -95,21 +96,43 @@ public enum Crypto {
     /// The device fingerprint: sha256 (hex) of the raw Ed25519 public key.
     public static func fingerprint(_ publicKey: Bytes) -> String { hex(sha256(publicKey)) }
 
-    /// The 9-digit Remote ID of a fingerprint (remote/id.ts): 8 digits from a hash plus a Luhn check digit.
-    public static func remoteId(_ fingerprint: String) -> String {
-        let digest = sha256(utf8("wf-remote-id-v1|" + fingerprint.lowercased()))
+    /// The 9 digits of `text` (shared/company/codes.ts codeOf): 8 from its SHA-256, then the Luhn check digit.
+    public static func codeOf(_ text: String) -> String {
+        let digest = sha256(utf8(text))
         let high = (UInt64(digest[0]) << 24) | (UInt64(digest[1]) << 16) | (UInt64(digest[2]) << 8) | UInt64(digest[3])
         var all = String(high * 4 + UInt64(digest[4] & 3))
         while all.count < 10 { all = "0" + all }
-        let payload = Array(all.suffix(8))
+        let payload = String(all.suffix(8))
+        return payload + String(luhn(payload))
+    }
+
+    /// The Luhn check digit of a digit string.
+    static func luhn(_ payload: String) -> Int {
+        let digits = Array(payload.utf8)
         var sum = 0
-        for i in 0..<payload.count {
-            var digit = Int(payload[payload.count - 1 - i].asciiValue! - 48)
+        for i in 0..<digits.count {
+            var digit = Int(digits[digits.count - 1 - i]) - 48
             if i % 2 == 0 { digit *= 2; if digit > 9 { digit -= 9 } }
             sum += digit
         }
-        return String(payload) + String((10 - (sum % 10)) % 10)
+        return (10 - (sum % 10)) % 10
     }
+
+    /// True when these are 9 digits whose last is the Luhn check digit of the first 8 (a typed code without a typo).
+    public static func codeOk(_ digits: String) -> Bool {
+        let bytes = Array(digits.utf8)
+        guard bytes.count == 9, bytes.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return false }
+        return luhn(String(digits.prefix(8))) == Int(bytes[8]) - 48
+    }
+
+    /// The 9-digit Remote ID of a fingerprint (remote/id.ts): 8 digits from a hash plus a Luhn check digit.
+    public static func remoteId(_ fingerprint: String) -> String { codeOf("wf-remote-id-v1|" + fingerprint.lowercased()) }
+
+    /// The Company ID of a company key (raw Ed25519 public key, base64url): the Remote ID of its fingerprint.
+    public static func companyId(_ companyPub: String) -> String { remoteId(fingerprint(fromB64url(companyPub) ?? [])) }
+
+    /// The Personal ID ("My ID") of user `n` in the company with this key.
+    public static func personalId(_ companyPub: String, _ n: Int) -> String { codeOf("wf-personal-id-v1|\(companyPub)|\(n)") }
 
     // MARK: Ed25519 device key
 

@@ -89,6 +89,11 @@ public final class Locked<T> {
     }
 }
 
+extension NSLocking {
+    /// The value `body` gives while this lock is held.
+    func guarded<T>(_ body: () -> T) -> T { lock(); defer { unlock() }; return body() }
+}
+
 public enum Clock {
     /// Milliseconds since 1970.
     public static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

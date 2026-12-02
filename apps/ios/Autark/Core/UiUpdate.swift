@@ -34,10 +34,9 @@ public protocol UiNet {
 }
 
 public final class UiUpdate: UiSource {
-    /// This app's bridge number: a list whose shell is above it needs a newer app (the page's SHELL, native-port.ts). It stays 1 on
-    /// purpose: since identity-sync P8 the page's SHELL is 2 – its RPC goes over the app's link ({t:'link'}, {t:'link.state'}), which
-    /// this app does not answer – so it never takes a fetched interface it cannot serve and keeps the one it shipped with.
-    public static let shell = 1
+    /// This app's bridge number: a list whose shell is above it needs a newer app (the page's SHELL, native-port.ts). 2: identity-sync
+    /// P8 – the page's RPC goes over the app's link ({t:'link'}, {t:'link.state'}, {t:'frame'}; PageLink, PageBridge), as Android's SHELL.
+    public static let shell = 2
     /// The interface keys' public halves, base64url of their raw 32 bytes (the active one and the spare): a list counts when
     /// one of them verifies it. An empty list: no look, the app runs its own interface.
     #if APP_STORE

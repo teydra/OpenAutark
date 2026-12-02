@@ -19,7 +19,8 @@ public protocol UiSource: AnyObject {
 }
 
 public final class UiFiles {
-    /// First path segments that are the PC's (runtime/http/server.ts and static.ts's /turn/): they go through a channel.
+    /// First path segments that are a device's (runtime/http/server.ts and static.ts's /turn/): never the interface's – on the phone
+    /// their data travels as frames over the link (PageLink); the entrance answers them 404 (an ```app frame excepted, Entrance).
     public static let dataPaths: Set<String> = ["ws", "rpc", "events", "mcp", "files", "sandbox", "turn", "peer", ".well-known"]
     /// The page's policy, as the PC sent it for index.html (runtime/http/static.ts APP_CSP).
     static let appCsp = [
@@ -152,17 +153,5 @@ public final class UiFiles {
         if file == "index.html" || file == "sw.js" { return "no-cache" }
         let range = NSRange(file.startIndex..., in: file)
         return file.hasPrefix("chunks/") || hashed.firstMatch(in: file, range: range) != nil ? "public, max-age=31536000, immutable" : "no-cache"
-    }
-
-    /// `head` (header lines through the empty line) with Connection: close in place of its own Connection and Keep-Alive
-    /// lines: the PC ends the connection after its answer, so the WebView's next request opens a new one and passes `ours`.
-    public static func closing(_ head: String) -> String {
-        var out = ""
-        for line in head.components(separatedBy: "\r\n") {
-            if line.isEmpty { continue }
-            let name = line.firstIndex(of: ":").map { line[line.startIndex..<$0].trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
-            if name != "connection" && name != "keep-alive" { out += line + "\r\n" }
-        }
-        return out + "Connection: close\r\n\r\n"
     }
 }

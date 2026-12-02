@@ -36,7 +36,7 @@ const STUBS: Record<string, string> = {
   'settings/CompaniesGroup.tsx': `export const DeleteDialog = () => null; export const exportCompany = () => {}; export const importCompany = () => {};
     export const leaveCompany = () => {};`,
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => [];`,
-  'pwa/native.ts': 'export const isAndroidApp = () => true;',
+  'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
     export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
     export const statusLine = () => ''; export const addCompany = () => {}; export const switchCompany = () => {};`,

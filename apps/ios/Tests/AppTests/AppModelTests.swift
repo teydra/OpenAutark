@@ -1,7 +1,7 @@
 // Owns: the app's own logic on a simulator with the meeting server and the PC as in-process stand-ins (TestSupport) – the levels
-// of the connect flow, the pairing from typing the nine digits to the PC's page in the web view, restarting with a stored pairing,
-// pair links, a foreign QR code, forgetting a company – and the keychain store. A real PC, the real meeting server, the camera and
-// a real phone are not involved.
+// of the connect flow, the pairing from typing a Company ID to the app's page in the web view on the company's link, restarting with a
+// stored pairing, pair links, a foreign QR code, forgetting a company – and the keychain store. A real PC, the real meeting server, the
+// camera and a real phone are not involved.
 import XCTest
 import SwiftUI
 @testable import Autark
@@ -24,11 +24,13 @@ final class AppModelTests: XCTestCase {
         XCTFail("timed out waiting for \(what)" + (detail.map { " – " + $0() } ?? ""))
     }
 
+    private let company = FakeCompany()
+
     private func world() -> (relay: FakeRelay, pc: FakeRelay.Pc) {
         let relay = FakeRelay()
-        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32))
+        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: company)
         relay.addPc(pc)
-        relay.streamVersion = "0.9.9"
+        relay.attachPcs = [pc.attachRow]
         return (relay, pc)
     }
 
@@ -41,13 +43,13 @@ final class AppModelTests: XCTestCase {
         model.typed = "123"
         model.connectTyped()
         XCTAssertEqual(model.screen, .code)
-        XCTAssertTrue(model.message.contains("nine digits"), model.message)
+        XCTAssertEqual(model.message, "A code has 9 digits.")
         model.backFromLevel()
         XCTAssertEqual(model.screen, .start)
         model.showScanner()
         XCTAssertEqual(model.screen, .scan)
         XCTAssertFalse(model.scanned("https://example.com/not-autark"))
-        XCTAssertEqual(model.message, "That QR code is not from Autark.")
+        XCTAssertEqual(model.message, "This QR code is not an Autark pairing code.")
         model.backFromLevel()
         XCTAssertEqual(model.screen, .start)
     }
@@ -55,14 +57,14 @@ final class AppModelTests: XCTestCase {
     func testPairLinksFillTheCodeLevel() {
         let model = AppModel(store: MemoryStore(), connector: FakeRelay())
         model.start(arguments: [])
-        model.openLink(URL(string: "autark://pair/482913071")!)
+        model.openLink(URL(string: "autark://pair/147902985")!)
         XCTAssertEqual(model.screen, .code)
-        XCTAssertEqual(model.typed, "482913071")
+        XCTAssertEqual(model.typed, "147902985")
         model.backFromLevel()
-        model.openLink(URL(string: "https://openautark.com/pair/#552774309")!)
-        XCTAssertEqual(model.typed, "552774309")
+        model.openLink(URL(string: "https://openautark.com/pair/#341120624")!)
+        XCTAssertEqual(model.typed, "341120624")
         model.backFromLevel()
-        model.openLink(URL(string: "https://evil.example/pair/#552774309")!)
+        model.openLink(URL(string: "https://evil.example/pair/#341120624")!)
         XCTAssertEqual(model.screen, .start, "a foreign link does nothing")
     }
 
@@ -76,9 +78,9 @@ final class AppModelTests: XCTestCase {
 
     func testLaunchArgumentsOpenAFixedLevelForTheScreenshots() {
         let model = AppModel(store: MemoryStore(), connector: FakeRelay())
-        model.start(arguments: ["-AutarkScreen", "code", "-AutarkPrefill", "482913071"])
+        model.start(arguments: ["-AutarkScreen", "code", "-AutarkPrefill", "147902985"])
         XCTAssertEqual(model.screen, .code)
-        XCTAssertEqual(model.typed, "482913071")
+        XCTAssertEqual(model.typed, "147902985")
     }
 
     /// An interface of the app's own (a bundle folder with one page) – what the build's `ui` folder is in the app; no look for a newer one.
@@ -90,21 +92,21 @@ final class AppModelTests: XCTestCase {
         return PhoneUi(shipped: BundleUi(root: root), dir: root.appendingPathComponent("fetched"), keys: [])
     }
 
-    func testTypingTheNineDigitsPairsAndOpensThePcsPageAndASecondLaunchGoesStraightThere() async throws {
+    func testTypingTheCompanyIdPairsAndOpensThePageOnTheLinkAndASecondLaunchGoesStraightThere() async throws {
         let w = world()
         let store = MemoryStore()
         let ui = try ownUi()
         let model = AppModel(store: store, connector: w.relay, ui: ui)
         model.start(arguments: [])
         model.showCode()
-        model.typed = w.pc.remoteId
+        model.typed = company.companyId
         model.connectTyped()
         XCTAssertEqual(model.screen, .waiting)
         await waitFor("the code to show") { model.waiting.code != nil }
-        XCTAssertEqual(model.waiting.code, w.pc.remote.code, "the phone shows the code the PC shows")
-        XCTAssertTrue(model.waiting.line.contains("Studio PC"), model.waiting.line)
+        XCTAssertEqual(model.waiting.code, w.pc.remote.code, "the phone shows the code the other device shows")
+        XCTAssertTrue(model.waiting.line.hasPrefix("Joining Teydra Lab"), model.waiting.line)
 
-        // the person accepts on the PC (which pins the phone at the meeting server); the page of the PC arrives through the entrance
+        // the person accepts on a device of the company; the app's own page arrives through the entrance and links
         w.pc.remote.decision.complete(true)
         await waitFor("the page level") { model.screen == .page }
         XCTAssertNotNil(store.get("list"))
@@ -114,13 +116,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(body?.contains("Autark phone UI from the app") == true, "the page is the app's own, not the PC's: " + (body ?? "nil"))
         XCTAssertGreaterThan(ui.files.served, 0)
         XCTAssertEqual(model.connectionLine, "Connected to Studio PC.")
-        // the page was told whose offline data it may show: this company and this PC, no secret in it
-        let ownerText = try XCTUnwrap(model.bridge.lastOwnerText)
-        let owner = try XCTUnwrap(try Json.object(ownerText)["owner"] as? JSONObject)
-        XCTAssertEqual(Json.str(owner, "companyId"), "c1")
-        XCTAssertEqual(Json.str(owner, "pcFingerprint"), w.pc.fingerprint)
-        XCTAssertNil(ownerText.range(of: "token"))
-        XCTAssertNil(ownerText.range(of: "seed"))
+        await waitFor("the page's link up") { model.bridge.lastLinkStateText?.contains("\"up\":true") == true }
+        await waitFor("the app attached on the link") { model.useLink?.isLinked == true }
+        XCTAssertFalse((store.get("list") ?? "").contains("token"), "identity-sync P8: no token is kept")
 
         // a second launch with the stored pairing opens the page without asking again
         let again = AppModel(store: store, connector: w.relay, ui: ui)
@@ -128,9 +126,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(again.screen, .page)
 
         // forgetting the company ends it: its keys are gone and the connect level is back
-        again.forgetCurrent()
-        XCTAssertEqual(again.screen, .start)
-        XCTAssertEqual(again.bridge.lastOwnerText, "{\"owner\":null,\"t\":\"offline.owner\"}", "forgetting leaves no owner")
+        again.forgetCurrent() // phone.forget over the link first (at most 3 s), then the company goes here
+        await waitFor("the connect level after Forget") { again.screen == .start }
         let third = AppModel(store: store, connector: w.relay, ui: ui)
         third.start(arguments: [])
         XCTAssertEqual(third.screen, .start)
@@ -142,24 +139,24 @@ final class AppModelTests: XCTestCase {
         let model = AppModel(store: MemoryStore(), connector: w.relay)
         model.start(arguments: [])
         model.showCode()
-        model.typed = w.pc.remoteId
+        model.typed = company.companyId
         model.connectTyped()
         await waitFor("the code") { model.waiting.code != nil }
         model.backFromLevel()
         XCTAssertEqual(model.screen, .code)
     }
 
-    func testAPcThatDeclinesLeavesTheReasonOnTheLevel() async throws {
+    func testADeviceThatDeclinesLeavesTheReasonOnTheLevel() async throws {
         let w = world()
         let model = AppModel(store: MemoryStore(), connector: w.relay)
         model.start(arguments: [])
         model.showCode()
-        model.typed = w.pc.remoteId
+        model.typed = company.companyId
         model.connectTyped()
         await waitFor("the code") { model.waiting.code != nil }
         w.pc.remote.decision.complete(false)
         await waitFor("back on the code level") { model.screen == .code }
-        XCTAssertEqual(model.message, "The person declined on the PC.")
+        XCTAssertEqual(model.message, "The person declined on the other device.")
     }
 }
 

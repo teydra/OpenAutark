@@ -1,55 +1,8 @@
-// Owns: the smaller pieces – person-code chains (CodeChain, vector W4 from the Android test), the JSON subset, which PC the
-// page uses (PcLinks: the first channel up, short tries in front), what the connect screen accepts (ConnectionAddress), the company list with
-// its fixed ports (Companies) and the bar colours (CssColor). Never: a network test.
+// Owns: the smaller pieces – the JSON subset, which device the page uses (PcLinks: the first channel up, short tries in front, a channel
+// that keeps dying waits), what "Enter a code" accepts (ConnectionAddress: a Company ID or My ID with its check digit), the company list
+// with its fixed ports and what it keeps of the company (Companies) and the bar colours (CssColor). Never: a network test.
 import XCTest
 @testable import AutarkCore
-
-final class CodeChainTests: XCTestCase {
-    private let root = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w"
-    private let a = "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q"
-    private let b = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E"
-    private let rootFp = "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e"
-    private let aFp = "6a3803d5f059902a1c6dafbc9ba4729212f7caac08634cc3ae76b27529f03827"
-    private let bFp = "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
-    private let fFp = "c5b940ed3f65c391965de8295fc5d25f474fa57b48d36eb10ad363b8539c1b79"
-
-    private func chain(_ root: String, _ links: [String]) -> String { "{\"root\":\"\(root)\",\"links\":[\(links.joined(separator: ","))]}" }
-    private func fill(_ value: UInt8) -> Bytes { Bytes(repeating: value, count: 32) }
-
-    func testVectorFromTheDesktopAndAndroid() {
-        let linkA = "{\"pub\":\"\(a)\",\"sig\":\"O576_zzndF29qmqcm5jrRZgKhpXtem-hmw7IQPyEEaL4-DG0nR0wIotGJY_rAKg7c6dxYryLPqFfi8gDud6-Bw\"}"
-        let linkB = "{\"pub\":\"\(b)\",\"sig\":\"i5ka_Tv1qlsFzO1H8awBRr1o0e7BNN-UaRNst_2pmNZOuHmiSDfsbecjHzrRgYExfT9WNGrEyEbsL5aIwYLdBw\"}"
-        let chainB = chain(root, [linkA, linkB])
-        XCTAssertEqual(Crypto.fingerprint(Crypto.ed25519Public(seed: fill(1))), rootFp)
-        XCTAssertEqual(Crypto.b64url(Crypto.ed25519Public(seed: fill(1))), root)
-        XCTAssertEqual(Crypto.fingerprint(Crypto.fromB64url(a)!), aFp)
-        XCTAssertEqual(Crypto.fingerprint(Crypto.fromB64url(b)!), bFp)
-        XCTAssertEqual(Crypto.fingerprint(Crypto.ed25519Public(seed: fill(4))), fFp)
-        XCTAssertEqual(Crypto.remoteId(rootFp), "133687038")
-        XCTAssertEqual(Crypto.remoteId(aFp), "878149855")
-        XCTAssertEqual(Crypto.remoteId(bFp), "830526398")
-        // the signatures of the vector verify (the PC side signed them with Node)
-        XCTAssertTrue(Crypto.verify(publicKey: Crypto.ed25519Public(seed: fill(1)), message: Crypto.utf8("wf-code-v1|" + aFp),
-                                    signature: Crypto.fromB64url("O576_zzndF29qmqcm5jrRZgKhpXtem-hmw7IQPyEEaL4-DG0nR0wIotGJY_rAKg7c6dxYryLPqFfi8gDud6-Bw")))
-        XCTAssertTrue(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp, chainJson: chainB), "B answers for the code through root -> A -> B")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: aFp, chainJson: chainB), "B's chain does not end at A")
-        XCTAssertTrue(CodeChain.belongs(remoteId: "133687038", fingerprintHex: aFp, chainJson: chain(root, [linkA])), "A with its own one-link chain")
-        XCTAssertTrue(CodeChain.belongs(remoteId: "133687038", fingerprintHex: rootFp, chainJson: chain(root, [])), "the root with links []")
-        XCTAssertTrue(CodeChain.belongs(remoteId: "133687038", fingerprintHex: rootFp, chainJson: nil), "the root by its own ID")
-        XCTAssertTrue(CodeChain.belongs(remoteId: "830526398", fingerprintHex: bFp, chainJson: nil), "B by its own ID (old path)")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp, chainJson: nil), "B without a chain is not the code")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: fFp, chainJson: chainB), "a foreign key with B's chain")
-        let forged = "{\"pub\":\"\(b)\",\"sig\":\"fvGsSmZZ0n86BCd12uJDXZkxa6DI2ka986_T9W1vONh5nsWS8zF24AX1SpS2C_cBk1RRCv0eYgZzQGFz78MmDw\"}"
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp, chainJson: chain(root, [forged])), "B signed by F, not by the root")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: aFp, chainJson: chain(root, Array(repeating: linkA, count: 9))), "more than 8 links")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687039", fingerprintHex: bFp, chainJson: chainB), "the code does not match the root")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp, chainJson: "[1,2]"), "a chain that is not an object")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp, chainJson: "{\"root\":\"!!\",\"links\":[]}"), "bad base64")
-        XCTAssertFalse(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp, chainJson: "not json"), "not JSON")
-        XCTAssertTrue(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp.uppercased(), chainJson: chainB), "fingerprint case does not matter")
-        XCTAssertTrue(CodeChain.belongs(remoteId: "133687038", fingerprintHex: bFp, chainJson: chainB.replacingOccurrences(of: "{\"root\"", with: "{\"x\":1,\"root\"")), "extra fields are ignored")
-    }
-}
 
 final class JsonTests: XCTestCase {
     func testParseAndWriteTheSubset() throws {
@@ -224,34 +177,75 @@ final class PcLinksTests: XCTestCase {
         XCTAssertEqual(gone.map { $0.name }, ["b"])
         XCTAssertEqual(l.all().map { $0.name }, ["a"])
     }
+
+    /// Android's PcLinks (29.11. / 1.12.2026): a channel that dies within 5 s of opening waits the LINK pace, one more step each time in
+    /// a row; a device coming online again keeps that pause (each new server link shows every device again); check() ends it.
+    func testAChannelThatKeepsDyingWaitsAndComingOnlineDoesNotEndThePause() {
+        let l = links()
+        let first = Chan("1")
+        l.put("A", first, now: 10_000)
+        first.closed = true
+        l.ended("A", first, now: 11_000)
+        XCTAssertEqual(l.nextRetry(now: 11_000), 1_000, "died after 1 s: the first LINK step")
+        let second = Chan("2")
+        l.put("A", second, now: 12_000)
+        second.closed = true
+        l.ended("A", second, now: 12_500)
+        XCTAssertEqual(l.nextRetry(now: 12_500), 2_000, "again within 5 s: one step more")
+        l.cameOnline()
+        XCTAssertEqual(l.toOpen(order: ["A"], online: { _ in true }, now: 13_000), [], "coming online again keeps the pause")
+        l.failed("B", now: 13_000, front: false)
+        l.cameOnline()
+        XCTAssertEqual(l.toOpen(order: ["B"], online: { _ in true }, now: 13_001), ["B"], "a device whose open failed is due at once")
+        let held = Chan("3")
+        l.put("A", held, now: 20_000)
+        held.closed = true
+        l.ended("A", held, now: 30_000)
+        XCTAssertEqual(l.toOpen(order: ["A"], online: { _ in true }, now: 30_000), ["A"], "one that held 10 s starts the steps over")
+        let replaced = Chan("old"), better = Chan("new")
+        l.put("A", replaced, now: 40_000)
+        l.put("A", better, now: 40_100)
+        replaced.closed = true
+        l.ended("A", replaced, now: 40_200)
+        XCTAssertEqual(l.nextRetry(now: 40_200), Int64.max, "the channel a better way replaced is no failure")
+        let flap = Chan("4")
+        l.put("C", flap, now: 50_000)
+        flap.closed = true
+        l.ended("C", flap, now: 50_100)
+        l.retryNow()
+        XCTAssertEqual(l.toOpen(order: ["C"], online: { _ in true }, now: 50_100), ["C"], "check() ends every pause")
+    }
 }
+
 final class ConnectionAddressTests: XCTestCase {
-    func testRemoteIdFromTextAndLinks() throws {
-        XCTAssertEqual(try ConnectionAddress.remoteId("482 913 071"), "482913071")
-        XCTAssertEqual(try ConnectionAddress.remoteId(" 482-913-071\n"), "482913071")
-        XCTAssertEqual(try ConnectionAddress.remoteId("https://openautark.com/pair/#482913071"), "482913071")
-        XCTAssertEqual(try ConnectionAddress.remoteId("https://metajarvis.teydralab.com/autark/pair#482913071"), "482913071")
-        XCTAssertEqual(try ConnectionAddress.remoteId("autark://pair/482913071"), "482913071")
-        XCTAssertThrowsError(try ConnectionAddress.remoteId("48291307"))
-        XCTAssertThrowsError(try ConnectionAddress.remoteId("4829130711"))
-        XCTAssertThrowsError(try ConnectionAddress.remoteId("abc"))
-        XCTAssertThrowsError(try ConnectionAddress.remoteId(nil))
+    /// Valid codes from the desktop's company vectors (the Company ID and the Personal ID of user 2).
+    private let company = "147902985", personal = "341120624"
+
+    func testACodeFromTextAndLinks() throws {
+        XCTAssertEqual(try ConnectionAddress.code("147 902 985"), company)
+        XCTAssertEqual(try ConnectionAddress.code(" 341-120-624\n"), personal)
+        XCTAssertEqual(try ConnectionAddress.code("https://openautark.com/pair/#147902985"), company)
+        XCTAssertEqual(try ConnectionAddress.code("https://metajarvis.teydralab.com/autark/pair#147902985"), company)
+        XCTAssertEqual(try ConnectionAddress.code("autark://pair/147902985"), company)
+        XCTAssertThrowsError(try ConnectionAddress.code("14790298")) { XCTAssertEqual(($0 as? AutarkError)?.message, "A code has 9 digits.") }
+        XCTAssertThrowsError(try ConnectionAddress.code("147902986")) { XCTAssertEqual(($0 as? AutarkError)?.message, "This code has a typo. Check the digits.") }
+        XCTAssertThrowsError(try ConnectionAddress.code("abc")) { XCTAssertEqual(($0 as? AutarkError)?.message, "Enter the 9-digit Company ID or My ID.") }
+        XCTAssertThrowsError(try ConnectionAddress.code(nil))
     }
 
     func testOnlyOurPairLinksOpenTheApp() {
-        XCTAssertEqual(ConnectionAddress.fromLink("https://openautark.com/pair/#482913071"), "482913071")
-        XCTAssertEqual(ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair/#482913071"), "482913071")
-        XCTAssertEqual(ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair#482913071"), "482913071")
-        XCTAssertEqual(ConnectionAddress.fromLink("AUTARK://pair/482913071"), "482913071")
-        XCTAssertNil(ConnectionAddress.fromLink("https://evil.example/pair/#482913071"))
-        XCTAssertNil(ConnectionAddress.fromLink("https://openautark.com/pair/#12"))
+        XCTAssertEqual(ConnectionAddress.fromLink("https://openautark.com/pair/#147902985"), company)
+        XCTAssertEqual(ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair/#147902985"), company)
+        XCTAssertEqual(ConnectionAddress.fromLink("AUTARK://pair/341120624"), personal)
+        XCTAssertNil(ConnectionAddress.fromLink("https://evil.example/pair/#147902985"))
+        XCTAssertNil(ConnectionAddress.fromLink("https://openautark.com/pair/#147902986"), "a typo opens nothing")
         XCTAssertNil(ConnectionAddress.fromLink("https://openautark.com/other"))
         XCTAssertNil(ConnectionAddress.fromLink(nil))
     }
 
     func testScannedQr() {
-        XCTAssertEqual(ConnectionAddress.scanned("482 913 071"), "482913071")
-        XCTAssertEqual(ConnectionAddress.scanned("https://openautark.com/pair/#482913071"), "482913071")
+        XCTAssertEqual(ConnectionAddress.scanned("147 902 985"), company)
+        XCTAssertEqual(ConnectionAddress.scanned("https://openautark.com/pair/#341120624"), personal)
         XCTAssertNil(ConnectionAddress.scanned("https://example.com"))
         XCTAssertNil(ConnectionAddress.scanned("WIFI:T:WPA;S:x;;"))
         XCTAssertNil(ConnectionAddress.scanned(""))
@@ -271,10 +265,10 @@ final class ConnectionAddressTests: XCTestCase {
 }
 
 final class CompaniesTests: XCTestCase {
-    private func paired(_ fp: Character, name: String = "PC") -> Paired {
+    private func paired(_ fp: Character, name: String = "PC", company: Membership? = nil) -> Paired {
         let pub = Crypto.ed25519Public(seed: Bytes(repeating: UInt8(String(fp).unicodeScalars.first!.value), count: 32))
-        return Paired(relay: ConnectionAddress.defaultRelay, seed: Crypto.b64url(Crypto.newSeed()), deviceId: "dev_\(fp)", token: "tok\(fp)",
-                      pcs: [Pc(fingerprint: Crypto.fingerprint(pub), publicKey: Crypto.b64url(pub), name: name, deviceId: "dev_pc\(fp)")])
+        return Paired(relay: ConnectionAddress.defaultRelay, seed: Crypto.b64url(Crypto.newSeed()), deviceId: "dev_\(fp)",
+                      pcs: [Pc(fingerprint: Crypto.fingerprint(pub), publicKey: Crypto.b64url(pub), name: name, deviceId: "dev_pc\(fp)")], company: company)
     }
 
     func testEachCompanyGetsItsOwnFixedPort() {
@@ -295,6 +289,7 @@ final class CompaniesTests: XCTestCase {
         XCTAssertEqual(c.remove("c1"), "c2")
         XCTAssertEqual(c.add(paired("c")), "c3")
         XCTAssertEqual(c.port, 47922)
+        XCTAssertEqual(c.ports, [47921, 47922])
     }
 
     func testPairingAgainWithAKnownPcReplacesThatCompanysKeys() {
@@ -304,10 +299,43 @@ final class CompaniesTests: XCTestCase {
         let again = paired("a")
         XCTAssertEqual(c.add(again), "c1")
         XCTAssertEqual(c.count, 1)
-        XCTAssertEqual(c.currentPaired?.token, "toka")
         XCTAssertEqual(c.currentPaired?.seed, again.seed)
         let list = try! Json.parse(c.listJson(pcName: "PC")) as! [Any]
         XCTAssertEqual(Json.str(list[0] as! JSONObject, "name"), "Teydra Lab", "name and picture stay")
+    }
+
+    func testTheCompanyIsKeptWithItsKeyBesideTheSeedAndPairingAgainWithItReplacesTheRecord() throws {
+        let fake = FakeCompany()
+        let phoneSeed = Crypto.newSeed()
+        let member = try XCTUnwrap(fake.membership(phoneSeed: phoneSeed, name: "Teydra Lab"))
+        let store = MemoryStore()
+        let c = Companies(store: store)
+        c.add(paired("a", company: member))
+        XCTAssertEqual(c.currentPaired?.company, member, "the certificate, row, company and key come back")
+        XCTAssertFalse(store.get("list")!.contains("\"pkcs8\""), "the key is kept as companyKey beside the seed, not in the company's JSON")
+        let list = try Json.parse(c.listJson(pcName: nil)) as! [Any]
+        XCTAssertEqual(Json.str(list[0] as! JSONObject, "name"), "Teydra Lab", "without a card: the company's own name")
+        XCTAssertFalse(c.listJson(pcName: nil).contains(member.privateKey!))
+        XCTAssertEqual(c.add(paired("z", company: member)), "c1", "the same company key: the same company, even without a shared PC")
+        XCTAssertEqual(c.count, 1)
+        // a phone paired before (no company) gets it by re-enrolment
+        c.add(paired("b"))
+        let before = c.currentPaired!
+        c.setCompany(company: "c2", Paired(relay: before.relay, seed: before.seed, deviceId: before.deviceId, pcs: before.pcs, company: member))
+        XCTAssertEqual(Companies(store: store).currentPaired?.company, member)
+        c.setCompany(company: "c2", Paired(relay: before.relay, seed: "another", deviceId: before.deviceId, pcs: before.pcs, company: nil))
+        XCTAssertEqual(c.currentPaired?.company, member, "nothing for another key or without a company")
+    }
+
+    func testAnOldRecordsTokenGoesAtTheNextSave() {
+        let store = MemoryStore()
+        let pub = Crypto.ed25519Public(seed: Bytes(repeating: 7, count: 32))
+        store.put("list", Json.write([["id": "c1", "port": 47920, "seed": "x", "deviceId": "dev_x", "token": "tok_secret",
+                                        "pcs": [["fingerprint": Crypto.fingerprint(pub), "publicKey": Crypto.b64url(pub), "name": "PC"] as JSONObject] as [Any]] as JSONObject] as [Any]))
+        let c = Companies(store: store)
+        XCTAssertEqual(c.currentPaired?.deviceId, "dev_x", "the record still reads")
+        c.setCard(name: "A", avatar: nil)
+        XCTAssertFalse(store.get("list")!.contains("tok_secret"), "identity-sync P8: no token is kept")
     }
 
     func testStateSurvivesARestartAndNeverShowsSecrets() {
@@ -323,7 +351,6 @@ final class CompaniesTests: XCTestCase {
         XCTAssertEqual(c2.add(paired("c")), "c3", "the counter survives too")
         let shown = c2.listJson(pcName: "Büro")
         XCTAssertFalse(shown.contains("seed"))
-        XCTAssertFalse(shown.contains("token"))
         let list = try! Json.parse(shown) as! [Any]
         XCTAssertEqual(list.count, 3)
         XCTAssertEqual(Json.str(list[0] as! JSONObject, "name"), "Büro", "without a card the company is named after its first PC")
@@ -342,6 +369,35 @@ final class CompaniesTests: XCTestCase {
         XCTAssertNil(c.remove("c1"))
         XCTAssertNil(c.currentPaired)
         XCTAssertEqual(c.count, 0)
+    }
+}
+/// "Save to phone": the page's `download` chunks (ui/pwa/phone-download.ts) put together in order, at most 25 MB, one file at a time.
+final class DownloadChunksTests: XCTestCase {
+    private func chunk(_ seq: Int, _ bytes: Bytes, last: Bool, name: String = "../report.pdf") -> JSONObject {
+        ["t": "download", "name": name, "mime": "application/pdf", "data": Crypto.b64Std(bytes), "seq": seq, "last": last]
+    }
+
+    func testChunksInOrderGiveTheWholeFile() {
+        let file = DownloadChunks()
+        XCTAssertNil(file.chunk(chunk(0, [1, 2], last: false)))
+        XCTAssertNil(file.chunk(chunk(1, [3], last: false)))
+        let whole = file.chunk(chunk(2, [4, 5], last: true))
+        XCTAssertEqual(whole, DownloadChunks.File(name: "report.pdf", mime: "application/pdf", data: [1, 2, 3, 4, 5]), "the name without folders")
+        XCTAssertEqual(file.chunk(chunk(0, [9], last: true))?.data, [9], "the next file starts at 0")
+    }
+
+    func testAGapOrTooMuchDropsTheFile() {
+        let file = DownloadChunks()
+        XCTAssertNil(file.chunk(chunk(0, [1], last: false)))
+        XCTAssertNil(file.chunk(chunk(2, [3], last: true)), "a gap drops it")
+        XCTAssertNil(file.chunk(chunk(1, [2], last: true)), "and nothing after it counts")
+        XCTAssertNil(file.chunk(["t": "download", "seq": 0, "data": "!!", "last": true] as JSONObject), "no base64: nothing")
+        let big = Bytes(repeating: 0, count: 13 * 1024 * 1024)
+        XCTAssertNil(file.chunk(chunk(0, big, last: false)))
+        XCTAssertNil(file.chunk(chunk(1, big, last: true)), "over 25 MB: nothing")
+        XCTAssertEqual(DownloadChunks.safeName("a<b>:c\u{1}.txt"), "abc.txt")
+        XCTAssertEqual(DownloadChunks.safeName("dir\\"), "dir")
+        XCTAssertEqual(DownloadChunks.safeName("  "), "download")
     }
 }
 

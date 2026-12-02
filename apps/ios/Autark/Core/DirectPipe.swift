@@ -1,5 +1,5 @@
 // Owns: this phone's own socket straight to a PC's peer listener – `<address>/peer/phone` as ws:// or wss:// (the PC's LAN,
-// tailnet, router-mapped or IPv6 address, from the pairing or from the PC's phone.pcs answer) – as a LinkPipe: plain text frames for
+// tailnet, router-mapped or IPv6 address, from the pairing's grant or from phoneUse.attach's answer) – as a LinkPipe: plain text frames for
 // the handshake, binary for the encrypted channel, a PC's 8 MiB frames like a tunnel. The PC pings it every 30 s; URLSession answers
 // those pings itself and shows them to nobody, so checkAlive() pings after 25 s of quiet and probe() ends the socket when no frame at
 // all (a pong included) arrives within 2 s (foreground, network change). Ported from relay/DirectPipe.java.

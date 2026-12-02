@@ -1,5 +1,5 @@
 // Test stand-ins for the direct way: a PC's peer listener (`/peer/phone`) in this process – each connect to a hosted address
-// makes a WebSocketLink over an in-memory pipe to the PC's side of the peer handshake and its stream server (TestSupport) – a
+// makes a WebSocketLink over an in-memory pipe to the PC's side of the peer handshake and the one frame set (TestSupport) – a
 // connector that sends wss:// to the in-process meeting server and ws:// to those listeners, and a plain LinkPipe for Route.
 // Written from the desktop sources (http/peer.ts, rendezvous/phone.ts), not from the Swift code under test.
 import Foundation
@@ -14,8 +14,12 @@ final class PipeSocket: WebSocketLink, PipeListener {
     private var last = Date().timeIntervalSince1970
     private var count = 0
     private(set) var pings = 0
-    /// False: the other end never answers a ping (a dead Wi-Fi).
-    var answerPings = true
+    private var answers = true
+    /// False: the other end never answers a ping (a dead Wi-Fi). Set by a test while the socket's threads ping.
+    var answerPings: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return answers }
+        set { lock.lock(); answers = newValue; lock.unlock() }
+    }
 
     init(pipe: MemoryPipe, listener: WebSocketListener) {
         self.pipe = pipe
@@ -38,7 +42,7 @@ final class PipeSocket: WebSocketLink, PipeListener {
 
     func ping() throws {
         if isClosed { throw AutarkError("closed") }
-        lock.lock(); pings += 1; let answer = answerPings; lock.unlock()
+        lock.lock(); pings += 1; let answer = answers; lock.unlock()
         if answer { touch() }
     }
 
@@ -64,15 +68,14 @@ final class FakeDirect: WebSocketConnector {
     private struct Host { let pc: FakeRelay.Pc; let seed: Bytes? }
     private let lock = NSLock()
     private var hosts = [String: Host]()
-    private(set) var attempts = [String]()
-    private(set) var options = [WebSocketOptions]()
-    private(set) var peers = [FakePcPeer]()
-    private(set) var streams = [FakePcStreams]()
-    private(set) var sockets = [PipeSocket]()
+    private var attemptsStore = [String](), optionsStore = [WebSocketOptions](), peersStore = [FakePcPeer](), frameSidesStore = [FakePcFrames](), socketsStore = [PipeSocket]()
+    var attempts: [String] { lock.lock(); defer { lock.unlock() }; return attemptsStore }
+    var options: [WebSocketOptions] { lock.lock(); defer { lock.unlock() }; return optionsStore }
+    var peers: [FakePcPeer] { lock.lock(); defer { lock.unlock() }; return peersStore }
+    var frameSides: [FakePcFrames] { lock.lock(); defer { lock.unlock() }; return frameSidesStore }
+    var sockets: [PipeSocket] { lock.lock(); defer { lock.unlock() }; return socketsStore }
     /// How long a refused connect takes before it fails (a silent address).
     var failDelay: TimeInterval = 0
-    var version = "0.9.9"
-    var phonePcs: [JSONObject]?
 
     /// A PC listening on `address` ("192.168.1.20:47812"); `impostorSeed`: another device with another key answers there.
     func host(_ address: String, pc: FakeRelay.Pc, impostorSeed: Bytes? = nil) {
@@ -86,7 +89,7 @@ final class FakeDirect: WebSocketConnector {
     }
 
     func connect(url: String, listener: WebSocketListener, options: WebSocketOptions) throws -> WebSocketLink {
-        lock.lock(); attempts.append(url); self.options.append(options); lock.unlock()
+        lock.lock(); attemptsStore.append(url); optionsStore.append(options); lock.unlock()
         let suffix = "/peer/phone"
         guard url.hasPrefix("ws://"), url.hasSuffix(suffix) else { throw AutarkError("not a peer address") }
         let address = String(url.dropFirst(5).dropLast(suffix.count))
@@ -97,11 +100,9 @@ final class FakeDirect: WebSocketConnector {
         }
         let (phoneEnd, pcEnd) = MemoryPipe.pair()
         let peer = FakePcPeer(pipe: pcEnd, seed: host.seed ?? host.pc.seed, trustedPhone: nil)
-        let served = FakePcStreams(peer: peer)
-        served.version = version
-        served.phonePcs = phonePcs
+        let served = FakePcFrames(peer: peer, name: host.pc.remote.name)
         let socket = PipeSocket(pipe: phoneEnd, listener: listener)
-        lock.lock(); peers.append(peer); streams.append(served); sockets.append(socket); lock.unlock()
+        lock.lock(); peersStore.append(peer); frameSidesStore.append(served); socketsStore.append(socket); lock.unlock()
         return socket
     }
 }

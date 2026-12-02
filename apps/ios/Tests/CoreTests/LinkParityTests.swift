@@ -1,8 +1,7 @@
 // Owns: the link rules the iPhone app shares with Android since 27.11.2026 (apps/android commit 2b83dc84), on the phone's whole path in
 // this process (FakeRelay as the meeting server and the PCs): the page takes the first channel that is up in the phone's order and a
 // PC that links later never takes it off (no picker, no version ranking, a failing first PC never holds the page back); the pauses
-// between tries stay short while the app is in front (2 s) and grow to 10 s behind; the local entrance's stream that a better way
-// to the same PC leaves behind runs to its end (StreamProxy.drain), and a stream that raced a move to another PC ends.
+// between tries stay short while the app is in front (2 s) and grow behind (the LINK pace).
 // Never: a real network or a claim about a device (a TestFlight build does that).
 import XCTest
 @testable import AutarkCore
@@ -21,22 +20,21 @@ final class LinkParityTests: XCTestCase {
         let phoneFp = Crypto.fingerprint(Crypto.ed25519Public(seed: seed))
         var pcs = [FakeRelay.Pc]()
         for i in 0..<count {
-            let pc = FakeRelay.Pc(seed: Bytes(repeating: UInt8(0x30 + i), count: 32))
+            let pc = FakeRelay.Pc(seed: Bytes(repeating: UInt8(0x30 + i), count: 32), company: nil)
             pc.peers.insert(phoneFp)
             pcs.append(pc)
             if online?[i] ?? true { relay.addPc(pc) }
         }
         let rows = pcs.enumerated().map { Pc(fingerprint: $1.fingerprint, publicKey: Crypto.b64url($1.publicKey), name: "PC\($0)", deviceId: "dev_pc\($0)") }
-        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phoneaccepted0001", token: "tok_parity", pcs: rows)
+        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phoneaccepted0001", pcs: rows)
         return Rig(relay: relay, pcs: pcs, paired: paired)
     }
 
     private func start(_ r: Rig, front: Bool = true) throws -> (PhoneConnection, Locked<[String]>) {
         let statuses = Locked([String]())
         let connection = PhoneConnection(paired: r.paired, connector: r.relay, status: { text, connected in statuses.with { $0.append((connected ? "+" : "-") + text) } })
-        connection.channelWaitMs = 1_500
         connection.front(front)
-        _ = try connection.start(port: 0, gate: "gate-secret")
+        _ = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi([:])))
         return (connection, statuses)
     }
 
@@ -94,18 +92,18 @@ final class LinkParityTests: XCTestCase {
 
     // MARK: 2 – short steps in front
 
-    func testInFrontAFailingPcIsTriedEvery2SecondsBehindItBacksOffTo10() throws {
+    func testInFrontAFailingPcIsTriedEvery2SecondsBehindItBacksOff() throws {
         let front = rig(count: 1), behind = rig(count: 1)
         front.relay.failOpenTo = [front.pcs[0].fingerprint]
         behind.relay.failOpenTo = [behind.pcs[0].fingerprint]
         let (inFront, _) = try start(front, front: true)
         let (inBack, _) = try start(behind, front: false)
         defer { inFront.stop(); inBack.stop() }
-        // tries at 0, 0.5, 1.5, 3.5 s; then 5.5 s in front (2 s step) but 8.5 s behind (5 s step)
+        // in front tries at 0, 0.5, 1.5, 3.5, 5.5 s (2 s steps); behind at 0, 1, 3, 7 s (the LINK pace)
         Thread.sleep(forTimeInterval: 7)
         let a = front.relay.openAttempts(to: front.pcs[0].fingerprint), b = behind.relay.openAttempts(to: behind.pcs[0].fingerprint)
         XCTAssertGreaterThanOrEqual(a, 5, "in front: 5 tries within 7 s (\(a))")
-        XCTAssertLessThanOrEqual(b, 4, "behind: the fifth try waits 5 s after the fourth (\(b))")
+        XCTAssertLessThanOrEqual(b, 4, "behind: the steps grow (\(b))")
         XCTAssertGreaterThan(a, b)
     }
 }

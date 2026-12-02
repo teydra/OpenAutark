@@ -1,5 +1,5 @@
 // Owns: the phone's wake of a closed PC (W, 19.11.2026): Wake signs exactly the desktop's wake text – the vector below is the one Android's
-// WakeTest.java and the desktop's test/unit/hosted/phone-wake.test.ts check – and sends it, sealed, to the helper found under its Remote ID
+// WakeTest.java and the desktop's test/unit/hosted/phone-wake.test.ts check – and sends it, sealed, to the helper found under its own key (findKey)
 // at an in-process meeting server whose helper side is written from the desktop's sleeper.ts/wake-sign.ts (the signature must verify over
 // "wf-wake-v1|<helper fp>|<helper box>|<at>|<nonce>" with the key the helper pinned); every refusal comes back as a sentence the page shows.
 // Never: a test of a real closed PC waking – that is checked by hand with a real phone.
@@ -35,7 +35,7 @@ final class WakeTests: XCTestCase {
     /// A wake helper at the meeting server (its own key, findable); it takes a wake the way sleeper.ts does: only from a pinned key.
     private func world(pinned: Bool = true, online: Bool = true, replies: Bool = true) -> World {
         let relay = FakeRelay()
-        let helper = FakeRelay.Pc(seed: Bytes(repeating: 0x55, count: 32))
+        let helper = FakeRelay.Pc(seed: Bytes(repeating: 0x55, count: 32), company: nil)
         let phonePub = Crypto.ed25519Public(seed: phoneSeed)
         let seen = Locked([JSONObject]())
         helper.wakeHandler = { [helper] request, from in
@@ -92,7 +92,7 @@ final class WakeTests: XCTestCase {
 
     func testAWakeNeedsTheMeetingServerLink() throws {
         let w = world()
-        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(phoneSeed), deviceId: "dev_x", token: "tok", pcs: [])
+        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(phoneSeed), deviceId: "dev_x", pcs: [])
         let connection = PhoneConnection(paired: paired, connector: w.relay, status: { _, _ in })
         XCTAssertThrowsError(try connection.wakePc(wakePub: Crypto.b64url(w.helper.publicKey), name: "Studio PC")) {
             XCTAssertEqual(($0 as? AutarkError)?.message, "This phone can't reach the meeting server right now – try again in a moment.")
@@ -101,14 +101,14 @@ final class WakeTests: XCTestCase {
 
     func testAConnectionWakesThroughItsOwnLink() throws {
         let w = world()
-        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32))
+        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: nil)
         pc.peers.insert(Crypto.fingerprint(Crypto.ed25519Public(seed: phoneSeed)))
         w.relay.addPc(pc)
-        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(phoneSeed), deviceId: "dev_x", token: "tok",
+        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(phoneSeed), deviceId: "dev_x",
                             pcs: [Pc(fingerprint: pc.fingerprint, publicKey: Crypto.b64url(pc.publicKey), name: "Studio PC", deviceId: "dev_pc")])
         let statuses = Locked([String]())
         let connection = PhoneConnection(paired: paired, connector: w.relay, status: { text, connected in statuses.with { $0.append((connected ? "+" : "-") + text) } })
-        _ = try connection.start(port: 0, gate: "g")
+        _ = try connection.start(port: 0, gate: "g", ui: UiFiles(source: MemoryUi([:])))
         defer { connection.stop() }
         eventually(10, "connected") { statuses.value.contains("+Connected to Studio PC.") }
         XCTAssertNoThrow(try connection.wakePc(wakePub: Crypto.b64url(w.helper.publicKey), name: "Laptop"))

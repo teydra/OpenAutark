@@ -1,8 +1,9 @@
 // W (19.11.2026, owner: "vom Handy bitte eben auch alles, also die PCs updaten … Und natürlich auch erwachen lassen. Auch
 // wenn die App komplett zu ist"): how Settings › Devices on a phone wakes a PC, and what it shows while no PC answers.
 // - Wake: through the PC this page is connected to (devices.wake – that PC sends it, runtime/devices/wake.ts); when no PC
-//   answers, or that PC has no meeting server, through the phone's own meeting-server link: the Android app ({t:'wake'}
-//   over its port, answered {t:'woken'} – relay/Wake.java; an app that can says so with `wake: true` in its 'status') or
+//   answers, or that PC has no meeting server, through the phone's own meeting-server link: the Android app or the native iPhone
+//   app ({t:'wake'} over its port, answered {t:'woken'} – relay/Wake.java, apps/ios Core/Wake.swift; an app that can says so with
+//   `wake: true` in its 'status') or
 //   the iPhone web app (window.autarkHosted.wake, ui/hosted/wake.ts). Either signs with the phone's own key; the PC's wake
 //   helper takes it because the PC pinned my phones (wake.ts wakeFileFor).
 // - The kept list: the last live device list (with each PC's wake key) in this device's IndexedDB (DEVICES_KEY), shown
@@ -17,19 +18,19 @@ import { RpcError } from '../lib/rpc-error.ts';
 import { rpc } from '../lib/rpc.ts';
 import { hostedShell } from '../pwa/hosted.ts';
 import { idbGet, idbSet } from '../pwa/idb.ts';
-import { isAndroidApp } from '../pwa/native.ts';
+import { inNativeApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
 
-/** The phone's own way to the meeting server. */
+/** The phone's own way to the meeting server: 'android' – the phone app's own port (the Android or the native iPhone app); 'hosted' – the iPhone web app. */
 export type OwnWay = 'android' | 'hosted';
 
-/** The Android app said in its 'status' that it wakes PCs itself (an older app says nothing and is not asked). */
+/** The phone app said in its 'status' that it wakes PCs itself (an older app says nothing and is not asked). */
 export const androidWakes = signal(false);
 let heard = false;
 
 /** This page's own way to wake a PC without any PC's help, or undefined (a browser, an older phone app). */
 export function ownWay(): OwnWay | undefined {
-  if (isAndroidApp()) {
+  if (inNativeApp()) {
     if (!heard) { heard = true; onNative('status', (msg) => { androidWakes.value = msg.wake === true; }); }
     if (androidWakes.value && hasNativePort()) return 'android';
   }

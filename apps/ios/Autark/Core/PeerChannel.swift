@@ -1,11 +1,11 @@
 // Owns: the dialing side of Autark's peer handshake (the desktop's shared/link/handshake.ts – ephemeral X25519, both device keys sign the
 // transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (devices/channel.ts:
-// [u64 counter][ciphertext‖tag], counters strictly increasing), over one LinkPipe: a meeting-server tunnel or a direct socket. Ported from
-// relay/PeerChannel.java.
-// identity-sync P8 (cleanup 02.12.2026): this app still speaks the streams of link protocol 2 (HTTP over streams, the /ws Hello),
-// so its hello names p 2 – a PC of protocol 3 (frames only, shared/link/frames.ts) ends such a channel instead of reading streams
-// as frames – and a welcome that names p 3 or more is not taken: the status says why (the iPhone web app is the iPhone's way in).
-// Never: accepts a PC key other than the paired one, or a text frame after the handshake.
+// [u64 counter][ciphertext‖tag], counters strictly increasing), over one LinkPipe: a meeting-server tunnel or a direct socket – the
+// same handshake and frames either way. Byte for byte as the desktop's link core (DesktopVectors, CompanyVectors). Ported from
+// relay/PeerChannel.java. identity-sync P8: the hello names link protocol 3 – this app speaks the one frame set (PageLink) – and
+// the welcome's `p` is kept (peerProtocol: a device below 3 speaks no frames and is told to update, PhoneConnection); P5: the hello
+// carries this phone's signed list row (`rows: [row]`) once it has one (Membership), so a device that has not heard of it takes it.
+// Never: accepts a device key other than the pinned one, or a text frame after the handshake.
 import Foundation
 
 public protocol PeerListener: AnyObject {
@@ -28,31 +28,38 @@ public final class PeerChannel: PipeListener {
     private var ready = false
     private var closedFlag = false
     private var listener: PeerListener?
+    private var peerProtocolValue = 1
 
     private init(tunnel: LinkPipe) { self.tunnel = tunnel }
 
-    /// Runs the handshake as the dialing side over `tunnel`; the PC must prove the key `pcPublicKey`.
-    public static func connect(tunnel: LinkPipe, seed: Bytes, deviceId: String, pcPublicKey: Bytes, listener: PeerListener?) throws -> PeerChannel {
+    /// Runs the handshake as the dialing side over `tunnel`; the device must prove the key `pcPublicKey`. `row`: this phone's signed
+    /// list row for the hello (nil: no `rows` field at all – a phone paired before has none until it re-enrolled).
+    public static func connect(tunnel: LinkPipe, seed: Bytes, deviceId: String, pcPublicKey: Bytes, listener: PeerListener?, row: JSONObject? = nil) throws -> PeerChannel {
+        try connect(tunnel: tunnel, seed: seed, deviceId: deviceId, pcPublicKey: pcPublicKey, listener: listener, row: row, eph: Crypto.x25519Pair(), nonce: Crypto.random(16))
+    }
+
+    /// With a given ephemeral pair and nonce (the link vectors).
+    static func connect(tunnel: LinkPipe, seed: Bytes, deviceId: String, pcPublicKey: Bytes, listener: PeerListener?, row: JSONObject?,
+                        eph: (secret: Bytes, pub: Bytes), nonce: Bytes) throws -> PeerChannel {
         let channel = PeerChannel(tunnel: tunnel)
         channel.listener = listener
         tunnel.listen(channel)
         if tunnel.isClosed { throw AutarkError("The tunnel closed.") }
         let pub = Crypto.ed25519Public(seed: seed)
-        let eph = Crypto.x25519Pair()
-        let nonce = Crypto.random(16)
-        tunnel.sendText(Json.write(PeerHandshake.hello(deviceId: deviceId, pub: pub, eph: eph.pub, nonce: nonce)))
+        tunnel.sendText(Json.write(PeerHandshake.hello(deviceId: deviceId, pub: pub, eph: eph.pub, nonce: nonce, row: row)))
         guard let reply = channel.handshake.poll(timeout: 15), case .text(let welcomeText) = reply else {
             tunnel.close()
-            throw AutarkError("Your PC did not answer the handshake.")
+            throw AutarkError("The device did not answer the handshake.")
         }
         guard let welcome = try? Json.object(welcomeText) else { tunnel.close(); throw AutarkError("Bad handshake answer.") }
-        if Json.num(welcome, "p", 1) > PeerHandshake.linkProtocol { tunnel.close(); throw AutarkError(PeerHandshake.tooOld) }
         let result: PeerHandshake.Result
         do { result = try PeerHandshake.finish(seed: seed, ephSecret: eph.secret, ephPub: eph.pub, nonce: nonce, welcome: welcome, pcPublicKey: pcPublicKey) }
         catch { tunnel.close(); throw error }
+        let p = Json.num(welcome, "p", 1)
         channel.lock.lock()
         channel.sendKey = result.sendKey
         channel.receiveKey = result.receiveKey
+        channel.peerProtocolValue = p > 0 && p < 1_000 ? p : 1
         channel.ready = true
         channel.lock.unlock()
         tunnel.sendText(Json.write(result.auth))
@@ -60,6 +67,9 @@ public final class PeerChannel: PipeListener {
     }
 
     public var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closedFlag }
+
+    /// The device's link protocol from its welcome (1 when it named none) – below PeerHandshake.linkProtocol it speaks no frames.
+    public var peerProtocol: Int { lock.lock(); defer { lock.unlock() }; return peerProtocolValue }
 
     /// True while this channel runs straight to the PC (not through the meeting server).
     public var direct: Bool { tunnel.direct }
@@ -138,14 +148,14 @@ enum PeerHandshake {
         let hash: Bytes
     }
 
-    /// The link protocol this app speaks: 2, the streams (the desktop's LINK_PROTOCOL is 3 since identity-sync P8 – frames only).
-    static let linkProtocol = 2
+    /// The link protocol this app names in its hello (shared/api/protocol.ts LINK_PROTOCOL, shared/link/frames.ts FRAMES_PROTOCOL):
+    /// 3 – the one frame set; a device below it is an older Autark that has to update.
+    public static let linkProtocol = 3
 
-    /// What the status says when Autark there speaks a newer link than this app.
-    static let tooOld = "Autark on this company's devices is newer than this app. Use the iPhone web app from openautark.com (Share › Add to Home Screen)."
-
-    static func hello(deviceId: String, pub: Bytes, eph: Bytes, nonce: Bytes) -> JSONObject {
-        ["t": "hello", "v": 1, "p": linkProtocol, "id": deviceId, "pub": Crypto.b64url(pub), "eph": Crypto.b64url(eph), "n": Crypto.b64url(nonce)]
+    static func hello(deviceId: String, pub: Bytes, eph: Bytes, nonce: Bytes, row: JSONObject? = nil) -> JSONObject {
+        var hello: JSONObject = ["t": "hello", "v": 1, "p": linkProtocol, "id": deviceId, "pub": Crypto.b64url(pub), "eph": Crypto.b64url(eph), "n": Crypto.b64url(nonce)]
+        if let row = row { hello["rows"] = [row] as [Any] }
+        return hello
     }
 
     private static func key32(_ value: String?) -> Bytes? {
@@ -158,14 +168,14 @@ enum PeerHandshake {
         let pub = Crypto.ed25519Public(seed: seed)
         guard welcome["t"] as? String == "welcome", let pubS = key32(Json.str(welcome, "pub")), let ephS = key32(Json.str(welcome, "eph")),
               let sig = Json.str(welcome, "sig"), pubS == pcPublicKey else {
-            throw AutarkError("This is not the paired PC.")
+            throw AutarkError("This is not the paired device.")
         }
         let hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), pub, ephPub, nonce, pubS, ephS))
         guard Crypto.verify(publicKey: pubS, message: Crypto.concat(Crypto.utf8("server"), hash), signature: Crypto.fromB64url(sig)) else {
-            throw AutarkError("The PC's signature is not valid.")
+            throw AutarkError("The device's signature is not valid.")
         }
         let shared: Bytes
-        do { shared = try Crypto.x25519(secret: ephSecret, peerPublic: ephS) } catch { throw AutarkError("The PC's key is not valid.") }
+        do { shared = try Crypto.x25519(secret: ephSecret, peerPublic: ephS) } catch { throw AutarkError("The device's key is not valid.") }
         let okm = Crypto.hkdf(ikm: shared, salt: hash, info: "wf-peer-v1 keys", length: 64)
         let auth: JSONObject = ["t": "auth", "sig": Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.concat(Crypto.utf8("client"), hash)))]
         return Result(auth: auth, sendKey: Bytes(okm[0..<32]), receiveKey: Bytes(okm[32..<64]), hash: hash)
