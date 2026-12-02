@@ -1,5 +1,5 @@
-// Test profiles may open a meeting socket only to an explicit loopback fixture.
-// Owns the gate shared by the runtime socket and its background wake helper, not general network isolation.
+// 01.12.2026 (task_ntgw2qyd): test profiles may open a meeting socket only to an explicit loopback fixture.
+// Owns: the gate shared by the runtime socket and its background wake helper. Never: general network isolation.
 
 import { isIPv4 } from 'node:net';
 import { relayAddress } from '../../shared/model/relay.ts';
