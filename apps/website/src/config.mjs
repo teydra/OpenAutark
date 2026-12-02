@@ -82,24 +82,24 @@ export const release = {
   // build from the GitHub API when the network is available.
   fallback: {
     "windows": {
-      "version": "0.3.26",
-      "date": "2026-12-01",
+      "version": "0.3.27",
+      "date": "2026-12-02",
       "sizeMb": 146
     },
     "mac": {
-      "version": "0.3.26",
-      "date": "2026-12-01",
+      "version": "0.3.27",
+      "date": "2026-12-02",
       "sizeMb": 272
     },
     "linux": {
-      "version": "0.3.26",
-      "date": "2026-12-01",
+      "version": "0.3.27",
+      "date": "2026-12-02",
       "sizeMb": 153
     },
     "android": {
-      "version": "0.3.26",
-      "date": "2026-12-01",
-      "sizeMb": 13
+      "version": "0.3.27",
+      "date": "2026-12-02",
+      "sizeMb": 14
     }
   },
 };

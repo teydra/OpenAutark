@@ -1,10 +1,10 @@
 [
   {
-    "tag": "v0.3.26",
-    "version": "0.3.26",
-    "date": "2026-12-01",
-    "title": "Version 0.3.26",
-    "summary": "<p>Autark 0.3.26 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held along the path and wheel turns as a series of impulses. Settings › General › Pointer speed sets the tempo; unset, browsers run at 1.0 and computer use at 0.5.</li><li>Side browser: an action batch starts no new step after 35 s and reports which steps ran; once a submit step ran in a batch that stopped later, its effect is reported as unknown, not failed, so nothing is sent twice.</li><li>Android: “Forget this phone” removes the company from the phone, asks its PC to take the phone’s token back and clears the page storage; it finishes at the next start if the app ended half way.</li><li>Android: a download that broke off resumes where it stopped; a file that cannot be saved says so.</li><li>Android: narrow screens (about 270 px) show the pairing, update and feedback-video lines whole; the bubble shows which chat a line goes to, and the phone-use bar is readable and honest about “Offline”.</li><li>Android updates: from 0.3.26 on, later Android updates can install without a dialog while the app is idle. The update from 0.3.25 to 0.3.26 itself may still show Android’s install dialog.</li></ul><p>Known issue</p><ul><li>Android: after <em>Forget</em>, the app may say \"Your PC did not confirm it\" although the PC removed the phone; fixed in 0.3.27. If the PC was off or unreachable, the message is right: remove the phone there (Settings › Devices).</li></ul><p>Platforms</p><ul><li>Windows 0.3.26 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). If Windows shows a blue box, choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.26 (universal ZIP), signed ad hoc and not notarized: the first start needs “Open Anyway” (older macOS: right-click, Open). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.26 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer.</li><li>Android 0.3.26 (Lite and full APK, versionCode 29), same signer as 0.3.25.</li></ul>",
+    "tag": "v0.3.27",
+    "version": "0.3.27",
+    "date": "2026-12-02",
+    "title": "Version 0.3.27",
+    "summary": "<p>Autark 0.3.27 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Android: “Forget this phone” no longer says “Your PC did not confirm it” when the PC (on 0.3.27) did remove the phone. The “This phone was removed” screen leads on to another company the phone is still paired with.</li><li>Android: the bubble sends a draft the way the Tasks field does. This needs a PC on 0.3.27 too; with an older PC the phone shows “Not sent – update Autark. Your draft is kept.” Plus › Paste picture from clipboard attaches the clipboard picture like a photo, and a call the PC ended while the phone was away ends on the phone too.</li><li>Android phone use: the status stays honest when the connection drops, the phone reconnects by itself after two minutes without any sign from its PC, and a notice or call the PC sends right after the phone connects is no longer lost.</li><li>Masking: the agent’s device list shows whether a PC can be woken, not its wake helper’s key. Both browsers mask password and payment values they observe, also when a page repeats them in extracted text, console messages or network output; the side browser paints over sensitive fields before handing out a screenshot. These masks protect against accidental disclosure, not against arbitrary page scripts, and old transcripts are not rewritten.</li><li>Paid fallback: with <code>routing.allowPaidFallback</code> off, Autark does not automatically start work on a pay-per-use key, and a plan starts only when its latest quota reading shows included quota left. Gemini CLI, GitHub Copilot and Kimi cannot start automatically without a reliable quota reading. A provider may still bill extra usage when its quota reading is stale, so this is no spending cap: set spending or overage limits with the provider.</li><li>Agent tools: a tool call no longer ends in “ECONNRESET” when Autark is busy for a few seconds; the tool connection now closes after every reply.</li><li>Long sessions: the optional warm trim reads a long ledger on a separate read-only connection, so it no longer holds up the runtime at a turn’s start.</li></ul><p>Update the PC before or together with its phones. No database change, nothing to repair.</p><p>Platforms</p><ul><li>Windows 0.3.27, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.27 (universal, ad-hoc signed with disable-library-validation, not notarized: open it once with right-click &gt; Open or “Open Anyway”). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.27 (AppImage).</li><li>Android 0.3.27 (full and lite APK, versionCode 30), same signer as 0.3.26.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 146 MB",
@@ -19,16 +19,53 @@
         "href": "/get/linux"
       },
       {
-        "label": "autark-android-lite.apk · 13 MB",
+        "label": "autark-android-lite.apk · 14 MB",
         "href": "/get/android"
       },
       {
-        "label": "autark-android.apk · 13 MB",
+        "label": "autark-android.apk · 14 MB",
         "href": "/get/android-full"
       },
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.27",
+      "link": "https://openautark.com/changelog/#v0.3.27",
+      "published": "2026-12-02T03:21:16+00:00",
+      "description": "Autark 0.3.27 for Windows, macOS, Linux and Android: Android “Forget this phone” no longer reports a missing confirmation, the bubble sends a draft the way the Tasks field does, and passwords and payment values are masked in more browser output. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-02",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.26",
+    "version": "0.3.26",
+    "date": "2026-12-01",
+    "title": "Version 0.3.26",
+    "summary": "<p>Autark 0.3.26 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Pointer: the pointer now moves like a hand by default, on paths derived from recorded hand movement, with drags held along the path and wheel turns as a series of impulses. Settings › General › Pointer speed sets the tempo; unset, browsers run at 1.0 and computer use at 0.5.</li><li>Side browser: an action batch starts no new step after 35 s and reports which steps ran; once a submit step ran in a batch that stopped later, its effect is reported as unknown, not failed, so nothing is sent twice.</li><li>Android: “Forget this phone” removes the company from the phone, asks its PC to take the phone’s token back and clears the page storage; it finishes at the next start if the app ended half way.</li><li>Android: a download that broke off resumes where it stopped; a file that cannot be saved says so.</li><li>Android: narrow screens (about 270 px) show the pairing, update and feedback-video lines whole; the bubble shows which chat a line goes to, and the phone-use bar is readable and honest about “Offline”.</li><li>Android updates: from 0.3.26 on, later Android updates can install without a dialog while the app is idle. The update from 0.3.25 to 0.3.26 itself may still show Android’s install dialog.</li></ul><p>Known issue</p><ul><li>Android: after <em>Forget</em>, the app may say \"Your PC did not confirm it\" although the PC removed the phone; fixed in 0.3.27. If the PC was off or unreachable, the message is right: remove the phone there (Settings › Devices).</li></ul><p>Platforms</p><ul><li>Windows 0.3.26 installer (x64), code-signed (publisher: Open Source Developer Meral Anna Hees). If Windows shows a blue box, choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”.</li><li>macOS 0.3.26 (universal ZIP), signed ad hoc and not notarized: the first start needs “Open Anyway” (older macOS: right-click, Open). Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.26 (AppImage, x64). It needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer.</li><li>Android 0.3.26 (Lite and full APK, versionCode 29), same signer as 0.3.25.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 146 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 13 MB"
+      },
+      {
+        "label": "autark-android.apk · 13 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
