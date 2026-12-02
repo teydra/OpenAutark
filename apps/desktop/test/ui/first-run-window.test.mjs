@@ -320,7 +320,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await start.isDisabled(), true, 'Start waits for a company');
   // Name and company only: typing moves nothing.
   await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => {
-    await about.getByLabel('Your name').fill('Test Person');
+    await about.getByRole('textbox', { name: 'Your name', exact: true }).fill('Test Person');
     await company.fill('   ');
     assert.equal(await start.isDisabled(), true, 'a whitespace-only company does not count');
     await company.fill('Test GmbH');
