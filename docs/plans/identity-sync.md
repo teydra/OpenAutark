@@ -1,6 +1,14 @@
 # Identity, pairing, sync, IDs and the phone link – rebuild plan
 
-Status: design, nothing built. Base: this branch (00057fc8) plus ded9fcf8 on claude/schlank-20261126 (shared blocks
+**Status 02.12.2026: built.** P1–P9 are merged into round Schlank (P6 last, 26692fd6): numbers for users and devices
+(P4), one pairing flow with the Company ID and My ID on a company key (P5), every unit by one version-vector sync – no
+roster, no rhythm, no cursors (P6), one file engine (P7), a phone's link carries the one frame set – no streams, no
+token (P8), the AI's device facts and communication only (P9); §5 notes each package as built. Not done: an employee's
+PC joining the one company's lists (stamp ids stay off where such a link exists, §5 P6), the page reading only its units
+(§5 P8), WebRTC on phones (answer 4), §4 steps 2–4 (not built by decision), and the native `apps/ios` app, which still
+speaks streams (link protocol 2) and is not the iPhone path (answer 3). The rest of this file is the design as written.
+
+Base of the design: this branch (00057fc8) plus ded9fcf8 on claude/schlank-20261126 (shared blocks
 `againIn`/`tryWays`/`delivery()`, STATUS.md, chat store on the device). origin/main is ~130 commits ahead with the phone
 apps' own interface (Android #41, iPhone #43, 0.3.22). Paths are under `apps/desktop/src/` unless they start with
 `apps/` or `services/`. Line counts are physical lines.

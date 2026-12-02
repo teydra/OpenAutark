@@ -1,6 +1,14 @@
 # Tasks – their own place, apart from chats
 
-Design plan, 29.11.2026. No code is changed by this file. Paths are under `apps/desktop/src` unless they say otherwise.
+**Status 02.12.2026: built.** P1–P8 are merged into round Schlank (f6537565): a task's room is found by its task (P1),
+tasks never enter chats and a colleague reads a task by being in it (P2+P3, migration 117), one log per task (P4), the
+Tasks page as the work surface – one field through `tasks.addLine`, the assistant by default, Needs you · Yours ·
+Working · Waiting · Done today, one `TaskView.tsx` (P5), a live chip instead of a card and no message threads (P6,
+migration 119), every door names its origin (P7), paused as a wait, the ring stored once, one repeat form (P8,
+migration 118). `tasks.quickCreate` is no RPC door (the one intake is `tasks.addLine`). The rest of this file is the
+design as written on 29.11.2026; §1 describes the code before the rebuild.
+
+Design plan, 29.11.2026. Paths are under `apps/desktop/src` unless they say otherwise.
 
 The owner, condensed: a task is like "new chat" in Claude Code or Codex – you go in and give a job. Chats are where you
 talk with people and agents; a task is where you give work. Often you want nothing back, you do not want to switch
