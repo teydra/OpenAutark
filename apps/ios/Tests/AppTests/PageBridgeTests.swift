@@ -1,8 +1,9 @@
-// Owns: what only WebKit on an iPhone simulator can show – the app's WKWebView loading the PC's page through the local entrance
-// (the gate cookie on 127.0.0.1 really reaches the entrance; the page is a secure context; the user agent says AutarkIOS/…),
-// the MessagePort channel of ui/pwa/native-port.ts in both directions with the same JSON {t,…} (the page's own listener code
-// is the desktop's, trimmed), a sub-frame that cannot reach the app, and a screenshot of the loaded page. The PC and its page are
-// stand-ins (FakePcStreams); a real PC's page and a real device are not involved.
+// Owns: what only WebKit on an iPhone simulator can show – the app's WKWebView loading the app's own page through the local entrance
+// (the gate cookie on 127.0.0.1 really reaches the entrance; the page is a secure context; the user agent says AutarkIOS/…), the
+// MessagePort channel of ui/pwa/native-port.ts in both directions with the same JSON {t,…} (the page's own listener code is the
+// desktop's, trimmed), the page's RPC as {t:'link', f} frames over that port to the company's link and back (identity-sync P8,
+// ui/pwa/phone-link.ts), the replayed 'link.state', a sub-frame that cannot reach the app, and a screenshot of the loaded page. The
+// device and its link are stand-ins (TestSupport: FakePcFrames over a PageLink); a real device is not involved.
 import XCTest
 import WebKit
 import UIKit
@@ -10,7 +11,7 @@ import UIKit
 @testable import AutarkCore
 
 /// The listener of apps/desktop ui/pwa/native-port.ts, reduced: it adopts the port from a top-window 'autark-port' message, answers
-/// {t:'colors'} and keeps what the app sends.
+/// {t:'colors'}, keeps what the app sends, and – once the link is up – sends one RPC frame as ui/pwa/phone-link.ts does.
 private let nativePortPage = """
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Autark</title><style>body{font:17px -apple-system;margin:0;padding:env(safe-area-inset-top) 16px;background:#202020;color:#eee}</style></head>
@@ -18,12 +19,18 @@ private let nativePortPage = """
 <iframe srcdoc="<script>try{window.webkit.messageHandlers.autark.postMessage('{&quot;t&quot;:&quot;evil&quot;}')}catch(e){}</script>" style="display:none"></iframe>
 <script>
 window.__got = [];
+window.__sent = false;
 window.addEventListener('message', function (event) {
   if (event.data !== 'autark-port' || !event.ports || !event.ports[0]) return;
   if (!(event.source === null || event.source === window.top)) return;
   var port = event.ports[0];
   window.__port = port;
-  port.onmessage = function (m) { window.__got.push(m.data); document.getElementById('out').textContent = 'app says: ' + m.data; };
+  port.onmessage = function (m) {
+    window.__got.push(m.data);
+    document.getElementById('out').textContent = 'app says: ' + m.data;
+    var msg = JSON.parse(m.data);
+    if (msg.t === 'link.state' && msg.up && !window.__sent) { window.__sent = true; port.postMessage(JSON.stringify({ t: 'link', f: { id: 7, method: 'ping' } })); }
+  };
   port.postMessage(JSON.stringify({ t: 'colors', top: 'rgb(32, 32, 32)', bottom: '#232323' }));
 });
 </script></body></html>
@@ -57,108 +64,101 @@ final class PageBridgeTests: XCTestCase {
         try? await bridge.webView.evaluateJavaScript(script)
     }
 
-    func testThePcsPageLoadsThroughTheEntranceAndTalksThroughThePort() async throws {
-        let rig = try makeProxyRig(gate: "gate-secret")
-        defer { rig.proxy.close() }
-        rig.streams.pageHTML = nativePortPage
+    /// What the page got from the app, parsed.
+    private func got(_ bridge: PageBridge) async -> [JSONObject] {
+        let all = await js(bridge, "JSON.stringify(window.__got)") as? String ?? "[]"
+        return ((try? Json.parse(all)) as? [Any] ?? []).compactMap { ($0 as? String).flatMap { try? Json.object($0) } }
+    }
+
+    private func entrance(gate: String = "gate-secret") throws -> Entrance {
+        try Entrance(port: 0, gate: gate, ui: UiFiles(source: MemoryUi(["index.html": Crypto.utf8(nativePortPage)])))
+    }
+
+    func testTheOwnPageLoadsThroughTheEntranceTalksThroughThePortAndItsFramesReachTheLink() async throws {
+        let door = try entrance()
+        defer { door.close() }
+        let rig = try makeLinkRig()
+        rig.link.linked(rig.channel, pc: "Studio PC", otherPc: true)
         let bridge = PageBridge()
         attach(bridge)
         var got = [(String, [String: Any])]()
         bridge.onMessage = { type, message in got.append((type, message)) }
-
-        bridge.load(origin: rig.proxy.origin, token: "tok abc&=", gate: "gate-secret")
+        bridge.link = rig.link
+        bridge.load(origin: door.origin, gate: "gate-secret")
 
         // page → app: the page adopted the port and sent its colours
         await waitFor("the page's first message through the port") { got.contains { $0.0 == "colors" } }
-        let colors = got.first { $0.0 == "colors" }?.1
-        let top = colors.flatMap { Json.str($0, "top") }
-        XCTAssertEqual(top, "rgb(32, 32, 32)")
-        XCTAssertEqual(CssColor.parse(top, fallback: 0), 0xFF202020)
+        XCTAssertEqual(got.first { $0.0 == "colors" }.flatMap { Json.str($0.1, "top") }, "rgb(32, 32, 32)")
+
+        // the link: the page heard it up, its frame went to the device and the answer came back as {t:'link', f}
+        await waitFor("the page's call at the device") { rig.frames.calls("ping").count == 1 }
+        XCTAssertEqual(rig.frames.calls.first?.id, 7, "the page's own id")
+        var answered = false
+        for _ in 0..<100 {
+            answered = await got(bridge).contains { Json.str($0, "t") == "link" && PageLink.id(($0["f"] as? JSONObject)?["id"]) == 7 }
+            if answered { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(answered, "the device's answer reached the page")
+        XCTAssertTrue(await got(bridge).contains { Json.str($0, "t") == "link.state" && $0["up"] as? Bool == true && Json.str($0, "pc") == "Studio PC" })
+        XCTAssertEqual(bridge.lastLinkStateText.flatMap { try? Json.object($0) }?["up"] as? Bool, true, "kept for every new page")
+        XCTAssertFalse(got.contains { $0.0 == "link" }, "link frames never reach the model")
 
         // app → page
         bridge.send(["t": "status", "connected": true, "pc": "Studio PC"])
-        var count = 0
+        var status = false
         for _ in 0..<100 {
-            count = (await js(bridge, "window.__got.length") as? Int) ?? 0
-            if count >= 1 { break }
+            status = await got(bridge).contains { Json.str($0, "t") == "status" && Json.str($0, "pc") == "Studio PC" }
+            if status { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertGreaterThanOrEqual(count, 1)
-        let last = await js(bridge, "window.__got[window.__got.length - 1]") as? String
-        let parsed = last.flatMap { try? Json.object($0) }
-        XCTAssertEqual(parsed.flatMap { Json.str($0, "t") }, "status")
-        XCTAssertEqual(parsed.flatMap { Json.str($0, "pc") }, "Studio PC")
-        XCTAssertEqual(parsed?["connected"] as? Bool, true)
+        XCTAssertTrue(status, "app → page through the port")
 
         // the page is what WebKit says it is
-        let secure = await js(bridge, "window.isSecureContext") as? Bool
-        XCTAssertEqual(secure, true, "http://127.0.0.1 is a secure context")
+        XCTAssertEqual(await js(bridge, "window.isSecureContext") as? Bool, true, "http://127.0.0.1 is a secure context")
         let agent = await js(bridge, "navigator.userAgent") as? String ?? ""
-        XCTAssertTrue(agent.contains("AutarkIOS/"), agent)
-        XCTAssertTrue(agent.contains("(iOS "), agent)
-        let hash = await js(bridge, "location.hash") as? String
-        XCTAssertEqual(hash, "#token=tok%20abc%26%3D")
-        let pageOrigin = await js(bridge, "location.origin") as? String
-        XCTAssertEqual(pageOrigin, rig.proxy.origin)
-        XCTAssertGreaterThanOrEqual(rig.streams.requestHeads.filter { $0.contains("autark_gate=gate-secret") }.count, 1, "the cookie reached the entrance")
+        XCTAssertTrue(agent.contains("AutarkIOS/") && agent.contains("(iOS "), agent)
+        XCTAssertEqual(await js(bridge, "location.hash") as? String, "", "no token in the address any more")
+        XCTAssertEqual(await js(bridge, "location.origin") as? String, door.origin)
 
         // an iframe of the page cannot talk to the app
         try? await Task.sleep(nanoseconds: 800_000_000)
         XCTAssertFalse(got.contains { $0.0 == "evil" })
-
-        // a later message while the page lives
-        bridge.send(["t": "resume"])
-        for _ in 0..<60 {
-            count = (await js(bridge, "window.__got.length") as? Int) ?? 0
-            if count >= 2 { break }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertGreaterThanOrEqual(count, 2)
 
         await snapshot(bridge, name: "page-through-the-entrance")
         bridge.unload()
     }
 
     func testWithoutTheGateCookieTheEntranceRefusesTheWebView() async throws {
-        let rig = try makeProxyRig(gate: "the-real-gate")
-        defer { rig.proxy.close() }
+        let door = try entrance(gate: "the-real-gate")
+        defer { door.close() }
         let bridge = PageBridge()
         attach(bridge)
         var offline: String?
         bridge.onOffline = { offline = $0 }
-        bridge.load(origin: rig.proxy.origin, token: "t", gate: "a-wrong-gate")
+        bridge.load(origin: door.origin, gate: "a-wrong-gate")
         await waitFor("the refusal") { offline != nil }
         XCTAssertNotNil(offline)
-        XCTAssertEqual(rig.streams.requestHeads.count, 0, "nothing reached the PC")
         bridge.unload()
     }
 
-    func testTheOfflineOwnerReachesEveryNewPageFirst() async throws {
-        let rig = try makeProxyRig(gate: "gate-secret")
-        defer { rig.proxy.close() }
-        rig.streams.pageHTML = nativePortPage
+    func testCompaniesStatusAndTheLinkStateReachEveryNewPage() async throws {
+        let door = try entrance()
+        defer { door.close() }
         let bridge = PageBridge()
         attach(bridge)
-        let fp = String(repeating: "cd", count: 32)
-        bridge.send(OfflineOwner.message(companyId: "c1", pcFingerprint: fp)) // sent before the page exists: replayed first
-        bridge.send(["t": "companies", "list": [Any]()])
+        bridge.send(["t": "companies", "list": [Any]()]) // sent before the page exists: replayed to it
         bridge.send(["t": "status", "connected": true])
-        bridge.load(origin: rig.proxy.origin, token: "secret-token-value", gate: "gate-secret")
-        var count = 0
+        bridge.link = PageLink(channels: { nil }) // no device reachable: the page hears its link down
+        bridge.load(origin: door.origin, gate: "gate-secret")
+        var types = [String]()
         for _ in 0..<200 {
-            count = (await js(bridge, "window.__got.length") as? Int) ?? 0
-            if count >= 3 { break }
+            types = await got(bridge).compactMap { Json.str($0, "t") }
+            if types.contains("link.state") && types.contains("companies") && types.contains("status") { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertGreaterThanOrEqual(count, 3)
-        let all = await js(bridge, "JSON.stringify(window.__got)") as? String ?? ""
-        let list = (try? Json.parse(all)) as? [Any] ?? []
-        let types = list.compactMap { ($0 as? String).flatMap { try? Json.object($0) }.flatMap { Json.str($0, "t") } }
-        XCTAssertEqual(Array(types.prefix(3)), ["offline.owner", "companies", "status"])
-        XCTAssertTrue(all.contains(fp))
-        XCTAssertFalse(all.contains("secret-token-value"))
-        XCTAssertNil(bridge.lastOwnerText?.range(of: "token"))
-        XCTAssertNil(bridge.lastOwnerText?.range(of: "seed"))
+        XCTAssertTrue(types.contains("companies") && types.contains("status") && types.contains("link.state"), "\(types)")
+        XCTAssertEqual(bridge.lastLinkStateText.flatMap { try? Json.object($0) }?["up"] as? Bool, false)
         bridge.unload()
     }
 

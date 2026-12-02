@@ -150,9 +150,11 @@ final class FakePcPeer: PipeListener {
     private var welcomed = false
     let authenticated = Future<Bool>()
     var onMessage: ((JSONObject) -> Void)?
-    private(set) var helloPhone: String?
+    private var helloPhoneStore: String?
+    private var helloStore: JSONObject?
+    var helloPhone: String? { lock.lock(); defer { lock.unlock() }; return helloPhoneStore }
     /// The hello as the phone sent it (its `p`, its `rows`).
-    private(set) var hello: JSONObject?
+    var hello: JSONObject? { lock.lock(); defer { lock.unlock() }; return helloStore }
     private var lastFrameStore = Bytes()
     /// The newest frame this PC sent (for replay tests).
     var lastFrame: Bytes { lock.lock(); defer { lock.unlock() }; return lastFrameStore }
@@ -196,8 +198,8 @@ final class FakePcPeer: PipeListener {
         lock.lock()
         hash = h; phonePub = pubC; welcomed = true
         receiveKey = Bytes(okm[0..<32]); sendKey = Bytes(okm[32..<64])
-        helloPhone = Json.str(hello, "id")
-        self.hello = hello
+        helloPhoneStore = Json.str(hello, "id")
+        helloStore = hello
         lock.unlock()
         pipe.sendText(Json.write(["t": "welcome", "v": 1, "p": linkProtocol, "id": "dev_fakepc0000000001", "pub": Crypto.b64url(publicKey), "eph": Crypto.b64url(eph.pub), "sig": Crypto.b64url(sig)] as JSONObject))
     }
@@ -245,7 +247,8 @@ final class FakePcFrames {
     var hold = Set<String>()
     /// The answer to {t:'enrol'} (nil: an error answer).
     var enrolAnswer: (() -> JSONObject?)?
-    private(set) var enrolAsked = 0
+    private var enrolAskedStore = 0
+    var enrolAsked: Int { lock.lock(); defer { lock.unlock() }; return enrolAskedStore }
 
     init(peer: FakePcPeer, name: String = "Studio PC") {
         self.peer = peer
@@ -259,7 +262,7 @@ final class FakePcFrames {
 
     private func handle(_ message: JSONObject) {
         if message["t"] as? String == "enrol" {
-            lock.lock(); enrolAsked += 1; lock.unlock()
+            lock.lock(); enrolAskedStore += 1; lock.unlock()
             if let answer = enrolAnswer?() { var out = answer; out["t"] = "enrolled"; peer.send(out) }
             else { peer.send(["t": "enrolled", "error": "not here"]) }
             return
@@ -502,17 +505,23 @@ final class FakeRelay: WebSocketConnector {
     var pcs = [String: Pc]()
     private var tunnels = [Int: (phone: FakeSocket, pcEnd: Tunnel, tid: Int)]()
     private var nextTunnel = 1
-    private(set) var connects = 0
-    private(set) var lastSocket: FakeSocket?
-    private(set) var helloCount = 0
+    private var connectsStore = 0
+    private var lastSocketStore: FakeSocket?
+    var connects: Int { lock.lock(); defer { lock.unlock() }; return connectsStore }
+    var lastSocket: FakeSocket? { lock.lock(); defer { lock.unlock() }; return lastSocketStore }
+    private var helloCountStore = 0
+    private var hellosStore = [JSONObject]()
+    var helloCount: Int { lock.lock(); defer { lock.unlock() }; return helloCountStore }
     /// The hellos the phones sent (their v, cert, users).
-    private(set) var hellos = [JSONObject]()
+    var hellos: [JSONObject] { lock.lock(); defer { lock.unlock() }; return hellosStore }
     /// The protocol the challenge offers (`max`).
     var max = 2
     /// While true, `connect` fails (the meeting server is down).
     var down = false
-    private(set) var peers = [FakePcPeer]()
-    private(set) var frameSides = [FakePcFrames]()
+    private var peersStore = [FakePcPeer]()
+    private var frameSidesStore = [FakePcFrames]()
+    var peers: [FakePcPeer] { lock.lock(); defer { lock.unlock() }; return peersStore }
+    var frameSides: [FakePcFrames] { lock.lock(); defer { lock.unlock() }; return frameSidesStore }
     /// The PCs phoneUse.attach answers on every new channel (rows as myPcs lists them).
     var attachPcs = [JSONObject]()
     /// Devices (fingerprints) whose tunnel the meeting server refuses to open while they stay online; how often each was asked.
@@ -567,10 +576,10 @@ final class FakeRelay: WebSocketConnector {
     }
 
     func connect(url: String, listener: WebSocketListener) throws -> WebSocketLink {
-        lock.lock(); connects += 1; let isDown = down; lock.unlock()
+        lock.lock(); connectsStore += 1; let isDown = down; lock.unlock()
         if isDown { throw AutarkError("refused") }
         let socket = FakeSocket(relay: self, listener: listener)
-        lock.lock(); sockets.append(socket); lastSocket = socket; lock.unlock()
+        lock.lock(); sockets.append(socket); lastSocketStore = socket; lock.unlock()
         return socket
     }
 
@@ -593,7 +602,7 @@ final class FakeRelay: WebSocketConnector {
             let device = Device(fp: Crypto.fingerprint(pub), pub: pub, box: box, boxSig: boxSig, peers: peers, findable: frame["findable"] as? Bool == true)
             if Json.num(frame, "v", 1) >= 2, let cert = Proofs.cert(frame["cert"], key: Crypto.b64url(pub)) { device.company = cert.company; device.cert = cert.json }
             device.socket = socket
-            lock.lock(); helloCount += 1; hellos.append(frame); devices[device.fp] = device; socket.device = device
+            lock.lock(); helloCountStore += 1; hellosStore.append(frame); devices[device.fp] = device; socket.device = device
             let online: [Any] = pcs.values.filter { devices[$0.fingerprint] != nil && visible(device, $0) }.sorted { $0.fingerprint < $1.fingerprint }.map { entry($0, for: device) }
             lock.unlock()
             socket.deliver(["t": "ready", "fp": device.fp, "online": online] as JSONObject)
@@ -656,7 +665,7 @@ final class FakeRelay: WebSocketConnector {
             let peer = FakePcPeer(pipe: end, seed: pc.seed, trustedPhone: device.pub, linkProtocol: pc.linkProtocol)
             let frames = FakePcFrames(peer: peer, name: pc.remote.name)
             frames.attachPcs = attachPcs
-            lock.lock(); tunnels[tid] = (socket, end, tid); self.peers.append(peer); self.frameSides.append(frames); lock.unlock()
+            lock.lock(); tunnels[tid] = (socket, end, tid); peersStore.append(peer); frameSidesStore.append(frames); lock.unlock()
             pc.onPeer?(peer, frames)
             socket.deliver(["t": "opened", "ref": ref ?? NSNull(), "tid": tid] as JSONObject)
         case "close":

@@ -30,8 +30,9 @@ public final class PhoneConnection: RelayEvents {
         Again.againIn(max(0, attempt) + 1, front ? Again.front : Again.link)
     }
 
-    /// P8: the page's and the app's frames on the page's channel.
-    public private(set) lazy var pageLink = PageLink(channels: { [weak self] in self?.usedChannel() })
+    /// P8: the page's and the app's frames on the page's channel (made in init: the loop, the channels' threads and the app reach
+    /// it at once – a lazy one could be made twice).
+    public let pageLink: PageLink
     private let seed: Bytes
     private let status: StatusHandler
     private let connector: WebSocketConnector
@@ -40,7 +41,7 @@ public final class PhoneConnection: RelayEvents {
     private var pairedValue: Paired
     private var entrance: Entrance?
     private var link: RelayLink?
-    private let links = PcLinks<PeerChannel>(closed: { $0.isClosed })
+    private let links: PcLinks<PeerChannel>
     private let enrol: Enrol
     /// The page's channel and device the loop announced last (loop thread).
     private var shown: PeerChannel?
@@ -64,6 +65,9 @@ public final class PhoneConnection: RelayEvents {
     public init(paired: Paired, connector: WebSocketConnector, status: @escaping StatusHandler) {
         self.pairedValue = paired
         self.seed = Crypto.fromB64url(paired.seed) ?? Bytes(repeating: 0, count: 32)
+        let channels = PcLinks<PeerChannel>(closed: { $0.isClosed })
+        self.links = channels
+        self.pageLink = PageLink(channels: { channels.usedChannel() })
         self.enrol = Enrol(seed: seed)
         self.connector = connector
         self.status = status

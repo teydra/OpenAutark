@@ -1,6 +1,6 @@
-// Owns: the screens – the native connect levels (1 "Connect to your PC" with the big "Scan QR code" and the small "Enter the code
-// instead"; 2 the full-height scanner; 2b the 9 digits grouped 3-3-3 with "Connect"; 3 the wait with the 4-digit code both
-// screens show and Cancel), the entrance level (the company's local port is taken) and the page's frame (the phone UI the app
+// Owns: the screens – the native connect levels (1 "Connect to Autark" with the big "Scan QR code" and the small "Enter a code
+// instead"; 2 the full-height scanner; 2b "Enter a code": a Company ID or My ID, 9 digits grouped 3-3-3 with "Connect"; 3 the wait with
+// "Joining <company> …" and the 4-digit code both screens show, and Cancel – Android's PairScreens), the entrance level (the company's local port is taken) and the page's frame (the phone UI the app
 // carries itself, edge to edge, with the bar areas in the page's own colours; no native cover: the page shows its own connection
 // state). Light and dark follow the system; the palette is Android's PairLook.
 // Never: pairs, stores or sends anything itself – every action is a call on AppModel.
@@ -57,9 +57,9 @@ struct StartScreen: View {
             .frame(height: 48)
             Spacer()
             Image("BrandMark").resizable().scaledToFit().frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)).accessibilityHidden(true)
-            Text("Connect to your PC").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24)
+            Text(model.cancelable ? "Add a company" : "Connect to Autark").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24)
                 .accessibilityIdentifier("title")
-            Text("On your PC: Settings › Devices › Connect a phone").font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).padding(.top, 8)
+            Text("The Company ID or My ID: Settings › Devices on a device of the company").font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).padding(.top, 8)
             Spacer()
             Text(model.message).font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).frame(minHeight: 44).accessibilityIdentifier("message")
             Button(action: model.showScanner) {
@@ -67,7 +67,7 @@ struct StartScreen: View {
                     .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .accessibilityIdentifier("scan")
-            Button("Enter the code instead") { model.showCode() }
+            Button("Enter a code instead") { model.showCode() }
                 .font(.system(size: 16, weight: .medium)).foregroundStyle(Look.link).padding(.top, 8).frame(minHeight: 44)
                 .accessibilityIdentifier("enter-code")
         }
@@ -90,7 +90,7 @@ struct ScanScreen: View {
                 Button(action: model.backFromLevel) { Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48) }
                     .accessibilityLabel("Back")
                 Spacer()
-                Text("Point at the QR code on your PC").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                Text("Point at the QR code of a Company ID or My ID").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                 Spacer()
                 Color.clear.frame(width: 48, height: 48)
             }
@@ -130,8 +130,8 @@ struct CodeScreen: View {
                 Spacer()
             }
             .frame(height: 48)
-            Text("Enter the code").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24).accessibilityIdentifier("title")
-            Text("The 9 digits under Settings › Devices on your PC").font(.system(size: 15)).foregroundStyle(Look.muted).padding(.top, 8)
+            Text("Enter a code").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink).padding(.top, 24).accessibilityIdentifier("title")
+            Text("Company ID or My ID – the 9 digits under Settings › Devices on a device of the company").font(.system(size: 15)).foregroundStyle(Look.muted).padding(.top, 8)
             TextField("000 000 000", text: Binding(get: { grouped }, set: { model.typed = String($0.filter { $0.isASCII && $0.isNumber }.prefix(9)); model.message = "" }))
                 .keyboardType(.numberPad)
                 .font(.system(size: 34, weight: .semibold, design: .monospaced))
@@ -199,7 +199,7 @@ struct PageScreen: View {
             Button("Forget this phone", role: .destructive) { model.forgetCurrent() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This company's pairing is removed from this phone. Remove the phone on the PC (Settings › Devices) as well.")
+            Text("This phone leaves the company: a device of the company removes it (when one is reachable), then its keys and the company's data go from this phone.")
         }
         .confirmationDialog("Send your newest screenshot?", isPresented: $model.confirmShot, titleVisibility: .visible) {
             Button("Send screenshot") { Task { await QuickCenter.handle(.screenshot) } }

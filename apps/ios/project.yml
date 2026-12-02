@@ -83,11 +83,14 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSCameraUsageDescription: Autark uses the camera to scan the QR code on your PC that connects this phone, and for photos and video calls in your chats.
+        NSCameraUsageDescription: Autark uses the camera to scan the QR code of a Company ID or My ID that connects this phone to your company, and for photos and video calls in your chats.
         NSMicrophoneUsageDescription: Autark uses the microphone for voice messages and calls in your chats.
         NSPhotoLibraryUsageDescription: Autark reads your newest screenshot when you ask it to send one to a chat (the "Screenshot senden" button or shortcut).
         NSSupportsLiveActivities: true
-        NSLocalNetworkUsageDescription: Autark connects directly to your PC when it is on the same network (Wi-Fi at home or the office), which is faster and does not need the internet. Without this the app still reaches your PC through Autark's meeting server.
+        # Direct addresses only (the company's devices name them; no Bonjour, so no NSBonjourServices): refused, the app goes through the meeting server.
+        NSLocalNetworkUsageDescription: Autark connects directly to a device of your company when it is on the same network (Wi-Fi at home or the office), which is faster. Without this the app still reaches your company through Autark's meeting server.
+        # The web view loads the app's own page from http://127.0.0.1:<port> (the local entrance) and the direct way dials ws:// to local addresses:
+        # local networking only, nothing broader (no NSAllowsArbitraryLoads) – the link's own encryption carries the data.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # Push is prepared but off: it needs the Apple Developer account, the aps-environment entitlement and a server that sends APNs (README, Benachrichtigungen).

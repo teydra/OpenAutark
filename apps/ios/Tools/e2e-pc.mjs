@@ -5,11 +5,11 @@
 //
 // usage: node e2e-pc.mjs <checkout-root> <out-dir>
 //   <checkout-root> holds apps/desktop (built: `node scripts/build.mjs --only cli,ui`, npm ci) and services/remote-relay (npm ci).
-//   <out-dir>/pc.json   is written once the PC is ready: {relay, remoteId, chatId, chatTitle, runtimePort}
+//   <out-dir>/pc.json   is written once the PC is ready: {relay, code, companyId, chatId, chatTitle, runtimePort} – code: the person's My ID
 //   <out-dir>/pc.log    gets one JSON line per event (request accepted, phone listed, new chat messages, …)
 //   <out-dir>/send.txt  when it appears, its text is sent into the chat as the person (a fallback when the phone does not type itself)
 //   <out-dir>/stop      when it appears (or on SIGTERM), everything is stopped and the data folder removed.
-// The PC accepts every connect request of role 'phone' (the person's "Yes, add") – this is a throw-away PC of one CI run.
+// The PC accepts every pairing request (the person's Accept, identity-sync P5) – this is a throw-away PC of one CI run.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -62,12 +62,13 @@ const until = async (read, what, timeoutMs = 60_000) => {
   }
 };
 await until(async () => (await owner.call('remote.relay')).status === 'connected', 'the PC at the meeting server');
-const state = await owner.call('remote.state');
-const remoteId = String(state.self.remoteId).replace(/\D/g, '');
+// identity-sync P5: the phone joins with the person's My ID (Enter a code); the Company ID would make a new person's device
+const code = await until(async () => (await owner.call('remote.state')).self.myId, "the person's My ID");
+const companyId = (await owner.call('remote.state')).self.companyId;
 const agent = (await owner.call('agents.list'))[0];
 const chat = await owner.call('chats.create', { title: 'Vom iPhone', agentIds: [agent.id] });
-writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, remoteId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port }));
-say('ready', { remoteId, chat: chat.id, agent: agent.name ?? agent.id });
+writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, code, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port }));
+say('ready', { code, companyId, chat: chat.id, agent: agent.name ?? agent.id });
 
 let stopping = false;
 const finish = async (why) => {
@@ -93,11 +94,11 @@ while (!stopping) {
     for (const request of now.incoming ?? []) {
       if (answered.has(request.id)) continue;
       answered.add(request.id);
-      say('request', { id: request.id, role: request.role, name: request.name, code: request.code });
-      if (request.role === 'phone') {
+      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, code: request.code });
+      {
         // AUTARK_E2E_ACCEPT_AFTER_MS: the phone's wait level ("Accept on … if it shows the same code") stays up long enough to be photographed
         await new Promise((resolve) => setTimeout(resolve, Number(process.env.AUTARK_E2E_ACCEPT_AFTER_MS ?? 0)));
-        await owner.call('remote.decide', { id: request.id, accept: true });
+        await owner.call('remote.decide', { id: request.id, accept: true, name: request.name || 'iPhone' });
         say('accepted', { id: request.id });
       }
     }

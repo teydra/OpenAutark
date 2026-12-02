@@ -1,10 +1,14 @@
-// Owns: the app's one WKWebView and everything between it and the PC's page – the cookie that lets only this web view through
-// the local entrance, the user agent (… AutarkIOS/<version> (iOS <release>; <model>)), navigation (same origin stays, other
-// addresses open outside, autark-app:forget asks the app), and the one channel to the page (apps/desktop ui/pwa/native-port.ts):
-// after every new document the page gets a MessagePort as the window message 'autark-port' (a user script in the page's main
-// frame makes the channel; its other end talks to the app through one WKScriptMessageHandler that answers only the main frame),
-// JSON {t, …} both ways, the latest 'companies' and 'status' replayed to every new page. The hello is posted again for a few
-// seconds until the page answers, because the page installs its listener a moment after the load event.
+// Owns: the app's one WKWebView and everything between it and the page – the cookie that lets only this web view through the local
+// entrance, the user agent (… AutarkIOS/<version> (iOS <release>; <model>): the page knows it runs in a phone app with its own link,
+// ui/pwa/native.ts inNativeApp), navigation (same origin stays, other addresses open outside, autark-app:forget asks the app), and the
+// one channel to the page (apps/desktop ui/pwa/native-port.ts): after every new document the page gets a MessagePort as the window
+// message 'autark-port' (a user script in the page's main frame makes the channel – WebKit has no postWebMessage; its other end talks to
+// the app through one WKScriptMessageHandler that answers only the main frame), JSON {t, …} both ways, the latest 'companies', 'status'
+// and 'link.state' replayed to every new page. The hello is posted again for a few seconds until the page answers, because the page
+// installs its listener a moment after the load event. identity-sync P8: the page's RPC is frames over that port – {t:'link', f} both
+// ways to the company's link (PageLink: each new document attaches as the page, the old one detaches), {t:'link.state', up, pc?} from
+// it (ui/pwa/phone-link.ts); no token, no HTTP to a device. "Save to phone" ('download' chunks, ui/pwa/phone-download.ts) ends in the
+// system's share sheet (DownloadChunks).
 // Never: lets a sub-frame (an agent's sandboxed iframe) reach the app, loads another origin in the app's view, or keeps a message
 // from a page that is gone.
 import SwiftUI
@@ -42,13 +46,24 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private(set) var origin: String?
     private var lastCompanies: String?
     private var lastStatus: String?
-    private var lastOwner: String?
+    private var lastLinkState: String?
     private var lastPushToken: String?
     /// A notice's route waiting for the page to load (a tap that started the app).
     private var pendingRoute: String?
     private var routeGeneration = 0
-    /// The newest 'offline.owner' message as sent (tests; it carries no secret).
-    var lastOwnerText: String? { lastOwner }
+    /// The newest 'link.state' as sent (tests).
+    var lastLinkStateText: String? { lastLinkState }
+    /// The company's link the page's frames go to (AppModel sets it with each connection); each new document attaches to it.
+    var link: PageLink? {
+        didSet {
+            guard oldValue !== link else { return }
+            if let gone = sink { oldValue?.detach(gone) } // the page leaves the old company's link; the next document attaches to this one
+            sink = nil
+            downloads.cancel()
+        }
+    }
+    private var sink: LinkSink?
+    private let downloads = DownloadChunks()
     private var portAlive = false
     private var helloTries = 0
     private var helloTimer: Timer?
@@ -103,17 +118,16 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     // MARK: loading
 
-    /// Lets only this web view through the company's entrance, then opens the PC's page with the phone's token.
-    func load(origin: String, token: String, gate: String) {
+    /// Lets only this web view through the company's entrance, then opens the page (the app's own interface; no token: the link names the phone).
+    func load(origin: String, gate: String) {
         self.origin = origin
         portAlive = false
         routeGeneration += 1
         stopHello()
-        let allowed = CharacterSet.urlFragmentAllowed.subtracting(CharacterSet(charactersIn: "&=+#"))
-        guard let url = URL(string: origin + "/#token=" + (token.addingPercentEncoding(withAllowedCharacters: allowed) ?? token)) else { return }
+        guard let url = URL(string: origin + "/") else { return }
         pending = url
         let properties: [HTTPCookiePropertyKey: Any] = [
-            .name: StreamProxy.gateCookie, .value: gate, .domain: "127.0.0.1", .path: "/",
+            .name: Entrance.gateCookie, .value: gate, .domain: "127.0.0.1", .path: "/",
             HTTPCookiePropertyKey("HttpOnly"): "TRUE", .sameSitePolicy: "strict",
         ]
         guard let cookie = HTTPCookie(properties: properties) else { webView.load(URLRequest(url: url)); return }
@@ -130,6 +144,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     /// Leaves the app page: its live camera and microphone streams, port and timers end.
     func unload() {
         stopHello()
+        detachPage()
         portAlive = false
         routeGeneration += 1
         origin = nil
@@ -156,7 +171,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         switch message["t"] as? String {
         case "companies": lastCompanies = text
         case "status": lastStatus = text
-        case "offline.owner": lastOwner = text
+        case "link.state": lastLinkState = text
         case "push.token": lastPushToken = text
         default: break
         }
@@ -193,9 +208,9 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private func sendHello() {
         helloTries += 1
         webView.evaluateJavaScript("window.__autarkBridge && window.__autarkBridge.hello()", completionHandler: nil)
-        if let owner = lastOwner { post(owner) } // first: the page waits for it before it shows its cache
         if let companies = lastCompanies { post(companies) }
         if let status = lastStatus { post(status) }
+        if let state = lastLinkState { post(state) }
         if let token = lastPushToken { post(token) }
     }
 
@@ -209,12 +224,10 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         applyRoute(literal, generation: routeGeneration, tries: 0)
     }
 
-    /// Sets the page's hash route – but only once the page has taken its device token out of the address: the page reads
-    /// `#token=…` when its socket to the PC opens (ui/lib/rpc-token.ts), which can be seconds after the load event (meeting server,
-    /// tunnel). A route written earlier replaces the hash, the token is lost and the page shows "Connect this phone" (the CI run of
-    /// 24.11.2026 showed exactly that). A newer route, or a new page, ends the waiting of an older one.
+    /// Sets the page's hash route (no token waits in the address any more: identity-sync P8). A newer route, or a new page, ends the
+    /// tries of an older one.
     private func applyRoute(_ literal: String, generation: Int, tries: Int) {
-        let script = "(function (h) { if (/(?:^#|&)token=/.test(location.hash)) return false; location.hash = h; return true; })(\(literal))"
+        let script = "(function (h) { location.hash = h; return true; })(\(literal))"
         webView.evaluateJavaScript(script) { [weak self] result, _ in
             MainActor.assumeIsolated {
                 guard let self = self, self.routeGeneration == generation, (result as? Bool) != true, tries < 120 else { return }
@@ -227,6 +240,61 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     private func stopHello() { helloTimer?.invalidate(); helloTimer = nil }
 
+    // MARK: the page's link (identity-sync P8)
+
+    /// A new document of the app's own origin is the page now: it attaches to the company's link (and hears its state at once).
+    private func attachPage() {
+        detachPage()
+        guard let link = link else { return }
+        let next = LinkSink(bridge: self)
+        sink = next
+        link.attach(next)
+    }
+
+    /// The page went (a new document, unload, another company): its topics go at the device, a half-received file goes.
+    private func detachPage() {
+        downloads.cancel()
+        guard let gone = sink else { return }
+        sink = nil
+        link?.detach(gone)
+    }
+
+    /// One frame of the link to the page that is current now (an older document never gets a newer page's frames).
+    fileprivate func toPage(_ frame: String, from sender: LinkSink) {
+        guard sink === sender else { return }
+        post("{\"t\":\"link\",\"f\":" + frame + "}")
+    }
+
+    fileprivate func linkState(up: Bool, pc: String?, from sender: LinkSink) {
+        guard sink === sender else { return }
+        var state: [String: Any] = ["t": "link.state", "up": up]
+        if let pc = pc { state["pc"] = pc }
+        send(state)
+    }
+
+    /// "Save to phone": the whole file goes to the system's share sheet (Save to Files, AirDrop, another app); the page hears 'saved' when
+    /// the person saved or shared it.
+    private func share(_ file: DownloadChunks.File) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("autark-save-" + UUID().uuidString, isDirectory: true)
+        let url = folder.appendingPathComponent(file.name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(file.data).write(to: url, options: .atomic)
+        } catch { return }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { [weak self] _, completed, _, _ in
+            MainActor.assumeIsolated {
+                if completed { self?.send(["t": "saved", "name": file.name]) }
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { try? FileManager.default.removeItem(at: folder); return }
+        while let next = presenter.presentedViewController { presenter = next }
+        sheet.popoverPresentationController?.sourceView = webView
+        presenter.present(sheet, animated: true)
+    }
+
     // MARK: page → app
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -237,7 +305,11 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard mainFrame, let origin = origin, ConnectionAddress.sameOrigin(origin, url), let text = body as? String,
               let object = try? Json.object(text), let type = Json.str(object, "t") else { return }
         portAlive = true
-        onMessage?(type, object)
+        switch type {
+        case "link": if let frame = object["f"] as? JSONObject { link?.fromPage(frame) } // P8: the page's frames, straight to its link
+        case "download": if let file = downloads.chunk(object) { share(file) }
+        default: onMessage?(type, object)
+        }
     }
 
     // MARK: navigation
@@ -269,6 +341,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         onOffline?(nil)
         webView.scrollView.refreshControl?.endRefreshing()
         startHello()
+        attachPage()
         if let route = pendingRoute { open(url: route) }
     }
 
@@ -311,6 +384,30 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         var presenter = top
         while let next = presenter.presentedViewController { presenter = next }
         presenter.present(alert, animated: true)
+    }
+}
+
+/// The page's end of the company's link (PageLink calls it from its threads): frames and the link's state hop to the main thread, to
+/// the document that attached it.
+private final class LinkSink: PageSink {
+    weak var bridge: PageBridge?
+    init(bridge: PageBridge) { self.bridge = bridge }
+    func frame(_ frame: JSONObject) {
+        let text = Json.write(frame)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self = self, let bridge = self.bridge else { return }
+                bridge.toPage(text, from: self)
+            }
+        }
+    }
+    func state(up: Bool, pc: String?) {
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self = self, let bridge = self.bridge else { return }
+                bridge.linkState(up: up, pc: pc, from: self)
+            }
+        }
     }
 }
 

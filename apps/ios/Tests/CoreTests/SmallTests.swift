@@ -371,6 +371,36 @@ final class CompaniesTests: XCTestCase {
         XCTAssertEqual(c.count, 0)
     }
 }
+/// "Save to phone": the page's `download` chunks (ui/pwa/phone-download.ts) put together in order, at most 25 MB, one file at a time.
+final class DownloadChunksTests: XCTestCase {
+    private func chunk(_ seq: Int, _ bytes: Bytes, last: Bool, name: String = "../report.pdf") -> JSONObject {
+        ["t": "download", "name": name, "mime": "application/pdf", "data": Crypto.b64Std(bytes), "seq": seq, "last": last]
+    }
+
+    func testChunksInOrderGiveTheWholeFile() {
+        let file = DownloadChunks()
+        XCTAssertNil(file.chunk(chunk(0, [1, 2], last: false)))
+        XCTAssertNil(file.chunk(chunk(1, [3], last: false)))
+        let whole = file.chunk(chunk(2, [4, 5], last: true))
+        XCTAssertEqual(whole, DownloadChunks.File(name: "report.pdf", mime: "application/pdf", data: [1, 2, 3, 4, 5]), "the name without folders")
+        XCTAssertEqual(file.chunk(chunk(0, [9], last: true))?.data, [9], "the next file starts at 0")
+    }
+
+    func testAGapOrTooMuchDropsTheFile() {
+        let file = DownloadChunks()
+        XCTAssertNil(file.chunk(chunk(0, [1], last: false)))
+        XCTAssertNil(file.chunk(chunk(2, [3], last: true)), "a gap drops it")
+        XCTAssertNil(file.chunk(chunk(1, [2], last: true)), "and nothing after it counts")
+        XCTAssertNil(file.chunk(["t": "download", "seq": 0, "data": "!!", "last": true] as JSONObject), "no base64: nothing")
+        let big = Bytes(repeating: 0, count: 13 * 1024 * 1024)
+        XCTAssertNil(file.chunk(chunk(0, big, last: false)))
+        XCTAssertNil(file.chunk(chunk(1, big, last: true)), "over 25 MB: nothing")
+        XCTAssertEqual(DownloadChunks.safeName("a<b>:c\u{1}.txt"), "abc.txt")
+        XCTAssertEqual(DownloadChunks.safeName("dir\\"), "dir")
+        XCTAssertEqual(DownloadChunks.safeName("  "), "download")
+    }
+}
+
 final class CssColorTests: XCTestCase {
     func testParse() {
         XCTAssertEqual(CssColor.parse("#202020", fallback: 1), 0xFF202020)

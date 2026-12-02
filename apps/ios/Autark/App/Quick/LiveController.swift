@@ -20,7 +20,7 @@ final class LiveController {
     static let endedSeconds: TimeInterval = 8
 
     let pushEnabled = (Bundle.main.object(forInfoDictionaryKey: "AutarkPushEnabled") as? Bool) == true
-    /// The PC's side of the tokens (AppModel sets it once its socket exists).
+    /// The PC's side of the tokens (AppModel sets it with the app's calls on the link, UseLink).
     var tokens: LiveTokens?
     /// The last ActivityKit failure (diagnostics, tests).
     private(set) var lastError: String?

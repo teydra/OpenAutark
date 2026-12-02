@@ -1,15 +1,16 @@
-// Owns: what the app is doing – which level the person sees (connect, scanner, code, wait, page), the pairing run, the
-// companies and their one live connection (PhoneConnection with its local entrance), what the page asks of the app (bar
-// colours, haptics, switching, adding and forgetting a company, refusals) and the lifecycle (reconnect when the app comes forward and
-// when the network changes, a look for a newer interface and its reload), the wake of a closed PC the page asks for ('wake' →
-// 'woken', through the meeting-server link) and the notification scaffold (Notifier, PushRegistration: nothing asks the person at
-// launch). The interface is the app's own (PhoneUi: the bundle's `ui` folder and signed files fetched since); no PC serves it and no
-// native screen covers it – the page shows its own connection state. The decisions are Android's MainActivity ones; the screens are SwiftUI.
-// Wave 2 (21.11.2026): beside the page the app keeps its own socket to the PC (UseLink, like Android's) for the AI's questions on the
-// Live Activity (PhoneUseResponder → LiveController, phoneUse.reply / phoneUse.control) and the quick ways in (QuickCenter: App Intents,
-// Control Center, Lock Screen widgets, share extension posts, dictation); one shared model (AppModel.shared) so an intent that launched
-// the app in the background finds the same connection.
-// Never: keeps a secret anywhere but the keychain store, or talks to a PC outside PhoneConnection.
+// Owns: what the app is doing – which level the person sees (connect, scanner, code, wait, page), the pairing run ("Enter a code": a
+// Company ID or My ID, identity-sync P5), the companies and their one live connection (PhoneConnection with its local entrance and the
+// page's link), what the page asks of the app (bar colours, haptics, switching, adding and forgetting a company, refusals, ```app frames)
+// and the lifecycle (reconnect when the app comes forward and when the network changes, a look for a newer interface and its reload),
+// the wake of a closed PC the page asks for ('wake' → 'woken', through the meeting-server link) and the notification scaffold
+// (Notifier, PushRegistration: nothing asks the person at launch). The interface is the app's own (PhoneUi: the bundle's `ui` folder and
+// signed files fetched since); no device serves it and no native screen covers it – the page shows its own connection state. The
+// decisions are Android's MainActivity/CompanyLink ones; the screens are SwiftUI. identity-sync P8: the page's RPC and the app's own
+// calls share the one link (PageLink; UseLink with negative ids, like Android's): the AI's questions on the Live Activity
+// (PhoneUseResponder → LiveController), the PCs phoneUse.attach lists (pinned and stored), the device's notices (Notifier), the quick
+// ways in (QuickCenter), the Live Activity tokens and "Forget this phone" (phone.forget, then the phone forgets the company). One shared
+// model (AppModel.shared) so an intent that launched the app in the background finds the same connection.
+// Never: keeps a secret anywhere but the keychain store, or talks to a device outside PhoneConnection.
 import SwiftUI
 import UIKit
 import Network
@@ -38,7 +39,7 @@ final class AppModel: ObservableObject {
     @Published var entranceLine = ""
     /// The dictation sheet is open (DictateIntent, the Control Center's Diktat, autark://dictate).
     @Published var dictating = false
-    /// A short line about the last quick send ("Screenshot sent to …"), shown over the page for a moment.
+    /// A short line about the last quick send ("Screenshot sent to …") or a Forget, shown over the page for a moment.
     @Published var quickNote: String?
     /// autark://shot asks first: any app or web page can open the link, so the newest screenshot goes only after the person's tap.
     @Published var confirmShot = false
@@ -46,7 +47,11 @@ final class AppModel: ObservableObject {
     /// The app's one model: the SwiftUI scene and the App Intents (which may launch the app in the background) share it.
     static let shared: AppModel = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         ? AppModel()
-        : AppModel(notices: SystemNoticeCenter(), pushPlatform: SystemPushPlatform(), useConnector: URLSessionConnector())
+        : AppModel(notices: SystemNoticeCenter(), pushPlatform: SystemPushPlatform())
+
+    /// How long Forget waits for a device of the company to remove this phone's row (Android's FORGET_PC_MS).
+    static let forgetOnPcMs = 3_000
+    static let forgetNotOnPc = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company)."
 
     let bridge = PageBridge()
     private let store: StringStore
@@ -60,9 +65,7 @@ final class AppModel: ObservableObject {
     private let gate: String
     private var notifier: Notifier?
     private var push: PushRegistration?
-    /// The connector of the app's own /ws socket (nil: no socket – unit tests that bring a fake meeting server).
-    private let useConnector: WebSocketConnector?
-    /// The app's own socket to the page's PC and what answers the AI's questions on it.
+    /// The app's own calls on the page's link and what answers the AI's questions on it.
     private(set) var useLink: UseLink?
     private(set) var responder: PhoneUseResponder?
     private var liveTokens: LiveTokens?
@@ -82,10 +85,9 @@ final class AppModel: ObservableObject {
 
     /// `notices` and `pushPlatform` are the system's (the app passes them; a unit-test process has no notification center, so tests pass
     /// fakes or none).
-    init(store: StringStore = KeychainStore(), connector: WebSocketConnector = URLSessionConnector(), notices: NoticeCenter? = nil, pushPlatform: PushPlatform? = nil, useConnector: WebSocketConnector? = nil, ui: PhoneUi = PhoneUi.shared) {
+    init(store: StringStore = KeychainStore(), connector: WebSocketConnector = URLSessionConnector(), notices: NoticeCenter? = nil, pushPlatform: PushPlatform? = nil, ui: PhoneUi = PhoneUi.shared) {
         self.store = store
         self.connector = connector
-        self.useConnector = useConnector
         self.ui = ui
         self.companies = Companies(store: store)
         let secret = store.get("gate").flatMap { $0.isEmpty ? nil : $0 } ?? Crypto.b64url(Crypto.random(24))
@@ -142,21 +144,21 @@ final class AppModel: ObservableObject {
             enableNotifications()
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 MainActor.assumeIsolated {
-                    self?.notifier?.receive(PushPayload(title: "Autark", body: "A local notice: the app shows the PC's notices like this.", url: "/#/home", tag: "demo", kind: "reply", id: "demo-1"))
-                    self?.notifier?.receive(PushPayload(title: "Allow the PC to go on?", body: "The AI asks, you tap once.", tag: "ask", id: "demo-2", ask: true))
+                    self?.notifier?.receive(PushPayload(title: "Autark", body: "A local notice: the app shows the company's notices like this.", url: "/#/home", tag: "demo", kind: "reply", id: "demo-1"))
+                    self?.notifier?.receive(PushPayload(title: "Allow the AI to go on?", body: "The AI asks, you tap once.", tag: "ask", id: "demo-2", ask: true))
                 }
             }
         }
         if let kind = argument("-AutarkLiveDemo") {
-            // the Live Activity's look without a PC (simulator screenshots, a first device check): a sample state, no connection
+            // the Live Activity's look without a device (simulator screenshots, a first device check): a sample state, no connection
             LiveController.shared.startDemo(kind)
             screen = .start
             message = "Live Activity demo: " + kind
             return
         }
         // CI run against a real headless PC (apps/ios/Tools/e2e-pc.mjs): -AutarkRelay is the meeting server of that run (the app's own
-        // default otherwise), -AutarkConnect pairs with that Remote ID at once (no typing in the Simulator), -AutarkChat opens that chat as
-        // soon as the page is there. Nothing here is read in a normal launch.
+        // default otherwise), -AutarkConnect pairs with that code (a Company ID or My ID) at once (no typing in the Simulator),
+        // -AutarkChat opens that chat as soon as the page is there. Nothing here is read in a normal launch.
         relayOverride = argument("-AutarkRelay")
         pendingChat = argument("-AutarkChat")
         #if AUTARK_SIM_E2E && targetEnvironment(simulator)
@@ -166,8 +168,8 @@ final class AppModel: ObservableObject {
             e2e?.start()
         }
         #endif
-        if let remoteId = argument("-AutarkConnect"), companies.currentPaired == nil {
-            connect(remoteId)
+        if let code = argument("-AutarkConnect"), companies.currentPaired == nil {
+            connect(code)
             return
         }
         if let level = argument("-AutarkScreen") {
@@ -184,34 +186,25 @@ final class AppModel: ObservableObject {
 
     private func open(_ paired: Paired) {
         closeConnection()
+        let companyId = companies.currentId
         let link = PhoneConnection(paired: paired, connector: connector, status: { [weak self] text, connected in
             onMain { self?.linkStatus(text, connected) }
         })
         link.onLinked { [weak self] in onMain { self?.bridge.send(["t": "resume"]) } }
-        // the PC list the page's PC told (new PCs, their direct addresses) is kept with the company
-        let companyId = companies.currentId
-        link.onPcsChanged { [weak self] pcs in onMain { if let id = companyId { self?.companies.setPcs(company: id, pcs) } } }
-        // another PC takes over the page: its identity goes to the page BEFORE the entrance hands that PC's channel to any stream
-        link.onPageChannel { [weak self, weak link] fingerprint in
-            let announced = DispatchSemaphore(value: 0)
-            onMain {
-                if let self = self, let link = link, self.connection === link { self.announceOwner(fingerprint) }
-                announced.signal()
-            }
-            _ = announced.wait(timeout: .now() + 2)
-        }
+        // a phone paired before identity-sync P5 re-enrolled: its certificate, row, company and pins are kept with the company
+        link.onEnrolled { [weak self] next in onMain { if let id = companyId { self?.companies.setCompany(company: id, next) } } }
         retryGeneration += 1
         do {
-            // the interface is the app's own: the entrance answers it from `ui`, only the PC's data paths go through a channel
+            // the interface is the app's own: the entrance answers it from `ui`; the page's data travels as frames over the link
             let origin = try link.start(port: companies.port, gate: gate, ui: ui.files)
             connection = link
             connectionLine = "Reaching the meeting server…"
             connected = false
             offline = nil
             voiceLive = false
-            announceOwner(paired.pcs.first?.fingerprint) // the locally chosen PC owns the offline cache; first, then the page
-            bridge.load(origin: origin, token: paired.token, gate: gate)
-            openUseLink(origin: origin, paired: paired)
+            bridge.link = link.pageLink
+            bridge.load(origin: origin, gate: gate)
+            openUseLink(link, company: companyId)
             screen = .page
             cancelable = false
             pushCompanies()
@@ -251,24 +244,38 @@ final class AppModel: ObservableObject {
 
     private func closeConnection() {
         retryGeneration += 1
-        connection?.stop()
+        let gone = connection, use = useLink
         connection = nil
-        useLink?.stop()
         useLink = nil
         responder = nil
+        bridge.link = nil
+        gone?.closeEntrance() // the port is free at once (the same company opened again)
+        spawn("autark-link-stop") { use?.stop(); gone?.stop() } // sockets end off the main thread
     }
 
-    /// The app's own socket through the local entrance (UseLink): the AI's questions on the Live Activity, the tokens, the quick sends.
-    private func openUseLink(origin: String, paired: Paired) {
-        guard let useConnector = useConnector else { return }
+    /// The app's own calls on the page's link (UseLink): the AI's questions on the Live Activity, the PCs attach lists, the device's
+    /// notices, the tokens, the quick sends.
+    private func openUseLink(_ link: PhoneConnection, company: String?) {
         let bounds = UIScreen.main.nativeBounds
-        let use = UseLink(origin: origin, gate: gate, token: paired.token, deviceId: paired.deviceId, model: AppModel.deviceModel(),
-                          screen: (Int(bounds.width), Int(bounds.height)), connector: useConnector)
+        let use = UseLink(link: link.pageLink, model: AppModel.deviceModel(), screen: (Int(bounds.width), Int(bounds.height)))
         let answering = PhoneUseResponder()
-        answering.onReply = { [weak use] reply in use?.send("phoneUse.reply", reply) }
+        answering.onReply = { [weak use] reply in use?.reply(reply) }
         answering.onControl = { [weak use] params in use?.send("phoneUse.control", params) }
         answering.onShow = { state in onMain { LiveController.shared.show(state) } }
         use.onRequest = { [weak answering] request in answering?.handle(request) }
+        // phoneUse.attach's answer: the company's PCs – pinned now (a new or removed pin registers again) and stored with the company
+        use.onPcs = { [weak self, weak link] pcs in
+            guard let next = link?.updatePcs(pcs) else { return }
+            onMain { if let id = company { self?.companies.setPcs(company: id, next.pcs) } }
+        }
+        // the device's notices on the 'system' topic become the app's own (Android's AppNotices) – while the app runs
+        use.onEvent = { [weak self] event, data in
+            guard event == "notify" else { return }
+            var payload = data
+            if payload["url"] == nil, let route = data["route"] { payload["url"] = route }
+            guard let notice = PushPayload(json: payload) else { return }
+            onMain { self?.notifier?.receive(notice) }
+        }
         #if DEBUG
         let environment = PushEnvironment.sandbox
         #else
@@ -295,8 +302,8 @@ final class AppModel: ObservableObject {
     /// iOS launched the app for an intent (or the scene appears): the connection runs once.
     func ensureStarted() { start() }
 
-    /// Pause / Continue / Stop from the Live Activity: the responder when it knows the run, else straight to the PC (an activity the
-    /// PC started by push while the app was not running).
+    /// Pause / Continue / Stop from the Live Activity: the responder when it knows the run, else straight to the device (an activity the
+    /// device started by push while the app was not running).
     func control(job: String, action: String) {
         guard let responder = responder else { return }
         let done: Bool
@@ -347,7 +354,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// A pair link opened the app (Universal Link or autark://pair/<id>): the code level, filled in.
+    /// A pair link opened the app (Universal Link or autark://pair/<code>): the code level, filled in.
     func openLink(_ url: URL) {
         if url.scheme == "autark", let host = url.host, host != "pair" {
             switch host {
@@ -358,31 +365,31 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        guard let id = ConnectionAddress.fromLink(url.absoluteString) else { return }
+        guard let code = ConnectionAddress.fromLink(url.absoluteString) else { return }
         if screen == .page { cancelable = true } // already paired: "Add a company"
-        typed = id
+        typed = code
         showCode()
     }
 
-    /// The scanner read some text; true when it was an Autark pair code (it connects), false to keep scanning.
+    /// The scanner read some text; true when it was an Autark pairing code (it connects), false to keep scanning.
     @discardableResult
     func scanned(_ text: String) -> Bool {
-        guard let id = ConnectionAddress.scanned(text) else { message = "That QR code is not from Autark."; return false }
-        connect(id)
+        guard let code = ConnectionAddress.scanned(text) else { message = "This QR code is not an Autark pairing code."; return false }
+        connect(code)
         return true
     }
 
     func connectTyped() {
-        do { connect(try ConnectionAddress.remoteId(typed)) }
-        catch { message = (error as? AutarkError)?.message ?? "The Remote ID has nine digits." }
+        do { connect(try ConnectionAddress.code(typed)) }
+        catch { message = (error as? AutarkError)?.message ?? "Enter the 9-digit Company ID or My ID." }
     }
 
-    private func connect(_ remoteId: String) {
+    private func connect(_ code: String) {
         leftFrom = screen == .waiting ? leftFrom : screen
         screen = .waiting
         message = ""
         let name = UIDevice.current.name
-        running = PairRun.start(remoteId: remoteId, name: name, connector: connector, relay: relayOverride ?? ConnectionAddress.defaultRelay, status: { [weak self] wait in
+        running = PairRun.start(code: code, name: name, connector: connector, relay: relayOverride ?? ConnectionAddress.defaultRelay, status: { [weak self] wait in
             onMain { self?.waiting = wait }
         }, done: { [weak self] paired, reason in
             onMain { self?.pairingDone(paired, reason) }
@@ -428,7 +435,11 @@ final class AppModel: ObservableObject {
         case "refused": connection?.refused()
         case "wake": wakePc(message)
         case "notify.enable": enableNotifications()
-        default: break // speak, download, shot, voice.live, bubble.* … come with later stages
+        case "frame": // P8: an ```app frame the page fetched over the link – the entrance serves it at /sandbox/frame/<key>
+            let key = Json.str(message, "key")
+            let path = connection?.frame(key: key, html: Json.str(message, "html"), policy: Json.str(message, "policy"))
+            bridge.send(["t": "frame", "key": key ?? "", "ok": path != nil])
+        default: break // speak, shot, hear, clip, bubble.* … are Android's
         }
     }
 
@@ -454,16 +465,16 @@ final class AppModel: ObservableObject {
     private func linkStatus(_ text: String, _ isConnected: Bool) {
         connectionLine = text
         connected = isConnected
-        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true] // wake: the page may send {t:'wake'} (device-wake.ts)
+        // wake: the page may send {t:'wake'} (device-wake.ts); online/total: how many of the company's PCs have a channel (the page words it);
+        // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts)
+        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true]
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
+        if let link = connection {
+            if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
+            if link.limitUntil > 0 { status["limit"] = link.limitUntil }
+        }
         bridge.send(status)
         pushCompanies()
-    }
-
-    /// Tells the page whose data it may show offline: this company and this PC – or nobody when the PC is not one of the company's.
-    func announceOwner(_ fingerprint: String?) {
-        let known = companies.currentPaired?.pcs.contains { $0.fingerprint == fingerprint } == true
-        bridge.send(OfflineOwner.message(companyId: companies.currentId, pcFingerprint: known ? fingerprint : nil))
     }
 
     private func pushCompanies() {
@@ -476,15 +487,26 @@ final class AppModel: ObservableObject {
         open(paired)
     }
 
-    /// "Forget this phone": this company's keys, web storage and entrance go, then the next company or the connect level.
+    /// "Forget this phone" (task_7h78g0xj, as Android): first the device the link is on removes this phone's row (phone.forget over the
+    /// link, at most forgetOnPcMs, off the main thread); then the phone forgets the company whatever the device said – its keys, web
+    /// storage and entrance go, then the next company or the connect level; when no device confirmed it, the person hears what is left.
     func forgetCurrent() {
         let id = companies.currentId
-        bridge.send(OfflineOwner.message(companyId: nil, pcFingerprint: nil)) // no owner any more
+        let use = useLink
+        spawn("autark-forget") { [weak self] in
+            let revoked = use?.forgetHere(timeoutMs: AppModel.forgetOnPcMs) ?? false
+            onMain { self?.forgetLocally(id, revoked: revoked) }
+        }
+    }
+
+    private func forgetLocally(_ id: String?, revoked: Bool) {
+        guard id == companies.currentId else { return } // the person switched meanwhile: that company stays
         closeConnection()
         bridge.unload()
         bridge.forgetWebData {}
         companies.remove(id)
         connected = false
+        if !revoked { quickNote = AppModel.forgetNotOnPc }
         if let paired = companies.currentPaired { open(paired) } else { cancelable = false; typed = ""; screen = .start; push?.forget() } // no company left: no push token to keep
     }
 
@@ -493,8 +515,8 @@ final class AppModel: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         connection?.front(phase == .active) // in front the link's tries stay at most 2 s apart (Android's onResume/onPause)
         if phase == .active {
-            connection?.check()
-            useLink?.nudge()
+            connection?.check() // iOS ended the sockets in the background: the link proves itself and comes back at once
+            running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)
             if screen == .page, !voiceLive, ui.reloadDue { bridge.reload() }

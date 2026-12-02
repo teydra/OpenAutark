@@ -64,11 +64,12 @@ final class FakeDirect: WebSocketConnector {
     private struct Host { let pc: FakeRelay.Pc; let seed: Bytes? }
     private let lock = NSLock()
     private var hosts = [String: Host]()
-    private(set) var attempts = [String]()
-    private(set) var options = [WebSocketOptions]()
-    private(set) var peers = [FakePcPeer]()
-    private(set) var frameSides = [FakePcFrames]()
-    private(set) var sockets = [PipeSocket]()
+    private var attemptsStore = [String](), optionsStore = [WebSocketOptions](), peersStore = [FakePcPeer](), frameSidesStore = [FakePcFrames](), socketsStore = [PipeSocket]()
+    var attempts: [String] { lock.lock(); defer { lock.unlock() }; return attemptsStore }
+    var options: [WebSocketOptions] { lock.lock(); defer { lock.unlock() }; return optionsStore }
+    var peers: [FakePcPeer] { lock.lock(); defer { lock.unlock() }; return peersStore }
+    var frameSides: [FakePcFrames] { lock.lock(); defer { lock.unlock() }; return frameSidesStore }
+    var sockets: [PipeSocket] { lock.lock(); defer { lock.unlock() }; return socketsStore }
     /// How long a refused connect takes before it fails (a silent address).
     var failDelay: TimeInterval = 0
 
@@ -84,7 +85,7 @@ final class FakeDirect: WebSocketConnector {
     }
 
     func connect(url: String, listener: WebSocketListener, options: WebSocketOptions) throws -> WebSocketLink {
-        lock.lock(); attempts.append(url); self.options.append(options); lock.unlock()
+        lock.lock(); attemptsStore.append(url); optionsStore.append(options); lock.unlock()
         let suffix = "/peer/phone"
         guard url.hasPrefix("ws://"), url.hasSuffix(suffix) else { throw AutarkError("not a peer address") }
         let address = String(url.dropFirst(5).dropLast(suffix.count))
@@ -97,7 +98,7 @@ final class FakeDirect: WebSocketConnector {
         let peer = FakePcPeer(pipe: pcEnd, seed: host.seed ?? host.pc.seed, trustedPhone: nil)
         let served = FakePcFrames(peer: peer, name: host.pc.remote.name)
         let socket = PipeSocket(pipe: phoneEnd, listener: listener)
-        lock.lock(); peers.append(peer); frameSides.append(served); sockets.append(socket); lock.unlock()
+        lock.lock(); peersStore.append(peer); frameSidesStore.append(served); socketsStore.append(socket); lock.unlock()
         return socket
     }
 }

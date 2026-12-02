@@ -48,10 +48,13 @@ public final class UseLink: RpcCaller {
     public func start() {
         link.serve("phoneUse.request") { [weak self] params, reply in self?.received(params, reply) }
         link.onLive { [weak self] event, data in self?.onEvent(event, data) }
-        link.onLinked { [weak self] in self?.steps.async { self?.attach() } } // every link to a device: attach there
+        link.onLinked { [weak self] in self?.attachSoon() } // every link to a device: attach there
         link.onUnlinked { [weak self] in self?.unlinked() }
-        if link.linked { steps.async { [weak self] in self?.attach() } }
+        if link.linked { attachSoon() }
     }
+
+    /// attach() on this link's own queue (the caller may be the connection's loop or the main thread).
+    private func attachSoon() { steps.async { [weak self] in self?.attach() } }
 
     public func stop() {
         condition.lock(); stopped = true; answered = false; waiting = [:]; condition.broadcast(); condition.unlock()
