@@ -42,8 +42,9 @@ final class StepDeadline {
     /** What the AI reads when a step ran out of time: what it means and the way out. */
     static String lateMessage(String op, long ms) {
         return "The step " + op + " did not finish on the phone within " + (ms / 1000) + " s: the app in front does not answer Android "
-                + "(it hangs, for example on its start screen). I stopped it there; nothing else waits behind it. phone.screenshot shows the "
-                + "screen; phone.key home or back leaves the app, and phone.open starts it again.";
+                + "(it hangs, for example on its start screen). I broke it off there, so it does nothing more, but what it already did may "
+                + "have taken effect; nothing else waits behind it. phone.screenshot shows the screen; phone.key home or back leaves the "
+                + "app, and phone.open starts it again.";
     }
 
     /** Runs `step` on the worker and returns its result within `ms`; Late after that (the worker is replaced), the step's own error as it is. */

@@ -539,11 +539,15 @@ public final class UseService extends AccessibilityService {
                 AccessibilityNodeInfo root = root();
                 AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
                 if (field == null) throw new UseError("conflict", "No text field has the focus for Enter.");
+                notLate(); // p22: a step the deadline gave up on presses nothing afterwards
+                if (!state.acting()) throw interrupted();
                 enter(field);
                 return "enter";
             }
             default: throw new UseError("bad_request", "Through the Autark app the keys are wakeup, back, home, recents, notifications, quick_settings and enter.");
         }
+        notLate(); // p22: a step the deadline gave up on presses nothing afterwards
+        if (!state.acting()) throw interrupted();
         if (!performGlobalAction(action)) throw new UseError("conflict", "Android did not press " + key + ".");
         return key;
     }

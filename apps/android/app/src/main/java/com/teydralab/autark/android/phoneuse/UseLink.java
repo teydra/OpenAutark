@@ -447,10 +447,13 @@ public final class UseLink {
         return "This app build (from Google Play) carries no phone use and cannot add it by itself.";
     }
 
-    /** One RPC call over the running link (any thread: it goes out on the step thread); false without a link. The answer is not awaited. */
+    /**
+     * One RPC call over the running link (any thread: it goes out on the step thread); false without a link or – p22,
+     * a Decline that looked sent while the link was between sockets – without a socket right now. The answer is not awaited.
+     */
     public static boolean call(String method, Map<String, Object> params) {
         UseLink link = linked;
-        return link != null && link.steps.post(() -> link.send(Json.map("id", link.ids.getAndIncrement(), "method", method, "params", params)));
+        return link != null && link.socket != null && link.steps.post(() -> link.send(Json.map("id", link.ids.getAndIncrement(), "method", method, "params", params)));
     }
 
     private void send(Map<String, Object> frame) {

@@ -151,6 +151,7 @@ public final class UseLinkThreadTest {
         check(hello > 0 && publish > hello); // the hello goes out before a listener can see the socket
         check(link.indexOf("\"events.subscribe\"") > publish); // p22: the subscription only after the socket is published (UseLinkSubscribeTest runs the order)
         check(link.contains("if (socket != ws || !current(channel)) return;")); // a step for a socket that ended sends nothing on the next one
+        check(link.contains("return link != null && link.socket != null && link.steps.post(")); // p22: no socket, no "sent" – Decline keeps ringing instead of vanishing
         // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
         check(link.contains("\"This app build carries no phone use. Autark is fetching its phone-use build by itself now \""));

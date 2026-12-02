@@ -60,6 +60,8 @@ public final class StepDeadlineTest {
         check(StepDeadline.limitMs("swipe", false, 60_000, 400) == StepDeadline.STEP_MS && StepDeadline.limitMs("swipe", false, 60_000, 30_000) == 19_000, "a long swipe: its length, still under 20 s");
         String said = StepDeadline.lateMessage("open", 15_000);
         check(said.contains("open did not finish on the phone within 15 s") && said.contains("nothing else waits behind it") && said.contains("phone.key home"), said);
+        // p22: the worker is only interrupted, so the words never claim it was stopped before it acted
+        check(!said.contains("I stopped it") && said.contains("it does nothing more, but what it already did may have taken effect"), said);
         deadline.stop();
 
         // the wiring: every phone-use step runs through the deadline, and phone.open checks its app came to the front
@@ -68,6 +70,12 @@ public final class StepDeadlineTest {
         check(link.contains("deadline.run(() -> runStep(source, service, op, params") && link.contains("catch (StepDeadline.Late late)") && link.contains("deadline.stop();"), "UseLink runs each step within its limit");
         check(service.contains("if (watchingFront) awaitFront(pkg, app);") && service.contains("AppNames.notInFront(") && service.contains("OPEN_WAIT_MS, Build.VERSION.SDK_INT >= 30)") &&!service.contains("return \"opened\""), "phone.open waits for its app in front");
         check(service.indexOf("notLate();") > 0 && service.indexOf("notLate();", service.indexOf("notLate();") + 1) > 0, "a late step does no tap, text or app start afterwards");
+        // p22: nor a key – the check stands right before Android's global action and before Enter
+        int press = service.indexOf("if (!performGlobalAction(action))");
+        check(press > 0 && service.lastIndexOf("notLate();", press) > service.lastIndexOf("switch (key)", press), "a late step presses no key afterwards");
+        int enterCase = service.indexOf("case \"enter\"");
+        int enter = enterCase < 0 ? -1 : service.indexOf("enter(field);", enterCase);
+        check(enter > 0 && service.lastIndexOf("notLate();", enter) > enterCase, "a late step presses no Enter afterwards");
         System.out.println("StepDeadlineTest: " + assertions + " assertions passed");
     }
 }

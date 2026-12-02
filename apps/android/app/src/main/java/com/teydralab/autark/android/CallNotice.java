@@ -88,7 +88,10 @@ public final class CallNotice extends BroadcastReceiver {
         }
     }
 
-    /** Decline: calls.decline for this call, and the notice goes once the decline is on its way. */
+    /**
+     * Decline: calls.decline for this call, and the notice goes once the decline is handed to a link with a socket (p22: not
+     * proof it arrived – a socket that ends before the line goes out, or a step still running ahead of it, can drop or delay it).
+     */
     @Override public void onReceive(Context context, Intent intent) {
         String callId = intent.getStringExtra(CALL_ID);
         if (callId == null) return;
